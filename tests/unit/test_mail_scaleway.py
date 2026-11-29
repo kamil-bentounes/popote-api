@@ -25,7 +25,9 @@ from popote_api.infra.mail_scaleway import (
 from popote_api.infra.mails import (
     EnvoiMail,
     EnvoiParEnveloppe,
+    GenreDAvis,
     MailIndisponible,
+    MessageAvis,
     MessageCode,
     MessageInvitation,
     TypeDeMail,
@@ -33,6 +35,7 @@ from popote_api.infra.mails import (
     envoie_sans_remonter,
 )
 from popote_api.main import create_app
+from popote_api.security.appareil import Appareil
 
 URL = "https://api.scaleway.com/transactional-email/v1alpha1/regions/fr-par/emails"
 CLE = "11111111-aaaa-bbbb-cccc-" + "d" * 12
@@ -155,6 +158,20 @@ async def test_l_invitation_part_avec_la_charge_utile_exacte_et_sans_send_before
         "to": [{"email": ADRESSE}],
         "subject": "Marc t'a gardé une place en cuisine",
         "text": mails_textes.texte_de_l_invitation(message_invitation()),
+        "project_id": str(PROJET),
+    }
+
+
+async def test_l_avis_part_avec_la_charge_utile_exacte_et_sans_send_before() -> None:
+    boite, vues = envoi(lambda _: ok())
+    message = MessageAvis(ADRESSE, GenreDAvis.cle_ajoutee, Appareil("chrome", "windows"), MAINTENANT)
+    await boite.envoie_l_avis(message)
+    (requete,) = vues
+    assert corps(requete) == {
+        "from": {"email": "bonjour@notre-popote.fr", "name": "Popote"},
+        "to": [{"email": ADRESSE}],
+        "subject": "Une clé d'accès a été ajoutée à Popote",
+        "text": mails_textes.texte_de_l_avis(message),
         "project_id": str(PROJET),
     }
 
