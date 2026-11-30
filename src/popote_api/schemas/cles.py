@@ -37,16 +37,21 @@ NomDeCle = Annotated[
 
 
 class DefiDeCle(Entree):
-    purpose: Literal["registration"] = Field(
-        description="Le but de la cérémonie : `registration` (créer une clé)."
+    purpose: Literal["registration", "reauthentication"] = Field(
+        description=(
+            "Le but de la cérémonie : `registration` (créer une clé) ou `reauthentication` (prouver qu'on "
+            "possède une clé de la personne)."
+        )
     )
 
 
 class OptionsDeCle(Sortie):
     options: dict[str, Any] = Field(
         description=(
-            "Les options de `navigator.credentials.create()`, en JSON WebAuthn niveau 3 : à passer à "
-            "`PublicKeyCredential.parseCreationOptionsFromJSON`."
+            "Les options de la cérémonie, en JSON WebAuthn niveau 3 : `navigator.credentials.create()` pour "
+            "`registration` (à passer à `PublicKeyCredential.parseCreationOptionsFromJSON`), "
+            "`navigator.credentials.get()` pour `reauthentication` "
+            "(`PublicKeyCredential.parseRequestOptionsFromJSON`)."
         ),
         repr=False,
     )

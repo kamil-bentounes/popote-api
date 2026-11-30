@@ -1,4 +1,4 @@
-"""Les sessions côté base (migration 0139) : créer, faire tourner, fermer, marquer, lire.
+"""Les sessions côté base (migration 0139) : créer, faire tourner, fermer, lire.
 
 Le curseur vient de `base.connexion()` ou de `base.service()` (jamais du contexte personne :
 `authenticated` n'a pas l'`execute`). Ici ne passent que des empreintes SHA-256, jamais un jeton. Une seule
@@ -15,12 +15,9 @@ from popote_api.security.appareil import Appareil
 __all__ = [
     "OuvertureParCode",
     "SessionCourante",
-    "confirme_le_changement_de_mot_de_passe",
     "cree_session",
-    "fait_tourner_et_ferme_les_autres",
     "fait_tourner_session",
     "ferme_session",
-    "marque_reauth",
     "ouvre_une_session_par_code",
     "session_courante",
     "verrouille_la_personne",
@@ -84,34 +81,6 @@ async def ferme_session(curseur: Curseur, empreinte: bytes) -> UUID | None:
     ligne = await curseur.fetchone()
     identifiant: UUID | None = ligne["id"] if ligne is not None else None
     return identifiant
-
-
-async def marque_reauth(curseur: Curseur, session: UUID, personne: UUID) -> bool:
-    """Marque la session réauthentifiée ; faux (sans effet) si autre personne ou session fermée."""
-    await curseur.execute("select public.marque_reauth(%s, %s) as ok", (session, personne))
-    ligne = await curseur.fetchone()
-    return bool(ligne is not None and ligne["ok"])
-
-
-async def fait_tourner_et_ferme_les_autres(curseur: Curseur, ancienne: bytes, nouvelle: bytes) -> UUID | None:
-    """Une seule fonction SQL (0141) : fait tourner la session, ferme les autres et celles de Supabase Auth.
-
-    `None` si l'ancienne empreinte ne désigne aucune session valide (un second changement simultané)."""
-    await curseur.execute(
-        "select public.fait_tourner_et_ferme_les_autres(%s, %s) as id", (ancienne, nouvelle)
-    )
-    ligne = await curseur.fetchone()
-    identifiant: UUID | None = ligne["id"] if ligne is not None else None
-    return identifiant
-
-
-async def confirme_le_changement_de_mot_de_passe(
-    curseur: Curseur, personne: UUID, session: UUID, request_id: str | None
-) -> None:
-    """`password_set`, événement `mot_de_passe_change`, autres sessions refermées (0141)."""
-    await curseur.execute(
-        "select public.confirme_le_changement_de_mot_de_passe(%s, %s, %s)", (personne, session, request_id)
-    )
 
 
 @dataclass(frozen=True, slots=True)

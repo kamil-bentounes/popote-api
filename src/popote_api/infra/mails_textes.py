@@ -21,6 +21,7 @@ if TYPE_CHECKING:  # `mails` importe ce module : l'import ne se fait que pour le
 
 # TEM exige un objet d'au moins 10 caractères.
 OBJET_DU_CODE: Final = "Ton code de connexion Popote"
+OBJET_DU_CODE_DE_REAUTH: Final = "Confirme ton geste sur Popote"
 OBJET_DE_L_INVITATION_DE_REPLI: Final = "Une place t'attend en cuisine"
 # Le seul objet qui porte une variable : le prénom de l'HÔTE (jamais celui de l'invité), par `prenom_valide`.
 SUITE_DE_L_OBJET_DE_L_INVITATION: Final = " t'a gardé une place en cuisine"
@@ -108,6 +109,12 @@ def prenom_affichable(texte: str) -> str:
 
 def texte_du_code(message: "MessageCode") -> str:
     minutes = f"{message.validite_min} minute{'s' if message.validite_min > 1 else ''}"
+    if message.but == "reauth":
+        return (
+            f"Ton code Popote est {message.code}. Il confirme un geste sensible (clé d'accès, "
+            f"suppression du compte) demandé depuis une session déjà ouverte. Il est valable {minutes}. "
+            "Ne le donne à personne. Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
+        )
     return (
         f"Ton code Popote est {message.code}. Il est valable {minutes}. "
         "Si tu n'as rien demandé, ignore ce message."
@@ -207,6 +214,7 @@ def texte_de_l_avis(message: "MessageAvis") -> str:
 OBJETS_FIXES: Final = frozenset(
     {
         OBJET_DU_CODE,
+        OBJET_DU_CODE_DE_REAUTH,
         OBJET_DE_L_INVITATION_DE_REPLI,
         OBJET_DE_LA_CONNEXION_PAR_CODE,
         OBJET_DE_LA_CLE_AJOUTEE,
@@ -277,7 +285,8 @@ class Enveloppe:
 
 def enveloppe_du_code(message: "MessageCode") -> Enveloppe:
     """L'échéance est celle du message (fixée à la demande) : elle n'est jamais recalculée à l'envoi."""
-    return Enveloppe(message.destinataire, OBJET_DU_CODE, texte_du_code(message), _CACHET, message.expire_le)
+    objet = OBJET_DU_CODE_DE_REAUTH if message.but == "reauth" else OBJET_DU_CODE
+    return Enveloppe(message.destinataire, objet, texte_du_code(message), _CACHET, message.expire_le)
 
 
 def lien_d_invitation_admis(lien: str, origines: frozenset[str]) -> bool:

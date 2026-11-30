@@ -37,10 +37,12 @@ ETAT_SESSION_VALIDEE: Final = "session_validee"
 DEFI_D_AUTHENTIFICATION: Final = 'Cookie realm="popote"'
 # Le même texte pour tous les refus : la réponse n'apprend rien sur les jetons.
 PAS_DE_SESSION: Final = "Connecte-toi pour continuer."
-# `403`, jamais `401` : la session est valide, c'est le geste qui exige le mot de passe (le front ne se
-# déconnecte que sur `401`). Codes stables : `mot_de_passe_incorrect` et `reauthentification_requise`.
-MOT_DE_PASSE_INCORRECT: Final = "Mot de passe incorrect."
-REAUTHENTIFICATION_REQUISE: Final = "Saisis ton mot de passe pour continuer."
+# `403`, jamais `401` : la session est valide, c'est le geste qui exige une preuve récente (le front ne se
+# déconnecte que sur `401`). Codes stables : `preuve_incorrecte` et `reauthentification_requise`.
+PREUVE_INCORRECTE: Final = "Ce code ou cette clé n'est pas valable. Recommence, ou demande un nouveau code."
+REAUTHENTIFICATION_REQUISE: Final = (
+    "Confirme que c'est bien toi (code reçu par mail ou clé d'accès) pour continuer."
+)
 CODE_AUTH_INDISPONIBLE = "auth_indisponible"
 CODE_SUPPRESSION_INCOMPLETE: Final = "suppression_incomplete"
 CODE_COMPTE_EXISTANT = "compte_existant"

@@ -23,7 +23,6 @@ from popote_api.security.sessions_base import (
     cree_session,
     fait_tourner_session,
     ferme_session,
-    marque_reauth,
     session_courante,
 )
 
@@ -521,7 +520,6 @@ async def test_le_code_python_cree_lit_tourne_reauthentifie_et_ferme(
         assert (lue.personne, lue.session) == (personne, session)
         assert await fait_tourner_session(curseur, ancienne, nouvelle) == session
         assert await session_courante(curseur, ancienne) is None
-        assert await marque_reauth(curseur, session, personne) is True
         assert await ferme_session(curseur, nouvelle) == session
         assert await ferme_session(curseur, nouvelle) is None
         assert await session_courante(curseur, nouvelle) is None

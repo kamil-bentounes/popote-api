@@ -11,6 +11,7 @@ adresse inventée n'y compte pas.
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Literal
 from uuid import UUID, uuid4
 
 from starlette.datastructures import State
@@ -32,6 +33,7 @@ class Courrier:
     adresse: str = field(repr=False)
     code: str = field(repr=False)
     expire_le: datetime = field(repr=False)
+    but: Literal["connexion", "reauth"] = "connexion"
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,7 +104,9 @@ async def envoie_le_courrier(app_state: State, courrier: Courrier) -> None:
         journal.error("Mail (code) non envoyé : coupe-circuit global ouvert")
         return
     try:
-        message = MessageCode(courrier.adresse, courrier.code, VALIDITE_DU_CODE_MIN, courrier.expire_le)
+        message = MessageCode(
+            courrier.adresse, courrier.code, VALIDITE_DU_CODE_MIN, courrier.expire_le, courrier.but
+        )
     except ValueError as erreur:  # une adresse de compte avec un blanc : le mail n'est pas écrit
         journal.error("Mail (code) non envoyé : message invalide (%s)", type(erreur).__name__)
         return

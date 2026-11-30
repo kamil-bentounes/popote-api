@@ -63,8 +63,12 @@ class MessageCode:
     code: str
     validite_min: int
     expire_le: datetime
+    # `connexion` : le code de connexion ; `reauth` : il confirme un geste sensible, session ouverte.
+    but: Literal["connexion", "reauth"] = "connexion"
 
     def __post_init__(self) -> None:
+        if self.but not in ("connexion", "reauth"):
+            raise ValueError("MessageCode : but inconnu")
         # Le code et l'adresse s'écrivent tels quels dans un mail : rien d'autre n'y entre.
         if not _correspond(CHIFFRES_DU_CODE, self.code):
             raise ValueError("MessageCode : le code fait six chiffres, rien d'autre")
@@ -76,7 +80,7 @@ class MessageCode:
             raise ValueError("MessageCode : expire_le est une date avec fuseau horaire")
 
     def __repr__(self) -> str:
-        return "MessageCode(destinataire=…, code=…, validite_min=…, expire_le=…)"
+        return "MessageCode(destinataire=…, code=…, validite_min=…, expire_le=…, but=…)"
 
 
 @dataclass(frozen=True, slots=True)

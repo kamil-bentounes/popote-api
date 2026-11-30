@@ -258,17 +258,20 @@ def options_d_enregistrement(
     return OptionsDeCeremonie(options_to_json_dict(options), defi)
 
 
-def options_de_connexion(partie: PartieDeConfiance) -> OptionsDeCeremonie:
-    """Les options de `navigator.credentials.get()` : aucune clé nommée (le navigateur propose les siennes).
+def options_de_connexion(
+    partie: PartieDeConfiance, cles_autorisees: Sequence[CleExistante] = ()
+) -> OptionsDeCeremonie:
+    """Les options de `navigator.credentials.get()`.
 
-    Sans nom d'utilisateur au départ, la cérémonie ne dit pas si un compte existe (W3C § 14.6.2).
+    Connexion : aucune clé nommée (le navigateur propose les siennes) ; sans nom d'utilisateur au départ, la
+    cérémonie ne dit pas si un compte existe (W3C § 14.6.2). Réauthentification : les clés de la personne.
     """
     defi = _defi()
     options = generate_authentication_options(
         rp_id=partie.identifiant,
         challenge=defi,
         timeout=DELAI_DE_LA_CEREMONIE_MS,
-        allow_credentials=[],
+        allow_credentials=_descripteurs(cles_autorisees),
         user_verification=UserVerificationRequirement.REQUIRED,
     )
     return OptionsDeCeremonie(options_to_json_dict(options), defi)
@@ -409,7 +412,12 @@ def verifie_l_enregistrement(
 
 
 def verifie_la_connexion(
-    partie: PartieDeConfiance, *, reponse: dict[str, Any], defi: bytes, cle: CleDeConnexion
+    partie: PartieDeConfiance,
+    *,
+    reponse: dict[str, Any],
+    defi: bytes,
+    cle: CleDeConnexion,
+    poignee_obligatoire: bool = True,
 ) -> ConnexionVerifiee:
     """Vérifie une assertion (W3C § 7.2) contre la clé lue en base et rend ce qu'il faut écrire.
 
@@ -417,6 +425,10 @@ def verifie_la_connexion(
     clé, un `userHandle` égal à celui de la personne (la cérémonie part sans nom d'utilisateur : c'est lui
     qui lie la clé à la personne), la même éligibilité à la sauvegarde qu'à l'enregistrement, et un compteur
     qui croît (sauf une clé qui reste à 0).
+
+    `poignee_obligatoire=False` : la personne est déjà identifiée (réauthentification, clés nommées par
+    `allowCredentials`) ; un authentificateur peut alors omettre `userHandle` (W3C § 7.2, étape 6).
+    Présent, il doit encore être celui de la personne.
     """
     _verifie_le_defi(defi)
     try:
@@ -430,8 +442,11 @@ def verifie_la_connexion(
     if not hmac.compare_digest(credential.raw_id, cle.identifiant):
         raise ReponseDeCleRefusee("réponse de clé refusée : ce n'est pas la clé attendue")
     poignee = credential.response.user_handle
-    if poignee is None or not hmac.compare_digest(poignee, cle.identifiant_utilisateur):
-        raise ReponseDeCleRefusee("réponse de clé refusée : userHandle absent ou d'une autre personne")
+    if poignee is None:
+        if poignee_obligatoire:
+            raise ReponseDeCleRefusee("réponse de clé refusée : userHandle absent")
+    elif not hmac.compare_digest(poignee, cle.identifiant_utilisateur):
+        raise ReponseDeCleRefusee("réponse de clé refusée : userHandle d'une autre personne")
     _refuse_un_cadre_etranger(credential.response.client_data_json)
     try:
         # `credential_current_sign_count=0` : la bibliothèque refuserait un compteur en recul AVANT de

@@ -300,3 +300,21 @@ def test_la_demande_de_reinitialisation_n_est_plus_dans_le_contrat() -> None:
     assert CHEMIN_RETIRE not in contrat["paths"]
     assert not [c for c in contrat["paths"] if "password-reset" in c]
     assert CHEMIN_RETIRE not in create_app(reglages("local")).openapi()["paths"]
+
+
+def test_le_code_de_reauthentification_a_son_objet_et_son_texte() -> None:
+    message = MessageCode(ADRESSE, "123456", 10, EXPIRE_LE, "reauth")
+    enveloppe = textes.enveloppe_du_code(message)
+    assert enveloppe.objet == textes.OBJET_DU_CODE_DE_REAUTH != textes.OBJET_DU_CODE
+    assert len(enveloppe.objet) >= 10 and "123456" not in enveloppe.objet
+    assert enveloppe.texte == (
+        "Ton code Popote est 123456. Il confirme un geste sensible (clé d'accès, suppression du compte) "
+        "demandé depuis une session déjà ouverte. Il est valable 10 minutes. Ne le donne à personne. "
+        "Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
+    )
+    assert textes.enveloppe_du_code(code()).objet == textes.OBJET_DU_CODE  # la connexion ne change pas
+
+
+def test_un_but_inconnu_est_refuse() -> None:
+    with pytest.raises(ValueError, match="but"):
+        MessageCode(ADRESSE, "123456", 10, EXPIRE_LE, "autre")  # type: ignore[arg-type]

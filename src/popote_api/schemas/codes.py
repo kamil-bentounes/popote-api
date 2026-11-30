@@ -30,8 +30,10 @@ class CodeDemande(Entree):
 
 class CodeDemandeAccepte(Sortie):
     code_request_id: UUID = Field(
-        description="L'identifiant de la demande : l'ouverture de session le redemande (le code y est lié)."
+        description="L'identifiant de la demande : la preuve (connexion ou réauthentification) le redemande."
     )
     expires_in_s: int = Field(description="Les secondes de validité du code.")
     resend_after_s: int = Field(description="Les secondes avant qu'une nouvelle demande remplace le code.")
-    message: str = Field(description="Toujours le même texte : la réponse ne dit pas si le compte existe.")
+    message: str = Field(
+        description="Un texte à afficher ; le front peut aussi écrire le sien à partir de `resend_after_s`."
+    )

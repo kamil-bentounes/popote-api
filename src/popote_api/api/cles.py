@@ -1,7 +1,8 @@
 """Les clés d'accès de la personne connectée : demander un défi, enregistrer la clé (S8b), les gérer (S10).
 
-`POST /api/v1/me/passkey-challenges` rend les options de `navigator.credentials.create()`.
-`POST /api/v1/me/passkeys` vérifie la réponse du navigateur et écrit la clé. L'une et l'autre exigent une
+`POST /api/v1/me/passkey-challenges` rend les options de `navigator.credentials.create()` (`registration`)
+ou de `navigator.credentials.get()` pour les clés de la personne (`reauthentication`, S11).
+`POST /api/v1/me/passkeys` vérifie la réponse du navigateur et écrit la clé. L'enregistrement exige une
 **preuve de moins de 5 minutes** (la clé ouvre ensuite le compte sans mot de passe) ; la base la relit sous le
 verrou de personne avec la session (migration 0153). Contexte « personne » : les fonctions SQL lisent
 `auth.uid()`, la route ne passe jamais l'identifiant.
@@ -58,6 +59,7 @@ from popote_api.security.cles_d_acces import (
     Refus,
     consomme_le_defi,
     demande_un_defi_d_enregistrement,
+    demande_un_defi_de_reauth,
     enregistre_la_cle,
     liste_les_cles,
     renomme_la_cle,
@@ -84,6 +86,7 @@ IdentifiantDeCle = Annotated[UUID, Path(description="UUID de la clé.")]
 ORIGINE_NON_ADMISE: Final = (
     "Les clés d'accès ne sont pas disponibles à cette adresse : utilise le code reçu par mail."
 )
+AUCUNE_CLE: Final = "Tu n'as aucune clé d'accès : utilise le code reçu par mail."
 TROP_DE_CLES: Final = "Tu as déjà dix clés d'accès : supprime-en une avant d'en ajouter une autre."
 CLE_DEJA_ENREGISTREE: Final = "Cette clé est déjà enregistrée."
 CLE_REFUSEE: Final = "Cette clé n'a pas pu être enregistrée : recommence depuis le début."
@@ -104,6 +107,8 @@ def _probleme_d_un_refus(refus: Refus) -> Probleme:
             return Probleme(403, "reauthentification_requise", REAUTHENTIFICATION_REQUISE)
         case Refus.trop_de_cles:
             return Probleme(409, "trop_de_cles", TROP_DE_CLES)
+        case Refus.aucune_cle:
+            return Probleme(409, "aucune_cle", AUCUNE_CLE)
         case Refus.cle_deja_enregistree:
             return Probleme(409, "cle_deja_enregistree", CLE_DEJA_ENREGISTREE)
         case Refus.inconnue:
@@ -115,12 +120,15 @@ def _probleme_d_un_refus(refus: Refus) -> Probleme:
     operation_id="create_my_passkey_challenge",
     summary="Demander les options pour créer une clé d'accès",
     description=(
-        "Rend les options de `navigator.credentials.create()` : défi de 32 octets valable 10 minutes, "
-        "clé découvrable, vérification de l'utilisateur exigée, attestation `none`, clés déjà enregistrées "
-        "exclues. Exige une preuve de moins de 5 minutes (`403 reauthentification_requise`) et une page de "
-        "Popote dont l'adresse admet les clés d'accès (`403 cle_origine_non_admise` : les aperçus de fusion "
-        "n'offrent que le code). Dix clés au plus par personne (`409 trop_de_cles`). Sans "
-        "`Idempotency-Key` : le défi est à usage unique, rejouer en crée un autre."
+        "`registration` : rend les options de `navigator.credentials.create()` : défi de 32 octets "
+        "valable 10 minutes, clé découvrable, vérification de l'utilisateur exigée, attestation "
+        "`none`, clés déjà enregistrées exclues. Exige une preuve de moins de 5 minutes (`403 "
+        "reauthentification_requise`). Dix clés au plus par personne (`409 trop_de_cles`). "
+        "`reauthentication` : rend les options de `navigator.credentials.get()` pour les clés de la "
+        "personne (`409 aucune_cle` si elle n'en a pas : le code reste sa preuve), à présenter à "
+        "`POST /me/reauthentication`. Dans les deux cas, une page de Popote dont l'adresse admet les "
+        "clés d'accès (`403 cle_origine_non_admise` : les aperçus de fusion n'offrent que le code). "
+        "Sans `Idempotency-Key` : le défi est à usage unique, rejouer en crée un autre."
     ),
     response_model=OptionsDeCle,
     responses=reponses_erreur(403, 409, 422),
@@ -129,6 +137,15 @@ async def demande_un_defi(corps: DefiDeCle, request: Request, personne: Personne
     reglages = request.app.state.settings
     if request.headers.get("origin") not in reglages.origines_webauthn:
         raise Probleme(403, "cle_origine_non_admise", ORIGINE_NON_ADMISE)
+    partie = PartieDeConfiance.des_reglages(reglages)
+    if corps.purpose == "reauthentication":
+        # Prouver qu'on a une clé n'exige pas de preuve récente : c'est elle qui la donne.
+        defi = await demande_un_defi_de_reauth(
+            personne.curseur, partie, empreinte_de_session=personne.empreinte_de_session
+        )
+        if isinstance(defi, Refus):
+            raise _probleme_d_un_refus(defi)
+        return OptionsDeCle(options=defi.options)
     await exige_reauth(request, personne)
     # L'adresse et le prénom que l'appareil montrera dans sa liste de clés : ceux de la personne.
     await personne.curseur.execute(
@@ -140,7 +157,7 @@ async def demande_un_defi(corps: DefiDeCle, request: Request, personne: Personne
     nom_affiche: str = ligne["display_name"] or ligne["email"] or "Popote"
     resultat = await demande_un_defi_d_enregistrement(
         personne.curseur,
-        PartieDeConfiance.des_reglages(reglages),
+        partie,
         empreinte_de_session=personne.empreinte_de_session,
         nom_d_utilisateur=ligne["email"] or nom_affiche,
         nom_affiche=nom_affiche,
