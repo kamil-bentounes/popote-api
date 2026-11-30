@@ -149,6 +149,12 @@ OUBLIS: tuple[Oubli, ...] = (
 )
 
 
+# Les codes qu'une charge peut porter : une pastille ou un oubli fréquent.
+CODES: frozenset[str] = frozenset(
+    {pastille.code for theme in THEMES for pastille in theme.pastilles} | {oubli.code for oubli in OUBLIS}
+)
+
+
 def pastille(code: str) -> Pastille | None:
     return next((p for theme in THEMES for p in theme.pastilles if p.code == code), None)
 

@@ -90,7 +90,7 @@ def _declare_les_erreurs_communes(contrat: dict[str, Any]) -> None:
 
 
 def _problemes_en_problem_json(contrat: dict[str, Any]) -> None:
-    """Toute erreur du contrat est un `ProblemDetails` servi en `application/problem+json`.
+    """Toute erreur du contrat est un `ProblemDetails` (ou son prolongement) en `application/problem+json`.
 
     FastAPI rattache un modèle de réponse au type de contenu de la route (`application/json`) et décrit
     le `422` d'une route qui ne le déclare pas par son propre `HTTPValidationError` : aucun des deux
@@ -99,12 +99,15 @@ def _problemes_en_problem_json(contrat: dict[str, Any]) -> None:
     schemas = contrat.setdefault("components", {}).setdefault("schemas", {})
     for chemin in contrat.get("paths", {}).values():
         for operation in chemin.values():
-            for reponse in operation.get("responses", {}).values():
+            for statut, reponse in operation.get("responses", {}).items():
                 contenu = reponse.get("content", {})
                 schema = contenu.get(JSON, {}).get("schema", {})
                 if schema.get("$ref") in (SCHEMA_DES_ERREURS, SCHEMA_DE_FASTAPI):
                     contenu[MEDIA] = {"schema": {"$ref": SCHEMA_DES_ERREURS}}
                     del contenu[JSON]
+                elif JSON in contenu and statut.isdigit() and int(statut) >= 400:
+                    # Un problème qui porte des champs de plus : son modèle prolonge `ProblemDetails`.
+                    contenu[MEDIA] = contenu.pop(JSON)
     if any(SCHEMA_DES_ERREURS in json.dumps(c) for c in contrat["paths"].values()):
         schemas.update(_schema_problem_details())
     schemas.pop("HTTPValidationError", None)
