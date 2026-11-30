@@ -143,3 +143,14 @@ def reglage_apres(personne: UUID, texte: str, *parametres: Any) -> str | None:
         ligne = cx.execute("select current_setting('popote.budget_accord', true)").fetchone()
         cx.rollback()
     return ligne[0] if ligne else None
+
+
+@pytest.fixture
+def duo(fabrique: Fabrique) -> Foyers:
+    foyer = fabrique.foyer()
+    sam, lea = fabrique.personne(foyer).id, fabrique.personne(foyer).id
+    appelle(sam, "select public.budget_demarre()")
+    ligne = fabrique.admin.execute(
+        "select id from public.budget_seat where household_id = %s order by slot", (foyer,)
+    ).fetchall()
+    return Foyers(fabrique.admin, foyer, sam, lea, foyer, sam, ligne[0][0], ligne[1][0], ligne[0][0])

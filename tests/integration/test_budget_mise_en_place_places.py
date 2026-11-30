@@ -162,17 +162,6 @@ def test_le_second_membre_qui_arrive_apres_la_pause_rouvre_revenus_et_partage(fa
 # ── le revenu, le brouillon ───────────────────────────────────────────────────────────────────────
 
 
-@pytest.fixture
-def duo(fabrique: Fabrique) -> Foyers:
-    foyer = fabrique.foyer()
-    sam, lea = fabrique.personne(foyer).id, fabrique.personne(foyer).id
-    appelle(sam, DEMARRE)
-    ligne = fabrique.admin.execute(
-        "select id from public.budget_seat where household_id = %s order by slot", (foyer,)
-    ).fetchall()
-    return Foyers(fabrique.admin, foyer, sam, lea, foyer, sam, ligne[0][0], ligne[1][0], ligne[0][0])
-
-
 def test_le_revenu_se_pose_par_sa_personne_ou_par_l_auteur_tant_que_l_autre_n_a_rien_confirme(
     duo: Foyers,
 ) -> None:
