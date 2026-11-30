@@ -227,6 +227,33 @@ def exige_if_match(request: Request, etag_actuel: str) -> None:
         raise _precondition_echouee(etag_actuel)
 
 
+_VERSION_LUE = re.compile(r"v([0-9]{1,9})")
+
+
+def exige_une_version(request: Request) -> int:
+    """Pour `PUT`, `PATCH`, `DELETE` dont la base juge la version : celle que le client dit avoir lue.
+
+    `If-Match: "v3"` rend 3 ; la base compare sous verrou et refuse une version périmée (le client reçoit
+    alors la ressource à jour, plus fidèle qu'un `412` sans corps). Absent : `428` ; ni `*`, ni étiquette
+    faible, ni liste, ni autre forme que `"v<entier>"` : `400`.
+    """
+    if not request.headers.getlist("if-match"):
+        raise Probleme(
+            428,
+            "precondition_requise",
+            "Cette modification exige l'en-tête If-Match avec la version que vous avez lue.",
+        )
+    condition = _lire(request, "If-Match")
+    assert condition is not None  # noqa: S101  # l'en-tête est présent : `_lire` rend une condition
+    if len(condition.etiquettes) == 1 and not condition.etoile and not condition.etiquettes[0].faible:
+        lue = _VERSION_LUE.fullmatch(condition.etiquettes[0].opaque)
+        if lue:
+            return int(lue.group(1))
+    raise Probleme(
+        400, "requete_mal_formee", 'L\'en-tête If-Match doit porter une version, par exemple "v3".'
+    )
+
+
 def repond_ou_304(
     request: Request,
     etag: str,

@@ -344,3 +344,24 @@ async def test_un_pointeur_de_256_caracteres_est_conserve() -> None:
     cle = "k" * 255  # "/" + 255 caractères = 256
     r = await poste("/api/_test/dictionnaire", json={cle: "x"})
     assert r.json()["errors"][0]["pointer"] == "/" + cle
+
+
+async def test_un_probleme_porte_ses_extensions() -> None:
+    app = create_app(reglages("local"))
+
+    @app.get("/api/_test/extension")
+    async def extension() -> None:
+        raise Probleme(409, "plan_perime", "Périmé.", extensions={"draft": {"plan_version": 4}})
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
+        r = await c.get("/api/_test/extension")
+    assert r.status_code == 409
+    assert r.json()["draft"] == {"plan_version": 4}
+    assert r.json()["code"] == "plan_perime"
+
+
+@pytest.mark.parametrize("champ", ["code", "status", "detail", "type", "title", "instance", "errors"])
+def test_une_extension_ne_remplace_pas_un_champ_du_probleme(champ: str) -> None:
+    requete = Request({"type": "http", "headers": [], "method": "GET", "path": "/", "query_string": b""})
+    with pytest.raises(ValueError, match="extension"):
+        reponse(requete, 409, "conflit", "Conflit.", extensions={champ: "autre"})

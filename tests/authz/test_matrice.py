@@ -34,11 +34,14 @@ from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 
-def _entetes(methode: str, cas: "Cas | None" = None) -> dict[str, str]:
+def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = None) -> dict[str, str]:
     """La garde d'origine ne regarde que les écritures ; un `POST` à effet porte sa clé d'idempotence."""
-    if methode == "GET":
-        return {}
-    return ECRITURE | ({"Idempotency-Key": '"matrice"'} if cas and cas.avec_cle_d_idempotence else {})
+    en_tetes = {} if methode == "GET" else ECRITURE
+    if cas and cas.avec_cle_d_idempotence:
+        en_tetes = en_tetes | {"Idempotency-Key": '"matrice"'}
+    if cas and cas.entetes and monde:
+        en_tetes = en_tetes | cas.entetes(monde)
+    return en_tetes
 
 
 MOT_DE_PASSE_DE_MOI = "le-mot-de-passe-de-moi-1234"
@@ -53,6 +56,9 @@ class Monde:
     a_viser: UUID  # une session de `moi`, autre que celle qui sert de cookie
     invitation: UUID  # un lien en attente du foyer de `moi`
     cle: UUID  # une clé d'accès de `moi`
+    place: UUID  # la place de `moi` dans le budget de son foyer
+    charge: UUID  # une charge du budget de son foyer
+    version_du_plan: int
 
 
 @dataclass(frozen=True)
@@ -62,6 +68,7 @@ class Cas:
     chez_un_autre_foyer: Callable[[Monde, httpx.Response], None]
     corps: Callable[[Monde], dict[str, Any]] | None = None  # le corps JSON d'une écriture, le même pour tous
     avec_cle_d_idempotence: bool = False  # un `POST` à effet exige `Idempotency-Key`
+    entetes: Callable[[Monde], dict[str, str]] | None = None  # en-têtes de plus (`If-Match`)
 
 
 def _me_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -229,6 +236,96 @@ def _cle_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert len(reponse.json()["themes"]) == 7
+
+
+def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [c["id"] for c in reponse.json()["charges"]] == [str(monde.charge)]
+    assert [p["id"] for p in reponse.json()["places"] if p["is_me"]] == [str(monde.place)]
+
+
+def _budget_brouillon_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Du foyer » : l'autre foyer lit son propre brouillon, vide, et rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["charges"] == []
+    assert str(monde.charge) not in reponse.text
+    assert str(monde.place) not in reponse.text
+
+
+def _budget_place_posee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["display_name"] == "Léa"
+
+
+def _budget_revenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["seat_id"] == str(monde.place)
+
+
+def _budget_place_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une place désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "place_introuvable"
+    assert str(monde.place) not in reponse.text
+
+
+def _budget_charges_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [c["id"] for c in reponse.json()["items"]] == [str(monde.charge)]
+
+
+def _budget_charges_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.charge) not in reponse.text
+
+
+def _budget_charge_posee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["outcome"] == "created"
+
+
+def _budget_charge_corrigee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.charge)
+    assert reponse.json()["label"] == "Courant"
+
+
+def _budget_charge_retiree(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _budget_charge_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une charge désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "charge_introuvable"
+    assert str(monde.charge) not in reponse.text
+
+
+def _version_du_plan(monde: Monde) -> dict[str, str]:
+    return {"If-Match": f'"v{monde.version_du_plan}"'}
+
+
+def _version_de_la_charge(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
+
+
+def _une_charge(_: Monde) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "scope": "shared",
+        "label": "Internet",
+        "code": "internet",
+        "theme": 1,
+        "amount": {"amount_cents": 3000, "currency": "EUR"},
+        "period": "month",
+        "nature": "fixed",
+    }
+
+
 MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
     ("DELETE", "/api/v1/me"): Cas(
@@ -294,6 +391,50 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/budget/catalog"): Cas(
+        lambda _: "/api/v1/budget/catalog", _budget_catalogue, _budget_catalogue
+    ),
+    ("GET", "/api/v1/budget/setup"): Cas(
+        lambda _: "/api/v1/budget/setup", _budget_brouillon_chez_moi, _budget_brouillon_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/budget/seats"): Cas(
+        lambda _: "/api/v1/budget/seats",
+        _budget_place_posee,
+        _budget_place_posee,
+        lambda _: {"id": str(uuid4()), "display_name": "Léa"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/budget/seats/{seat_id}/income"): Cas(
+        lambda monde: f"/api/v1/budget/seats/{monde.place}/income",
+        _budget_revenu_chez_moi,
+        _budget_place_introuvable,
+        lambda _: {"amount": {"amount_cents": 260000, "currency": "EUR"}},
+        entetes=_version_du_plan,
+    ),
+    ("GET", "/api/v1/budget/charges"): Cas(
+        lambda _: "/api/v1/budget/charges", _budget_charges_chez_moi, _budget_charges_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/budget/charges"): Cas(
+        lambda _: "/api/v1/budget/charges",
+        _budget_charge_posee,
+        _budget_charge_posee,
+        _une_charge,
+        avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/budget/charges/{id}"): Cas(
+        lambda monde: f"/api/v1/budget/charges/{monde.charge}",
+        _budget_charge_corrigee,
+        _budget_charge_introuvable,
+        lambda _: {"label": "Courant"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_la_charge,
+    ),
+    ("DELETE", "/api/v1/budget/charges/{id}"): Cas(
+        lambda monde: f"/api/v1/budget/charges/{monde.charge}",
+        _budget_charge_retiree,
+        _budget_charge_introuvable,
+        entetes=_version_de_la_charge,
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -350,6 +491,29 @@ class AuthSansEffet:
         return None
 
 
+def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int]:
+    """Le plan du foyer de `moi`, sa place et une charge : ce que les routes du Budget désignent."""
+    admin = fabrique.admin
+    admin.execute(
+        "insert into public.budget_plan (household_id, author_id) values (%s, %s)", (moi.foyer_id, moi.id)
+    )
+    place = admin.execute(
+        "insert into public.budget_seat (household_id, slot, person_id) values (%s, 1, %s) returning id",
+        (moi.foyer_id, moi.id),
+    ).fetchone()
+    charge = admin.execute(
+        "insert into public.budget_charge (id, household_id, scope, label, code, theme, amount_cents, period,"
+        " nature, natural_key) values (gen_random_uuid(), %s, 'shared', 'Électricité', 'electricity', 1,"
+        " 6500, 'month', 'fixed', 'c:electricity') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    version = admin.execute(
+        "select version from public.budget_plan where household_id = %s", (moi.foyer_id,)
+    ).fetchone()
+    assert place is not None and charge is not None and version is not None
+    return place[0], charge[0], version[0]
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -364,12 +528,16 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, hashlib.sha256(uuid4().bytes).digest()),
     ).fetchone()
     assert lien is not None
+    place, charge, version = _budget_de(fabrique, moi)
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
         a_viser=fabrique.session(moi.id).id,
         invitation=lien[0],
         cle=fabrique.cle(moi.id),
+        place=place,
+        charge=charge,
+        version_du_plan=version,
     )
 
 
@@ -401,7 +569,7 @@ class TestMatriceParRoute:
         reponse = await client.request(
             methode,
             cas.chemin(monde),
-            headers=cookie(fabrique.session(monde.moi.id)) | _entetes(methode, cas),
+            headers=cookie(fabrique.session(monde.moi.id)) | _entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
         )
         cas.chez_moi(monde, reponse)
@@ -413,7 +581,7 @@ class TestMatriceParRoute:
         reponse = await client.request(
             methode,
             cas.chemin(monde),
-            headers=cookie(fabrique.session(monde.autre.id)) | _entetes(methode, cas),
+            headers=cookie(fabrique.session(monde.autre.id)) | _entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
         )
         cas.chez_un_autre_foyer(monde, reponse)
@@ -425,7 +593,7 @@ class TestMatriceParRoute:
         reponse = await client.request(
             methode,
             cas.chemin(monde),
-            headers=_entetes(methode, cas),
+            headers=_entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
         )
         assert reponse.status_code == 401

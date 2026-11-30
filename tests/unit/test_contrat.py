@@ -62,7 +62,9 @@ def test_toute_erreur_documentee_est_un_probleme_json() -> None:
     assert len(erreurs) > 3  # la garde ne passe pas à vide
     for operation, statut, reponse in erreurs:
         assert list(reponse["content"]) == [MEDIA], f"{operation} {statut}"
-        assert reponse["content"][MEDIA]["schema"] == {"$ref": "#/components/schemas/ProblemDetails"}
+        nom = reponse["content"][MEDIA]["schema"]["$ref"].rsplit("/", 1)[-1]
+        champs = set(contrat["components"]["schemas"][nom]["properties"])
+        assert set(ProblemDetails.model_fields) <= champs, f"{operation} {statut}"
 
 
 def test_le_422_de_fastapi_est_remplace_par_problem_details_partout() -> None:
@@ -183,3 +185,19 @@ def test_les_erreurs_communes_ne_remplacent_pas_la_declaration_d_une_route() -> 
     reponse = app.openapi()["paths"]["/api/_test/propre"]["get"]["responses"]["429"]
     assert reponse["description"] == "Le refus de cette route"
     assert {"Retry-After", "RateLimit", "RateLimit-Policy"} <= set(reponse["headers"])
+
+
+class ProblemeAvecBrouillon(ProblemDetails):
+    brouillon: dict[str, int]
+
+
+def test_un_probleme_qui_prolonge_problem_details_est_servi_en_problem_json() -> None:
+    app = create_app(reglages("local"))
+
+    @app.put("/api/_test/prolonge", responses={409: {"model": ProblemeAvecBrouillon}})
+    async def prolonge() -> dict[str, str]:
+        return {}
+
+    reponse = app.openapi()["paths"]["/api/_test/prolonge"]["put"]["responses"]["409"]
+    assert list(reponse["content"]) == [MEDIA]
+    assert reponse["content"][MEDIA]["schema"]["$ref"].endswith("/ProblemeAvecBrouillon")
