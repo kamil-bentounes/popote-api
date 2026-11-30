@@ -1,6 +1,7 @@
 """L'envoi des mails, derrière une interface (0.4bis S3 ; l'envoi réel vient avec S4).
 
-Le reste de l'application ne connaît que `EnvoiMail` : deux messages, le code de connexion et l'invitation.
+Le reste de l'application ne connaît que `EnvoiMail` : trois messages, le code de connexion, l'invitation
+et l'avis de sécurité.
 Un message ne se retrouve JAMAIS dans un journal : le code et le lien sont des secrets, l'adresse est une
 donnée personnelle (`__repr__` les masque, et les journaux de ce module ne nomment que le type d'une erreur).
 
@@ -29,6 +30,7 @@ from typing import Literal, Protocol, assert_never
 from popote_api.config import MailProvider, Settings
 from popote_api.infra import mails_textes as textes
 from popote_api.infra.mails_textes import Enveloppe, destinataire_valide
+from popote_api.security.appareil import NAVIGATEURS, SYSTEMES, Appareil
 
 journal = logging.getLogger(__name__)
 CHIFFRES_DU_CODE = re.compile(r"[0-9]{6}")
@@ -99,6 +101,39 @@ class MessageInvitation:
         return "MessageInvitation(destinataire=…, prenom_invite=…, prenom_hote=…, lien=…, expire_le=…)"
 
 
+class GenreDAvis(StrEnum):
+    connexion_par_code = "connexion_par_code"
+    cle_ajoutee = "cle_ajoutee"
+    cle_supprimee = "cle_supprimee"
+
+
+@dataclass(frozen=True, slots=True)
+class MessageAvis:
+    """L'avis de sécurité : ce qui vient de se passer sur le compte, quand (avec fuseau), sur quel appareil.
+
+    L'appareil est une famille de navigateur et de système (`resume_agent`), jamais l'adresse IP ni le
+    texte de l'agent.
+    """
+
+    destinataire: str
+    genre: GenreDAvis
+    appareil: Appareil
+    quand: datetime
+
+    def __post_init__(self) -> None:
+        if not destinataire_valide(self.destinataire):
+            raise ValueError("MessageAvis : destinataire : une seule adresse, forme stricte")
+        if not isinstance(self.genre, GenreDAvis):
+            raise ValueError("MessageAvis : genre hors de la liste fermée")
+        if self.appareil.navigateur not in NAVIGATEURS or self.appareil.systeme not in SYSTEMES:
+            raise ValueError("MessageAvis : famille de navigateur ou de système inconnue")
+        if not isinstance(self.quand, datetime) or self.quand.utcoffset() is None:
+            raise ValueError("MessageAvis : quand est une date avec fuseau horaire")
+
+    def __repr__(self) -> str:
+        return "MessageAvis(destinataire=…, genre=…, appareil=…, quand=…)"
+
+
 def _correspond(motif: re.Pattern[str], valeur: object) -> bool:
     return isinstance(valeur, str) and motif.fullmatch(valeur) is not None
 
@@ -110,6 +145,9 @@ class EnvoiMail(Protocol):
     async def envoie_l_invitation(self, message: MessageInvitation) -> None:
         """Lève `MailIndisponible` si le message n'est pas parti."""
 
+    async def envoie_l_avis(self, message: MessageAvis) -> None:
+        """Lève `MailIndisponible` si le message n'est pas parti."""
+
 
 @dataclass(slots=True)
 class BoiteDeTest:
@@ -117,6 +155,7 @@ class BoiteDeTest:
 
     codes: list[MessageCode] = field(default_factory=list)
     invitations: list[MessageInvitation] = field(default_factory=list)
+    avis: list[MessageAvis] = field(default_factory=list)
     en_panne: bool = (
         False  # vrai : chaque envoi lève `MailIndisponible`, comme un fournisseur qui ne répond plus
     )
@@ -128,6 +167,10 @@ class BoiteDeTest:
     async def envoie_l_invitation(self, message: MessageInvitation) -> None:
         self._verifie_la_panne()
         self.invitations.append(message)
+
+    async def envoie_l_avis(self, message: MessageAvis) -> None:
+        self._verifie_la_panne()
+        self.avis.append(message)
 
     def _verifie_la_panne(self) -> None:
         if self.en_panne:
@@ -143,11 +186,14 @@ class MailAbsent:
     async def envoie_l_invitation(self, message: MessageInvitation) -> None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
+    async def envoie_l_avis(self, message: MessageAvis) -> None:
+        raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
+
 
 class EnvoiParEnveloppe(ABC):
     """Base de toute réalisation qui envoie pour de bon : elle ne voit QUE l'`Enveloppe`.
 
-    Les deux méthodes de `EnvoiMail` rendent l'enveloppe par `mails_textes` (objet constant, texte,
+    Les trois méthodes de `EnvoiMail` rendent l'enveloppe par `mails_textes` (objet constant, texte,
     destinataire strict, lien d'une origine du front) et la passent à `_transmet`, que la réalisation écrit :
     elle n'a ni le code, ni le lien, ni le prénom sous les yeux, donc ne peut pas les mettre dans l'objet.
     """
@@ -160,6 +206,9 @@ class EnvoiParEnveloppe(ABC):
 
     async def envoie_l_invitation(self, message: MessageInvitation) -> None:
         await self._transmet(textes.enveloppe_de_l_invitation(message, self._origines))
+
+    async def envoie_l_avis(self, message: MessageAvis) -> None:
+        await self._transmet(textes.enveloppe_de_l_avis(message))
 
     @abstractmethod
     async def _transmet(self, enveloppe: Enveloppe) -> None:
@@ -186,20 +235,22 @@ class TypeDeMail(StrEnum):
 
     code = "code"
     invitation = "invitation"
+    avis = "avis"
 
 
 # Sous les 25 s de la requête (`limites.DELAI_SECONDES`) et au-dessus des 15 s de l'envoi réel (S4) : un envoi
 # bloqué ne garde jamais la tâche ni sa connexion au-delà.
 DELAI_D_UN_ENVOI_S = 20.0
-# Ce qu'un appelant écrit : l'énumération, ou ses deux littéraux (convertis et vérifiés à l'exécution).
-Sorte = TypeDeMail | Literal["code", "invitation"]
+# Ce qu'un appelant écrit : l'énumération, ou ses trois littéraux (convertis et vérifiés à l'exécution).
+Sorte = TypeDeMail | Literal["code", "invitation", "avis"]
 MESSAGE_PAR_SORTE: dict[TypeDeMail, type] = {
     TypeDeMail.code: MessageCode,
     TypeDeMail.invitation: MessageInvitation,
+    TypeDeMail.avis: MessageAvis,
 }
 
 
-async def envoie_sans_remonter[Message: (MessageCode, MessageInvitation)](
+async def envoie_sans_remonter[Message: (MessageCode, MessageInvitation, MessageAvis)](
     envoyer: Callable[[Message], Awaitable[None]], message: Message, quoi: Sorte
 ) -> bool:
     """Envoie un message APRÈS la réponse : vrai s'il est parti, faux s'il a échoué (journalisé).
