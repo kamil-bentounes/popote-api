@@ -13,6 +13,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
+from _connexions import DSN_API, connecte
 from _fabrique import Fabrique
 from psycopg import sql
 
@@ -113,3 +114,32 @@ def change_l_etat(foyers: Foyers, vers: str) -> None:
         CHANGE_L_ETAT,
         (vers, foyers.a),
     )
+
+
+def appelle(personne: UUID, texte: str, *parametres: Any) -> dict[str, Any]:
+    """Appelle une fonction publique du Budget comme l'API : rôle `authenticated`, identité de la personne."""
+    with connecte(DSN_API) as cx:
+        cx.execute("set local role authenticated")
+        cx.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": str(personne), "role": "authenticated"}),),
+        )
+        ligne = cx.execute(texte, parametres).fetchone()
+        cx.commit()
+    assert ligne is not None
+    resultat: dict[str, Any] = ligne[0]
+    return resultat
+
+
+def reglage_apres(personne: UUID, texte: str, *parametres: Any) -> str | None:
+    """La valeur de `popote.budget_accord` dans la même transaction, juste après l'appel."""
+    with connecte(DSN_API) as cx:
+        cx.execute("set local role authenticated")
+        cx.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": str(personne), "role": "authenticated"}),),
+        )
+        cx.execute(texte, parametres)
+        ligne = cx.execute("select current_setting('popote.budget_accord', true)").fetchone()
+        cx.rollback()
+    return ligne[0] if ligne else None

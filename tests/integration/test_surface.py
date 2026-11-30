@@ -154,6 +154,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_avance_la_version()": set(),
     "private.budget_avance_la_version_d_une_charge()": set(),
     "private.budget_peut_dire_le_revenu(uuid, uuid, timestamptz, uuid)": set(),
+    "private.budget_accord(boolean)": set(),
+    "private.budget_lie_les_membres(uuid, uuid)": set(),
+    "public.budget_demarre()": {"authenticated"},
+    "public.budget_pose_une_place(uuid, text)": {"authenticated"},
+    "public.budget_lie_mon_siege()": {"authenticated"},
+    "public.budget_pose_un_revenu(uuid, bigint, integer)": {"authenticated"},
+    "public.budget_avance_le_brouillon(integer, jsonb)": {"authenticated"},
+    "public.budget_accepte(integer)": {"authenticated"},
     "private.purge_defis_anonymes(timestamptz, integer)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
