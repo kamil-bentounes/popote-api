@@ -43,8 +43,12 @@ from popote_api.pagination import (
     parametres_de_page,
 )
 from popote_api.schemas.budget_mise_en_place import (
+    AccordDonne,
+    AccordRendu,
+    BrouillonAvance,
     Catalogue,
     ChangementDeCharge,
+    ChangementDuBrouillon,
     Charge,
     ChargeDite,
     ChargePosee,
@@ -101,6 +105,10 @@ LIT_LES_CHARGES: Final[LiteralString] = (
     f"select {CHAMPS_DE_CHARGE} from public.budget_charge order by created_at, id"  # noqa: S608  # constante
 )
 LIT_LES_TOTAUX: Final[LiteralString] = "select public.budget_totaux() as resultat"
+AVANCE_LE_BROUILLON: Final[LiteralString] = (
+    "select public.budget_avance_le_brouillon(%s::int, %s::jsonb) as resultat"
+)
+ACCEPTE: Final[LiteralString] = "select public.budget_accepte(%s::int) as resultat"
 POSE_UNE_PLACE: Final[LiteralString] = "select public.budget_pose_une_place(%s::uuid, %s::text) as resultat"
 POSE_UN_REVENU: Final[LiteralString] = (
     "select public.budget_pose_un_revenu(%s::uuid, %s::bigint, %s::int) as resultat"
@@ -136,7 +144,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "plan_non_modifiable",
         "Le budget n'est plus un brouillon : ce changement n'est plus possible ici.",
     ),
-    "plan_non_pose": (409, "plan_non_pose", "Le budget n'est pas encore posé : il n'y a rien à accepter."),
+    "plan_non_pose": (409, "plan_non_pose", "Le budget n'est pas posé : il n'y a rien à accepter."),
     "plan_incomplet": (
         422,
         "budget_incomplet",
@@ -612,3 +620,72 @@ async def retire_une_charge(id: UUID, request: Request, personne: PersonneDuBudg
     if resultat["status"] != "ok":
         raise _refus_de_charge(resultat)
     return Response(status_code=204)
+
+
+# ── Le brouillon et l'accord de l'autre ──────────────────────────────────────────────────────────
+
+NOMS_DU_BROUILLON: Final = {"step": "draft_step", "theme": "draft_theme"}
+
+
+@router.patch(
+    "/plan",
+    operation_id="update_budget_plan",
+    summary="Dire où en est le brouillon : l'étape et le thème",
+    description=(
+        "JSON Merge Patch : une clé absente ne change rien, `null` l'efface. "
+        '`If-Match: "v<plan_version>"` ; version périmée : `409 plan_perime` avec le brouillon. '
+        "Fermer l'écran avant la validation ne pose rien : le brouillon reste `drafting` et se reprend à "
+        "cette étape sur n'importe quel appareil. Le plan posé ne se change plus ici "
+        "(`409 plan_non_modifiable`)."
+    ),
+    response_model=BrouillonAvance,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": {"ETag": {"description": "La version du plan.", "schema": {"type": "string"}}}},
+        409: {"model": ProblemePlanPerime, "description": "Le plan est périmé (`plan_perime`) ou posé."},
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def avance_le_brouillon(
+    corps: ChangementDuBrouillon, request: Request, response: Response, personne: PersonneDuBudget
+) -> BrouillonAvance:
+    version = exige_une_version(request)
+    changements = {NOMS_DU_BROUILLON[nom]: getattr(corps, nom) for nom in corps.model_fields_set}
+    resultat = await _appelle(personne, AVANCE_LE_BROUILLON, (version, Jsonb(changements)))
+    await _verifie_le_plan(personne, resultat)
+    await personne.curseur.execute(LIT_LE_PLAN_COURANT)
+    plan = await personne.curseur.fetchone()
+    assert plan is not None  # noqa: S101  # `personne_du_budget` a posé le plan
+    response.headers["ETag"] = etag_de_version(plan["version"])
+    return BrouillonAvance(plan_version=plan["version"], step=plan["draft_step"], theme=plan["draft_theme"])
+
+
+@router.post(
+    "/acceptances",
+    operation_id="create_budget_acceptance",
+    summary="Dire « D'accord » au budget posé par l'autre, la première fois",
+    description=(
+        "Confirme le revenu et la part de la personne qui répond. `plan_version` est celle du "
+        "récapitulatif affiché : périmée, `409 plan_perime` avec le brouillon. `201` la première fois, "
+        "`200` si la personne avait déjà accepté (rien ne change). Le budget doit être posé "
+        "(`409 plan_non_pose`) et complet (`422 budget_incomplet`)."
+    ),
+    status_code=201,
+    response_model=AccordRendu,
+    responses={
+        200: {"model": AccordRendu, "description": "Déjà d'accord : rien ne change."},
+        409: {
+            "model": ProblemePlanPerime,
+            "description": "Le plan est périmé (`plan_perime`) ou pas encore posé.",
+        },
+        **reponses_erreur(403, 422),
+    },
+)
+async def donne_son_accord(corps: AccordDonne, response: Response, personne: PersonneDuBudget) -> AccordRendu:
+    resultat = await _appelle(personne, ACCEPTE, (corps.plan_version,))
+    await _verifie_le_plan(personne, resultat)
+    if resultat["already_accepted"]:
+        response.status_code = 200
+    return AccordRendu(
+        already_accepted=resultat["already_accepted"], transfers_from=resultat["transfers_from"]
+    )

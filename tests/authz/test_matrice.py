@@ -305,6 +305,26 @@ def _budget_charge_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.charge) not in reponse.text
 
 
+def _budget_brouillon_avance(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["step"] == "charges"
+
+
+def _budget_brouillon_perime_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # La version de `moi` n'est pas celle de l'autre foyer : il reçoit SON brouillon, jamais le mien.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "plan_perime"
+    assert reponse.json()["draft"]["charges"] == []
+    assert str(monde.charge) not in reponse.text
+    assert str(monde.place) not in reponse.text
+
+
+def _budget_rien_a_accepter(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "plan_non_pose"
+    assert str(monde.place) not in reponse.text
+
+
 def _version_du_plan(monde: Monde) -> dict[str, str]:
     return {"If-Match": f'"v{monde.version_du_plan}"'}
 
@@ -410,6 +430,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_place_introuvable,
         lambda _: {"amount": {"amount_cents": 260000, "currency": "EUR"}},
         entetes=_version_du_plan,
+    ),
+    ("PATCH", "/api/v1/budget/plan"): Cas(
+        lambda _: "/api/v1/budget/plan",
+        _budget_brouillon_avance,
+        _budget_brouillon_perime_chez_un_autre_foyer,
+        lambda _: {"step": "charges"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_du_plan,
+    ),
+    ("POST", "/api/v1/budget/acceptances"): Cas(
+        lambda _: "/api/v1/budget/acceptances",
+        _budget_rien_a_accepter,
+        _budget_rien_a_accepter,
+        lambda _: {"plan_version": 1},
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/budget/charges"): Cas(
         lambda _: "/api/v1/budget/charges", _budget_charges_chez_moi, _budget_charges_chez_un_autre_foyer

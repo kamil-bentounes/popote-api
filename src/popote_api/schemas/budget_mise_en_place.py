@@ -4,6 +4,7 @@ Les montants sont des `Montant` (centimes entiers, euro). Les libellés et les p
 ils ressortent tels qu'ils sont entrés, jamais interprétés.
 """
 
+from datetime import date
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -94,6 +95,19 @@ class ChangementDeCharge(Entree):
     period: Periode | None = None
     due_month: int | None = Field(None, ge=1, le=12)
     nature: Nature | None = None
+
+
+class ChangementDuBrouillon(Entree):
+    """Un JSON Merge Patch du brouillon : l'étape et le thème où la personne en est ; `null` les efface."""
+
+    step: Etape | None = None
+    theme: int | None = Field(None, ge=1, le=7)
+
+
+class AccordDonne(Entree):
+    plan_version: int = Field(
+        ge=1, description="La version du récapitulatif que la personne a sous les yeux."
+    )
 
 
 class Charge(Sortie):
@@ -187,6 +201,21 @@ class RevenuPose(Sortie):
     seat_id: UUID
     income: Montant
     plan_version: int
+
+
+class BrouillonAvance(Sortie):
+    plan_version: int
+    step: Etape | None
+    theme: int | None
+
+
+class AccordRendu(Sortie):
+    already_accepted: bool = Field(
+        description="Vrai si la personne avait déjà dit « D'accord » : rien ne change."
+    )
+    transfers_from: date | None = Field(
+        description="Le 1er jour où les virements commencent, une fois les deux d'accord."
+    )
 
 
 class PastilleDuCatalogue(Sortie):
