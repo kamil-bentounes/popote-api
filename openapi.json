@@ -3349,7 +3349,7 @@
         ]
       },
       "post": {
-        "description": "Vérifie la réponse de `navigator.credentials.create()` contre le défi demandé (à usage unique, lié à la personne et à la session) et écrit la clé. Preuve de moins de 5 minutes exigée, de nouveau à l'écriture (`403 reauthentification_requise`). `422 cle_refusee` : réponse fausse, défi inconnu, échu ou déjà servi. Dix clés au plus (`409 trop_de_cles`) ; un identifiant de clé est unique pour tout le monde (`409 cle_deja_enregistree`). Sans nom : « Clé du JJ/MM/AAAA ».",
+        "description": "Vérifie la réponse de `navigator.credentials.create()` contre le défi demandé (à usage unique, lié à la personne et à la session) et écrit la clé. Preuve de moins de 5 minutes exigée, de nouveau à l'écriture (`403 reauthentification_requise`). `422 cle_refusee` : réponse fausse, défi inconnu, échu ou déjà servi. Dix clés au plus (`409 trop_de_cles`) ; un identifiant de clé est unique pour tout le monde (`409 cle_deja_enregistree`). Sans nom : « Clé du JJ/MM/AAAA ». Un avis part par mail après la réponse.",
         "operationId": "register_my_passkey",
         "parameters": [
           {
@@ -3636,7 +3636,7 @@
     },
     "/api/v1/me/passkeys/{id}": {
       "delete": {
-        "description": "Supprime la clé et ferme les sessions qu'elle a ouvertes (les autres restent) : une clé compromise s'invalide aussitôt. Preuve de moins de 5 minutes exigée, de nouveau sous le verrou (`403 reauthentification_requise`). Supprimer la dernière clé est permis : le code reçu par mail reste. Une clé d'une autre personne ou inconnue est un `404` (la supprimer deux fois aussi). Si la session qui fait la requête avait été ouverte par cette clé, elle est fermée et le cookie est vidé. Pas d'`Idempotency-Key` : la suppression est naturellement idempotente.",
+        "description": "Supprime la clé et ferme les sessions qu'elle a ouvertes (les autres restent) : une clé compromise s'invalide aussitôt. Preuve de moins de 5 minutes exigée, de nouveau sous le verrou (`403 reauthentification_requise`). Supprimer la dernière clé est permis : le code reçu par mail reste. Une clé d'une autre personne ou inconnue est un `404` (la supprimer deux fois aussi). Si la session qui fait la requête avait été ouverte par cette clé, elle est fermée et le cookie est vidé. Un avis part par mail après la réponse. Pas d'`Idempotency-Key` : la suppression est naturellement idempotente.",
         "operationId": "delete_my_passkey",
         "parameters": [
           {
@@ -5431,7 +5431,7 @@
     },
     "/api/v1/sessions": {
       "post": {
-        "description": "Ouvre une session avec le code à six chiffres demandé par `POST /login-codes` (`method` : `email_code`) ou avec la réponse de `navigator.credentials.get()` aux options de `POST /passkey-challenges` (`method` : `passkey`, 16 Kio au plus, aucune adresse). Le jeton n'est jamais dans le corps : il est posé dans le cookie `__Host-popote_session` (HttpOnly, Secure, SameSite=Lax). Un seul refus pour tout ce qui n'est pas un code valable (`401 code_incorrect` : mêmes statut, corps et en-têtes, jamais de cookie) ; cinq essais par compte et par code, un code ne sert qu'une fois ; une seule réponse aussi pour tout ce qui n'est pas une clé valable (`401 cle_refusee`) ; au-delà des limites (20 vérifications de clé par IP et par 15 minutes), `429` sans aucune vérification. Sans `Idempotency-Key` : chaque connexion réussie ouvre une session neuve.",
+        "description": "Ouvre une session avec le code à six chiffres demandé par `POST /login-codes` (`method` : `email_code`) ou avec la réponse de `navigator.credentials.get()` aux options de `POST /passkey-challenges` (`method` : `passkey`, 16 Kio au plus, aucune adresse). Le jeton n'est jamais dans le corps : il est posé dans le cookie `__Host-popote_session` (HttpOnly, Secure, SameSite=Lax). Un seul refus pour tout ce qui n'est pas un code valable (`401 code_incorrect` : mêmes statut, corps et en-têtes, jamais de cookie) ; cinq essais par compte et par code, un code ne sert qu'une fois ; une seule réponse aussi pour tout ce qui n'est pas une clé valable (`401 cle_refusee`) ; au-delà des limites (20 vérifications de clé par IP et par 15 minutes), `429` sans aucune vérification. Sans `Idempotency-Key` : chaque connexion réussie ouvre une session neuve. Une connexion par code sur un compte qui a une clé d'accès envoie un avis par mail APRÈS la réponse.",
         "operationId": "create_session",
         "requestBody": {
           "content": {
