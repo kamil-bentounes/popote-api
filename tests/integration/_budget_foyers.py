@@ -1,0 +1,115 @@
+"""Aides des tests de la mise en place du Budget : deux foyers (Sam et Léa ; Eve), leurs places et plans.
+
+Données inventées. Les lignes se posent en administrateur ; les gardes se jouent comme une fonction
+`security definer` (le propriétaire, avec l'identité de l'appelant dans les claims).
+"""
+
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from _fabrique import Fabrique
+from psycopg import sql
+
+Ligne = tuple[Any, ...]
+ZERO = UUID(int=0)
+
+
+@dataclass
+class Foyers:
+    admin: psycopg.Connection[Ligne]
+    a: UUID
+    sam: UUID
+    lea: UUID
+    b: UUID
+    eve: UUID
+    place_sam: UUID
+    place_lea: UUID
+    place_eve: UUID
+
+
+@pytest.fixture
+def foyers(fabrique: Fabrique) -> Foyers:
+    admin = fabrique.admin
+    a, b = fabrique.foyer(), fabrique.foyer()
+    sam, lea, eve = fabrique.personne(a).id, fabrique.personne(a).id, fabrique.personne(b).id
+    admin.execute(
+        "insert into public.budget_plan (household_id, author_id) values (%s, %s), (%s, %s)", (a, sam, b, eve)
+    )
+    places: list[UUID] = []
+    for foyer, slot, personne in ((a, 1, sam), (a, 2, lea), (b, 1, eve)):
+        ligne = admin.execute(
+            "insert into public.budget_seat (household_id, slot, person_id, income_cents)"
+            " values (%s, %s, %s, 260000) returning id",
+            (foyer, slot, personne),
+        ).fetchone()
+        assert ligne is not None
+        places.append(ligne[0])
+    return Foyers(admin, a, sam, lea, b, eve, *places)
+
+
+@contextmanager
+def comme(
+    admin: psycopg.Connection[Ligne],
+    personne: UUID | None,
+    *,
+    accord: bool = False,
+    role: str | None = None,
+    garde: bool = False,
+) -> Iterator[psycopg.Cursor[Ligne]]:
+    """Une transaction comme la personne ; `accord` pose le réglage d'accord ; `garde` la valide."""
+    with admin.transaction(force_rollback=not garde), admin.cursor() as curseur:
+        if personne:
+            curseur.execute(
+                "select set_config('request.jwt.claims', %s, true)",
+                (json.dumps({"sub": str(personne), "role": "authenticated"}),),
+            )
+        if accord:
+            curseur.execute("select set_config('popote.budget_accord', 'on', true)")
+        if role:
+            curseur.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
+        yield curseur
+
+
+def charge(foyers: Foyers, **colonnes: Any) -> tuple[sql.Composed, list[Any]]:
+    valeurs: dict[str, Any] = {
+        "id": uuid4(), "household_id": foyers.a, "scope": "shared", "label": "Internet", "theme": 2,
+        "amount_cents": 3000, "period": "month", "nature": "fixed", "natural_key": "internet",
+    }  # fmt: skip
+    valeurs.update(colonnes)
+    texte = sql.SQL("insert into public.budget_charge ({}) values ({})").format(
+        sql.SQL(", ").join(sql.Identifier(nom) for nom in valeurs),
+        sql.SQL(", ").join(sql.Placeholder() * len(valeurs)),
+    )
+    return texte, list(valeurs.values())
+
+
+def pose(foyers: Foyers, **colonnes: Any) -> UUID:
+    texte, parametres = charge(foyers, **colonnes)
+    foyers.admin.execute(texte, parametres)
+    return UUID(str(parametres[0]))
+
+
+def version_du_plan(foyers: Foyers, foyer: UUID | None = None) -> int:
+    ligne = foyers.admin.execute(
+        "select version from public.budget_plan where household_id = %s", (foyer or foyers.a,)
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0])
+
+
+CHANGE_L_ETAT = (
+    "update public.budget_plan set state = %s, posed_at = coalesce(posed_at, now()) where household_id = %s"
+)
+
+
+def change_l_etat(foyers: Foyers, vers: str) -> None:
+    foyers.admin.execute(
+        CHANGE_L_ETAT,
+        (vers, foyers.a),
+    )

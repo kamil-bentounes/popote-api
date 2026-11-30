@@ -148,6 +148,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
         "private.ouvre_une_session_par_cle"
         "(uuid, bigint, bigint, boolean, boolean, bytea, text, text, bytea, timestamptz, text)"
     ): set(),
+    "private.budget_garde_le_plan()": set(),
+    "private.budget_garde_la_place()": set(),
+    "private.budget_garde_la_charge()": set(),
+    "private.budget_avance_la_version()": set(),
+    "private.budget_avance_la_version_d_une_charge()": set(),
+    "private.budget_peut_dire_le_revenu(uuid, uuid, timestamptz, uuid)": set(),
     "private.purge_defis_anonymes(timestamptz, integer)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
