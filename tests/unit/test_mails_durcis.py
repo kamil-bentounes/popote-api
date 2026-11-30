@@ -79,8 +79,8 @@ async def test_les_deux_noms_litteraux_restent_admis_pour_les_appelants_qui_ecri
     assert await envoie_sans_remonter(boite.envoie_l_invitation, invitation(), "invitation") is True
 
 
-async def test_les_deux_noms_de_la_liste_fermee_sont_admis_et_s_ecrivent_tels_quels() -> None:
-    assert {t.value for t in TypeDeMail} == {"code", "invitation"}
+async def test_les_noms_de_la_liste_fermee_sont_admis_et_s_ecrivent_tels_quels() -> None:
+    assert {t.value for t in TypeDeMail} == {"code", "invitation", "avis"}
     boite = BoiteDeTest()
     assert await envoie_sans_remonter(boite.envoie_le_code, code(), TypeDeMail.code) is True
     assert await envoie_sans_remonter(boite.envoie_l_invitation, invitation(), TypeDeMail.invitation) is True

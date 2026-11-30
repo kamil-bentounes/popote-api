@@ -683,8 +683,8 @@ configuration, journalisation, protection des données.
 
 - Données et traitements en Europe ; liste des sous-traitants tenue (Supabase, hébergeurs, fournisseurs de
   modèles, envoi de mails, Pwned Passwords) avec leurs conditions de conservation vérifiées.
-- **Scaleway Transactional Email** (sous-traitant, Paris, S4) : reçoit l'adresse du destinataire, l'objet, le texte (code ou lien
-  d'invitation) et l'adresse IP émettrice. Selon la documentation de Scaleway (relue le 13/11/2026) : le contenu est effacé à
+- **Scaleway Transactional Email** (sous-traitant, Paris, S4) : reçoit l'adresse du destinataire, l'objet, le texte (code, lien
+  d'invitation, ou avis de sécurité : événement, heure, famille d'appareil) et l'adresse IP émettrice. Selon la documentation de Scaleway (relue le 13/11/2026) : le contenu est effacé à
   l'acceptation par le serveur du destinataire, au premier rebond dur ou après 36 heures d'échecs, avec des sauvegardes chiffrées de
   7 jours ; les métadonnées (dont l'adresse IP émettrice) sont gardées tant que le domaine d'envoi est actif. Le code n'est jamais dans
   l'objet. Sources : `docs/exploitation.md`, « L'envoi réel ».
@@ -826,24 +826,24 @@ sont préfixés (`invitation_ip`, `invitation_link`) : ils ne partagent rien ave
   en base, retirés par S15 : la table `password_reset`, `cree_reinitialisation`, le créneau `reset` (`prend_un_creneau_reinit`)
   et, côté Python, `Empreintes.cle_reinitialisation` (et `_requise`, `ETIQUETTE_REINITIALISATION`), `prendre_un_creneau_de_reinitialisation` et les
   réglages `reinitialisation_essais` et `reinitialisation_fenetre_s`, que plus aucune route n'appelle.
-- **`EnvoiMail`** (`Protocol`) : `envoie_le_code(MessageCode)` et `envoie_l_invitation(MessageInvitation)`. C'est ce que la demande
-  de code (S5) et l'invitation (S12) appellent. Garanties : (1) l'envoi se fait **après** la réponse HTTP (`BackgroundTasks`) :
+- **`EnvoiMail`** (`Protocol`) : `envoie_le_code(MessageCode)`, `envoie_l_invitation(MessageInvitation)` et `envoie_l_avis(MessageAvis)`. C'est ce que la demande
+  de code (S5), l'invitation (S12) et les avis de sécurité (S10b, § 4.19) appellent. Garanties : (1) l'envoi se fait **après** la réponse HTTP (`BackgroundTasks`) :
   un échec ne change jamais la réponse ; (2) un échec lève `MailIndisponible` et rien d'autre ; l'appelant le journalise par son
   type seul ; (3) un retour sans erreur veut dire « accepté par le fournisseur », pas « remis » ; (4) les textes viennent de
   `mails_textes.py`, et **une réalisation n'envoie que l'`Enveloppe`** (destinataire, objet, texte, heure d'expiration d'un code) qu'il rend :
   la base `EnvoiParEnveloppe` rend l'enveloppe et ne passe que celle-ci à `_transmet`, que la réalisation écrit ; seules
-  `enveloppe_du_code` et `enveloppe_de_l_invitation` la fabriquent (cachet privé au module ; tests d'architecture : aucun autre appel,
+  `enveloppe_du_code`, `enveloppe_de_l_invitation` et `enveloppe_de_l_avis` la fabriquent (cachet privé au module ; tests d'architecture : aucun autre appel,
   aucun autre fichier ne nomme le cachet, et un fichier `infra/mail_*.py` ne lit ni `.code`, ni `.lien`, ni un prénom, ni `MessageCode`), l'objet est vérifié contre
   les gabarits d'objet (`objet_admis`) et doit être un `str` exact. Les objets sont fixes, sauf un : celui de l'invitation, « {Hôte}
   t'a gardé une place en cuisine », où l'hôte est le **seul** prénom admis (jamais celui de l'invité), filtré par `prenom_valide`, 30 caractères
   au plus ; refusé, l'objet de repli « Une place t'attend en cuisine » s'applique. Jamais de code ni de lien dans un objet. `envoie_sans_remonter(envoyer,
-  message, quoi)` est l'enveloppe de la tâche d'arrière-plan : `quoi` est un `TypeDeMail` (`code`, `invitation`, ou ces deux littéraux ; liste fermée,
+  message, quoi)` est l'enveloppe de la tâche d'arrière-plan : `quoi` est un `TypeDeMail` (`code`, `invitation`, `avis`, ou ces trois littéraux ; liste fermée,
   vérifiée à l'exécution, appariée au type exact du message : aucune adresse ni aucun code ne peut entrer dans le journal par là) ; elle
   journalise le type de l'erreur seul et borne l'envoi par son propre délai (20 s, sous les 25 s de la requête et au-dessus des 15 s de
   l'envoi réel). **Annulation, délai ou `MailIndisponible(issue_inconnue=True)` (requête partie, réponse perdue) : « issue inconnue »** (le
   fournisseur a pu accepter le mail : le journal ne dit jamais « non envoyé » alors) ; l'annulation repart même si la réalisation l'a
   traduite en erreur.
-- **Les messages** : `MessageCode(destinataire, code, validite_min, expire_le)` (`expire_le` : l'échéance ABSOLUE du code, avec fuseau, fixée à la demande avant la base et jamais recalculée à l'envoi : S4 en fait `send_before` ; le code fait six chiffres ASCII ; le destinataire est **une seule adresse** de grammaire stricte :
+- **Les messages** : `MessageAvis(destinataire, genre, appareil, quand)` est décrit au § 4.19 ; `MessageCode(destinataire, code, validite_min, expire_le)` (`expire_le` : l'échéance ABSOLUE du code, avec fuseau, fixée à la demande avant la base et jamais recalculée à l'envoi : S4 en fait `send_before` ; le code fait six chiffres ASCII ; le destinataire est **une seule adresse** de grammaire stricte :
   ASCII, partie locale de 64 caractères au plus, domaine à point, 254 au plus, ni virgule, ni espace, ni caractère de contrôle ou de
   direction, `infra.comptes.adresse_valide` et un point au domaine ; l'appelant la donne normalisée en minuscules) et `MessageInvitation(destinataire, prenom_invite, prenom_hote, lien, expire_le)` (`expire_le` avec décalage horaire, écrit à
   l'heure de Paris ; le lien est `<origine du front>/invitation#<jeton>` : `enveloppe_de_l_invitation(message, origines)` le refuse si ce n'est pas une origine
@@ -861,7 +861,7 @@ sont préfixés (`invitation_ip`, `invitation_link`) : ils ne partagent rien ave
   qui mêle deux écritures légitimement (hiragana et kanji) reçoit le repli ; le ZWNJ des prénoms persans est refusé ; l'hôte choisit ses
   30 lettres (« Support Popote » passe) : le filtre réduit l'hameçonnage par prénom sans le supprimer (menace F6). Un prénom ne se garde jamais sans ce filtre : S12 l'applique aussi à la saisie.
 - **Les réalisations** : `POPOTE_MAIL_PROVIDER` = `aucun` (défaut ; chaque envoi lève `MailIndisponible`, `MailAbsent`), `local`
-  (`BoiteDeTest`, deux listes `codes` et `invitations`, **local seulement** : refusé ailleurs) ou `scaleway` (S4, ci-dessous).
+  (`BoiteDeTest`, trois listes `codes`, `invitations` et `avis`, **local seulement** : refusé ailleurs) ou `scaleway` (S4, ci-dessous).
   Hors local (`essai`, `prod`), `scaleway` complet est **obligatoire** (S7) : `aucun` ou `local`, ou la clé ou le projet manquant,
   empêche de démarrer ; l'absence de `POPOTE_PUBLIC_BASE_URL` est signalée au démarrage.
 - **L'envoi réel, `infra/mail_scaleway.py` (S4)** : Scaleway Transactional Email, `POST` vers une adresse **écrite en dur** (région
@@ -1113,3 +1113,35 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   emoji à liaison (U+200D) et la jonction sans chasse du persan (U+200C) sont refusées, comme les autres noms d'appareil. (7) Le contrat OpenAPI du `PATCH`
   ne déclare que `application/json` ; le serveur accepte aussi `application/merge-patch+json` (RFC 7396). (8) Le retour arrière de 0155 exige un rôle qui
   contourne la RLS (le `delete` des événements) et que le code qui appelle `mes_cles` et `mes_appareils` soit retiré avant ; il n'est pas rejoué par un test.
+
+### 4.19 Les avis de sécurité par mail (0.4bis S10b, sans migration ; code : `security/avis.py`, `infra/mails.py`, `infra/mails_textes.py`, `api/connexion.py`, `api/cles.py`)
+
+- **Trois événements, trois avis** : une connexion **par code** sur un compte qui a **au moins une clé d'accès** (sans clé, le code est la voie ordinaire : rien
+  ne part) ; une clé **ajoutée** ; une clé **retirée**. Ni la connexion par clé, ni un refus (code faux, preuve périmée, clé inconnue, plafond atteint, rejeu
+  d'une réponse gardée) n'envoient quoi que ce soit.
+- **Après la réponse** (`BackgroundTasks`), donc après la validation de la transaction de la route (`EXIGE_UNE_PERSONNE` est `scope="function"` : la
+  transaction se valide avant l'envoi de la réponse) : une transaction annulée n'envoie rien (testé : à l'envoi, la clé est déjà visible, ou déjà partie, depuis une autre connexion).
+  L'adresse (`mon_email()`) et la présence d'une clé (`mes_cles()`) se lisent dans une transaction à part, `base.personne`. Un échec de lecture ou d'envoi se
+  journalise par son type seul (`Mail (avis) non envoyé : <type>`) et ne change ni le statut ni le cookie.
+- **Contenu** : l'événement, l'heure **à Paris**, la famille de navigateur et de système (`resume_agent`, jamais le texte de l'agent ; un côté inconnu ne
+  s'écrit pas, les deux inconnus donnent « non reconnu » : un iPhone installé n'a souvent pas « Safari/ » dans son agent), « c'est toi : rien à faire », et une
+  marche à suivre **propre au genre** : pour une connexion par code, fermer les sessions puis changer le mot de passe de la boîte mail ; pour une clé ajoutée,
+  **retirer d'abord la clé inconnue** (fermer les sessions ne retire pas les clés, § 4.18), puis fermer les sessions ; pour une clé retirée, fermer les sessions
+  et vérifier ses clés. **Jamais l'adresse IP, un jeton, un code, ni un identifiant de clé** (testé sur le texte, le `repr` et les journaux, par une clé ajoutée et
+  par une connexion par code). Trois objets fixes, sans variable. Le libellé « Mes appareils » est à accorder avec le front (0.5).
+- **Ce que l'avis vaut, et ne vaut pas.** Il part vers la **même boîte** que le code : il voit un attaquant **en relais** (faux site qui relaie le code et obtient une
+  session malgré la clé) et une clé posée avec une session volée ; il **ne voit pas** un voleur de boîte, qui lit l'avis comme le code (risque 1, § 7). C'est la
+  réponse de Popote à NIST SP 800-63B-4 § 4.6 (une récupération de compte déclenche une notification) et à FIDO « User Communications ».
+- **Pas de coupe-circuit global, et ce que cela laisse.** Un avis ne part que pour une personne **déjà authentifiée** (code juste, ou session avec preuve de moins
+  de 5 minutes), à la différence de la demande de code, que n'importe qui peut déclencher pour une adresse réelle. La seule borne est la limite par personne
+  (30 écritures par minute et par instance, en mémoire, `docs/normes-api.md` § 3.6) : une session volée avec une preuve fraîche peut enchaîner défi, ajout et retrait,
+  soit une vingtaine d'avis par minute vers la victime pendant la durée de la preuve, sur le même quota d'envoi que les codes. Aucun regroupement ni plafond
+  d'avis : à ajouter si le quota d'envoi se montre trop juste.
+- **Limites dites.** (1) « Le compte a une clé » se lit **après** la validation, dans une transaction à part : une clé retirée entre les deux, ou une lecture qui échoue
+  (base indisponible, délai de 25 s de la requête), fait perdre l'avis de connexion par code, sans reprise (journalisé par son type). C'est le sens de « au mieux » du plan ;
+  pour fermer la fenêtre, `ouvre_une_session_par_code` rendrait « a une clé » dans le même appel (migration). (2) Contre un relais qui transmet l'agent de la
+  victime, l'avis montre « son » navigateur : il ne vaut que si la personne se demande si elle vient de demander un code. (3) Ni un signal de clonage (`cle_suspecte`)
+  ni la disparition des clés avec le compte n'envoient d'avis. (4) « Aucun avis si la transaction est annulée » : prouvé par une erreur levée après le retour du
+  gestionnaire (la clé n'est pas écrite, aucun avis ne part) et par les deux tests où l'avis est envoyé quand la clé est déjà visible, ou déjà partie, depuis une autre connexion ;
+  non prouvé par une panne réelle du `commit`.
+- **Retour arrière** : retirer les trois appels `taches.add_task(envoie_l_avis, …)` (aucune migration).

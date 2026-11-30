@@ -176,8 +176,10 @@ def test_le_controle_attrape_une_enveloppe_fabriquee_ailleurs() -> None:
 
 # Les réalisations qui envoient pour de bon (`infra/mail_*.py`, hors `mails.py` et `mails_textes.py`) ne
 # voient que l'`Enveloppe` : jamais le code, le lien, le prénom ni la durée d'un message, jamais le cachet.
-ATTRIBUTS_DES_MESSAGES = frozenset({"code", "lien", "prenom_invite", "prenom_hote", "validite_min"})
-NOMS_DES_MESSAGES = frozenset({"MessageCode", "MessageInvitation"})
+ATTRIBUTS_DES_MESSAGES = frozenset(
+    {"code", "lien", "prenom_invite", "prenom_hote", "validite_min", "appareil"}
+)
+NOMS_DES_MESSAGES = frozenset({"MessageCode", "MessageInvitation", "MessageAvis"})
 
 
 def acces_interdits_a_un_message(source: str) -> list[str]:

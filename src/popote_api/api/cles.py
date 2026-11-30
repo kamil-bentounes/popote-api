@@ -16,13 +16,15 @@ La gestion (migration 0155) : `GET /me/passkeys` (une carte par clé, dix au plu
 `PATCH /me/passkeys/{id}` (le nom, `application/merge-patch+json`), `DELETE /me/passkeys/{id}` (preuve de
 moins de 5 minutes ; ferme les sessions que la clé a ouvertes). Ni `If-Match` ni `ETag` : une personne édite
 ses clés, deux onglets qui renomment la même clé se départagent par le dernier écrit, sans perte qui compte.
+
+Une clé ajoutée ou retirée envoie un avis par mail à la personne, après la réponse (S10b).
 """
 
 import logging
 from typing import Annotated, Final, assert_never
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
 
 from popote_api.errors import (
     DEFI_D_AUTHENTIFICATION,
@@ -32,6 +34,7 @@ from popote_api.errors import (
     reponses_erreur,
 )
 from popote_api.formats import PARIS
+from popote_api.infra.mails import GenreDAvis
 from popote_api.infra.webauthn import (
     PartieDeConfiance,
     ReponseDeCleRefusee,
@@ -47,6 +50,8 @@ from popote_api.schemas.cles import (
     OptionsDeCle,
 )
 from popote_api.schemas.cles import CleAjoutee as CleAjouteeSortie
+from popote_api.security.appareil import resume_agent
+from popote_api.security.avis import AvisDemande, envoie_l_avis
 from popote_api.security.cles_d_acces import (
     CleAjoutee,
     CleSupprimee,
@@ -61,7 +66,7 @@ from popote_api.security.cles_d_acces import (
 from popote_api.security.cookie import efface_le_cookie_de_session
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION, exige_reauth
-from popote_api.security.session import PersonneDeLaSession
+from popote_api.security.session import PersonneConnectee, PersonneDeLaSession
 
 journal = logging.getLogger(__name__)
 
@@ -154,7 +159,8 @@ async def demande_un_defi(corps: DefiDeCle, request: Request, personne: Personne
         "à la personne et à la session) et écrit la clé. Preuve de moins de 5 minutes exigée, de nouveau à "
         "l'écriture (`403 reauthentification_requise`). `422 cle_refusee` : réponse fausse, défi inconnu, "
         "échu ou déjà servi. Dix clés au plus (`409 trop_de_cles`) ; un identifiant de clé est unique pour "
-        "tout le monde (`409 cle_deja_enregistree`). Sans nom : « Clé du JJ/MM/AAAA »."
+        "tout le monde (`409 cle_deja_enregistree`). Sans nom : « Clé du JJ/MM/AAAA ». Un avis part par mail "
+        "après la réponse."
     ),
     status_code=201,
     response_model=CleAjouteeSortie,
@@ -162,7 +168,7 @@ async def demande_un_defi(corps: DefiDeCle, request: Request, personne: Personne
     dependencies=[EXIGE_UNE_REAUTHENTIFICATION],
 )
 async def enregistre_une_cle(
-    corps: EnregistrementDeCle, request: Request, personne: PersonneDeLaSession
+    corps: EnregistrementDeCle, request: Request, personne: PersonneDeLaSession, taches: BackgroundTasks
 ) -> CleAjouteeSortie:
     app = request.app
     try:
@@ -192,9 +198,21 @@ async def enregistre_une_cle(
         case Refus():
             raise _probleme_d_un_refus(resultat)
         case CleAjoutee():
+            _previent(request, taches, personne, GenreDAvis.cle_ajoutee)
             return CleAjouteeSortie(id=resultat.id, name=nom, created_at=resultat.created_at)
         case _:
             assert_never(resultat)
+
+
+def _previent(
+    request: Request, taches: BackgroundTasks, personne: PersonneConnectee, genre: GenreDAvis
+) -> None:
+    """L'avis part après la réponse, donc après la validation de la transaction de la route."""
+    app = request.app
+    avis = AvisDemande(
+        personne.id, genre, resume_agent(request.headers.get("user-agent")), app.state.horloge()
+    )
+    taches.add_task(envoie_l_avis, app.state, avis)
 
 
 def _cle_refusee(erreur: ReponseDeCleRefusee) -> Probleme:
@@ -254,6 +272,7 @@ async def renomme_une_cle(
         "(`403 reauthentification_requise`). Supprimer la dernière clé est permis : le code reçu par mail "
         "reste. Une clé d'une autre personne ou inconnue est un `404` (la supprimer deux fois aussi). Si la "
         "session qui fait la requête avait été ouverte par cette clé, elle est fermée et le cookie est vidé. "
+        "Un avis part par mail après la réponse. "
         "Pas d'`Idempotency-Key` : la suppression est naturellement idempotente."
     ),
     status_code=204,
@@ -272,7 +291,9 @@ async def renomme_une_cle(
     },
     dependencies=[EXIGE_UNE_REAUTHENTIFICATION],
 )
-async def supprime_une_cle(id: IdentifiantDeCle, request: Request, personne: PersonneDeLaSession) -> Response:
+async def supprime_une_cle(
+    id: IdentifiantDeCle, request: Request, personne: PersonneDeLaSession, taches: BackgroundTasks
+) -> Response:
     resultat = await supprime_la_cle(
         personne.curseur,
         empreinte_de_session=personne.empreinte_de_session,
@@ -283,6 +304,7 @@ async def supprime_une_cle(id: IdentifiantDeCle, request: Request, personne: Per
         case Refus():
             raise _probleme_d_un_refus(resultat)
         case CleSupprimee():
+            _previent(request, taches, personne, GenreDAvis.cle_supprimee)
             reponse = Response(status_code=204)
             if resultat.session_courante_fermee:
                 efface_le_cookie_de_session(reponse, request.app.state.settings)
