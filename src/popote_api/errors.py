@@ -69,6 +69,7 @@ STATUTS: dict[int, tuple[str, str]] = {
 }
 # En-têtes que `reponse()` pose elle-même : l'appelant ne peut pas les remplacer.
 EN_TETES_RESERVES = {"cache-control", "content-type", "content-length", "x-request-id"}
+CHAMPS_DU_PROBLEME = frozenset({"type", "title", "status", "detail", "instance", "code", "errors"})
 
 LONGUEUR_MAX_POINTEUR = 256
 MESSAGE_PAR_DEFAUT = "Valeur invalide."
@@ -174,9 +175,17 @@ FILTRE_UVICORN = DoubleJournalisation()
 class Probleme(Exception):
     """Une erreur métier qui doit sortir telle quelle, avec son code stable."""
 
-    def __init__(self, status: int, code: str, detail: str, headers: Mapping[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        detail: str,
+        headers: Mapping[str, str] | None = None,
+        extensions: Mapping[str, Any] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
+        self.extensions = extensions
 
 
 def _identifiant(request: Request) -> str:
@@ -195,7 +204,9 @@ def reponse(
     detail: str,
     errors: list[dict[str, Any]] | None = None,
     headers: Mapping[str, str] | None = None,
+    extensions: Mapping[str, Any] | None = None,
 ) -> JSONResponse:
+    """`extensions` : des champs de plus (RFC 9457 § 3.2), prêts pour le JSON ; aucun ne remplace un champ."""
     identifiant = _identifiant(request)
     corps: dict[str, Any] = {
         "type": TYPE_DE_BASE + code,
@@ -207,6 +218,12 @@ def reponse(
     }
     if errors:
         corps["errors"] = errors
+    if extensions:
+        remplaces = CHAMPS_DU_PROBLEME & extensions.keys()
+        if remplaces:
+            msg = f"Une extension ne remplace pas {sorted(remplaces)}."
+            raise ValueError(msg)
+        corps |= extensions
     en_tetes = {k: v for k, v in (headers or {}).items() if k.lower() not in EN_TETES_RESERVES}
     en_tetes |= {"Cache-Control": "no-store", "X-Request-Id": identifiant}
     return JSONResponse(corps, status_code=status, media_type=MEDIA, headers=en_tetes)
@@ -296,7 +313,9 @@ def installe(app: FastAPI) -> None:
 
     @app.exception_handler(Probleme)
     async def _probleme(request: Request, exc: Probleme) -> JSONResponse:
-        return reponse(request, exc.status, exc.code, exc.detail, headers=exc.headers)
+        return reponse(
+            request, exc.status, exc.code, exc.detail, headers=exc.headers, extensions=exc.extensions
+        )
 
     @app.exception_handler(AuthIndisponible)
     async def _auth_indisponible(request: Request, exc: AuthIndisponible) -> JSONResponse:

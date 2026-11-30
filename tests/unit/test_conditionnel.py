@@ -23,6 +23,7 @@ from popote_api.conditionnel import (
     etag_de_contenu,
     etag_de_version,
     exige_if_match,
+    exige_une_version,
     repond_ou_304,
 )
 
@@ -483,3 +484,31 @@ async def test_repond_ou_304_refuse_un_en_tete_que_le_304_ne_reprendrait_pas(
 ) -> None:
     r = await client.get("/en-tete-interdit")
     verifie_probleme(r, 500, "erreur_interne")
+
+
+def _requete_avec_if_match(*valeurs: str) -> Request:
+    entetes = [(b"if-match", valeur.encode("latin-1")) for valeur in valeurs]
+    return Request({"type": "http", "method": "PUT", "path": "/", "headers": entetes, "query_string": b""})
+
+
+@pytest.mark.parametrize(
+    ("valeur", "version"), [('"v1"', 1), ('"v42"', 42), ('  "v7" ', 7), ('"v999999999"', 999999999)]
+)
+def test_une_version_lue_dans_if_match(valeur: str, version: int) -> None:
+    assert exige_une_version(_requete_avec_if_match(valeur)) == version
+
+
+def test_sans_if_match_la_version_manque() -> None:
+    with pytest.raises(errors.Probleme) as erreur:
+        exige_une_version(_requete_avec_if_match())
+    assert erreur.value.status == 428
+
+
+@pytest.mark.parametrize(
+    "valeur",
+    ["*", 'W/"v1"', '"3"', '"v"', '"v-1"', '"v1", "v2"', '"v1" "v2"', "v1", '"v1000000000"', '"V1"'],
+)
+def test_une_version_mal_ecrite_est_refusee(valeur: str) -> None:
+    with pytest.raises(errors.Probleme) as erreur:
+        exige_une_version(_requete_avec_if_match(valeur))
+    assert erreur.value.status == 400
