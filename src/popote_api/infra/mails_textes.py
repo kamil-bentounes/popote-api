@@ -17,13 +17,16 @@ from popote_api.config import HOTES_LOCAUX
 from popote_api.infra.comptes import adresse_valide
 
 if TYPE_CHECKING:  # `mails` importe ce module : l'import ne se fait que pour le typage
-    from popote_api.infra.mails import MessageCode, MessageInvitation
+    from popote_api.infra.mails import MessageAvis, MessageCode, MessageInvitation
 
 # TEM exige un objet d'au moins 10 caractères.
 OBJET_DU_CODE: Final = "Ton code de connexion Popote"
 OBJET_DE_L_INVITATION_DE_REPLI: Final = "Une place t'attend en cuisine"
 # Le seul objet qui porte une variable : le prénom de l'HÔTE (jamais celui de l'invité), par `prenom_valide`.
 SUITE_DE_L_OBJET_DE_L_INVITATION: Final = " t'a gardé une place en cuisine"
+OBJET_DE_LA_CONNEXION_PAR_CODE: Final = "Nouvelle connexion à ton compte Popote"
+OBJET_DE_LA_CLE_AJOUTEE: Final = "Une clé d'accès a été ajoutée à Popote"
+OBJET_DE_LA_CLE_SUPPRIMEE: Final = "Une clé d'accès a été retirée de Popote"
 REPLI_DU_PRENOM: Final = "Quelqu'un"
 LONGUEUR_MAX_DU_PRENOM: Final = 30
 _SEPARATEURS_DU_PRENOM: Final = frozenset(" -'\u2019")  # espace, tiret, apostrophes droite et typographique
@@ -129,9 +132,87 @@ def texte_de_l_invitation(message: "MessageInvitation") -> str:
     )
 
 
+_NAVIGATEURS: Final = {
+    "chrome": "Chrome",
+    "firefox": "Firefox",
+    "safari": "Safari",
+    "edge": "Edge",
+}
+_SYSTEMES: Final = {
+    "windows": "Windows",
+    "macos": "macOS",
+    "linux": "Linux",
+    "android": "Android",
+    "ios": "iOS",
+}
+_CE_QUI_S_EST_PASSE: Final = {
+    "connexion_par_code": (
+        "Une connexion vient d'avoir lieu sur ton compte Popote, avec un code reçu par mail."
+    ),
+    "cle_ajoutee": "Une clé d'accès vient d'être ajoutée à ton compte Popote.",
+    "cle_supprimee": "Une clé d'accès vient d'être retirée de ton compte Popote.",
+}
+_SI_C_EST_TOI: Final = {
+    "connexion_par_code": "C'est toi ? Tu n'as rien à faire.",
+    "cle_ajoutee": "Si c'est toi, tu n'as rien à faire.",
+    "cle_supprimee": "Si c'est toi, tu n'as rien à faire.",
+}
+# La clé d'un voleur survit à la fermeture des sessions : l'avis d'un ajout dit de la retirer d'abord.
+_SI_CE_N_EST_PAS_TOI: Final = {
+    "connexion_par_code": (
+        "Ce n'est pas toi ? Ouvre Popote, ferme tes sessions dans « Mes appareils », "
+        "puis change le mot de passe de ta boîte mail."
+    ),
+    "cle_ajoutee": (
+        "Si ce n'est pas toi : ouvre Popote, retire la clé que tu ne reconnais pas, "
+        "puis ferme tes sessions dans « Mes appareils »."
+    ),
+    "cle_supprimee": (
+        "Si ce n'est pas toi : ouvre Popote, ferme tes sessions dans « Mes appareils » "
+        "et vérifie tes clés d'accès."
+    ),
+}
+_OBJET_DE_L_AVIS: Final = {
+    "connexion_par_code": OBJET_DE_LA_CONNEXION_PAR_CODE,
+    "cle_ajoutee": OBJET_DE_LA_CLE_AJOUTEE,
+    "cle_supprimee": OBJET_DE_LA_CLE_SUPPRIMEE,
+}
+
+
+def _appareil_lisible(navigateur: str, systeme: str) -> str:
+    """« Chrome sur Windows » ; un côté inconnu ne s'écrit pas (un iPhone installé n'a souvent pas de
+    « Safari/ » dans son agent) ; les deux inconnus : « non reconnu »."""
+    nom_du_navigateur = _NAVIGATEURS.get(navigateur)
+    nom_du_systeme = _SYSTEMES.get(systeme)
+    if nom_du_navigateur and nom_du_systeme:
+        return f"{nom_du_navigateur} sur {nom_du_systeme}"
+    return nom_du_navigateur or nom_du_systeme or "non reconnu"
+
+
+def texte_de_l_avis(message: "MessageAvis") -> str:
+    """L'événement, l'heure à Paris et la famille de l'appareil : ni adresse IP, ni texte d'agent."""
+    appareil = _appareil_lisible(message.appareil.navigateur, message.appareil.systeme)
+    return "\n\n".join(
+        [
+            _CE_QUI_S_EST_PASSE[message.genre],
+            f"Quand : le {_date(message.quand)} (heure de Paris)\nAppareil : {appareil}",
+            _SI_C_EST_TOI[message.genre],
+            _SI_CE_N_EST_PAS_TOI[message.genre],
+        ]
+    )
+
+
 # --- L'enveloppe rendue : la seule chose que les réalisations envoient ---------------------------------
 
-OBJETS_FIXES: Final = frozenset({OBJET_DU_CODE, OBJET_DE_L_INVITATION_DE_REPLI})
+OBJETS_FIXES: Final = frozenset(
+    {
+        OBJET_DU_CODE,
+        OBJET_DE_L_INVITATION_DE_REPLI,
+        OBJET_DE_LA_CONNEXION_PAR_CODE,
+        OBJET_DE_LA_CLE_AJOUTEE,
+        OBJET_DE_LA_CLE_SUPPRIMEE,
+    }
+)
 _CACHET: Final = object()  # seul ce module le détient : une enveloppe ne se fabrique pas ailleurs
 FORME_DU_JETON_DE_LIEN: Final = re.compile(r"[A-Za-z0-9_-]{1,128}")
 CHEMIN_DU_LIEN: Final = "/invitation"
@@ -167,9 +248,10 @@ def destinataire_valide(valeur: object) -> bool:
 class Enveloppe:
     """Ce qu'une réalisation d'`EnvoiMail` transmet au fournisseur : destinataire, objet, texte, rien d'autre.
 
-    Seules `enveloppe_du_code` et `enveloppe_de_l_invitation` la fabriquent (le cachet est privé à ce module,
-    un test d'architecture cherche tout autre appel) : l'objet est donc l'un des objets autorisés, constants,
-    sans code ni prénom ni lien. Le `repr` masque tout : adresse, code et lien s'y trouveraient.
+    Seules `enveloppe_du_code`, `enveloppe_de_l_invitation` et `enveloppe_de_l_avis` la fabriquent (le cachet
+    est privé à ce module, un test d'architecture cherche tout autre appel) : l'objet est donc l'un des
+    objets autorisés, constants, sans code ni prénom ni lien. Le `repr` masque tout : adresse, code et lien
+    s'y trouveraient.
     """
 
     destinataire: str
@@ -233,3 +315,7 @@ def enveloppe_de_l_invitation(message: "MessageInvitation", origines: frozenset[
         raise ValueError("Invitation : le lien n'est pas celui d'une origine du front.")
     objet = objet_de_l_invitation(message.prenom_hote)
     return Enveloppe(message.destinataire, objet, texte_de_l_invitation(message), _CACHET)
+
+
+def enveloppe_de_l_avis(message: "MessageAvis") -> Enveloppe:
+    return Enveloppe(message.destinataire, _OBJET_DE_L_AVIS[message.genre], texte_de_l_avis(message), _CACHET)
