@@ -2,13 +2,16 @@
 
 from typing import Final
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from popote_api.errors import Probleme, reponses_erreur
+from popote_api.infra.mails import GenreDAvis
 from popote_api.infra.webauthn import CleStockeeIllisible, PartieDeConfiance
 from popote_api.relais import ip_de
 from popote_api.routes_publiques import CONNEXION
 from popote_api.schemas.connexion import ConnexionDemandee, ConnexionParCle, SessionOuverte
+from popote_api.security.appareil import resume_agent
+from popote_api.security.avis import AvisDemande, envoie_l_avis
 from popote_api.security.connexion import Bloquee, Ouverte, Resultat, tente_la_connexion_par_code
 from popote_api.security.connexion_par_cle import tente_la_connexion_par_cle
 from popote_api.security.cookie import pose_le_cookie_de_session
@@ -40,7 +43,8 @@ INDISPONIBLE: Final = "La connexion est momentanément indisponible."
         "cinq essais par compte et par code, un code ne sert qu'une fois ; une seule réponse aussi pour tout "
         "ce qui n'est pas une clé valable (`401 cle_refusee`) ; au-delà des limites (20 vérifications de clé "
         "par IP et par 15 minutes), `429` sans aucune vérification. Sans `Idempotency-Key` : chaque "
-        "connexion réussie ouvre une session neuve."
+        "connexion réussie ouvre une session neuve. Une connexion par code sur un compte qui a une clé "
+        "d'accès envoie un avis par mail APRÈS la réponse."
     ),
     status_code=201,
     response_model=SessionOuverte,
@@ -60,7 +64,9 @@ INDISPONIBLE: Final = "La connexion est momentanément indisponible."
         **reponses_erreur(400, 401, 403, 500, 503),
     },
 )
-async def cree_la_session(corps: ConnexionDemandee, request: Request, reponse: Response) -> SessionOuverte:
+async def cree_la_session(
+    corps: ConnexionDemandee, request: Request, reponse: Response, taches: BackgroundTasks
+) -> SessionOuverte:
     app = request.app
     reglages = app.state.settings
     jeton_presente = request.cookies.get(reglages.nom_du_cookie_de_session)
@@ -95,8 +101,16 @@ async def cree_la_session(corps: ConnexionDemandee, request: Request, reponse: R
     match resultat:
         case Bloquee(attente_s):
             raise Probleme(429, "trop_de_requetes", TROP_D_ESSAIS, headers={"Retry-After": str(attente_s)})
-        case Ouverte(jeton, session, _):
+        case Ouverte(jeton, session, personne):
             pose_le_cookie_de_session(reponse, reglages, jeton)
+            if not isinstance(corps, ConnexionParCle):
+                avis = AvisDemande(
+                    personne,
+                    GenreDAvis.connexion_par_code,
+                    resume_agent(request.headers.get("user-agent")),
+                    app.state.horloge(),
+                )
+                taches.add_task(envoie_l_avis, app.state, avis)
             return SessionOuverte(id=session)
         case _ if isinstance(corps, ConnexionParCle):
             raise Probleme(401, "cle_refusee", CLE_REFUSEE)
