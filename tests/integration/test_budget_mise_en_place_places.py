@@ -212,7 +212,11 @@ def test_un_plan_pose_ou_en_pause_ne_s_ecrit_pas_directement(duo: Foyers) -> Non
     version = version_du_plan(duo)
     attendu = {"status": "plan_non_modifiable", "state": "posed"}
     assert appelle(duo.sam, REVENU, duo.place_sam, 100, version) == attendu
-    assert appelle(duo.sam, BROUILLON, version, '{"draft_step": "charges"}') == attendu
+    # L'étape ne change aucun virement : elle s'écrit encore une fois le budget posé (la banque vient après).
+    assert appelle(duo.sam, BROUILLON, version, '{"draft_step": "charges"}')["status"] == "ok"
+    duo.admin.execute("update public.budget_plan set state = 'paused' where household_id = %s", (duo.a,))
+    en_pause = {"status": "plan_non_modifiable", "state": "paused"}
+    assert appelle(duo.sam, BROUILLON, version, '{"draft_step": "charges"}') == en_pause
 
 
 def test_le_reglage_d_accord_pose_par_l_appelant_ne_donne_aucun_droit(duo: Foyers) -> None:

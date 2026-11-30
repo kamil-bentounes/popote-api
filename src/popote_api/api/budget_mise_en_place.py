@@ -76,9 +76,10 @@ LIT_LE_PLAN: Final[LiteralString] = """
     select public.current_household() as foyer_id,
            (select state from public.budget_plan) as etat,
            exists (select 1 from public.budget_seat where person_id = auth.uid()) as a_une_place,
-           exists (select 1 from public.user_profile p
-                    where not exists (select 1 from public.budget_seat s
-                                       where s.person_id = p.id)) as membre_sans_place
+           (exists (select 1 from public.user_profile p
+                     where not exists (select 1 from public.budget_seat s where s.person_id = p.id))
+            and (select count(*) < 2 or bool_or(person_id is null)
+                   from public.budget_seat)) as membre_sans_place
 """
 DEMARRE: Final[LiteralString] = "select public.budget_demarre() as resultat"
 LIE_MON_SIEGE: Final[LiteralString] = "select public.budget_lie_mon_siege() as resultat"
@@ -126,6 +127,7 @@ RETIRE_UNE_CHARGE: Final[LiteralString] = (
     "select public.budget_retire_une_charge(%s::uuid, %s::int) as resultat"
 )
 
+ENTIER_MAX_DE_LA_BASE: Final = 2_147_483_647
 TRI_DES_CHARGES: Final = Tri(nom="budget-charges", cle="created_at", type_cle="instant")
 
 # statut de la base -> (statut HTTP, code stable, phrase pour la personne). Ceux de ce tableau sont des refus
@@ -148,7 +150,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
     "plan_incomplet": (
         422,
         "budget_incomplet",
-        "Le budget est incomplet : un revenu ou la règle de partage manque.",
+        "Le budget est incomplet : il manque un revenu, une place, une charge à deux ou la règle de partage.",
     ),
     "revenu_de_l_autre": (
         403,
@@ -185,6 +187,24 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
     ),
     "etape_invalide": (422, "etape_invalide", "Cette étape n'existe pas."),
     "valeur_invalide": (422, "valeur_invalide", "Une valeur du changement n'est pas du bon type."),
+    "regle_invalide": (422, "regle_invalide", "La règle de partage est `income`, `half` ou `custom`."),
+    "regle_indisponible": (
+        422,
+        "regle_indisponible",
+        "Selon les revenus n'est pas possible quand les deux revenus valent 0.",
+    ),
+    "parts_invalides": (422, "parts_invalides", "Autre : la part de la première place va de 0 à 10 000."),
+    "place_de_l_autre_manquante": (
+        409,
+        "place_de_l_autre_manquante",
+        "La place de l'autre n'existe pas encore : nomme-le d'abord.",
+    ),
+    "budget_deja_pose": (409, "budget_deja_pose", "Le budget est déjà posé."),
+    "plan_en_pause": (
+        409,
+        "plan_en_pause",
+        "Le budget est en pause : il reprend quand un second membre rejoint le foyer.",
+    ),
 }
 # Ce que les routes ne peuvent pas provoquer : un statut de plus serait une faute de programmation.
 IMPOSSIBLES: Final = frozenset({"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant"})
@@ -206,7 +226,8 @@ def _refuse(resultat: Mapping[str, Any]) -> Probleme:
         msg = f"Statut inattendu de la base : {statut}."
         raise RuntimeError(msg)
     http, code, detail = REFUS[statut]
-    return Probleme(http, code, detail)
+    raisons = resultat.get("reasons")
+    return Probleme(http, code, detail, extensions={"reasons": raisons} if raisons else None)
 
 
 async def personne_du_budget(personne: PersonneDeLaSession) -> PersonneConnectee:
@@ -635,14 +656,14 @@ NOMS_DU_BROUILLON: Final = {"step": "draft_step", "theme": "draft_theme"}
         "JSON Merge Patch : une clé absente ne change rien, `null` l'efface. "
         '`If-Match: "v<plan_version>"` ; version périmée : `409 plan_perime` avec le brouillon. '
         "Fermer l'écran avant la validation ne pose rien : le brouillon reste `drafting` et se reprend à "
-        "cette étape sur n'importe quel appareil. Le plan posé ne se change plus ici "
-        "(`409 plan_non_modifiable`)."
+        "cette étape sur n'importe quel appareil. Une fois le budget posé, l'étape (la banque) s'écrit "
+        "encore ; un plan en pause la refuse (`409 plan_non_modifiable`)."
     ),
     response_model=BrouillonAvance,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         200: {"headers": {"ETag": {"description": "La version du plan.", "schema": {"type": "string"}}}},
-        409: {"model": ProblemePlanPerime, "description": "Le plan est périmé (`plan_perime`) ou posé."},
+        409: {"model": ProblemePlanPerime, "description": "Le plan est périmé (`plan_perime`) ou en pause."},
         **reponses_erreur(400, 403, 422, 428),
     },
 )
@@ -682,7 +703,8 @@ async def avance_le_brouillon(
     },
 )
 async def donne_son_accord(corps: AccordDonne, response: Response, personne: PersonneDuBudget) -> AccordRendu:
-    resultat = await _appelle(personne, ACCEPTE, (corps.plan_version,))
+    # Une version au-delà d'un entier de la base ne peut pas être celle du plan : elle est périmée.
+    resultat = await _appelle(personne, ACCEPTE, (min(corps.plan_version, ENTIER_MAX_DE_LA_BASE),))
     await _verifie_le_plan(personne, resultat)
     if resultat["already_accepted"]:
         response.status_code = 200
