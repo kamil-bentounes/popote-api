@@ -42,6 +42,8 @@ class Evenement(StrEnum):
     connexion_par_cle = "connexion_par_cle"
     cle_suspecte = "cle_suspecte"
     cle_supprimee = "cle_supprimee"
+    invitation_envoyee = "invitation_envoyee"
+    invitation_renvoyee = "invitation_renvoyee"
 
 
 async def journalise(

@@ -70,12 +70,17 @@ class Inconnue:
 @dataclass(frozen=True, slots=True)
 class LienRefuse:
     etat: EtatDuLien  # expiree, utilisee ou revoquee
+    # Le prénom de l'hôte d'un lien échu depuis moins de sept jours (l'écran dit « {Hôte} reçoit ta
+    # demande »).
+    host_first_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Inspectee:
-    invited_by: str | None
+    host_first_name: str | None
+    invited_first_name: str | None
     expires_at: object  # datetime ; typé large pour que le modèle de sortie le valide
+    needs_mail_code: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,7 +147,9 @@ async def _etat(curseur: Curseur, empreinte: bytes) -> tuple[EtatDuLien, str | N
 async def inspecte(
     base: Base, empreintes: Empreintes, reglages: Settings, *, jeton: str, ip: str | None
 ) -> Inspectee | Bloquee | Inconnue | LienRefuse:
-    """Lecture sans effet d'un lien. Lève `PoivreAbsentError` sans poivre (la route répond 503)."""
+    """Lecture d'un lien (elle ne fait que noter sa première ouverture).
+
+    Lève `PoivreAbsentError` sans poivre (la route répond 503)."""
     cle_ip = empreintes.cle_ip_requise(ip)
     empreinte = empreinte_du_lien(jeton)
     async with base.connexion() as curseur:
@@ -153,12 +160,24 @@ async def inspecte(
             return Bloquee(attente)
         if empreinte is None:
             return Inconnue()
-        etat, invite_par, echeance = await _etat(curseur, empreinte)
+        await curseur.execute(
+            "select etat, host_first_name, invited_first_name, expires_at, delivered_by_host"
+            " from public.ouvre_une_invitation(%s)",
+            (empreinte,),
+        )
+        ligne = await curseur.fetchone()
+    if ligne is None:
+        raise RuntimeError("ouvre_une_invitation n'a rien rendu")
+    etat = EtatDuLien(ligne["etat"])
     if etat is EtatDuLien.inconnue:
         return Inconnue()
+    if etat is EtatDuLien.expiree:
+        return LienRefuse(etat, ligne["host_first_name"])
     if etat is not EtatDuLien.valide:
         return LienRefuse(etat)
-    return Inspectee(invite_par, echeance)
+    return Inspectee(
+        ligne["host_first_name"], ligne["invited_first_name"], ligne["expires_at"], ligne["delivered_by_host"]
+    )
 
 
 async def accepte(

@@ -414,6 +414,19 @@ created_at desc)` (quota) et un index partiel des liens en attente (liste de T12
 et les fonctions Edge `invite` / `accept-invite` ne bougent pas jusqu'à la contraction. Retour arrière : en tête de la
 migration.
 
+**0161 (0.4bis S12a) : l'invitation par mail.** Colonnes ajoutées à `invite_link`, toutes nulles ou avec défaut :
+`invited_first_name` (30 au plus, `CHECK` sans chiffre, `<`, `>`, `@`, `/`, `:`, `\` ni caractère de contrôle, NFC),
+`invited_email` (normalisée, 254 au plus, **effacée** à l'acceptation, à la révocation et par la purge sept jours après
+l'échéance), `mail_state` (`queued`, `accepted_by_provider`, `failed`), `mail_sent_at`, `last_sent_at`, `resend_count` (0 à 3),
+`opened_at`, `delivered_by_host` (faux par défaut), `renewal_requested_at`, `renewal_mail_queued_at`. Index unique partiel
+`(household_id, invited_email)` pour les liens ni révoqués ni acceptés : un seul lien en attente par adresse. `CHECK` d'échéance
+relâché à 56 jours. Fonctions : `cree_invitation_par_mail(p_hash, p_first_name, p_email)` (`authenticated`),
+`note_l_envoi(p_id, p_state)` (`authenticated`), `ouvre_une_invitation(p_hash)` (`popote_api`, `service_role`),
+`private.cree_invitation_par_mail(…, p_now)` et `private.places_du_foyer()` (fermées) ; `private.purge_invite_link` efface aussi
+les adresses. Détail : `docs/securite.md` § 4.20.
+
+**0164 (0.4bis S12b) : la suite.** Fonctions `liste_les_invitations`, `renvoie_une_invitation`, `donne_un_lien` et `retire_une_invitation` (`authenticated`), variantes à horloge et `private.verrouille_une_invitation` (fermées) ; aucune colonne de plus. Détail : `docs/securite.md` § 4.21.
+
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
 `login_session.opened_with_credential` (uuid, nulle, **sans clé étrangère** : supprimer une clé ferme ses sessions, S10 ; index partiel). `webauthn_challenge` : `person_id` et

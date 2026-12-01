@@ -1,9 +1,11 @@
-"""T12 : les liens d'invitation de l'hôte, de bout en bout : création (T12a), liste et révocation (T12b).
+"""Les liens d'invitation de l'hôte, côté base : les fonctions de 0142 et 0143.
 
-(spec § 4, § 3.5, § 3.6 ; B3, B8, B14, B19). Données inventées.
+La liste, la révocation et la purge sont éprouvées ici.
+
+(spec § 4, § 3.5, § 3.6 ; B3, B8, B14, B19). Données inventées. La création par mail est dans
+`test_invitations_par_mail.py`.
 """
 
-import asyncio
 import hashlib
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -22,8 +24,18 @@ pytestmark = pytest.mark.integration
 
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 CHEMIN = "/api/v1/me/invitations"
-CHAMPS = {"id", "token", "created_at", "expires_at"}
-CHAMPS_LISTE = {"id", "created_at", "expires_at"}
+CHAMPS_LISTE = {
+    "id",
+    "first_name",
+    "email",
+    "status",
+    "mail",
+    "created_at",
+    "expires_at",
+    "last_sent_at",
+    "resend_count",
+    "renewal_requested_at",
+}
 CREE_A = "select * from private.cree_invitation(%s, %s, %s)"
 
 
@@ -62,19 +74,6 @@ def empreinte() -> bytes:
     return hashlib.sha256(uuid4().bytes).digest()
 
 
-def entetes(fabrique: Fabrique, personne: UUID, cle: str | None = '"cle-1"') -> dict[str, str]:
-    en_tetes = cookie(fabrique.session(personne)) | ECRITURE
-    if cle is not None:
-        en_tetes["Idempotency-Key"] = cle
-    return en_tetes
-
-
-async def cree(
-    client: httpx.AsyncClient, fabrique: Fabrique, personne: UUID, cle: str | None = '"cle-1"'
-) -> Any:
-    return await client.post(CHEMIN, headers=entetes(fabrique, personne, cle))
-
-
 def lignes(fabrique: Fabrique, foyer: UUID) -> list[tuple[Any, ...]]:
     return fabrique.admin.execute(
         "select id, token_hash, created_by, created_at, expires_at from public.invite_link"
@@ -89,59 +88,21 @@ def cree_en_base(fabrique: Fabrique, personne: Personne, a: datetime) -> tuple[A
     return ligne
 
 
+def cree_avec_mail(fabrique: Fabrique, personne: Personne, a: datetime) -> tuple[Any, ...]:
+    ligne = fabrique.admin.execute(
+        "select * from private.cree_invitation_par_mail(%s, %s, 'Léa', %s, %s)",
+        (personne.id, empreinte(), f"{uuid4().hex[:10]}@invites.test", a),
+    ).fetchone()
+    assert ligne is not None
+    return ligne
+
+
 class TestCreation:
-    async def test_cree_un_lien_et_ne_garde_que_l_empreinte(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        reponse = await cree(client, fabrique, moi.id)
-        assert reponse.status_code == 201
-        corps = reponse.json()
-        assert set(corps) == CHAMPS
-        assert len(corps["token"]) == 43
-        assert reponse.headers["location"] == f"{CHEMIN}/{corps['id']}"
-        assert corps["token"] not in reponse.headers["location"]
-        assert reponse.headers["cache-control"] == "no-store"
-        [(id_, token_hash, cree_par, cree_le, echeance)] = lignes(fabrique, moi.foyer_id)
-        assert str(id_) == corps["id"]
-        assert cree_par == moi.id
-        assert bytes(token_hash) == hashlib.sha256(corps["token"].encode("ascii")).digest()
-        assert abs((echeance - cree_le) - timedelta(days=7)) < timedelta(seconds=5)
-
-    async def test_le_jeton_n_est_dans_aucune_colonne_ni_dans_l_idempotence(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        jeton = (await cree(client, fabrique, moi.id)).json()["token"]
-        for table in ("public.invite_link", "public.idempotency_key", "public.security_event"):
-            assert jeton not in fabrique.admin.execute(f"select t::text from {table} t").fetchall().__repr__()  # noqa: S608
-        corps = fabrique.admin.execute(
-            "select body from public.idempotency_key where person_id = %s", (moi.id,)
-        ).fetchone()
-        assert corps is not None
-        assert b'"token":null' in bytes(corps[0])
-
-    async def test_deux_liens_ont_deux_jetons(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        a = (await cree(client, fabrique, moi.id, '"a"')).json()
-        b = (await cree(client, fabrique, moi.id, '"b"')).json()
-        assert a["token"] != b["token"]
-        assert len(lignes(fabrique, moi.foyer_id)) == 2
-
-    async def test_l_evenement_invitation_creee_est_ecrit(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        corps = (await cree(client, fabrique, moi.id)).json()
-        assert fabrique.admin.execute(
-            "select kind, invitation_id, account_key, ip_hash from public.security_event"
-            " where person_id = %s",
-            (moi.id,),
-        ).fetchall() == [("invitation_creee", UUID(corps["id"]), None, None)]
-
-    async def test_le_check_refuse_huit_jours(self, fabrique: Fabrique, moi: Personne) -> None:
+    async def test_le_check_refuse_cinquante_sept_jours(self, fabrique: Fabrique, moi: Personne) -> None:
         with pytest.raises(errors.CheckViolation):
             fabrique.admin.execute(
                 "insert into public.invite_link (household_id, token_hash, created_at, expires_at)"
-                " values (%s, %s, now(), now() + interval '8 days')",
+                " values (%s, %s, now(), now() + interval '57 days')",
                 (moi.foyer_id, empreinte()),
             )
 
@@ -155,124 +116,8 @@ class TestCreation:
                 (moi.foyer_id, b"x" * longueur),
             )
 
-    async def test_sans_foyer_c_est_403(self, client: httpx.AsyncClient, fabrique: Fabrique) -> None:
-        orpheline = uuid4()
-        fabrique.admin.execute(
-            "insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, created_at,"
-            " updated_at) values ('00000000-0000-0000-0000-000000000000', %s, 'authenticated',"
-            " 'authenticated', %s, now(), now(), now())",
-            (orpheline, f"{orpheline.hex[:12]}@test.local"),
-        )
-        try:
-            reponse = await cree(client, fabrique, orpheline)
-            assert reponse.status_code == 403
-            assert reponse.json()["code"] == "aucun_foyer"
-            assert (
-                fabrique.admin.execute("select count(*) from public.idempotency_key").fetchone() is not None
-            )
-        finally:
-            fabrique.admin.execute("delete from auth.users where id = %s", (orpheline,))
-
-
-class TestIdempotence:
-    async def test_sans_cle_c_est_400(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        reponse = await cree(client, fabrique, moi.id, None)
-        assert reponse.status_code == 400
-        assert reponse.json()["code"] == "cle_idempotence_manquante"
-        assert lignes(fabrique, moi.foyer_id) == []
-
-    async def test_un_rejeu_rend_la_meme_ligne_sans_jeton(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        premiere = await cree(client, fabrique, moi.id)
-        rejeu = await cree(client, fabrique, moi.id)
-        assert rejeu.status_code == premiere.status_code == 201
-        assert rejeu.json() == premiere.json() | {"token": None}
-        assert rejeu.headers["location"] == premiere.headers["location"]
-        assert len(lignes(fabrique, moi.foyer_id)) == 1
-
-    async def test_meme_cle_autre_corps_est_422(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        await cree(client, fabrique, moi.id)
-        autre_corps = await client.post(CHEMIN, headers=entetes(fabrique, moi.id), json={"x": 1})
-        assert autre_corps.status_code == 422
-        assert autre_corps.json()["code"] == "cle_idempotence_reutilisee"
-
-    async def test_deux_envois_simultanes_de_la_meme_cle_font_201_et_409(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        # Un autre envoi de la même clé « en cours » : son verrou est tenu par une autre connexion.
-        verrou = f'{moi.id}"cle-1"'.replace('"', "")
-        fabrique.admin.execute("select pg_advisory_lock(hashtext('idempotence'), hashtext(%s))", (verrou,))
-        try:
-            refus = await cree(client, fabrique, moi.id)
-            assert refus.status_code == 409
-            assert refus.json()["code"] == "requete_en_cours"
-            assert lignes(fabrique, moi.foyer_id) == []
-        finally:
-            fabrique.admin.execute(
-                "select pg_advisory_unlock(hashtext('idempotence'), hashtext(%s))", (verrou,)
-            )
-        assert (await cree(client, fabrique, moi.id)).status_code == 201
-
-    async def test_la_meme_cle_chez_une_autre_personne_est_independante(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne
-    ) -> None:
-        a = await cree(client, fabrique, moi.id)
-        b = await cree(client, fabrique, autre.id)
-        assert (a.status_code, b.status_code) == (201, 201)
-        assert a.json()["id"] != b.json()["id"]
-        assert b.json()["token"] is not None
-
 
 class TestQuota:
-    async def test_dix_passent_le_onzieme_est_429_revoquees_comprises(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        for i in range(10):
-            assert (await cree(client, fabrique, moi.id, f'"k{i}"')).status_code == 201
-        # Révoquer ne rend pas le créneau.
-        fabrique.admin.execute(
-            "update public.invite_link set revoked_at = now() where household_id = %s", (moi.foyer_id,)
-        )
-        refus = await cree(client, fabrique, moi.id, '"k10"')
-        assert refus.status_code == 429
-        assert refus.json()["code"] == "quota_invitations"
-        assert 1 <= int(refus.headers["retry-after"]) <= 86_400
-        assert len(lignes(fabrique, moi.foyer_id)) == 10
-        # Le refus n'est pas gardé : la même clé, une fois la place revenue, crée le lien.
-        assert fabrique.admin.execute(
-            "select count(*) from public.idempotency_key where person_id = %s and key = 'k10'", (moi.id,)
-        ).fetchone() == (0,)
-
-    async def test_le_quota_est_celui_du_foyer_pas_de_la_personne(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        deuxieme = fabrique.personne(moi.foyer_id)
-        for i in range(10):
-            personne = moi if i % 2 else deuxieme
-            assert (await cree(client, fabrique, personne.id, f'"k{i}"')).status_code == 201
-        assert (await cree(client, fabrique, moi.id, '"k10"')).status_code == 429
-        assert (await cree(client, fabrique, deuxieme.id, '"k10"')).status_code == 429
-
-    async def test_le_quota_d_un_autre_foyer_est_independant(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne
-    ) -> None:
-        for i in range(10):
-            await cree(client, fabrique, moi.id, f'"k{i}"')
-        assert (await cree(client, fabrique, autre.id)).status_code == 201
-
-    async def test_quinze_creations_paralleles_en_laissent_passer_dix(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        en_tetes = [entetes(fabrique, moi.id, f'"p{i}"') for i in range(15)]
-        reponses = await asyncio.gather(*(client.post(CHEMIN, headers=h) for h in en_tetes))
-        assert sorted(r.status_code for r in reponses) == [201] * 10 + [429] * 5
-        assert len(lignes(fabrique, moi.foyer_id)) == 10
-
     def test_le_quota_se_libere_a_24_heures(self, fabrique: Fabrique, moi: Personne) -> None:
         debut = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
         for i in range(10):
@@ -326,14 +171,15 @@ def etat_du_lien(fabrique: Fabrique, id_: UUID) -> tuple[Any, ...]:
 
 
 class TestListe:
-    async def test_les_seuls_liens_en_attente_du_foyer_aux_champs_exacts(
+    async def test_les_liens_du_foyer_en_attente_en_grace_ou_acceptes_aux_champs_exacts(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne
     ) -> None:
         maintenant = datetime.now(UTC)
-        en_attente = cree_en_base(fabrique, moi, maintenant)
+        en_attente = cree_avec_mail(fabrique, moi, maintenant)
         cree_en_base(fabrique, autre, maintenant)  # un autre foyer : jamais listé
-        cree_en_base(fabrique, moi, maintenant - timedelta(days=8))  # échu depuis un jour
-        utilise = cree_en_base(fabrique, moi, maintenant)
+        echu = cree_avec_mail(fabrique, moi, maintenant - timedelta(days=8))  # échu depuis un jour : en grâce
+        cree_en_base(fabrique, moi, maintenant - timedelta(days=20))  # échu depuis treize jours : hors grâce
+        utilise = cree_avec_mail(fabrique, moi, maintenant - timedelta(minutes=1))
         fabrique.admin.execute(
             "update public.invite_link set accepted_at = now(), accepted_by = %s where id = %s",
             (autre.id, utilise[1]),
@@ -348,7 +194,9 @@ class TestListe:
         corps = reponse.json()
         assert set(corps) == {"items", "next_cursor"}
         assert corps["next_cursor"] is None
-        assert [i["id"] for i in corps["items"]] == [str(en_attente[1])]
+        assert [i["id"] for i in corps["items"]] == [str(en_attente[1]), str(utilise[1]), str(echu[1])]
+        assert [i["status"] for i in corps["items"]] == ["sent", "accepted", "expired"]
+        assert [i["email"] is not None for i in corps["items"]] == [True, False, True]
         assert set(corps["items"][0]) == CHAMPS_LISTE
         assert str(moi.id) not in reponse.text
         assert str(autre.id) not in reponse.text
@@ -356,10 +204,9 @@ class TestListe:
     async def test_ni_jeton_ni_empreinte_dans_la_liste(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:
-        creee = (await cree(client, fabrique, moi.id)).json()
+        empreinte_du_lien = empreinte()
+        fabrique.admin.execute(CREE_A, (moi.id, empreinte_du_lien, datetime.now(UTC)))
         texte = (await liste(client, fabrique, moi.id)).text
-        assert creee["token"] not in texte
-        empreinte_du_lien = hashlib.sha256(creee["token"].encode("ascii")).digest()
         assert empreinte_du_lien.hex() not in texte
         assert "token" not in texte
 
@@ -461,13 +308,16 @@ class TestRevocation:
         assert (await revoque(client, fabrique, moi.id, lien[1])).status_code == 204
         assert len(evenements_de_revocation(fabrique, moi.id)) == 1
 
-    async def test_un_lien_echu_est_204_sans_effet(
+    async def test_un_lien_echu_en_grace_se_retire_et_perd_son_adresse(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:
-        echu = cree_en_base(fabrique, moi, datetime.now(UTC) - timedelta(days=8))
+        echu = cree_avec_mail(fabrique, moi, datetime.now(UTC) - timedelta(days=8))
         assert (await revoque(client, fabrique, moi.id, echu[1])).status_code == 204
-        assert etat_du_lien(fabrique, echu[1]) == (False, False)
-        assert evenements_de_revocation(fabrique, moi.id) == []
+        assert etat_du_lien(fabrique, echu[1]) == (True, False)
+        assert fabrique.admin.execute(
+            "select invited_email from public.invite_link where id = %s", (echu[1],)
+        ).fetchone() == (None,)
+        assert len(evenements_de_revocation(fabrique, moi.id)) == 1
 
     async def test_un_lien_deja_accepte_est_409_et_reste_accepte(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne
@@ -502,11 +352,13 @@ class TestRevocation:
     async def test_revoquer_ne_rend_pas_le_creneau_du_quota(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:
-        for i in range(10):
-            assert (await cree(client, fabrique, moi.id, f'"k{i}"')).status_code == 201
+        for _ in range(10):
+            cree_en_base(fabrique, moi, datetime.now(UTC))
         premier = (await liste(client, fabrique, moi.id)).json()["items"][0]["id"]
         assert (await revoque(client, fabrique, moi.id, premier)).status_code == 204
-        assert (await cree(client, fabrique, moi.id, '"k10"')).status_code == 429
+        refus = fabrique.admin.execute(CREE_A, (moi.id, empreinte(), datetime.now(UTC))).fetchone()
+        assert refus is not None
+        assert refus[0] == "quota"
 
 
 class TestDroits:
@@ -590,16 +442,6 @@ class TestSuppressionDeCompte:
             "select created_by from public.invite_link where id = %s", (ligne[1],)
         ).fetchone() == (None,)
         assert autre_membre.foyer_id == moi.foyer_id
-
-    async def test_les_lignes_d_idempotence_partent_avec_le_compte(
-        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
-    ) -> None:
-        assert (await cree(client, fabrique, moi.id)).status_code == 201
-        fabrique.admin.execute("delete from auth.users where id = %s", (moi.id,))
-        assert fabrique.admin.execute(
-            "select count(*) from public.idempotency_key where person_id = %s", (moi.id,)
-        ).fetchone() == (0,)
-        assert len(lignes(fabrique, moi.foyer_id)) == 1
 
 
 class TestPurge:
