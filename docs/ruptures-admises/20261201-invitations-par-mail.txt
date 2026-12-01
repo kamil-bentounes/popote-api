@@ -1,0 +1,5 @@
+# Raison : POST /api/v1/me/invitations prend {first_name, email} et ne rend plus le jeton ; l'inspection d'un lien rend host_first_name, invited_first_name et needs_mail_code à la place de invited_by (D3, l'invitation part par mail) ; la nouvelle appli n'est pas en ligne et personne ne consomme ce contrat
+error at revision.json, in API POST /api/v1/invitations/inspections removed the required property `invited_by` from the response with the `200` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/me/invitations added required request body [request-body-added-required].
+error at revision.json, in API POST /api/v1/me/invitations removed the required property `created_at` from the response with the `201` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/me/invitations removed the required property `token` from the response with the `201` status [response-required-property-removed].

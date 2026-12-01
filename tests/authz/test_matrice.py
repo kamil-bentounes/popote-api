@@ -136,7 +136,7 @@ def _code_de_reauth_demande(monde: Monde, reponse: httpx.Response) -> None:
 
 def _invitation_creee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 201
-    assert len(reponse.json()["token"]) == 43
+    assert "token" not in reponse.json()
     assert reponse.headers["location"] == f"/api/v1/me/invitations/{reponse.json()['id']}"
 
 
@@ -170,6 +170,16 @@ def _revoque_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "invitation_introuvable"
     assert reponse.json()["status"] == 404
+
+
+def _renvoi_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["mail"] == {"state": "queued"}
+
+
+def _lien_de_secours_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["link"].startswith("http")
 
 
 def _defi_de_cle_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -362,6 +372,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/invitations",
         _invitation_creee_chez_moi,
         _invitation_creee_chez_un_autre_foyer,
+        lambda _: {"first_name": "Léa", "email": "invitee@invites.test"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/invitations/{id}/deliveries"): Cas(
+        lambda monde: f"/api/v1/me/invitations/{monde.invitation}/deliveries",
+        _renvoi_chez_moi,
+        _revoque_chez_un_autre_foyer,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/invitations/{id}/links"): Cas(
+        lambda monde: f"/api/v1/me/invitations/{monde.invitation}/links",
+        _lien_de_secours_chez_moi,
+        _revoque_chez_un_autre_foyer,
         avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/me/invitations"): Cas(
@@ -529,10 +552,13 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int]:
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
     lien = fabrique.admin.execute(
-        "select id from private.cree_invitation(%s, %s, now())",
+        "select id from private.cree_invitation_par_mail(%s, %s, 'Léa', 'lea@invites.test', now())",
         (moi.id, hashlib.sha256(uuid4().bytes).digest()),
     ).fetchone()
     assert lien is not None
+    fabrique.admin.execute(
+        "update public.invite_link set last_sent_at = now() - interval '1 hour' where id = %s", (lien[0],)
+    )
     place, charge, version = _budget_de(fabrique, moi)
     return Monde(
         moi=moi,
@@ -555,7 +581,14 @@ def _cas(methode: str, chemin: str) -> Cas:
 @pytest.fixture
 def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Le poivre : sans lui, la réauthentification refuse de compter. L'IP ne bloque pas la matrice.
-    app = application_de_test(base, monkeypatch, identity_pepper="p" * 32, connexion_essais_par_ip=10000)
+    app = application_de_test(
+        base,
+        monkeypatch,
+        identity_pepper="p" * 32,
+        connexion_essais_par_ip=10000,
+        public_base_url="http://localhost:5173",
+        mail_provider="local",
+    )
     # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     return client_de(app)
