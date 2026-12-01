@@ -137,7 +137,11 @@ async def test_l_etape_de_la_banque_se_dit_apres_la_pose_mais_pas_en_pause(monde
     reponse = await monde.sam.ecrit("PATCH", PLAN, {"step": "bank"}, **si_match(await monde.sam.brouillon()))
     assert reponse.status_code == 200
     assert (await monde.lea.brouillon())["step"] == "bank"
-    monde.fabrique.admin.execute("update public.budget_plan set state = 'paused'")
+    monde.fabrique.admin.execute(
+        "update public.budget_plan set state = 'paused'"
+        " where household_id = (select household_id from public.user_profile where id = %s)",
+        (monde.sam.id,),
+    )
     en_pause = await monde.sam.ecrit(
         "PATCH", PLAN, {"step": "share"}, **si_match(await monde.sam.brouillon())
     )
