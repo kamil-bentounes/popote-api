@@ -192,9 +192,13 @@ def test_une_version_perimee_ne_choisit_rien_et_rend_la_version_courante(duo: Fo
     assert lit_le_plan(duo)[0] is None
 
 
-def test_la_regle_ne_se_choisit_que_dans_un_brouillon(duo: Foyers) -> None:
+def test_la_regle_d_un_plan_pose_est_une_proposition_et_celle_d_un_plan_en_pause_ne_change_pas(
+    duo: Foyers,
+) -> None:
     pose_le_budget(duo)
-    assert appelle(duo.sam, CHOISIT, version_du_plan(duo), "half", None)["status"] == "plan_non_modifiable"
+    assert appelle(duo.sam, CHOISIT, version_du_plan(duo), "half", None)["proposal_id"] is not None
+    duo.admin.execute("update public.budget_plan set state = 'paused' where household_id = %s", (duo.a,))
+    assert appelle(duo.sam, CHOISIT, version_du_plan(duo), "income", None)["status"] == "plan_non_modifiable"
     assert appelle(uuid4(), CHOISIT, 1, "half", None) == {"status": "aucun_foyer"}
 
 
@@ -216,7 +220,9 @@ def test_un_budget_autre_se_pose_et_sa_baseline_garde_les_deux_parts(duo: Foyers
     charges_du_vecteur(duo)
     appelle(duo.sam, CHOISIT, version_du_plan(duo), "custom", 6000)
     assert appelle_a(duo.sam, INSTANT_DE_NOVEMBRE, VALIDE, version_du_plan(duo))["status"] == "ok"
-    baseline = duo.admin.execute("select snapshot from public.budget_plan_baseline").fetchone()
+    baseline = duo.admin.execute(
+        "select snapshot from public.budget_plan_baseline where household_id = %s", (duo.a,)
+    ).fetchone()
     assert baseline is not None
     assert baseline[0]["share_rule"] == "custom"
     assert [seat["share_bps"] for seat in baseline[0]["seats"]] == [6000, 4000]
@@ -282,11 +288,18 @@ def test_le_debut_suit_l_heure_de_paris_et_non_celle_de_la_base(duo: Foyers) -> 
 
 def test_rejouee_avec_la_version_posee_elle_ne_change_rien_une_autre_version_est_refusee(duo: Foyers) -> None:
     posee = pose_le_budget(duo)
-    avant = duo.admin.execute("select * from public.budget_plan_baseline").fetchall()
+    avant = duo.admin.execute(
+        "select * from public.budget_plan_baseline where household_id = %s", (duo.a,)
+    ).fetchall()
     rejeu = appelle_a(duo.sam, "2026-11-20 10:00:00+01", VALIDE, posee["plan_version"])
     assert rejeu == posee | {"replayed": True}
     assert appelle(duo.lea, VALIDE, posee["plan_version"]) == rejeu
-    assert duo.admin.execute("select * from public.budget_plan_baseline").fetchall() == avant
+    assert (
+        duo.admin.execute(
+            "select * from public.budget_plan_baseline where household_id = %s", (duo.a,)
+        ).fetchall()
+        == avant
+    )
     assert appelle(duo.sam, VALIDE, posee["plan_version"] + 1) == {"status": "budget_deja_pose"}
 
 
@@ -295,7 +308,9 @@ def test_une_version_perimee_ne_se_valide_pas(duo: Foyers) -> None:
     version = version_du_plan(duo)
     assert appelle(duo.sam, VALIDE, version - 1) == {"status": "plan_perime", "plan_version": version}
     assert appelle(duo.sam, VALIDE, None) == {"status": "plan_perime", "plan_version": version}
-    assert duo.admin.execute("select state from public.budget_plan").fetchone() == ("drafting",)
+    assert duo.admin.execute(
+        "select state from public.budget_plan where household_id = %s", (duo.a,)
+    ).fetchone() == ("drafting",)
 
 
 def incomplet(duo: Foyers, *raisons: str) -> None:
@@ -304,7 +319,9 @@ def incomplet(duo: Foyers, *raisons: str) -> None:
     assert duo.admin.execute(
         "select state from public.budget_plan where household_id = %s", (duo.a,)
     ).fetchone() == ("drafting",)
-    assert duo.admin.execute("select count(*) from public.budget_plan_baseline").fetchone() == (0,)
+    assert duo.admin.execute(
+        "select count(*) from public.budget_plan_baseline where household_id = %s", (duo.a,)
+    ).fetchone() == (0,)
 
 
 def test_un_budget_sans_revenu_sans_charge_a_deux_ou_sans_regle_n_est_pas_pose(duo: Foyers) -> None:
@@ -400,7 +417,9 @@ def test_reposer_apres_une_pause_garde_la_pose_et_le_suivi_et_recalcule_le_debut
         ).fetchone()
         == avant
     )
-    baseline = duo.admin.execute("select snapshot->>'share_rule' from public.budget_plan_baseline").fetchone()
+    baseline = duo.admin.execute(
+        "select snapshot->>'share_rule' from public.budget_plan_baseline where household_id = %s", (duo.a,)
+    ).fetchone()
     assert baseline == ("half",)
 
 
@@ -422,8 +441,12 @@ def test_le_double_appui_n_a_qu_un_effet(duo: Foyers) -> None:
     resultat = asyncio.run(course(duo.admin, ouvre, seconde, "budget_valide_le_budget"))
     assert resultat["status"] == "ok"
     assert resultat["replayed"] is True
-    assert duo.admin.execute("select count(*) from public.budget_plan_baseline").fetchone() == (1,)
-    assert duo.admin.execute("select author_id from public.budget_plan").fetchone() == (duo.sam,)
+    assert duo.admin.execute(
+        "select count(*) from public.budget_plan_baseline where household_id = %s", (duo.a,)
+    ).fetchone() == (1,)
+    assert duo.admin.execute(
+        "select author_id from public.budget_plan where household_id = %s", (duo.a,)
+    ).fetchone() == (duo.sam,)
 
 
 # ── « D'accord » de l'autre ───────────────────────────────────────────────────────────────────────
@@ -454,7 +477,9 @@ def test_l_etape_de_la_banque_s_ecrit_apres_la_pose_mais_pas_en_pause(duo: Foyer
     posee = pose_le_budget(duo)
     brouillon = "select public.budget_avance_le_brouillon(%s, %s::jsonb)"
     assert appelle(duo.sam, brouillon, posee["plan_version"], '{"draft_step": "bank"}')["status"] == "ok"
-    assert duo.admin.execute("select draft_step from public.budget_plan").fetchone() == ("bank",)
+    assert duo.admin.execute(
+        "select draft_step from public.budget_plan where household_id = %s", (duo.a,)
+    ).fetchone() == ("bank",)
     duo.admin.execute("update public.budget_plan set state = 'paused' where household_id = %s", (duo.a,))
     assert appelle(duo.sam, brouillon, posee["plan_version"], '{"draft_step": "share"}')["status"] == (
         "plan_non_modifiable"
@@ -596,7 +621,9 @@ def test_une_place_detachee_perd_revenu_nom_et_accords_meme_hors_pause(duo: Foye
     duo.admin.execute("update public.budget_seat set person_id = null where id = %s", (duo.place_lea,))
     assert place(duo, duo.place_lea) == (None, None, None, None, None)
     assert place(duo, duo.place_sam)[2] == 260000
-    assert duo.admin.execute("select state from public.budget_plan").fetchone() == ("posed",)
+    assert duo.admin.execute(
+        "select state from public.budget_plan where household_id = %s", (duo.a,)
+    ).fetchone() == ("posed",)
 
 
 def revenu_de_lea_dans_la_baseline(duo: Foyers) -> object:
@@ -623,6 +650,8 @@ def test_la_suppression_du_compte_efface_aussi_le_revenu_de_la_baseline(duo: Foy
     assert revenu_de_lea_dans_la_baseline(duo) is None
     ligne = duo.admin.execute(
         "select snapshot -> 'seats' -> 0 -> 'income_cents' from public.budget_plan_baseline"
+        " where household_id = %s",
+        (duo.a,),
     ).fetchone()
     assert ligne == (260000,)
 
