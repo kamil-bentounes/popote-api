@@ -1214,3 +1214,21 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   `retire_une_invitation`) sont à `authenticated` seul ; les variantes à horloge et `verrouille_une_invitation` sont fermées.
   `mes_invitations` et `revoque_invitation` (0143) restent jusqu'à S15.
 
+### 4.22 L'acceptation sans mot de passe : le code d'invitation et les lectures (0.4bis S13a, migration 0167)
+
+- **Pourquoi un code.** Quand l'hôte détient le jeton (lien de secours, `delivered_by_host`), le lien ne prouve plus la boîte de
+  l'invité : l'acceptation exige un code envoyé à **l'adresse de l'invitation**, lue en base, jamais à une adresse du client. Avec le
+  lien du mail seul, un geste suffit (décision du 13/11/2026).
+- **Un code lié au lien.** `login_code.purpose = 'invitation'`, `invitation_id` = le lien, aucune personne (l'invité n'a pas
+  forcément de compte). Sa clé de compte est un HMAC de l'identifiant du lien : un seul code actif par lien, et un renvoi qui
+  change le jeton n'en ouvre pas un second. Dix minutes, cinq essais, usage unique ; un code de moins de 60 s n'est pas remplacé.
+  Il ne connecte jamais : les fonctions de connexion et de réauthentification ne lisent que leur but.
+- **Vérifier n'est pas consommer.** `verifie_un_code_d_invitation` dit si le code est le bon et compte un essai sinon ; la
+  consommation est celle de `accepte_invitation` (0168), dans la transaction qui consomme le lien : une erreur après la preuve ne
+  brûle ni le code ni le lien.
+- **Lecture sans effet.** `lit_une_invitation` ne pose ni `opened_at` ni compteur ; elle rend le foyer, `delivered_by_host` et
+  `foyer_complet`, jamais l'adresse. Un lien valide sans adresse se lit `inconnue`.
+- **Le compte de l'adresse.** `compte_pour_acceptation` (nom neuf : `compte_pour_invitation` de 0089 sert l'appli en ligne) : un
+  compte avec profil ou `externe` (SSO, anonyme, autre fournisseur, banni, supprimé) n'est jamais repris ; `en_suppression` reste
+  faux tant que la suppression de compte en deux temps n'existe pas.
+- **Droits.** Les cinq fonctions publiques sont à `service_role` seul ; les variantes à horloge sont fermées.

@@ -427,6 +427,8 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 
 **0164 (0.4bis S12b) : la suite.** Fonctions `liste_les_invitations`, `renvoie_une_invitation`, `donne_un_lien` et `retire_une_invitation` (`authenticated`), variantes à horloge et `private.verrouille_une_invitation` (fermées) ; aucune colonne de plus. Détail : `docs/securite.md` § 4.21.
 
+**0167 (0.4bis S13a) : le code d'invitation et les lectures de l'acceptation.** `login_code.purpose` accepte `invitation` et la colonne nulle `invitation_id` (clé étrangère vers `invite_link`, `on delete cascade`, indexée) lie le code à son lien ; un `CHECK` veut un lien pour ce but et pour lui seul. Fonctions pour `service_role` seul : `lit_une_invitation(p_hash)` (état du lien sans effet, foyer, prénoms, `delivered_by_host`, `foyer_complet`), `demande_un_code_d_invitation(p_hash, p_code_request_id, p_account_key, p_code_hash)`, `verifie_un_code_d_invitation(…)` (sans consommer) et `compte_pour_acceptation(p_adresse)` (`id`, `a_un_profil`, `externe`, `en_suppression`) ; variantes à horloge fermées. `compte_pour_invitation` (0089) est intacte. Objets neufs, une colonne nulle, un `CHECK` élargi : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.22.
+
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
 `login_session.opened_with_credential` (uuid, nulle, **sans clé étrangère** : supprimer une clé ferme ses sessions, S10 ; index partiel). `webauthn_challenge` : `person_id` et
