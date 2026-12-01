@@ -99,6 +99,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
+    "public.lit_une_invitation(bytea)": {"service_role"},
+    "private.lit_une_invitation(bytea, timestamptz)": set(),
+    "public.demande_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
+    "private.demande_un_code_d_invitation(bytea, uuid, bytea, bytea, timestamptz)": set(),
+    "public.verifie_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
+    "private.verifie_un_code_d_invitation(bytea, uuid, bytea, bytea, timestamptz)": set(),
+    "public.compte_pour_acceptation(text)": {"service_role"},
     (
         "public.prend_les_creneaux_de_demande"
         "(bytea, bytea, bytea, integer, integer, integer, integer, integer)"
