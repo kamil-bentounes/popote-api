@@ -34,6 +34,8 @@ create table public.budget_proposal (
   created_at         timestamptz not null default now(),
   answered_at        timestamptz,
   answered_by_seat_id uuid,
+  -- Le premier virement pas encore préparé au moment de la réponse : il ne bouge plus ensuite.
+  effective_month   date,
   constraint budget_proposal_foyer foreign key (household_id) references public.household (id) on delete cascade,
   constraint budget_proposal_auteur foreign key (author_seat_id, household_id)
     references public.budget_seat (id, household_id) on delete cascade,
@@ -53,10 +55,16 @@ create policy budget_proposal_lecture on public.budget_proposal for select to au
 revoke all on table public.budget_proposal from public, anon, authenticated, service_role, popote_api, popote_internal;
 grant select on table public.budget_proposal to authenticated;
 
--- Le contenu d'une proposition et son auteur ne changent plus ; seule la réponse s'écrit, une fois.
+-- Le contenu d'une proposition et son auteur ne changent plus ; seule la réponse s'écrit, une fois. Seul l'effacement d'une personne en expurge
+-- les revenus.
 create function private.budget_garde_la_proposition() returns trigger
 language plpgsql set search_path = '' as $$
 begin
+  if coalesce(current_setting('popote.budget_efface', true), '') = 'on'
+     and (new.id, new.household_id, new.kind, new.author_seat_id, new.base_version, new.state, new.created_at, new.answered_at)
+         is not distinct from (old.id, old.household_id, old.kind, old.author_seat_id, old.base_version, old.state, old.created_at, old.answered_at) then
+    return new;
+  end if;
   if (new.id, new.household_id, new.kind, new.author_seat_id, new.base_version, new.changes, new.created_at)
      is distinct from (old.id, old.household_id, old.kind, old.author_seat_id, old.base_version, old.changes, old.created_at)
      or (old.state <> 'open' and new.* is distinct from old.*) then
@@ -66,6 +74,23 @@ begin
 end $$;
 create trigger budget_proposal_garde before update on public.budget_proposal
   for each row execute function private.budget_garde_la_proposition();
+
+-- Une place qui perd sa personne perd aussi ses revenus dans les propositions : le reste de la proposition se lit encore.
+create function private.budget_efface_les_revenus_des_propositions() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  perform pg_catalog.set_config('popote.budget_efface', 'on', true);
+  update public.budget_proposal p
+     set changes = (select coalesce(jsonb_agg(case when e ->> 'type' = 'income' and e ->> 'seat_id' = old.id::text
+                                                   then e - 'before_cents' - 'after_cents' else e end order by rang), '[]'::jsonb)
+                      from jsonb_array_elements(p.changes) with ordinality as t (e, rang))
+   where p.household_id = old.household_id and p.changes @> jsonb_build_array(jsonb_build_object('type', 'income'));
+  perform pg_catalog.set_config('popote.budget_efface', '', true);
+  return null;
+end $$;
+create trigger budget_seat_efface_les_propositions after update on public.budget_seat
+  for each row when (old.person_id is not null and new.person_id is null)
+  execute function private.budget_efface_les_revenus_des_propositions();
 
 -- ── Aides ───────────────────────────────────────────────────────────────────────────────────────────────
 -- Les parts de chaque place pour un instantané : le total des charges à deux par mois réparti selon la règle, à l'euro supérieur. Nul quand
@@ -94,10 +119,14 @@ language sql immutable set search_path = '' as $$
                   '[]'::jsonb)
     from jsonb_array_elements(p_instantane -> 'charges') as c $$;
 
--- Écrit le plan courant comme baseline : ce que les deux ont accepté.
+-- Écrit le plan courant comme baseline : ce que les deux ont accepté. Jamais tant qu'une proposition de budget est ouverte : elle porte un
+-- changement que l'autre n'a pas encore accepté.
 create function private.budget_adopte_le_plan(p_foyer uuid) returns void
 language plpgsql set search_path = '' as $$
 begin
+  if private.budget_a_une_proposition(p_foyer) then
+    raise exception 'proposition_ouverte' using errcode = '23514';
+  end if;
   insert into public.budget_plan_baseline (household_id, version, snapshot, accepted_at)
   values (p_foyer, (select version from public.budget_plan where household_id = p_foyer), private.budget_instantane(p_foyer),
           public.maintenant())
@@ -228,9 +257,13 @@ begin
     if v_moi is null then
       return jsonb_build_object('status', 'sans_place');
     end if;
+    if v_plan.share_rule = 'income' and p_amount_cents = 0
+       and not exists (select 1 from public.budget_seat where household_id = v_foyer and id <> p_seat and coalesce(income_cents, 0) > 0) then
+      return jsonb_build_object('status', 'regle_indisponible');
+    end if;
     v_direct := v_place.person_id is distinct from v_personne and v_place.income_confirmed_at is null
                 and v_plan.author_id = v_personne;
-    if not v_direct and private.budget_a_une_proposition(v_foyer) then
+    if private.budget_a_une_proposition(v_foyer) then
       return jsonb_build_object('status', 'proposition_en_cours');
     end if;
   end if;
@@ -631,26 +664,31 @@ begin
   if v_proposition.kind <> 'plan' then
     return private.budget_reponse_du_point(p_id, p_answer, v_moi);
   end if;
+  if (select state from public.budget_plan where household_id = v_foyer) <> 'posed' then
+    return jsonb_build_object('status', 'plan_non_pose');
+  end if;
   if p_answer = 'accept' then
     v_premier_accord := exists (select 1 from public.budget_seat
-                                 where id in (v_moi, v_proposition.author_seat_id)
+                                 where id in (v_moi, v_proposition.author_seat_id) and person_id is not null
                                    and (income_confirmed_at is null or share_accepted_at is null));
     perform private.budget_accord(true);
     update public.budget_seat
        set income_confirmed_at = coalesce(income_confirmed_at, public.maintenant()),
            share_accepted_at = coalesce(share_accepted_at, public.maintenant())
-     where id in (v_moi, v_proposition.author_seat_id);
+     where id in (v_moi, v_proposition.author_seat_id) and person_id is not null;
     perform private.budget_accord(false);
     update public.budget_plan set accepted_version = version where household_id = v_foyer;
     if v_premier_accord then
       perform private.budget_decale_le_debut(v_foyer, (public.budget_mois_courant() + interval '1 month')::date);
     end if;
+    update public.budget_proposal set state = 'accepted', answered_at = public.maintenant(), answered_by_seat_id = v_moi,
+           effective_month = private.budget_mois_d_effet(v_foyer) where id = p_id;
     perform private.budget_adopte_le_plan(v_foyer);
-    update public.budget_proposal set state = 'accepted', answered_at = public.maintenant(), answered_by_seat_id = v_moi where id = p_id;
     return jsonb_build_object('status', 'ok', 'state', 'accepted');
   end if;
   perform private.budget_restaure_la_baseline(v_foyer);
-  update public.budget_proposal set state = 'refused', answered_at = public.maintenant(), answered_by_seat_id = v_moi where id = p_id;
+  update public.budget_proposal set state = 'refused', answered_at = public.maintenant(), answered_by_seat_id = v_moi,
+         effective_month = private.budget_mois_d_effet(v_foyer) where id = p_id;
   return jsonb_build_object('status', 'ok', 'state', 'refused');
 end $$;
 
@@ -682,11 +720,27 @@ begin
     return jsonb_build_object('status', 'proposition_close', 'state', v_proposition.state);
   end if;
   if v_proposition.kind = 'plan' then
+    if (select state from public.budget_plan where household_id = v_foyer) <> 'posed' then
+      return jsonb_build_object('status', 'plan_non_pose');
+    end if;
     perform private.budget_restaure_la_baseline(v_foyer);
   end if;
-  update public.budget_proposal set state = 'withdrawn', answered_at = public.maintenant(), answered_by_seat_id = v_moi where id = p_id;
+  update public.budget_proposal set state = 'withdrawn', answered_at = public.maintenant(), answered_by_seat_id = v_moi,
+         effective_month = private.budget_mois_d_effet(v_foyer) where id = p_id;
   return jsonb_build_object('status', 'ok', 'state', 'withdrawn');
 end $$;
+
+-- Le premier virement pas encore préparé : celui où un changement accepté maintenant vaudrait. Tant qu'une place n'a pas dit son premier
+-- « D'accord », le budget ne commence qu'au mois qui suit l'accord.
+create function private.budget_mois_d_effet(p_foyer uuid) returns date
+language sql stable set search_path = '' as $$
+  select case when exists (select 1 from public.budget_seat s where s.household_id = p_foyer and s.person_id is not null
+                              and (s.income_confirmed_at is null or s.share_accepted_at is null))
+              then greatest(prochain, (public.budget_mois_courant() + interval '1 month')::date) else prochain end
+    from (select greatest(coalesce((select (max(m.month) + interval '1 month')::date from public.budget_month m
+                                     where m.household_id = p_foyer and m.prepared_at is not null),
+                                   (select p.transfers_from from public.budget_plan p where p.household_id = p_foyer)),
+                          (select p.transfers_from from public.budget_plan p where p.household_id = p_foyer)) as prochain) as t $$;
 
 -- Une proposition telle que le foyer la lit : ce qui change, par qui, et les virements d'aujourd'hui et ceux que la proposition donnerait à
 -- partir du premier mois pas encore préparé.
@@ -700,9 +754,7 @@ declare
 begin
   select * into v_plan from public.budget_plan where household_id = p_proposition.household_id;
   select snapshot into v_base from public.budget_plan_baseline where household_id = p_proposition.household_id;
-  v_effet := greatest(coalesce((select (max(month) + interval '1 month')::date from public.budget_month
-                                 where household_id = p_proposition.household_id and prepared_at is not null), v_plan.transfers_from),
-                      v_plan.transfers_from);
+  v_effet := coalesce(p_proposition.effective_month, private.budget_mois_d_effet(p_proposition.household_id));
   return jsonb_build_object(
     'id', p_proposition.id, 'kind', p_proposition.kind, 'state', p_proposition.state,
     'author_seat_id', p_proposition.author_seat_id,
@@ -763,7 +815,7 @@ begin
   end if;
 end $migration$;
 
-revoke all on function private.budget_garde_la_proposition(), private.budget_parts_du(jsonb), private.budget_a_une_proposition(uuid),
+revoke all on function private.budget_garde_la_proposition(), private.budget_mois_d_effet(uuid), private.budget_efface_les_revenus_des_propositions(), private.budget_parts_du(jsonb), private.budget_a_une_proposition(uuid),
   private.budget_signature_des_charges(jsonb), private.budget_adopte_le_plan(uuid), private.budget_restaure_la_baseline(uuid),
   private.budget_pose_un_changement(uuid, uuid, jsonb), private.budget_ma_place(uuid, uuid),
   private.budget_reponse_du_point(uuid, text, uuid), private.budget_proposition_en_json(public.budget_proposal, uuid)

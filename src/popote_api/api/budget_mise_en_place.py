@@ -144,7 +144,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
     "plan_non_modifiable": (
         409,
         "plan_non_modifiable",
-        "Le budget n'est plus un brouillon : ce changement n'est plus possible ici.",
+        "Le budget est en pause : ce changement n'est pas possible.",
     ),
     "plan_non_pose": (409, "plan_non_pose", "Le budget n'est pas posé : il n'y a rien à accepter."),
     "plan_incomplet": (
@@ -482,7 +482,8 @@ async def pose_une_place(corps: PlaceDemandee, personne: PersonneDuBudget) -> Pl
     description=(
         "Sa place : toujours. Celle de l'autre : tant qu'elle n'a pas confirmé (`403 revenu_de_l_autre` "
         'ensuite). `If-Match: "v<plan_version>"` ; version périmée : `409 plan_perime` avec le brouillon. '
-        "Le revenu ne vaut qu'à partir du mois suivant la pose."
+        "Sur un budget posé, le changer ouvre une proposition (`409 proposition_en_cours` si une autre "
+        "attend) ; celui qui a posé le dit pour l'autre sans proposition tant qu'elle n'a rien confirmé."
     ),
     response_model=RevenuPose,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -492,7 +493,7 @@ async def pose_une_place(corps: PlaceDemandee, personne: PersonneDuBudget) -> Pl
         },
         409: {
             "model": ProblemePlanPerime,
-            "description": "Le plan est périmé (`plan_perime`), ou n'est plus un brouillon.",
+            "description": "Le plan est périmé (`plan_perime`), en pause, ou une proposition attend.",
         },
         **reponses_erreur(400, 403, 404, 422, 428),
     },
@@ -543,7 +544,7 @@ async def liste_les_charges(
         "montant : "
         "`200` `outcome: already_exists` ; même identité et autre montant : `409 charge_existe`, la charge "
         "existante est rendue. `due_month` est obligatoire quand la période n'est pas `month` "
-        "(`422 echeance_manquante`). À deux, une charge ne se pose que dans un brouillon."
+        "(`422 echeance_manquante`). Sur un budget posé, une charge à deux ouvre une proposition."
     ),
     status_code=201,
     response_model=ChargePosee,
@@ -561,7 +562,7 @@ async def liste_les_charges(
         },
         409: {
             "model": ProblemeChargeExistante,
-            "description": "Autre montant (`charge_existe`), ou le plan n'est plus un brouillon.",
+            "description": "Autre montant (`charge_existe`), plan en pause, ou une proposition attend.",
         },
         **reponses_erreur(403, 404, 422),
     },
@@ -601,7 +602,7 @@ async def pose_une_charge(corps: ChargeDite, response: Response, personne: Perso
     description=(
         "JSON Merge Patch : une clé absente ne change rien, `due_month: null` efface l'échéance. "
         '`If-Match: "v<version>"` ; version périmée : `412` avec la charge à jour. Après la pose, changer '
-        "une charge à deux n'est plus un geste direct (une proposition, C4) : `409 plan_non_modifiable`."
+        "une charge à deux ouvre une proposition (`409 proposition_en_cours` si une autre attend)."
     ),
     response_model=Charge,
     dependencies=[EN_TETES_CONDITIONNELS],

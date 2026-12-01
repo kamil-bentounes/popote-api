@@ -4004,7 +4004,7 @@
         ]
       },
       "post": {
-        "description": "À deux (`scope: shared`) ou à une place (`scope: seat`, `owner_seat_id`) ; l'un ou l'autre membre pose toute charge du foyer. Une charge dite deux fois n'en fait qu'une : même identité (pastille, propriétaire, et nom quand le foyer a deux charges de la même pastille) et même montant : `200` `outcome: already_exists` ; même identité et autre montant : `409 charge_existe`, la charge existante est rendue. `due_month` est obligatoire quand la période n'est pas `month` (`422 echeance_manquante`). À deux, une charge ne se pose que dans un brouillon.",
+        "description": "À deux (`scope: shared`) ou à une place (`scope: seat`, `owner_seat_id`) ; l'un ou l'autre membre pose toute charge du foyer. Une charge dite deux fois n'en fait qu'une : même identité (pastille, propriétaire, et nom quand le foyer a deux charges de la même pastille) et même montant : `200` `outcome: already_exists` ; même identité et autre montant : `409 charge_existe`, la charge existante est rendue. `due_month` est obligatoire quand la période n'est pas `month` (`422 echeance_manquante`). Sur un budget posé, une charge à deux ouvre une proposition.",
         "operationId": "create_budget_charge",
         "parameters": [
           {
@@ -4165,7 +4165,7 @@
                 }
               }
             },
-            "description": "Autre montant (`charge_existe`), ou le plan n'est plus un brouillon.",
+            "description": "Autre montant (`charge_existe`), plan en pause, ou une proposition attend.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -4623,7 +4623,7 @@
         ]
       },
       "patch": {
-        "description": "JSON Merge Patch : une clé absente ne change rien, `due_month: null` efface l'échéance. `If-Match: \"v<version>\"` ; version périmée : `412` avec la charge à jour. Après la pose, changer une charge à deux n'est plus un geste direct (une proposition, C4) : `409 plan_non_modifiable`.",
+        "description": "JSON Merge Patch : une clé absente ne change rien, `due_month: null` efface l'échéance. `If-Match: \"v<version>\"` ; version périmée : `412` avec la charge à jour. Après la pose, changer une charge à deux ouvre une proposition (`409 proposition_en_cours` si une autre attend).",
         "operationId": "update_budget_charge",
         "parameters": [
           {
@@ -6730,7 +6730,7 @@
     },
     "/api/v1/budget/seats/{seat_id}/income": {
       "put": {
-        "description": "Sa place : toujours. Celle de l'autre : tant qu'elle n'a pas confirmé (`403 revenu_de_l_autre` ensuite). `If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Le revenu ne vaut qu'à partir du mois suivant la pose.",
+        "description": "Sa place : toujours. Celle de l'autre : tant qu'elle n'a pas confirmé (`403 revenu_de_l_autre` ensuite). `If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Sur un budget posé, le changer ouvre une proposition (`409 proposition_en_cours` si une autre attend) ; celui qui a posé le dit pour l'autre sans proposition tant qu'elle n'a rien confirmé.",
         "operationId": "put_budget_seat_income",
         "parameters": [
           {
@@ -6901,7 +6901,7 @@
                 }
               }
             },
-            "description": "Le plan est périmé (`plan_perime`), ou n'est plus un brouillon.",
+            "description": "Le plan est périmé (`plan_perime`), en pause, ou une proposition attend.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -7369,7 +7369,7 @@
     },
     "/api/v1/budget/share": {
       "put": {
-        "description": "`If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Aucune règle n'est choisie d'avance : tant que la personne n'a rien choisi, la validation refuse (`regle_manquante`). `income` n'est pas permise quand les deux revenus valent 0 (`422 regle_indisponible`). `custom` exige `custom_bps`.",
+        "description": "`If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Aucune règle n'est choisie d'avance : tant que la personne n'a rien choisi, la validation refuse (`regle_manquante`). Sur un budget posé, changer la règle ouvre une proposition. `income` n'est pas permise quand les deux revenus valent 0 (`422 regle_indisponible`). `custom` exige `custom_bps`.",
         "operationId": "put_budget_share",
         "parameters": [
           {
@@ -7530,7 +7530,7 @@
                 }
               }
             },
-            "description": "Le plan est périmé (`plan_perime`) ou posé.",
+            "description": "Plan périmé (`plan_perime`), en pause, ou une proposition attend.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -7696,7 +7696,7 @@
             "session": []
           }
         ],
-        "summary": "Choisir la règle de partage du brouillon",
+        "summary": "Choisir la règle de partage",
         "tags": [
           "budget"
         ]

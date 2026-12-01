@@ -443,3 +443,127 @@ def test_l_export_de_la_personne_rend_les_propositions_de_son_foyer(duo: Foyers)
         ligne = curseur.execute("select public.export_my_data()").fetchone()
     assert ligne is not None
     assert [p["state"] for p in ligne[0]["budget_proposals"]] == ["open"]
+
+
+# ── ce qu'une proposition ouverte ne laisse pas faire ─────────────────────────────────────────────
+
+
+def test_celui_qui_a_pose_ne_dit_pas_le_revenu_de_l_autre_pendant_une_proposition(duo: Foyers) -> None:
+    pose_le_budget(duo)
+    charge, version = une_charge(duo, "Charge 2")
+    appelle(duo.sam, CORRIGE, charge, version, '{"amount_cents": 6500}')
+    avant = baseline(duo)
+    assert appelle(duo.sam, REVENU, duo.place_lea, 150000, version_du_plan(duo)) == {
+        "status": "proposition_en_cours"
+    }
+    assert baseline(duo) == avant
+    assert revenu_de(duo, duo.place_lea) == 140000
+
+
+def test_la_baseline_ne_s_ecrit_pas_pendant_une_proposition(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    lea_passe_a_zero(duo)
+    with pytest.raises(errors.CheckViolation, match="proposition_ouverte"), comme(duo.admin, None) as curseur:
+        curseur.execute("select private.budget_adopte_le_plan(%s)", (duo.a,))
+
+
+def test_une_proposition_ne_se_regle_pas_sur_un_budget_en_pause(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    proposition = lea_passe_a_zero(duo)["proposal_id"]
+    duo.admin.execute("update public.budget_plan set state = 'paused' where household_id = %s", (duo.a,))
+    assert appelle(duo.sam, REPOND, proposition, "refuse") == {"status": "plan_non_pose"}
+    assert appelle(duo.lea, RETIRE_PROPOSITION, proposition) == {"status": "plan_non_pose"}
+
+
+def test_accepter_la_proposition_d_un_auteur_parti_ne_donne_aucun_accord_a_sa_place_vide(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    proposition = lea_passe_a_zero(duo)["proposal_id"]
+    duo.admin.execute("update public.budget_seat set person_id = null where id = %s", (duo.place_lea,))
+    appelle(duo.sam, REPOND, proposition, "accept")
+    ligne = duo.admin.execute(
+        "select income_confirmed_at is null, share_accepted_at is null from public.budget_seat where id = %s",
+        (duo.place_lea,),
+    ).fetchone()
+    assert ligne == (True, True)
+
+
+def test_le_depart_efface_les_revenus_dans_les_propositions(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    lea_passe_a_zero(duo)
+    duo.admin.execute("update public.budget_seat set person_id = null where id = %s", (duo.place_lea,))
+    ligne = duo.admin.execute(
+        "select changes from public.budget_proposal where household_id = %s", (duo.a,)
+    ).fetchone()
+    assert ligne == ([{"type": "income", "seat_id": str(duo.place_lea)}],)
+
+
+# ── le mois d'effet, l'accord d'office, la première fois dans l'autre sens ────────────────────────
+
+
+def test_le_mois_d_effet_est_le_premier_virement_pas_encore_prepare(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    prepare(duo, DECEMBRE, LE_29_A_ZERO_HEURE)
+    charge, version = une_charge(duo, "Charge 2")
+    appelle_a(duo.sam, "2026-11-30 10:00:00+01", CORRIGE, charge, version, '{"amount_cents": 6500}')
+    courante = appelle_a(duo.lea, "2026-11-30 11:00:00+01", COURANTE)["proposal"]
+    assert courante["effective_month"] == JANVIER
+
+
+def test_avant_le_premier_accord_le_mois_d_effet_suit_le_mois_courant(duo: Foyers) -> None:
+    version = pose_le_budget(duo)
+    proposition = appelle_a(duo.lea, "2026-12-03 10:00:00+01", REVENU, duo.place_lea, 120000, version)[
+        "proposal_id"
+    ]
+    courante = appelle_a(duo.sam, "2026-12-03 11:00:00+01", COURANTE)["proposal"]
+    assert courante["effective_month"] == JANVIER
+    appelle_a(duo.sam, "2026-12-03 12:00:00+01", REPOND, proposition, "accept")
+    reponse = appelle_a(duo.lea, "2027-03-20 10:00:00+01", COURANTE)["last_answered"]
+    assert reponse["effective_month"] == JANVIER
+
+
+def test_un_changement_de_lea_qui_ne_touche_que_sa_part_est_accepte_d_office(duo: Foyers) -> None:
+    pose_et_accepte(duo, regle="half")
+    resultat = appelle(duo.lea, REVENU, duo.place_lea, 90000, version_du_plan(duo))
+    assert (resultat["status"], resultat["proposal_id"]) == ("ok", None)
+    assert baseline(duo)["seats"][1]["income_cents"] == 90000
+    assert propositions(duo) == []
+
+
+def test_sam_propose_avant_le_d_accord_de_lea_elle_accepte_et_donne_ainsi_le_sien(duo: Foyers) -> None:
+    pose_le_budget(duo)
+    charge, version = une_charge(duo, "Charge 2")
+    appelle_a(duo.sam, NOVEMBRE_20, CORRIGE, charge, version, '{"amount_cents": 6500}')
+    proposition = duo.admin.execute(
+        "select id from public.budget_proposal where household_id = %s", (duo.a,)
+    ).fetchone()
+    assert proposition is not None
+    appelle_a(duo.lea, "2026-12-02 10:00:00+01", REPOND, proposition[0], "accept")
+    ligne = duo.admin.execute(
+        "select bool_and(income_confirmed_at is not null and share_accepted_at is not null),"
+        " max(p.transfers_from)::text"
+        " from public.budget_seat s join public.budget_plan p on p.household_id = s.household_id"
+        " where s.household_id = %s",
+        (duo.a,),
+    ).fetchone()
+    assert ligne == (True, JANVIER)
+
+
+def test_une_acceptation_ordinaire_ne_deplace_pas_le_debut_des_virements(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    charge, version = une_charge(duo, "Charge 2")
+    proposition = appelle(duo.sam, CORRIGE, charge, version, '{"amount_cents": 6500}')["proposal_id"]
+    appelle_a(duo.lea, "2027-02-10 10:00:00+01", REPOND, proposition, "accept")
+    debut = duo.admin.execute(
+        "select transfers_from::text from public.budget_plan where household_id = %s", (duo.a,)
+    ).fetchone()
+    assert debut == (DECEMBRE,)
+
+
+def test_deux_revenus_a_zero_sous_selon_les_revenus_ne_se_posent_pas_sur_un_budget_pose(duo: Foyers) -> None:
+    pose_et_accepte(duo)
+    proposition = lea_passe_a_zero(duo)["proposal_id"]
+    appelle(duo.sam, REPOND, proposition, "accept")
+    assert appelle(duo.sam, REVENU, duo.place_sam, 0, version_du_plan(duo)) == {
+        "status": "regle_indisponible"
+    }
+    assert revenu_de(duo, duo.place_sam) == 260000
