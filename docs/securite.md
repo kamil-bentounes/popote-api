@@ -1232,3 +1232,14 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   compte avec profil ou `externe` (SSO, anonyme, autre fournisseur, banni, supprimé) n'est jamais repris ; `en_suppression` reste
   faux tant que la suppression de compte en deux temps n'existe pas.
 - **Droits.** Les cinq fonctions publiques sont à `service_role` seul ; les variantes à horloge sont fermées.
+
+**`accepte_invitation` (S13b, migration 0168).** Auth a déjà créé ou repris le compte (appel externe, avant la transaction) ;
+la fonction fait tout le reste en un appel et **une erreur annule tout** : le lien et le code restent valables, le compte est un
+orphelin que la tentative suivante reprend. Un refus est un résultat (la transaction se valide : un faux code garde son essai).
+Ordre des refus : l'état du lien (`inconnue`, `utilisee`, `revoquee`, `expiree`), puis **le code quand l'hôte détient le jeton**
+(`code_incorrect` : faux, absent, échu, utilisé, d'un autre lien), puis seulement `a_deja_un_profil`, `foyer_complet`,
+`adresse_differente` (liaison stricte : l'adresse du compte est celle du lien) et `compte_refuse` : aucun refus qui parle du compte
+ou du foyer ne précède la preuve de boîte. Le code n'est consommé qu'au succès. Verrous : foyer, invitation du foyer, personne (et
+celle de la session présentée), puis le lien, le compte, le code ; le profil s'insère sous ces verrous, donc le nombre de places tient
+sous deux acceptations simultanées. Le profil porte le prénom corrigé par l'invitée (revérifié par la base), sinon celui de
+l'invitation ; l'adresse du lien est effacée avec la consommation ; la session naît avec une preuve fraîche. Une reprise ferme les sessions et jetons de renouvellement d'Auth du compte. `adresse_d_une_invitation` ne rend l'adresse que d'un lien valide, à `service_role` seul : la route l'envoie à Auth et ne la rend jamais.

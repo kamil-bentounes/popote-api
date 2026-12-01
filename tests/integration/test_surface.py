@@ -106,6 +106,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.verifie_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
     "private.verifie_un_code_d_invitation(bytea, uuid, bytea, bytea, timestamptz)": set(),
     "public.compte_pour_acceptation(text)": {"service_role"},
+    "public.adresse_d_une_invitation(bytea)": {"service_role"},
+    (
+        "public.accepte_invitation"
+        "(bytea, uuid, text, bytea, text, text, bytea, uuid, bytea, bytea, boolean, text)"
+    ): {"service_role"},
+    (
+        "private.accepte_invitation"
+        "(bytea, uuid, text, bytea, text, text, bytea, uuid, bytea, bytea, boolean, text, timestamptz)"
+    ): set(),
     (
         "public.prend_les_creneaux_de_demande"
         "(bytea, bytea, bytea, integer, integer, integer, integer, integer)"
