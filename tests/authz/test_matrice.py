@@ -322,6 +322,31 @@ def _budget_rien_a_accepter(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.place) not in reponse.text
 
 
+def _budget_options_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["total"]["amount_cents"] == 6500
+    assert [r["rule"] for r in reponse.json()["rules"]] == ["income", "half"]
+
+
+def _budget_options_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Le total est celui de SON foyer (aucune charge), jamais celui de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json()["total"]["amount_cents"] == 0
+    assert str(monde.place) not in reponse.text
+
+
+def _budget_sans_place_de_l_autre(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "place_de_l_autre_manquante"
+
+
+def _budget_incomplet(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 422
+    assert reponse.json()["code"] == "budget_incomplet"
+    assert reponse.json()["reasons"] == ["place_de_l_autre_manquante", "revenu_manquant"]
+    assert str(monde.place) not in reponse.text
+
+
 def _version_du_plan(monde: Monde) -> dict[str, str]:
     return {"If-Match": f'"v{monde.version_du_plan}"'}
 
@@ -445,6 +470,25 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"step": "charges"},
         avec_cle_d_idempotence=True,
         entetes=_version_du_plan,
+    ),
+    ("GET", "/api/v1/budget/share-options"): Cas(
+        lambda _: "/api/v1/budget/share-options",
+        _budget_options_chez_moi,
+        _budget_options_chez_un_autre_foyer,
+    ),
+    ("PUT", "/api/v1/budget/share"): Cas(
+        lambda _: "/api/v1/budget/share",
+        _budget_sans_place_de_l_autre,
+        _budget_brouillon_perime_chez_un_autre_foyer,
+        lambda _: {"rule": "half"},
+        entetes=_version_du_plan,
+    ),
+    ("POST", "/api/v1/budget/plan-validations"): Cas(
+        lambda _: "/api/v1/budget/plan-validations",
+        _budget_incomplet,
+        _budget_brouillon_perime_chez_un_autre_foyer,
+        lambda monde: {"plan_version": monde.version_du_plan},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",

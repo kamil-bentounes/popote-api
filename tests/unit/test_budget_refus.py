@@ -8,7 +8,11 @@ import pytest
 from popote_api.api.budget_mise_en_place import IMPOSSIBLES, REFUS, _refuse
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
-FONCTIONS = ("0158_budget_mise_en_place_places.sql", "0159_budget_mise_en_place_charges.sql")
+FONCTIONS = (
+    "0158_budget_mise_en_place_places.sql",
+    "0159_budget_mise_en_place_charges.sql",
+    "0162_budget_partage_et_validation.sql",
+)
 # Traités à part par les routes : rendent la ressource à jour, ou ne sont pas un refus.
 A_PART = frozenset({"ok", "plan_perime", "charge_perimee"})
 

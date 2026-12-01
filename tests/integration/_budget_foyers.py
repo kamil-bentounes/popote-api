@@ -154,3 +154,36 @@ def duo(fabrique: Fabrique) -> Foyers:
         "select id from public.budget_seat where household_id = %s order by slot", (foyer,)
     ).fetchall()
     return Foyers(fabrique.admin, foyer, sam, lea, foyer, sam, ligne[0][0], ligne[1][0], ligne[0][0])
+
+
+def appelle_a(personne: UUID, instant: str, texte: str, *parametres: Any) -> dict[str, Any]:
+    """Comme `appelle`, à une heure jouée : `popote.maintenant` fige `public.maintenant()` pour l'appel."""
+    with connecte(DSN_API) as cx:
+        cx.execute("set local role authenticated")
+        cx.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": str(personne), "role": "authenticated"}),),
+        )
+        cx.execute("select set_config('popote.maintenant', %s, true)", (instant,))
+        ligne = cx.execute(texte, parametres).fetchone()
+        cx.commit()
+    assert ligne is not None
+    resultat: dict[str, Any] = ligne[0]
+    return resultat
+
+
+def revenus(foyers: Foyers, sam: int | None, lea: int | None) -> None:
+    """Pose les deux revenus (centimes) en administrateur."""
+    with comme(foyers.admin, None, accord=True, garde=True) as curseur:
+        for place, montant in ((foyers.place_sam, sam), (foyers.place_lea, lea)):
+            curseur.execute("update public.budget_seat set income_cents = %s where id = %s", (montant, place))
+
+
+def charges_du_vecteur(foyers: Foyers) -> None:
+    """Huit charges à deux qui font 1 062,40 € par mois : le vecteur de la spec (parts 691 et 372)."""
+    montants = [(60000, "month"), (12000, "month"), (6000, "month"), (3000, "month"), (2640, "month"),
+                (2500, "month"), (12100, "month"), (24000, "quarter")]  # fmt: skip
+    for rang, (montant, periode) in enumerate(montants):
+        echeance = None if periode == "month" else 1
+        pose(foyers, label=f"Charge {rang}", natural_key=f"charge-{rang}", amount_cents=montant,
+             period=periode, due_month=echeance)  # fmt: skip

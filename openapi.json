@@ -193,6 +193,39 @@
         "title": "BrouillonAvance",
         "type": "object"
       },
+      "BudgetPose": {
+        "properties": {
+          "plan_version": {
+            "title": "Plan Version",
+            "type": "integer"
+          },
+          "state": {
+            "const": "posed",
+            "title": "State",
+            "type": "string"
+          },
+          "tracking_from": {
+            "description": "Le 1er du mois où les opérations commencent à se ranger.",
+            "format": "date",
+            "title": "Tracking From",
+            "type": "string"
+          },
+          "transfers_from": {
+            "description": "Le 1er du mois du premier virement ; revu à l'accord de l'autre.",
+            "format": "date",
+            "title": "Transfers From",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "plan_version",
+          "tracking_from",
+          "transfers_from"
+        ],
+        "title": "BudgetPose",
+        "type": "object"
+      },
       "Catalogue": {
         "properties": {
           "forgotten": {
@@ -1413,6 +1446,40 @@
         "title": "OptionsDeConnexion",
         "type": "object"
       },
+      "OptionsDePartage": {
+        "properties": {
+          "custom_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La part de la première place pour `custom`, redite.",
+            "title": "Custom Bps"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RegleDePartage"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Les charges à deux, par mois."
+          }
+        },
+        "required": [
+          "total",
+          "custom_bps",
+          "rules"
+        ],
+        "title": "OptionsDePartage",
+        "type": "object"
+      },
       "Oubli": {
         "properties": {
           "annual_first": {
@@ -1590,6 +1657,99 @@
           "in"
         ],
         "title": "ParametreEnCause",
+        "type": "object"
+      },
+      "PartDeLaRegle": {
+        "properties": {
+          "effort_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La part de son revenu que cela représente ; nulle sans revenu.",
+            "title": "Effort Percent"
+          },
+          "seat_id": {
+            "format": "uuid",
+            "title": "Seat Id",
+            "type": "string"
+          },
+          "share": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que la place verse par mois, à l'euro supérieur."
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seat_id",
+          "slot",
+          "share",
+          "effort_percent"
+        ],
+        "title": "PartDeLaRegle",
+        "type": "object"
+      },
+      "PartageChoisi": {
+        "properties": {
+          "plan_version": {
+            "title": "Plan Version",
+            "type": "integer"
+          },
+          "share_rule": {
+            "enum": [
+              "income",
+              "half",
+              "custom"
+            ],
+            "title": "Share Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "share_rule",
+          "plan_version"
+        ],
+        "title": "PartageChoisi",
+        "type": "object"
+      },
+      "PartageDit": {
+        "additionalProperties": false,
+        "properties": {
+          "custom_bps": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": -2147483648.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `custom` : la part de la première place, de 0 à 10 000 (centièmes de pour cent).",
+            "title": "Custom Bps"
+          },
+          "rule": {
+            "enum": [
+              "income",
+              "half",
+              "custom"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "PartageDit",
         "type": "object"
       },
       "PastilleDuCatalogue": {
@@ -1825,6 +1985,79 @@
         "title": "ProblemDetails",
         "type": "object"
       },
+      "ProblemeBudgetIncomplet": {
+        "description": "Le `422 budget_incomplet` dit tout ce qui manque pour poser le budget.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "revenu_manquant",
+                "place_de_l_autre_manquante",
+                "aucune_charge_a_deux",
+                "regle_manquante",
+                "revenus_nuls",
+                "parts_manquantes"
+              ],
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code",
+          "reasons"
+        ],
+        "title": "ProblemeBudgetIncomplet",
+        "type": "object"
+      },
       "ProblemeChargeExistante": {
         "description": "Le `409` d'une charge : `charge_existe` rend celle qui existe déjà, pour la modifier.",
         "properties": {
@@ -1974,6 +2207,74 @@
         "title": "ProblemeChargePerimee",
         "type": "object"
       },
+      "ProblemeDeValidation": {
+        "description": "Le `409` de la validation : `plan_perime` rend le brouillon, les autres non.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Setup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Présent pour `plan_perime`."
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDeValidation",
+        "type": "object"
+      },
       "ProblemePlanPerime": {
         "description": "Un `409 plan_perime` rend le brouillon à jour : le client le recharge sans second appel.",
         "properties": {
@@ -2089,6 +2390,50 @@
           "code"
         ],
         "title": "ReauthentificationParCode",
+        "type": "object"
+      },
+      "RegleDePartage": {
+        "properties": {
+          "available": {
+            "description": "Faux pour `income` quand les deux revenus valent 0.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/PartDeLaRegle"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "rule": {
+            "enum": [
+              "income",
+              "half",
+              "custom"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "sum": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La somme des parts : le total versé sur le compte joint."
+          }
+        },
+        "required": [
+          "rule",
+          "available",
+          "sum",
+          "parts"
+        ],
+        "title": "RegleDePartage",
         "type": "object"
       },
       "RenvoiDemande": {
@@ -2353,6 +2698,23 @@
           "seats"
         ],
         "title": "Totaux",
+        "type": "object"
+      },
+      "ValidationDemandee": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_version": {
+            "description": "La version du récapitulatif que la personne a sous les yeux.",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Plan Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "plan_version"
+        ],
+        "title": "ValidationDemandee",
         "type": "object"
       }
     },
@@ -4330,7 +4692,7 @@
     },
     "/api/v1/budget/plan": {
       "patch": {
-        "description": "JSON Merge Patch : une clé absente ne change rien, `null` l'efface. `If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Fermer l'écran avant la validation ne pose rien : le brouillon reste `drafting` et se reprend à cette étape sur n'importe quel appareil. Le plan posé ne se change plus ici (`409 plan_non_modifiable`).",
+        "description": "JSON Merge Patch : une clé absente ne change rien, `null` l'efface. `If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Fermer l'écran avant la validation ne pose rien : le brouillon reste `drafting` et se reprend à cette étape sur n'importe quel appareil. Une fois le budget posé, l'étape (la banque) s'écrit encore ; un plan en pause la refuse (`409 plan_non_modifiable`).",
         "operationId": "update_budget_plan",
         "parameters": [
           {
@@ -4503,7 +4865,7 @@
                 }
               }
             },
-            "description": "Le plan est périmé (`plan_perime`) ou posé.",
+            "description": "Le plan est périmé (`plan_perime`) ou en pause.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -4670,6 +5032,311 @@
           }
         ],
         "summary": "Dire où en est le brouillon : l'étape et le thème",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/plan-validations": {
+      "post": {
+        "description": "`plan_version` est celle du récapitulatif affiché : périmée, `409 plan_perime` avec le brouillon. Un budget incomplet n'est pas posé : `422 budget_incomplet`, avec `reasons` (`revenu_manquant`, `place_de_l_autre_manquante`, `aucune_charge_a_deux`, `regle_manquante`, `revenus_nuls`, `parts_manquantes`). `201` la première fois, `200` si le budget est déjà posé à cette version ; une autre : `409 budget_deja_pose`. Un budget en pause se reprend quand un second membre rejoint le foyer (`409 plan_en_pause`).",
+        "operationId": "create_budget_plan_validation",
+        "parameters": [
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidationDemandee"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPose"
+                }
+              }
+            },
+            "description": "Déjà posé à cette version : rien ne change.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetPose"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDeValidation"
+                }
+              }
+            },
+            "description": "Le plan est périmé (`plan_perime`, avec `draft`), déjà posé ou en pause.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeBudgetIncomplet"
+                }
+              }
+            },
+            "description": "Le budget est incomplet : `reasons`.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Poser le budget (« C'est tout bon »)",
         "tags": [
           "budget"
         ]
@@ -5596,6 +6263,570 @@
           }
         ],
         "summary": "Le brouillon du budget, les places, les charges et les oublis",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/share": {
+      "put": {
+        "description": "`If-Match: \"v<plan_version>\"` ; version périmée : `409 plan_perime` avec le brouillon. Aucune règle n'est choisie d'avance : tant que la personne n'a rien choisi, la validation refuse (`regle_manquante`). `income` n'est pas permise quand les deux revenus valent 0 (`422 regle_indisponible`). `custom` exige `custom_bps`.",
+        "operationId": "put_budget_share",
+        "parameters": [
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartageDit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartageChoisi"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "La nouvelle version du plan.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemePlanPerime"
+                }
+              }
+            },
+            "description": "Le plan est périmé (`plan_perime`) ou posé.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition requise",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Choisir la règle de partage du brouillon",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/share-options": {
+      "get": {
+        "description": "Calculé par le serveur, à l'euro supérieur : le client n'affiche que des montants rendus pour les pourcentages demandés. `custom_bps` (0 à 10 000) est la part de la première place pour « Autre » ; la réponse le redit. « Selon les revenus » est `available: false` quand les deux revenus valent 0.",
+        "operationId": "get_budget_share_options",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "custom_bps",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": -2147483648,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Custom Bps"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OptionsDePartage"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Les règles de partage, leurs parts et l'effort de chacun",
         "tags": [
           "budget"
         ]

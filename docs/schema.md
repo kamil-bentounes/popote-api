@@ -436,7 +436,7 @@ publiques pour `popote_api` seul (`cree_un_defi_anonyme`, `consomme_un_defi_anon
 `p_now` et `private.purge_defis_anonymes` dans `private` (pg_cron `webauthn-defis-anonymes-purge`, chaque heure). Objets neufs, trois `CHECK` élargis, une colonne nulle : compatible avec
 l'appli en ligne. Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.17.
 
-## Le Budget neuf (migrations 0156 à 0159)
+## Le Budget neuf (migrations 0156 à 0159, 0162)
 
 Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (qui reste jusqu'à la bascule).
 
@@ -445,7 +445,8 @@ Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (
 | `public.budget_*` pures (0156) | Les règles de calcul de la spec, en centimes : `budget_repartit`, `budget_mensualise`, `budget_garde_du_mois`, `budget_reserve`, `budget_manque_d_echeance`, `budget_finir_le_mois`, `budget_virement`, `budget_point`, `budget_parts_du_reste`… `immutable`, sans table ni horloge ; domaines `budget_centimes` (10^10 au plus) et `budget_periode`. Un oracle Python indépendant les éprouve (`tests/unit/oracle_budget.py`). |
 | `budget_plan` | Un plan par foyer : `drafting`, `posed`, `paused` (transitions gardées), `version` (+1 à chaque changement utile), `author_id` (celui qui a posé), dates figées. |
 | `budget_seat` | Deux places par foyer ; `person_id` nul tant que l'autre n'a pas rejoint le foyer ; revenu, accords (`income_confirmed_at`, `share_accepted_at`). |
-| `budget_charge` | Une charge « à deux » (`shared`) ou à une place (`seat`), `natural_key` (identité), `version`, `last_block_id`. |
+| `budget_charge` | Une charge « à deux » (`shared`) ou à une place (`seat`), `natural_key` (identité ; celle d'une charge sans pastille suit son renommage), `version`, `last_block_id`. |
+| `budget_plan_baseline` (0162) | Un instantané par foyer du dernier plan accepté : places et revenus, charges à deux, règle de partage. Écrit à la validation puis à chaque « D'accord » ; les virements en viennent. |
 
 **Une seule RLS** : tout membre du foyer lit tout ; `authenticated` n'a que `select` et aucune politique n'écrit. Toute écriture
 passe par une fonction `security definer` (0158, 0159) qui lit `auth.uid()` et `current_household()` dans son corps, prend
