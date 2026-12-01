@@ -36,6 +36,7 @@ from fastapi.routing import APIRoute
 
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
+from popote_api.security.empreintes import PoivreAbsentError
 from popote_api.security.session import PersonneDeLaSession
 
 journal = logging.getLogger(__name__)
@@ -157,6 +158,14 @@ async def exige_la_cle(request: Request, personne: PersonneDeLaSession) -> None:
     empreinte = empreinte_de_la_requete(
         request.method, request.scope["raw_path"], request.scope["query_string"], await request.body()
     )
+    if getattr(request.scope.get("route"), "champs_secrets", ()):
+        # Le corps porte une donnée personnelle : l'empreinte gardée 24 h ne doit pas la rendre devinable.
+        try:
+            empreinte = request.app.state.empreintes.protege_l_empreinte_d_une_requete(empreinte)
+        except PoivreAbsentError as erreur:
+            raise Probleme(
+                503, "service_indisponible", "Le service est momentanément indisponible."
+            ) from erreur
     ligne = await cherche_la_ligne(curseur, cle)
     if ligne is not None:
         if ligne["fingerprint"] != empreinte:

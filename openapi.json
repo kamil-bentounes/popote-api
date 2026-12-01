@@ -1117,6 +1117,25 @@
         "title": "Etat",
         "type": "object"
       },
+      "EtatDeLEnvoi": {
+        "properties": {
+          "state": {
+            "description": "`queued` : l'envoi suit la réponse ; `accepted_by_provider` : le fournisseur a pris le mail (pas « remis ») ; `failed` : le mail n'est pas parti, le lien de secours reste utilisable.",
+            "enum": [
+              "queued",
+              "accepted_by_provider",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "EtatDeLEnvoi",
+        "type": "object"
+      },
       "FoyerResume": {
         "properties": {
           "id": {
@@ -1154,25 +1173,9 @@
         "type": "object"
       },
       "InvitationCreee": {
-        "description": "Un lien d'invitation qui vient d'être créé : le jeton n'existe que dans la première réponse.",
+        "description": "Une invitation qui vient d'être créée. Le jeton du lien n'est dans aucune réponse de création.",
         "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "expires_at": {
-            "description": "Échéance du lien : sept jours après la création.",
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "token": {
+          "email": {
             "anyOf": [
               {
                 "type": "string"
@@ -1181,26 +1184,8 @@
                 "type": "null"
               }
             ],
-            "description": "Le jeton du lien (43 caractères base64url), rendu UNE SEULE FOIS ; `null` dans un rejeu (même `Idempotency-Key`) : la base n'en garde que l'empreinte.",
-            "title": "Token"
-          }
-        },
-        "required": [
-          "id",
-          "token",
-          "created_at",
-          "expires_at"
-        ],
-        "title": "InvitationCreee",
-        "type": "object"
-      },
-      "InvitationEnAttente": {
-        "description": "Un lien en attente du foyer : jamais son jeton, son empreinte ni le nom de qui l'a créé.",
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
+            "description": "L'adresse de l'invité ; `null` dans un rejeu (même `Idempotency-Key`).",
+            "title": "Email"
           },
           "expires_at": {
             "description": "Échéance du lien : sept jours après la création.",
@@ -1208,22 +1193,185 @@
             "title": "Expires At",
             "type": "string"
           },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom de l'invité ; `null` dans un rejeu (même `Idempotency-Key`).",
+            "title": "First Name"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/EtatDeLEnvoi"
+          },
+          "status": {
+            "enum": [
+              "sent",
+              "opened",
+              "accepted",
+              "expired"
+            ],
+            "title": "Status",
             "type": "string"
           }
         },
         "required": [
           "id",
-          "created_at",
+          "first_name",
+          "email",
+          "status",
+          "mail",
           "expires_at"
         ],
-        "title": "InvitationEnAttente",
+        "title": "InvitationCreee",
+        "type": "object"
+      },
+      "InvitationDemandee": {
+        "additionalProperties": false,
+        "description": "Le prénom et l'adresse de la personne invitée. Les deux sont des données personnelles.",
+        "properties": {
+          "email": {
+            "description": "L'adresse de l'invité ; le lien d'invitation part à cette adresse seulement.",
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "first_name": {
+            "description": "Le prénom de l'invité (30 caractères au plus : lettres, espaces, tirets, apostrophes), rendu en NFC.",
+            "maxLength": 200,
+            "title": "First Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_name",
+          "email"
+        ],
+        "title": "InvitationDemandee",
+        "type": "object"
+      },
+      "InvitationDuFoyer": {
+        "description": "Une invitation du foyer : jamais son jeton, son empreinte ni le nom de qui l'a créée.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'adresse de l'invité, seulement tant que l'invitation n'est pas acceptée.",
+            "title": "Email"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom saisi par l'hôte, ou `null`.",
+            "title": "First Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le dernier envoi demandé (création ou renvoi).",
+            "title": "Last Sent At"
+          },
+          "mail": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EtatDeLEnvoi"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le sort du dernier envoi, `null` pour un lien sans mail."
+          },
+          "renewal_requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quand l'invité a demandé un lien neuf.",
+            "title": "Renewal Requested At"
+          },
+          "resend_count": {
+            "description": "Les renvois faits, trois au plus.",
+            "title": "Resend Count",
+            "type": "integer"
+          },
+          "status": {
+            "description": "`sent`, `opened` (l'invité a ouvert le lien), `accepted`, `expired` (échue depuis moins de sept jours : elle se renvoie).",
+            "enum": [
+              "sent",
+              "opened",
+              "accepted",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "first_name",
+          "email",
+          "status",
+          "mail",
+          "created_at",
+          "expires_at",
+          "last_sent_at",
+          "resend_count",
+          "renewal_requested_at"
+        ],
+        "title": "InvitationDuFoyer",
         "type": "object"
       },
       "InvitationInspectee": {
-        "description": "Ce que voit la personne invitée avant de créer son compte : jamais d'adresse.",
+        "description": "Ce que voit la personne invitée avant de créer son compte : les prénoms, jamais l'adresse.",
         "properties": {
           "expires_at": {
             "description": "Échéance du lien.",
@@ -1231,7 +1379,7 @@
             "title": "Expires At",
             "type": "string"
           },
-          "invited_by": {
+          "host_first_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -1241,14 +1389,62 @@
               }
             ],
             "description": "Le prénom de qui invite, ou `null`.",
-            "title": "Invited By"
+            "title": "Host First Name"
+          },
+          "invited_first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom saisi par l'hôte, ou `null`.",
+            "title": "Invited First Name"
+          },
+          "needs_mail_code": {
+            "description": "Vrai quand l'hôte a vu le lien : l'invité devra prouver sa boîte par un code.",
+            "title": "Needs Mail Code",
+            "type": "boolean"
           }
         },
         "required": [
-          "invited_by",
-          "expires_at"
+          "host_first_name",
+          "invited_first_name",
+          "expires_at",
+          "needs_mail_code"
         ],
         "title": "InvitationInspectee",
+        "type": "object"
+      },
+      "LienDeSecours": {
+        "description": "Le lien à copier, rendu UNE seule fois ; il remplace celui du mail.",
+        "properties": {
+          "expires_at": {
+            "description": "Nouvelle échéance : sept jours après la demande.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le lien d'invitation, `null` dans un rejeu (même `Idempotency-Key`).",
+            "title": "Link"
+          }
+        },
+        "required": [
+          "link",
+          "expires_at"
+        ],
+        "title": "LienDeSecours",
         "type": "object"
       },
       "Moi": {
@@ -1522,11 +1718,11 @@
         "title": "Page[CleDeLaPersonne]",
         "type": "object"
       },
-      "Page_InvitationEnAttente_": {
+      "Page_InvitationDuFoyer_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/InvitationEnAttente"
+              "$ref": "#/components/schemas/InvitationDuFoyer"
             },
             "title": "Items",
             "type": "array"
@@ -1547,7 +1743,7 @@
           "items",
           "next_cursor"
         ],
-        "title": "Page[InvitationEnAttente]",
+        "title": "Page[InvitationDuFoyer]",
         "type": "object"
       },
       "ParametreEnCause": {
@@ -2507,6 +2703,32 @@
           "parts"
         ],
         "title": "RegleDePartage",
+        "type": "object"
+      },
+      "RenvoiDemande": {
+        "description": "Un renvoi pris en compte : le mail suit la réponse.",
+        "properties": {
+          "expires_at": {
+            "description": "Nouvelle échéance : sept jours après le renvoi.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/EtatDeLEnvoi"
+          }
+        },
+        "required": [
+          "id",
+          "mail",
+          "expires_at"
+        ],
+        "title": "RenvoiDemande",
         "type": "object"
       },
       "ReponseDonnee": {
@@ -7979,7 +8201,7 @@
     },
     "/api/v1/invitations/inspections": {
       "post": {
-        "description": "Dit si le lien est valide, et le prénom de qui invite. Aucun effet, jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Sans `Idempotency-Key` (route publique).",
+        "description": "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
         "operationId": "inspect_invitation",
         "requestBody": {
           "content": {
@@ -8900,6 +9122,7 @@
     },
     "/api/v1/me/invitations": {
       "get": {
+        "description": "Les invitations en attente ou échues depuis moins de sept jours, et les acceptées des 30 derniers jours, la plus récente d'abord. Un envoi encore `queued` après cinq minutes se lit `failed`. L'adresse n'est rendue que tant que l'invitation n'est pas acceptée ; jamais le jeton.",
         "operationId": "list_my_invitations",
         "parameters": [
           {
@@ -8940,11 +9163,11 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_InvitationEnAttente_"
+                  "$ref": "#/components/schemas/Page_InvitationDuFoyer_"
                 }
               }
             },
-            "description": "Les liens ni expirés, ni utilisés, ni révoqués, le plus récent d'abord.",
+            "description": "Successful Response",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -9116,13 +9339,13 @@
             "session": []
           }
         ],
-        "summary": "Les liens d'invitation en attente de mon foyer",
+        "summary": "Les invitations de mon foyer",
         "tags": [
           "invitations"
         ]
       },
       "post": {
-        "description": "Le jeton du lien n'est rendu qu'UNE fois, dans cette réponse ; un rejeu (même `Idempotency-Key`) rend le même statut et la même ligne avec `token: null` : l'hôte révoque et recrée si la réponse s'est perdue. Dix liens par 24 h glissantes pour le foyer, révoqués compris (`429 quota_invitations` avec `Retry-After`). Sans foyer : `403 aucun_foyer`.",
+        "description": "L'hôte saisit le prénom et l'adresse de l'invité : le lien part par mail APRÈS la réponse (`mail.state` vaut `queued`, le front relit la liste). Le jeton n'est dans aucune réponse. Un rejeu (même `Idempotency-Key`) rend la même réponse sans le prénom ni l'adresse (`null`) et n'envoie rien. Dix invitations par 24 h glissantes pour le foyer, révoquées comprises (`429 quota_invitations` avec `Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). Aucune vérification qu'un compte existe pour cette adresse.",
         "operationId": "create_my_invitation",
         "parameters": [
           {
@@ -9138,6 +9361,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationDemandee"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
@@ -9147,10 +9380,10 @@
                 }
               }
             },
-            "description": "Le lien est créé.",
+            "description": "L'invitation est créée ; l'envoi suit.",
             "headers": {
               "Location": {
-                "description": "La ressource du lien (sans le jeton).",
+                "description": "La ressource de l'invitation.",
                 "schema": {
                   "type": "string"
                 }
@@ -9397,7 +9630,7 @@
             "session": []
           }
         ],
-        "summary": "Créer un lien d'invitation pour mon foyer",
+        "summary": "Inviter une personne dans mon foyer par mail",
         "tags": [
           "invitations"
         ]
@@ -9405,7 +9638,7 @@
     },
     "/api/v1/me/invitations/{id}": {
       "delete": {
-        "description": "Révoquer un lien déjà révoqué (ou échu) est sans effet (`204`). Un lien d'un autre foyer ou inconnu est un `404` : il n'est ni révélé ni touché. Un lien déjà accepté ne se révoque pas (`409 invitation_utilisee`). Pas d'`Idempotency-Key` : l'effet est idempotent.",
+        "description": "Révoque l'invitation et efface l'adresse aussitôt. Retirer une invitation déjà retirée est sans effet (`204`). Une invitation d'un autre foyer ou inconnue est un `404` : elle n'est ni révélée ni touchée. Une invitation déjà acceptée ne se retire pas (`409 invitation_utilisee`). Pas d'`Idempotency-Key` : l'effet est idempotent.",
         "operationId": "revoke_my_invitation",
         "parameters": [
           {
@@ -9421,7 +9654,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Le lien est révoqué.",
+            "description": "L'invitation est retirée.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -9611,7 +9844,581 @@
             "session": []
           }
         ],
-        "summary": "Révoquer un lien d'invitation de mon foyer",
+        "summary": "Retirer une invitation de mon foyer",
+        "tags": [
+          "invitations"
+        ]
+      }
+    },
+    "/api/v1/me/invitations/{id}/deliveries": {
+      "post": {
+        "description": "Un nouveau jeton et un nouveau mail, après la réponse ; l'ancien lien répond `404`, l'invitation vit sept jours de plus (une invitation échue depuis moins de sept jours ressuscite). Trois renvois au plus (`429 renvois_epuises`), dix minutes d'écart (`429 renvoi_trop_proche` avec `Retry-After`). Une invitation acceptée, annulée ou trop ancienne : `409 invitation_terminee`.",
+        "operationId": "resend_my_invitation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenvoiDemande"
+                }
+              }
+            },
+            "description": "Le renvoi est pris en compte ; le mail suit.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Renvoyer une invitation",
+        "tags": [
+          "invitations"
+        ]
+      }
+    },
+    "/api/v1/me/invitations/{id}/links": {
+      "post": {
+        "description": "Le lien de secours, rendu UNE seule fois : il remplace le jeton, donc le lien du mail meurt, et l'invité devra prouver sa boîte par un code. Ne compte pas comme un renvoi, n'envoie rien. Un rejeu (même `Idempotency-Key`) rend `link: null`. Une invitation acceptée, annulée ou trop ancienne : `409 invitation_terminee`.",
+        "operationId": "give_my_invitation_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LienDeSecours"
+                }
+              }
+            },
+            "description": "Le lien est rendu.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Copier le lien d'une invitation",
         "tags": [
           "invitations"
         ]
