@@ -977,6 +977,25 @@
         "title": "Etat",
         "type": "object"
       },
+      "EtatDeLEnvoi": {
+        "properties": {
+          "state": {
+            "description": "`queued` : l'envoi suit la réponse ; `accepted_by_provider` : le fournisseur a pris le mail (pas « remis ») ; `failed` : le mail n'est pas parti, le lien de secours reste utilisable.",
+            "enum": [
+              "queued",
+              "accepted_by_provider",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "EtatDeLEnvoi",
+        "type": "object"
+      },
       "FoyerResume": {
         "properties": {
           "id": {
@@ -1014,25 +1033,9 @@
         "type": "object"
       },
       "InvitationCreee": {
-        "description": "Un lien d'invitation qui vient d'être créé : le jeton n'existe que dans la première réponse.",
+        "description": "Une invitation qui vient d'être créée. Le jeton du lien n'est dans aucune réponse de création.",
         "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "expires_at": {
-            "description": "Échéance du lien : sept jours après la création.",
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "token": {
+          "email": {
             "anyOf": [
               {
                 "type": "string"
@@ -1041,17 +1044,79 @@
                 "type": "null"
               }
             ],
-            "description": "Le jeton du lien (43 caractères base64url), rendu UNE SEULE FOIS ; `null` dans un rejeu (même `Idempotency-Key`) : la base n'en garde que l'empreinte.",
-            "title": "Token"
+            "description": "L'adresse de l'invité ; `null` dans un rejeu (même `Idempotency-Key`).",
+            "title": "Email"
+          },
+          "expires_at": {
+            "description": "Échéance du lien : sept jours après la création.",
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom de l'invité ; `null` dans un rejeu (même `Idempotency-Key`).",
+            "title": "First Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mail": {
+            "$ref": "#/components/schemas/EtatDeLEnvoi"
+          },
+          "status": {
+            "enum": [
+              "sent",
+              "opened",
+              "accepted",
+              "expired"
+            ],
+            "title": "Status",
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "token",
-          "created_at",
+          "first_name",
+          "email",
+          "status",
+          "mail",
           "expires_at"
         ],
         "title": "InvitationCreee",
+        "type": "object"
+      },
+      "InvitationDemandee": {
+        "additionalProperties": false,
+        "description": "Le prénom et l'adresse de la personne invitée. Les deux sont des données personnelles.",
+        "properties": {
+          "email": {
+            "description": "L'adresse de l'invité ; le lien d'invitation part à cette adresse seulement.",
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "first_name": {
+            "description": "Le prénom de l'invité (30 caractères au plus : lettres, espaces, tirets, apostrophes), rendu en NFC.",
+            "maxLength": 200,
+            "title": "First Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_name",
+          "email"
+        ],
+        "title": "InvitationDemandee",
         "type": "object"
       },
       "InvitationEnAttente": {
@@ -1083,7 +1148,7 @@
         "type": "object"
       },
       "InvitationInspectee": {
-        "description": "Ce que voit la personne invitée avant de créer son compte : jamais d'adresse.",
+        "description": "Ce que voit la personne invitée avant de créer son compte : les prénoms, jamais l'adresse.",
         "properties": {
           "expires_at": {
             "description": "Échéance du lien.",
@@ -1091,7 +1156,7 @@
             "title": "Expires At",
             "type": "string"
           },
-          "invited_by": {
+          "host_first_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -1101,12 +1166,31 @@
               }
             ],
             "description": "Le prénom de qui invite, ou `null`.",
-            "title": "Invited By"
+            "title": "Host First Name"
+          },
+          "invited_first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom saisi par l'hôte, ou `null`.",
+            "title": "Invited First Name"
+          },
+          "needs_mail_code": {
+            "description": "Vrai quand l'hôte a vu le lien : l'invité devra prouver sa boîte par un code.",
+            "title": "Needs Mail Code",
+            "type": "boolean"
           }
         },
         "required": [
-          "invited_by",
-          "expires_at"
+          "host_first_name",
+          "invited_first_name",
+          "expires_at",
+          "needs_mail_code"
         ],
         "title": "InvitationInspectee",
         "type": "object"
@@ -5649,7 +5733,7 @@
     },
     "/api/v1/invitations/inspections": {
       "post": {
-        "description": "Dit si le lien est valide, et le prénom de qui invite. Aucun effet, jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Sans `Idempotency-Key` (route publique).",
+        "description": "Dit si le lien est valide, les deux prénoms et si l'invité devra taper un code (`needs_mail_code`) ; note la première ouverture. Jamais d'adresse. Un jeton inconnu ou mal formé rend le même `404`. Un lien échu depuis moins de sept jours rend `410 invitation_expiree` avec `host_first_name`. Sans `Idempotency-Key` (route publique).",
         "operationId": "inspect_invitation",
         "requestBody": {
           "content": {
@@ -6792,7 +6876,7 @@
         ]
       },
       "post": {
-        "description": "Le jeton du lien n'est rendu qu'UNE fois, dans cette réponse ; un rejeu (même `Idempotency-Key`) rend le même statut et la même ligne avec `token: null` : l'hôte révoque et recrée si la réponse s'est perdue. Dix liens par 24 h glissantes pour le foyer, révoqués compris (`429 quota_invitations` avec `Retry-After`). Sans foyer : `403 aucun_foyer`.",
+        "description": "L'hôte saisit le prénom et l'adresse de l'invité : le lien part par mail APRÈS la réponse (`mail.state` vaut `queued`, le front relit la liste). Le jeton n'est dans aucune réponse. Un rejeu (même `Idempotency-Key`) rend la même réponse sans le prénom ni l'adresse (`null`) et n'envoie rien. Dix invitations par 24 h glissantes pour le foyer, révoquées comprises (`429 quota_invitations` avec `Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). Aucune vérification qu'un compte existe pour cette adresse.",
         "operationId": "create_my_invitation",
         "parameters": [
           {
@@ -6808,6 +6892,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationDemandee"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "201": {
             "content": {
@@ -6817,10 +6911,10 @@
                 }
               }
             },
-            "description": "Le lien est créé.",
+            "description": "L'invitation est créée ; l'envoi suit.",
             "headers": {
               "Location": {
-                "description": "La ressource du lien (sans le jeton).",
+                "description": "La ressource de l'invitation.",
                 "schema": {
                   "type": "string"
                 }
@@ -7067,7 +7161,7 @@
             "session": []
           }
         ],
-        "summary": "Créer un lien d'invitation pour mon foyer",
+        "summary": "Inviter une personne dans mon foyer par mail",
         "tags": [
           "invitations"
         ]

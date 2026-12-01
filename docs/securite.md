@@ -86,7 +86,7 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
   dédiée ; le lien part par le fournisseur de mails (D6), depuis une adresse de `notre-popote.fr` avec SPF,
   DKIM et DMARC ; il ferme toutes les autres sessions. Le parcours de récupération de Supabase Auth n'est plus
   utilisé.
-- **Invitation.** L'hôte crée un lien sans saisir d'e-mail ; jeton aléatoire de 256 bits gardé haché, valable
+- **Invitation (0.4).** L'hôte crée un lien sans saisir d'e-mail ; jeton aléatoire de 256 bits gardé haché, valable
   7 jours, à usage unique (consommé de façon atomique), révocable, listé tant qu'il attend. L'invitée y saisit
   son e-mail et son mot de passe ; si l'e-mail a déjà un compte, l'invitation refuse et l'invite à se connecter
   (plus de reprise d'un compte existant). Son compte et sa session naissent ensemble. Risque accepté : ce refus
@@ -162,7 +162,7 @@ refusent de démarrer avec autre chose que `hibp`.
   `connexion_ratee`, `connexion_bloquee`, `deconnexion`, `reauthentification_reussie`, `reauthentification_ratee`,
   `session_fermee`, `mot_de_passe_change`, `reinitialisation_demandee`, `reinitialisation_utilisee`,
   `invitation_creee`, `invitation_acceptee`, `invitation_revoquee`, `compte_supprime`, `compte_repris`,
-  `verification_fuites_indisponible`, `code_demande` ; un test compare cette liste à l'énumération `Evenement`), `person_id`
+  `verification_fuites_indisponible`, `code_demande`, `invitation_envoyee`, `invitation_renvoyee` ; un test compare cette liste à l'énumération `Evenement`), `person_id`
   (`on delete set null`), `session_id` et `invitation_id` (sans clé étrangère : la session ou le lien peut être
   purgé avant l'événement), `account_key` et `ip_hash` (32 octets), `request_id` (32 caractères hexadécimaux, celui
   de l'API). **Rien d'autre** : ni e-mail, ni IP, ni agent utilisateur, ni champ libre. RLS activée et forcée, aucune
@@ -743,7 +743,7 @@ jeton voyage dans le **corps** (jamais dans l'adresse), son empreinte est le SHA
 d'idempotence (pas d'`Idempotency-Key` : exemption écrite).
 
 **Ordre de l'acceptation (B1), rien ne s'exécute avant l'étape qui précède** : (1) limite `invitation_ip` (30 par
-15 min, /64 en IPv6) ; (2) lecture sans effet du lien : inconnu ou mal formé `404` (même corps), expiré / utilisé /
+15 min, /64 en IPv6) ; (2) lecture du lien (elle note seulement sa première ouverture, `opened_at`) : inconnu ou mal formé `404` (même corps), expiré / utilisé /
 révoqué `410` : un jeton inconnu n'apprend rien sur les adresses et ne coûte ni liste de fuites ni appel à Auth ; (3)
 limite `invitation_link` (10 par 15 min et par lien, clé = HMAC de l'empreinte) ; (4) adresse (`email_normalise`,
 ASCII fermé, 254 au plus : `422`), règles du mot de passe, liste de fuites ; (5) l'adresse a-t-elle un compte :
@@ -1143,3 +1143,50 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   gestionnaire (la clé n'est pas écrite, aucun avis ne part) et par les deux tests où l'avis est envoyé quand la clé est déjà visible, ou déjà partie, depuis une autre connexion ;
   non prouvé par une panne réelle du `commit`.
 - **Retour arrière** : retirer les trois appels `taches.add_task(envoie_l_avis, …)` (aucune migration).
+
+### 4.20 L'invitation par mail : création, envoi, ouverture (0.4bis S12a, migration 0161 ; code : `api/invitations_hote.py`, `security/invitations.py`, `security/acceptation_invitation.py`)
+
+- **`POST /api/v1/me/invitations`** `{first_name, email}` : le prénom passe par `prenom_valide` (NFC, 30 caractères, lettres,
+  espaces, tirets, apostrophes) et l'adresse par `email_normalise` puis `adresse_valide`, **avant** la base ; la base revérifie
+  par `CHECK` (prénom sans chiffre, `<`, `>`, `@`, `/`, `:`, `(`, `)`, `\`, caractère de contrôle ni invisible ; adresse de la
+  même forme que `adresse_valide`) : la fonction est exécutable par `authenticated`, donc appelable sans passer par la route. Un
+  prénom lu en base repasse `prenom_valide` à la sortie (inspection, liste), sinon `null`. L'adresse doit aussi être une
+  destination que le mail accepte (`destinataire_valide`) : un `422` tout de suite, jamais un `201` suivi d'un `failed`. `201`
+  `{id, first_name, email, status: "sent", mail: {state: "queued"}, expires_at}` : **jamais le jeton**, qui n'existe que dans le
+  lien du mail. Aucune vérification qu'un compte existe pour l'adresse : l'hôte n'apprend rien sur les comptes.
+- **Le mail part après la réponse** (`BackgroundTasks`), donc après la validation de la transaction qui porte la ligne et son
+  `Idempotency-Key` : un envoi dans la transaction tiendrait une des 5 connexions du pool pendant l'appel réseau. Ensuite, dans
+  une transaction courte, `note_l_envoi` pose `accepted_by_provider` (le fournisseur a pris le mail : **pas « remis »**) ou
+  `failed`, seulement depuis `queued`. Le coupe-circuit global (60 mails par heure, `prend_un_envoi`) se prend à l'envoi réel ;
+  ouvert, ou sans `public_base_url`, ou avec un message invalide : `failed`, le mail ne part pas, la réponse n'a pas changé.
+- **Limites** : 10 invitations par 24 h glissantes et par foyer, révoquées comprises (verrou consultatif du foyer, comme 0142) ;
+  **un seul lien en attente par (foyer, adresse)** (index unique partiel) : `409 invitation_deja_en_attente` ; un lien **échu**
+  pour la même adresse est révoqué (adresse effacée, événement `invitation_revoquee`) puis remplacé ; `409 foyer_complet` quand
+  le foyer a `private.places_du_foyer()` (deux) membres ; `403 aucun_foyer`.
+- **Idempotence** : le routeur de création déclare `first_name` et `email` champs secrets : la ligne d'`idempotency_key` les garde à
+  `null`, un rejeu rend le même statut sans eux et n'envoie rien (un seul mail). Le jeton n'est dans aucune colonne, aucun
+  journal, aucune réponse. L'**empreinte de la requête** gardée 24 h (colonne `fingerprint`) est, pour une route à champs
+  secrets, un HMAC du poivre d'identité (`Empreintes.protege_l_empreinte_d_une_requete`) et non un SHA-256 : un dictionnaire
+  d'adresses ne la retrouve pas hors ligne. Sans poivre : `503`.
+- **Sans `public_base_url`** (création, renvoi, lien de secours) : `503 lien_indisponible` **avant** la base ; rien n'est compté,
+  remplacé ni brûlé.
+- **Retrait pendant l'envoi** : un retrait entre la réponse et la tâche d'envoi ne retient pas le mail (la tâche garde
+  l'adresse en mémoire, quelques secondes) ; le lien du mail est déjà mort. Limite assumée.
+- **Données personnelles** : l'adresse de l'invité n'existe que dans `invite_link.invited_email` ; elle n'entre dans aucun journal
+  (ni `security_event`, ni `repr`, ni message d'erreur). La purge nocturne l'efface pour un lien accepté, révoqué ou échu depuis
+  plus de sept jours ; le retrait l'efface aussitôt (0164) et `termine_invitation` aussi (l'acceptation de 0.4, jusqu'à S13 qui
+  écrira son propre chemin) ; le prénom reste jusqu'à la purge du lien (30 jours après la fin de vie). Sous-traitant : Scaleway
+  TEM, qui reçoit l'adresse, le prénom de l'invité (corps) et celui de l'hôte (objet et corps) : voir § 4.12. À la suppression du
+  compte de l'hôte, ses invitations en attente restent jusqu'à leur échéance (14 jours au plus) : S14 les révoque (A6).
+- **Échéance** : le `CHECK` d'`expires_at` passe de 7 à 56 jours (sept jours de vie, trois renvois, sept jours de grâce où le lien
+  échu reste renvoyable, de la marge) ; un lien neuf vit toujours sept jours. Un renvoi ou un lien de secours qui prolongerait
+  au-delà de 56 jours de vie est refusé (`409 invitation_terminee`) : le `CHECK` ne lève jamais une erreur de base.
+- **Lecture du lien par l'invité** (`POST /api/v1/invitations/inspections`) : `ouvre_une_invitation` rend l'état, les deux
+  prénoms, `needs_mail_code` (= `delivered_by_host`, vrai quand l'hôte a vu le lien : l'invité devra taper un code, S13) et
+  **pose `opened_at` au premier passage valide** (jamais pour un lien échu, utilisé ou révoqué). Un lien échu depuis moins de
+  sept jours rend `410 invitation_expiree` avec `host_first_name` ; un jeton inconnu ou mal formé, `404` sans prénom.
+- **Droits** : `cree_invitation_par_mail` et `note_l_envoi` à `authenticated` seul ; `ouvre_une_invitation` à `popote_api` et
+  `service_role` ; la variante à horloge et `places_du_foyer` ne sont exécutables par personne. `security/invitations.py` s'ajoute à
+  la liste fermée des appelants de `base.connexion()` (coupe-circuit global).
+- **Expand seulement** : colonnes sans obligation, `CHECK` relâché, fonctions de noms neufs ; `cree_invitation`,
+  `mes_invitations`, `revoque_invitation`, `etat_invitation` (0142 à 0144) sont intactes jusqu'à S15.

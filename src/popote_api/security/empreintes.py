@@ -29,6 +29,7 @@ ETIQUETTE_COMPTE = b"popote/compte/v1\x00"
 ETIQUETTE_IP = b"popote/ip/v1\x00"
 ETIQUETTE_REINITIALISATION = b"popote/reinit/v1\x00"
 ETIQUETTE_LIEN = b"popote/lien/v1\x00"
+ETIQUETTE_REQUETE_SECRETE = b"popote/idempotence-secrete/v1\x00"
 ETIQUETTE_PAIRE_DE_CODE = b"popote/code-paire/v1\x00"
 ETIQUETTE_COUPLE_DE_CONNEXION = b"popote/connexion-couple/v1\x00"
 # Le code se protège par une clé dérivée du poivre (`login-code/v1`), jamais par le poivre lui-même.
@@ -123,6 +124,17 @@ class Empreintes:
         if cle is None:
             raise PoivreAbsentError
         return cle
+
+    def protege_l_empreinte_d_une_requete(self, empreinte: str) -> str:
+        """L'empreinte d'une requête dont le corps porte une donnée personnelle, en HMAC du poivre.
+
+        Un SHA-256 simple se retrouve par dictionnaire (adresses candidates) ; cette forme ne se calcule pas
+        sans le poivre. Même longueur et même alphabet que l'empreinte qu'elle remplace.
+        """
+        protegee = self._hmac(ETIQUETTE_REQUETE_SECRETE, empreinte)
+        if protegee is None:
+            raise PoivreAbsentError
+        return protegee.hex()
 
     def cle_paire_de_code(self, email: str, ip: str | None) -> bytes | None:
         """La clé du compteur de demandes de code : le COUPLE (e-mail, IP), jamais l'e-mail seul.

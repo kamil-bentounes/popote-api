@@ -31,7 +31,7 @@ pytestmark = pytest.mark.integration
 INSPECTION = "/api/v1/invitations/inspections"
 ACCEPTATION = "/api/v1/invitations/acceptances"
 NOUVEAU = "un mot de passe tout neuf, long"
-CHAMPS_INSPECTION = {"invited_by", "expires_at"}
+CHAMPS_INSPECTION = {"host_first_name", "invited_first_name", "expires_at", "needs_mail_code"}
 TOKENS_VIDES = (
     "confirmation_token = '', recovery_token = '', email_change_token_new = '', email_change = '', "
     "email_change_token_current = '', phone_change = '', phone_change_token = '', reauthentication_token = ''"
@@ -223,7 +223,7 @@ def cadre(cadre_de: Callable[..., Cadre]) -> Cadre:
 
 
 # ── Inspection ──────────────────────────────────────────────────────────────
-async def test_inspection_d_un_lien_valide_sans_aucune_ecriture(cadre: Cadre) -> None:
+async def test_inspection_d_un_lien_valide_ne_change_ni_l_acceptation_ni_la_revocation(cadre: Cadre) -> None:
     jeton, lien = cadre.lien()
     avant = cadre.banc.lignes(
         "select accepted_at, revoked_at, accepted_by from public.invite_link where id = %s", lien
@@ -232,7 +232,8 @@ async def test_inspection_d_un_lien_valide_sans_aucune_ecriture(cadre: Cadre) ->
     assert reponse.status_code == 200
     corps = reponse.json()
     assert set(corps) == CHAMPS_INSPECTION
-    assert corps["invited_by"].startswith("personne-")
+    assert corps["host_first_name"] is None  # « personne-… » (chiffres) n'est pas un prénom présentable
+    assert (corps["invited_first_name"], corps["needs_mail_code"]) == (None, False)
     assert "@" not in reponse.text
     assert avant == cadre.banc.lignes(
         "select accepted_at, revoked_at, accepted_by from public.invite_link where id = %s", lien

@@ -136,7 +136,7 @@ def _code_de_reauth_demande(monde: Monde, reponse: httpx.Response) -> None:
 
 def _invitation_creee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 201
-    assert len(reponse.json()["token"]) == 43
+    assert "token" not in reponse.json()
     assert reponse.headers["location"] == f"/api/v1/me/invitations/{reponse.json()['id']}"
 
 
@@ -362,6 +362,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/invitations",
         _invitation_creee_chez_moi,
         _invitation_creee_chez_un_autre_foyer,
+        lambda _: {"first_name": "Léa", "email": "invitee@invites.test"},
         avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/me/invitations"): Cas(
@@ -555,7 +556,14 @@ def _cas(methode: str, chemin: str) -> Cas:
 @pytest.fixture
 def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Le poivre : sans lui, la réauthentification refuse de compter. L'IP ne bloque pas la matrice.
-    app = application_de_test(base, monkeypatch, identity_pepper="p" * 32, connexion_essais_par_ip=10000)
+    app = application_de_test(
+        base,
+        monkeypatch,
+        identity_pepper="p" * 32,
+        connexion_essais_par_ip=10000,
+        public_base_url="http://localhost:5173",
+        mail_provider="local",
+    )
     # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     return client_de(app)

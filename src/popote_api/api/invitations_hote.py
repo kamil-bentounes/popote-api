@@ -1,12 +1,16 @@
-"""`/api/v1/me/invitations` : les liens d'invitation de l'hôte (créer, lister ceux en attente, révoquer).
+"""`/api/v1/me/invitations` : les invitations de l'hôte (créer et envoyer par mail, lister, révoquer).
 
-Contexte « personne » : la fonction SQL (0142) lit `auth.uid()`, la route ne passe jamais l'identifiant de la
+Contexte « personne » : la fonction SQL lit `auth.uid()`, la route ne passe jamais l'identifiant de la
 personne. Le jeton (256 bits, base64url, 43 caractères) est tiré ICI ; seul son SHA-256 (de la chaîne ASCII
-que la personne recevra, et que T13 recevra et hachera de même) part en base. Il n'entre dans aucune adresse
-d'API, aucun journal, aucun `repr`, et pas dans la table d'idempotence (`champs_secrets`).
+que la personne recevra, et que l'acceptation recevra et hachera de même) part en base. Il n'entre dans aucune
+adresse d'API, aucun journal, aucun `repr`, aucune réponse, et pas dans la table d'idempotence.
 
-La liste et la révocation (0143) lisent aussi `auth.uid()` : le foyer est celui de la personne, un lien d'un
-autre foyer est « inconnu » (`404`). `DELETE` est naturellement idempotent (révoquer deux fois laisse le même
+Le mail part APRÈS la réponse (`BackgroundTasks`), donc après la validation de la transaction : la route rend
+`201` avec `mail.state = queued` et le front relit la liste. L'adresse et le prénom de l'invité sont des
+champs secrets du routeur de création : la ligne d'idempotence ne les garde pas (un rejeu les rend à `null`).
+
+La liste et la révocation lisent aussi `auth.uid()` : le foyer est celui de la personne, un lien d'un autre
+foyer est « inconnu » (`404`). `DELETE` est naturellement idempotent (révoquer deux fois laisse le même
 état) : pas d'`Idempotency-Key`, qui ne vaut que pour les `POST` à effet (exemption écrite dans
 `docs/normes-api.md`).
 """
@@ -16,7 +20,7 @@ import secrets
 from typing import Annotated, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.pagination import (
@@ -28,19 +32,28 @@ from popote_api.pagination import (
     lire_curseur,
     parametres_de_page,
 )
-from popote_api.schemas.invitations import InvitationCreee, InvitationEnAttente
+from popote_api.schemas.invitations import (
+    EtatDeLEnvoi,
+    InvitationCreee,
+    InvitationDemandee,
+    InvitationEnAttente,
+)
 from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.invitations import courrier_d_invitation, envoie_l_invitation, lien_d_invitation
 from popote_api.security.session import PersonneDeLaSession
 
-router = APIRouter(
+CHAMPS_DE_L_INVITE: Final = ("first_name", "email")
+routeur_de_creation = APIRouter(
     prefix="/me/invitations",
     tags=["invitations"],
-    route_class=RouteIdempotente.avec(champs_secrets=("token",)),
+    route_class=RouteIdempotente.avec(champs_secrets=CHAMPS_DE_L_INVITE),
 )
+router = APIRouter(prefix="/me/invitations", tags=["invitations"], route_class=RouteIdempotente)
 
 OCTETS_DU_JETON: Final = 32
 CREE: Final[LiteralString] = (
-    "select etat, id, created_at, expires_at, attente from public.cree_invitation(%s)"
+    "select etat, id, created_at, expires_at, attente, host_first_name"
+    " from public.cree_invitation_par_mail(%s, %s, %s)"
 )
 
 
@@ -55,50 +68,82 @@ def tire_un_jeton() -> tuple[str, bytes]:
     return jeton, hashlib.sha256(jeton.encode("ascii")).digest()
 
 
-@router.post(
+@routeur_de_creation.post(
     "",
     operation_id="create_my_invitation",
-    summary="Créer un lien d'invitation pour mon foyer",
+    summary="Inviter une personne dans mon foyer par mail",
     description=(
-        "Le jeton du lien n'est rendu qu'UNE fois, dans cette réponse ; un rejeu (même `Idempotency-Key`) "
-        "rend le même statut et la même ligne avec `token: null` : l'hôte révoque et recrée si la réponse "
-        "s'est perdue. Dix liens par 24 h glissantes pour le foyer, révoqués compris (`429 "
-        "quota_invitations` avec `Retry-After`). Sans foyer : `403 aucun_foyer`."
+        "L'hôte saisit le prénom et l'adresse de l'invité : le lien part par mail APRÈS la réponse "
+        "(`mail.state` vaut `queued`, le front relit la liste). Le jeton n'est dans aucune réponse. Un rejeu "
+        "(même `Idempotency-Key`) rend la même réponse sans le prénom ni l'adresse (`null`) et n'envoie "
+        "rien. Dix invitations par 24 h glissantes pour le foyer, révoquées comprises (`429 "
+        "quota_invitations` avec "
+        "`Retry-After`). Un seul lien en attente par adresse (`409 invitation_deja_en_attente`). Aucune "
+        "vérification qu'un compte existe pour cette adresse."
     ),
     status_code=201,
     response_model=InvitationCreee,
     responses={
         201: {
-            "description": "Le lien est créé.",
+            "description": "L'invitation est créée ; l'envoi suit.",
             "headers": {
                 "Location": {
-                    "description": "La ressource du lien (sans le jeton).",
+                    "description": "La ressource de l'invitation.",
                     "schema": {"type": "string"},
                 }
             },
         },
-        **reponses_erreur(403, 429),
+        **reponses_erreur(403, 409, 422, 429, 503),
     },
 )
-async def cree_une_invitation(personne: PersonneDeLaSession, response: Response) -> InvitationCreee:
+async def cree_une_invitation(
+    corps: InvitationDemandee,
+    personne: PersonneDeLaSession,
+    request: Request,
+    response: Response,
+    taches: BackgroundTasks,
+) -> InvitationCreee:
     jeton, empreinte = tire_un_jeton()
-    await personne.curseur.execute(CREE, (empreinte,))
+    lien = lien_d_invitation(request.app.state.settings, jeton)
+    await personne.curseur.execute(CREE, (empreinte, corps.first_name, corps.email))
     ligne = await personne.curseur.fetchone()
     if ligne is None:
-        msg = "cree_invitation rend toujours une ligne."
+        msg = "cree_invitation_par_mail rend toujours une ligne."
         raise RuntimeError(msg)
-    if ligne["etat"] == "aucun_foyer":
-        raise Probleme(403, "aucun_foyer", "Ton compte n'appartient à aucun foyer : rien à inviter.")
-    if ligne["etat"] == "quota":
-        raise Probleme(
-            429,
-            "quota_invitations",
-            "Dix liens d'invitation par 24 heures et par foyer, révoqués compris : réessaie plus tard.",
-            {"Retry-After": str(ligne["attente"])},
-        )
+    match ligne["etat"]:
+        case "aucun_foyer":
+            raise Probleme(403, "aucun_foyer", "Ton compte n'appartient à aucun foyer : rien à inviter.")
+        case "foyer_complet":
+            raise Probleme(409, "foyer_complet", "Ton foyer a déjà tous ses membres : personne à inviter.")
+        case "deja_en_attente":
+            raise Probleme(
+                409, "invitation_deja_en_attente", "Une invitation est déjà en attente pour cette adresse."
+            )
+        case "quota":
+            raise Probleme(
+                429,
+                "quota_invitations",
+                "Dix invitations par 24 heures et par foyer, révoquées comprises : réessaie plus tard.",
+                {"Retry-After": str(ligne["attente"])},
+            )
+    courrier = courrier_d_invitation(
+        lien,
+        invitation=ligne["id"],
+        hote=personne.id,
+        adresse=corps.email,
+        prenom_invite=corps.first_name,
+        prenom_hote=ligne["host_first_name"],
+        expire_le=ligne["expires_at"],
+    )
+    taches.add_task(envoie_l_invitation, request.app.state, courrier)
     response.headers["Location"] = f"/api/v1/me/invitations/{ligne['id']}"
     return InvitationCreee(
-        id=ligne["id"], token=jeton, created_at=ligne["created_at"], expires_at=ligne["expires_at"]
+        id=ligne["id"],
+        first_name=corps.first_name,
+        email=corps.email,
+        status="sent",
+        mail=EtatDeLEnvoi(state="queued"),
+        expires_at=ligne["expires_at"],
     )
 
 
