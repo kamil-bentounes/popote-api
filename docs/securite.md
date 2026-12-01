@@ -1214,3 +1214,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   `retire_une_invitation`) sont à `authenticated` seul ; les variantes à horloge et `verrouille_une_invitation` sont fermées.
   `mes_invitations` et `revoque_invitation` (0143) restent jusqu'à S15.
 
+
+### 4.22 `GET /me/budget` écrit la première fois d'un mois (voie Cœur C5, migration 0169)
+
+`public.budget_etat()` est `security definer`, sans paramètre : la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Elle ouvre le mois courant (et prépare le suivant si le calendrier a manqué le jour de préparation) : c'est une lecture qui écrit, ce que fait déjà `pg_cron` chaque heure, à l'instant du serveur, sous le verrou du foyer, sans que l'appelant en choisisse rien. Elle échappe donc à la garde d'origine des méthodes qui écrivent ; l'effet est idempotent et borné au mois courant. Le verrou n'est pris que si l'ouverture peut aboutir. Un échec d'ouverture n'empêche pas la lecture (un `warning` sans libellé ni prénom). `private.etat_monde_budget(p_person, p_household, …)` n'est exécutable par aucun rôle : son futur appelant doit tirer la personne et le foyer de `auth.uid()` et `current_household()`.
