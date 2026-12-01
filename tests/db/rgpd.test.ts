@@ -65,6 +65,8 @@ describe('RGPD', () => {
       // Le mois gelé (0163)
       budget_month: 'budget_months', budget_transfer: 'budget_transfers',
       budget_transfer_deduction: 'budget_transfer_deductions',
+      // Le coussin (0165)
+      budget_cushion: 'budget_cushions',
     }
 
     const oubliees = (tables as { table_name: string }[])

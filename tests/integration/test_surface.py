@@ -211,6 +211,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_prevision(uuid, date, jsonb)": set(),
     "private.budget_apres_la_baseline()": set(),
     "private.budget_efface_les_revenus_des_mois()": set(),
+    "private.budget_garde_le_coussin()": set(),
     "private.budget_ouvre_le_mois(uuid, date, timestamp with time zone)": set(),
     "private.budget_tourne_le_calendrier(timestamp with time zone)": set(),
     "public.budget_virements_prevus(date)": {"authenticated"},
