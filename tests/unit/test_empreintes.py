@@ -169,3 +169,17 @@ def test_la_cle_du_couple_regroupe_l_ipv6_par_slash_64() -> None:
     assert e.cle_couple_de_connexion_requise("a@x.fr", "2001:db8::1") != e.cle_couple_de_connexion_requise(
         "a@x.fr", "2001:db8:0:1::1"
     )
+
+
+def test_l_empreinte_d_une_requete_secrete_depend_du_poivre_et_garde_la_forme_d_un_sha256() -> None:
+    brute = "a" * 64
+    protegee = empreintes().protege_l_empreinte_d_une_requete(brute)
+    assert protegee != brute
+    assert len(protegee) == 64
+    assert protegee == empreintes().protege_l_empreinte_d_une_requete(brute)
+    assert protegee != empreintes(POIVRE_B).protege_l_empreinte_d_une_requete(brute)
+
+
+def test_sans_poivre_l_empreinte_d_une_requete_secrete_leve() -> None:
+    with pytest.raises(PoivreAbsentError):
+        empreintes(None).protege_l_empreinte_d_une_requete("a" * 64)
