@@ -592,8 +592,9 @@ def test_une_ligne_ne_change_que_par_sa_reserve_son_manque_et_l_operation_vue(du
     un_virement(duo)
     with comme(duo.admin, None, garde=True) as curseur:
         curseur.execute(
-            "update public.budget_month_line set reserve_cents = 100, topup_cents = 7,"
-            " seen_operation_id = gen_random_uuid()"
+            "update public.budget_month_line set reserve_cents = 100, seen_operation_id = gen_random_uuid()"
+            " where month_id in (select id from public.budget_month where household_id = %s)",
+            (duo.a,),
         )
     for colonne in (
         "label = 'x'",
@@ -603,6 +604,7 @@ def test_une_ligne_ne_change_que_par_sa_reserve_son_manque_et_l_operation_vue(du
         "period = 'year'",
         "due_month = 5",
         "charge_id = gen_random_uuid()",
+        "topup_cents = 7",
     ):
         with pytest.raises(errors.DatabaseError), comme(duo.admin, None) as curseur:
             curseur.execute(modifie("budget_month_line", colonne))
