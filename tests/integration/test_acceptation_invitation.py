@@ -475,3 +475,22 @@ async def test_ordre_ip_puis_lecture_puis_lien(cadre_de: Callable[..., Cadre]) -
     lien = cadre.lien(accepted_at="now()")
     codes = [(await cadre.accepte(lien.jeton)).status_code for _ in range(4)]
     assert codes == [410, 410, 410, 429]
+
+
+async def test_au_dela_de_cinq_codes_par_24_heures_la_demande_rend_429_sans_envoyer_de_mail(
+    cadre: Cadre,
+) -> None:
+    lien = cadre.lien(delivered_by_host=True)
+    for _ in range(5):
+        cadre.banc.lignes(
+            "insert into public.login_code (id, account_key, code_hash, purpose, invitation_id, created_at,"
+            " expires_at, revoked_at) values (gen_random_uuid(), %s, %s, 'invitation', %s,"
+            " now() - interval '2 hours', now() - interval '2 hours' + interval '10 minutes', now()) returning 1",
+            secrets.token_bytes(32),
+            secrets.token_bytes(32),
+            lien.id,
+        )
+    reponse = await cadre.demande_le_code(lien.jeton)
+    assert (reponse.status_code, reponse.json()["code"]) == (429, "trop_de_requetes")
+    assert reponse.headers["retry-after"] == "3600"
+    assert cadre.boite.codes == []

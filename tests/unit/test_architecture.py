@@ -27,7 +27,7 @@ import pytest
 SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
 # À venir : les routes internes (T10), l'acceptation d'une invitation et les purges.
-APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py"}
+APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py", "security/suppressions.py"}
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/connexion.py",

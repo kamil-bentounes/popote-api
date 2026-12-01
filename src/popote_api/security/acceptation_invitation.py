@@ -40,6 +40,10 @@ journal = logging.getLogger(__name__)
 
 SCOPE_IP: Final = "invitation_ip"
 SCOPE_LIEN: Final = "invitation_link"
+# Cinq codes par lien et par 24 heures (la base le décide). Elle ne dit pas quand le plus ancien se libère,
+# au plus tard 24 heures après sa demande : une heure est l'attente proposée au client.
+ETAT_PLAFOND_DE_CODES: Final = "plafond"
+ATTENTE_APRES_LE_PLAFOND_S: Final = 3600
 
 
 class EtatDuLien(StrEnum):
@@ -282,6 +286,8 @@ async def demande_le_code(
         ligne = await curseur.fetchone()
     if ligne is None:
         raise RuntimeError("demande_un_code_d_invitation n'a rien rendu")
+    if ligne["etat"] == ETAT_PLAFOND_DE_CODES:
+        return Bloquee(ATTENTE_APRES_LE_PLAFOND_S)
     refus = refus_du_lien(EtatDuLien(ligne["etat"]))
     if refus is not None:
         return refus
