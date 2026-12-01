@@ -78,12 +78,45 @@ def _prenom_ou_rien(valeur: object) -> object:
     return prenom_valide(valeur) if isinstance(valeur, str) else valeur
 
 
-class InvitationEnAttente(Sortie):
-    """Un lien en attente du foyer : jamais son jeton, son empreinte ni le nom de qui l'a créé."""
+class InvitationDuFoyer(Sortie):
+    """Une invitation du foyer : jamais son jeton, son empreinte ni le nom de qui l'a créée."""
 
     id: UUID
+    first_name: str | None = Field(description="Le prénom saisi par l'hôte, ou `null`.", repr=False)
+    email: str | None = Field(
+        description="L'adresse de l'invité, seulement tant que l'invitation n'est pas acceptée.", repr=False
+    )
+    status: StatutDInvitation = Field(
+        description=(
+            "`sent`, `opened` (l'invité a ouvert le lien), `accepted`, `expired` (échue depuis moins de sept "
+            "jours : elle se renvoie)."
+        )
+    )
+    mail: EtatDeLEnvoi | None = Field(description="Le sort du dernier envoi, `null` pour un lien sans mail.")
     created_at: datetime
-    expires_at: datetime = Field(description="Échéance du lien : sept jours après la création.")
+    expires_at: datetime
+    last_sent_at: datetime | None = Field(description="Le dernier envoi demandé (création ou renvoi).")
+    resend_count: int = Field(description="Les renvois faits, trois au plus.")
+    renewal_requested_at: datetime | None = Field(description="Quand l'invité a demandé un lien neuf.")
+
+    _prenom_lu = field_validator("first_name", mode="before")(_prenom_ou_rien)
+
+
+class RenvoiDemande(Sortie):
+    """Un renvoi pris en compte : le mail suit la réponse."""
+
+    id: UUID
+    mail: EtatDeLEnvoi
+    expires_at: datetime = Field(description="Nouvelle échéance : sept jours après le renvoi.")
+
+
+class LienDeSecours(Sortie):
+    """Le lien à copier, rendu UNE seule fois ; il remplace celui du mail."""
+
+    link: str | None = Field(
+        description="Le lien d'invitation, `null` dans un rejeu (même `Idempotency-Key`).", repr=False
+    )
+    expires_at: datetime = Field(description="Nouvelle échéance : sept jours après la demande.")
 
 
 class InspectionDemandee(Entree):

@@ -24,7 +24,18 @@ pytestmark = pytest.mark.integration
 
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 CHEMIN = "/api/v1/me/invitations"
-CHAMPS_LISTE = {"id", "created_at", "expires_at"}
+CHAMPS_LISTE = {
+    "id",
+    "first_name",
+    "email",
+    "status",
+    "mail",
+    "created_at",
+    "expires_at",
+    "last_sent_at",
+    "resend_count",
+    "renewal_requested_at",
+}
 CREE_A = "select * from private.cree_invitation(%s, %s, %s)"
 
 
@@ -73,6 +84,15 @@ def lignes(fabrique: Fabrique, foyer: UUID) -> list[tuple[Any, ...]]:
 
 def cree_en_base(fabrique: Fabrique, personne: Personne, a: datetime) -> tuple[Any, ...]:
     ligne = fabrique.admin.execute(CREE_A, (personne.id, empreinte(), a)).fetchone()
+    assert ligne is not None
+    return ligne
+
+
+def cree_avec_mail(fabrique: Fabrique, personne: Personne, a: datetime) -> tuple[Any, ...]:
+    ligne = fabrique.admin.execute(
+        "select * from private.cree_invitation_par_mail(%s, %s, 'Léa', %s, %s)",
+        (personne.id, empreinte(), f"{uuid4().hex[:10]}@invites.test", a),
+    ).fetchone()
     assert ligne is not None
     return ligne
 
@@ -151,14 +171,15 @@ def etat_du_lien(fabrique: Fabrique, id_: UUID) -> tuple[Any, ...]:
 
 
 class TestListe:
-    async def test_les_seuls_liens_en_attente_du_foyer_aux_champs_exacts(
+    async def test_les_liens_du_foyer_en_attente_en_grace_ou_acceptes_aux_champs_exacts(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne
     ) -> None:
         maintenant = datetime.now(UTC)
-        en_attente = cree_en_base(fabrique, moi, maintenant)
+        en_attente = cree_avec_mail(fabrique, moi, maintenant)
         cree_en_base(fabrique, autre, maintenant)  # un autre foyer : jamais listé
-        cree_en_base(fabrique, moi, maintenant - timedelta(days=8))  # échu depuis un jour
-        utilise = cree_en_base(fabrique, moi, maintenant)
+        echu = cree_avec_mail(fabrique, moi, maintenant - timedelta(days=8))  # échu depuis un jour : en grâce
+        cree_en_base(fabrique, moi, maintenant - timedelta(days=20))  # échu depuis treize jours : hors grâce
+        utilise = cree_avec_mail(fabrique, moi, maintenant - timedelta(minutes=1))
         fabrique.admin.execute(
             "update public.invite_link set accepted_at = now(), accepted_by = %s where id = %s",
             (autre.id, utilise[1]),
@@ -173,7 +194,9 @@ class TestListe:
         corps = reponse.json()
         assert set(corps) == {"items", "next_cursor"}
         assert corps["next_cursor"] is None
-        assert [i["id"] for i in corps["items"]] == [str(en_attente[1])]
+        assert [i["id"] for i in corps["items"]] == [str(en_attente[1]), str(utilise[1]), str(echu[1])]
+        assert [i["status"] for i in corps["items"]] == ["sent", "accepted", "expired"]
+        assert [i["email"] is not None for i in corps["items"]] == [True, False, True]
         assert set(corps["items"][0]) == CHAMPS_LISTE
         assert str(moi.id) not in reponse.text
         assert str(autre.id) not in reponse.text
@@ -285,13 +308,16 @@ class TestRevocation:
         assert (await revoque(client, fabrique, moi.id, lien[1])).status_code == 204
         assert len(evenements_de_revocation(fabrique, moi.id)) == 1
 
-    async def test_un_lien_echu_est_204_sans_effet(
+    async def test_un_lien_echu_en_grace_se_retire_et_perd_son_adresse(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:
-        echu = cree_en_base(fabrique, moi, datetime.now(UTC) - timedelta(days=8))
+        echu = cree_avec_mail(fabrique, moi, datetime.now(UTC) - timedelta(days=8))
         assert (await revoque(client, fabrique, moi.id, echu[1])).status_code == 204
-        assert etat_du_lien(fabrique, echu[1]) == (False, False)
-        assert evenements_de_revocation(fabrique, moi.id) == []
+        assert etat_du_lien(fabrique, echu[1]) == (True, False)
+        assert fabrique.admin.execute(
+            "select invited_email from public.invite_link where id = %s", (echu[1],)
+        ).fetchone() == (None,)
+        assert len(evenements_de_revocation(fabrique, moi.id)) == 1
 
     async def test_un_lien_deja_accepte_est_409_et_reste_accepte(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne

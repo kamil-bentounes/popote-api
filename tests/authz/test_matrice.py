@@ -172,6 +172,16 @@ def _revoque_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["status"] == 404
 
 
+def _renvoi_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["mail"] == {"state": "queued"}
+
+
+def _lien_de_secours_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["link"].startswith("http")
+
+
 def _defi_de_cle_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert len(reponse.json()["options"]["user"]["id"]) == 86  # 64 octets en base64url, sans remplissage
@@ -365,6 +375,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"first_name": "Léa", "email": "invitee@invites.test"},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/me/invitations/{id}/deliveries"): Cas(
+        lambda monde: f"/api/v1/me/invitations/{monde.invitation}/deliveries",
+        _renvoi_chez_moi,
+        _revoque_chez_un_autre_foyer,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/invitations/{id}/links"): Cas(
+        lambda monde: f"/api/v1/me/invitations/{monde.invitation}/links",
+        _lien_de_secours_chez_moi,
+        _revoque_chez_un_autre_foyer,
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/invitations"): Cas(
         lambda _: "/api/v1/me/invitations", _invitations_chez_moi, _invitations_chez_un_autre_foyer
     ),
@@ -530,10 +552,13 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int]:
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
     lien = fabrique.admin.execute(
-        "select id from private.cree_invitation(%s, %s, now())",
+        "select id from private.cree_invitation_par_mail(%s, %s, 'Léa', 'lea@invites.test', now())",
         (moi.id, hashlib.sha256(uuid4().bytes).digest()),
     ).fetchone()
     assert lien is not None
+    fabrique.admin.execute(
+        "update public.invite_link set last_sent_at = now() - interval '1 hour' where id = %s", (lien[0],)
+    )
     place, charge, version = _budget_de(fabrique, moi)
     return Monde(
         moi=moi,

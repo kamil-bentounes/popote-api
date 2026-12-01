@@ -16,6 +16,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     reauthentification.routeur_des_codes,
     reauthentification.routeur_de_la_preuve,
     invitations_hote.routeur_de_creation,
+    invitations_hote.routeur_des_renvois,
+    invitations_hote.routeur_des_liens,
     invitations_hote.router,
     budget_mise_en_place.router,
     cles.routeur_des_defis,

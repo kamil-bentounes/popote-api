@@ -1190,3 +1190,27 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   la liste fermée des appelants de `base.connexion()` (coupe-circuit global).
 - **Expand seulement** : colonnes sans obligation, `CHECK` relâché, fonctions de noms neufs ; `cree_invitation`,
   `mes_invitations`, `revoque_invitation`, `etat_invitation` (0142 à 0144) sont intactes jusqu'à S15.
+
+### 4.21 L'invitation par mail : liste, renvoi, lien de secours, retrait (0.4bis S12b, migration 0164)
+
+- **`GET /api/v1/me/invitations`** : les invitations du foyer ni acceptées ni retirées dont l'échéance date de moins de sept jours,
+  et les acceptées des 30 derniers jours. Statut calculé `sent`, `opened`, `accepted`, `expired` ; sort du dernier envoi
+  `mail.state` (un `queued` de plus de cinq minutes se lit `failed` : le processus a pu mourir avant `note_l_envoi`). L'adresse n'est
+  rendue que tant que l'invitation n'est pas acceptée ; jamais le jeton ni l'empreinte ; `Cache-Control: no-store`.
+- **`POST /me/invitations/{id}/deliveries`** (« Renvoyer ») : trois renvois au plus (`429 renvois_epuises`), dix minutes d'écart
+  depuis la création ou le renvoi précédent (`429 renvoi_trop_proche` + `Retry-After`) ; sous le verrou d'invitation du foyer puis
+  la ligne, donc deux renvois simultanés n'en font qu'un. Le renvoi **remplace le jeton** (l'ancien lien répond `404`),
+  prolonge de sept jours (un lien échu depuis moins de sept jours ressuscite), remet l'ouverture, `delivered_by_host` et la demande
+  de lien neuf à zéro ; le mail part après la réponse, comme à la création. Acceptée, retirée, échue depuis plus de sept jours ou
+  sans adresse : `409 invitation_terminee` ; autre foyer ou inconnue : `404`. Idempotent (une clé rejouée n'envoie rien de plus).
+- **`POST /me/invitations/{id}/links`** (lien de secours) : rend `{link, expires_at}` **une seule fois**, remplace le jeton
+  (le lien du mail meurt), prolonge de sept jours et pose `delivered_by_host` : l'inspection dit `needs_mail_code`, car l'hôte
+  détient le jeton et l'invité devra prouver sa boîte par un code (S13). Ne compte pas comme un renvoi, n'envoie rien. `link` est
+  un champ secret du routeur : la table d'idempotence le garde à `null`, un rejeu le rend à `null` et ne change pas le jeton ; le
+  lien n'est dans aucun journal. Sans `public_base_url` : `503 lien_indisponible`, rien ne change.
+- **`DELETE /me/invitations/{id}`** : révoque et **efface l'adresse aussitôt** (même un lien échu en grâce), événement
+  `invitation_revoquee` une seule fois ; déjà retirée : `204` sans effet ; acceptée : `409 invitation_utilisee`.
+- **Droits** : les quatre fonctions neuves (`liste_les_invitations`, `renvoie_une_invitation`, `donne_un_lien`,
+  `retire_une_invitation`) sont à `authenticated` seul ; les variantes à horloge et `verrouille_une_invitation` sont fermées.
+  `mes_invitations` et `revoque_invitation` (0143) restent jusqu'à S15.
+
