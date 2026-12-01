@@ -67,6 +67,8 @@ describe('RGPD', () => {
       budget_transfer_deduction: 'budget_transfer_deductions',
       // Le coussin (0165)
       budget_cushion: 'budget_cushions',
+      // Les propositions (0166)
+      budget_proposal: 'budget_proposals',
     }
 
     const oubliees = (tables as { table_name: string }[])

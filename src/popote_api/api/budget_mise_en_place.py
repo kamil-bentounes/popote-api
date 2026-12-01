@@ -200,6 +200,24 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "La place de l'autre n'existe pas encore : nomme-le d'abord.",
     ),
     "budget_deja_pose": (409, "budget_deja_pose", "Le budget est déjà posé."),
+    "proposition_en_cours": (
+        409,
+        "proposition_en_cours",
+        "Une proposition de budget attend sa réponse : elle se règle avant tout autre changement.",
+    ),
+    "proposition_inconnue": (404, "proposition_introuvable", "Cette proposition n'existe pas."),
+    "proposition_close": (409, "proposition_close", "Cette proposition a déjà reçu une autre réponse."),
+    "auteur_ne_repond_pas": (
+        403,
+        "auteur_ne_repond_pas",
+        "Tu ne réponds pas à ta propre proposition : tu peux la retirer.",
+    ),
+    "seul_l_auteur_retire": (403, "seul_l_auteur_retire", "Seul l'auteur retire sa proposition."),
+    "genre_non_pris_en_charge": (
+        409,
+        "proposition_non_prise_en_charge",
+        "Cette demande ne se règle pas encore ici.",
+    ),
     "plan_en_pause": (
         409,
         "plan_en_pause",
@@ -207,7 +225,9 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
     ),
 }
 # Ce que les routes ne peuvent pas provoquer : un statut de plus serait une faute de programmation.
-IMPOSSIBLES: Final = frozenset({"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant"})
+IMPOSSIBLES: Final = frozenset(
+    {"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant", "reponse_invalide"}
+)
 
 
 async def _appelle(

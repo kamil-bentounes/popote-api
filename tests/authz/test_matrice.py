@@ -337,6 +337,21 @@ def _budget_incomplet(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.place) not in reponse.text
 
 
+def _budget_aucune_proposition(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"proposal": None, "last_answered": None}
+
+
+def _budget_proposition_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une proposition désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "proposition_introuvable"
+    assert str(monde.place) not in reponse.text
+
+
+UNE_PROPOSITION = "00000000-0000-4000-8000-0000000000aa"
+
+
 def _version_du_plan(monde: Monde) -> dict[str, str]:
     return {"If-Match": f'"v{monde.version_du_plan}"'}
 
@@ -465,6 +480,22 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_incomplet,
         _budget_brouillon_perime_chez_un_autre_foyer,
         lambda monde: {"plan_version": monde.version_du_plan},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/proposals/current"): Cas(
+        lambda _: "/api/v1/budget/proposals/current", _budget_aucune_proposition, _budget_aucune_proposition
+    ),
+    ("POST", "/api/v1/budget/proposals/{proposition_id}/answers"): Cas(
+        lambda _: f"/api/v1/budget/proposals/{UNE_PROPOSITION}/answers",
+        _budget_proposition_introuvable,
+        _budget_proposition_introuvable,
+        lambda _: {"answer": "accept"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/proposals/{proposition_id}/withdrawals"): Cas(
+        lambda _: f"/api/v1/budget/proposals/{UNE_PROPOSITION}/withdrawals",
+        _budget_proposition_introuvable,
+        _budget_proposition_introuvable,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
