@@ -25,9 +25,11 @@ from popote_api.infra.webauthn import (
     CleExistante,
     PartieDeConfiance,
     options_d_enregistrement,
+    options_de_connexion,
 )
 
 BUT_D_ENREGISTREMENT: Final = "registration"
+BUT_DE_REAUTHENTIFICATION: Final = "reauthentication"
 TAILLE_DE_L_IDENTIFIANT_D_UTILISATEUR: Final = 64
 
 
@@ -37,6 +39,7 @@ class Refus(StrEnum):
     session_perimee = "session_perimee"
     preuve_perimee = "preuve_perimee"
     trop_de_cles = "trop_de_cles"
+    aucune_cle = "aucune_cle"
     cle_deja_enregistree = "cle_deja_enregistree"
     inconnue = "inconnue"
 
@@ -111,6 +114,29 @@ async def demande_un_defi_d_enregistrement(
     )
     etat = (
         await _une_ligne(curseur, CREE_UN_DEFI, (empreinte_de_session, BUT_D_ENREGISTREMENT, options.defi))
+    )["etat"]
+    if etat == "creee":
+        return DefiCree(options.options)
+    return Refus(etat)
+
+
+async def demande_un_defi_de_reauth(
+    curseur: Curseur, partie: PartieDeConfiance, *, empreinte_de_session: bytes
+) -> DefiCree | Refus:
+    """Les options de `get()` pour les clés de la personne et leur défi gardé ; `Refus` si la session est
+    périmée ou si la personne n'a aucune clé (le code reste sa preuve)."""
+    await curseur.execute(MES_CLES)
+    existantes = [
+        CleExistante(bytes(ligne["identifiant"]), tuple(ligne["transports"]))
+        for ligne in await curseur.fetchall()
+    ]
+    if not existantes:
+        return Refus.aucune_cle
+    options = options_de_connexion(partie, existantes)
+    etat = (
+        await _une_ligne(
+            curseur, CREE_UN_DEFI, (empreinte_de_session, BUT_DE_REAUTHENTIFICATION, options.defi)
+        )
     )["etat"]
     if etat == "creee":
         return DefiCree(options.options)

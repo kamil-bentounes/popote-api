@@ -172,6 +172,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_retire_une_charge(uuid, integer)": {"authenticated"},
     "public.budget_totaux()": {"authenticated"},
     "private.purge_defis_anonymes(timestamptz, integer)": set(),
+    "public.demande_un_code_de_reauth(bytea, uuid, bytea, bytea, text)": {"popote_api"},
+    "public.consomme_un_code_de_reauth(bytea, uuid, bytea, bytea, text)": {"popote_api"},
+    "public.consomme_un_defi_de_reauth(bytea, bytea)": {"popote_api"},
+    "public.marque_la_reauth_par_cle(bytea, uuid, bigint, bigint, boolean, boolean, text)": {"popote_api"},
+    "private.demande_un_code_de_reauth(bytea, uuid, bytea, bytea, timestamptz, text)": set(),
+    "private.consomme_un_code_de_reauth(bytea, uuid, bytea, bytea, timestamptz, text)": set(),
+    "private.consomme_un_defi_de_reauth(bytea, bytea, timestamptz)": set(),
+    (
+        "private.marque_la_reauth_par_cle(bytea, uuid, bigint, bigint, boolean, boolean, timestamptz, text)"
+    ): set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

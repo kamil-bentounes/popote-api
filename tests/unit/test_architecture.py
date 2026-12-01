@@ -34,6 +34,7 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
     "security/connexion_par_cle.py",
+    "security/reauth_preuves.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -177,7 +178,7 @@ def test_le_controle_attrape_une_enveloppe_fabriquee_ailleurs() -> None:
 # Les réalisations qui envoient pour de bon (`infra/mail_*.py`, hors `mails.py` et `mails_textes.py`) ne
 # voient que l'`Enveloppe` : jamais le code, le lien, le prénom ni la durée d'un message, jamais le cachet.
 ATTRIBUTS_DES_MESSAGES = frozenset(
-    {"code", "lien", "prenom_invite", "prenom_hote", "validite_min", "appareil"}
+    {"code", "lien", "prenom_invite", "prenom_hote", "validite_min", "appareil", "but"}
 )
 NOMS_DES_MESSAGES = frozenset({"MessageCode", "MessageInvitation", "MessageAvis"})
 

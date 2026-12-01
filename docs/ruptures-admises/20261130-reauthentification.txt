@@ -1,0 +1,3 @@
+# Raison : la réauthentification passe du mot de passe à un code reçu par mail ou à une clé d'accès (D3) et le changement de mot de passe disparaît ; la nouvelle appli n'est pas en ligne et personne ne consomme ce contrat
+error at revision.json, in API POST /api/v1/me/passkey-challenges request property `purpose` was restricted to a list of enum values [request-property-became-enum].
+error at base.json, in API PUT /api/v1/me/password api path removed without deprecation [api-path-removed-without-deprecation].

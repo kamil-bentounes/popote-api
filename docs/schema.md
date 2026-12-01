@@ -383,14 +383,14 @@ Table neuve, aucun appelant dans l'appli en ligne. Retour arrière : en tête de
 `id` (l'identifiant de demande `code_request_id`, tiré par l'API : **pas un secret**), `account_key` (HMAC de l'adresse, 32
 octets), `person_id` (`auth.users`, cascade, indexée ; **nul pour une ligne factice**, écrite pour une adresse inconnue,
 bannie, supprimée ou sans profil), `code_hash` (HMAC du code, jamais le code), `attempts` (0 à 5), `created_at`, `expires_at`
-(`CHECK` : 10 minutes au plus), `used_at`, `revoked_at`. Un index unique partiel : **un seul code actif par clé de compte**.
+(`CHECK` : 10 minutes au plus), `used_at`, `revoked_at`. Depuis 0160 : `purpose` (`login` ou `reauth`) et `session_id` (le code de réauthentification est lié à la session qui l'a demandé, cascade, indexée) ; un index unique partiel : **un seul code actif par clé de compte et par but**.
 Aucun droit, RLS forcée, sans politique. Fonctions, toutes `popote_api` seul : `demande_un_code` (le même travail pour une
 adresse connue et inconnue ; un code de moins de 60 s n'est pas remplacé), `prend_les_creneaux_de_demande` (IP, puis
 (adresse, IP), puis adresse ; un refus n'use pas les suivants), `prend_un_envoi` (coupe-circuit global de 60 mails par
 heure). `private.purge_login_code` : échéance + 1 jour (`pg_cron` `login-code-purge`, 03 h 43 UTC). `login_throttle.scope`
 gagne `code_ip`, `code_paire`, `code_compte`, `mail_global` ; `security_event.kind` gagne `code_demande` (90 jours). La
 vérification et la session sont S7a (0149, `docs/securite.md` § 4.15 : `login_session.opened_with`, `ouvre_la_session`, `ouvre_une_session_par_code`, `private.personne_peut_entrer`). Objets neufs, deux `CHECK` élargis : compatible avec l'appli en ligne. Retour arrière :
-en tête de la migration. Voir `docs/securite.md` § 4.13.
+en tête de la migration. Voir `docs/securite.md` § 4.13. La réauthentification (0160, § 4.7) y ajoute `demande_un_code_de_reauth` et `consomme_un_code_de_reauth` (`popote_api` seul, par empreinte du cookie, sous le verrou de personne) et la portée `code_reauth` de `login_throttle` (3 demandes par 15 minutes).
 
 ### `webauthn_user`, `webauthn_credential`, `webauthn_challenge` : les clés d'accès (0153, étape 0.4bis S8b)
 
@@ -398,7 +398,7 @@ en tête de la migration. Voir `docs/securite.md` § 4.13.
 `webauthn_credential` : `id`, `person_id` (`webauthn_user`, cascade, indexée), `credential_id` (**unique pour tout le monde**, 16 à 1023 octets),
 `public_key` (COSE), `sign_count` (0 à 2^32-1), `transports` (sept valeurs de WebAuthn), `backup_eligible`, `backup_state` (BS suppose BE),
 `uv_initialized`, `aaguid`, `name` (1 à 40 caractères), `created_at`, `last_used_at`. `webauthn_challenge` : `challenge` (32 octets, clé primaire :
-pas un secret), `purpose` (`registration`), `person_id` et `session_id` (cascade, indexées), `created_at`, `expires_at` (`CHECK` : 10 minutes au plus).
+pas un secret), `purpose` (`registration` ; `authentication` sans personne ni session depuis 0154 ; `reauthentication` depuis 0160, cinq au plus par session), `person_id` et `session_id` (cascade, indexées), `created_at`, `expires_at` (`CHECK` : 10 minutes au plus).
 Aucun droit, RLS forcée, sans politique. Cinq fonctions pour `authenticated` seul (`mon_identifiant_webauthn`, `mes_identifiants_de_cle`,
 `cree_un_defi`, `consomme_un_defi`, `enregistre_une_cle`), trois variantes à `p_now` dans `private`. `private.purge_webauthn_challenge` : échéance +
 1 jour (`pg_cron` `webauthn-challenge-purge`, 03 h 51 UTC). `security_event.kind` gagne `cle_ajoutee`. Objets neufs, un `CHECK` élargi : compatible

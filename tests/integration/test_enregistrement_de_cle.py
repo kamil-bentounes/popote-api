@@ -242,7 +242,7 @@ class TestOptions:
         assert (await banc.defi()).status_code == 200
 
     async def test_le_but_est_obligatoire_et_connu(self, banc: Banc) -> None:
-        for corps in ({}, {"purpose": "reauthentication"}, {"purpose": "registration", "autre": 1}):
+        for corps in ({}, {"purpose": "authentication"}, {"purpose": "registration", "autre": 1}):
             assert (await banc.defi(corps=corps)).status_code == 422
 
     async def test_onze_cles_donnent_409_des_la_demande_du_defi(self, banc: Banc) -> None:

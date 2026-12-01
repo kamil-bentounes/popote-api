@@ -21,7 +21,7 @@ from _fabrique import SessionDeTest
 from pydantic import SecretStr
 from test_auth_admin_local import ENV_LOCAL
 from test_connexion import ECRITURE, MOT_DE_PASSE
-from test_reauthentification import Personne, fabrique_de_banc, moi
+from test_reauthentification import Personne, fabrique_de_banc, moi, sans_coupe_circuit
 
 from popote_api.infra.auth_admin import AuthAdmin, AuthIndisponible
 

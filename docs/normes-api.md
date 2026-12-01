@@ -305,7 +305,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **`POST /api/v1/login-codes`** (demande de code par mail, publique, 0.4bis S5b) : `202 {code_request_id, expires_in_s,
   resend_after_s, message}` **toujours**, que l'adresse ait un compte ou non ; `422` ; `429 trop_de_requetes` + `Retry-After` ;
   `503`. Sans `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py`). Détail : `docs/securite.md` § 4.13.
-- **Les clés d'accès** (0.4bis S8b, session) : `POST /api/v1/me/passkey-challenges` `{purpose: "registration"}` : `200 {options}` (options de
+- **Les clés d'accès** (0.4bis S8b, session) : `POST /api/v1/me/passkey-challenges` `{purpose: "registration" | "reauthentication"}` : `200 {options}` (options de
   `navigator.credentials.create()`, JSON WebAuthn niveau 3) ; `403 cle_origine_non_admise` | `reauthentification_requise` ; `409 trop_de_cles` ; `422`. Sans
   `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py` : le défi est à usage unique, rejouer en crée un autre).
   `POST /api/v1/me/passkeys` `{credential, name?}` : `201 {id, name, created_at}` ; `403 reauthentification_requise` ; `409 trop_de_cles` |
@@ -332,19 +332,19 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
   `422`. Les `DELETE` n'ont pas d'`Idempotency-Key` (exemption écrite : effet idempotent par nature, `Idempotency-Key`
   ne vaut que pour les `POST`). Détail : `docs/securite.md` § 4.6.
-- **`POST /api/v1/me/reauthentication`** (0.4 T10) : corps `{password}` (`extra="forbid"`, 256 caractères au plus) ;
-  `204` ; `403 mot_de_passe_incorrect` ; `422` ; `429 trop_de_requetes` + `Retry-After` ; `503`. Sans `Idempotency-Key`
-  (exemption écrite dans `tests/unit/test_posts_idempotents.py` : poser de nouveau l'instant est idempotent).
+- **`POST /api/v1/me/reauthentication-codes`** (0.4bis S11) : sans corps ; `202 {code_request_id, expires_in_s,
+  resend_after_s, message}` (le code part par mail après la réponse, à l'adresse de la session) ; `429 trop_de_requetes` +
+  `Retry-After` (3 par 15 minutes) ; `401` ; `403` (garde d'origine, compte sans adresse) ; `503`. Sans `Idempotency-Key` (exemption écrite dans
+  `tests/unit/test_posts_idempotents.py` : comptée et limitée par personne).
+- **`POST /api/v1/me/reauthentication`** (0.4bis S11) : corps `{method: "email_code", code_request_id, code}` ou
+  `{method: "passkey", credential}` (`extra="forbid"`, discriminant `method`, 16 Kio au plus pour la clé) ; `204` ;
+  `403 preuve_incorrecte` (une seule réponse pour toute preuve refusée) ; `422` ; `429 trop_de_requetes` + `Retry-After` ;
+  `503`. Sans `Idempotency-Key` (exemption écrite : poser de nouveau l'instant est idempotent). Le défi de la clé vient de
+  `POST /me/passkey-challenges` `{purpose: "reauthentication"}` (`409 aucune_cle` sans clé). **`PUT /me/password` n'existe plus.**
   **`403 reauthentification_requise`** : rendu par la dépendance `exige_reauth` (`security/reauth.py`) à tout geste
   sensible dont `reauth_at` date de plus de 300 s (horloge `app.state.horloge`, avancée à la main par les tests) ;
   un `403` et non un `401` (session valide), le front ne se déconnecte que sur `401`. À déclarer sur la route avec
   `reponses_erreur(403)`. Détail : `docs/securite.md` § 4.7.
-- **`PUT /api/v1/me/password`** (0.4 T11) : corps `{new_password}` (`extra="forbid"`, 256 caractères au plus ; les règles de
-  fond, 15 à 64 caractères et 72 octets, rendent un `422` à pointeur `/new_password`) ; `204` + nouveau `Set-Cookie` ;
-  `403 reauthentification_requise` ; `422` ; `401` (second changement simultané : jamais de `Set-Cookie`) ; `503
-  auth_indisponible` **avec le nouveau cookie**. Sans `Idempotency-Key` ni `If-Match` (exemption écrite : `PUT` idempotent
-  par nature, ressource « de soi » sans version, et rejouer une réponse garderait un mot de passe en base). Détail :
-  `docs/securite.md` § 4.8.
 - **La session se lit au niveau du routeur `/api/v1`** (`api/v1.py`) : toute route qu'on y monte l'exige, sans
   que l'auteur de la route y pense. La dépendance `personne_connectee` (`security/session.py`) lit le cookie
   (`__Host-popote_session` ; en local le nom se règle par `POPOTE_SESSION_COOKIE_NAME`), en tire l'empreinte

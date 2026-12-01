@@ -13,7 +13,8 @@ from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, R
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
     appareils.router,
-    reauthentification.router,
+    reauthentification.routeur_des_codes,
+    reauthentification.routeur_de_la_preuve,
     invitations_hote.router,
     budget_mise_en_place.router,
     cles.routeur_des_defis,

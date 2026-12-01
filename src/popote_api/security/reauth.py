@@ -1,8 +1,8 @@
-"""La garde des gestes sensibles : le mot de passe saisi depuis moins de 5 minutes (spec § 4).
+"""La garde des gestes sensibles : un code ou une clé d'accès présenté depuis moins de 5 minutes (spec § 4).
 
-`reauth_at` est posé à la connexion et par `POST /api/v1/me/reauthentication` ; la dépendance le lit sur la
-session déjà lue (aucun appel de plus à la base). Plus de `FENETRE_S` secondes avant maintenant (l'horloge de
-`app.state.horloge`, que les tests avancent) : `403 reauthentification_requise`.
+`reauth_at` est posé à la connexion et par `POST /api/v1/me/reauthentication` (code ou clé) ; la dépendance
+le lit sur la session déjà lue (aucun appel de plus à la base). Plus de `FENETRE_S` secondes avant
+maintenant (l'horloge de `app.state.horloge`, que les tests avancent) : `403 reauthentification_requise`.
 """
 
 from datetime import timedelta

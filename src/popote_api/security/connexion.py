@@ -1,4 +1,5 @@
-"""L'orchestration de la connexion par code et de la réauthentification (spec § 4, « Session »).
+"""L'orchestration de la connexion par code (spec § 4, « Session ») et les créneaux que la réauthentification
+partage.
 
 Une seule transaction (`base.connexion()`, A16) : elle se VALIDE aussi quand la connexion est refusée,
 sinon le compteur d'essais et l'événement de sécurité d'un échec s'annuleraient avec lui. Le résultat est
@@ -12,7 +13,7 @@ créneaux se prennent AVANT le verrou de la clé de compte et celui de la person
 ensuite. Une adresse inconnue prend un créneau, une vérification et un événement comme une connue : rien ne
 dit si le compte existe. Le jeton est tiré ici, jamais lu du client.
 
-La réauthentification (T10, `tente_la_reauthentification`) partage les créneaux (`_prend_les_creneaux`) et
+La réauthentification (`security/reauth_preuves.py`) partage les créneaux (`prend_ou_bloque`) et
 le blocage unique par fenêtre (B21) ; `ouvre_une_session` est la partie « succès » de l'acceptation d'une
 invitation (jeton neuf, session, événements).
 """
@@ -27,14 +28,7 @@ from popote_api.security.empreintes import Empreintes
 from popote_api.security.jeton import JetonMalFormeError, empreinte_du_jeton, jeton_neuf
 from popote_api.security.journal_securite import Evenement, journalise, journalise_sans_lever
 from popote_api.security.limites_base import CleBloquee, liberer_le_couple, prendre_les_creneaux
-from popote_api.security.mots_de_passe import candidats_de_connexion
-from popote_api.security.sessions_base import (
-    confirme_le_changement_de_mot_de_passe,
-    cree_session,
-    fait_tourner_et_ferme_les_autres,
-    marque_reauth,
-    ouvre_une_session_par_code,
-)
+from popote_api.security.sessions_base import cree_session, ouvre_une_session_par_code
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +45,7 @@ class Bloquee:
 
 @dataclass(frozen=True, slots=True)
 class Refusee:
-    """Identifiants incorrects : la raison (inconnu, faux, banni, supprimé...) n'est jamais distinguée."""
+    """Preuve incorrecte : la raison (inconnu, faux, banni, supprimé...) n'est jamais distinguée."""
 
 
 Resultat = Ouverte | Bloquee | Refusee
@@ -59,7 +53,7 @@ Resultat = Ouverte | Bloquee | Refusee
 
 @dataclass(frozen=True, slots=True)
 class Reauthentifiee:
-    """Le mot de passe est le bon : `reauth_at` de la session de la personne est à l'instant."""
+    """La preuve est la bonne : `reauth_at` de la session de la personne est à l'instant."""
 
 
 ResultatDeReauthentification = Reauthentifiee | Bloquee | Refusee
@@ -106,7 +100,7 @@ async def tente_la_connexion_par_code(
     empreinte_du_code = empreintes.empreinte_du_code(code_request_id, cle_compte, code)
     jeton, empreinte_du_nouveau_jeton = jeton_neuf()
     async with base.connexion() as curseur:
-        bloquee = await _prend_les_creneaux(curseur, reglages, cle_couple, cle_compte, cle_ip, request_id)
+        bloquee = await prend_ou_bloque(curseur, reglages, cle_couple, cle_compte, cle_ip, request_id)
         if bloquee is not None:
             return bloquee
         ouverture = await ouvre_une_session_par_code(
@@ -128,97 +122,7 @@ async def tente_la_connexion_par_code(
         return Ouverte(jeton, ouverture.session, ouverture.personne)
 
 
-async def tente_la_reauthentification(
-    base: Base,
-    empreintes: Empreintes,
-    reglages: Settings,
-    *,
-    personne: UUID,
-    session: UUID,
-    email: str,
-    mot_de_passe: str,
-    ip: str | None,
-    request_id: str | None,
-) -> ResultatDeReauthentification:
-    """Mêmes créneaux que la connexion (l'IP, le couple compte-IP, le compte entier) : une session volée ne
-    peut donc pas forcer le mot de passe, et son IP ne bloque que son propre couple. `email` est celui de
-    la personne, lu par la route sous sa session.
-
-    Succès : le couple est remis à zéro et `reauth_at` de SA session seulement est posé.
-    Lève `PoivreAbsentError` sans poivre (la route répond 503).
-    """
-    cle_compte = empreintes.cle_compte_requise(email)
-    cle_ip = empreintes.cle_ip_requise(ip)
-    cle_couple = empreintes.cle_couple_de_connexion_requise(email, ip)
-    async with base.connexion() as curseur:
-        bloquee = await _prend_les_creneaux(curseur, reglages, cle_couple, cle_compte, cle_ip, request_id)
-        if bloquee is not None:
-            return bloquee
-        if not await _verifie_de(curseur, personne, mot_de_passe):
-            await journalise(
-                curseur,
-                Evenement.reauthentification_ratee,
-                personne=personne,
-                session=session,
-                cle_compte=cle_compte,
-                request_id=request_id,
-            )
-            return Refusee()
-        await liberer_le_couple(curseur, cle_couple, cle_compte)  # jamais l'IP
-        await marque_reauth(curseur, session, personne)
-        await journalise(
-            curseur,
-            Evenement.reauthentification_reussie,
-            personne=personne,
-            session=session,
-            request_id=request_id,
-        )
-        return Reauthentifiee()
-
-
-@dataclass(frozen=True, slots=True)
-class Tournee:
-    jeton: str  # le nouveau jeton, pour le cookie ; la base n'en garde que l'empreinte
-    session: UUID
-
-
-async def fait_tourner_la_session_et_ferme_les_autres(
-    base: Base, empreinte_courante: bytes
-) -> Tournee | None:
-    """Étape 2 du changement de mot de passe : une transaction, validée avant l'appel à Auth.
-
-    `None` : l'empreinte ne désigne plus de session valide (un autre changement vient de la faire tourner) ;
-    la route répond `401` sans cookie."""
-    jeton, empreinte = jeton_neuf()
-    async with base.connexion() as curseur:
-        session = await fait_tourner_et_ferme_les_autres(curseur, empreinte_courante, empreinte)
-    return None if session is None else Tournee(jeton, session)
-
-
-async def confirme_le_mot_de_passe_change(
-    base: Base, personne: UUID, session: UUID, request_id: str | None
-) -> None:
-    """Étape 4, après le succès d'Auth seulement : `password_set`, l'événement, et les autres sessions
-    refermées. Une connexion faite avec l'ancien mot de passe pendant l'appel à Auth ne survit pas : elle
-    prend le verrou de la personne puis REFAIT sa vérification, qui échoue une fois le mot de passe changé."""
-    async with base.connexion() as curseur:
-        await confirme_le_changement_de_mot_de_passe(curseur, personne, session, request_id)
-
-
-async def journalise_la_liste_de_fuites_indisponible(
-    base: Base, personne: UUID, request_id: str | None
-) -> None:
-    """B23 : la liste est hors service, le mot de passe est accepté et l'événement le dit (sans valeur)."""
-    async with base.connexion() as curseur:
-        await journalise(
-            curseur,
-            Evenement.verification_fuites_indisponible,
-            personne=personne,
-            request_id=request_id,
-        )
-
-
-async def _prend_les_creneaux(
+async def prend_ou_bloque(
     curseur: Curseur,
     reglages: Settings,
     cle_couple: bytes,
@@ -253,19 +157,3 @@ def empreinte_presentee(jeton: str | None) -> bytes | None:
         return empreinte_du_jeton(jeton)
     except JetonMalFormeError:
         return None  # un cookie invalide est ignoré, sans erreur
-
-
-async def _verifie_de(curseur: Curseur, personne: UUID, mot_de_passe: str) -> bool:
-    # Mêmes candidats que la connexion (forme normalisée d'abord, puis telle quelle) : un mot de passe
-    # ancien non normalisé s'accepte ici aussi.
-    for candidat in candidats_de_connexion(mot_de_passe):
-        if await verifie_un_candidat_de(curseur, personne, candidat):
-            return True
-    return False
-
-
-async def verifie_un_candidat_de(curseur: Curseur, personne: UUID, candidat: str) -> bool:
-    """Un seul appel à `public.verifie_mot_de_passe_de` : le seul `crypt()` de la réauthentification."""
-    await curseur.execute("select public.verifie_mot_de_passe_de(%s, %s) as ok", (personne, candidat))
-    ligne = await curseur.fetchone()
-    return bool(ligne is not None and ligne["ok"])

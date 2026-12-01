@@ -27,7 +27,6 @@ from fastapi import APIRouter, FastAPI
 
 from popote_api.api import v1
 from popote_api.infra.db import Base
-from popote_api.infra.fuites import ResultatFuite
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
@@ -42,9 +41,6 @@ def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = Non
     if cas and cas.entetes and monde:
         en_tetes = en_tetes | cas.entetes(monde)
     return en_tetes
-
-
-MOT_DE_PASSE_DE_MOI = "le-mot-de-passe-de-moi-1234"
 
 
 @dataclass(frozen=True)
@@ -114,17 +110,6 @@ def _fermer_les_autres_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response
     assert reponse.status_code == 204
 
 
-def _mot_de_passe_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
-    assert reponse.status_code == 204
-    assert "set-cookie" in reponse.headers
-
-
-def _mot_de_passe_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
-    # Route « de soi » : l'autre foyer change SON mot de passe ; celui de `moi` ne bouge pas.
-    assert reponse.status_code == 204
-    assert str(monde.moi.id) not in reponse.text
-
-
 def _suppression_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
     assert "max-age=0" in reponse.headers["set-cookie"].lower()
@@ -136,15 +121,17 @@ def _suppression_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert str(monde.moi.id) not in reponse.text
 
 
-def _reauth_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
-    assert reponse.status_code == 204
-
-
-def _reauth_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
-    # Route « de soi » : la session de l'autre vérifie SON mot de passe, jamais celui de `moi`.
+def _reauth_refusee(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : une demande de code inconnue n'est celle de personne, chez moi comme chez l'autre.
     assert reponse.status_code == 403
-    assert reponse.json()["code"] == "mot_de_passe_incorrect"
+    assert reponse.json()["code"] == "preuve_incorrecte"
     assert str(monde.moi.id) not in reponse.text
+
+
+def _code_de_reauth_demande(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : le code part à l'adresse de la session ; la réponse ne nomme personne.
+    assert reponse.status_code == 202
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
 
 
 def _invitation_creee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -364,15 +351,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("POST", "/api/v1/me/reauthentication"): Cas(
         lambda _: "/api/v1/me/reauthentication",
-        _reauth_chez_moi,
-        _reauth_chez_un_autre_foyer,
-        lambda _: {"password": MOT_DE_PASSE_DE_MOI},
+        _reauth_refusee,
+        _reauth_refusee,
+        lambda _: {"method": "email_code", "code_request_id": str(uuid4()), "code": "123456"},
     ),
-    ("PUT", "/api/v1/me/password"): Cas(
-        lambda _: "/api/v1/me/password",
-        _mot_de_passe_chez_moi,
-        _mot_de_passe_chez_un_autre_foyer,
-        lambda _: {"new_password": "un-tout-nouveau-mot-de-passe"},
+    ("POST", "/api/v1/me/reauthentication-codes"): Cas(
+        lambda _: "/api/v1/me/reauthentication-codes", _code_de_reauth_demande, _code_de_reauth_demande
     ),
     ("POST", "/api/v1/me/invitations"): Cas(
         lambda _: "/api/v1/me/invitations",
@@ -513,15 +497,7 @@ def test_une_route_sans_cas_est_vue_par_l_enumeration(monkeypatch: pytest.Monkey
     assert ("GET", "/api/v1/essai/orpheline") not in MATRICE
 
 
-class FuitesSaines:
-    async def verifie(self, mot_de_passe: str) -> ResultatFuite:
-        return ResultatFuite.sain()
-
-
 class AuthSansEffet:
-    async def change_mot_de_passe(self, identifiant: UUID, mot_de_passe: str) -> None:
-        return None
-
     async def supprime_compte(self, identifiant: UUID) -> None:
         return None
 
@@ -552,12 +528,6 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int]:
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
-    # Un mot de passe connu à `moi` seulement : la réauthentification de la matrice le vérifie en base.
-    fabrique.admin.execute(
-        "update auth.users set encrypted_password = extensions.crypt(%s, extensions.gen_salt('bf', 4)) "
-        "where id = %s",
-        (MOT_DE_PASSE_DE_MOI, moi.id),
-    )
     lien = fabrique.admin.execute(
         "select id from private.cree_invitation(%s, %s, now())",
         (moi.id, hashlib.sha256(uuid4().bytes).digest()),
@@ -586,8 +556,7 @@ def _cas(methode: str, chemin: str) -> Cas:
 def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Le poivre : sans lui, la réauthentification refuse de compter. L'IP ne bloque pas la matrice.
     app = application_de_test(base, monkeypatch, identity_pepper="p" * 32, connexion_essais_par_ip=10000)
-    # Ni réseau ni Auth : la matrice garde l'autorisation (le changement : `test_changement_mot_de_passe.py`).
-    app.state.fuites = FuitesSaines()
+    # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     return client_de(app)
 

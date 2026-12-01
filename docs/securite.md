@@ -44,8 +44,8 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
     après `lower(btrim())`, jamais en motif (`ilike`) ;
   - **aucun rôle applicatif n'exécute la variante par adresse depuis 0150** (S7c : sans appelant, ni dans l'API, ni
     dans l'ancienne appli, ni dans une migration ; la fonction reste, seul le droit de `popote_api` est retiré) ; la
-    variante `verifie_mot_de_passe_de(personne, mot de passe)` sert la réauthentification et reste exécutable par
-    `popote_api` seul (`Base.connexion()`). Une fonction interne (`private.mot_de_passe_correspond`) porte le `crypt()`.
+    variante `verifie_mot_de_passe_de(personne, mot de passe)` ne sert plus la réauthentification (S11 : plus aucun appelant, retrait en S15) et reste
+    exécutable par `popote_api` seul (`Base.connexion()`). Une fonction interne (`private.mot_de_passe_correspond`) porte le `crypt()`.
 - **Comptes sans mot de passe** (nés d'un lien magique, qui disparaît) : ils passent par « mot de passe
   oublié » pour en choisir un. Leur nombre est compté sur la copie de la prod pendant la répétition, et Kamil
   est prévenu s'il y en a dans le foyer.
@@ -176,7 +176,7 @@ refusent de démarrer avec autre chose que `hibp`.
   l'événement s'écrit **sans clés** (on perd le lien entre événements, pas l'événement) et un avertissement part au
   démarrage. Un appelant qui compte par clé (les limites de connexion) refuse au lieu de compter sans clé. En local
   le poivre est tiré au hasard par processus.
-- **Conservation.** `connexion_ratee`, `connexion_bloquee` et `code_demande` (0147), liées à une clé de compte et non à une personne :
+- **Conservation.** `connexion_ratee`, `connexion_bloquee` et `code_demande` (0147 ; celui d'une réauthentification porte aussi la personne et la session), liées à une clé de compte :
   **90 jours** ; tout le reste **1 an**. Purge par lots de 5 000, idempotente, qui rend un nombre de lignes et jamais
   une valeur ; tâche `pg_cron` quotidienne (`journal-securite-purge`, 03 h 41 UTC) en SQL pur, gardée comme celle des
   rappels (sans l'extension, la migration passe et avertit).
@@ -220,8 +220,8 @@ refusent de démarrer avec autre chose que `hibp`.
   recommençait avec 4 autres. La ligne d'un couple connu survit 30 jours à la purge : une clé HMAC pseudonyme du couple et une date, jamais l'adresse ni l'IP en clair.
   **Risque résiduel accepté** : une IP neuve de la personne (autre réseau, première connexion) est bloquée 60 min tant que 20 refus
   d'IP différentes courent sur son compte ; son appareil habituel entre. Pour la connexion par code, les limites de la demande (6 codes
-  par heure et par adresse, 5 essais par code) bornent la force brute à 30 essais par heure. La réauthentification par mot de passe
-  (jusqu'à S11) n'a, au-delà des limites par couple et par IP, que celle du compte entier, qui n'est pas un plafond : chaque IP neuve en
+  par heure et par adresse, 5 essais par code) bornent la force brute à 30 essais par heure. La réauthentification (code ou clé, S11, § 4.7)
+  n'a, au-delà des limites par couple et par IP, que celle du compte entier, qui n'est pas un plafond : chaque IP neuve en
   fait compter 5 essais, un couple déjà en blocage ou connu aucun. Un tiers qui partage l'IP de la victime (réseau mobile partagé,
   bureau) partage son couple, donc son statut « connu » : il reste borné par les 5 essais du couple et les 20 de l'IP, et peut bloquer ce
   couple pour la victime (24 h au plus). Sans IP lisible (hors production), toutes les requêtes partagent un seul couple.
@@ -247,8 +247,7 @@ refusent de démarrer avec autre chose que `hibp`.
 ### 4.5 La connexion par code (0.4bis S7, `POST /api/v1/sessions` ; code : `security/connexion.py`, `security/cookie.py`, `api/connexion.py`, base : § 4.15)
 
 - **Le corps.** `{method: "email_code", email, code_request_id, code}` : six chiffres ASCII exactement, champs inconnus refusés (`422`) ;
-  la connexion par mot de passe est retirée (rupture du contrat, `docs/ruptures-admises/`). La réauthentification par mot de passe reste
-  jusqu'à S11.
+  la connexion par mot de passe est retirée (rupture du contrat, `docs/ruptures-admises/`). La réauthentification passe par un code ou une clé (S11, § 4.7).
 - **Ordre, qui est la sécurité de la route.** Corps validé -> clés HMAC (`email_normalise`, B24) et empreinte du code ->
   `prend_les_creneaux_de_connexion` (IP, compte entier lu, couple, compte entier compté : § 4.3 ; plafond de blocage du couple 24 h) ->
   `ouvre_une_session_par_code` (un seul appel SQL, § 4.15). Un créneau refusé (`429` +
@@ -300,65 +299,63 @@ refusent de démarrer avec autre chose que `hibp`.
   d'un paramètre. Les événements s'écrivent dans la même transaction que la fermeture. Sans `Idempotency-Key` :
   un `DELETE` est idempotent par nature.
 
-### 4.7 La réauthentification (0.4 T10 ; code : `api/reauthentification.py`, `security/connexion.py`, `security/reauth.py`)
+### 4.7 La réauthentification par code ou par clé (0.4bis S11, migration 0160 ; code : `api/reauthentification.py`, `security/reauth_preuves.py`, `security/reauth.py`)
 
-- **`POST /api/v1/me/reauthentication`** `{password}` : la route lit l'adresse de la personne sous sa session
-  (`mon_email()`, comme `GET /me`) ; elle ne vient jamais du client. `tente_la_reauthentification` prend les
-  **mêmes créneaux que la connexion** (`_prend_les_creneaux` : l'IP, le compte entier, puis le couple (e-mail normalisé de la personne, IP) ;
-  un blocage s'écrit une seule fois par fenêtre, B21), puis appelle
-  `verifie_mot_de_passe_de` avec les mêmes candidats que la connexion (T2) : un seul `crypt()` par candidat, aucun
-  pour un créneau refusé. Une session volée ne peut donc pas forcer le mot de passe, et son IP ne bloque que **son** couple (adresse, IP) :
-  la personne se réauthentifie de chez elle (S7c).
-- **Succès** : `libere_le_couple` (le couple, jamais l'IP), `marque_reauth` sur **sa** session seulement (la fonction
-  vérifie la session ET la personne), événement `reauthentification_reussie`, `204`. **Échec** : événement
-  `reauthentification_ratee` (clé de compte, jamais l'IP), `403 mot_de_passe_incorrect`. Bloqué : `429` + `Retry-After`.
-- **Deux transactions** : la dépendance de session garde sa transaction « personne » (lecture de l'adresse), la
-  vérification et les écritures passent par `base.connexion()` et se valident aussi sur un refus (compteur et
-  événement). Entorse à « une transaction par requête » (A16) : `verifie_mot_de_passe_de` n'est exécutable que par
-  `popote_api`. Une requête tient donc deux connexions du pool un instant ; sous charge l'attente du pool finit en
-  `503`, sans interblocage durable.
-- **Compteurs partagés.** La réauthentification prend les mêmes créneaux que la connexion (IP, compte entier lu, couple, compte entier
-  compté) : cinq mots de passe faux depuis une IP bloquent le **couple** (adresse, IP) pour la connexion par code ET la
-  réauthentification, jusqu'à 24 h ; 20 refus en 24 h venus d'IP différentes bloquent le **compte entier** 60 min, y compris le changement de
-  mot de passe et la suppression du compte de la personne déjà connectée (§ 4.3, risque résiduel).
-- **`exige_reauth`** : lit `reauth_at` de la session déjà lue (aucun appel de plus) ; à plus de 300 s de
-  `app.state.horloge()` : `403 reauthentification_requise`. 300 s exactement passe. Posé par la connexion, donc un
-  changement juste après la connexion n'exige rien. Aucune route ne l'utilise encore (T11, T14).
+Le mot de passe n'existe plus : la preuve récente des gestes sensibles (ajouter ou retirer une clé, supprimer son compte) est
+un **code reçu par mail** ou une **clé d'accès de la personne**, saisi depuis moins de 5 minutes. `PUT /me/password`
+(ancien § 4.8) est retiré avec le mot de passe de `POST /me/reauthentication`.
 
-### 4.8 Changer son mot de passe (0.4 T11, migration 0141 ; code : `api/moi.py`, `security/connexion.py`)
+- **Demander un code** : `POST /me/reauthentication-codes` (`202`, sans corps). L'adresse est celle de la session
+  (`mon_email()`), jamais du client. Le code est un `login_code` de but `reauth`, **lié à la session qui l'a demandé**
+  (`session_id`) et à sa personne : celui d'une autre session de la même personne, ou d'une autre personne, ne passe pas.
+  L'index unique du code actif est par (clé de compte, but) : demander un code de réauthentification **ne révoque pas le code
+  de connexion** du propriétaire (une session volée sans la boîte ne peut pas l'en priver), et un code de réauthentification ne
+  connecte jamais (`demande_un_code` et `ouvre_une_session_par_code` ne voient que `purpose = 'login'`). Un code de la même session
+  de moins de 60 s n'est pas remplacé (même `code_request_id`, aucun mail) ; celui d'une autre session est révoqué.
+  Créneau `code_reauth` : 3 demandes par 15 minutes et par compte, sans escalade, `429` + `Retry-After`, **pris par la base après la
+  déduplication de 60 s** (un double clic n'en use aucun) ; il n'use pas les essais de connexion. Le mail part après la réponse (même
+  coupe-circuit à l'envoi que les codes de connexion) ; **objet et texte propres** (`MessageCode.but = "reauth"` : « Confirme ton geste sur
+  Popote », qui dit que le code confirme un geste sensible depuis une session ouverte, de ne le donner à personne, et où fermer les sessions).
+- **Prouver par le code** : `POST /me/reauthentication` `{method: "email_code", code_request_id, code}`.
+  `consomme_un_code_de_reauth(p_token_hash, …)` (popote_api seul) prend le verrou de la personne, relit la session (ouverte) et le code
+  (vivant, de cette session, de cette personne, moins de 5 essais), compare le HMAC, puis **consomme le code, pose `reauth_at` de cette
+  session seule et écrit `reauthentification_reussie` en un seul appel** : une erreur annule tout, le code reste valable. Un faux
+  code compte un essai sur le code lui-même.
+- **Prouver par la clé** : `POST /me/passkey-challenges` `{purpose: "reauthentication"}` rend les options de `get()` avec
+  `allowCredentials` = les clés **de la personne** (`409 aucune_cle` sans clé : le code reste sa preuve ; pas de preuve récente
+  exigée, c'est elle qui la donne ; même garde d'origine que l'enregistrement). Le défi est lié à la personne et à la session ; une session
+  garde **cinq défis vivants au plus** (le plus ancien part, `private.cree_un_defi`). La liste `allowCredentials` donne à une session sans preuve les
+  identifiants et les transports des clés de la personne (rien de secret au sens WebAuthn). Puis
+  `POST /me/reauthentication` `{method: "passkey", credential}` : `cle_pour_connexion` prend les verrous (la personne de la clé et
+  celle de la session, dans l'ordre des identifiants : la clé se lit **avant** le défi, sinon deux personnes qui présentent la clé
+  de l'autre s'interbloquent), la clé doit être celle de la personne de la session, `consomme_un_defi_de_reauth` brûle le défi, la
+  signature se vérifie en Python (sans réseau, verrou tenu ; **`userHandle` facultatif** puisque la personne est déjà identifiée, mais égal à celui de la
+  personne s'il est présent), puis `marque_la_reauth_par_cle` contrôle le compteur et la sauvegarde, met la clé
+  à jour, pose `reauth_at` de cette session seule et écrit `reauthentification_reussie`. Un compteur qui recule ou une éligibilité
+  changée écrit `cle_suspecte`.
+- **Mêmes créneaux que la connexion** pour les deux preuves (`prend_ou_bloque` : l'IP, le compte entier, puis le couple (e-mail
+  normalisé de la personne, IP) ; 5 par 15 minutes, plafond 24 h, **la même ligne**) : cinq preuves fausses bloquent aussi la connexion
+  par code de ce compte, et inversement ; un créneau refusé n'appelle jamais la vérification ; un blocage s'écrit une seule fois par
+  fenêtre (B21). Succès : `libere_le_couple` (le couple, jamais l'IP). Échec : `reauthentification_ratee` (clé de compte, jamais l'IP) et
+  **une seule réponse**, `403 preuve_incorrecte`, pour toute preuve refusée (code faux, échu, utilisé, d'une autre session ou
+  d'une autre personne, défi inconnu, clé inconnue ou d'une autre personne, signature fausse). Bloqué : `429` + `Retry-After`.
+- **Deux transactions** : la dépendance de session garde sa transaction « personne » (lecture de l'adresse), la preuve et ses
+  écritures passent par `base.connexion()` et se valident aussi sur un refus (compteur, défi brûlé, événement). Une requête tient donc
+  deux connexions du pool un instant ; sous charge l'attente du pool finit en `503`.
+- **`exige_reauth`** : lit `reauth_at` de la session déjà lue ; à plus de 300 s de `app.state.horloge()` : `403
+  reauthentification_requise`. 300 s exactement passe. Posé par la connexion, donc un geste juste après la connexion n'exige rien.
+- **Limites dites.** (1) Un code de réauthentification par compte : la demande d'une autre session révoque celui de la première
+  (une session volée peut ainsi faire perdre son code au propriétaire, dans la limite de 3 demandes par 15 minutes ; il en
+  redemande un). (2) Le compteur d'essais d'un code ne compte que les mauvais codes d'une demande **vivante de cette session** ;
+  tout le reste est compté par les créneaux de compte. (3) La preuve par clé ne vérifie pas que la clé est celle qui a ouvert la
+  session. (4) Le journal écrit `code_demande` pour une demande de réauthentification comme pour une demande de connexion : seul `session_id` les
+  distingue.
 
-`PUT /api/v1/me/password` `{new_password}`, derrière `exige_reauth`. L'ordre est celui qui laisse l'état le plus sûr
-après un échec à n'importe quelle étape :
+### 4.8 Changer son mot de passe : retiré (0.4bis S11)
 
-1. **Avant tout changement d'état** : normalisation NFKC, règles NIST (§ 4.1), liste de fuites. Refus : `422`, pointeur
-   `/new_password`, aucun appel à Auth, rien d'écrit. **Liste indisponible (B23) : le mot de passe est accepté**,
-   l'événement `verification_fuites_indisponible` est écrit et un avertissement est journalisé (cause seule : ni
-   valeur, ni empreinte).
-2. **Une transaction SQL** (`public.fait_tourner_et_ferme_les_autres`, exécutable par `popote_api` seul) : change
-   l'empreinte de la session courante (la rotation sert de verrou : un second changement simultané qui arrive avec
-   l'ancien cookie ne trouve plus de session et reçoit `401` sans `Set-Cookie`, sans jamais atteindre Auth), ferme
-   toutes les autres sessions (un `session_fermee` chacune) et supprime les lignes `auth.sessions` et
-   `auth.refresh_tokens` de la personne (B9, `private.ferme_les_sessions_auth`).
-3. **Auth** (`change_mot_de_passe`, forme NFKC, un seul appel). Échec : `503` **avec le nouveau cookie** (la session
-   a déjà tourné), les autres sessions restent fermées par précaution, le mot de passe n'a pas changé (sur un
-   délai d'Auth il a pu l'être : le message dit « n'a pas pu être confirmé »). Toute erreur imprévue à cette étape
-   rend la même réponse : après la rotation, le client reçoit toujours son cookie.
-4. **Succès** : `password_set` à vrai (l'ancienne appli en dépend pendant la fenêtre de retour), événement
-   `mot_de_passe_change` (jamais avant), **seconde fermeture des autres sessions** (une connexion faite avec l'ancien
-   mot de passe pendant l'appel à Auth ne survit pas), `204` et nouveau `Set-Cookie`. Un échec de la base à cette étape
-   est journalisé (`error`) mais ne retire pas son cookie à la personne : le mot de passe est déjà changé.
-
-Cas acceptés : une déconnexion simultanée qui arrive avec l'ancien cookie APRÈS la rotation ne trouve rien et la session
-survit sous son nouveau cookie ; une suppression de compte simultanée rend `503` (Auth répond `404`) avec le cookie d'un
-compte supprimé, sans effet.
-
-Sans `Idempotency-Key` : un `PUT` est idempotent par nature, et la réponse rejouée garderait en base un mot de passe.
-Le mot de passe ne figure ni dans un journal, ni dans une réponse, ni dans le `repr` du modèle d'entrée.
-
-Limite connue (B9) : la force brute par le point `/auth/v1/token` de Supabase Auth, que le front n'utilise plus, n'est
-**couverte qu'après 0.7** (verrouillage de Supabase Auth) ; d'ici là elle n'est comptée par aucune de nos limites.
-Un second verrou de lignes n'est pas à craindre : la route n'est ouverte qu'à une session réauthentifiée depuis moins de
-5 minutes, donc vue depuis moins de 5 minutes, et `session_courante` ne verrouille la ligne que passé ce délai.
+`PUT /api/v1/me/password`, ses règles de fond, la liste de fuites à ce point d'entrée et la rotation de la session ont disparu avec le
+mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferme_les_autres`, `confirme_le_changement_de_mot_de_passe`,
+`marque_reauth`, `verifie_mot_de_passe_de`, `candidats_de_connexion` (Python) et `password_set`.
 
 ### 4.13 Code par mail : la demande (0.4bis S5, migration 0147 ; code : `api/codes.py`, `security/code_de_connexion.py`, `security/codes.py`)
 
@@ -434,7 +431,8 @@ Un second verrou de lignes n'est pas à craindre : la route n'est ouverte qu'à 
   hors règle jusqu'à S14, qui leur donne les trois verrous et empêche une session après la suppression du profil. Tout code qui ouvre une session, en ferme
   plusieurs, révoque ou consomme un code, ajoute ou retire une clé ou supprime un compte prend d'abord la personne. `cree_session`,
   `ferme_les_autres_sessions`, `ferme_les_autres_appareils`, `fait_tourner_et_ferme_les_autres` et
-  `confirme_le_changement_de_mot_de_passe` la prennent **avant toute écriture** (un test regarde, dans `pg_locks`, que B attend sans avoir
+  `confirme_le_changement_de_mot_de_passe` (retirée avec S15) la prennent **avant toute écriture** ; les quatre fonctions de réauthentification de 0160
+  (`demande_un_code_de_reauth`, `consomme_un_code_de_reauth`, `consomme_un_defi_de_reauth`, `marque_la_reauth_par_cle`) aussi, la clé lue avant le défi (§ 4.7) (un test regarde, dans `pg_locks`, que B attend sans avoir
   encore d'identifiant de transaction). `ferme_les_autres_sessions` et `ferme_les_autres_appareils` **révoquent aussi les codes en attente**
   de la personne : un code demandé avant la fermeture ne rouvre rien après. Un test d'architecture lit les migrations : toute fonction qui
   écrit `login_session.revoked_at` ou supprime des lignes de `login_session` appelle `verrouille_la_personne`, sauf quatre exceptions écrites
@@ -979,8 +977,8 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   réponse et écrit la clé : `201 {id, name, created_at}`. Sans nom : « Clé du JJ/MM/AAAA » (date de Paris). Nom : NFC, 1 à 40 caractères,
   ni contrôle ni invisible ni séparateur de ligne (`422` à pointeur `/name`).
 - **Preuve de moins de 5 minutes, aux deux étapes** (`exige_reauth` : passe à 300 s, refuse à 301), **puis relue par la base** sous le
-  verrou de personne avec la session, d'après l'horloge de la base : `403 reauthentification_requise`. Le message de ce `403` parle encore
-  de mot de passe jusqu'à S11, qui le réécrit avec la réauthentification par clé ou par code.
+  verrou de personne avec la session, d'après l'horloge de la base : `403 reauthentification_requise`. Le message de ce `403` dit « Confirme que c'est bien toi
+  (code reçu par mail ou clé d'accès) » (S11).
 - **Ordre de l'enregistrement** : garde de preuve, lecture du défi annoncé par la réponse, `consomme_un_defi` (verrou de personne, puis
   `delete … returning` lié à la personne, à la session, au but, valable 10 minutes : un défi d'une autre personne, d'une autre session,
   d'un autre but ou échu n'est ni rendu ni brûlé), vérification en Python **contre le défi que la base a rendu** (pas contre celui de la
