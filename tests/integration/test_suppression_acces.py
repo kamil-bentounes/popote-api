@@ -163,6 +163,16 @@ class TestCeQuiPart:
         ).fetchone()
         assert voisin == (True, "autre@test.local")  # les liens de l'autre membre ne bougent pas
 
+    def test_le_prenom_saisi_pour_l_invite_part_avec_son_compte(self, fabrique: Fabrique) -> None:
+        admin = fabrique.admin
+        hote, invitee = foyer_a_deux(fabrique)
+        lien = pose_un_lien(admin, hote.foyer_id, hote.id, adresse=None, acceptation=invitee.id)
+        efface(admin, invitee.id)
+        ligne = admin.execute(
+            "select invited_first_name, revoked_at is null from public.invite_link where id = %s", (lien,)
+        ).fetchone()
+        assert ligne == (None, True)
+
     def test_le_revenu_et_le_nom_de_la_place_partent_et_les_propositions_perdent_le_revenu(
         self, foyers: Foyers
     ) -> None:
@@ -204,17 +214,17 @@ class TestCeQuiPart:
 
 
 class TestUneFoisInscrite:
-    def test_la_personne_n_entre_plus_meme_avec_un_profil_recree(self, fabrique: Fabrique) -> None:
+    def test_la_personne_n_entre_plus_et_aucun_profil_ne_renait_pour_elle(self, fabrique: Fabrique) -> None:
         admin = fabrique.admin
         hote, _ = foyer_a_deux(fabrique)
         efface(admin, hote.id)
-        admin.execute(
-            "insert into public.user_profile (id, household_id, display_name) values (%s, %s, 'Revenu')",
-            (hote.id, hote.foyer_id),
-        )
-        ligne = admin.execute("select private.personne_peut_entrer(%s)", (hote.id,)).fetchone()
-        assert ligne == (False,)
-        admin.execute("delete from public.user_profile where id = %s", (hote.id,))
+        assert admin.execute("select private.personne_peut_entrer(%s)", (hote.id,)).fetchone() == (False,)
+        with pytest.raises(psycopg.errors.ObjectNotInPrerequisiteState), admin.transaction():
+            admin.execute(
+                "insert into public.user_profile (id, household_id, display_name) values (%s, %s, 'Revenu')",
+                (hote.id, hote.foyer_id),
+            )
+        assert nombre(admin, "select count(*) from public.user_profile where id = %s", hote.id) == 0
 
     def test_une_personne_non_inscrite_entre_toujours(self, fabrique: Fabrique) -> None:
         hote, _ = foyer_a_deux(fabrique)

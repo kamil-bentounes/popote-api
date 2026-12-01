@@ -33,7 +33,8 @@
 --
 -- RETOUR ARRIÈRE (le déplacement est sans perte) :
 --   create or replace public.efface_mes_donnees() avec le corps de 0145 ; drop function private.efface_le_compte(uuid, boolean),
---   private.sort_du_foyer(uuid), private.revoque_les_liens_de(uuid), public.comptes_a_supprimer(integer) ;
+--   private.sort_du_foyer(uuid), private.revoque_les_liens_de(uuid), private.refuse_un_profil_en_suppression() (et son déclencheur
+--   user_profile_refuse_en_suppression), public.comptes_a_supprimer(integer) ;
 --   drop table public.compte_a_supprimer ; redéfinir private.personne_peut_entrer
 --   (0149), public.compte_pour_acceptation (0167) et private.demande_un_code_d_invitation (0167) avec leurs corps d'avant.
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -72,6 +73,9 @@ begin
    where l.created_by = p_person
      and (l.invited_email is not null or l.invited_first_name is not null
           or (l.accepted_at is null and l.revoked_at is null));
+  -- Le prénom que l'hôte avait saisi pour elle ne reste pas sur le lien qu'elle a accepté.
+  update public.invite_link l set invited_first_name = null
+   where l.accepted_by = p_person and l.invited_first_name is not null;
   delete from public.login_code c
    where c.purpose = 'invitation'
      and c.invitation_id in (select l.id from public.invite_link l where l.created_by = p_person);
@@ -267,6 +271,10 @@ begin
     perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtext('invitation'), pg_catalog.hashtext(v_hh::text));
   end if;
   perform private.verrouille_la_personne(v_uid);
+  -- Le foyer lu avant les verrous doit être celui d'après : sinon un autre ordre de verrous se serait formé.
+  if v_hh is distinct from (select p.household_id from public.user_profile p where p.id = v_uid) then
+    raise exception 'Le foyer de la personne a changé pendant son effacement.' using errcode = '40001';
+  end if;
 
   perform private.revoque_les_liens_de(v_uid);
   v_existait := private.sort_du_foyer(v_uid);
@@ -318,7 +326,30 @@ as $$
    limit 1;
 $$;
 
+/* Aucun profil ne naît pour une personne inscrite, quel que soit le chemin (acceptation d'une invitation, `create_household`,
+   Edge Function de l'appli en ligne) : sans cela une acceptation qui attendait derrière la suppression recréerait un profil et
+   une session pour une personne dont le compte va disparaître. */
+create or replace function private.refuse_un_profil_en_suppression()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.compte_a_supprimer s where s.person_id = new.id) then
+    raise exception 'Ce compte est en cours de suppression.' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+revoke all on function private.refuse_un_profil_en_suppression()
+  from public, anon, authenticated, service_role, popote_api, popote_internal;
+create trigger user_profile_refuse_en_suppression before insert on public.user_profile
+  for each row execute function private.refuse_un_profil_en_suppression();
+
 -- ── 7. Le code d'invitation : cinq par lien et par 24 heures ────────────────
+-- Le plafond compte les lignes `login_code` des dernières 24 heures : une purge ne doit pas les retirer plus tôt (celle de 0147 attend un jour
+-- après l'échéance de dix minutes).
 create or replace function private.demande_un_code_d_invitation(
   p_hash bytea, p_code_request_id uuid, p_account_key bytea, p_code_hash bytea, p_now timestamptz
 ) returns table (etat text, demande uuid, nouveau boolean, adresse text)

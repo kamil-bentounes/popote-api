@@ -103,6 +103,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.revoque_les_liens_de(uuid)": set(),
     "private.sort_du_foyer(uuid)": set(),
     "private.efface_le_compte(uuid, boolean)": set(),
+    "private.refuse_un_profil_en_suppression()": set(),
     "public.comptes_a_supprimer(integer)": {"service_role"},
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),

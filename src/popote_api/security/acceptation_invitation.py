@@ -40,8 +40,8 @@ journal = logging.getLogger(__name__)
 
 SCOPE_IP: Final = "invitation_ip"
 SCOPE_LIEN: Final = "invitation_link"
-# Cinq codes par lien et par 24 heures (la base le décide). Elle ne dit pas quand le plus ancien se libère,
-# au plus tard 24 heures après sa demande : une heure est l'attente proposée au client.
+# Cinq codes par lien et par 24 heures (la base le décide). Elle ne dit pas quand le plus ancien se libère
+# (24 heures au plus) : une heure est l'attente proposée, le client réessaie jusqu'à la libération.
 ETAT_PLAFOND_DE_CODES: Final = "plafond"
 ATTENTE_APRES_LE_PLAFOND_S: Final = 3600
 

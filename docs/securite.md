@@ -837,6 +837,19 @@ code, profil, session, événements. `429` + `Retry-After`.
   (`404 user_not_found` vaut succès) ; elle se rejoue sans effet. Tant qu'aucune tâche `pg_cron` ne la lance (0.7), l'exploitation lance
   `ops/finit_les_suppressions.py <adresse de l'API>` (secret interne dans l'environnement) le jour d'une panne d'Auth, puis chaque jour tant
   que `compte_a_supprimer` n'est pas vide (RGPD, art. 17). `docs/exploitation.md` le dit.
+- **Aucun profil ne renaît pour une personne inscrite.** Un déclencheur `before insert` sur `user_profile`
+  (`private.refuse_un_profil_en_suppression`, `55000`) refuse tout profil dont la personne est dans `compte_a_supprimer` : acceptation d'une
+  invitation qui attendait derrière la suppression, `create_household`, Edge Function de l'appli en ligne. Le `503` de l'acceptation s'ensuit.
+  `efface_mes_donnees` relit le foyer après avoir pris les verrous (`40001` s'il a changé). Le prénom que l'hôte avait saisi pour la personne
+  part aussi du lien qu'elle a accepté.
+- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) restent attachées à la place vide
+  après le départ, et passent à l'arrivant ; c'est le choix du Budget (`test_un_depart_garde_la_place_et_les_charges`) à trancher avec lui ;
+  (2) la table `public.invitation` de l'appli en ligne (0032) garde l'adresse invitée, dans le foyer qui reste : contraction de 0.8 ;
+  (3) la suppression du dernier membre efface le foyer sans supprimer d'abord `budget_transfer_deduction` : latent tant qu'aucun code n'en écrit
+  (C16 le prouve par un test) ; (4) `public.mon_identifiant_webauthn` peut créer un identifiant pseudonyme pour une personne qui vient d'être inscrite
+  (il part avec `auth.users`, l'enregistrement de la clé est refusé) ; (5) le message du `503` promet une fin « automatique » : tant que la tâche
+  `pg_cron` de 0.7 n'existe pas, c'est `ops/finit_les_suppressions.py` ; la tâche doit être posée avant la mise en ligne ; (6) un passage traite
+  50 comptes, les plus anciens d'abord, et s'arrête à la première panne d'Auth : cinquante échecs permanents affameraient les suivants.
 - **Budget** (amendement 33) : supprimer le profil détache la place du Budget (`person_id` à `null`) ; les gardes de 0162 et 0166 effacent alors
   revenu, accords et nom de la place, le revenu de la baseline et celui des propositions ; testé par `efface_mes_donnees`
   (`tests/integration/test_suppression_acces.py`). Les mois gelés gardent le fait comptable (spec Budget).

@@ -8,7 +8,7 @@ import logging
 from dataclasses import dataclass
 from typing import Final
 
-from popote_api.infra.auth_admin import AuthAdmin, AuthAdminError
+from popote_api.infra.auth_admin import AuthAdmin, AuthAdminError, AuthIndisponible
 from popote_api.infra.db import Base
 
 journal = logging.getLogger(__name__)
@@ -30,9 +30,14 @@ async def termine_les_suppressions(base: Base, auth_admin: AuthAdmin) -> Bilan:
         )
         personnes = [ligne["person_id"] for ligne in await curseur.fetchall()]
     supprimes = en_echec = 0
-    for personne in personnes:
+    for rang, personne in enumerate(personnes):
         try:
             await auth_admin.supprime_compte(personne)
+        except AuthIndisponible as erreur:
+            # Auth ne répond pas : les suivants échoueraient de même, chacun après son délai. On s'arrête.
+            journal.warning("Auth indisponible, passage interrompu : %s", erreur)
+            en_echec += len(personnes) - rang
+            break
         except AuthAdminError as erreur:
             journal.warning("Suppression d'un compte refusée ou impossible dans Auth : %s", erreur)
             en_echec += 1

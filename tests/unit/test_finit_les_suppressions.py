@@ -56,6 +56,6 @@ def test_un_secret_absent_ou_invalide_est_refuse_sans_rien_envoyer(environ: dict
     assert vues == []
 
 
-@pytest.mark.parametrize("argv", [[], ["ftp://x"], [API, "autre"]])
+@pytest.mark.parametrize("argv", [[], ["ftp://x"], ["http://api.exemple.invalide"], [API, "autre"]])
 def test_une_adresse_absente_ou_etrangere_est_refusee(argv: list[str]) -> None:
     assert outil.main(argv, ENV, T0, transmission(200, b"{}", [])) == 2

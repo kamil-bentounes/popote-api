@@ -24,7 +24,7 @@ from popote_api.security import signature
 
 VARIABLE = "POPOTE_INTERNAL_SECRET"
 CHEMIN = "/internal/accounts/deletions"
-DELAI_S = 60
+DELAI_S = 300
 
 
 def envoie(url: str, en_tete: str) -> tuple[int, bytes]:
@@ -46,8 +46,11 @@ def main(
     instant: int,
     transmet: Callable[[str, str], tuple[int, bytes]] = envoie,
 ) -> int:
-    if len(argv) != 1 or not argv[0].startswith(("https://", "http://")):
-        print("Usage : finit_les_suppressions.py <adresse de l'API, https://…>", file=sys.stderr)
+    if len(argv) != 1 or not argv[0].startswith(("https://", "http://localhost", "http://127.0.0.1")):
+        print(
+            "Usage : finit_les_suppressions.py <adresse de l'API en https (http seulement en local)>",
+            file=sys.stderr,
+        )
         return 2
     secret = environ.get(VARIABLE, "")
     if len(secret) < LONGUEUR_MINIMALE_DU_SECRET or not secret.isascii():
