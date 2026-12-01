@@ -10,7 +10,9 @@ sans jamais rien valider. Rejeu sur le pooler de l'essai : `POPOTE_TEST_DSN_API`
 import os
 import uuid
 from collections.abc import Iterator
+from datetime import datetime
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
@@ -33,7 +35,8 @@ Connexion = psycopg.Connection[tuple[object, ...]]
 
 SERVICE = '{"role": "service_role"}'
 ANONYME = '{"role": "anon"}'
-UN_MOIS = "2026-11-01"
+# Le mois courant de Paris : les mois passés ne rendent plus les parts de la même façon.
+UN_MOIS = datetime.now(ZoneInfo("Europe/Paris")).date().replace(day=1).isoformat()
 
 # Les fonctions qui refusent quand l'appelant n'est pas le service (inventaire de la PR, 0126).
 RESERVEES = [
