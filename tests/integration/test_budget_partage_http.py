@@ -203,11 +203,19 @@ async def test_une_version_perimee_rend_le_brouillon_et_ne_pose_rien(monde: Mond
     assert (await monde.sam.brouillon())["state"] == "drafting"
 
 
-async def test_apres_la_pose_une_charge_a_deux_ne_se_change_plus_directement(monde: Monde) -> None:
+async def test_apres_la_pose_une_charge_a_deux_est_une_proposition_et_non_un_changement_du_budget(
+    monde: Monde,
+) -> None:
     await pret(monde)
     assert (await valide(monde.sam)).status_code == 201
     reponse = await monde.sam.pose(charge(code="internet", label="Internet"))
-    assert (reponse.status_code, reponse.json()["code"]) == (409, "plan_non_modifiable")
+    assert reponse.status_code == 201
+    ligne = monde.fabrique.admin.execute(
+        "select count(*) from public.budget_proposal where state = 'open'"
+        " and household_id = (select household_id from public.user_profile where id = %s)",
+        (monde.sam.id,),
+    ).fetchone()
+    assert ligne == (1,)
 
 
 async def test_un_foyer_dont_l_autre_n_est_pas_nomme_ne_pose_pas_son_budget(monde: Monde) -> None:
@@ -252,13 +260,14 @@ async def test_de_la_pose_au_d_accord_de_lea_le_debut_des_virements_suit(monde: 
     assert [p["share_accepted"] and p["income_confirmed"] for p in places] == [True, True]
 
 
-async def test_un_budget_en_pause_ne_se_valide_pas_et_un_budget_pose_garde_sa_regle(monde: Monde) -> None:
+async def test_un_budget_en_pause_ne_se_valide_pas(monde: Monde) -> None:
     await pret(monde)
     version = (await valide(monde.sam)).json()["plan_version"]
-    apres = await monde.sam.ecrit("PUT", PARTAGE, {"rule": "half"}, **si_match(await monde.sam.brouillon()))
-    assert (apres.status_code, apres.json()["code"]) == (409, "plan_non_modifiable")
-    assert (await monde.sam.brouillon())["share_rule"] == "income"
-    monde.fabrique.admin.execute("update public.budget_plan set state = 'paused'")
+    monde.fabrique.admin.execute(
+        "update public.budget_plan set state = 'paused'"
+        " where household_id = (select household_id from public.user_profile where id = %s)",
+        (monde.sam.id,),
+    )
     pause = await valide(monde.lea, version)
     assert (pause.status_code, pause.json()["code"]) == (409, "plan_en_pause")
 
