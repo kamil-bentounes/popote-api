@@ -29,8 +29,10 @@ def pose_le_budget(duo: Foyers, valide_le: str = NOVEMBRE_15, regle: str = "inco
     return int(resultat["plan_version"])
 
 
-def pose_et_accepte(duo: Foyers, valide_le: str = NOVEMBRE_15, accepte_le: str = NOVEMBRE_20) -> int:
-    version = pose_le_budget(duo, valide_le)
+def pose_et_accepte(
+    duo: Foyers, valide_le: str = NOVEMBRE_15, accepte_le: str = NOVEMBRE_20, regle: str = "income"
+) -> int:
+    version = pose_le_budget(duo, valide_le, regle)
     assert appelle_a(duo.lea, accepte_le, ACCEPTE, version)["status"] == "ok"
     return version
 

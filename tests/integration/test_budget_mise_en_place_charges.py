@@ -163,11 +163,13 @@ def test_un_nom_qui_ressemble_a_du_code_ou_a_une_consigne_reste_une_donnee(duo: 
     assert duo.admin.execute("select count(*) from public.budget_charge").fetchone() == (3,)
 
 
-def test_une_charge_a_deux_ne_se_pose_pas_dans_un_plan_pose_mais_une_charge_de_place_si(duo: Foyers) -> None:
+def test_une_charge_se_pose_dans_un_plan_pose_et_pas_dans_un_plan_en_pause(duo: Foyers) -> None:
     change_l_etat(duo, "posed")
-    refus = pose(duo, duo.sam)
-    assert refus == {"status": "plan_non_modifiable", "state": "posed"}
-    assert pose(duo, duo.sam, scope="seat", owner=duo.place_lea)["outcome"] == "created"
+    assert pose(duo, duo.sam)["outcome"] == "created"
+    assert (
+        pose(duo, duo.sam, scope="seat", owner=duo.place_lea, label="Forfait", code=None)["outcome"]
+        == "created"
+    )
     change_l_etat(duo, "paused")
     assert (
         pose(duo, duo.sam, scope="seat", owner=duo.place_lea, label="Autre", code=None)["status"]
@@ -283,18 +285,15 @@ def test_retirer_une_charge_demande_sa_version_et_avance_celle_du_plan(duo: Foye
     assert appelle(duo.lea, RETIRE, charge["id"], 1) == {"status": "charge_inconnue"}
 
 
-def test_le_plan_pose_garde_ses_charges_a_deux_mais_pas_ses_charges_de_place_en_pause(duo: Foyers) -> None:
+def test_un_plan_en_pause_ne_change_aucune_charge(duo: Foyers) -> None:
     deux = pose(duo, duo.sam)["charge"]
     place = pose(duo, duo.sam, scope="seat", owner=duo.place_lea, label="Forfait", code=None)["charge"]
     change_l_etat(duo, "posed")
-    assert appelle(duo.sam, RETIRE, deux["id"], 1)["status"] == "plan_non_modifiable"
-    assert (
-        appelle(duo.sam, CORRIGE, deux["id"], 1, '{"amount_cents": 1}', None)["status"]
-        == "plan_non_modifiable"
-    )
+    assert appelle(duo.sam, CORRIGE, deux["id"], 1, '{"amount_cents": 1}', None)["status"] == "ok"
     assert appelle(duo.sam, CORRIGE, place["id"], 1, '{"amount_cents": 1000}', None)["status"] == "ok"
     change_l_etat(duo, "paused")
     assert appelle(duo.sam, RETIRE, place["id"], 2)["status"] == "plan_non_modifiable"
+    assert appelle(duo.sam, RETIRE, deux["id"], 2)["status"] == "plan_non_modifiable"
 
 
 # ── les totaux ────────────────────────────────────────────────────────────────────────────────────

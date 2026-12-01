@@ -85,12 +85,12 @@ async def lit_les_options_de_partage(
 @router.put(
     "/share",
     operation_id="put_budget_share",
-    summary="Choisir la règle de partage du brouillon",
+    summary="Choisir la règle de partage",
     description=(
         '`If-Match: "v<plan_version>"` ; version périmée : `409 plan_perime` avec le brouillon. Aucune règle '
         "n'est choisie d'avance : tant que la personne n'a rien choisi, la validation refuse "
-        "(`regle_manquante`). `income` n'est pas permise quand les deux revenus valent 0 "
-        "(`422 regle_indisponible`). `custom` exige `custom_bps`."
+        "(`regle_manquante`). Sur un budget posé, changer la règle ouvre une proposition. `income` n'est pas "
+        "permise quand les deux revenus valent 0 (`422 regle_indisponible`). `custom` exige `custom_bps`."
     ),
     response_model=PartageChoisi,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -98,7 +98,10 @@ async def lit_les_options_de_partage(
         200: {
             "headers": {"ETag": {"description": "La nouvelle version du plan.", "schema": {"type": "string"}}}
         },
-        409: {"model": ProblemePlanPerime, "description": "Le plan est périmé (`plan_perime`) ou posé."},
+        409: {
+            "model": ProblemePlanPerime,
+            "description": "Plan périmé (`plan_perime`), en pause, ou une proposition attend.",
+        },
         **reponses_erreur(400, 403, 422, 428),
     },
 )
