@@ -17,6 +17,7 @@
 | [`exploitation.md`](exploitation.md) | Opérations sur un projet hébergé : droits d'un projet neuf, migrations, sauvegardes, environnements, bascule |
 | [`preuves-0.2.md`](preuves-0.2.md) | Les six preuves de l'étape 0.2 et leur état |
 | [`inventaire-surface.md`](inventaire-surface.md) | Les appels que le front fait aujourd'hui à Supabase : la liste des routes de l'étape 0.5 |
+| [`preuves-banque.md`](preuves-banque.md) | Ce qu'Enable Banking fait vraiment : les inconnues du Budget, leurs relevés (script `ops/banque_essai.py`) |
 
 ## Référence
 
