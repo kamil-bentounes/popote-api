@@ -137,11 +137,11 @@ class TestCreation:
             (moi.id,),
         ).fetchall() == [("invitation_creee", UUID(corps["id"]), None, None)]
 
-    async def test_le_check_refuse_huit_jours(self, fabrique: Fabrique, moi: Personne) -> None:
+    async def test_le_check_refuse_cinquante_sept_jours(self, fabrique: Fabrique, moi: Personne) -> None:
         with pytest.raises(errors.CheckViolation):
             fabrique.admin.execute(
                 "insert into public.invite_link (household_id, token_hash, created_at, expires_at)"
-                " values (%s, %s, now(), now() + interval '8 days')",
+                " values (%s, %s, now(), now() + interval '57 days')",
                 (moi.foyer_id, empreinte()),
             )
 
