@@ -33,6 +33,7 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/connexion.py",
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
+    "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
 }
