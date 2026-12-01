@@ -118,10 +118,10 @@ class Empreintes:
             raise PoivreAbsentError
         return cle
 
-    def cle_lien_requise(self, empreinte_du_lien: bytes) -> bytes:
-        """La clé de limite d'un lien d'invitation : un HMAC de son empreinte (la table des limites ne garde
-        donc jamais l'empreinte elle-même)."""
-        cle = self._hmac(ETIQUETTE_LIEN, empreinte_du_lien.hex())
+    def cle_lien_requise(self, lien: UUID) -> bytes:
+        """La clé de limite d'un lien d'invitation : un HMAC de son identifiant, que le remplacement du jeton
+        ne change pas (un hôte ne remet pas les compteurs à zéro en changeant le lien)."""
+        cle = self._hmac(ETIQUETTE_LIEN, str(lien))
         if cle is None:
             raise PoivreAbsentError
         return cle

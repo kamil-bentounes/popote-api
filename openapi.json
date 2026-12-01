@@ -3,19 +3,47 @@
     "schemas": {
       "AcceptationDemandee": {
         "additionalProperties": false,
+        "description": "Accepter un lien : ni adresse ni mot de passe, l'adresse est celle du lien.",
         "properties": {
-          "email": {
-            "description": "L'adresse du compte à créer.",
-            "maxLength": 254,
-            "title": "Email",
-            "type": "string"
-          },
-          "password": {
-            "description": "Le mot de passe du compte à créer.",
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le code à six chiffres reçu à l'adresse de l'invitation, exigé si `needs_mail_code`.",
             "format": "password",
-            "maxLength": 256,
-            "title": "Password",
-            "type": "string"
+            "title": "Code"
+          },
+          "code_request_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'identifiant rendu par `POST /invitations/codes`, avec `code`.",
+            "title": "Code Request Id"
+          },
+          "first_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom corrigé par l'invité (30 caractères au plus : lettres, espaces, tirets, apostrophes) ; absent, c'est celui de l'invitation.",
+            "title": "First Name"
           },
           "token": {
             "description": "Le jeton du lien.",
@@ -25,9 +53,7 @@
           }
         },
         "required": [
-          "token",
-          "email",
-          "password"
+          "token"
         ],
         "title": "AcceptationDemandee",
         "type": "object"
@@ -6872,7 +6898,7 @@
     },
     "/api/v1/invitations/acceptances": {
       "post": {
-        "description": "Crée le compte et la session de la personne invitée (cookie `__Host-popote_session`). Refus si l'adresse a déjà un compte (`409`, lien non consommé). Une erreur après la consommation brûle le lien, sauf la course d'adresse. Sans `Idempotency-Key` (route publique).",
+        "description": "Crée ou reprend le compte de l'adresse DU LIEN (jamais celle du client, aucun mot de passe), l'ajoute au foyer et ouvre la session (cookie `__Host-popote_session`). `first_name` : le prénom corrigé par l'invité (`422` s'il est refusé), sinon celui de l'invitation. Quand l'hôte a vu le lien (`needs_mail_code`), `code_request_id` et `code` (reçu à l'adresse de l'invitation) sont exigés : `401 code_incorrect` pour tout code absent, faux, échu ou épuisé, avant tout `409`. `409` : `compte_existant` (l'adresse a déjà un compte avec foyer : entrer par code, lien non consommé) ou `foyer_complet`. Une erreur après la preuve ne brûle ni le lien ni le code. Sans `Idempotency-Key` (route publique).",
         "operationId": "accept_invitation",
         "requestBody": {
           "content": {
@@ -6918,6 +6944,24 @@
               }
             },
             "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -7118,9 +7162,9 @@
             "description": "Service indisponible",
             "headers": {
               "Retry-After": {
-                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "description": "Secondes à attendre.",
                 "schema": {
-                  "type": "string"
+                  "type": "integer"
                 }
               },
               "X-Request-Id": {

@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 
 from popote_api.infra.comptes import adresse_valide
 from popote_api.infra.mails_textes import destinataire_valide, prenom_valide
@@ -150,11 +150,44 @@ class CodeDInvitationAccepte(Sortie):
 
 
 class AcceptationDemandee(Entree):
+    """Accepter un lien : ni adresse ni mot de passe, l'adresse est celle du lien."""
+
     token: str = Field(max_length=256, description="Le jeton du lien.", repr=False)
-    email: str = Field(max_length=254, description="L'adresse du compte à créer.", repr=False)
-    password: str = Field(
-        max_length=256,
-        description="Le mot de passe du compte à créer.",
+    first_name: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "Le prénom corrigé par l'invité (30 caractères au plus : lettres, espaces, tirets, "
+            "apostrophes) ; "
+            "absent, c'est celui de l'invitation."
+        ),
+        repr=False,
+    )
+    code_request_id: UUID | None = Field(
+        default=None, description="L'identifiant rendu par `POST /invitations/codes`, avec `code`."
+    )
+    code: str | None = Field(
+        default=None,
+        pattern=r"^[0-9]{6}$",
+        description="Le code à six chiffres reçu à l'adresse de l'invitation, exigé si `needs_mail_code`.",
         json_schema_extra={"format": "password"},
         repr=False,
     )
+
+    @field_validator("first_name")
+    @classmethod
+    def _prenom_presentable(cls, texte: str | None) -> str | None:
+        if texte is None:
+            return None
+        prenom = prenom_valide(texte)
+        if prenom is None:
+            raise ValueError(
+                "Un prénom : des lettres, espaces, tirets ou apostrophes, 30 caractères au plus."
+            )
+        return prenom
+
+    @model_validator(mode="after")
+    def _le_code_va_avec_sa_demande(self) -> "AcceptationDemandee":
+        if (self.code is None) != (self.code_request_id is None):
+            raise ValueError("`code` et `code_request_id` vont ensemble.")
+        return self

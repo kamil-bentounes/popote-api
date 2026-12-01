@@ -113,6 +113,43 @@ async def test_change_mot_de_passe_peut_confirmer_l_email() -> None:
     assert json.loads(requete.content) == {"password": MOT_DE_PASSE, "email_confirm": True}
 
 
+async def test_cree_compte_sans_mot_de_passe_n_envoie_aucun_mot_de_passe() -> None:
+    admin, vues = client(lambda _: utilisateur())
+
+    assert await admin.cree_compte(EMAIL) == IDENTIFIANT
+
+    (requete,) = vues
+    assert json.loads(requete.content) == {
+        "email": EMAIL,
+        "email_confirm": True,
+        "app_metadata": {"cree_par": "popote-api"},
+    }
+
+
+async def test_neutralise_le_mot_de_passe_pose_un_alea_de_64_caracteres_a_toutes_les_classes() -> None:
+    admin, vues = client(lambda _: utilisateur())
+
+    await admin.neutralise_le_mot_de_passe(IDENTIFIANT)
+    await admin.neutralise_le_mot_de_passe(IDENTIFIANT)
+
+    envoyes = [json.loads(requete.content) for requete in vues]
+    assert all(requete.method == "PUT" for requete in vues)
+    assert all(corps.keys() == {"password", "email_confirm"} and corps["email_confirm"] for corps in envoyes)
+    premier, second = (corps["password"] for corps in envoyes)
+    assert premier != second
+    for mot_de_passe in (premier, second):
+        assert len(mot_de_passe) == 64
+        assert any(c.islower() for c in mot_de_passe) and any(c.isupper() for c in mot_de_passe)
+        assert any(c.isdigit() for c in mot_de_passe) and any(not c.isalnum() for c in mot_de_passe)
+
+
+async def test_un_alea_refuse_par_auth_se_rend_comme_une_panne() -> None:
+    admin, _ = client(lambda _: erreur_d_auth(422, "weak_password"))
+
+    with pytest.raises(AuthIndisponible):
+        await admin.neutralise_le_mot_de_passe(IDENTIFIANT)
+
+
 async def test_supprime_compte_envoie_delete_sans_corps() -> None:
     admin, vues = client(lambda _: httpx.Response(200, json={}))
 
