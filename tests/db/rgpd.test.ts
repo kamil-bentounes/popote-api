@@ -62,6 +62,13 @@ describe('RGPD', () => {
       budget_plan: 'budget_plans', budget_seat: 'budget_seats', budget_charge: 'budget_charges',
       // La baseline du plan accepté (0162)
       budget_plan_baseline: 'budget_plan_baselines',
+      // Le mois gelé (0163)
+      budget_month: 'budget_months', budget_transfer: 'budget_transfers',
+      budget_transfer_deduction: 'budget_transfer_deductions',
+      // Le coussin (0165)
+      budget_cushion: 'budget_cushions',
+      // Les propositions (0166)
+      budget_proposal: 'budget_proposals',
     }
 
     const oubliees = (tables as { table_name: string }[])

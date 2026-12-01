@@ -438,7 +438,7 @@ publiques pour `popote_api` seul (`cree_un_defi_anonyme`, `consomme_un_defi_anon
 `p_now` et `private.purge_defis_anonymes` dans `private` (pg_cron `webauthn-defis-anonymes-purge`, chaque heure). Objets neufs, trois `CHECK` élargis, une colonne nulle : compatible avec
 l'appli en ligne. Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.17.
 
-## Le Budget neuf (migrations 0156 à 0159, 0162)
+## Le Budget neuf (migrations 0156 à 0159, 0162, 0163, 0165, 0166)
 
 Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (qui reste jusqu'à la bascule).
 
@@ -449,6 +449,12 @@ Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (
 | `budget_seat` | Deux places par foyer ; `person_id` nul tant que l'autre n'a pas rejoint le foyer ; revenu, accords (`income_confirmed_at`, `share_accepted_at`). |
 | `budget_charge` | Une charge « à deux » (`shared`) ou à une place (`seat`), `natural_key` (identité ; celle d'une charge sans pastille suit son renommage), `version`, `last_block_id`. |
 | `budget_plan_baseline` (0162) | Un instantané par foyer du dernier plan accepté : places et revenus, charges à deux, règle de partage. Écrit à la validation puis à chaque « D'accord » ; les virements en viennent. |
+| `budget_month` (0163) | Un mois du budget : `prepared_at` (le 29 d'avant, 0 h de Paris), `opened_at` (le 1er), `plan_snapshot` (le budget accepté sur lequel il a été figé). Jamais avant `tracking_from`. |
+| `budget_month_line` | Une ligne par charge à deux du mois, figée à la préparation ; seuls `reserve_cents`, `topup_cents` (manque d'échéance) et `seen_operation_id` bougent. |
+| `budget_transfer` | Un virement par place et par mois : part, manque d'échéance, ajustement, avances, report, montant. Figé par déclencheur ; le montant ne change que sous `popote.budget_virement`, la réception sous `popote.budget_reception`, l'annonce sous `popote.budget_annonce` (`private.budget_autorise`). |
+| `budget_transfer_deduction` | Ce que le reste du mois retire ou ajoute au prochain virement pas encore préparé ; la préparation le consomme. |
+| `budget_cushion` (0165) | Le coussin : un registre au centime (`rounding`, `leftover`, `overpayment`, positifs ; `drawn`, négatif), jamais réécrit, de somme jamais négative ; `budget_month.closed_at` dit le mois clos (le dernier jour à minuit, heure de Paris) : l'écart d'arrondi et le virement versé en trop y entrent alors. |
+| `budget_proposal` (0166) | Une proposition de changement du budget posé : `plan` (un revenu, une charge à deux, la règle), `review`, `leftover`, `leftover_rule` (le point et le reste : C9, C16). `changes` dit ce qui change, `state` : `open`, `accepted`, `refused`, `withdrawn`. Une seule `open` de genre `plan` ou `review`, une seule de genre `leftover` ou `leftover_rule`. |
 
 **Une seule RLS** : tout membre du foyer lit tout ; `authenticated` n'a que `select` et aucune politique n'écrit. Toute écriture
 passe par une fonction `security definer` (0158, 0159) qui lit `auth.uid()` et `current_household()` dans son corps, prend
@@ -456,3 +462,5 @@ passe par une fonction `security definer` (0158, 0159) qui lit `auth.uid()` et `
 Les gardes (déclencheurs de 0157) restent le filet : états du plan, version, accords, revenu, identité d'une charge. Les accords
 ne s'écrivent que sous `popote.budget_accord`, posé le temps d'une écriture par les fonctions d'accord puis remis à vide.
 Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/budget/catalogue.py`.
+
+**Le calendrier** (0163) : `private.budget_tourne_le_calendrier()`, planifié par `pg_cron` chaque heure, idempotent : à partir de 0 h de Paris le jour de préparation (le 29, ou le dernier jour du mois s'il n'a pas de 29) il prépare le mois suivant de chaque budget posé, et il ouvre le mois courant s'il ne l'est pas (`private.budget_ouvre_le_mois`, qui prépare aussi un mois que le calendrier a manqué). Une heure manquée est reprise à la suivante ; un foyer en échec est compté et dit, les autres passent. Un mois ne se prépare que si le budget est posé, accepté par toute place qui a une personne, et commencé (`transfers_from`) ; l'accord de l'autre, après le jour de préparation, prépare le premier mois tout de suite. Avant, tout montant du mois suivant est une prévision (`public.budget_virements_prevus`).

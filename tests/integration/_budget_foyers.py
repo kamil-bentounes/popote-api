@@ -187,3 +187,16 @@ def charges_du_vecteur(foyers: Foyers) -> None:
         echeance = None if periode == "month" else 1
         pose(foyers, label=f"Charge {rang}", natural_key=f"charge-{rang}", amount_cents=montant,
              period=periode, due_month=echeance)  # fmt: skip
+
+
+def appelle_lignes(personne: UUID, texte: str, *parametres: Any) -> list[Ligne]:
+    """Comme `appelle`, pour une fonction qui rend des lignes."""
+    with connecte(DSN_API) as cx:
+        cx.execute("set local role authenticated")
+        cx.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": str(personne), "role": "authenticated"}),),
+        )
+        lignes = cx.execute(texte, parametres).fetchall()
+        cx.commit()
+    return lignes
