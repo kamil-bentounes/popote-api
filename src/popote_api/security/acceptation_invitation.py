@@ -19,9 +19,10 @@ Ni le jeton, ni son empreinte, ni l'adresse, ni le mot de passe ne sont journali
 import hashlib
 import logging
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Final, LiteralString
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from popote_api.config import Settings
 from popote_api.infra.auth_admin import AuthAdmin, AuthIndisponible, CompteDejaExistant
@@ -29,6 +30,8 @@ from popote_api.infra.auth_admin import MotDePasseRefuseParAuth as RefusDAuth
 from popote_api.infra.comptes import adresse_valide
 from popote_api.infra.db import Base, Curseur
 from popote_api.infra.fuites import EtatFuite, Fuites
+from popote_api.security.code_de_connexion import Courrier
+from popote_api.security.codes import VIE_DU_CODE_S, code_neuf
 from popote_api.security.connexion import Ouverte, ouvre_une_session
 from popote_api.security.empreintes import Empreintes, email_normalise
 from popote_api.security.jeton import FORME_DU_JETON
@@ -178,6 +181,115 @@ async def inspecte(
     return Inspectee(
         ligne["host_first_name"], ligne["invited_first_name"], ligne["expires_at"], ligne["delivered_by_host"]
     )
+
+
+@dataclass(frozen=True, slots=True)
+class LienLu:
+    """Un lien lu sans effet : jamais l'adresse. `id` et `foyer` sont nuls pour un jeton inconnu."""
+
+    etat: EtatDuLien
+    id: UUID | None
+    foyer: UUID | None
+    hote: str | None
+    par_l_hote: bool
+    foyer_complet: bool
+
+
+async def lit_le_lien(curseur: Curseur, empreinte: bytes) -> LienLu:
+    await curseur.execute(
+        "select etat, id, household_id, host_first_name, delivered_by_host, foyer_complet"
+        " from public.lit_une_invitation(%s)",
+        (empreinte,),
+    )
+    ligne = await curseur.fetchone()
+    if ligne is None:
+        raise RuntimeError("lit_une_invitation n'a rien rendu")
+    return LienLu(
+        EtatDuLien(ligne["etat"]),
+        ligne["id"],
+        ligne["household_id"],
+        ligne["host_first_name"],
+        ligne["delivered_by_host"],
+        ligne["foyer_complet"],
+    )
+
+
+def refus_du_lien(etat: EtatDuLien, hote: str | None = None) -> Inconnue | LienRefuse | None:
+    """`None` : le lien est valide. Un lien inconnu, ou sans adresse, se rend `Inconnue`."""
+    if etat is EtatDuLien.valide:
+        return None
+    if etat is EtatDuLien.inconnue:
+        return Inconnue()
+    return LienRefuse(etat, hote if etat is EtatDuLien.expiree else None)
+
+
+@dataclass(frozen=True, slots=True)
+class Demandee:
+    """`code_request_id` : celui de la demande en cours (le même pendant 60 s). `courrier` : `None` si le code
+    déjà parti il y a moins de 60 s n'est pas remplacé."""
+
+    code_request_id: UUID
+    courrier: Courrier | None
+
+
+async def demande_le_code(
+    base: Base,
+    empreintes: Empreintes,
+    reglages: Settings,
+    *,
+    jeton: str,
+    ip: str | None,
+    maintenant: datetime,
+) -> Demandee | Bloquee | Inconnue | LienRefuse:
+    """Le code d'un lien, envoyé à l'adresse DU LIEN (jamais à une adresse du client).
+
+    Un lien inconnu, échu, utilisé ou révoqué ne reçoit rien. Lève `PoivreAbsentError` sans poivre."""
+    cle_ip = empreintes.cle_ip_requise(ip)
+    empreinte = empreinte_du_lien(jeton)
+    async with base.service() as curseur:
+        attente = await _creneau(
+            curseur, SCOPE_IP, cle_ip, reglages.invitation_essais_par_ip, reglages.invitation_fenetre_s
+        )
+        if attente:
+            return Bloquee(attente)
+        if empreinte is None:
+            return Inconnue()
+        lien = await lit_le_lien(curseur, empreinte)
+        refus = refus_du_lien(lien.etat, lien.hote)
+        if refus is not None or lien.id is None:
+            return refus or Inconnue()
+        attente = await _creneau(
+            curseur,
+            SCOPE_LIEN,
+            empreintes.cle_lien_requise(empreinte),
+            reglages.invitation_essais_par_lien,
+            reglages.invitation_fenetre_s,
+        )
+        if attente:
+            return Bloquee(attente)
+        cle_du_code = empreintes.cle_de_code_d_invitation_requise(lien.id)
+        code, identifiant = code_neuf(), uuid4()
+        await curseur.execute(
+            "select etat, demande, nouveau, adresse from public.demande_un_code_d_invitation(%s, %s, %s, %s)",
+            (
+                empreinte,
+                identifiant,
+                cle_du_code,
+                empreintes.empreinte_du_code(identifiant, cle_du_code, code),
+            ),
+        )
+        ligne = await curseur.fetchone()
+    if ligne is None:
+        raise RuntimeError("demande_un_code_d_invitation n'a rien rendu")
+    refus = refus_du_lien(EtatDuLien(ligne["etat"]))
+    if refus is not None:
+        return refus
+    courrier = (
+        Courrier(ligne["adresse"], code, maintenant + timedelta(seconds=VIE_DU_CODE_S), but="invitation")
+        if ligne["nouveau"]
+        else None
+    )
+    return Demandee(ligne["demande"], courrier)
 
 
 async def accepte(

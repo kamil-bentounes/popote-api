@@ -63,11 +63,12 @@ class MessageCode:
     code: str
     validite_min: int
     expire_le: datetime
-    # `connexion` : le code de connexion ; `reauth` : il confirme un geste sensible, session ouverte.
-    but: Literal["connexion", "reauth"] = "connexion"
+    # `connexion` : le code de connexion ; `reauth` : il confirme un geste sensible, session ouverte ;
+    # `invitation` : il prouve la boîte d'une personne invitée.
+    but: Literal["connexion", "reauth", "invitation"] = "connexion"
 
     def __post_init__(self) -> None:
-        if self.but not in ("connexion", "reauth"):
+        if self.but not in ("connexion", "reauth", "invitation"):
             raise ValueError("MessageCode : but inconnu")
         # Le code et l'adresse s'écrivent tels quels dans un mail : rien d'autre n'y entre.
         if not _correspond(CHIFFRES_DU_CODE, self.code):
