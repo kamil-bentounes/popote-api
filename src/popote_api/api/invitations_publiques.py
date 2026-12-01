@@ -26,6 +26,7 @@ from popote_api.security.acceptation_invitation import (
     Bloquee,
     CodeIncorrect,
     CompteExistant,
+    DejaDansUnFoyer,
     Demandee,
     EtatDuLien,
     FoyerComplet,
@@ -33,6 +34,7 @@ from popote_api.security.acceptation_invitation import (
     Inspectee,
     LienRefuse,
     Occupee,
+    SessionDifferente,
     accepte,
     demande_le_code,
     inspecte,
@@ -191,6 +193,7 @@ async def accepte_le_lien(
             first_name=corps.first_name,
             code_request_id=corps.code_request_id,
             code=corps.code,
+            jeton_de_session=request.cookies.get(app.state.settings.nom_du_cookie_de_session),
             ip=ip_de(request),
             agent=request.headers.get("user-agent"),
             request_id=getattr(request.state, "request_id", None),
@@ -205,6 +208,10 @@ async def accepte_le_lien(
             raise Probleme(401, "code_incorrect", CODE_INCORRECT)
         case FoyerComplet():
             raise Probleme(409, "foyer_complet", "Ce foyer a déjà ses deux membres.")
+        case SessionDifferente():
+            raise Probleme(409, "session_differente", "Cette session n'est pas celle de l'adresse invitée.")
+        case DejaDansUnFoyer():
+            raise Probleme(409, "deja_dans_un_foyer", "Tu fais déjà partie d'un foyer.")
         case CompteExistant():
             raise Probleme(409, CODE_COMPTE_EXISTANT, "Un compte existe déjà pour cette adresse.")
         case Occupee():
