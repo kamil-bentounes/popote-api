@@ -213,6 +213,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_efface_les_revenus_des_mois()": set(),
     "private.budget_garde_le_coussin()": set(),
     "private.budget_garde_la_proposition()": set(),
+    "private.budget_efface_les_revenus_des_propositions()": set(),
+    "private.budget_mois_d_effet(uuid)": set(),
     "private.budget_parts_du(jsonb)": set(),
     "private.budget_a_une_proposition(uuid)": set(),
     "private.budget_signature_des_charges(jsonb)": set(),
