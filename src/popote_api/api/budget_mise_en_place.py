@@ -237,6 +237,11 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "part_a_confirmer",
         "La part n'est pas encore acceptée : le virement se dit après son « D'accord ».",
     ),
+    "virement_deja_annonce": (
+        409,
+        "virement_deja_annonce",
+        "Ce virement est déjà annoncé : on ne rappelle plus celui qui a dit « C'est fait ».",
+    ),
     "rappel_de_soi": (403, "rappel_de_soi", "On ne rappelle que le virement de l'autre."),
     "autre_absent": (
         422,

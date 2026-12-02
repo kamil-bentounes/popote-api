@@ -92,7 +92,7 @@ async def retire_l_annonce(
         "(`429 rappel_deja_envoye`, `Retry-After` jusqu'à minuit), sans montant. "
         "`422 autre_absent` si l'autre "
         "n'a pas rejoint le foyer ; `409 part_a_confirmer` tant qu'il n'a pas dit « D'accord » ; "
-        "`409 virement_recu` s'il est reçu."
+        "`409 virement_recu` s'il est reçu, `409 virement_deja_annonce` s'il est annoncé."
     ),
     status_code=201,
     response_model=RappelPose,

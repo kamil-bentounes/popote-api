@@ -10867,7 +10867,7 @@
     },
     "/api/v1/budget/transfers/{virement_id}/reminders": {
       "post": {
-        "description": "Seulement le virement de l'autre (`403 rappel_de_soi`), une fois par jour de Paris et par virement (`429 rappel_deja_envoye`, `Retry-After` jusqu'à minuit), sans montant. `422 autre_absent` si l'autre n'a pas rejoint le foyer ; `409 part_a_confirmer` tant qu'il n'a pas dit « D'accord » ; `409 virement_recu` s'il est reçu.",
+        "description": "Seulement le virement de l'autre (`403 rappel_de_soi`), une fois par jour de Paris et par virement (`429 rappel_deja_envoye`, `Retry-After` jusqu'à minuit), sans montant. `422 autre_absent` si l'autre n'a pas rejoint le foyer ; `409 part_a_confirmer` tant qu'il n'a pas dit « D'accord » ; `409 virement_recu` s'il est reçu, `409 virement_deja_annonce` s'il est annoncé.",
         "operationId": "create_budget_transfer_reminder",
         "parameters": [
           {

@@ -155,6 +155,9 @@ begin
   if v_virement.received_on is not null then
     return jsonb_build_object('status', 'virement_recu');
   end if;
+  if v_virement.announced_at is not null then
+    return jsonb_build_object('status', 'virement_deja_annonce');
+  end if;
   if v_virement.nudged_on = v_aujourdhui then
     return jsonb_build_object(
       'status', 'rappel_deja_envoye',

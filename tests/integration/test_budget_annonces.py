@@ -182,6 +182,7 @@ def test_le_jour_d_un_rappel_est_celui_de_paris(novembre: Foyers) -> None:
     [
         ("soi", "rappel_de_soi"),
         ("recu", "virement_recu"),
+        ("annonce", "virement_deja_annonce"),
         ("a_confirmer", "part_a_confirmer"),
         ("absente", "autre_absent"),
     ],
@@ -191,6 +192,8 @@ def test_on_ne_rappelle_que_le_virement_attendu_de_l_autre(novembre: Foyers, cas
     de_sam = virement(novembre, novembre.place_sam)[0]
     if cas == "recu":
         recoit(novembre, 2, "2026-11-02")
+    if cas == "annonce":
+        annonce(novembre, 2)
     if cas == "a_confirmer":
         change_la_place(novembre, novembre.place_lea, "share_accepted_at = null")
     if cas == "absente":
