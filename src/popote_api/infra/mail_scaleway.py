@@ -126,12 +126,13 @@ class EnvoiScaleway(EnvoiParEnveloppe):
         projet: UUID,
         expediteur: Expediteur,
         origines: frozenset[str],
+        origine_publique: str | None = None,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         maintenant: Callable[[], datetime] = lambda: datetime.now(UTC),
         pause: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        super().__init__(origines)
+        super().__init__(origines, origine_publique)
         if type(projet) is not UUID:  # un réglage contourné (`model_construct`) peut y mettre une chaîne
             raise ValueError("Projet d'envoi : un UUID est attendu.")
         # La clé reste un `SecretStr` : déballée seulement dans `_en_tetes_ou_rien`, le temps des en-têtes.
@@ -163,6 +164,8 @@ class EnvoiScaleway(EnvoiParEnveloppe):
             "text": enveloppe.texte,
             "project_id": str(self._projet),
         }
+        if enveloppe.html is not None:
+            charge["html"] = enveloppe.html
         if send_before is not None:
             charge["send_before"] = send_before.strftime("%Y-%m-%dT%H:%M:%SZ")
         suivi = _Suivi()
@@ -338,4 +341,5 @@ def cree_envoi_scaleway(reglages: Settings) -> EnvoiScaleway:
         reglages.scaleway_tem_project_id,
         Expediteur(reglages.mail_from_address, reglages.mail_from_name),
         reglages.origines,
+        str(reglages.public_base_url).rstrip("/") if reglages.public_base_url is not None else None,
     )
