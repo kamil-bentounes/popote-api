@@ -52,6 +52,8 @@ class FauxEnableBanking:
     requetes: list[tuple[str, str]] = field(default_factory=list)
     en_tetes: list[httpx.Headers] = field(default_factory=list)
     donnees: int = 0
+    rejeu_accepte: bool = False
+    suppression_refusee: bool = False
     banques: list[dict[str, Any]] = field(default_factory=list)
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
@@ -80,7 +82,10 @@ class FauxEnableBanking:
         if chemin == "/sessions" and requete.method == "POST":
             if json.loads(requete.content)["code"] != CODE:
                 return httpx.Response(401, json={"error": "WRONG_AUTHORIZATION_CODE", "message": IBAN_FORME})
-            if any(m == "POST" and c == "/sessions" for m, c in self.requetes[:-1]):
+            if (
+                any(m == "POST" and c == "/sessions" for m, c in self.requetes[:-1])
+                and not self.rejeu_accepte
+            ):
                 return httpx.Response(422, json={"error": self.code_du_rejeu})
             comptes = [{"uid": "uid-1", "identification_hash": "h1"}]
             if self.deux_comptes:
@@ -89,7 +94,7 @@ class FauxEnableBanking:
         if chemin == f"/sessions/{SESSION}" and requete.method == "GET":
             return httpx.Response(200, json={"status": "AUTHORIZED", "accounts": [], "created": "x"})
         if chemin == f"/sessions/{SESSION}" and requete.method == "DELETE":
-            return httpx.Response(200, json={})
+            return httpx.Response(500 if self.suppression_refusee else 200, json={})
         if re.fullmatch(r"/accounts/uid-\d/(balances|transactions)", chemin):
             return self.donnees_de(chemin, requete)
         return httpx.Response(404, json={"error": "SESSION_DOES_NOT_EXIST"})
@@ -283,7 +288,8 @@ class TestReel:
         preuves = (tmp_path / "preuves.md").read_text(encoding="utf-8")
         assert "| N1 | `entrees_credit_agricole` | 2 |" in preuves
         assert "| N1 | `groupes_distincts_credit_agricole` | 1 |" in preuves
-        assert "| N3 | `en_tetes_psu_vus` | Psu_Ip_Address" not in preuves
+        assert "| N3 | `en_tetes_psu_vus` | Psu-Ip-Address |" in preuves
+        assert "| N3 | `banques_avec_en_tetes_psu_requis` | 1 |" in preuves
         assert "avant\n" in preuves
         assert preuves.endswith("apres\n")
 
@@ -441,3 +447,53 @@ class TestEcritureDesPreuves:
         assert texte.count("banques_de_france") == 1
         assert "| 2 |" in texte
         assert "vieux" in texte
+
+
+class TestRobustesse:
+    def test_le_rejeu_qui_ouvre_une_seconde_session_la_ferme_aussi(
+        self, poste: Poste, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        prepare_le_retour(poste, monkeypatch)
+        poste.faux.rejeu_accepte = True
+        assert lance(poste, tmp_path, "--bac-a-sable") == 0
+        assert poste.faux.requetes.count(("DELETE", f"/sessions/{SESSION}")) == 2
+
+    def test_une_suppression_refusee_est_dite(
+        self, poste: Poste, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        prepare_le_retour(poste, monkeypatch)
+        poste.faux.suppression_refusee = True
+        assert lance(poste, tmp_path, "--bac-a-sable") == 0
+        assert any("n'a pas pu être supprimée" in ligne for ligne in poste.sorties)
+
+    def test_retour_sans_state_refuse(self, poste: Poste, tmp_path: Path) -> None:
+        poste.adresse_collee[:] = [f"http://localhost:5173/retour?code={CODE}"]
+        assert lance(poste, tmp_path, "--bac-a-sable") == 1
+        assert ("POST", "/sessions") not in poste.faux.requetes
+
+    def test_state_non_ascii_refuse_sans_trace(self, poste: Poste, tmp_path: Path) -> None:
+        poste.adresse_collee[:] = [f"http://localhost:5173/retour?code={CODE}&state=%C3%A9"]
+        assert lance(poste, tmp_path, "--bac-a-sable") == 1
+
+    def test_reponse_de_forme_inattendue_sort_en_un(self, poste: Poste, tmp_path: Path) -> None:
+        poste.faux.banques = [{"name": "Mock ASPSP", "maximum_consent_validity": "pas un nombre"}]
+        poste.adresse_collee[:] = ["http://localhost:5173/retour"]
+        assert lance(poste, tmp_path, "--bac-a-sable") == 1
+
+    @pytest.mark.parametrize(
+        "adresse", ["http://banque.enablebanking.com/x", "https://enablebanking.com.evil.test/x"]
+    )
+    def test_adresse_de_la_banque_hors_hote_refusee(self, adresse: str) -> None:
+        assert not essai.adresse_de_la_banque_valide(adresse)
+
+    def test_aucun_fichier_de_banques_si_le_document_n_a_pas_de_reperes(
+        self, poste: Poste, tmp_path: Path
+    ) -> None:
+        poste.faux.environnement = "PRODUCTION"
+        (tmp_path / "preuves.md").write_text("rien\n", encoding="utf-8")
+        assert lance(poste, tmp_path, "--reel") == 2
+        assert not (tmp_path / "banques.json").exists()
+
+    def test_nombre_hors_bornes_refuse(self) -> None:
+        with pytest.raises(essai.ValeurRefusee):
+            essai.Releve("N5", "cle", 10**12)

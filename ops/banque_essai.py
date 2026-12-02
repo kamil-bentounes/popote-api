@@ -18,7 +18,7 @@ Usage (clé privée de l'application copiée dans le presse-papiers de Windows ;
 
 Garde-fous : refuse un parcours dont l'environnement de l'application n'est pas celui demandé ; n'écrit ni
 la clé, ni le jeton, ni le `code`, le `state` ou l'identifiant de session ; refuse d'écrire une valeur qui
-a la forme d'un IBAN. Le script ne lit aucune variable d'environnement.
+a la forme d'un IBAN. Il ne lit aucune variable d'environnement (hors celles d'OpenSSL pour le TLS).
 Codes de sortie : 0 relevé complet (ou à blanc), 1 réponse inattendue, 2 accès impossible ou garde-fou.
 """
 
@@ -64,7 +64,8 @@ DOSSIER_DU_DEPOT = Path(__file__).resolve().parents[1]
 PREUVES_PAR_DEFAUT = DOSSIER_DU_DEPOT / "docs" / "preuves-banque.md"
 BANQUES_PAR_DEFAUT = DOSSIER_DU_DEPOT / "tests" / "fixtures" / "banque" / "aspsps_fr.json"
 
-JETON = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,63}")
+IDENTIFIANT = re.compile(r"[A-Za-z0-9_-]{1,128}")
+JETON = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 CLE_DE_RELEVE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 CODE_D_ERREUR = re.compile(r"[A-Z][A-Z_]{0,63}")
 NOM_DE_BANQUE = re.compile(r"[^\W_][\w .'&()/\-]{0,79}")
@@ -105,6 +106,12 @@ class Releve:
     def __post_init__(self) -> None:
         if not CLE_DE_RELEVE.fullmatch(self.cle) or not re.fullmatch(r"N\d{1,2}|contrat", self.inconnue):
             raise ValeurRefusee("clé ou inconnue de relevé invalide")
+        if (
+            isinstance(self.valeur, int)
+            and not isinstance(self.valeur, bool)
+            and not 0 <= self.valeur <= 10**9
+        ):
+            raise ValeurRefusee(f"nombre hors bornes pour {self.cle}")
         if isinstance(self.valeur, tuple):
             for mot in self.valeur:
                 if not est_un_nom(mot):
@@ -393,6 +400,12 @@ def parcours_reel(client: Client) -> tuple[list[Releve], list[dict[str, Any]]]:
     return releves, sorted(publiques, key=lambda b: (b["country"], b["name"]))
 
 
+def adresse_de_la_banque_valide(adresse: str) -> bool:
+    morceaux = urlsplit(adresse)
+    hote = morceaux.hostname or ""
+    return morceaux.scheme == "https" and (hote == "enablebanking.com" or hote.endswith(".enablebanking.com"))
+
+
 def demande_l_accord(client: Client, mock: dict[str, Any], adresse_de_retour: str, moyens: Moyens) -> Retour:
     """Démarre un accord chez le Mock, puis lit l'adresse collée par la personne ; le `state` est vérifié."""
     maintenant = datetime.fromtimestamp(moyens.horloge(), UTC)
@@ -420,14 +433,14 @@ def demande_l_accord(client: Client, mock: dict[str, Any], adresse_de_retour: st
         "départ de l'accord",
     )
     adresse = corps.get("url")
-    if not isinstance(adresse, str) or urlsplit(adresse).scheme != "https":
-        raise EcartError("départ de l'accord : adresse de la banque absente ou hors https")
+    if not isinstance(adresse, str) or not adresse.isprintable() or not adresse_de_la_banque_valide(adresse):
+        raise EcartError("départ de l'accord : adresse absente, hors https ou hors enablebanking.com")
     moyens.sortie(f"Ouvre {adresse} dans ton navigateur, accepte (ou refuse) chez le Mock,")
     moyens.sortie(
         "puis colle ici l'adresse complète de la page où tu atterris (même si elle ne s'ouvre pas)."
     )
     retour = lis_le_retour(moyens.saisie("Adresse de retour : "))
-    if retour.etat is not None and not secrets.compare_digest(retour.etat, etat):
+    if retour.etat is None or not secrets.compare_digest(retour.etat.encode(), etat.encode()):
         raise EcartError("retour : le state rendu n'est pas celui du départ")
     return retour
 
@@ -507,16 +520,19 @@ def parcours_bac_a_sable(
         Releve("N3", "en_tetes_psu_requis_du_mock", enumerations(mock.get("required_psu_headers"))),
         Releve("contrat", "validite_maximale_du_mock_s", int(mock.get("maximum_consent_validity") or 0)),
     ]
-    session_id: str | None = None
+    sessions_a_fermer: list[Any] = []
     try:
         retour = demande_l_accord(client, mock, adresse_de_retour, moyens)
         releves.append(Releve("N2", "parametres_du_retour_accepte", retour.noms))
         if retour.code is None:
             raise EcartError("retour : aucun code (accord refusé ?) ; relancer sans refuser")
         session = client.attend(client.appelle("POST", "/sessions", corps={"code": retour.code}), "session")
-        session_id = session.get("session_id") if isinstance(session.get("session_id"), str) else None
+        session_id = session.get("session_id")
+        sessions_a_fermer.append(session_id)
         comptes = [c for c in session.get("accounts") or [] if isinstance(c, dict)]
-        uids = [c["uid"] for c in comptes if isinstance(c.get("uid"), str) and c["uid"]]
+        uids = [
+            c["uid"] for c in comptes if isinstance(c.get("uid"), str) and IDENTIFIANT.fullmatch(c["uid"])
+        ]
         releves += [
             Releve("contrat", "champs_de_la_session", noms_des_champs(session)),
             Releve(
@@ -526,12 +542,13 @@ def parcours_bac_a_sable(
             Releve("N12", "comptes_sans_uid", len(comptes) - len(uids)),
         ]
         rejeu = client.appelle("POST", "/sessions", corps={"code": retour.code})
+        sessions_a_fermer.append(rejeu.objet().get("session_id"))
         releves += [
             Releve("N2", "statut_du_rejeu_du_code", rejeu.status),
             Releve("N2", "erreur_du_rejeu_du_code", tuple(filter(None, [rejeu.erreur()]))),
         ]
         detail = client.attend(
-            client.appelle("GET", f"/sessions/{quote(session_id or '', safe='')}"), "détail"
+            client.appelle("GET", f"/sessions/{quote(str(session_id), safe='')}"), "détail"
         )
         releves += [
             Releve("contrat", "champs_du_detail_de_session", noms_des_champs(detail)),
@@ -547,9 +564,21 @@ def parcours_bac_a_sable(
                 Releve("N2", "valeur_de_error_au_refus", (refus.erreur,) if refus.erreur else ()),
             ]
     finally:
-        if session_id:
-            client.appelle("DELETE", f"/sessions/{quote(session_id, safe='')}")
+        ferme_les_sessions(client, sessions_a_fermer, moyens)
     return releves
+
+
+def ferme_les_sessions(client: Client, identifiants: list[Any], moyens: Moyens) -> None:
+    """Supprime chaque session ouverte ; dit si l'une reste ouverte, sans masquer l'erreur d'origine."""
+    for identifiant in identifiants:
+        if not (isinstance(identifiant, str) and IDENTIFIANT.fullmatch(identifiant)):
+            continue
+        try:
+            reponse = client.appelle("DELETE", f"/sessions/{identifiant}")
+        except EssaiError:
+            reponse = Reponse(0, None)
+        if reponse.status not in (200, 204):
+            moyens.sortie("ATTENTION : une session n'a pas pu être supprimée ; la fermer au Control Panel.")
 
 
 def ecrit_la_section(chemin: Path, mode: str, releves: Sequence[Releve], jour: date) -> None:
@@ -624,17 +653,21 @@ def lance(argv: Sequence[str], moyens: Moyens) -> int:
         client = Client(cle, str(arguments.application_id), moyens.horloge, moyens.transport)
         if mode == "reel":
             releves, banques = parcours_reel(client)
-            ecrit_les_banques(arguments.banques, banques)
         else:
             releves = parcours_bac_a_sable(client, moyens, arguments.adresse_de_retour, arguments.avec_refus)
         ecrit_la_section(
             arguments.preuves, mode, releves, datetime.fromtimestamp(moyens.horloge(), UTC).date()
         )
+        if mode == "reel":
+            ecrit_les_banques(arguments.banques, banques)
     except AccesError as erreur:
         moyens.sortie(f"Refusé : {erreur}")
         return 2
     except EssaiError as erreur:
         moyens.sortie(f"Écart : {erreur}")
+        return 1
+    except (KeyError, TypeError, ValueError, RecursionError):
+        moyens.sortie("Écart : réponse du prestataire de forme inattendue")
         return 1
     finally:
         if client is not None:
