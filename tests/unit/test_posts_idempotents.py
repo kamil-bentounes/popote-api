@@ -16,6 +16,7 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/passkey-challenges": "défi de connexion par clé : public ; rejouer en crée un autre",
     "/api/v1/login-codes": "demande de code : publique ; rejouer garderait un identifiant de demande",
     "/api/v1/invitations/inspections": "inspection d'un lien : publique ; lecture sans effet, sans clé",
+    "/api/v1/invitations/codes": "code d'un lien : public ; rejouer garderait un identifiant de demande",
     "/api/v1/invitations/acceptances": "acceptation d'un lien : publique ; le lien n'entre pas en base",
     "/api/v1/me/reauthentication": "réauthentification : effet naturellement idempotent",
     "/api/v1/me/reauthentication-codes": "demande de code : comptée et limitée par personne",

@@ -41,11 +41,13 @@ def test_la_forme_pleine_largeur_se_normalise_avant_le_controle() -> None:
     assert adresse_valide(email_normalise(pleine))
 
 
-def test_la_cle_de_lien_ne_se_confond_ni_avec_l_empreinte_ni_entre_deux_liens() -> None:
+def test_la_cle_de_lien_ne_se_confond_ni_avec_l_identifiant_ni_entre_deux_liens() -> None:
+    from uuid import UUID
+
     from pydantic import SecretStr
 
     empreintes = Empreintes(SecretStr("p" * 32))
-    un, deux = b"\x01" * 32, b"\x02" * 32
-    assert empreintes.cle_lien_requise(un) != un
+    un, deux = UUID(int=1), UUID(int=2)
+    assert empreintes.cle_lien_requise(un) != un.bytes
     assert empreintes.cle_lien_requise(un) != empreintes.cle_lien_requise(deux)
     assert empreintes.cle_lien_requise(un) == empreintes.cle_lien_requise(un)

@@ -315,6 +315,19 @@ def test_le_code_de_reauthentification_a_son_objet_et_son_texte() -> None:
     assert textes.enveloppe_du_code(code()).objet == textes.OBJET_DU_CODE  # la connexion ne change pas
 
 
+def test_le_code_d_invitation_a_son_objet_et_son_texte() -> None:
+    message = MessageCode(ADRESSE, "123456", 10, EXPIRE_LE, "invitation")
+    enveloppe = textes.enveloppe_du_code(message)
+    assert enveloppe.objet == textes.OBJET_DU_CODE_D_INVITATION
+    assert enveloppe.objet not in (textes.OBJET_DU_CODE, textes.OBJET_DU_CODE_DE_REAUTH)
+    assert "123456" not in enveloppe.objet
+    assert enveloppe.texte == (
+        "Ton code Popote est 123456. Il confirme que cette adresse est bien la tienne, pour rejoindre un "
+        "foyer sur Popote. Il est valable 10 minutes. Ne le donne à personne. "
+        "Si tu n'attendais pas cette invitation, ignore ce message."
+    )
+
+
 def test_un_but_inconnu_est_refuse() -> None:
     with pytest.raises(ValueError, match="but"):
         MessageCode(ADRESSE, "123456", 10, EXPIRE_LE, "autre")  # type: ignore[arg-type]

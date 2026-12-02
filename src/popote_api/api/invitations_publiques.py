@@ -9,31 +9,38 @@ l'adresse : il n'entre dans aucun journal d'accès, aucune table d'idempotence, 
 import logging
 from typing import Final
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
-from popote_api.errors import CODE_COMPTE_EXISTANT, Probleme, reponse, reponses_erreur
-from popote_api.infra.fuites import Fuites
+from popote_api.errors import CODE_COMPTE_EXISTANT, Probleme, reponses_erreur
 from popote_api.relais import ip_de
-from popote_api.routes_publiques import ACCEPTATION, INSPECTION
+from popote_api.routes_publiques import ACCEPTATION, CODES_D_INVITATION, INSPECTION
 from popote_api.schemas.connexion import SessionOuverte
 from popote_api.schemas.invitations import (
     AcceptationDemandee,
+    CodeDInvitationAccepte,
+    CodeDInvitationDemande,
     InspectionDemandee,
     InvitationInspectee,
 )
 from popote_api.security.acceptation_invitation import (
     Bloquee,
+    CodeIncorrect,
     CompteExistant,
-    CompteOrphelinANettoyer,
+    DejaDansUnFoyer,
+    Demandee,
     EtatDuLien,
+    FoyerComplet,
     Inconnue,
     Inspectee,
     LienRefuse,
-    MotDePasseRefuse,
-    Refusee,
+    Occupee,
+    SessionDifferente,
     accepte,
+    demande_le_code,
     inspecte,
 )
+from popote_api.security.code_de_connexion import envoie_le_courrier
+from popote_api.security.codes import VIE_DU_CODE_S
 from popote_api.security.connexion import Ouverte
 from popote_api.security.cookie import pose_le_cookie_de_session
 from popote_api.security.empreintes import PoivreAbsentError
@@ -44,6 +51,8 @@ router = APIRouter(tags=["invitations"])
 INCONNUE: Final = "Ce lien d'invitation n'existe pas."
 TROP_D_ESSAIS: Final = "Trop d'essais. Réessaie plus tard."
 INDISPONIBLE: Final = "L'invitation est momentanément indisponible."
+CODE_INCORRECT: Final = "Code incorrect ou expiré."
+REESSAYER_APRES_S: Final = 2
 MOTS: Final = {
     EtatDuLien.expiree: ("invitation_expiree", "Ce lien d'invitation a expiré."),
     EtatDuLien.utilisee: ("invitation_utilisee", "Ce lien d'invitation a déjà servi."),
@@ -102,13 +111,60 @@ async def inspecte_le_lien(corps: InspectionDemandee, request: Request) -> Invit
 
 
 @router.post(
+    CODES_D_INVITATION,
+    operation_id="request_invitation_code",
+    summary="Demander le code d'un lien d'invitation",
+    description=(
+        "Quand l'hôte a vu le lien (`needs_mail_code`), l'invité prouve sa boîte par un code à six chiffres "
+        "(10 minutes, 5 essais) envoyé APRÈS la réponse à l'adresse DE L'INVITATION, jamais à une adresse du "
+        "client. Un code de moins de 60 secondes n'est pas remplacé (le même `code_request_id` revient, "
+        "aucun mail ne part). Un jeton inconnu ou mal formé rend `404`, un lien échu, utilisé ou révoqué "
+        "`410`, comme l'inspection. Mêmes limites que l'acceptation (par IP et par lien) : `429`. Sans "
+        "`Idempotency-Key` (route publique)."
+    ),
+    status_code=202,
+    response_model=CodeDInvitationAccepte,
+    responses={
+        429: {**reponses_erreur(429)[429], **ENTETE_RETRY_AFTER},
+        **reponses_erreur(400, 403, 404, 410, 422, 500, 503),
+    },
+)
+async def demande_le_code_du_lien(
+    corps: CodeDInvitationDemande, request: Request, taches: BackgroundTasks
+) -> CodeDInvitationAccepte:
+    app = request.app
+    try:
+        resultat = await demande_le_code(
+            app.state.base,
+            app.state.empreintes,
+            app.state.settings,
+            jeton=corps.token,
+            ip=ip_de(request),
+            maintenant=app.state.horloge(),
+        )
+    except PoivreAbsentError as erreur:
+        raise Probleme(503, "service_indisponible", INDISPONIBLE) from erreur
+    if not isinstance(resultat, Demandee):
+        raise _refus_du_lien(resultat)
+    if resultat.courrier is not None:
+        taches.add_task(envoie_le_courrier, app.state, resultat.courrier)
+    return CodeDInvitationAccepte(code_request_id=resultat.code_request_id, expires_in_s=VIE_DU_CODE_S)
+
+
+@router.post(
     ACCEPTATION,
     operation_id="accept_invitation",
     summary="Accepter une invitation",
     description=(
-        "Crée le compte et la session de la personne invitée (cookie `__Host-popote_session`). Refus si "
-        "l'adresse a déjà un compte (`409`, lien non consommé). Une erreur après la consommation brûle le "
-        "lien, sauf la course d'adresse. Sans `Idempotency-Key` (route publique)."
+        "Crée ou reprend le compte de l'adresse DU LIEN (jamais celle du client, aucun mot de "
+        "passe), l'ajoute au foyer et ouvre la session (cookie `__Host-popote_session`). "
+        "`first_name` : le prénom corrigé par l'invité (`422` s'il est refusé), sinon celui de "
+        "l'invitation. Quand l'hôte a vu le lien (`needs_mail_code`), `code_request_id` et `code` "
+        "(reçu à l'adresse de l'invitation) sont exigés : `401 code_incorrect` pour tout code "
+        "absent, faux, échu ou épuisé, avant tout `409`. `409` : `compte_existant` (l'adresse a "
+        "déjà un compte avec foyer : entrer par code, lien non consommé) ou `foyer_complet`. Une "
+        "erreur après la preuve ne brûle ni le lien ni le code. Sans `Idempotency-Key` (route "
+        "publique)."
     ),
     status_code=201,
     response_model=SessionOuverte,
@@ -119,56 +175,48 @@ async def inspecte_le_lien(corps: InspectionDemandee, request: Request) -> Invit
             }
         },
         429: {**reponses_erreur(429)[429], **ENTETE_RETRY_AFTER},
-        **reponses_erreur(400, 403, 404, 409, 410, 422, 500, 503),
+        503: {**reponses_erreur(503)[503], **ENTETE_RETRY_AFTER},
+        **reponses_erreur(400, 401, 403, 404, 409, 410, 422, 500),
     },
 )
 async def accepte_le_lien(
     corps: AcceptationDemandee, request: Request, reponse_http: Response
 ) -> Response | SessionOuverte:
     app = request.app
-    fuites: Fuites = app.state.fuites
     try:
         resultat = await accepte(
             app.state.base,
             app.state.empreintes,
             app.state.settings,
-            fuites,
             app.state.auth_admin,
             jeton=corps.token,
-            email=corps.email,
-            mot_de_passe=corps.password,
+            first_name=corps.first_name,
+            code_request_id=corps.code_request_id,
+            code=corps.code,
+            jeton_de_session=request.cookies.get(app.state.settings.nom_du_cookie_de_session),
             ip=ip_de(request),
             agent=request.headers.get("user-agent"),
             request_id=getattr(request.state, "request_id", None),
         )
     except PoivreAbsentError as erreur:
         raise Probleme(503, "service_indisponible", INDISPONIBLE) from erreur
-    except CompteOrphelinANettoyer as erreur:
-        journal.error("compte_orphelin_a_nettoyer personne=%s", erreur.personne)
-        raise Probleme(503, "service_indisponible", INDISPONIBLE) from erreur
     match resultat:
         case Ouverte(jeton, session, _):
             pose_le_cookie_de_session(reponse_http, app.state.settings, jeton)
             return SessionOuverte(id=session)
-        case Refusee(erreurs):
-            return reponse(
-                request,
-                422,
-                "donnees_invalides",
-                "L'adresse ou le mot de passe est refusé.",
-                errors=[{"pointer": e.pointer, "message": e.message} for e in erreurs],
-            )
-        case MotDePasseRefuse():
-            return reponse(
-                request,
-                422,
-                "donnees_invalides",
-                "Le mot de passe est refusé.",
-                errors=[
-                    {"pointer": "/password", "message": "Ce mot de passe est refusé : choisis-en un autre."}
-                ],
-            )
+        case CodeIncorrect():
+            raise Probleme(401, "code_incorrect", CODE_INCORRECT)
+        case FoyerComplet():
+            raise Probleme(409, "foyer_complet", "Ce foyer a déjà ses deux membres.")
+        case SessionDifferente():
+            raise Probleme(409, "session_differente", "Cette session n'est pas celle de l'adresse invitée.")
+        case DejaDansUnFoyer():
+            raise Probleme(409, "deja_dans_un_foyer", "Tu fais déjà partie d'un foyer.")
         case CompteExistant():
             raise Probleme(409, CODE_COMPTE_EXISTANT, "Un compte existe déjà pour cette adresse.")
+        case Occupee():
+            raise Probleme(
+                503, "service_indisponible", INDISPONIBLE, headers={"Retry-After": str(REESSAYER_APRES_S)}
+            )
         case _:
             raise _refus_du_lien(resultat)
