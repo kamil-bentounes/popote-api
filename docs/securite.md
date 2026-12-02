@@ -651,6 +651,24 @@ l'administration exige les deux : sinon l'application démarre avec un avertisse
 - L'identifiant d'un compte entre dans l'adresse sous forme d'`UUID` seulement ; la clé n'apparaît ni dans un
   `repr`, ni dans les réglages sérialisés, ni dans un journal.
 
+#### Secrets de la banque (`src/popote_api/infra/jwt_banque.py`, `secrets_banque.py`)
+
+Lecture des comptes par Enable Banking : l'application ne lit que les trois secrets ci-dessous (et l'identifiant de l'application, qui n'est pas un secret), posés par
+`ops/pose-les-cles-banque.sh` (jamais affichés, jamais écrits sur le disque). Sans eux, `POPOTE_BANK_PROVIDER`
+vaut `aucun` et l'application démarre sans banque. `enable_banking` exige les trois et l'identifiant : tout ou rien ; une
+valeur non résolue (`@Microsoft.KeyVault(`) ou de longueur fausse refuse le démarrage en nommant la variable,
+jamais sa valeur ; `faux` (le prestataire des tests) est refusé hors local.
+
+| Secret | Propriétaire | Objet | Échéance | Rotation |
+|---|---|---|---|---|
+| `POPOTE_BANK_PRIVATE_KEY_B64` | le propriétaire | signe le jeton RS256 de chaque appel (RSA 3072 au moins) | certificat de 12 mois | `pose-les-cles-banque.sh --tourne` : nouveau certificat à coller dans le Control Panel, puis nouvelle clé posée ; aucune donnée ne dépend d'elle |
+| `POPOTE_BANK_VAULT_KEY` (+ `_ID`, et `_PREVIOUS` avec `_PREVIOUS_ID` pendant une rotation) | le propriétaire | chiffre en AES-256-GCM les jetons de session de la banque | aucune | **pas d'outil aujourd'hui** : Scaleway ne rend jamais la valeur d'un secret, donc l'ancienne clé doit être recopiée en `_PREVIOUS` par celui qui l'a, et la nouvelle porte **un autre `_ID`** (même identifiant et nouvelle clé : les lignes existantes deviennent illisibles sans bruit) ; un rechiffrement de toutes les lignes, à écrire avec K3, précède le retrait de l'ancienne ; trois clés distinctes sont exigées |
+| `POPOTE_BANK_DEDUPE_KEY` | le propriétaire | HMAC des clés de dédoublonnage des opérations | aucune | **jamais** : la changer ferait relire en double les 7 derniers jours |
+
+Une application par environnement chez Enable Banking (bac à sable, essai, prod) : une clé volée sur l'essai ne
+lit rien de la prod. Le jeton dure 300 s, gardé 240 s, `iat` reculé de 10 s ; la clé, le jeton et l'identifiant
+d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un journal.
+
 ### 7.5 Chaîne d'approvisionnement
 
 - Versions figées (`uv.lock`, `package-lock.json`), mises à jour hebdomadaires automatiques et relues ;
@@ -735,44 +753,53 @@ fermeture retirera ce droit : il faudra alors retirer le `xfail`.
   l'événement `invitation_revoquee` n'est écrit que lorsqu'un lien passe réellement à révoqué, dans la même transaction.
 - **Compatibilité avec l'appli en ligne** : table et fonctions neuves ; `invitation`, `invite` et `accept-invite` intacts.
 
-### 4.10 Lire et accepter une invitation (0.4 T13, migration 0144 ; code : `api/invitations_publiques.py`, `security/acceptation_invitation.py`, `infra/comptes.py`)
+### 4.10 Lire et accepter une invitation (0.4 T13, refaite sans mot de passe en 0.4bis S13 ; code : `api/invitations_publiques.py`, `security/acceptation_invitation.py`, `infra/comptes.py`, `infra/auth_admin.py`)
 
-Deux routes publiques : `POST /api/v1/invitations/inspections` `{token}` et `/acceptances` `{token, email, password}`. Le
-jeton voyage dans le **corps** (jamais dans l'adresse), son empreinte est le SHA-256 de la chaîne ASCII reçue
-(comme à la création). Aucun jeton, empreinte, adresse, mot de passe ni IP dans un journal, une réponse ou la table
-d'idempotence (pas d'`Idempotency-Key` : exemption écrite).
+Trois routes publiques : `POST /api/v1/invitations/inspections` `{token}`, `/codes` `{token}` (§ 4.22) et `/acceptances`
+`{token, first_name?, code_request_id?, code?}`. Plus d'adresse ni de mot de passe dans le corps : l'adresse est celle du lien,
+lue en base. Le jeton voyage dans le **corps** (jamais dans l'adresse), son empreinte est le SHA-256 de la chaîne ASCII reçue.
+Aucun jeton, empreinte, adresse, code ni IP dans un journal, une réponse ou la table d'idempotence (pas d'`Idempotency-Key` :
+exemption écrite).
 
-**Ordre de l'acceptation (B1), rien ne s'exécute avant l'étape qui précède** : (1) limite `invitation_ip` (30 par
-15 min, /64 en IPv6) ; (2) lecture du lien (elle note seulement sa première ouverture, `opened_at`) : inconnu ou mal formé `404` (même corps), expiré / utilisé /
-révoqué `410` : un jeton inconnu n'apprend rien sur les adresses et ne coûte ni liste de fuites ni appel à Auth ; (3)
-limite `invitation_link` (10 par 15 min et par lien, clé = HMAC de l'empreinte) ; (4) adresse (`email_normalise`,
-ASCII fermé, 254 au plus : `422`), règles du mot de passe, liste de fuites ; (5) l'adresse a-t-elle un compte :
-`409 compte_existant`, lien **non consommé** ; (6) consommation atomique (`consomme_invitation` : un seul `update`) ;
-(7) création du compte (Auth), profil dans le foyer du lien, session, événements. `429` + `Retry-After`. Les scopes
-sont préfixés (`invitation_ip`, `invitation_link`) : ils ne partagent rien avec les 20 créneaux de connexion d'une IP.
+**Ordre de l'acceptation, rien ne s'exécute avant l'étape qui précède** : (1) limite `invitation_ip` (30 par 15 min, /64 en
+IPv6) ; (2) lecture du lien **sans effet** (`lit_une_invitation`) : inconnu, mal formé ou sans adresse `404` (même corps), échu /
+utilisé / révoqué `410`, avant tout appel externe ; (3) limite `invitation_link` (10 par 15 min et par lien, clé = HMAC de
+l'empreinte) ; (4) **si l'hôte détient le jeton** (`delivered_by_host`, `needs_mail_code`), le code envoyé à l'adresse de
+l'invitation est vérifié ici : absent, faux, échu, épuisé ou d'un autre lien, c'est **le même** `401 code_incorrect` ; (5) foyer
+complet : `409 foyer_complet` ; (6) l'adresse du lien, puis `compte_pour_acceptation` : un compte **avec profil** ou **externe**
+(SSO, anonyme, autre fournisseur, banni, supprimé) rend `409 compte_existant`, lien **non consommé**, aucun appel à Auth ; **aucun
+`409` ne précède la preuve de boîte** quand l'hôte détient le jeton, donc il n'apprend rien ; (7) Auth : **compte neuf**
+(`createUser` sans mot de passe, e-mail confirmé) ou **reprise** d'un compte sans profil (`neutralise_le_mot_de_passe` : un
+aléa de 64 caractères à toutes les classes, jeté) ; `email_exists` à la création : un autre acceptant est passé avant, on **relit**
+le compte puis on reprend ou on rend `409`, jamais `500` ; (8) **une seule transaction** (`accepte_invitation`, § 4.22) : lien,
+code, profil, session, événements. `429` + `Retry-After`.
 
-- **Échecs après la consommation** : le lien est brûlé (l'hôte en recrée : 10 par jour), **sauf** la course d'adresse
-  (B20) : si Auth rend `compte déjà existant`, `rend_invitation` rouvre le lien et la réponse est `409`. Un échec du
-  profil supprime le compte créé ; si cette compensation échoue aussi, l'erreur `compte_orphelin_a_nettoyer`
-  (identifiant de personne, jamais d'adresse) est journalisée et la réponse est `503`.
-- **Reprise d'un compte (B10)** : seulement un compte **sans profil, sans foyer et sans hachage de mot de passe**
-  (reste d'un ancien lien magique : rien à prendre), sans identité d'un autre fournisseur (Google...), non SSO, non banni, non supprimé ; l'état est relu après la consommation du lien, et rien n'est posé si le compte a changé entre-temps. Tout autre compte existant (profil ou
-  hachage) : `409`, lien non consommé. L'adresse est **réservée 60 s** (`reprise_en_cours`, clé = HMAC de l'adresse)
-  pour toute création ou reprise : deux liens visant la même adresse ne s'exécutent jamais ensemble, le perdant a `409`
-  sans appeler Auth. Reprise : `updateUserById` (mot de passe, e-mail confirmé), profil, session, événement
-  `compte_repris`. Si le profil échoue après le mot de passe, le compte (qui existait avant) n'est pas supprimé : il
-  est signalé `compte_orphelin_a_nettoyer` (réparation : `docs/exploitation.md`). La réservation a un propriétaire :
-  seul lui la libère. Si Auth crée un compte puis répond mal, le compte sans profil est retiré (adresse libérée).
-  Risque accepté : une requête annulée (arrêt du processus) entre la création et le profil laisse un compte à
-  nettoyer par la requête de `docs/exploitation.md`.
-- **Liste de fuites hors service (B23)** : le mot de passe est accepté, l'événement `verification_fuites_indisponible`
-  est écrit (aucune valeur).
-- **Énumération d'adresses** : le `409` n'est rendu qu'à qui détient un lien valide, au plus 10 essais par lien et 30
-  par IP en 15 min ; un jeton inconnu rend toujours `404`. Risque accepté (spec § 4 : refus si l'adresse a un compte).
-- **Droits** : `consomme_invitation`, `rend_invitation`, `termine_invitation`, `compte_pour_email`, `reserve_reprise`,
-  `libere_reprise` : `service_role` seul ; `etat_invitation` et `prend_un_creneau_invitation` : `popote_api` et
+- **Session facultative (A5, 3)** : la route lit le cookie sans l'exiger (`session_courante` serait un `401`) ; un cookie absent,
+  mal formé, fermé ou échu vaut le chemin anonyme. **Cookie valide** : la personne doit être le compte de l'adresse invitée, sinon
+  `409 session_differente` ; si elle a déjà un foyer, `409 deja_dans_un_foyer` ; sans foyer elle rejoint, sans appel à Auth, et sa
+  session présentée est révoquée (B22). L'ordre des contrôles reste : lien, code de secours s'il est exigé, puis les `409`.
+- **Leçon 3 : l'appel à Auth précède la transaction, et une erreur ne brûle rien.** Si la transaction échoue, le lien et le code
+  restent valables ; le compte créé est un orphelin sans profil que la tentative suivante **reprend**. Auth en panne : `503` +
+  `Retry-After`, lien intact. Il n'y a plus de compensation (`compte_orphelin_a_nettoyer` a disparu).
+- **Reprise d'un compte (B10, élargie)** : tout compte sans profil, non externe, avec ou sans hachage de mot de passe, est repris,
+  parce que la preuve de boîte est désormais **toujours** faite (le lien du mail, ou le code quand l'hôte détient le jeton). Son
+  mot de passe est remplacé par un aléa jeté et ses sessions et jetons de renouvellement d'Auth sont fermés. Événement
+  `compte_repris`.
+- **Réservation de l'adresse** (`reprise_en_cours`, 60 s, HMAC de l'adresse) : deux liens visant la même adresse ne créent ni ne
+  reprennent jamais ensemble ; le perdant reçoit `503` + `Retry-After` (réessayer), pas un `409`. Seul le propriétaire la libère.
+- **Courses sur un même lien** : un seul `201` ; les autres reçoivent `410` (lien déjà utilisé) ou, si la réservation de l'adresse
+  est encore prise, `503` à réessayer.
+- **Compte en suppression** : `503` + `Retry-After` (la colonne `en_suppression` est fixe tant que S14 n'existe pas).
+- **Énumération d'adresses** : le `409` n'est rendu qu'à qui détient un lien valide (et la preuve de boîte quand l'hôte le détient),
+  au plus 10 essais par lien et 30 par IP en 15 min ; un jeton inconnu rend toujours `404`. **Risque accepté** : le lien du mail
+  transféré révèle à qui le tient si l'adresse a déjà un compte (`409 compte_existant`), puisque seul le lien de secours exige un
+  code ; l'erreur de code reste uniforme.
+- **Droits** : `lit_une_invitation`, `adresse_d_une_invitation`, `compte_pour_acceptation`, `accepte_invitation`, les fonctions du
+  code d'invitation, `reserve_reprise`, `libere_reprise` : `service_role` seul ; `prend_un_creneau_invitation` : `popote_api` et
   `service_role`. `authenticated` et `anon` : rien. Le contexte service n'est ouvert que par
   `security/acceptation_invitation.py` (liste fermée de `base.service()`).
+- **Fonctions de 0.4 restantes** (`consomme_invitation`, `rend_invitation`, `termine_invitation`, `compte_pour_email`, `etat_invitation`) :
+  plus aucun code ne les appelle ; elles partent en S15.
 
 ### 4.11 Effacer ses données et supprimer son compte (0.4 T14a, migration 0145 ; route T14b : `api/moi.py`)
 
@@ -1214,7 +1241,45 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   `retire_une_invitation`) sont à `authenticated` seul ; les variantes à horloge et `verrouille_une_invitation` sont fermées.
   `mes_invitations` et `revoque_invitation` (0143) restent jusqu'à S15.
 
+### 4.22 L'acceptation sans mot de passe : le code d'invitation et les lectures (0.4bis S13a, migration 0167)
 
-### 4.22 `GET /me/budget` écrit la première fois d'un mois (voie Cœur C5, migration 0169)
+- **Pourquoi un code.** Quand l'hôte détient le jeton (lien de secours, `delivered_by_host`), le lien ne prouve plus la boîte de
+  l'invité : l'acceptation exige un code envoyé à **l'adresse de l'invitation**, lue en base, jamais à une adresse du client. Avec le
+  lien du mail seul, un geste suffit (décision du 13/11/2026).
+- **Un code lié au lien.** `login_code.purpose = 'invitation'`, `invitation_id` = le lien, aucune personne (l'invité n'a pas
+  forcément de compte). Sa clé de compte est un HMAC de l'identifiant du lien : un seul code actif par lien, et un renvoi qui
+  change le jeton n'en ouvre pas un second. Dix minutes, cinq essais, usage unique ; un code de moins de 60 s n'est pas remplacé.
+  Il ne connecte jamais : les fonctions de connexion et de réauthentification ne lisent que leur but.
+- **Vérifier n'est pas consommer.** `verifie_un_code_d_invitation` dit si le code est le bon et compte un essai sinon ; la
+  consommation est celle de `accepte_invitation` (0168), dans la transaction qui consomme le lien : une erreur après la preuve ne
+  brûle ni le code ni le lien.
+- **Lecture sans effet.** `lit_une_invitation` ne pose ni `opened_at` ni compteur ; elle rend le foyer, `delivered_by_host` et
+  `foyer_complet`, jamais l'adresse. Un lien valide sans adresse se lit `inconnue`.
+- **Le compte de l'adresse.** `compte_pour_acceptation` (nom neuf : `compte_pour_invitation` de 0089 sert l'appli en ligne) : un
+  compte avec profil ou `externe` (SSO, anonyme, autre fournisseur, banni, supprimé) n'est jamais repris ; `en_suppression` reste
+  faux tant que la suppression de compte en deux temps n'existe pas.
+- **Droits.** Les cinq fonctions publiques sont à `service_role` seul ; les variantes à horloge sont fermées.
+
+**`accepte_invitation` (S13b, migration 0168).** Auth a déjà créé ou repris le compte (appel externe, avant la transaction) ;
+la fonction fait tout le reste en un appel et **une erreur annule tout** : le lien et le code restent valables, le compte est un
+orphelin que la tentative suivante reprend. Un refus est un résultat (la transaction se valide : un faux code garde son essai).
+Ordre des refus : l'état du lien (`inconnue`, `utilisee`, `revoquee`, `expiree`), puis **le code quand l'hôte détient le jeton**
+(`code_incorrect` : faux, absent, échu, utilisé, d'un autre lien), puis seulement `a_deja_un_profil`, `foyer_complet`,
+`adresse_differente` (liaison stricte : l'adresse du compte est celle du lien) et `compte_refuse` : aucun refus qui parle du compte
+ou du foyer ne précède la preuve de boîte. Le code n'est consommé qu'au succès. Verrous : foyer, invitation du foyer, personne (et
+celle de la session présentée), puis le lien, le compte, le code ; le profil s'insère sous ces verrous, donc le nombre de places tient
+sous deux acceptations simultanées. Le profil porte le prénom corrigé par l'invitée (revérifié par la base), sinon celui de
+l'invitation ; l'adresse du lien est effacée avec la consommation ; la session naît avec une preuve fraîche. Une reprise ferme les sessions et jetons de renouvellement d'Auth du compte. `adresse_d_une_invitation` ne rend l'adresse que d'un lien valide, à `service_role` seul : la route l'envoie à Auth et ne la rend jamais.
+
+**`POST /api/v1/invitations/codes` (S13c).** Publique. Corps `{token}` seul (un champ d'adresse est un `422` : le code part à
+l'adresse du lien, lue en base). Ordre : créneau `invitation_ip` ; lecture sans effet du lien (inconnu, mal formé ou sans adresse :
+`404`, échu, utilisé, révoqué : `410`, avant tout le reste) ; créneau `invitation_link` ; `demande_un_code_d_invitation`, le tout
+en une transaction que le refus de limite ne défait pas. Réponse `202 {code_request_id, expires_in_s}` ; un code de moins de
+60 secondes n'est pas remplacé (même identifiant, aucun mail). Le mail part après la réponse par le même chemin que le code de
+connexion (coupe-circuit global de 60 par heure, échec jamais remonté) ; son texte dit qu'il confirme l'adresse pour rejoindre un
+foyer. La clé de compte du code est un HMAC de l'identifiant du lien, donc un renvoi qui change le jeton ne rouvre pas un second
+code. Ni le jeton, ni l'adresse, ni le code n'entrent dans un journal.
+
+### 4.23 `GET /me/budget` écrit la première fois d'un mois (voie Cœur C5, migration 0169)
 
 `public.budget_etat()` est `security definer`, sans paramètre : la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Elle ouvre le mois courant (et prépare le suivant si le calendrier a manqué le jour de préparation) : c'est une lecture qui écrit, ce que fait déjà `pg_cron` chaque heure, à l'instant du serveur, sous le verrou du foyer, sans que l'appelant en choisisse rien. Elle échappe donc à la garde d'origine des méthodes qui écrivent ; l'effet est idempotent et borné au mois courant. Le verrou n'est pris que si l'ouverture peut aboutir. Un échec d'ouverture n'empêche pas la lecture (un `warning` sans libellé ni prénom). `private.etat_monde_budget(p_person, p_household, …)` n'est exécutable par aucun rôle : son futur appelant doit tirer la personne et le foyer de `auth.uid()` et `current_household()`.

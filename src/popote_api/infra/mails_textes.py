@@ -22,6 +22,7 @@ if TYPE_CHECKING:  # `mails` importe ce module : l'import ne se fait que pour le
 # TEM exige un objet d'au moins 10 caractères.
 OBJET_DU_CODE: Final = "Ton code de connexion Popote"
 OBJET_DU_CODE_DE_REAUTH: Final = "Confirme ton geste sur Popote"
+OBJET_DU_CODE_D_INVITATION: Final = "Ton code pour rejoindre Popote"
 OBJET_DE_L_INVITATION_DE_REPLI: Final = "Une place t'attend en cuisine"
 # Le seul objet qui porte une variable : le prénom de l'HÔTE (jamais celui de l'invité), par `prenom_valide`.
 SUITE_DE_L_OBJET_DE_L_INVITATION: Final = " t'a gardé une place en cuisine"
@@ -114,6 +115,12 @@ def texte_du_code(message: "MessageCode") -> str:
             f"Ton code Popote est {message.code}. Il confirme un geste sensible (clé d'accès, "
             f"suppression du compte) demandé depuis une session déjà ouverte. Il est valable {minutes}. "
             "Ne le donne à personne. Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
+        )
+    if message.but == "invitation":
+        return (
+            f"Ton code Popote est {message.code}. Il confirme que cette adresse est bien la tienne, pour "
+            f"rejoindre un foyer sur Popote. Il est valable {minutes}. Ne le donne à personne. "
+            "Si tu n'attendais pas cette invitation, ignore ce message."
         )
     return (
         f"Ton code Popote est {message.code}. Il est valable {minutes}. "
@@ -215,6 +222,7 @@ OBJETS_FIXES: Final = frozenset(
     {
         OBJET_DU_CODE,
         OBJET_DU_CODE_DE_REAUTH,
+        OBJET_DU_CODE_D_INVITATION,
         OBJET_DE_L_INVITATION_DE_REPLI,
         OBJET_DE_LA_CONNEXION_PAR_CODE,
         OBJET_DE_LA_CLE_AJOUTEE,
@@ -285,7 +293,10 @@ class Enveloppe:
 
 def enveloppe_du_code(message: "MessageCode") -> Enveloppe:
     """L'échéance est celle du message (fixée à la demande) : elle n'est jamais recalculée à l'envoi."""
-    objet = OBJET_DU_CODE_DE_REAUTH if message.but == "reauth" else OBJET_DU_CODE
+    objet = {
+        "reauth": OBJET_DU_CODE_DE_REAUTH,
+        "invitation": OBJET_DU_CODE_D_INVITATION,
+    }.get(message.but, OBJET_DU_CODE)
     return Enveloppe(message.destinataire, objet, texte_du_code(message), _CACHET, message.expire_le)
 
 

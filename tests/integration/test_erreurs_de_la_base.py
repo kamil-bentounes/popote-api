@@ -217,16 +217,17 @@ async def test_un_pool_epuise_rend_503_base_indisponible_sans_attendre_longtemps
     pool = cree_pool(DSN_API, 1, attente_s=0.3)
     await pool.open(wait=False)
     base = Base(pool, None)
-    libere = asyncio.Event()
+    libere, occupee = asyncio.Event(), asyncio.Event()
 
     async def occupe() -> None:
         async with base.personne(uuid4()):
+            occupee.set()
             await libere.wait()
 
     try:
         async with client(fabrique, base) as c:
             tache = asyncio.create_task(occupe())
-            await asyncio.sleep(0)  # laisse la tâche emprunter l'unique connexion
+            await occupee.wait()  # la tâche tient l'unique connexion
             debut = time.monotonic()
             reponse = await c.get("/essai/mauvais-uuid")
             libere.set()

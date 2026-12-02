@@ -33,7 +33,7 @@ class Courrier:
     adresse: str = field(repr=False)
     code: str = field(repr=False)
     expire_le: datetime = field(repr=False)
-    but: Literal["connexion", "reauth"] = "connexion"
+    but: Literal["connexion", "reauth", "invitation"] = "connexion"
 
 
 @dataclass(frozen=True, slots=True)

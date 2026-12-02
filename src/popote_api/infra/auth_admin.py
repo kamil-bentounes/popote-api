@@ -17,6 +17,8 @@ import asyncio
 import json
 import logging
 import re
+import secrets
+import string
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -43,6 +45,24 @@ CODE_MOT_DE_PASSE_FAIBLE = "weak_password"
 CODE_COMPTE_INCONNU = "user_not_found"
 # Un code d'Auth est de l'ASCII en minuscules ; tout autre texte ne passe pas dans une exception.
 FORME_D_UN_CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
+# Le mot de passe jeté d'un compte repris : toutes les classes de caractères, au cas où la politique d'Auth
+# en exige.
+LONGUEUR_DU_MOT_DE_PASSE_JETE = 64
+CLASSES_DU_MOT_DE_PASSE_JETE = (
+    string.ascii_lowercase,
+    string.ascii_uppercase,
+    string.digits,
+    "!#$%&*+-=?@^_~",
+)
+
+
+def mot_de_passe_jete() -> str:
+    """64 caractères tirés du générateur cryptographique, chaque classe présente au moins une fois."""
+    tous = "".join(CLASSES_DU_MOT_DE_PASSE_JETE)
+    caracteres = [secrets.choice(classe) for classe in CLASSES_DU_MOT_DE_PASSE_JETE]
+    caracteres += [secrets.choice(tous) for _ in range(LONGUEUR_DU_MOT_DE_PASSE_JETE - len(caracteres))]
+    secrets.SystemRandom().shuffle(caracteres)
+    return "".join(caracteres)
 
 
 class AuthAdminError(Exception):
@@ -131,8 +151,11 @@ class AuthAdmin:
     def __repr__(self) -> str:
         return f"AuthAdmin(configure={self.configure})"
 
-    async def cree_compte(self, email: str, mot_de_passe: str) -> UUID:
+    async def cree_compte(self, email: str, mot_de_passe: str | None = None) -> UUID:
         """Crée un compte (e-mail confirmé, aucun message envoyé, marque `app_metadata.cree_par`).
+
+        Sans `mot_de_passe`, Auth en tire un aléa que personne ne connaît (`docs/preuves-0.2.md`) : le compte
+        ne se connecte que par le code ou la clé d'accès.
 
         `email` est déjà normalisé par l'appelant. Rend l'identifiant du compte. Lève `CompteDejaExistant`,
         `MotDePasseRefuseParAuth`, `AuthIndisponible`. Jamais rejoué : après `AuthIndisponible` le compte
@@ -141,17 +164,15 @@ class AuthAdmin:
         """
         if not _transmissible(email):
             raise ValueError("Adresse non transmissible à Auth.")
-        self._exige_un_mot_de_passe_transmissible(mot_de_passe)
-        reponse = await self._appelle(
-            "POST",
-            CHEMIN_DES_COMPTES,
-            {
-                "email": email,
-                "password": mot_de_passe,
-                "email_confirm": True,
-                "app_metadata": {"cree_par": MARQUE_CREATEUR},
-            },
-        )
+        corps: dict[str, Any] = {
+            "email": email,
+            "email_confirm": True,
+            "app_metadata": {"cree_par": MARQUE_CREATEUR},
+        }
+        if mot_de_passe is not None:
+            self._exige_un_mot_de_passe_transmissible(mot_de_passe)
+            corps["password"] = mot_de_passe
+        reponse = await self._appelle("POST", CHEMIN_DES_COMPTES, corps)
         if not reponse.reussi:
             raise self._echec(reponse)
         try:
@@ -180,6 +201,14 @@ class AuthAdmin:
         # d'une page de mandataire ou de portail captif répondue en 200.
         if (reponse.objet_json() or {}).get("id") != str(identifiant):
             raise ReponseAuthInattendue(reponse.status, None, "Réponse d'Auth illisible au changement")
+
+    async def neutralise_le_mot_de_passe(self, identifiant: UUID) -> None:
+        """Remplace le mot de passe d'un compte repris par un aléa jeté et confirme son e-mail : plus rien
+        de ce que le compte savait ne le connecte. Lève `AuthIndisponible`, aussi si Auth refuse l'aléa."""
+        try:
+            await self.change_mot_de_passe(identifiant, mot_de_passe_jete(), confirme_l_email=True)
+        except MotDePasseRefuseParAuth as erreur:
+            raise AuthIndisponible("Auth a refusé le mot de passe jeté d'un compte repris.") from erreur
 
     async def supprime_compte(self, identifiant: UUID) -> None:
         """Supprime le compte ; déjà supprimé (`404 user_not_found`) vaut succès. Lève `AuthIndisponible`.

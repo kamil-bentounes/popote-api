@@ -11,6 +11,7 @@ CODES_DE_CONNEXION: Final = "/api/v1/login-codes"
 DEFIS_DE_CONNEXION: Final = "/api/v1/passkey-challenges"
 INSPECTION: Final = "/api/v1/invitations/inspections"
 ACCEPTATION: Final = "/api/v1/invitations/acceptances"
+CODES_D_INVITATION: Final = "/api/v1/invitations/codes"
 
 ROUTES_PUBLIQUES: Final[dict[str, str]] = {
     "/api/healthz": "le processus répond, sans donnée",
@@ -21,6 +22,8 @@ ROUTES_PUBLIQUES: Final[dict[str, str]] = {
     "d'utilisateur ; limitée par IP et par plafond de défis vivants",
     CONNEXION: "la connexion : sans session, par définition ; limitée en base avant tout bcrypt",
     INSPECTION: "lire un lien d'invitation : sans compte encore ; sans effet, limitée par IP",
+    CODES_D_INVITATION: "demander le code d'un lien : sans compte encore ; le code part à l'adresse du lien, "
+    "jamais à une adresse du client ; limitée par IP et par lien avant tout envoi",
     ACCEPTATION: "accepter un lien : crée le compte ; limitée par IP et par lien avant tout appel externe",
 }
 # Sous `/api/v1/`, tant qu'aucune session n'est validée, un `404`, `405` ou `422` se rend `401` (la route
