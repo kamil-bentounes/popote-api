@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0177 (0.4ter F1b) : la file d'envoi persistante des mails qui comptent.
+-- 0181 (0.4ter F1b) : la file d'envoi persistante des mails qui comptent.
 --
 -- Quatre mails seulement passent par elle (demande de nouveau lien, retrait du foyer, départ de l'autre,
 -- rappel avant effacement) : la fonction d'effet écrit la ligne DANS SA TRANSACTION (`private.met_en_file`), une
