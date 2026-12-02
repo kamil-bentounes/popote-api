@@ -263,7 +263,7 @@ def test_les_formes_d_une_operation(scene: Scene, colonnes: dict[str, Any]) -> N
         operation(scene, scene.f.a, **colonnes)
 
 
-def test_une_cle_ne_se_repete_pas_dans_un_compte_mais_se_repete_entre_comptes(scene: Scene) -> None:
+def test_une_cle_ne_se_repete_pas_chez_un_titulaire(scene: Scene) -> None:
     connexion, _ = scene.branche(scene.f.sam, usage="personal", comptes=[compte(0), compte(1)])
     un, deux = [
         ligne[0]
@@ -273,13 +273,14 @@ def test_une_cle_ne_se_repete_pas_dans_un_compte_mais_se_repete_entre_comptes(sc
         ).fetchall()
     ]
     operation(scene, scene.f.a, account_id=un, scope="personal", owner_person_id=scene.f.sam, dedupe_key=CLE)
-    operation(
-        scene, scene.f.a, account_id=deux, scope="personal", owner_person_id=scene.f.sam, dedupe_key=CLE
-    )
-    with pytest.raises(errors.UniqueViolation):
-        operation(
-            scene, scene.f.a, account_id=un, scope="personal", owner_person_id=scene.f.sam, dedupe_key=CLE
-        )
+    for compte_id in (un, deux):
+        scene.cx.execute("savepoint avant")
+        with pytest.raises(errors.UniqueViolation):
+            operation(
+                scene, scene.f.a, account_id=compte_id, scope="personal", owner_person_id=scene.f.sam,
+                dedupe_key=CLE,
+            )  # fmt: skip
+        scene.cx.execute("rollback to savepoint avant")
 
 
 def test_seul_le_joint_a_un_solde(scene: Scene) -> None:
@@ -338,11 +339,11 @@ def test_debrancher_le_joint_garde_les_operations_validees_sans_compte(scene: Sc
     solde(scene, compte_id)
     assert debranche(scene, scene.f.sam, connexion)["status"] == "ok"
     assert scene.cx.execute("select id, account_id, read_id from public.budget_operation").fetchall() == [
-        (validee, None, None)
+        (validee, None, lu)
     ]
     assert nombre(scene, "select count(*) from public.budget_balance") == 0
     assert (
-        nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", connexion) == 0
+        nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", connexion) == 1
     )
 
 
@@ -362,7 +363,7 @@ def test_debrancher_un_perso_efface_tout_sans_toucher_le_joint(scene: Scene) -> 
         sur_joint
     ]
     assert nombre(scene, "select count(*) from public.budget_balance") == 1
-    assert nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", perso) == 0
+    assert nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", perso) == 1
 
 
 def test_le_depart_d_un_titulaire_emporte_ses_operations_perso(scene: Scene) -> None:
@@ -418,3 +419,87 @@ def test_le_crochet_de_la_lecture_ne_fait_rien_et_n_est_a_personne(scene: Scene)
     assert scene.un(
         "select private.budget_apres_une_lecture(%s, %s, %s::uuid[])", scene.f.a, uuid4(), [uuid4()]
     ) == ("",)
+
+
+def test_debrancher_garde_les_lectures_sans_leur_curseur_pour_le_quota(scene: Scene) -> None:
+    connexion, _ = scene.branche(scene.f.sam)
+    lecture(scene, connexion, cursor_enc=b"x" * 40, cursor_expires_at="2026-12-02T08:10:00Z", request_count=2)
+    assert debranche(scene, scene.f.sam, connexion)["status"] == "ok"
+    ligne = scene.un("select request_count, cursor_enc, cursor_expires_at from public.budget_bank_read")
+    assert ligne == (2, None, None)
+
+
+# ── Le dédoublonnage survit au compte ──────────────────────────────────────────────────────────────────
+def test_une_operation_validee_sans_compte_garde_sa_cle_contre_une_relecture(scene: Scene) -> None:
+    connexion, _ = scene.branche(scene.f.sam)
+    cle = b"\xab" * 32
+    operation(scene, scene.f.a, account_id=compte_unique(scene, connexion), state="validated", dedupe_key=cle)
+    assert debranche(scene, scene.f.sam, connexion)["status"] == "ok"
+    nouvelle, _ = scene.branche(scene.f.lea, comptes=[compte(7)])
+    with pytest.raises(errors.UniqueViolation):
+        operation(
+            scene, scene.f.a, account_id=compte_unique(scene, nouvelle), state="to_tell", dedupe_key=cle
+        )
+
+
+def test_la_cle_se_partage_entre_foyers_et_entre_perimetres_sans_collision(scene: Scene) -> None:
+    joint, _ = scene.branche(scene.f.sam)
+    perso, _ = scene.branche(scene.f.lea, usage="personal", comptes=[compte(2)])
+    cle = b"\xcd" * 32
+    operation(scene, scene.f.a, account_id=compte_unique(scene, joint), dedupe_key=cle)
+    operation(
+        scene, scene.f.a, account_id=compte_unique(scene, perso), scope="personal",
+        owner_person_id=scene.f.lea, dedupe_key=cle,
+    )  # fmt: skip
+    operation(scene, scene.f.b, dedupe_key=cle)
+    with pytest.raises(errors.UniqueViolation):
+        operation(
+            scene, scene.f.a, account_id=compte_unique(scene, perso), scope="personal",
+            owner_person_id=scene.f.lea, dedupe_key=cle,
+        )  # fmt: skip
+
+
+def test_un_solde_ne_change_pas_de_compte_vers_un_perso(scene: Scene) -> None:
+    joint, _ = scene.branche(scene.f.sam)
+    perso, _ = scene.branche(scene.f.lea, usage="personal", comptes=[compte(2)])
+    solde(scene, compte_unique(scene, joint))
+    with pytest.raises(errors.CheckViolation):
+        scene.cx.execute("update public.budget_balance set account_id = %s", (compte_unique(scene, perso),))
+
+
+# ── Renouveler : les comptes laissés ne gardent rien ──────────────────────────────────────────────────
+def test_renouveler_un_perso_efface_ce_que_le_compte_laisse_avait_lu(scene: Scene) -> None:
+    suivi, laisse = "aa" * 32, "bb" * 32
+    ancienne, _ = scene.branche(
+        scene.f.sam, usage="personal", comptes=[compte(0, empreinte=suivi), compte(1, empreinte=laisse)]
+    )
+    compte_laisse = [row[0] for row in scene.comptes_de(ancienne)][1]
+    operation(
+        scene, scene.f.a, account_id=compte_laisse, scope="personal", owner_person_id=scene.f.sam,
+        state="proposed", label="EPARGNE",
+    )  # fmt: skip
+    _, nouvelle, candidats = scene.accorde(
+        scene.f.sam, usage="personal", but="renew", remplace=ancienne, comptes=[compte(4, empreinte=suivi)]
+    )
+    assert scene.choisit(scene.f.sam, nouvelle, candidats, confirmation="confirm_personal")["status"] == "ok"
+    assert nombre(scene, "select count(*) from public.budget_operation") == 0
+    assert scene.comptes_de(ancienne) == []
+    scene.moi(scene.f.lea)
+    assert scene.cx.execute("select count(*) from public.budget_operation").fetchone() == (0,)
+
+
+def test_renouveler_un_joint_garde_les_validees_sans_compte_et_efface_le_reste(scene: Scene) -> None:
+    ancienne, _ = scene.branche(scene.f.sam, comptes=[compte(0, empreinte="bb" * 32)])
+    laisse = compte_unique(scene, ancienne)
+    validee = operation(scene, scene.f.a, account_id=laisse, state="validated")
+    operation(scene, scene.f.a, account_id=laisse, state="to_tell")
+    solde(scene, laisse)
+    _, nouvelle, candidats = scene.accorde(
+        scene.f.sam, but="renew", remplace=ancienne, comptes=[compte(4, empreinte="aa" * 32)]
+    )
+    assert scene.choisit(scene.f.sam, nouvelle, candidats)["status"] == "ok"
+    assert scene.cx.execute("select id, account_id from public.budget_operation").fetchall() == [
+        (validee, None)
+    ]
+    assert nombre(scene, "select count(*) from public.budget_balance") == 0
+    assert scene.comptes_de(ancienne) == []

@@ -14,15 +14,15 @@
 -- du périmètre de ce compte (joint : foyer ; perso : son titulaire), du même foyer.
 --
 -- DÉBRANCHER : `private.budget_efface_les_donnees_lues` (crochet vide de 0175) reçoit son corps. Le joint : les opérations qui ne sont pas
--- validées, les soldes et les lectures s'en vont, les validées restent sans compte (D29). Un perso : toutes ses opérations, ses soldes et ses
--- lectures (D44). Les règles apprises d'un perso attendent `budget_label_rule.owner_person_id` (C15).
+-- validées et les soldes s'en vont, les validées restent sans compte (D29) ; les lectures restent, sans curseur (le quota les compte). Un perso :
+-- toutes ses opérations et ses soldes (D44). Les règles apprises d'un perso attendent `budget_label_rule.owner_person_id` (C15).
 -- `private.budget_apres_une_lecture` : crochet vide de la lecture (I3), que le classement remplace (C6).
 --
 -- DROITS : `select` à `authenticated` (par colonnes : ni `dedupe_key` ni `cursor_enc`) ; rien à personne d'autre ; RLS activée et forcée.
 -- COMPATIBLE avec l'appli en ligne : trois tables neuves que rien n'appelle encore ; `public.export_my_data()` gagne une clé.
 -- RETOUR ARRIÈRE : `drop table public.budget_balance, public.budget_operation, public.budget_bank_read;` puis `drop function
 -- private.budget_garde_l_operation(), private.budget_garde_le_rattachement(), private.budget_garde_le_solde(),
--- private.budget_apres_une_lecture(uuid, uuid, uuid[])`, `create or replace private.budget_efface_les_donnees_lues(uuid, boolean)` avec le
+-- private.budget_oublie_les_comptes_laisses(), private.budget_apres_une_lecture(uuid, uuid, uuid[])`, `create or replace private.budget_efface_les_donnees_lues(uuid, boolean)` avec le
 -- corps vide de 0175, et `create or replace public.export_my_data()` avec la définition de 0175.
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
@@ -76,7 +76,10 @@ create table public.budget_operation (
   created_at     timestamptz not null default now(),
   constraint budget_operation_perimetre check ((scope = 'personal') = (owner_person_id is not null))
 );
-create unique index budget_operation_dedoublonnage on public.budget_operation (account_id, dedupe_key) where account_id is not null;
+-- Dédoublonner sur le foyer (joint) ou sur le titulaire (perso), pas sur le compte : une opération validée garde son foyer quand son compte
+-- s'en va, et la relire après une reconnexion ne la compte pas deux fois. La clé porte l'identité du compte, pas son identifiant.
+create unique index budget_operation_dedoublonnage_joint on public.budget_operation (household_id, dedupe_key) where scope = 'household';
+create unique index budget_operation_dedoublonnage_perso on public.budget_operation (owner_person_id, dedupe_key) where scope = 'personal';
 create index budget_operation_liste_idx on public.budget_operation (household_id, op_date desc, id);
 create index budget_operation_titulaire_idx on public.budget_operation (owner_person_id) where owner_person_id is not null;
 create index budget_operation_lecture_idx on public.budget_operation (read_id) where read_id is not null;
@@ -164,8 +167,26 @@ begin
   end if;
   return new;
 end $$;
-create trigger budget_balance_garde before insert on public.budget_balance
+create trigger budget_balance_garde before insert or update of account_id on public.budget_balance
   for each row execute function private.budget_garde_le_solde();
+
+-- Un renouvellement ou une reprise a rattaché les comptes qui suivent à la nouvelle connexion : ceux de l'ancienne qui n'ont pas suivi ne
+-- gardent rien de ce qui a été lu (D44 pour un perso ; pour le joint, les opérations validées restent, sans compte) et s'en vont.
+create function private.budget_oublie_les_comptes_laisses() returns trigger
+language plpgsql set search_path = '' as $$
+declare
+  v_perso constant boolean := new.account_use = 'personal';
+begin
+  delete from public.budget_operation o using public.budget_bank_account a
+   where o.account_id = a.id and a.connection_id = new.supersedes_id and (v_perso or o.state <> 'validated');
+  delete from public.budget_balance b using public.budget_bank_account a
+   where b.account_id = a.id and a.connection_id = new.supersedes_id;
+  delete from public.budget_bank_account where connection_id = new.supersedes_id;
+  return null;
+end $$;
+create trigger budget_connexion_comptes_laisses after update of state on public.budget_bank_connection
+  for each row when (old.state = 'choosing_account' and new.state = 'reading' and new.supersedes_id is not null)
+  execute function private.budget_oublie_les_comptes_laisses();
 
 -- ── Les crochets ──────────────────────────────────────────────────────────────────────────────────────────
 -- I3 : classer, reconnaître un virement, mettre « à ranger » en file. Vide ici ; le classement (C6) le remplace, à signature égale.
@@ -184,11 +205,12 @@ begin
    where o.account_id = a.id and a.connection_id = p_connection and (p_tout or o.state <> 'validated');
   delete from public.budget_balance b using public.budget_bank_account a
    where b.account_id = a.id and a.connection_id = p_connection;
-  delete from public.budget_bank_read where connection_id = p_connection;
+  -- Les lectures restent : elles ne portent que des compteurs, et le quota de la banque se compte par personne, pas par connexion.
+  update public.budget_bank_read set cursor_enc = null, cursor_expires_at = null where connection_id = p_connection;
 end $$;
 
 -- ── L'export de la personne connaît les opérations ───────────────────────────────────────────────────────
--- Celles du joint et celles de ses propres comptes perso, jamais celles de l'autre ; sans clé de dédoublonnage. Les soldes du foyer.
+-- Celles du joint et celles de ses propres comptes perso, jamais celles de l'autre ; sans clé de dédoublonnage. Le solde ne s'exporte pas : il n'est pas une donnée de la personne.
 do $migration$
 declare
   v_corps text := pg_get_functiondef('public.export_my_data()'::regprocedure);
@@ -212,5 +234,5 @@ begin
 end $migration$;
 
 revoke all on function private.budget_garde_l_operation(), private.budget_garde_le_rattachement(), private.budget_garde_le_solde(),
-  private.budget_apres_une_lecture(uuid, uuid, uuid[])
+  private.budget_oublie_les_comptes_laisses(), private.budget_apres_une_lecture(uuid, uuid, uuid[])
   from public, anon, authenticated, service_role, popote_api, popote_internal;
