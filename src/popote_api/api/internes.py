@@ -28,6 +28,7 @@ from popote_api.config import Settings
 from popote_api.errors import Probleme
 from popote_api.security import signature
 from popote_api.security.signature import RaisonDeRefus, SignatureRefusee
+from popote_api.security.suppressions import termine_les_suppressions
 
 journal = logging.getLogger(__name__)
 # Les refus qui méritent un avertissement : un appelant légitime mal réglé, ou une signature qui ne vient pas
@@ -104,6 +105,14 @@ def nouveau_routeur() -> APIRouter:
     )
 
 
-# Aucune route réelle aujourd'hui : la première (purge, rappels) l'ajoutera ici, et son module à la liste
-# fermée des appelants de `Base.service()` (`tests/unit/test_architecture.py`).
 router = nouveau_routeur()
+
+
+@router.post("/accounts/deletions")
+async def termine_les_suppressions_de_compte(request: Request) -> dict[str, int]:
+    """Vide Auth pour les personnes dont les données sont déjà effacées (tâche planifiée ou à la main).
+
+    Idempotente : une personne déjà supprimée dans Auth vaut succès, et la ligne part avec son compte.
+    """
+    bilan = await termine_les_suppressions(request.app.state.base, request.app.state.auth_admin)
+    return {"deleted": bilan.supprimes, "failed": bilan.en_echec}
