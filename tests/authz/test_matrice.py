@@ -373,7 +373,15 @@ def _budget_proposition_introuvable(monde: Monde, reponse: httpx.Response) -> No
     assert str(monde.place) not in reponse.text
 
 
+def _budget_virement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le virement d'un autre foyer ou d'une autre place : introuvable, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "virement_introuvable"
+    assert str(monde.place) not in reponse.text
+
+
 UNE_PROPOSITION = "00000000-0000-4000-8000-0000000000aa"
+UN_VIREMENT = "00000000-0000-4000-8000-0000000000bb"
 
 
 def _version_du_plan(monde: Monde) -> dict[str, str]:
@@ -536,6 +544,26 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: f"/api/v1/budget/proposals/{UNE_PROPOSITION}/withdrawals",
         _budget_proposition_introuvable,
         _budget_proposition_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/transfers/{virement_id}/declarations"): Cas(
+        lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/declarations",
+        _budget_virement_introuvable,
+        _budget_virement_introuvable,
+        lambda _: {"transfer_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/transfers/{virement_id}/retractions"): Cas(
+        lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/retractions",
+        _budget_virement_introuvable,
+        _budget_virement_introuvable,
+        lambda _: {"transfer_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/transfers/{virement_id}/reminders"): Cas(
+        lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/reminders",
+        _budget_virement_introuvable,
+        _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
