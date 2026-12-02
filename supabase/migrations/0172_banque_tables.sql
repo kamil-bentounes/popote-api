@@ -13,11 +13,11 @@
 -- pas » est un déclencheur, jamais une politique : l'identité, le foyer, la banque et l'usage d'une connexion sont figés, sa version ne
 -- saute pas, ses états suivent les seules transitions écrites.
 --
--- DROITS : `select` à `authenticated` sur les deux premières ; rien à personne sur les trois autres ; RLS activée et forcée partout.
+-- DROITS : `select` à `authenticated` sur la première, et sur la deuxième par colonnes (jamais `identity_hmac` ni `uid_enc`) ; rien à personne sur les trois autres ; RLS activée et forcée partout.
 -- COMPATIBLE avec l'appli en ligne : cinq tables neuves que rien n'appelle encore.
 -- RETOUR ARRIÈRE : `drop table public.budget_bank_closure, public.budget_bank_authorization, public.budget_bank_secret,
 -- public.budget_bank_account, public.budget_bank_connection;` puis `drop function private.budget_garde_la_connexion()` et
--- `private.budget_garde_le_compte()`. Aucune donnée ne vit encore dedans quand cette migration part.
+-- `private.budget_garde_le_compte()` `private.budget_garde_le_donneur()`, `private.budget_garde_le_demandeur()` et `private.budget_garde_le_titulaire()`. Aucune donnée ne vit encore dedans quand cette migration part.
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
@@ -119,7 +119,9 @@ create table public.budget_bank_authorization (
   consumed_at        timestamptz,
   -- Reprendre la demande d'un autre n'existe que pour le compte du foyer.
   constraint budget_bank_authorization_reprise check (purpose <> 'take_over' or account_use = 'joint'),
-  constraint budget_bank_authorization_bail check ((state = 'exchanging') = (lease_until is not null))
+  constraint budget_bank_authorization_bail check ((state = 'exchanging') = (lease_until is not null)),
+  constraint budget_bank_authorization_issue check ((state in ('refused', 'no_accounts', 'consumed')) = (consumed_at is not null)),
+  constraint budget_bank_authorization_delai check (expires_at > created_at)
 );
 -- Jamais deux demandes vivantes : une pour le compte du foyer, une par personne pour ses comptes.
 create unique index budget_bank_authorization_une_commune on public.budget_bank_authorization (household_id)
@@ -173,7 +175,10 @@ create policy budget_bank_account_lecture on public.budget_bank_account for sele
 revoke all on table public.budget_bank_connection, public.budget_bank_account, public.budget_bank_secret,
   public.budget_bank_authorization, public.budget_bank_closure
   from public, anon, authenticated, service_role, popote_api, popote_internal;
-grant select on table public.budget_bank_connection, public.budget_bank_account to authenticated;
+grant select on table public.budget_bank_connection to authenticated;
+-- Par colonnes : ni l'identité du compte (`identity_hmac`) ni son `uid` chiffré ne se lisent d'un membre du foyer, même pour un compte choisi.
+grant select (id, connection_id, account_use, owner_person_id, ordinal, last4, kind, chosen)
+  on table public.budget_bank_account to authenticated;
 
 -- ── Les gardes : ce qui ne change jamais, en déclencheur ───────────────────────────────────────────────────
 -- Une clé étrangère `set null` met la ligne à jour sans toucher `version` : `granted_by` et `supersedes_id` peuvent devenir nuls, jamais
@@ -194,11 +199,15 @@ begin
   if new.version <> old.version and new.version <> old.version + 1 then
     raise exception 'version_sautee' using errcode = '23514';
   end if;
+  if old.state = 'revoked' and new.revoked_at is distinct from old.revoked_at then
+    raise exception 'revocation_figee' using errcode = '23514';
+  end if;
   if new.state <> old.state and not (
        (old.state = 'choosing_account' and new.state in ('reading', 'revoked', 'expired'))
     or (old.state = 'reading' and new.state in ('connected', 'unreachable', 'revoked', 'expired'))
     or (old.state = 'connected' and new.state in ('unreachable', 'revoked', 'expired'))
     or (old.state = 'unreachable' and new.state in ('connected', 'revoked', 'expired'))
+    or (old.state = 'expired' and new.state = 'revoked')
   ) then
     raise exception 'etat_interdit' using errcode = '23514';
   end if;
@@ -222,10 +231,56 @@ begin
   if old.chosen and not new.chosen then
     raise exception 'compte_choisi_fige' using errcode = '23514';
   end if;
+  if new.connection_id is distinct from old.connection_id and not exists (
+       select 1
+         from public.budget_bank_connection ancienne, public.budget_bank_connection nouvelle
+        where ancienne.id = old.connection_id and nouvelle.id = new.connection_id
+          and nouvelle.household_id = ancienne.household_id
+          and (new.owner_person_id is null or nouvelle.granted_by = new.owner_person_id)) then
+    raise exception 'rattachement_interdit' using errcode = '23514';
+  end if;
   return new;
 end $$;
 create trigger budget_bank_account_garde before update on public.budget_bank_account
   for each row execute function private.budget_garde_le_compte();
 
-revoke all on function private.budget_garde_la_connexion(), private.budget_garde_le_compte()
+-- Les personnes d'une ligne sont du foyer de cette ligne : aucune clé étrangère ne le dit, `user_profile` n'ayant pas de clé (id, foyer).
+-- Une fonction par table : un champ d'enregistrement absent fait échouer l'expression même derrière un `and`.
+create function private.budget_garde_le_donneur() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.granted_by is not null and not exists (
+       select 1 from public.user_profile u where u.id = new.granted_by and u.household_id = new.household_id) then
+    raise exception 'donneur_hors_foyer' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger budget_bank_connection_appartenance before insert on public.budget_bank_connection
+  for each row execute function private.budget_garde_le_donneur();
+
+create function private.budget_garde_le_demandeur() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if not exists (select 1 from public.user_profile u where u.id = new.person_id and u.household_id = new.household_id) then
+    raise exception 'personne_hors_foyer' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger budget_bank_authorization_appartenance before insert on public.budget_bank_authorization
+  for each row execute function private.budget_garde_le_demandeur();
+
+create function private.budget_garde_le_titulaire() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.owner_person_id is not null and not exists (
+       select 1 from public.budget_bank_connection c where c.id = new.connection_id and c.granted_by = new.owner_person_id) then
+    raise exception 'titulaire_hors_connexion' using errcode = '23514';
+  end if;
+  return new;
+end $$;
+create trigger budget_bank_account_appartenance before insert on public.budget_bank_account
+  for each row execute function private.budget_garde_le_titulaire();
+
+revoke all on function private.budget_garde_la_connexion(), private.budget_garde_le_compte(),
+  private.budget_garde_le_donneur(), private.budget_garde_le_demandeur(), private.budget_garde_le_titulaire()
   from public, anon, authenticated, service_role, popote_api, popote_internal;

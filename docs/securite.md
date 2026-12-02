@@ -1286,12 +1286,12 @@ code. Ni le jeton, ni l'adresse, ni le code n'entrent dans un journal.
 
 ### La banque : les tables et leurs droits (voie Banque K3a, migration 0172)
 
-Cinq tables, aucune écriture directe. `budget_bank_connection` et `budget_bank_account` ne donnent que `select` à `authenticated` ;
+Cinq tables, aucune écriture directe. `budget_bank_connection` ne donne que `select` à `authenticated`, `budget_bank_account` que `select` par colonnes (jamais `identity_hmac`, `uid_enc` ni `uid_key_id`, même pour un compte choisi) ;
 `budget_bank_secret`, `budget_bank_authorization` et `budget_bank_closure` ne donnent rien à personne (ni `service_role`, ni
 `popote_api`, ni `popote_internal`) : RLS activée et forcée, aucune politique, les fonctions `security definer` de K3b et K3c y
 touchent seules. Le consentement est lié à la personne qui l'a donné (`granted_by`), pas au foyer : tout le foyer en lit l'état, seul
 le donneur en lit les comptes proposés et seul lui agira dessus. Un « ne change pas » est un déclencheur (`budget_garde_la_connexion`,
 `budget_garde_le_compte`) : identité, foyer, banque et usage d'une connexion figés, `version` qui n'avance que de 1, états qui ne
 suivent que les transitions écrites ; un compte garde son identité, son titulaire et son choix. Le compte d'un usage ne vit que dans
-une connexion du même usage (clé étrangère composite). Index : un joint vivant par foyer, une candidate par personne et par usage,
+une connexion du même usage (clé étrangère composite). Les personnes d'une ligne sont du foyer de la ligne et le titulaire d'un compte est le donneur de sa connexion (déclencheurs d'insertion) ; un compte ne se rattache qu'à une connexion du même foyer, et du même donneur s'il est perso ; une révocation ne se réécrit pas. Index : un joint vivant par foyer, une candidate par personne et par usage,
 une demande vivante par foyer (joint) ou par personne (perso).

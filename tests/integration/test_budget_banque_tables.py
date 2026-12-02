@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from _budget_foyers import Ligne, comme
+from _connexions import DSN_API, DSN_INTERNAL, connecte
 from _fabrique import Fabrique
 from psycopg import Connection, errors, sql
 
@@ -127,21 +128,36 @@ def test_un_compte_propose_a_sam_n_est_vu_que_de_sam_meme_dans_son_foyer(monde: 
         assert curseur.execute("select count(*) from public.budget_bank_account").fetchone() == (1,)
 
 
-@pytest.mark.parametrize("table", ["secret", "authorization", "closure"])
-@pytest.mark.parametrize("role", ["authenticated", "anon", "service_role", "popote_api", "popote_internal"])
-def test_les_trois_tables_sans_droit_ne_se_lisent_ni_ne_s_ecrivent_par_aucun_role(
-    monde: Monde, table: str, role: str
-) -> None:
+def instructions_sur(table: str) -> list[sql.Composed]:
     nom = sql.Identifier(f"budget_bank_{table}")
-    for instruction in (
+    colonne, valeur = {
+        "authorization": ("state", "'expired'"),
+        "connection": ("aspsp_name", "'x'"),
+        "account": ("last4", "'ZZZZ'"),
+    }.get(table, ("key_id", "1"))
+    return [
         sql.SQL("select 1 from public.{}").format(nom),
         sql.SQL("delete from public.{}").format(nom),
-        sql.SQL("update public.{} set key_id = 1").format(nom)
-        if table != "authorization"
-        else sql.SQL("update public.{} set state = 'expired'").format(nom),
-    ):
+        sql.SQL("update public.{} set {} = " + valeur).format(nom, sql.Identifier(colonne)),  # noqa: S608
+    ]
+
+
+@pytest.mark.parametrize("table", ["secret", "authorization", "closure"])
+@pytest.mark.parametrize("role", ["authenticated", "anon", "service_role"])
+def test_les_trois_tables_sans_droit_ne_se_lisent_ni_ne_s_ecrivent_par_ces_roles(
+    monde: Monde, table: str, role: str
+) -> None:
+    for instruction in instructions_sur(table):
         with pytest.raises(errors.InsufficientPrivilege), comme(monde.admin, monde.sam, role=role) as curseur:
             curseur.execute(instruction)
+
+
+@pytest.mark.parametrize("table", ["secret", "authorization", "closure", "connection", "account"])
+@pytest.mark.parametrize("dsn", [DSN_API, DSN_INTERNAL], ids=["popote_api", "popote_internal"])
+def test_les_roles_de_l_application_n_ont_aucun_droit_sur_les_tables(dsn: str, table: str) -> None:
+    for instruction in instructions_sur(table):
+        with connecte(dsn) as cx, pytest.raises(errors.InsufficientPrivilege):
+            cx.execute(instruction)
 
 
 def test_les_droits_exacts_de_chaque_table(monde: Monde) -> None:
@@ -157,10 +173,42 @@ def test_les_droits_exacts_de_chaque_table(monde: Monde) -> None:
             where c.relname like 'budget\\_bank\\_%%' and c.relkind = 'r'
               and has_table_privilege(r.rolname, c.oid, p.privilege)"""
     ).fetchall()
-    assert set(lignes) == {
-        ("budget_bank_connection", "authenticated", "select"),
-        ("budget_bank_account", "authenticated", "select"),
-    }
+    assert set(lignes) == {("budget_bank_connection", "authenticated", "select")}
+
+
+COLONNES_LUES = {
+    "id",
+    "connection_id",
+    "account_use",
+    "owner_person_id",
+    "ordinal",
+    "last4",
+    "kind",
+    "chosen",
+}
+
+
+def test_un_membre_ne_lit_ni_l_identite_ni_l_uid_d_un_compte(monde: Monde) -> None:
+    c = connexion(monde, monde.sam)
+    compte(monde, c, 0, chosen=True, uid_enc=b"u", uid_key_id=1)
+    colonnes = monde.admin.execute(
+        "select a.attname from pg_attribute a where a.attrelid = 'public.budget_bank_account'::regclass"
+        " and a.attnum > 0 and not a.attisdropped"
+    ).fetchall()
+    for (colonne,) in colonnes:
+        droit = monde.admin.execute(
+            "select has_column_privilege('authenticated', 'public.budget_bank_account', %s, 'select')",
+            (colonne,),
+        ).fetchone()
+        assert droit == (colonne in COLONNES_LUES,), colonne
+    for cachee in ("uid_enc", "identity_hmac", "uid_key_id"):
+        with (
+            pytest.raises(errors.InsufficientPrivilege),
+            comme(monde.admin, monde.lea, role="authenticated") as curseur,
+        ):
+            curseur.execute(
+                sql.SQL("select {} from public.budget_bank_account").format(sql.Identifier(cachee))
+            )
 
 
 def test_les_cinq_tables_ont_la_securite_de_ligne_activee_et_forcee(monde: Monde) -> None:
@@ -205,7 +253,10 @@ def test_aucune_ecriture_directe_pour_un_membre_ni_pour_le_service(monde: Monde,
 @pytest.mark.parametrize(
     "colonne, valeur",
     [
-        ("household_id", "gen_random_uuid()"),
+        (
+            "household_id",
+            "(select id from public.household where id <> budget_bank_connection.household_id limit 1)",
+        ),
         ("aspsp_name", "'Autre'"),
         ("aspsp_country", "'DE'"),
         ("account_use", "'personal'"),
@@ -216,7 +267,7 @@ def test_aucune_ecriture_directe_pour_un_membre_ni_pour_le_service(monde: Monde,
 def test_ce_qui_ne_change_jamais_dans_une_connexion(monde: Monde, colonne: str, valeur: str) -> None:
     connexion(monde, monde.sam)
     with (
-        pytest.raises((errors.CheckViolation, errors.ForeignKeyViolation)),
+        pytest.raises(errors.CheckViolation, match="connexion_figee"),
         comme(monde.admin, None) as curseur,
     ):
         curseur.execute(
@@ -267,7 +318,7 @@ def test_un_depart_coupe_le_donneur_sans_toucher_la_version(monde: Monde, fabriq
         ("revoked", "connected", False),
         ("revoked", "reading", False),
         ("expired", "connected", False),
-        ("expired", "revoked", False),
+        ("expired", "revoked", True),
         ("revoked", "expired", False),
     ],
 )
@@ -400,7 +451,7 @@ def test_un_compte_garde_son_identite_son_titulaire_et_son_choix(monde: Monde) -
         "owner_person_id = '" + str(monde.lea) + "'", "chosen = false",
     ):  # fmt: skip
         with (
-            pytest.raises((errors.CheckViolation, errors.ForeignKeyViolation)),
+            pytest.raises(errors.CheckViolation, match=r"compte_fige|titulaire_fige|compte_choisi_fige"),
             comme(monde.admin, None) as curseur,
         ):
             curseur.execute(
@@ -420,6 +471,48 @@ def test_un_compte_se_rattache_a_une_autre_connexion_du_meme_usage(monde: Monde)
     joint = connexion(monde, monde.sam, etat="expired", revoked_at=None)
     with pytest.raises(errors.ForeignKeyViolation), comme(monde.admin, None) as curseur:
         curseur.execute("update public.budget_bank_account set connection_id = %s where id = %s", (joint, a))
+
+
+def test_un_compte_ne_se_rattache_pas_a_la_connexion_d_un_autre_foyer_ni_d_une_autre_personne(
+    monde: Monde,
+) -> None:
+    perso = connexion(monde, monde.sam, usage="personal")
+    a = compte(monde, perso, 0, usage="personal", titulaire=monde.sam, chosen=True)
+    d_eve = UUID(
+        str(monde.admin.execute("select gen_random_uuid()").fetchone()[0])  # type: ignore[index]
+    )
+    monde.admin.execute(
+        "insert into public.budget_bank_connection (id, household_id, granted_by, account_use, aspsp_name,"
+        " aspsp_country, state) values (%s, %s, %s, 'personal', 'Caisse', 'FR', 'reading')",
+        (d_eve, monde.autre_foyer, monde.eve),
+    )
+    de_lea = connexion(monde, monde.lea, usage="personal")
+    for cible in (d_eve, de_lea):
+        with (
+            pytest.raises(errors.CheckViolation, match="rattachement_interdit"),
+            comme(monde.admin, None) as cx,
+        ):
+            cx.execute("update public.budget_bank_account set connection_id = %s where id = %s", (cible, a))
+
+
+def test_les_personnes_d_une_ligne_sont_du_foyer_de_la_ligne(monde: Monde) -> None:
+    with pytest.raises(errors.CheckViolation, match="donneur_hors_foyer"), comme(monde.admin, None):
+        connexion(monde, monde.eve)
+    with pytest.raises(errors.CheckViolation, match="personne_hors_foyer"), comme(monde.admin, None):
+        demande(monde, monde.eve)
+    perso = connexion(monde, monde.sam, usage="personal")
+    with pytest.raises(errors.CheckViolation, match="titulaire_hors_connexion"), comme(monde.admin, None):
+        compte(monde, perso, 0, usage="personal", titulaire=monde.eve)
+    with pytest.raises(errors.CheckViolation, match="titulaire_hors_connexion"), comme(monde.admin, None):
+        compte(monde, perso, 0, usage="personal", titulaire=monde.lea)
+
+
+def test_la_date_de_revocation_ne_se_reecrit_pas(monde: Monde) -> None:
+    c = connexion(monde, monde.sam, etat="revoked")
+    with pytest.raises(errors.CheckViolation, match="revocation_figee"), comme(monde.admin, None) as curseur:
+        curseur.execute(
+            "update public.budget_bank_connection set revoked_at = '2000-01-01' where id = %s", (c,)
+        )
 
 
 # ── les cascades ──────────────────────────────────────────────────────────────────────────────────────
@@ -453,6 +546,8 @@ def demande(
         "purpose": "new",
         "aspsp_name": "Caisse d'exemple 01", "aspsp_country": "FR", "secret_hash": EMPREINTE,
         "membership_at": "2026-01-01T00:00:00Z", "state": etat, "expires_at": "2026-12-02T00:15:00Z",
+        "created_at": "2026-12-02T00:00:00Z",
+        "consumed_at": "2026-12-02T00:01:00Z" if etat in ("consumed", "refused", "no_accounts") else None,
         "lease_until": "2026-12-02T00:01:00Z" if etat == "exchanging" else None,
     }  # fmt: skip
     valeurs.update(colonnes)
@@ -487,6 +582,9 @@ def test_jamais_deux_demandes_vivantes_pour_le_joint_une_par_personne_pour_le_pe
         {"etat": "inconnu"},
         {"etat": "exchanging", "lease_until": None},
         {"etat": "pending", "lease_until": "2026-12-02T00:01:00Z"},
+        {"etat": "consumed", "consumed_at": None},
+        {"etat": "pending", "consumed_at": "2026-12-02T00:01:00Z"},
+        {"expires_at": "2026-12-01T23:59:00Z"},
     ],
 )
 def test_les_formes_d_une_demande(monde: Monde, colonnes: dict[str, Any]) -> None:
