@@ -13,6 +13,7 @@ FONCTIONS = (
     "0159_budget_mise_en_place_charges.sql",
     "0162_budget_partage_et_validation.sql",
     "0166_budget_propositions.sql",
+    "0170_budget_regles.sql",
     "0171_budget_annonces.sql",
 )
 # Traités à part par les routes : rendent la ressource à jour, ou ne sont pas un refus.
