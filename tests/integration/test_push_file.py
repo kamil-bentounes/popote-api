@@ -1,6 +1,7 @@
 """La file d'envoi push (0181) : écrite dans la transaction de l'effet, sans contenu, essai borné."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -141,6 +142,49 @@ class TestMiseEnFile:
         with pytest.raises(errors.InvalidParameterValue):
             met_en_file(fabrique, sam, ttl=ttl)
 
+    @pytest.mark.parametrize("kind", [None, "", "X", "Majuscule", "a" * 42, "avec-tiret", "ab"])
+    def test_un_type_invalide_est_une_erreur_et_non_un_silence(
+        self, fabrique: Fabrique, sam: Personne, kind: str | None
+    ) -> None:
+        abonne(fabrique, sam)
+        with pytest.raises((errors.CheckViolation, errors.InvalidParameterValue)):
+            met_en_file(fabrique, sam, kind=kind)
+        assert file(fabrique, sam) == []
+
+    @pytest.mark.parametrize("cle", ["", "k" * 81])
+    def test_une_cle_de_dedoublonnage_invalide_est_une_erreur(
+        self, fabrique: Fabrique, sam: Personne, cle: str
+    ) -> None:
+        abonne(fabrique, sam)
+        with pytest.raises(errors.CheckViolation):
+            met_en_file(fabrique, sam, dedupe=cle)
+
+    def test_une_personne_nulle_est_refusee_comme_un_type_nul(self, fabrique: Fabrique) -> None:
+        with pytest.raises(errors.InvalidParameterValue):
+            fabrique.admin.execute("select private.met_en_file_push('test', null, null, now(), 300, null)")
+
+    @pytest.mark.parametrize(
+        "envoi",
+        ["null", "now() - interval '10 minutes'", "now() + interval '8 days'"],
+    )
+    def test_un_instant_d_envoi_absurde_est_refuse(
+        self, fabrique: Fabrique, sam: Personne, envoi: str
+    ) -> None:
+        abonne(fabrique, sam)
+        with pytest.raises(errors.InvalidParameterValue):
+            fabrique.admin.execute(
+                f"select private.met_en_file_push('test', %s, null, {envoi}, 300, null)", (sam.id,)
+            )
+        assert file(fabrique, sam) == []
+
+    def test_un_envoi_differe_dans_la_semaine_passe(self, fabrique: Fabrique, sam: Personne) -> None:
+        abonne(fabrique, sam)
+        fabrique.admin.execute(
+            "select private.met_en_file_push('test', %s, null, now() + interval '6 days', 300, null)",
+            (sam.id,),
+        )
+        assert len(file(fabrique, sam)) == 1
+
     def test_les_bornes_de_la_duree_de_vie_passent(self, fabrique: Fabrique, sam: Personne) -> None:
         abonne(fabrique, sam)
         assert met_en_file(fabrique, sam, ttl=60) == 1
@@ -190,7 +234,6 @@ class TestEssai:
         assert essai(sam, d_autrui) == ("introuvable", None)
         assert essai(sam, uuid4()) == ("introuvable", None)
         assert file(fabrique, lea) == []
-        assert fabrique.admin.execute("select count(*) from public.push_essai").fetchone() is not None
         assert fabrique.admin.execute(
             "select count(*) from public.push_essai where person_id in (%s, %s)", (sam.id, lea.id)
         ).fetchone() == (0,)
@@ -245,6 +288,20 @@ class TestEssai:
         abonne(fabrique, lea, point)
         assert essai(sam, abonne(fabrique, sam))[0] == "quota"
         assert essai(lea, abonne(fabrique, lea))[0] == "ok"
+
+    def test_deux_essais_simultanes_a_quatre_n_en_laissent_passer_qu_un(
+        self, fabrique: Fabrique, sam: Personne
+    ) -> None:
+        a = abonne(fabrique, sam)
+        fabrique.admin.execute(
+            "insert into public.push_essai (person_id) select %s from generate_series(1, 4)", (sam.id,)
+        )
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            etats = sorted(r[0] for r in pool.map(lambda _: essai(sam, a), range(4)))
+        assert etats == ["ok", "quota", "quota", "quota"]
+        assert fabrique.admin.execute(
+            "select count(*) from public.push_essai where person_id = %s", (sam.id,)
+        ).fetchone() == (5,)
 
     def test_le_quota_n_est_pas_consomme_si_rien_n_est_mis_en_file(
         self, fabrique: Fabrique, sam: Personne
@@ -389,6 +446,18 @@ class TestSurface:
 
 
 class TestEffacementDuCompte:
+    def test_supprimer_la_personne_emporte_abonnements_file_et_essais(
+        self, fabrique: Fabrique, sam: Personne
+    ) -> None:
+        a = abonne(fabrique, sam)
+        essai(sam, a)
+        fabrique.admin.execute("delete from auth.users where id = %s", (sam.id,))
+        for table in ("push_subscription", "push_outbox", "push_essai"):
+            assert fabrique.admin.execute(
+                f"select count(*) from public.{table} where person_id = %s",  # noqa: S608
+                (sam.id,),
+            ).fetchone() == (0,), table
+
     def test_le_crochet_efface_les_essais_et_les_reglages(self, fabrique: Fabrique, sam: Personne) -> None:
         a = abonne(fabrique, sam)
         essai(sam, a)

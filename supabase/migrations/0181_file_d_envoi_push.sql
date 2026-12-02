@@ -52,6 +52,13 @@ begin
   if p_ttl_s is null or p_ttl_s not between 60 and 86400 then
     raise exception 'ttl_s hors bornes' using errcode = 'invalid_parameter_value';
   end if;
+  if p_person is null or p_kind is null or p_send_at is null
+     or p_send_at + pg_catalog.make_interval(secs => p_ttl_s) <= pg_catalog.now()
+     or p_send_at > pg_catalog.now() + interval '7 days' then
+    raise exception 'personne, type ou instant d''envoi invalide' using errcode = 'invalid_parameter_value';
+  end if;
+  -- `for key share` : une fermeture de session qui arrive en même temps attend la fin de la mise en file, et une ligne retirée entre-temps est
+  -- sautée ; sans lui l'insertion échouerait sur la clé étrangère et annulerait l'effet appelant.
   insert into public.push_outbox (subscription_id, person_id, kind, dedupe_key, send_at, next_attempt_at, deadline_at)
   select ps.id, p_person, p_kind, p_dedupe_key, p_send_at, p_send_at, p_send_at + pg_catalog.make_interval(secs => p_ttl_s)
     from public.push_subscription ps
@@ -59,11 +66,13 @@ begin
    where ps.person_id = p_person
      and (p_subscription is null or ps.id = p_subscription)
      and s.revoked_at is null and s.expires_at > pg_catalog.now() and s.absolute_expires_at > pg_catalog.now()
+   for key share of ps
   on conflict do nothing;
   get diagnostics v_n = row_count;
   return v_n;
 end $$;
 
+-- « Déjà fait aujourd'hui » vaut dès qu'UN abonné a sa ligne : un appareil abonné plus tard dans la journée n'a pas le rappel du jour.
 -- « Une notification par jour au plus » : la CLÉ DE DÉDOUBLONNAGE d'un jour de Paris, et « déjà mise en file aujourd'hui ? » pour qu'un appelant
 -- (« rappeler l'autre ») puisse répondre « c'est déjà fait ». Jamais `current_date` : le fuseau du serveur n'est pas celui de Paris. L'instant se
 -- passe en paramètre pour pouvoir éprouver les changements d'heure.
