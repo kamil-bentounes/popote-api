@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Final
 from uuid import UUID
 
-from pydantic import Field, field_validator
+from pydantic import ConfigDict, Field, field_validator
 
 from popote_api.errors import ValeurRefusee
 from popote_api.push.cles import CleInvalide, decode_auth, decode_p256dh
@@ -18,6 +18,9 @@ Adresse = Annotated[str, Field(min_length=1, max_length=LONGUEUR_MAX_DE_L_ADRESS
 
 class ClesDAbonnement(Entree):
     """Les deux clés que `PushSubscription.toJSON()` rend, en base64url sans remplissage."""
+
+    # Même tronquée, une valeur reçue ne doit figurer dans aucune erreur (`str(erreur)` en recopie les bords).
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     p256dh: str = Field(
         min_length=1,
@@ -53,6 +56,8 @@ class ClesDAbonnement(Entree):
 
 class AbonnementDemande(Entree):
     """Un abonnement tel que `PushSubscription.toJSON()` le rend ; la route vérifie l'adresse."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     endpoint: Adresse = Field(
         description="Adresse du service de push de l'appareil ; secrète, jamais rendue ni journalisée."

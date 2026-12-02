@@ -50,9 +50,16 @@ def abonnement(**remplace: object) -> dict[str, object]:
 
 
 def secrets_de(corps: dict[str, object]) -> list[str]:
+    """Chaque secret entier, puis des fragments de 16 caractères (Pydantic en recopie les bords)."""
     keys = corps["keys"]
     assert isinstance(keys, dict)
-    return [str(corps["endpoint"]), keys["p256dh"], keys["auth"]]
+    entiers = [str(corps["endpoint"]), keys["p256dh"], keys["auth"]]
+    return (
+        entiers
+        + [e[-16:] for e in entiers]
+        + [e[-16:] for e in entiers[:2]]
+        + [e[20:36] for e in entiers[:2]]
+    )
 
 
 @pytest.fixture
@@ -186,6 +193,17 @@ class TestAbonne:
         assert not valeur or valeur not in reponse.text
         assert lignes(fabrique, moi) == []
 
+    async def test_des_valeurs_demesurees_sont_refusees_sans_etre_recopiees(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
+    ) -> None:
+        long = "https://fcm.googleapis.com/" + "x" * 3000
+        trop = abonnement(endpoint=long)
+        trop["keys"] = {"p256dh": "Q" * 300, "auth": "R" * 100}
+        reponse = await abonne(client, fabrique, moi, trop)
+        assert reponse.status_code == 422
+        assert {e["pointer"] for e in reponse.json()["errors"]} == {"/endpoint", "/keys/p256dh", "/keys/auth"}
+        assert not any(morceau in reponse.text for morceau in ("x" * 20, "Q" * 20, "R" * 20))
+
     @pytest.mark.parametrize(
         "corps",
         [{}, {"endpoint": "https://fcm.googleapis.com/fcm/send/abcdefghij"}, {"keys": {}}, "texte", [], None],
@@ -252,8 +270,38 @@ class TestAbonne:
         refuse = await abonne(sans, fabrique, moi, faux)
         assert [e["pointer"] for e in refuse.json()["errors"]] == ["/endpoint"]
         passe = await abonne(avec, fabrique, moi, faux)
+        assert (passe.status_code, passe.json()["code"]) == (422, "donnees_invalides")
         assert "errors" not in passe.json()
         assert lignes(fabrique, moi) == []
+
+    async def test_la_table_d_idempotence_ne_garde_aucun_secret(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
+    ) -> None:
+        corps = abonnement()
+        assert (await abonne(client, fabrique, moi, corps, cle="garde")).status_code == 201
+        gardee = fabrique.admin.execute(
+            "select path, headers::text, body::text, fingerprint"
+            " from public.idempotency_key where person_id = %s",
+            (moi.id,),
+        ).fetchall()
+        assert len(gardee) == 1
+        texte = " ".join(str(c) for c in gardee[0])
+        assert not any(secret in texte for secret in secrets_de(corps))
+
+    async def test_un_membre_du_meme_foyer_ne_voit_ni_ne_retire_l_abonnement_de_l_autre(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
+    ) -> None:
+        conjoint = fabrique.personne(moi.foyer_id)
+        cree = await abonne(client, fabrique, moi)
+        session = fabrique.session(conjoint.id)
+        assert (await client.get(ABONNEMENTS, headers=cookie(session))).json()["items"] == []
+        retrait = await client.delete(
+            f"{ABONNEMENTS}/{cree.json()['id']}", headers=cookie(session) | ECRITURE
+        )
+        assert retrait.status_code == 404
+        assert len(lignes(fabrique, moi)) == 1
+        # Son propre abonnement n'est pas gêné par celui de l'autre.
+        assert (await abonne(client, fabrique, conjoint)).status_code == 201
 
 
 class TestListeEtRetrait:
