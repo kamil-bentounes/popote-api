@@ -142,6 +142,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
     ),
     "place_inconnue": (404, "place_introuvable", "Cette place n'existe pas."),
     "charge_inconnue": (404, "charge_introuvable", "Cette charge n'existe pas."),
+    "regle_introuvable": (404, "regle_introuvable", "Cette règle n'existe pas."),
     "plan_non_modifiable": (
         409,
         "plan_non_modifiable",
