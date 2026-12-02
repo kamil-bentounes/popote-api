@@ -139,6 +139,20 @@ fixer le revenu de l'autre à 0 pour lui faire payer tout (D18).
 fermeture du consentement ; compromission simultanée du conteneur et de la base ; refus d'« Actualiser » par une banque qui compte tout ;
 fuite du `state` d'une demande en cours (D9) ; prestataire dont la conservation des données n'est pas établie (N9).
 
+## Menaces ajoutées par la relecture (K0)
+
+| Menace | Réponse | Preuve |
+|---|---|---|
+| **T** : un même compte lu deux fois (joint branché par les deux membres, `identification_hash` commun) ou deux achats identiques fusionnés (`entry_reference` facultative, « non unique au monde ») | `identity_hmac` rapproche les comptes ; un compte joint ne se branche qu'une fois (`409 compte_deja_branche`) ; la clé de dédoublonnage **contient l'identifiant local du compte** et le rang du doublon du jour | `test_compte_deja_branche`, `test_dedupe_inclut_le_compte` (K3, K5) |
+| **T** : un virement calculé sur des données dégradées (`booking_date` absente, lecture périmée, devise inconnue) | `undated` compté, repli de date écrit ; passé 24 h la tuile dit « Banque pas à jour » sans montant ; compte hors `EUR` refusé | tests K5, C5 |
+| **E** : un lien d'invitation intercepté donne à un tiers l'accès au joint | l'invitation est à usage unique et le foyer est limité à deux membres ; un membre de plus ne lit le joint qu'après l'accord de celui qui l'a branché | à prouver en K3 (accord) ; plan Foyer |
+| **I** : l'autre membre surveille ou contraint (opérations perso lisibles) | voulu par le propriétaire ; consentement distinct enregistré dans Popote, retrait à tout moment, aucun total perso, effacement au départ | AIPD § 3.2 |
+| **I** : le quota « 4 » est présenté comme un fait de la banque | c'est une règle de Popote (au pire, par consentement) ; l'unité réelle est inconnue (N13) ; le texte annoncé à l'écran dit « au plus » | `docs/preuves-banque.md`, N13 |
+
+Vocabulaire commun : « brut » = ce qu'un consentement a lu et que la personne n'a pas validé ; « lecture » = un tour
+planifié ou un « Actualiser » ; le quota compte des **requêtes** au prestataire. Les durées et les fins de vie
+(joint débranché, perso débranché, départ, effacement du compte, sauvegardes) sont celles de l'AIPD § 1.3.
+
 ## Le script d'essai (`ops/banque_essai.py`, K0)
 
 Le script tourne sur le poste du propriétaire, jamais dans un conteneur. Il touche la clé privée d'une application
