@@ -6,6 +6,7 @@ réussisse ou non (le quota du prestataire les compte toutes). Aucune exception 
 sort : elle devient l'issue de la lecture.
 """
 
+import asyncio
 import logging
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
@@ -30,6 +31,8 @@ journal = logging.getLogger(__name__)
 PAGES_MAX: Final = 8
 JOURS_LUS: Final = 90
 MARGE_DE_RELECTURE: Final = timedelta(days=7)
+# Sous le délai de l'API (25 s) et celui d'une transaction qui attend (15 s) : la lecture se coupe seule.
+DUREE_MAX_S: Final = 12.0
 
 # Les en-têtes que l'application sait fournir ; `Psu-Geo-Location` n'en fait jamais partie.
 FOURNISSABLES: Final = frozenset(
@@ -60,12 +63,13 @@ class CompteALire:
 
 @dataclass(frozen=True, slots=True)
 class Demande:
-    session: str
+    session: str = field(repr=False)
     comptes: tuple[CompteALire, ...]
     psu: EnTetesPsu | None
     jour: date
     derniere_lecture_complete: date | None
     cle_de_dedoublonnage: bytes = field(repr=False)
+    requetes_max: int | None = None
 
 
 @dataclass(slots=True)
@@ -113,13 +117,17 @@ class _Interrompue(Exception):
 
 
 class _Compteur:
-    def __init__(self) -> None:
+    def __init__(self, maximum: int | None) -> None:
         self.requetes = 0
         self.pages = 0
+        self.maximum = maximum
 
 
 async def _appelle[T](compteur: _Compteur, appel: Awaitable[T]) -> T:
     """Un appel à la banque, compté, dont l'échec devient l'issue de la lecture."""
+    if compteur.maximum is not None and compteur.requetes >= compteur.maximum:
+        appel.close()  # type: ignore[attr-defined]
+        raise _Interrompue("partial")
     compteur.requetes += 1
     try:
         return await appel
@@ -207,9 +215,26 @@ async def _lit_un_compte(
 
 
 async def lit(banque: Banque, demande: Demande) -> Resultat:
-    """Lit les comptes dans l'ordre reçu ; une seule reprise sans en-têtes si la banque refuse ceux-là."""
+    """Lit les comptes dans l'ordre reçu, au plus `DUREE_MAX_S` ; ce qui est lu jusque-là est rendu."""
     resultat = Resultat(avec_psu=demande.psu is not None)
-    compteur = _Compteur()
+    compteur = _Compteur(demande.requetes_max)
+    try:
+        async with asyncio.timeout(DUREE_MAX_S):
+            await _lit_les_comptes(banque, demande, resultat, compteur)
+    except TimeoutError:
+        journal.warning("La lecture de la banque a dépassé %s s.", DUREE_MAX_S)
+        resultat.issue = "partial" if resultat.comptes else "unreachable"
+    resultat.requetes = compteur.requetes
+    resultat.chargements = len(resultat.comptes)
+    resultat.pages = compteur.pages
+    if resultat.issue not in {"ok", "partial"}:
+        resultat.comptes = []
+        resultat.operations_lues = 0
+    return resultat
+
+
+async def _lit_les_comptes(banque: Banque, demande: Demande, resultat: Resultat, compteur: _Compteur) -> None:
+    """Une seule reprise sans en-têtes si la banque refuse ceux-là."""
     psu = demande.psu
     for compte in demande.comptes:
         if compteur.pages >= PAGES_MAX:
@@ -236,10 +261,3 @@ async def lit(banque: Banque, demande: Demande) -> Resultat:
         if coupee:
             resultat.issue = "partial"
             break
-    resultat.requetes = compteur.requetes
-    resultat.chargements = len(resultat.comptes)
-    resultat.pages = compteur.pages
-    if resultat.issue not in {"ok", "partial"}:
-        resultat.comptes = []
-        resultat.operations_lues = 0
-    return resultat

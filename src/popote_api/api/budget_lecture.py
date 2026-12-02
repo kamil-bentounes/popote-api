@@ -6,6 +6,7 @@ verrou du foyer et refuse selon la pause, le quota et le blocage ; (2) la base r
 base range tout ou rien. La route ne décide d'aucune règle de quota : elle lit des statuts.
 """
 
+import asyncio
 import logging
 from datetime import UTC, date, datetime
 from typing import Any, Final, LiteralString
@@ -36,6 +37,9 @@ RANGE: Final[LiteralString] = (
 LIT_LA_LECTURE: Final[LiteralString] = (
     "select id, connection_id, account_id, outcome, started_at, finished_at, new_count, pending_count,"
     " pages, with_psu from public.budget_bank_read where id = %s"
+)
+LIT_LES_EN_TETES: Final[LiteralString] = (
+    "select required_psu_headers from public.budget_bank_connection where id = %s"
 )
 PARIS = ZoneInfo("Europe/Paris")
 
@@ -111,6 +115,14 @@ def _comptes_a_lire(
     return session, comptes
 
 
+async def _range(base: Any, parametres: tuple[Any, ...]) -> dict[str, Any] | None:
+    """Le rangement va au bout même si la requête est annulée : sinon la lecture resterait `running`."""
+    async with base.connexion() as curseur:
+        await curseur.execute(RANGE, parametres)
+        ligne: dict[str, Any] | None = await curseur.fetchone()
+        return ligne
+
+
 def _jour(instant: datetime) -> date:
     return instant.astimezone(PARIS).date()
 
@@ -155,9 +167,19 @@ async def lance_une_lecture(
     base = request.app.state.base
     psu_possible = _en_tetes_de_la_personne(request)
 
+    # La barrière du quota ne croit « avec la personne » que si les en-têtes que la banque exige partiront.
+    async with base.personne(personne.id) as curseur:
+        await curseur.execute(LIT_LES_EN_TETES, (corps.connection_id,))
+        exigees = await curseur.fetchone()
+    psu_prevu = (
+        en_tetes_fournissables(tuple(exigees["required_psu_headers"] or ()), psu_possible)
+        if exigees is not None
+        else None
+    )
+
     async with base.personne(personne.id) as curseur:
         await curseur.execute(
-            RESERVE, (corps.id, corps.connection_id, corps.account_id, psu_possible is not None)
+            RESERVE, (corps.id, corps.connection_id, corps.account_id, psu_prevu is not None)
         )
         ligne = await curseur.fetchone()
     assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
@@ -182,6 +204,8 @@ async def lance_une_lecture(
         pending = 0
     else:
         psu = en_tetes_fournissables(tuple(reservation["required_psu_headers"]), psu_possible)
+        # Sans la personne, la banque compte chaque requête : une page et un solde par compte, pas davantage.
+        requetes_max = None if psu is not None else len(comptes) + sum(c.joint for c in comptes)
         derniere = lignes[0]["last_complete_read_at"]
         lue = await lit(
             dispositif.banque,
@@ -192,15 +216,18 @@ async def lance_une_lecture(
                 jour=_jour(maintenant),
                 derniere_lecture_complete=None if derniere is None else _jour(derniere),
                 cle_de_dedoublonnage=dispositif.cle_de_dedoublonnage,
+                requetes_max=requetes_max,
             ),
         )
         resultat_issue, comptes_lus, requetes = lue.issue, lue.comptes, lue.requetes
         chargements, pages, avec_psu = lue.chargements, lue.pages, lue.avec_psu
+        if resultat_issue == "ok" and len(comptes) < len(reservation["accounts"]):
+            resultat_issue = "partial"  # un compte écarté ne doit pas avancer le jour d'où l'on relit
         pending = sum(compte["pending_count"] for compte in comptes_lus)
 
-    async with base.connexion() as curseur:
-        await curseur.execute(
-            RANGE,
+    ligne = await asyncio.shield(
+        _range(
+            base,
             (
                 personne.id,
                 corps.id,
@@ -213,7 +240,7 @@ async def lance_une_lecture(
                 avec_psu,
             ),
         )
-        ligne = await curseur.fetchone()
+    )
     assert ligne is not None  # noqa: S101
     rangement: dict[str, Any] = ligne["resultat"]
     if rangement["status"] == "parametre_invalide":

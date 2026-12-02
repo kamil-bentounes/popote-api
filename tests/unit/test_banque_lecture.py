@@ -1,5 +1,6 @@
 """La lecture d'un consentement contre une banque en mémoire : pages, requêtes comptées, issues, en-têtes."""
 
+import asyncio
 from datetime import date, timedelta
 from typing import Any
 
@@ -75,10 +76,15 @@ def page(operations: list[OperationLue], suite: str | None = None, en_attente: i
     return PageDOperations(tuple(operations), en_attente, 0, suite)
 
 
-def demande(*comptes: CompteALire, psu: EnTetesPsu | None = None, derniere: date | None = None) -> Demande:
+def demande(
+    *comptes: CompteALire,
+    psu: EnTetesPsu | None = None,
+    derniere: date | None = None,
+    requetes_max: int | None = None,
+) -> Demande:
     return Demande(
         session="session-1", comptes=comptes, psu=psu, jour=JOUR, derniere_lecture_complete=derniere,
-        cle_de_dedoublonnage=CLE,
+        cle_de_dedoublonnage=CLE, requetes_max=requetes_max,
     )  # fmt: skip
 
 
@@ -207,3 +213,36 @@ async def test_le_depart_envoye_a_la_banque_est_celui_de_la_relecture() -> None:
     banque = BanqueEnMemoire([page([operation(0)])])
     await lit(banque, demande(PERSO, derniere=JOUR - timedelta(days=3)))  # type: ignore[arg-type]
     assert banque.appels[0][1][1] == JOUR - timedelta(days=10)
+
+
+@pytest.mark.asyncio
+async def test_sans_la_personne_la_lecture_s_arrete_a_son_budget_de_requetes() -> None:
+    suite = [page([operation(rang)], str(rang + 1)) for rang in range(7)] + [page([operation(7)])]
+    banque = BanqueEnMemoire(suite)
+    resultat = await lit(banque, demande(JOINT, requetes_max=2))  # type: ignore[arg-type]
+    assert resultat.issue == "partial" and resultat.requetes == 2 and banque.nombre("operations") == 1
+    assert resultat.comptes == []
+
+
+@pytest.mark.asyncio
+async def test_une_banque_trop_lente_est_coupee_avant_le_delai_de_l_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("popote_api.infra.banque_lecture.DUREE_MAX_S", 0.05)
+
+    class Lente(BanqueEnMemoire):
+        async def operations(self, uid: str, date_from: date, continuation_key: str | None, psu: Any) -> Any:
+            if uid == "uid-2":
+                await asyncio.sleep(1)
+            return await super().operations(uid, date_from, continuation_key, psu)
+
+    rapide = CompteALire("c1", "uid-1", "aa" * 32, False)
+    lent = CompteALire("c3", "uid-2", "cc" * 32, False)
+    resultat = await lit(Lente([page([operation(0)])]), demande(rapide, lent))  # type: ignore[arg-type]
+    assert resultat.issue == "partial" and [c["account_id"] for c in resultat.comptes] == ["c1"]
+    seule = await lit(Lente([page([operation(0)])]), demande(lent))  # type: ignore[arg-type]
+    assert seule.issue == "unreachable" and seule.comptes == []
+
+
+def test_la_session_ne_se_lit_pas_dans_la_representation_de_la_demande() -> None:
+    assert "session-1" not in repr(demande(PERSO))
