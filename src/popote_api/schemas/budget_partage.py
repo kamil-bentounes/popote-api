@@ -9,7 +9,7 @@ from pydantic import Field
 from popote_api.errors import ProblemDetails
 from popote_api.formats import Montant
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.budget_mise_en_place import Setup
+from popote_api.schemas.budget_mise_en_place import Setup, SuiteDuChangement
 
 ReglePartage = Literal["income", "half", "custom"]
 Incompletude = Literal[
@@ -54,7 +54,7 @@ class PartageDit(Entree):
     )
 
 
-class PartageChoisi(Sortie):
+class PartageChoisi(SuiteDuChangement):
     share_rule: ReglePartage
     plan_version: int
 

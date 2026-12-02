@@ -50,6 +50,7 @@ from popote_api.schemas.budget_mise_en_place import (
     ChangementDeCharge,
     ChangementDuBrouillon,
     Charge,
+    ChargeCorrigee,
     ChargeDite,
     ChargePosee,
     Oubli,
@@ -141,6 +142,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
     ),
     "place_inconnue": (404, "place_introuvable", "Cette place n'existe pas."),
     "charge_inconnue": (404, "charge_introuvable", "Cette charge n'existe pas."),
+    "regle_introuvable": (404, "regle_introuvable", "Cette règle n'existe pas."),
     "plan_non_modifiable": (
         409,
         "plan_non_modifiable",
@@ -273,6 +275,18 @@ async def personne_du_budget(personne: PersonneDeLaSession) -> PersonneConnectee
 
 
 PersonneDuBudget = Annotated[PersonneConnectee, Depends(personne_du_budget)]
+
+
+def suite_du_changement(resultat: Mapping[str, Any]) -> dict[str, Any]:
+    """`proposal_id` et `auto_accepted` d'un changement.
+
+    Sans `proposal_id` dans la réponse de la base, le budget n'est pas posé : rien à accepter.
+    Un `proposal_id` nul sans drapeau : l'auteur l'a dit pour l'autre (accord d'office).
+    """
+    return {
+        "proposal_id": resultat.get("proposal_id"),
+        "auto_accepted": resultat.get("auto_accepted", "proposal_id" in resultat),
+    }
 
 
 def _montant(centimes: int) -> Montant:
@@ -505,7 +519,12 @@ async def dit_un_revenu(
     resultat = await _appelle(personne, POSE_UN_REVENU, (seat_id, corps.amount.amount_cents, version))
     await _verifie_le_plan(personne, resultat)
     response.headers["ETag"] = etag_de_version(resultat["plan_version"])
-    return RevenuPose(seat_id=seat_id, income=corps.amount, plan_version=resultat["plan_version"])
+    return RevenuPose(
+        seat_id=seat_id,
+        income=corps.amount,
+        plan_version=resultat["plan_version"],
+        **suite_du_changement(resultat),
+    )
 
 
 # ── Les charges ──────────────────────────────────────────────────────────────────────────────────
@@ -592,7 +611,7 @@ async def pose_une_charge(corps: ChargeDite, response: Response, personne: Perso
     else:
         response.status_code = 200
     response.headers["ETag"] = etag_de_version(charge.version)
-    return ChargePosee(**charge.model_dump(), outcome=resultat["outcome"])
+    return ChargePosee(**charge.model_dump(), outcome=resultat["outcome"], **suite_du_changement(resultat))
 
 
 @router.patch(
@@ -604,7 +623,7 @@ async def pose_une_charge(corps: ChargeDite, response: Response, personne: Perso
         '`If-Match: "v<version>"` ; version périmée : `412` avec la charge à jour. Après la pose, changer '
         "une charge à deux ouvre une proposition (`409 proposition_en_cours` si une autre attend)."
     ),
-    response_model=Charge,
+    response_model=ChargeCorrigee,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         200: {
@@ -618,7 +637,7 @@ async def pose_une_charge(corps: ChargeDite, response: Response, personne: Perso
 )
 async def corrige_une_charge(
     id: UUID, corps: ChangementDeCharge, request: Request, response: Response, personne: PersonneDuBudget
-) -> Charge:
+) -> ChargeCorrigee:
     version = exige_une_version(request)
     changements: dict[str, Any] = {}
     for nom in corps.model_fields_set:
@@ -636,7 +655,7 @@ async def corrige_une_charge(
         raise _refus_de_charge(resultat)
     charge = Charge.depuis_la_base(resultat["charge"])
     response.headers["ETag"] = etag_de_version(charge.version)
-    return charge
+    return ChargeCorrigee(**charge.model_dump(), **suite_du_changement(resultat))
 
 
 @router.delete(
