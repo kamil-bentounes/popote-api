@@ -12,8 +12,10 @@ from typing import Any
 
 import httpx
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from popote_api.infra.jwt_banque import SignataireBanque
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
@@ -32,7 +34,7 @@ DOCUMENT = (
 
 @pytest.fixture(scope="module")
 def cle() -> rsa.RSAPrivateKey:
-    return rsa.generate_private_key(65537, 2048)
+    return rsa.generate_private_key(65537, 3072)
 
 
 def pem_de(cle: rsa.RSAPrivateKey) -> str:
@@ -177,37 +179,15 @@ def prepare_le_retour(poste: Poste, monkeypatch: pytest.MonkeyPatch) -> None:
     poste.adresse_collee[:] = [a % "etat-du-depart" for a in poste.adresse_collee]
 
 
-class TestJeton:
-    def test_signe_en_rs256_et_verifiable_par_la_cle_publique(self, cle: rsa.RSAPrivateKey) -> None:
-        en_tete, corps, signature = essai.signe_un_jeton(cle, APPLICATION, 1_800_000_000.0).split(".")
-
-        def decode(morceau: str) -> dict[str, Any]:
-            return json.loads(base64.urlsafe_b64decode(morceau + "=" * (-len(morceau) % 4)))
-
-        assert decode(en_tete) == {"typ": "JWT", "alg": "RS256", "kid": APPLICATION}
-        assert decode(corps) == {
-            "iss": "enablebanking.com",
-            "aud": "api.enablebanking.com",
-            "iat": 1_799_999_990,
-            "exp": 1_800_000_290,
-        }
-        cle.public_key().verify(
-            base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4)),
-            f"{en_tete}.{corps}".encode(),
-            padding.PKCS1v15(),
-            hashes.SHA256(),
-        )
-
-
 class TestCle:
     def test_presse_papiers_vide_apres_une_cle_valide(self, poste: Poste) -> None:
-        essai.lis_la_cle(False, poste.moyens())
+        essai.lis_la_cle(False, APPLICATION, poste.moyens())
         assert poste.presse_papiers_vide == 1
 
     def test_presse_papiers_vide_meme_si_la_cle_est_illisible(self, poste: Poste) -> None:
         poste.pem = "ceci n'est pas une clé"
         with pytest.raises(essai.AccesError) as erreur:
-            essai.lis_la_cle(False, poste.moyens())
+            essai.lis_la_cle(False, APPLICATION, poste.moyens())
         assert poste.presse_papiers_vide == 1
         assert "ceci" not in str(erreur.value)
 
@@ -222,15 +202,15 @@ class TestCle:
             .decode()
         )
         with pytest.raises(essai.AccesError):
-            essai.lis_la_cle(False, poste.moyens())
+            essai.lis_la_cle(False, APPLICATION, poste.moyens())
 
     def test_cle_trop_courte_refusee(self, poste: Poste) -> None:
-        poste.pem = pem_de(rsa.generate_private_key(65537, 1024))  # noqa: S505
+        poste.pem = pem_de(rsa.generate_private_key(65537, 2048))
         with pytest.raises(essai.AccesError):
-            essai.lis_la_cle(False, poste.moyens())
+            essai.lis_la_cle(False, APPLICATION, poste.moyens())
 
     def test_saisie_secrete_ne_touche_pas_au_presse_papiers(self, poste: Poste) -> None:
-        essai.lis_la_cle(True, poste.moyens())
+        essai.lis_la_cle(True, APPLICATION, poste.moyens())
         assert poste.presse_papiers_vide == 0
 
 
@@ -402,7 +382,7 @@ class TestSecrets:
             assert secret not in tout
 
     def test_repr_du_client_ne_montre_ni_cle_ni_jeton(self, cle: rsa.RSAPrivateKey) -> None:
-        client = essai.Client(cle, APPLICATION)
+        client = essai.Client(SignataireBanque(pem_de(cle).encode(), APPLICATION))
         assert "PRIVATE" not in repr(client)
         assert APPLICATION not in repr(client)
 
