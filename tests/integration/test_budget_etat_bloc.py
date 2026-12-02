@@ -1,0 +1,192 @@
+"""« Pour finir le mois » dans l'état du Budget (0169) : les nombres de la spec, le début du mois."""
+
+import pytest
+from _budget_etat import (
+    OCTOBRE_15,
+    OCTOBRE_20,
+    VENDREDI_13,
+    annonce,
+    banque,
+    commence_en_novembre,
+    etat,
+    recoit,
+    voit_les_charges_mensuelles,
+)
+from _budget_foyers import Foyers
+from _budget_mois import NOVEMBRE_15, NOVEMBRE_20, admin_a, pose_et_accepte
+
+pytestmark = pytest.mark.integration
+
+LE_3_NOVEMBRE = "2026-11-03 10:00:00+01"
+LE_6_NOVEMBRE = "2026-11-06 10:00:00+01"
+COUVERT = "both_received_covered"
+
+
+def montant(valeur: dict[str, object] | None) -> int | None:
+    return None if valeur is None else int(valeur["amount_cents"])  # type: ignore[call-overload]
+
+
+# ── « Pour finir le mois » : les nombres de la spec ────────────────────────────────────────────────────
+
+
+def test_vendredi_13_il_reste_299_euros_soit_16_par_jour(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    b1 = etat(duo, duo.sam, VENDREDI_13, banque=banque(37930))
+    bloc = b1["to_finish"]
+    assert (bloc["mode"], bloc["state"], b1["days_left"]) == ("finish", "ok", 18)
+    assert (montant(bloc["amount"]), montant(bloc["per_day"]), montant(bloc["balance"])) == (
+        29900,
+        1600,
+        37930,
+    )
+    assert montant(bloc["reserved"]["total"]) == 8000
+    assert [(i["label"], i["due_month"]) for i in bloc["reserved"]["items"]] == [("Charge 7", "2027-01")]
+    assert b1["tile"] == {"state": "transfer_due", "amount_cents": 69100, "late": True}
+
+
+def test_une_charge_non_vue_est_reservee_une_seule_fois_et_le_coussin_est_retranche(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    duo.admin.execute(
+        "update public.budget_month_line set seen_operation_id = null where label = 'Charge 5'"
+        " and month_id in"
+        " (select id from public.budget_month where household_id = %s)",
+        (duo.a,),
+    )
+    duo.admin.execute(
+        "insert into public.budget_cushion (household_id, month, kind, delta_cents)"
+        " values (%s, '2026-11-01', 'leftover', 60)",
+        (duo.a,),
+    )
+    bloc = etat(duo, duo.sam, VENDREDI_13, banque=banque(37930))["to_finish"]
+    # 37 930 - (8 000 + 2 500) - 60 = 27 370 : 273 € ; 273 / 18 jours = 15 €.
+    assert (montant(bloc["amount"]), montant(bloc["per_day"]), montant(bloc["cushion"])) == (27300, 1500, 60)
+    assert montant(bloc["reserved"]["total"]) == 10500
+
+
+def test_les_debits_en_attente_sont_retranches_une_fois(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    bloc = etat(duo, duo.sam, VENDREDI_13, banque=banque(37930, en_attente=3000))["to_finish"]
+    assert (montant(bloc["amount"]), montant(bloc["pending_debit"])) == (26900, 3000)
+
+
+def test_un_solde_negatif_dit_ce_qui_manque_sans_montant_par_jour(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    duo.admin.execute(
+        "update public.budget_month_line set seen_operation_id = gen_random_uuid() where month_id in"
+        " (select id from public.budget_month where household_id = %s)",
+        (duo.a,),
+    )
+    b1 = etat(duo, duo.sam, VENDREDI_13, banque=banque(-4150))
+    assert (b1["to_finish"]["state"], montant(b1["to_finish"]["amount"]), b1["to_finish"]["per_day"]) == (
+        "negative",
+        -4200,
+        None,
+    )
+    assert montant(b1["to_finish"]["reserved"]["total"]) == 0
+
+
+def test_une_charge_fixe_en_attente_chez_la_banque_a_une_reserve_de_zero(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    duo.admin.execute(
+        "update public.budget_month_line set seen_operation_id = null where label = 'Charge 2'"
+        " and month_id in"
+        " (select id from public.budget_month where household_id = %s)",
+        (duo.a,),
+    )
+    identifiant = duo.admin.execute("select id from public.budget_charge where label = 'Charge 2'").fetchone()
+    assert identifiant is not None
+    en_attente = banque(37930)
+    en_attente["reading"]["pending_charge_ids"] = [str(identifiant[0])]
+    assert montant(etat(duo, duo.sam, VENDREDI_13, banque=en_attente)["to_finish"]["amount"]) == 29900
+    sans = banque(37930)
+    assert montant(etat(duo, duo.sam, VENDREDI_13, banque=sans)["to_finish"]["amount"]) == 29900 - 6000
+
+
+def test_sans_banque_le_solde_part_des_virements_annonces_et_du_gardé_reporté(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    annonce(duo, 1)
+    recoit(duo, 2, "2026-11-03")
+    with admin_a(duo, VENDREDI_13) as curseur:
+        curseur.execute(
+            "insert into public.budget_month (household_id, month) values (%s, '2026-10-01')", (duo.a,)
+        )
+        curseur.execute(
+            "insert into public.budget_month_line (month_id, charge_id, label, amount_cents, monthly_cents,"
+            " nature, period, due_month) select m.id, c.id, c.label, 24000, 8000, 'fixed', 'quarter', 2"
+            " from public.budget_month m, public.budget_charge c"
+            " where m.household_id = %s and m.month = '2026-10-01' and c.label = 'Charge 7'",
+            (duo.a,),
+        )
+        curseur.execute(
+            "insert into public.budget_cushion (household_id, month, kind, delta_cents)"
+            " values (%s, '2026-10-01', 'leftover', 60)",
+            (duo.a,),
+        )
+    garde = duo.admin.execute("select public.budget_garde_du_mois(24000, 'quarter', 2, 10)").fetchone()
+    assert garde is not None
+    bloc = etat(duo, duo.sam, VENDREDI_13)["to_finish"]
+    assert bloc["balance_kind"] == "estimated"
+    assert montant(bloc["balance"]) == 69100 + 37200 + garde[0] + 60
+    # Sans banque, la réserve et le coussin du mois sont retranchés comme avec la banque.
+    assert montant(bloc["cushion"]) == 60
+    assert bloc["read_state"] == "none"
+
+
+def test_sans_banque_et_sans_virement_le_bloc_n_a_pas_encore_de_solde(duo: Foyers) -> None:
+    pose_et_accepte(duo, OCTOBRE_15, OCTOBRE_20)
+    b1 = etat(duo, duo.sam, VENDREDI_13)
+    assert b1["to_finish"]["state"] == "no_balance_yet" and b1["to_finish"]["amount"] is None
+
+
+# ── Le début du mois, les quatre variantes ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("instant", "recus", "mode", "note", "somme"),
+    [
+        (LE_3_NOVEMBRE, [], "on_account", "awaiting_both_transfers", 0),
+        (LE_3_NOVEMBRE, [(1, "2026-11-02")], "on_account", "missing_other_transfer", 69100),
+        (LE_3_NOVEMBRE, [(2, "2026-11-02")], "on_account", "other_paid_missing_mine", 37200),
+        (LE_3_NOVEMBRE, [(1, "2026-11-02"), (2, "2026-11-03")], "whole_month", COUVERT, 106300),
+        (LE_3_NOVEMBRE, [(1, "2026-11-02"), (2, "2026-11-02")], "finish", None, None),
+        ("2026-11-01 09:00:00+01", [(1, "2026-10-30"), (2, "2026-10-31")], "whole_month", COUVERT, 106300),
+        ("2026-11-02 09:00:00+01", [(1, "2026-10-30"), (2, "2026-10-31")], "finish", None, None),
+        (LE_6_NOVEMBRE, [], "finish", None, None),
+    ],
+)  # fmt: skip
+def test_la_variante_du_debut_du_mois_va_du_1er_au_5_avec_une_banque(
+    duo: Foyers, instant: str, recus: list[tuple[int, str]], mode: str, note: str | None, somme: int | None
+) -> None:
+    commence_en_novembre(duo)
+    voit_les_charges_mensuelles(duo)
+    for place, jour in recus:
+        recoit(duo, place, jour)
+    bloc = etat(duo, duo.sam, instant, banque=banque(37930))["to_finish"]
+    assert (bloc["mode"], bloc["note"]) == (mode, note)
+    if somme is not None:
+        assert montant(bloc["amount"]) == somme and bloc["per_day"] is None
+
+
+def test_la_variante_du_debut_du_mois_n_existe_pas_sans_banque(duo: Foyers) -> None:
+    commence_en_novembre(duo)
+    assert etat(duo, duo.sam, LE_3_NOVEMBRE)["to_finish"]["mode"] == "finish"
+
+
+def test_budget_pose_mais_pas_commence_aucun_montant(duo: Foyers) -> None:
+    pose_et_accepte(duo, NOVEMBRE_15, NOVEMBRE_20)
+    b1 = etat(duo, duo.sam, VENDREDI_13, banque=banque(37930))
+    bloc = b1["to_finish"]
+    assert (bloc["mode"], bloc["starts_on"], bloc["amount"], bloc["per_day"]) == (
+        "not_started",
+        "2026-12-01",
+        None,
+        None,
+    )
+    assert b1["setup"]["started"] is False and b1["transfers"] == []
+    assert b1["tile"] == {"state": "not_started", "starts_on": "2026-12-01"}
+    assert b1["bubble"]["situation"] == "all_sorted"
