@@ -196,6 +196,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_la_bulle(jsonb)": set(),
     "private.budget_la_tuile(jsonb)": set(),
     "private.budget_lignes_lues(uuid, date, uuid[])": set(),
+    "private.budget_debranche_la_connexion(uuid, boolean)": set(),
+    "private.budget_efface_les_donnees_lues(uuid, boolean)": set(),
     "private.budget_egaux_en_temps_constant(bytea, bytea)": set(),
     "private.budget_expire_les_demandes(uuid, timestamptz)": set(),
     "private.budget_ferme_la_session(uuid)": set(),
