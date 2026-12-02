@@ -68,7 +68,7 @@ async def lire_moi(request: Request, personne: PersonneDeLaSession) -> Response:
 
 
 SUPPRESSION_INCOMPLETE: Final = (
-    "Tes données sont effacées, mais ton compte n'a pas pu être supprimé : reconnecte-toi, puis recommence."
+    "Tes données sont effacées ; la suppression de ton adresse sera terminée automatiquement."
 )
 
 
@@ -78,13 +78,14 @@ SUPPRESSION_INCOMPLETE: Final = (
     summary="Supprimer son compte",
     description=(
         "Exige une réauthentification de moins de 5 minutes. Deux transactions, dans cet ordre : (1) "
-        "`efface_mes_donnees()` (données, sessions, clés de l'événement ; le dernier membre emporte le "
-        "foyer ; l'événement `compte_supprime` est écrit), validée AVANT (2) la suppression du compte dans "
-        "Auth (un compte déjà absent vaut succès). Si Auth ne répond pas : `503 suppression_incomplete`, les "
-        "données et les sessions sont parties et le compte Auth reste ; la personne se reconnecte et "
-        "recommence (l'effacement se rejoue sans erreur). Le cookie est vidé dans les deux cas. Sans "
-        "`Idempotency-Key` : la table d'idempotence référence le profil, qui n'existe plus ; un second "
-        "`DELETE` avec le même cookie rend `401`."
+        "`efface_mes_donnees()` (verrous du foyer, de l'invitation et de la personne ; données, liens, "
+        "sessions, codes, clés d'accès ; le dernier membre emporte le foyer ; l'événement `compte_supprime` "
+        "est écrit ; la personne est inscrite dans `compte_a_supprimer`), validée AVANT (2) la suppression "
+        "du compte dans Auth (un compte déjà absent vaut succès). Si Auth ne répond pas : `503 "
+        "suppression_incomplete`, les données et les sessions sont parties, le compte Auth reste sans aucun "
+        "accès et sa suppression se termine seule (`POST /internal/accounts/deletions`). Le cookie est vidé "
+        "dans les deux cas. Sans `Idempotency-Key` : la table d'idempotence référence le profil, qui "
+        "n'existe plus ; un second `DELETE` avec le même cookie rend `401`."
     ),
     status_code=204,
     response_class=Response,
