@@ -1,4 +1,4 @@
-"""La file d'envoi push (0181) : écrite dans la transaction de l'effet, sans contenu, essai borné."""
+"""La file d'envoi push (0190) : écrite dans la transaction de l'effet, sans contenu, essai borné."""
 
 import json
 from concurrent.futures import ThreadPoolExecutor

@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0181 · LA FILE D'ENVOI PUSH : TABLES, MISE EN FILE, ESSAI ET QUOTA (plan des notifications push, N3a)
+-- 0190 · LA FILE D'ENVOI PUSH : TABLES, MISE EN FILE, ESSAI ET QUOTA (plan des notifications push, N3a)
 --
 -- Une ligne par abonné et par notification, écrite DANS la transaction de l'effet (une annulation n'en laisse aucune). La table ne porte AUCUN
 -- contenu : un type (`kind`) et une clé de dédoublonnage ; le texte est rédigé par le code à l'envoi. La prise, le classement et la purge
