@@ -177,6 +177,11 @@ language plpgsql set search_path = '' as $$
 declare
   v_perso constant boolean := new.account_use = 'personal';
 begin
+  -- Jamais les données d'une connexion encore vivante : la remplacée est déjà révoquée ou expirée.
+  if not exists (select 1 from public.budget_bank_connection c
+                  where c.id = new.supersedes_id and c.state in ('revoked', 'expired')) then
+    return null;
+  end if;
   delete from public.budget_operation o using public.budget_bank_account a
    where o.account_id = a.id and a.connection_id = new.supersedes_id and (v_perso or o.state <> 'validated');
   delete from public.budget_balance b using public.budget_bank_account a
@@ -206,7 +211,13 @@ begin
   delete from public.budget_balance b using public.budget_bank_account a
    where b.account_id = a.id and a.connection_id = p_connection;
   -- Les lectures restent : elles ne portent que des compteurs, et le quota de la banque se compte par personne, pas par connexion.
-  update public.budget_bank_read set cursor_enc = null, cursor_expires_at = null where connection_id = p_connection;
+  -- Un perso part en entier (D44) : la lecture ne dit plus ni quel compte ni combien d'opérations ; il reste les dates et le coût pour le quota.
+  update public.budget_bank_read
+     set cursor_enc = null, cursor_expires_at = null,
+         account_id = case when p_tout then null else account_id end,
+         new_count = case when p_tout then 0 else new_count end,
+         pending_count = case when p_tout then 0 else pending_count end
+   where connection_id = p_connection;
 end $$;
 
 -- ── L'export de la personne connaît les opérations ───────────────────────────────────────────────────────

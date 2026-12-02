@@ -357,13 +357,19 @@ def test_debrancher_un_perso_efface_tout_sans_toucher_le_joint(scene: Scene) -> 
             owner_person_id=scene.f.lea, state=etat,
         )  # fmt: skip
     solde(scene, compte_unique(scene, joint))
-    lecture(scene, perso)
+    lecture(scene, perso, account_id=compte_unique(scene, perso), new_count=42, pending_count=7)
     assert debranche(scene, scene.f.lea, perso, perso=True)["status"] == "ok"
     assert [ligne[0] for ligne in scene.cx.execute("select id from public.budget_operation").fetchall()] == [
         sur_joint
     ]
     assert nombre(scene, "select count(*) from public.budget_balance") == 1
     assert nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", perso) == 1
+    ligne = scene.un(
+        "select account_id, new_count, pending_count, request_count from public.budget_bank_read"
+        " where connection_id = %s",
+        perso,
+    )
+    assert ligne == (None, 0, 0, 0)
 
 
 def test_le_depart_d_un_titulaire_emporte_ses_operations_perso(scene: Scene) -> None:
