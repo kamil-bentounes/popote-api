@@ -1,6 +1,6 @@
 """`/api/v1/push-config` et `/api/v1/me/push-subscriptions` : abonner un appareil aux notifications.
 
-Contexte « personne » : les fonctions SQL (0173) lisent `auth.uid()` ; la route passe la session de la
+Contexte « personne » : les fonctions SQL (0179) lisent `auth.uid()` ; la route passe la session de la
 requête, jamais l'identifiant de la personne. L'adresse et les clés d'un abonnement sont des secrets : aucune
 réponse, aucun journal ni aucune erreur de validation ne les répète (le `422` ne cite que le chemin du
 champ). Seul le `POST` est à clé d'idempotence ; `GET` et `DELETE` le sont par nature.
