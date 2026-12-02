@@ -2889,7 +2889,7 @@
                 "type": "null"
               }
             ],
-            "description": "Quand la personne a quitté son foyer ; absent tant qu'elle y est.",
+            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
             "title": "Left Household At"
           },
           "left_reason": {
@@ -2901,7 +2901,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pourquoi elle l'a quitté (`left`, `removed`) ; absent tant qu'elle y est.",
+            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
             "title": "Left Reason"
           },
           "other_member_first_name": {
@@ -2913,7 +2913,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le prénom de l'autre membre, une fois sortie du foyer ; absent sinon.",
+            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
             "title": "Other Member First Name"
           },
           "role": {
@@ -2942,7 +2942,7 @@
                 "type": "null"
               }
             ],
-            "description": "Quand le compte sera effacé, s'il est sorti d'un foyer ; absent sinon.",
+            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
             "title": "Scheduled Deletion At"
           }
         },

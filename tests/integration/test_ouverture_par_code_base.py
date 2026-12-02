@@ -699,7 +699,7 @@ class TestConcurrence:
 
         Sinon B tient le compte (`key share`) et attend la session que A a supprimée, pendant que A attend le
         compte : `40P01`. A prend d'abord le verrou de la personne, comme `efface_mes_donnees` : le
-        déclencheur de suppression du profil (0178) le prend de toute façon ; pris après une ligne
+        déclencheur de suppression du profil (0182) le prend de toute façon ; pris après une ligne
         supprimée, il interbloquerait avec B (aucun chemin de l'appli ne l'ordonne ainsi)."""
         personne, _ = adresse_reelle
         presentee = fabrique.session(personne)

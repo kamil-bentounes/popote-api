@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0178 · LE RÔLE DU FOYER : UN RESPONSABLE (`owner`) ET UN MEMBRE (`member`) (0.4ter F2 ; spec « Entrer » § 4.5, § 4.10, R2, R5)
+-- 0182 · LE RÔLE DU FOYER : UN RESPONSABLE (`owner`) ET UN MEMBRE (`member`) (0.4ter F2 ; spec « Entrer » § 4.5, § 4.10, R2, R5)
 --
 -- `user_profile.role` : le profil le plus ancien de chaque foyer devient `owner` ; l'index unique partiel garantit un
 -- responsable au plus par foyer. QUATRE déclencheurs couvrent tous les chemins d'écriture de `user_profile` (la fonction
@@ -9,8 +9,13 @@
 --    Il REMPLACE celui de S14 (`user_profile_refuse_en_suppression`) : plusieurs déclencheurs `before insert` s'ordonnent par
 --    nom, ce qui ne garantit pas « foyer, puis personne ».
 --  - UN SEUL `before delete` : même ordre de verrous, avant que la ligne disparaisse.
---  - la garde du rôle (`before update of role`, `security invoker`) : refus `42501` sous `authenticated` ou `anon`. En
---    `definer`, `current_user` vaudrait le propriétaire et la garde ne refuserait jamais (0095:30-48).
+--  - la garde du rôle (`before update`, quand le rôle ou `created_at` change ; `security invoker`) : refus `42501` sous
+--    `authenticated` ou `anon`. En `definer`, `current_user` vaudrait le propriétaire et la garde ne refuserait jamais
+--    (0095:30-48). Elle ne dépend pas de la liste des colonnes de l'instruction : un déclencheur d'un autre auteur qui
+--    change le rôle est vu aussi. `authenticated` et `anon` perdent `trigger`, `truncate` et `references` sur `user_profile` :
+--    sinon un membre créerait son propre déclencheur, qui s'exécuterait en propriétaire.
+--  - le contrôle (`constraint trigger`, différé à la validation) : un foyer non vide a exactement un `owner`, quel que soit le
+--    rôle qui écrit (l'index unique garde « au plus un », ce contrôle « au moins un »).
 --  - le transfert (`after delete`, `security definer`) : quand un `owner` part et que le foyer existe encore, le plus ancien
 --    membre restant devient `owner` et l'événement `role_transfere` s'écrit ICI, une fois, quel que soit le chemin (départ,
 --    retrait, suppression de compte, suppression directe). Il passe malgré la garde : il tourne sous le propriétaire.
@@ -25,13 +30,14 @@
 -- insèrent sans `role` ; le déclencheur le pose. `delete_my_account()` sur un responsable promeut le membre restant.
 --
 -- RETOUR ARRIÈRE (le type `role_transfere` reste dans le CHECK : inoffensif) :
+--   drop trigger user_profile_controle_un_owner on public.user_profile;
 --   drop trigger user_profile_promeut_le_suivant_apres_deplacement on public.user_profile;
 --   drop trigger user_profile_avant_deplacement on public.user_profile;
 --   drop trigger user_profile_promeut_le_suivant on public.user_profile;
 --   drop trigger user_profile_garde_le_role on public.user_profile;
 --   drop trigger user_profile_avant_suppression on public.user_profile;
 --   drop trigger user_profile_avant_insertion on public.user_profile;
---   drop function private.tg_profil_avant_deplacement(), private.tg_profil_promeut_le_suivant(), private.tg_profil_garde_le_role(),
+--   drop function private.tg_profil_controle_un_owner(), private.tg_profil_avant_deplacement(), private.tg_profil_promeut_le_suivant(), private.tg_profil_garde_le_role(),
 --     private.tg_profil_avant_suppression(), private.tg_profil_avant_insertion(), public.places_du_foyer();
 --   drop index public.user_profile_un_owner_par_foyer; alter table public.user_profile drop column role;
 --   redéfinir private.refuse_un_profil_en_suppression() et son déclencheur user_profile_refuse_en_suppression (0171) ;
@@ -132,23 +138,30 @@ create trigger user_profile_avant_suppression before delete on public.user_profi
   for each row execute function private.tg_profil_avant_suppression();
 
 -- ── 6. La garde du rôle : jamais sous authenticated ni anon ─────────────────
+/* `authenticated` garde `update` sur la table (la RLS le cadre à son propre profil) : le rôle, l'ancienneté et le foyer ne
+   se changent pas à la main. Le déclencheur n'a pas de `of role` : il se déclenche aussi quand un autre déclencheur
+   change le rôle. `trigger`, `truncate` et `references` sont retirés : sans cela un membre créerait un déclencheur dont
+   le code tournerait avec les droits du propriétaire. */
+revoke trigger, truncate, references on public.user_profile from public, anon, authenticated;
+
 create or replace function private.tg_profil_garde_le_role()
 returns trigger
 language plpgsql
 security invoker
-set search_path = public, pg_temp
+set search_path = ''
 as $$
 begin
-  if new.role is distinct from old.role and current_user in ('authenticated', 'anon') then
-    raise exception 'Le rôle ne se change pas à la main.' using errcode = '42501';
+  if current_user in ('authenticated', 'anon') then
+    raise exception 'Le rôle et l''ancienneté ne se changent pas à la main.' using errcode = '42501';
   end if;
   return new;
 end;
 $$;
 revoke all on function private.tg_profil_garde_le_role()
   from public, anon, authenticated, service_role, popote_api, popote_internal;
-create trigger user_profile_garde_le_role before update of role on public.user_profile
-  for each row execute function private.tg_profil_garde_le_role();
+create trigger user_profile_garde_le_role before update on public.user_profile
+  for each row when (new.role is distinct from old.role or new.created_at is distinct from old.created_at)
+  execute function private.tg_profil_garde_le_role();
 
 -- ── 7. Après la suppression d'un responsable : le plus ancien membre le devient ─
 /* Le foyer disparu (suppression en cascade du foyer) n'a personne à promouvoir. Les déclencheurs `after` d'une
@@ -171,6 +184,7 @@ begin
                   where q.household_id = old.household_id
                   order by q.created_at, q.id
                   limit 1)
+     and not exists (select 1 from public.user_profile o where o.household_id = old.household_id and o.role = 'owner')
   returning p.id into v_nouveau;
   if v_nouveau is not null then
     perform private.ecrit_evenement('role_transfere', v_nouveau);
@@ -212,6 +226,37 @@ create trigger user_profile_avant_deplacement before update of household_id on p
 create trigger user_profile_promeut_le_suivant_apres_deplacement after update of household_id on public.user_profile
   for each row when (old.household_id is distinct from new.household_id and old.role = 'owner')
   execute function private.tg_profil_promeut_le_suivant();
+
+-- ── 7 ter. Le contrôle : un foyer non vide a exactement un responsable ─────
+/* Différé à la validation : il voit l'état final, après la promotion. Il ne dépend d'aucun rôle (`service_role`, le
+   propriétaire, GoTrue en cascade) : c'est lui qui tient « jamais zéro » quand une écriture contourne les autres déclencheurs.
+   L'index unique tient « jamais deux ». */
+create or replace function private.tg_profil_controle_un_owner()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_foyer uuid;
+begin
+  foreach v_foyer in array array[case when tg_op <> 'INSERT' then old.household_id end,
+                                 case when tg_op <> 'DELETE' then new.household_id end] loop
+    if v_foyer is not null
+       and exists (select 1 from public.user_profile p where p.household_id = v_foyer)
+       and (select count(*) from public.user_profile p where p.household_id = v_foyer and p.role = 'owner') <> 1 then
+      raise exception 'Un foyer non vide a exactement un responsable.' using errcode = '23514';
+    end if;
+  end loop;
+  return null;
+end;
+$$;
+revoke all on function private.tg_profil_controle_un_owner()
+  from public, anon, authenticated, service_role, popote_api, popote_internal;
+create constraint trigger user_profile_controle_un_owner
+  after insert or update of role, household_id or delete on public.user_profile
+  deferrable initially deferred
+  for each row execute function private.tg_profil_controle_un_owner();
 
 -- ── 8. Effacer le compte : aussi les données de notification, quand elles existent ─
 /* Le corps de 0171, plus l'appel à `private.efface_les_donnees_push(uuid)` (plan push N1b), résolu à l'exécution : la

@@ -1,4 +1,4 @@
-"""0.4ter F2 (base) : le rôle du foyer, la migration 0178, contre la base locale. Données inventées."""
+"""0.4ter F2 (base) : le rôle du foyer, la migration 0182, contre la base locale. Données inventées."""
 
 import re
 import time
@@ -17,7 +17,7 @@ from psycopg import errors
 pytestmark = pytest.mark.integration
 
 Ligne = tuple[object, ...]
-MIGRATION = Path(__file__).parents[2] / "supabase" / "migrations" / "0178_role_du_foyer.sql"
+MIGRATION = Path(__file__).parents[2] / "supabase" / "migrations" / "0182_role_du_foyer.sql"
 
 
 @pytest.fixture
@@ -150,6 +150,58 @@ class TestLaGardeDuRole:
         ).fetchone()
         assert ligne == ("Nouveau",)
 
+    def test_l_anciennete_ne_se_change_pas_a_la_main(
+        self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
+    ) -> None:
+        _, _, seconde = duo
+        with self.sous("authenticated", seconde.id) as connexion:
+            with pytest.raises(errors.InsufficientPrivilege):
+                connexion.execute(
+                    "update public.user_profile set created_at = '1990-01-01' where id = %s", (seconde.id,)
+                )
+            connexion.rollback()
+
+    def test_un_membre_ne_cree_pas_son_propre_declencheur(
+        self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
+    ) -> None:
+        _, _, seconde = duo
+        with self.sous("authenticated", seconde.id) as connexion:
+            connexion.execute(
+                "create function pg_temp.zz() returns trigger language plpgsql as"
+                " $$ begin new.role := 'owner'; return new; end $$"
+            )
+            with pytest.raises(errors.InsufficientPrivilege):
+                connexion.execute(
+                    "create trigger zz before update on public.user_profile"
+                    " for each row execute function pg_temp.zz()"
+                )
+            connexion.rollback()
+        for droit in ("trigger", "truncate", "references"):
+            ligne = fabrique.admin.execute(
+                "select has_table_privilege('authenticated', 'public.user_profile', %s)", (droit,)
+            ).fetchone()
+            assert ligne == (False,)
+
+    def test_la_garde_voit_le_role_qu_un_autre_declencheur_change(
+        self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
+    ) -> None:
+        _, _, seconde = duo
+        with connecte(DSN_ADMIN) as connexion:
+            connexion.execute(
+                "create function public.zz_ecrit_le_role() returns trigger language plpgsql as"
+                " $$ begin new.role := 'owner'; return new; end $$"
+            )
+            connexion.execute(
+                "create trigger a_zz before update on public.user_profile"
+                " for each row execute function public.zz_ecrit_le_role()"
+            )
+            en_tant_que(connexion, seconde.id)
+            with pytest.raises(errors.InsufficientPrivilege):
+                connexion.execute(
+                    "update public.user_profile set display_name = 'Autre' where id = %s", (seconde.id,)
+                )
+            connexion.rollback()
+
     def test_la_promotion_par_la_suppression_passe_malgre_la_garde(
         self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
     ) -> None:
@@ -158,6 +210,29 @@ class TestLaGardeDuRole:
             connexion.execute("select public.delete_my_account()")
             connexion.commit()
         assert roles(fabrique, foyer) == {seconde.id: "owner"}
+
+
+class TestLeControleDuResponsable:
+    def test_un_foyer_ne_reste_pas_sans_responsable_meme_sous_service_role(
+        self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
+    ) -> None:
+        foyer, premiere, seconde = duo
+        with connecte(DSN_ADMIN) as connexion:
+            connexion.execute("set local role service_role")
+            connexion.execute("update public.user_profile set role = 'member' where id = %s", (premiere.id,))
+            with pytest.raises(errors.CheckViolation):
+                connexion.commit()
+        assert roles(fabrique, foyer) == {premiere.id: "owner", seconde.id: "member"}
+
+    def test_un_echange_de_responsables_dans_une_transaction_passe_le_controle(
+        self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
+    ) -> None:
+        foyer, premiere, seconde = duo
+        with connecte(DSN_ADMIN) as connexion:
+            connexion.execute("update public.user_profile set role = 'member' where id = %s", (premiere.id,))
+            connexion.execute("update public.user_profile set role = 'owner' where id = %s", (seconde.id,))
+            connexion.commit()
+        assert roles(fabrique, foyer) == {premiere.id: "member", seconde.id: "owner"}
 
 
 class TestLaPromotion:
@@ -282,12 +357,14 @@ class TestLeRemplissage:
         assert instruction is not None
         foyer = fabrique.foyer()
         a, b, c = (fabrique.personne(foyer) for _ in range(3))
-        fabrique.admin.execute(
-            "update public.user_profile set created_at = '2020-01-01', role = 'member'"
-            " where household_id = %s",
-            (foyer,),
-        )
-        fabrique.admin.execute(instruction.group(1))
+        with connecte(DSN_ADMIN) as connexion:
+            connexion.execute(
+                "update public.user_profile set created_at = '2020-01-01', role = 'member'"
+                " where household_id = %s",
+                (foyer,),
+            )
+            connexion.execute(instruction.group(1))
+            connexion.commit()
         attendu = min(a.id, b.id, c.id, key=str)
         assert roles(fabrique, foyer) == {p.id: ("owner" if p.id == attendu else "member") for p in (a, b, c)}
 

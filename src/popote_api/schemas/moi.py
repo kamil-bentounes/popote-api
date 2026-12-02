@@ -21,14 +21,18 @@ class Moi(Sortie):
     household: FoyerResume | None = Field(description="Le foyer de la personne ; absent sans profil.")
     role: RoleDuFoyer | None = Field(description="Le rôle dans le foyer ; absent sans profil.")
     scheduled_deletion_at: datetime | None = Field(
-        default=None, description="Quand le compte sera effacé, s'il est sorti d'un foyer ; absent sinon."
+        default=None,
+        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
     )
     left_household_at: datetime | None = Field(
-        default=None, description="Quand la personne a quitté son foyer ; absent tant qu'elle y est."
+        default=None,
+        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
     )
     left_reason: str | None = Field(
-        default=None, description="Pourquoi elle l'a quitté (`left`, `removed`) ; absent tant qu'elle y est."
+        default=None,
+        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
     )
     other_member_first_name: str | None = Field(
-        default=None, description="Le prénom de l'autre membre, une fois sortie du foyer ; absent sinon."
+        default=None,
+        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
     )

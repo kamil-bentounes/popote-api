@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
-from popote_api.errors import reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.foyer import Foyer
 from popote_api.security.session import PersonneDuFoyer
 
@@ -67,6 +67,9 @@ async def lire_le_foyer(request: Request, membre: PersonneDuFoyer) -> Response:
     curseur = membre.personne.curseur
     await curseur.execute(LIT_LE_FOYER)
     lignes = await curseur.fetchall()
+    if not lignes:
+        # Le profil a disparu entre sa lecture et celle du foyer (un effacement en cours).
+        raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
     corps = _corps(lignes)
     etag = etag_de_contenu(bytes(JSONResponse(corps).body))
     return repond_ou_304(request, etag, corps)
