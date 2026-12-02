@@ -15,7 +15,7 @@ FONCTIONS = {
     "budget_reserve_une_lecture_de_service(uuid, text, timestamptz)": {"service_role"},
     "budget_secret_pour_lire(uuid, uuid)": {"popote_api"},
     "budget_secret_du_service(uuid)": {"service_role"},
-    "budget_range_une_lecture(uuid, uuid, jsonb, int, int, int, text, timestamptz)": {
+    "budget_range_une_lecture(uuid, uuid, jsonb, int, int, int, text, timestamptz, boolean)": {
         "popote_api",
         "service_role",
     },
@@ -60,13 +60,13 @@ def solde(centimes: int = 123456) -> dict[str, Any]:
 
 def range_(
     scene: Scene, lecture: UUID, comptes: list[dict[str, Any]], *, issue: str = "ok", requetes: int = 2,
-    personne: UUID | None = None, apres: int = 30, role: str = "popote_api",
+    personne: UUID | None = None, apres: int = 30, role: str = "popote_api", psu: bool = False,
 ) -> dict[str, Any]:  # fmt: skip
     scene.en_tant_que(role)
     return scene.appel(
-        "select public.budget_range_une_lecture(%s, %s, %s, %s, %s, 1, %s, %s)",
+        "select public.budget_range_une_lecture(%s, %s, %s, %s, %s, 1, %s, %s, %s)",
         personne, lecture, Jsonb(comptes), requetes, len(comptes), issue,
-        MAINTENANT + timedelta(seconds=apres),
+        MAINTENANT + timedelta(seconds=apres), psu,
     )  # fmt: skip
 
 
@@ -162,7 +162,7 @@ def test_rejouer_la_meme_reservation_rend_la_meme_lecture(scene: Scene) -> None:
     second = reserve(scene, scene.f.sam, connexion, id=lecture)
     assert second == {"status": "ok", "replay": True, "read_id": str(lecture), "outcome": "running"}
     assert premier["status"] == "ok"
-    assert reserve(scene, scene.f.sam, connexion, id=lecture, psu=True) == {"status": "identifiant_pris"}
+    assert reserve(scene, scene.f.sam, connexion, id=lecture, psu=True)["replay"] is True
     assert reserve(scene, scene.f.lea, connexion, id=lecture) == {"status": "identifiant_pris"}
 
 
@@ -215,7 +215,15 @@ def lis_deux_requetes(
         ((MAINTENANT + timedelta(seconds=apres)).isoformat(),),
     )
     lecture = UUID(reserve(scene, scene.f.sam, connexion, psu=psu)["read_id"])
-    range_(scene, lecture, [du_compte(comptes[0], [])], personne=scene.f.sam, apres=apres + 5, requetes=2)
+    range_(
+        scene,
+        lecture,
+        [du_compte(comptes[0], [])],
+        personne=scene.f.sam,
+        apres=apres + 5,
+        requetes=2,
+        psu=psu,
+    )
 
 
 def test_le_quota_se_compte_par_consentement_en_requetes(scene: Scene) -> None:
@@ -277,13 +285,13 @@ def test_la_rotation_commence_par_le_compte_le_plus_ancien(scene: Scene) -> None
     connexion, _ = scene.branche(scene.f.sam, usage="personal", comptes=[compte(0), compte(1), compte(2)])
     un, deux, trois = comptes_de(scene, connexion)
     lecture = UUID(reserve(scene, scene.f.sam, connexion, compte_id=un, psu=True)["read_id"])
-    range_(scene, lecture, [du_compte(un, [])], personne=scene.f.sam)
+    range_(scene, lecture, [du_compte(un, [])], personne=scene.f.sam, psu=True)
     scene.cx.execute("reset role")
     scene.cx.execute(
         "select set_config('popote.maintenant', %s, true)",
         ((MAINTENANT + timedelta(minutes=30)).isoformat(),),
     )
-    tour = reserve(scene, scene.f.sam, connexion)
+    tour = reserve(scene, scene.f.sam, connexion, psu=True)
     assert [c["id"] for c in tour["accounts"]] == [str(deux), str(trois), str(un)]
 
 
@@ -448,7 +456,7 @@ def test_le_solde_se_remplace_et_n_existe_que_pour_le_joint(scene: Scene) -> Non
     perso, ids = scene.branche(scene.f.lea, usage="personal", comptes=[compte(3)])
     lecture = UUID(reserve(scene, scene.f.lea, perso)["read_id"])
     refus = range_(scene, lecture, [du_compte(ids[0], [], balance=solde())], personne=scene.f.lea)
-    assert refus == {"status": "parametre_invalide"} and etat(scene, lecture)[0] == "running"
+    assert refus == {"status": "parametre_invalide"} and etat(scene, lecture)[0] == "failed"
 
 
 @pytest.mark.parametrize(
@@ -471,14 +479,14 @@ def test_un_rangement_mal_forme_n_ecrit_rien(scene: Scene, comptes: Any) -> None
     }
     scene.en_tant_que("popote_api")
     resultat = scene.appel(
-        "select public.budget_range_une_lecture(%s, %s, %s, 1, 1, 1, 'ok', %s)",
+        "select public.budget_range_une_lecture(%s, %s, %s, 1, 1, 1, 'ok', %s, false)",
         scene.f.sam,
         lecture,
         Jsonb(mauvaises[comptes] if isinstance(comptes, str) and comptes in mauvaises else comptes),
         MAINTENANT + timedelta(seconds=5),
     )
     assert resultat == {"status": "parametre_invalide"}
-    assert etat(scene, lecture)[0] == "running" and scene.un(
+    assert etat(scene, lecture)[0] == "failed" and scene.un(
         "select count(*) from public.budget_operation"
     ) == (0,)
 
@@ -553,3 +561,114 @@ def test_un_echec_du_classement_ne_perd_pas_la_lecture(scene: Scene) -> None:
     lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
     resultat = range_(scene, lecture, [du_compte(ids[0], [operation("2026-12-01")])], personne=scene.f.sam)
     assert resultat["status"] == "ok" and scene.un("select count(*) from public.budget_operation") == (1,)
+
+
+# ── Ce que la revue a trouvé ──────────────────────────────────────────────────────────────────────────
+def a_l_instant(scene: Scene, secondes: int) -> None:
+    scene.cx.execute("reset role")
+    scene.cx.execute(
+        "select set_config('popote.maintenant', %s, true)",
+        ((MAINTENANT + timedelta(seconds=secondes)).isoformat(),),
+    )
+
+
+def test_la_reservation_compte_son_cout_estime_meme_si_l_application_se_dit_avec_la_personne(
+    scene: Scene,
+) -> None:
+    connexion, _ = scene.branche(scene.f.sam)
+    lecture = UUID(reserve(scene, scene.f.sam, connexion, psu=True)["read_id"])
+    assert scene.un("select with_psu, request_count from public.budget_bank_read where id = %s", lecture) == (
+        False,
+        2,
+    )
+    range_(scene, lecture, [], issue="failed", personne=scene.f.sam, requetes=1)
+    assert scene.un("select with_psu, request_count from public.budget_bank_read where id = %s", lecture) == (
+        False,
+        1,
+    )
+
+
+def test_une_lecture_oubliee_garde_son_cout_dans_le_quota(scene: Scene) -> None:
+    connexion, _ = scene.branche(scene.f.sam)
+    reserve(scene, scene.f.sam, connexion)
+    a_l_instant(scene, 200)
+    reserve(scene, scene.f.sam, connexion)
+    a_l_instant(scene, 400)
+    assert reserve(scene, scene.f.sam, connexion)["status"] == "lecture_hors_quota"
+
+
+def test_le_quota_survit_au_debranchement_et_au_nouveau_branchement(scene: Scene) -> None:
+    ancienne, comptes = scene.branche(scene.f.sam)
+    lis_deux_requetes(scene, ancienne, comptes, 0)
+    lis_deux_requetes(scene, ancienne, comptes, 700)
+    scene.moi(scene.f.sam)
+    version = scene.etat(ancienne)[1]
+    assert scene.appel("select public.budget_debranche(%s, %s)", ancienne, version)["status"] == "ok"
+    nouvelle, _ = scene.branche(scene.f.lea, comptes=[compte(7)])
+    a_l_instant(scene, 1500)
+    assert reserve(scene, scene.f.lea, nouvelle)["status"] == "lecture_hors_quota"
+
+
+def test_une_banque_qui_limite_le_debit_n_est_plus_lue_sans_la_personne(scene: Scene) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    lecture = UUID(service(scene, connexion, "morning")["read_id"])
+    range_(scene, lecture, [], issue="rate_limited", role="service_role")
+    a_l_instant(scene, 1000)
+    bloque = reserve(scene, scene.f.sam, connexion)
+    assert bloque["status"] == "lecture_bloquee" and bloque["retry_after_s"] == 6 * 3600 - 970
+    assert service(scene, connexion, "retry", 1000)["status"] == "lecture_bloquee"
+    assert reserve(scene, scene.f.sam, connexion, psu=True)["status"] == "ok"
+    assert comptes
+
+
+def test_la_pause_n_attend_pas_les_tours_du_matin_et_du_soir(scene: Scene) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    lecture = UUID(reserve(scene, scene.f.sam, connexion, psu=True)["read_id"])
+    range_(scene, lecture, [du_compte(comptes[0], [])], personne=scene.f.sam, psu=True)
+    assert reserve(scene, scene.f.sam, connexion, psu=True)["status"] == "lecture_en_pause"
+    assert service(scene, connexion, "retry", 60)["status"] == "lecture_en_pause"
+    assert service(scene, connexion, "morning", 60)["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "solde_mal_forme",
+    [
+        {"balance_kind": "ITBD", "amount_cents": "abc", "pending_debit_cents": 0, "pending_charge_ids": []},
+        {"balance_kind": "XXXX", "amount_cents": 1, "pending_debit_cents": 0, "pending_charge_ids": []},
+        {"balance_kind": "ITBD", "amount_cents": 1, "pending_debit_cents": -5, "pending_charge_ids": []},
+        {
+            "balance_kind": "ITBD",
+            "amount_cents": 1,
+            "pending_debit_cents": 0,
+            "pending_charge_ids": ["pas un uuid"],
+        },
+        {
+            "balance_kind": "ITBD",
+            "amount_cents": 1,
+            "pending_debit_cents": 0,
+            "pending_charge_ids": [str(uuid4())],
+        },
+        {"balance_kind": "ITBD", "amount_cents": 1, "pending_debit_cents": 0, "pending_charge_ids": "x"},
+        "pas un objet",
+    ],
+)
+def test_un_solde_mal_forme_ferme_la_lecture_en_echec_sans_rien_ecrire(
+    scene: Scene, solde_mal_forme: Any
+) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
+    resultat = range_(
+        scene, lecture, [du_compte(comptes[0], [operation("2026-12-01")], balance=solde_mal_forme)],
+        personne=scene.f.sam, requetes=2,
+    )  # fmt: skip
+    assert resultat == {"status": "parametre_invalide"}
+    assert etat(scene, lecture)[:2] == ("failed", 2)
+    assert scene.un("select count(*) from public.budget_operation") == (0,)
+    assert scene.un("select count(*) from public.budget_balance") == (0,)
+
+
+def test_un_nombre_d_en_attente_mal_forme_est_refuse(scene: Scene) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
+    compte_lu = du_compte(comptes[0], [], pending="beaucoup")
+    assert range_(scene, lecture, [compte_lu], personne=scene.f.sam) == {"status": "parametre_invalide"}

@@ -8,15 +8,16 @@
 --   `budget_secret_du_service`              (service_role)   la même chose pour un tour planifié ;
 --   `budget_range_une_lecture`              (popote_api, service_role)  tout ou rien : écrit les opérations et les soldes, ferme la lecture, met à jour le consentement.
 --
--- Le quota (D7) se compte par CONSENTEMENT, en requêtes, sur 24 heures glissantes, hors lectures avec la personne : 4. Le tour planifié
--- du matin et du soir n'est jamais refusé par la fenêtre ; elle gouverne les reprises (une reprise ne part que s'il reste assez de requêtes).
--- « Actualiser » sans les en-têtes de la personne compte dans le quota. La pause de 10 minutes suit une lecture réussie, PAR COMPTE.
--- Les refus se disent par statut, jamais par exception : `banque_non_branchee`, `acces_arrete`, `lecture_en_cours`, `lecture_en_pause`
--- (avec `retry_after_s`), `lecture_hors_quota`, `compte_d_un_autre` (le perso d'un autre), `introuvable`.
+-- Le quota (D7) se compte par PERSONNE et par BANQUE (donc à travers les renouvellements et les nouveaux branchements), en requêtes, sur 24 heures
+-- glissantes, hors lectures avec la personne : 4. Le tour planifié du matin et du soir n'est jamais refusé par la fenêtre ni par la pause ;
+-- ils gouvernent les reprises et « Actualiser ». « Actualiser » sans les en-têtes de la personne compte dans le quota. La pause de 10 minutes
+-- suit une lecture réussie, PAR COMPTE. Une banque qui a limité le débit (`rate_limited`) n'est plus lue sans la personne pendant 6 heures.
+-- Les refus se disent par statut, jamais par exception : `banque_non_branchee`, `acces_arrete`, `lecture_en_cours`, `lecture_en_pause` et
+-- `lecture_bloquee` (avec `retry_after_s`), `lecture_hors_quota`, `compte_d_un_autre` (le perso d'un autre), `introuvable`.
 --
 -- Rotation : la liste des comptes à lire commence par celui dont la dernière lecture réussie est la plus ancienne (jamais lu : d'abord).
 -- Une opération avant le début du suivi est `history` (elle ne sert qu'à tirer des règles) ; après, elle est `to_tell` en attendant que
--- `private.budget_apres_une_lecture` (classement, C6) la range. Cette dernière ne perd jamais une lecture : son échec est avalé.
+-- `private.budget_apres_une_lecture` (classement, C6) la range. Cette dernière ne perd jamais une lecture : son échec est signalé par un avertissement.
 -- Une lecture qui perd l'accès arrête le consentement (`expired`) et supprime sa session (elle n'est plus valable chez la banque).
 --
 -- DROITS : par fonction, un rôle (voir ci-dessus), `private.*` à personne ; `public`, `anon`, `popote_internal` : rien.
@@ -63,30 +64,45 @@ begin
     update public.budget_bank_read set outcome = 'failed', finished_at = p_now where id = v_en_cours.id;
   end if;
 
-  -- La pause de 10 minutes suit une lecture réussie du compte (un tour du consentement vaut pour tous ses comptes).
-  select max(r.finished_at) into v_derniere
-    from public.budget_bank_read r
-   where r.connection_id = p_connection and r.outcome in ('ok', 'partial')
-     and (p_account is null or r.account_id is null or r.account_id = p_account);
-  if v_derniere is not null and v_derniere > p_now - make_interval(secs => c_pause) then
-    return jsonb_build_object('status', 'lecture_en_pause',
-                              'retry_after_s', ceil(extract(epoch from v_derniere + make_interval(secs => c_pause) - p_now))::int);
+  -- Une banque qui a limité le débit ne reçoit plus de lecture sans la personne avant la fin du blocage.
+  if not p_with_psu and v_c.background_blocked_until is not null and v_c.background_blocked_until > p_now then
+    return jsonb_build_object('status', 'lecture_bloquee',
+                              'retry_after_s', ceil(extract(epoch from v_c.background_blocked_until - p_now))::int);
+  end if;
+
+  -- La pause de 10 minutes suit une lecture réussie du compte (un tour du consentement vaut pour tous ses comptes). Les tours du matin et du
+  -- soir ne l'attendent pas : un « Actualiser » de 6 h 55 ne doit pas retarder celui de 7 h.
+  if p_kind in ('user', 'retry') then
+    select max(r.finished_at) into v_derniere
+      from public.budget_bank_read r
+     where r.connection_id = p_connection and r.outcome in ('ok', 'partial')
+       and (p_account is null or r.account_id is null or r.account_id = p_account);
+    if v_derniere is not null and v_derniere > p_now - make_interval(secs => c_pause) then
+      return jsonb_build_object('status', 'lecture_en_pause',
+                                'retry_after_s', ceil(extract(epoch from v_derniere + make_interval(secs => c_pause) - p_now))::int);
+    end if;
   end if;
 
   -- Le quota : des requêtes sans la personne, sur 24 heures glissantes. Le tour du matin ou du soir n'est jamais refusé.
+  select case when p_account is null then count(*) else 1 end + case when v_c.account_use = 'joint' then 1 else 0 end
+    into v_cout from public.budget_bank_account a where a.connection_id = p_connection and a.chosen;
   if not p_with_psu and p_kind in ('user', 'retry') then
+    -- La banque compte par personne et par banque, pas par connexion : un renouvellement ou un nouveau branchement ne remet rien à zéro.
     select coalesce(sum(r.request_count), 0) into v_utilisees
-      from public.budget_bank_read r
-     where r.connection_id = p_connection and not r.with_psu and r.started_at > p_now - interval '24 hours';
-    select case when p_account is null then count(*) else 1 end + case when v_c.account_use = 'joint' then 1 else 0 end
-      into v_cout from public.budget_bank_account a where a.connection_id = p_connection and a.chosen;
+      from public.budget_bank_read r join public.budget_bank_connection c on c.id = r.connection_id
+     where c.household_id = v_c.household_id and c.account_use = v_c.account_use
+       and c.aspsp_name = v_c.aspsp_name and c.aspsp_country = v_c.aspsp_country
+       and (v_c.account_use = 'joint' or c.granted_by is not distinct from v_c.granted_by)
+       and not r.with_psu and r.started_at > p_now - interval '24 hours';
     if v_utilisees + v_cout > c_quota then
       return jsonb_build_object('status', 'lecture_hors_quota', 'used', v_utilisees);
     end if;
   end if;
 
-  insert into public.budget_bank_read (id, connection_id, account_id, requested_by, kind, with_psu, started_at)
-  values (p_read, p_connection, p_account, p_person, p_kind, p_with_psu, p_now);
+  -- Les en-têtes de la personne ne se disent pas à la réservation (n'importe quel membre peut l'appeler) : la lecture se compte comme sans eux,
+  -- avec son coût estimé, jusqu'à ce que `budget_range_une_lecture` (rôle de l'application) pose ce qui a vraiment été envoyé.
+  insert into public.budget_bank_read (id, connection_id, account_id, requested_by, kind, with_psu, started_at, request_count)
+  values (p_read, p_connection, p_account, p_person, p_kind, false, p_now, least(v_cout, 100));
 
   -- Les comptes à lire dans ce tour : la dernière lecture réussie la plus ancienne d'abord.
   select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'ordinal', a.ordinal, 'last4', a.last4, 'kind', a.kind,
@@ -102,7 +118,8 @@ begin
                             'required_psu_headers', to_jsonb(v_c.required_psu_headers), 'accounts', v_comptes);
 end $$;
 
--- « Actualiser » : seule la personne qui lit, avec ses en-têtes si l'application peut tous les fournir (`p_with_psu`).
+-- « Actualiser » : seule la personne qui lit. `p_with_psu` dit que l'application compte fournir les en-têtes de la personne : il ne sert qu'à
+-- la fenêtre du quota, et la lecture n'est exemptée que si `budget_range_une_lecture` le confirme.
 -- Le compte perso d'un autre : `compte_d_un_autre`. Rejouée avec le même `p_read` par la même personne : la même lecture.
 create function public.budget_reserve_une_lecture(
   p_read uuid, p_connection uuid, p_account uuid, p_with_psu boolean
@@ -132,7 +149,7 @@ begin
   select * into v_lecture from public.budget_bank_read where id = p_read;
   if found then
     if v_lecture.connection_id = p_connection and v_lecture.requested_by = v_personne
-       and v_lecture.account_id is not distinct from p_account and v_lecture.with_psu = p_with_psu then
+       and v_lecture.account_id is not distinct from p_account then
       return jsonb_build_object('status', 'ok', 'replay', true, 'read_id', p_read, 'outcome', v_lecture.outcome);
     end if;
     return jsonb_build_object('status', 'identifiant_pris');
@@ -176,7 +193,8 @@ language sql stable security definer set search_path = '' as $$
 -- undated}], balance: {balance_kind, amount_cents, pending_debit_cents, pending_charge_ids} | null, pending_count}]`.
 -- `p_person` : celui qui a réservé (nul pour le service). Rend les identifiants des nouvelles opérations.
 create function public.budget_range_une_lecture(
-  p_person uuid, p_read uuid, p_accounts jsonb, p_requests int, p_fetches int, p_pages int, p_outcome text, p_now timestamptz
+  p_person uuid, p_read uuid, p_accounts jsonb, p_requests int, p_fetches int, p_pages int, p_outcome text, p_now timestamptz,
+  p_with_psu boolean
 ) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -184,12 +202,13 @@ declare
   v_c public.budget_bank_connection;
   v_suivi_depuis date;
   v_valides boolean := true;
+  v_depuis timestamptz;
   v_nouvelles uuid[];
   v_compte record;
 begin
   if p_read is null or p_now is null or p_outcome not in ('ok', 'partial', 'unreachable', 'rate_limited', 'lost_access', 'failed')
      or p_requests is null or p_requests not between 0 and 1000 or p_fetches is null or p_fetches not between 0 and 1000
-     or p_pages is null or p_pages not between 0 and 1000 then
+     or p_pages is null or p_pages not between 0 and 1000 or p_with_psu is null then
     return jsonb_build_object('status', 'parametre_invalide');
   end if;
   -- Le foyer d'abord, comme partout ailleurs : le verrou se prend avant les lignes.
@@ -212,9 +231,21 @@ begin
                               where a.id = (e.value ->> 'account_id')::uuid and a.connection_id = v_c.id and a.chosen)
               or (v_lecture.account_id is not null and (e.value ->> 'account_id')::uuid <> v_lecture.account_id)
               or pg_catalog.jsonb_typeof(e.value -> 'operations') <> 'array'
-              or (e.value -> 'balance' is not null and pg_catalog.jsonb_typeof(e.value -> 'balance') <> 'null'
-                  and not exists (select 1 from public.budget_bank_account a
-                                   where a.id = (e.value ->> 'account_id')::uuid and a.account_use = 'joint'))
+              or coalesce(e.value ->> 'pending_count', '0') !~ '^[0-9]{1,6}$'
+              or (pg_catalog.jsonb_typeof(e.value -> 'balance') = 'object'
+                  and (not exists (select 1 from public.budget_bank_account a
+                                    where a.id = (e.value ->> 'account_id')::uuid and a.account_use = 'joint')
+                       or coalesce(e.value -> 'balance' ->> 'amount_cents', 'x') !~ '^-?[0-9]{1,15}$'
+                       or coalesce(e.value -> 'balance' ->> 'pending_debit_cents', '0') !~ '^[0-9]{1,15}$'
+                       or coalesce(e.value -> 'balance' ->> 'balance_kind', 'x') not in ('ITBD', 'CLBD', 'OPBD', 'ITAV', 'CLAV')
+                       or (e.value -> 'balance' -> 'pending_charge_ids' is not null
+                           and (pg_catalog.jsonb_typeof(e.value -> 'balance' -> 'pending_charge_ids') <> 'array'
+                                or exists (
+                                  select 1 from pg_catalog.jsonb_array_elements_text(e.value -> 'balance' -> 'pending_charge_ids') x
+                                   where x !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                      or not exists (select 1 from public.budget_charge ch
+                                                      where ch.id = x::uuid and ch.household_id = v_c.household_id)))))
+                  or (e.value -> 'balance' is not null and pg_catalog.jsonb_typeof(e.value -> 'balance') not in ('object', 'null')))
               or exists (
                 select 1 from pg_catalog.jsonb_to_recordset(e.value -> 'operations')
                          as o (op_date date, amount_cents bigint, label text, dedupe_key text, undated boolean)
@@ -225,12 +256,23 @@ begin
       v_valides := false;
     end;
     if not v_valides then
+      -- Les requêtes sont parties : la lecture se ferme en échec avec leur compte, elle ne reste pas en cours.
+      update public.budget_bank_read
+         set outcome = 'failed', finished_at = p_now, request_count = p_requests, fetch_count = p_fetches, pages = p_pages,
+             with_psu = p_with_psu
+       where id = p_read;
+      update public.budget_bank_connection set last_error_at = p_now where id = v_c.id;
       return jsonb_build_object('status', 'parametre_invalide');
     end if;
 
+    -- Le suivi d'un perso part de son premier branchement chez cette banque : un renouvellement ne le fait pas reculer.
+    select min(c.created_at) into v_depuis
+      from public.budget_bank_connection c
+     where c.household_id = v_c.household_id and c.account_use = v_c.account_use and c.aspsp_name = v_c.aspsp_name
+       and c.aspsp_country = v_c.aspsp_country and c.granted_by is not distinct from v_c.granted_by;
     v_suivi_depuis := case v_c.account_use
       when 'joint' then (select p.tracking_from from public.budget_plan p where p.household_id = v_c.household_id)
-      else (v_c.created_at at time zone 'Europe/Paris')::date - ((extract(day from v_c.created_at at time zone 'Europe/Paris'))::int - 1)
+      else (v_depuis at time zone 'Europe/Paris')::date - ((extract(day from v_depuis at time zone 'Europe/Paris'))::int - 1)
     end;
 
     with brutes as (
@@ -247,7 +289,7 @@ begin
              case when v_suivi_depuis is null or b.op_date < v_suivi_depuis then 'history' else 'to_tell' end,
              coalesce(b.undated, false)
         from brutes b
-      on conflict (account_id, dedupe_key) where account_id is not null do nothing
+      on conflict do nothing
       returning id
     )
     select coalesce(pg_catalog.array_agg(id), '{}') into v_nouvelles from ecrites;
@@ -273,7 +315,7 @@ begin
 
   update public.budget_bank_read
      set outcome = p_outcome, finished_at = p_now, request_count = p_requests, fetch_count = p_fetches, pages = p_pages,
-         new_count = pg_catalog.cardinality(v_nouvelles),
+         with_psu = p_with_psu, new_count = pg_catalog.cardinality(v_nouvelles),
          pending_count = coalesce((select pg_catalog.sum((e.value ->> 'pending_count')::int)::int
                                      from pg_catalog.jsonb_array_elements(case when p_outcome in ('ok', 'partial') then p_accounts else '[]'::jsonb end) e), 0)
    where id = p_read;
@@ -310,7 +352,7 @@ begin
     begin
       perform private.budget_apres_une_lecture(v_c.household_id, p_read, v_nouvelles);
     exception when others then
-      null;
+      raise warning 'classement en panne (%)', sqlstate;
     end;
   end if;
   return jsonb_build_object('status', 'ok', 'outcome', p_outcome, 'new_operation_ids', to_jsonb(v_nouvelles));
@@ -323,10 +365,10 @@ revoke all on function
   public.budget_reserve_une_lecture_de_service(uuid, text, timestamptz),
   public.budget_secret_pour_lire(uuid, uuid),
   public.budget_secret_du_service(uuid),
-  public.budget_range_une_lecture(uuid, uuid, jsonb, int, int, int, text, timestamptz)
+  public.budget_range_une_lecture(uuid, uuid, jsonb, int, int, int, text, timestamptz, boolean)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
 grant execute on function public.budget_reserve_une_lecture(uuid, uuid, uuid, boolean) to authenticated;
 grant execute on function public.budget_reserve_une_lecture_de_service(uuid, text, timestamptz) to service_role;
 grant execute on function public.budget_secret_pour_lire(uuid, uuid) to popote_api;
 grant execute on function public.budget_secret_du_service(uuid) to service_role;
-grant execute on function public.budget_range_une_lecture(uuid, uuid, jsonb, int, int, int, text, timestamptz) to popote_api, service_role;
+grant execute on function public.budget_range_une_lecture(uuid, uuid, jsonb, int, int, int, text, timestamptz, boolean) to popote_api, service_role;
