@@ -1310,3 +1310,14 @@ file de fermeture avec son contexte d'origine ; la session d'une candidate ne se
 rattache les comptes de même identité à la nouvelle connexion (leur historique ne se perd pas) et révoque l'ancienne. Une session que
 l'application a obtenue de la banque et qu'aucune connexion ne garde (demande périmée, issue mal formée) entre en file de fermeture dans
 le même appel ; un refus définitif du choix (`connexion_existante`) ferme la candidate ; rejouer un choix réussi rend le même résultat.
+
+rattache les comptes de même identité à la nouvelle connexion (leur historique ne se perd pas) et révoque l'ancienne.
+
+### La banque : débrancher (voie Banque K3c, migration 0175)
+
+`budget_debranche` (joint) et `budget_debranche_un_perso` (perso), `authenticated` seul. Le donneur seul débranche (un autre membre reçoit
+`compte_d_un_autre` ; le consentement est lié à la personne) ; débrancher vaut aussi plan en pause, consentement échu ou en choix. La
+session part en file de fermeture avec son contexte d'origine, les comptes de la connexion sont supprimés (le numéro masqué avec eux) et
+les demandes d'accord qui visaient la connexion expirent. L'effacement des données lues (opérations, soldes, lectures ; pour un perso
+toutes les opérations et les règles apprises) passe par `private.budget_efface_les_donnees_lues`, crochet vide jusqu'à K5, qui crée ces
+tables : à K5 de le remplir et de le tester.
