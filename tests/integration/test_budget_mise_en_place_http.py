@@ -262,6 +262,8 @@ async def test_dire_son_revenu_avance_la_version_et_rend_la_nouvelle(monde: Mond
         "seat_id": str(moi),
         "income": {"amount_cents": 260000, "currency": "EUR"},
         "plan_version": avant["plan_version"] + 1,
+        "proposal_id": None,
+        "auto_accepted": False,
     }
     assert reponse.headers["etag"] == f'"v{avant["plan_version"] + 1}"'
     place = next(p for p in (await monde.lea.brouillon())["places"] if p["id"] == str(moi))

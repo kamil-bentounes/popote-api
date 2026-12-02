@@ -69,6 +69,8 @@ describe('RGPD', () => {
       budget_cushion: 'budget_cushions',
       // Les propositions (0166)
       budget_proposal: 'budget_proposals',
+      // Les règles retenues du classement (0170)
+      budget_label_rule: 'budget_label_rules',
     }
 
     const oubliees = (tables as { table_name: string }[])

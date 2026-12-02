@@ -14,6 +14,7 @@ from popote_api.api.budget_mise_en_place import (
     _montant,
     _refuse,
     _verifie_le_plan,
+    suite_du_changement,
 )
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.errors import reponses_erreur
@@ -112,7 +113,11 @@ async def choisit_le_partage(
     resultat = await _appelle(personne, CHOISIT_LE_PARTAGE, (version, corps.rule, corps.custom_bps))
     await _verifie_le_plan(personne, resultat)
     response.headers["ETag"] = etag_de_version(resultat["plan_version"])
-    return PartageChoisi(share_rule=resultat["share_rule"], plan_version=resultat["plan_version"])
+    return PartageChoisi(
+        share_rule=resultat["share_rule"],
+        plan_version=resultat["plan_version"],
+        **suite_du_changement(resultat),
+    )
 
 
 @router.post(
