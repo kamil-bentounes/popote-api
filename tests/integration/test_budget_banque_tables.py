@@ -590,3 +590,18 @@ def test_jamais_deux_demandes_vivantes_pour_le_joint_une_par_personne_pour_le_pe
 def test_les_formes_d_une_demande(monde: Monde, colonnes: dict[str, Any]) -> None:
     with pytest.raises((errors.CheckViolation, errors.NotNullViolation)), comme(monde.admin, None):
         demande(monde, monde.sam, **colonnes)
+
+
+def test_l_export_de_la_personne_connait_les_consentements_sans_secret(monde: Monde) -> None:
+    c = connexion(monde, monde.sam)
+    compte(monde, c, 0, chosen=True, uid_enc=b"u", uid_key_id=1)
+    secret(monde, c)
+    demande(monde, monde.sam)
+    with comme(monde.admin, monde.lea, role="authenticated") as curseur:
+        ligne = curseur.execute("select public.export_my_data()").fetchone()
+    assert ligne is not None
+    export = ligne[0]
+    assert [x["id"] for x in export["budget_bank_connections"]] == [str(c)]
+    assert len(export["budget_bank_authorizations"]) == 1
+    texte = str(export)
+    assert "secret_hash" not in texte and "session_enc" not in texte and "uid_enc" not in texte

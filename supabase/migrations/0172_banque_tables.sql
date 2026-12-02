@@ -14,10 +14,12 @@
 -- saute pas, ses états suivent les seules transitions écrites.
 --
 -- DROITS : `select` à `authenticated` sur la première, et sur la deuxième par colonnes (jamais `identity_hmac` ni `uid_enc`) ; rien à personne sur les trois autres ; RLS activée et forcée partout.
--- COMPATIBLE avec l'appli en ligne : cinq tables neuves que rien n'appelle encore.
+-- COMPATIBLE avec l'appli en ligne : cinq tables neuves que rien n'appelle encore ; `public.export_my_data()` gagne deux clés.
 -- RETOUR ARRIÈRE : `drop table public.budget_bank_closure, public.budget_bank_authorization, public.budget_bank_secret,
--- public.budget_bank_account, public.budget_bank_connection;` puis `drop function private.budget_garde_la_connexion()` et
--- `private.budget_garde_le_compte()` `private.budget_garde_le_donneur()`, `private.budget_garde_le_demandeur()` et `private.budget_garde_le_titulaire()`. Aucune donnée ne vit encore dedans quand cette migration part.
+-- public.budget_bank_account, public.budget_bank_connection;` puis `drop function private.budget_garde_la_connexion()`,
+-- `private.budget_garde_le_compte()`, `private.budget_garde_le_donneur()`, `private.budget_garde_le_demandeur()` et
+-- `private.budget_garde_le_titulaire()`, puis `create or replace public.export_my_data()` avec la définition de 0170. Aucune donnée ne vit
+-- encore dedans quand cette migration part.
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
@@ -280,6 +282,31 @@ begin
 end $$;
 create trigger budget_bank_account_appartenance before insert on public.budget_bank_account
   for each row execute function private.budget_garde_le_titulaire();
+
+-- ── L'export de la personne connaît les consentements ───────────────────────────────────────────────────
+-- Les consentements du foyer (sans secret : la session et les `uid` n'y sont pas) et ses demandes d'accord (sans l'empreinte du secret).
+-- `export_my_data` est `security definer` : les droits des tables ne comptent pas ici.
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('public.export_my_data()'::regprocedure);
+  v_fin constant text := E'  )\n$function$';
+  v_ajout constant text :=
+    E'    ,\n    \'budget_bank_connections\', (select coalesce(jsonb_agg(to_jsonb(c)), \'[]\'::jsonb)\n'
+    || E'                            from public.budget_bank_connection c, hh where c.household_id = hh.id),\n'
+    || E'    \'budget_bank_authorizations\', (select coalesce(jsonb_agg(jsonb_build_object(\'id\', a.id, \'person_id\', a.person_id,\n'
+    || E'                              \'account_use\', a.account_use, \'purpose\', a.purpose, \'aspsp_name\', a.aspsp_name,\n'
+    || E'                              \'aspsp_country\', a.aspsp_country, \'state\', a.state, \'created_at\', a.created_at,\n'
+    || E'                              \'expires_at\', a.expires_at)), \'[]\'::jsonb)\n'
+    || E'                            from public.budget_bank_authorization a, hh where a.household_id = hh.id)\n';
+begin
+  if v_corps not like '%budget_bank_connections%' then
+    v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
+    if v_corps not like '%budget_bank_connections%' then
+      raise exception 'export_my_data : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
 
 revoke all on function private.budget_garde_la_connexion(), private.budget_garde_le_compte(),
   private.budget_garde_le_donneur(), private.budget_garde_le_demandeur(), private.budget_garde_le_titulaire()
