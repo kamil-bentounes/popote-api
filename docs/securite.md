@@ -644,6 +644,24 @@ l'administration exige les deux : sinon l'application démarre avec un avertisse
 - L'identifiant d'un compte entre dans l'adresse sous forme d'`UUID` seulement ; la clé n'apparaît ni dans un
   `repr`, ni dans les réglages sérialisés, ni dans un journal.
 
+#### Secrets de la banque (`src/popote_api/infra/jwt_banque.py`, `secrets_banque.py`)
+
+Lecture des comptes par Enable Banking : l'application ne lit que les trois secrets ci-dessous (et l'identifiant de l'application, qui n'est pas un secret), posés par
+`ops/pose-les-cles-banque.sh` (jamais affichés, jamais écrits sur le disque). Sans eux, `POPOTE_BANK_PROVIDER`
+vaut `aucun` et l'application démarre sans banque. `enable_banking` exige les trois et l'identifiant : tout ou rien ; une
+valeur non résolue (`@Microsoft.KeyVault(`) ou de longueur fausse refuse le démarrage en nommant la variable,
+jamais sa valeur ; `faux` (le prestataire des tests) est refusé hors local.
+
+| Secret | Propriétaire | Objet | Échéance | Rotation |
+|---|---|---|---|---|
+| `POPOTE_BANK_PRIVATE_KEY_B64` | le propriétaire | signe le jeton RS256 de chaque appel (RSA 3072 au moins) | certificat de 12 mois | `pose-les-cles-banque.sh --tourne` : nouveau certificat à coller dans le Control Panel, puis nouvelle clé posée ; aucune donnée ne dépend d'elle |
+| `POPOTE_BANK_VAULT_KEY` (+ `_ID`, et `_PREVIOUS` avec `_PREVIOUS_ID` pendant une rotation) | le propriétaire | chiffre en AES-256-GCM les jetons de session de la banque | aucune | **pas d'outil aujourd'hui** : Scaleway ne rend jamais la valeur d'un secret, donc l'ancienne clé doit être recopiée en `_PREVIOUS` par celui qui l'a, et la nouvelle porte **un autre `_ID`** (même identifiant et nouvelle clé : les lignes existantes deviennent illisibles sans bruit) ; un rechiffrement de toutes les lignes, à écrire avec K3, précède le retrait de l'ancienne ; trois clés distinctes sont exigées |
+| `POPOTE_BANK_DEDUPE_KEY` | le propriétaire | HMAC des clés de dédoublonnage des opérations | aucune | **jamais** : la changer ferait relire en double les 7 derniers jours |
+
+Une application par environnement chez Enable Banking (bac à sable, essai, prod) : une clé volée sur l'essai ne
+lit rien de la prod. Le jeton dure 300 s, gardé 240 s, `iat` reculé de 10 s ; la clé, le jeton et l'identifiant
+d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un journal.
+
 ### 7.5 Chaîne d'approvisionnement
 
 - Versions figées (`uv.lock`, `package-lock.json`), mises à jour hebdomadaires automatiques et relues ;
