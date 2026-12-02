@@ -1,4 +1,4 @@
-"""Les réglages push par monde et le crochet d'effacement (0174)."""
+"""Les réglages push par monde et le crochet d'effacement (0180)."""
 
 import json
 from typing import Any

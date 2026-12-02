@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0174 · LES RÉGLAGES PUSH PAR MONDE ET LE CROCHET D'EFFACEMENT (plan des notifications push, N1b)
+-- 0180 · LES RÉGLAGES PUSH PAR MONDE ET LE CROCHET D'EFFACEMENT (plan des notifications push, N1b)
 -- Un interrupteur par monde et par personne. Ce que le monde contient est dans le registre du code ; la base ne connaît que la FORME.
 -- COMPATIBLE avec l'appli en ligne : objets neufs.
 -- Retour arrière : drop function private.efface_les_donnees_push(uuid), public.mes_reglages_push(), public.regle_mon_push(text, boolean);
