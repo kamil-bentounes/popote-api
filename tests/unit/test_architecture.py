@@ -27,7 +27,7 @@ import pytest
 SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
 # À venir : les routes internes (T10), l'acceptation d'une invitation et les purges.
-APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py"}
+APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py", "security/suppressions.py"}
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/connexion.py",
@@ -260,13 +260,12 @@ UNE_ECRITURE = re.compile(
     re.IGNORECASE,
 )
 # Les fonctions qui ferment des sessions SANS la personne, chacune avec sa raison (une fonction ajoutée ici se
-# justifie en relecture). `efface_mes_donnees` y reste jusqu'à S14, qui lui donne les trois verrous.
+# justifie en relecture).
 SANS_VERROU_DE_PERSONNE: dict[str, str] = {
     "public.ferme_session/1": "une seule session, désignée par son jeton : les autres ne sont pas visées",
     "public.ferme_un_appareil/2": "une seule session désignée par la personne : pas les autres",
     "private.purge_login_session/2": "la purge nocturne efface des lignes mortes depuis 30 jours",
-    "public.efface_mes_donnees/0": "S14 (0156) la redéfinit avec les trois verrous",
-    "public.delete_my_account/0": "appelle efface_mes_donnees d'abord (S14 y pose les verrous)",
+    "public.delete_my_account/0": "appelle efface_mes_donnees d'abord, qui prend le verrou de la personne",
 }
 
 
@@ -682,3 +681,52 @@ def test_le_controle_attrape_une_capture_de_variables_locales(source: str) -> No
 def test_le_controle_laisse_passer_la_configuration_sure_de_sentry() -> None:
     source = SENTRY + SENTRY_SUR + ")\nimport traceback\ntraceback.TracebackException(a, b, c)"
     assert captures_de_variables_locales(source) == []
+
+
+def fautes_du_client_banque(source: str) -> list[str]:
+    """Ce que le client de la banque ne fait jamais : suivre une redirection, lire l'environnement, payer."""
+    fautes = []
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.Call) and getattr(noeud.func, "attr", getattr(noeud.func, "id", "")) in (
+            "AsyncClient",
+            "Client",
+        ):
+            reglages = {
+                k.arg: isinstance(k.value, ast.Constant) and k.value.value is False for k in noeud.keywords
+            }
+            fautes += [nom for nom in ("follow_redirects", "trust_env") if not reglages.get(nom)]
+        if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str) and "payments" in noeud.value:
+            fautes.append("payments")
+    return fautes
+
+
+def clients_de_la_banque() -> list[Path]:
+    return sorted((SRC / "infra").glob("banque*.py"))
+
+
+@pytest.mark.parametrize("chemin", clients_de_la_banque(), ids=lambda c: c.name)
+def test_le_client_de_la_banque_ne_suit_rien_ne_lit_pas_l_environnement_et_ne_paie_pas(chemin: Path) -> None:
+    assert fautes_du_client_banque(chemin.read_text()) == []
+
+
+def test_le_controle_du_client_de_la_banque_voit_les_deux_modules() -> None:
+    assert {c.name for c in clients_de_la_banque()} >= {"banque.py", "banque_enable.py"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "httpx.AsyncClient(follow_redirects=True)",
+        "httpx.AsyncClient()",
+        "httpx.AsyncClient(follow_redirects=False)",
+        "httpx.AsyncClient(trust_env=flag)",
+        "httpx.AsyncClient(trust_env=True)",
+        "client.post('/payments', json=x)",
+    ],
+)
+def test_le_controle_attrape_un_client_de_banque_qui_suit_lit_ou_paie(source: str) -> None:
+    assert fautes_du_client_banque(source) != []
+
+
+def test_le_controle_laisse_passer_un_client_de_banque_sobre() -> None:
+    assert fautes_du_client_banque("httpx.AsyncClient(follow_redirects=False, trust_env=False)") == []
