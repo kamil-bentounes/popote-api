@@ -238,6 +238,20 @@ def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
     assert len(reponse.json()["themes"]) == 7
 
 
+def _budget_etat_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert (reponse.json()["setup"]["state"], reponse.json()["tile"]) == ("drafting", {"state": "not_set"})
+
+
+def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Projeté sur la personne » : l'autre foyer lit son état (pas de budget), jamais celui du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["setup"]["state"] == "not_posed"
+    assert "Électricité" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["charges"]] == [str(monde.charge)]
@@ -457,6 +471,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/budget"): Cas(
+        lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
     ),
     ("GET", "/api/v1/budget/catalog"): Cas(
         lambda _: "/api/v1/budget/catalog", _budget_catalogue, _budget_catalogue

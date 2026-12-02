@@ -1279,3 +1279,7 @@ en une transaction que le refus de limite ne défait pas. Réponse `202 {code_re
 connexion (coupe-circuit global de 60 par heure, échec jamais remonté) ; son texte dit qu'il confirme l'adresse pour rejoindre un
 foyer. La clé de compte du code est un HMAC de l'identifiant du lien, donc un renvoi qui change le jeton ne rouvre pas un second
 code. Ni le jeton, ni l'adresse, ni le code n'entrent dans un journal.
+
+### 4.23 `GET /me/budget` écrit la première fois d'un mois (voie Cœur C5, migration 0169)
+
+`public.budget_etat()` est `security definer`, sans paramètre : la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Elle ouvre le mois courant (et prépare le suivant si le calendrier a manqué le jour de préparation) : c'est une lecture qui écrit, ce que fait déjà `pg_cron` chaque heure, à l'instant du serveur, sous le verrou du foyer, sans que l'appelant en choisisse rien. Elle échappe donc à la garde d'origine des méthodes qui écrivent ; l'effet est idempotent et borné au mois courant. Le verrou n'est pris que si l'ouverture peut aboutir. Un échec d'ouverture n'empêche pas la lecture (un `warning` sans libellé ni prénom). `private.etat_monde_budget(p_person, p_household, …)` n'est exécutable par aucun rôle : son futur appelant doit tirer la personne et le foyer de `auth.uid()` et `current_household()`.
