@@ -9,6 +9,8 @@ from typing import Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
+from cryptography.hazmat.primitives import serialization
+from py_vapid import Vapid02
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -214,6 +216,18 @@ def _est_un_hote(hote: str) -> bool:
     return FORME_D_UN_NOM_D_HOTE.fullmatch(hote) is not None
 
 
+def _public_vapid_derivee(privee: SecretStr) -> str | None:
+    """La clé publique VAPID qui va avec la privée, ou `None` si la privée n'est pas une clé P-256 valide."""
+    try:
+        cle = Vapid02.from_raw(privee.get_secret_value().encode("ascii"))
+        point = cle.public_key.public_bytes(
+            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
+        )
+    except (ValueError, TypeError, UnicodeEncodeError, binascii.Error):
+        return None
+    return base64.urlsafe_b64encode(point).decode("ascii").rstrip("=")
+
+
 class Settings(BaseSettings):
     # hide_input_in_errors : l'erreur de démarrage ne doit jamais recopier un secret mal formé.
     model_config = SettingsConfigDict(env_prefix="POPOTE_", extra="ignore", hide_input_in_errors=True)
@@ -408,6 +422,50 @@ class Settings(BaseSettings):
         if self.bank_vault_key_previous_id == self.bank_vault_key_id:
             raise ValueError("bank_vault_key_previous_id : doit différer de bank_vault_key_id.")
         return self
+
+    # Les notifications push (`push/`). Les clés VAPID vont ensemble ou pas du tout ; sans elles le push est
+    # désactivé. La privée est le scalaire P-256 de 32 octets en base64url, la publique le point de 65 octets.
+    # `push_actif` est l'interrupteur d'urgence : il coupe l'envoi sans toucher aux clés. `push_hotes_de_test`
+    # (`127.0.0.1:port`, séparés par des virgules) désigne un faux service de push et ne se pose qu'en local.
+    vapid_private_key: SecretStr | None = None
+    vapid_public_key: str | None = None
+    vapid_subject: str | None = None
+    push_actif: bool = True
+    push_hotes_de_test: str | None = None
+
+    @field_validator(
+        "vapid_private_key", "vapid_public_key", "vapid_subject", "push_hotes_de_test", mode="before"
+    )
+    @classmethod
+    def _reglage_de_push_vide_vaut_absent(cls, valeur: object) -> object:
+        return None if valeur == "" else valeur
+
+    @model_validator(mode="after")
+    def _regle_le_push(self) -> Self:
+        if self.push_hotes_de_test is not None and self.env is not Env.local:
+            raise ValueError("push_hotes_de_test : réservé à l'environnement local.")
+        if (self.vapid_private_key is None) != (self.vapid_public_key is None):
+            raise ValueError("vapid_private_key et vapid_public_key se posent ensemble.")
+        if self.vapid_private_key is None or self.vapid_public_key is None:
+            return self
+        if self.vapid_subject is None or not self.vapid_subject.startswith(("mailto:", "https://")):
+            raise ValueError(
+                "vapid_subject : « mailto: » ou « https:// » est obligatoire avec les clés VAPID."
+            )
+        if _public_vapid_derivee(self.vapid_private_key) != self.vapid_public_key:
+            raise ValueError("vapid_public_key : ce n'est pas la clé publique de vapid_private_key.")
+        return self
+
+    @property
+    def push_enabled(self) -> bool:
+        """Vrai si les clés sont posées et que l'interrupteur d'urgence n'est pas coupé."""
+        return self.push_actif and self.vapid_private_key is not None
+
+    @property
+    def push_hotes_de_test_poses(self) -> frozenset[str]:
+        if self.push_hotes_de_test is None:
+            return frozenset()
+        return frozenset(hote.strip() for hote in self.push_hotes_de_test.split(",") if hote.strip())
 
     @property
     def banque(self) -> ReglagesBanque:
