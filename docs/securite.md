@@ -1295,3 +1295,18 @@ le donneur en lit les comptes proposés et seul lui agira dessus. Un « ne chang
 suivent que les transitions écrites ; un compte garde son identité, son titulaire et son choix. Le compte d'un usage ne vit que dans
 une connexion du même usage (clé étrangère composite). Les personnes d'une ligne sont du foyer de la ligne et le titulaire d'un compte est le donneur de sa connexion (déclencheurs d'insertion) ; un compte ne se rattache qu'à une connexion du même foyer, et du même donneur s'il est perso ; une révocation ne se réécrit pas. Index : un joint vivant par foyer, une candidate par personne et par usage,
 une demande vivante par foyer (joint) ou par personne (perso).
+
+### La banque : le consentement (voie Banque K3b, migration 0173)
+
+Sept fonctions `security definer` (`search_path` vide), chacune avec son seul rôle : `authenticated` pour `budget_demarre_un_accord` et
+`budget_choisit_les_comptes` ; `popote_api` pour `budget_prend_la_demande`, `budget_termine_la_demande`, `budget_secret_du_candidat` et
+`budget_comptes_retenus` (l'id qui restera pour chaque compte proposé : l'`uid` se chiffre pour lui, contexte `budget_bank_account|uid|<id>`) ;
+`service_role` pour `budget_secret_de_fermeture`. Les trois aides `private.*` ne sont à personne. Un client ne dit jamais l'heure (les
+fonctions d'`authenticated` lisent `public.maintenant()`). Le retour de la banque (route publique) ne rend qu'un statut `introuvable`
+pour tout refus (inconnue, périmée, bail pris, autre personne, autre adhésion, mauvais secret) ; l'empreinte du secret se compare octet
+par octet sans sortie anticipée ; un seul passage à l'échange (`pending` -> `exchanging`, bail de 60 s), rejouable ensuite dans la
+fenêtre de 15 minutes pour la même issue. Une session chiffrée qui quitte une connexion (remplacée, candidate abandonnée) entre dans la
+file de fermeture avec son contexte d'origine ; la session d'une candidate ne se rend qu'à son donneur. Renouveler ou reprendre
+rattache les comptes de même identité à la nouvelle connexion (leur historique ne se perd pas) et révoque l'ancienne. Une session que
+l'application a obtenue de la banque et qu'aucune connexion ne garde (demande périmée, issue mal formée) entre en file de fermeture dans
+le même appel ; un refus définitif du choix (`connexion_existante`) ferme la candidate ; rejouer un choix réussi rend le même résultat.
