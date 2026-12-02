@@ -39,6 +39,7 @@ declare
   v_c public.budget_bank_connection;
   v_en_cours public.budget_bank_read;
   v_derniere timestamptz;
+  v_bloque_jusqu timestamptz;
   v_utilisees int;
   v_cout int;
   v_comptes jsonb;
@@ -65,9 +66,21 @@ begin
   end if;
 
   -- Une banque qui a limité le débit ne reçoit plus de lecture sans la personne avant la fin du blocage.
-  if not p_with_psu and v_c.background_blocked_until is not null and v_c.background_blocked_until > p_now then
+  -- Le blocage et le quota suivent la personne et la banque, pas la connexion : renouveler ou rebrancher ne les remet pas à zéro.
+  select max(c.background_blocked_until) into v_bloque_jusqu
+    from public.budget_bank_connection c
+   where c.household_id = v_c.household_id and c.aspsp_name = v_c.aspsp_name and c.aspsp_country = v_c.aspsp_country
+     and c.granted_by is not distinct from v_c.granted_by;
+  if not p_with_psu and v_bloque_jusqu is not null and v_bloque_jusqu > p_now then
     return jsonb_build_object('status', 'lecture_bloquee',
-                              'retry_after_s', ceil(extract(epoch from v_c.background_blocked_until - p_now))::int);
+                              'retry_after_s', ceil(extract(epoch from v_bloque_jusqu - p_now))::int);
+  end if;
+
+  -- Un tour du matin ou du soir ne se répète pas dans son créneau : un planificateur qui boucle ne martèle pas la banque.
+  if p_kind in ('morning', 'evening') and exists (
+       select 1 from public.budget_bank_read r
+        where r.connection_id = p_connection and r.kind = p_kind and r.started_at > p_now - interval '5 hours') then
+    return jsonb_build_object('status', 'tour_deja_fait');
   end if;
 
   -- La pause de 10 minutes suit une lecture réussie du compte (un tour du consentement vaut pour tous ses comptes). Les tours du matin et du
@@ -90,9 +103,8 @@ begin
     -- La banque compte par personne et par banque, pas par connexion : un renouvellement ou un nouveau branchement ne remet rien à zéro.
     select coalesce(sum(r.request_count), 0) into v_utilisees
       from public.budget_bank_read r join public.budget_bank_connection c on c.id = r.connection_id
-     where c.household_id = v_c.household_id and c.account_use = v_c.account_use
-       and c.aspsp_name = v_c.aspsp_name and c.aspsp_country = v_c.aspsp_country
-       and (v_c.account_use = 'joint' or c.granted_by is not distinct from v_c.granted_by)
+     where c.household_id = v_c.household_id and c.aspsp_name = v_c.aspsp_name and c.aspsp_country = v_c.aspsp_country
+       and c.granted_by is not distinct from v_c.granted_by
        and not r.with_psu and r.started_at > p_now - interval '24 hours';
     if v_utilisees + v_cout > c_quota then
       return jsonb_build_object('status', 'lecture_hors_quota', 'used', v_utilisees);
@@ -206,9 +218,7 @@ declare
   v_nouvelles uuid[];
   v_compte record;
 begin
-  if p_read is null or p_now is null or p_outcome not in ('ok', 'partial', 'unreachable', 'rate_limited', 'lost_access', 'failed')
-     or p_requests is null or p_requests not between 0 and 1000 or p_fetches is null or p_fetches not between 0 and 1000
-     or p_pages is null or p_pages not between 0 and 1000 or p_with_psu is null then
+  if p_read is null or p_now is null then
     return jsonb_build_object('status', 'parametre_invalide');
   end if;
   -- Le foyer d'abord, comme partout ailleurs : le verrou se prend avant les lignes.
@@ -219,6 +229,17 @@ begin
     return jsonb_build_object('status', 'introuvable');
   end if;
   select * into v_c from public.budget_bank_connection where id = v_lecture.connection_id for update;
+
+  if p_outcome is null or p_outcome not in ('ok', 'partial', 'unreachable', 'rate_limited', 'lost_access', 'failed')
+     or p_requests is null or p_requests not between 0 and 1000 or p_fetches is null or p_fetches not between 0 and 1000
+     or p_pages is null or p_pages not between 0 and 1000 or p_with_psu is null then
+    update public.budget_bank_read
+       set outcome = 'failed', finished_at = p_now, request_count = least(greatest(coalesce(p_requests, 0), 0), 1000),
+           fetch_count = least(greatest(coalesce(p_fetches, 0), 0), 1000), pages = least(greatest(coalesce(p_pages, 0), 0), 1000),
+           with_psu = coalesce(p_with_psu, false)
+     where id = p_read;
+    return jsonb_build_object('status', 'parametre_invalide');
+  end if;
 
   if p_outcome in ('ok', 'partial') then
     begin
@@ -242,7 +263,7 @@ begin
                            and (pg_catalog.jsonb_typeof(e.value -> 'balance' -> 'pending_charge_ids') <> 'array'
                                 or exists (
                                   select 1 from pg_catalog.jsonb_array_elements_text(e.value -> 'balance' -> 'pending_charge_ids') x
-                                   where x !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                                   where x !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
                                       or not exists (select 1 from public.budget_charge ch
                                                       where ch.id = x::uuid and ch.household_id = v_c.household_id)))))
                   or (e.value -> 'balance' is not null and pg_catalog.jsonb_typeof(e.value -> 'balance') not in ('object', 'null')))
@@ -266,10 +287,12 @@ begin
     end if;
 
     -- Le suivi d'un perso part de son premier branchement chez cette banque : un renouvellement ne le fait pas reculer.
-    select min(c.created_at) into v_depuis
-      from public.budget_bank_connection c
-     where c.household_id = v_c.household_id and c.account_use = v_c.account_use and c.aspsp_name = v_c.aspsp_name
-       and c.aspsp_country = v_c.aspsp_country and c.granted_by is not distinct from v_c.granted_by;
+    with recursive chaine (id, supersedes_id, created_at) as (
+      select c.id, c.supersedes_id, c.created_at from public.budget_bank_connection c where c.id = v_c.id
+      union all
+      select c.id, c.supersedes_id, c.created_at from public.budget_bank_connection c join chaine on c.id = chaine.supersedes_id
+    )
+    select min(created_at) into v_depuis from chaine;
     v_suivi_depuis := case v_c.account_use
       when 'joint' then (select p.tracking_from from public.budget_plan p where p.household_id = v_c.household_id)
       else (v_depuis at time zone 'Europe/Paris')::date - ((extract(day from v_depuis at time zone 'Europe/Paris'))::int - 1)

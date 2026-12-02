@@ -604,9 +604,9 @@ def test_le_quota_survit_au_debranchement_et_au_nouveau_branchement(scene: Scene
     scene.moi(scene.f.sam)
     version = scene.etat(ancienne)[1]
     assert scene.appel("select public.budget_debranche(%s, %s)", ancienne, version)["status"] == "ok"
-    nouvelle, _ = scene.branche(scene.f.lea, comptes=[compte(7)])
+    nouvelle, _ = scene.branche(scene.f.sam, comptes=[compte(7)])
     a_l_instant(scene, 1500)
-    assert reserve(scene, scene.f.lea, nouvelle)["status"] == "lecture_hors_quota"
+    assert reserve(scene, scene.f.sam, nouvelle)["status"] == "lecture_hors_quota"
 
 
 def test_une_banque_qui_limite_le_debit_n_est_plus_lue_sans_la_personne(scene: Scene) -> None:
@@ -672,3 +672,57 @@ def test_un_nombre_d_en_attente_mal_forme_est_refuse(scene: Scene) -> None:
     lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
     compte_lu = du_compte(comptes[0], [], pending="beaucoup")
     assert range_(scene, lecture, [compte_lu], personne=scene.f.sam) == {"status": "parametre_invalide"}
+
+
+def test_un_tour_planifie_ne_se_repete_pas_dans_son_creneau(scene: Scene) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    premier = UUID(service(scene, connexion, "morning")["read_id"])
+    range_(scene, premier, [du_compte(comptes[0], [])], role="service_role")
+    assert service(scene, connexion, "morning", 600) == {"status": "tour_deja_fait"}
+    assert service(scene, connexion, "evening", 600)["status"] == "ok"
+    assert service(scene, connexion, "morning", 6 * 3600)["status"] == "ok"
+
+
+def test_le_quota_est_partage_entre_le_joint_et_le_perso_d_une_personne(scene: Scene) -> None:
+    joint, comptes = scene.branche(scene.f.sam)
+    perso, _ = scene.branche(scene.f.sam, usage="personal", comptes=[compte(3)])
+    lis_deux_requetes(scene, joint, comptes, 0)
+    lis_deux_requetes(scene, joint, comptes, 700)
+    a_l_instant(scene, 1500)
+    assert reserve(scene, scene.f.sam, perso)["status"] == "lecture_hors_quota"
+
+
+def test_le_blocage_d_une_banque_suit_un_nouveau_branchement(scene: Scene) -> None:
+    ancienne, _ = scene.branche(scene.f.sam)
+    lecture = UUID(service(scene, ancienne, "morning")["read_id"])
+    range_(scene, lecture, [], issue="rate_limited", role="service_role")
+    scene.moi(scene.f.sam)
+    version = scene.etat(ancienne)[1]
+    assert scene.appel("select public.budget_debranche(%s, %s)", ancienne, version)["status"] == "ok"
+    nouvelle, _ = scene.branche(scene.f.sam, comptes=[compte(7)])
+    a_l_instant(scene, 1000)
+    assert reserve(scene, scene.f.sam, nouvelle)["status"] == "lecture_bloquee"
+    assert service(scene, nouvelle, "evening", 1000)["status"] == "lecture_bloquee"
+
+
+def test_un_identifiant_de_charge_en_majuscules_est_accepte_s_il_existe(scene: Scene) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    inconnu = str(uuid4()).upper()
+    lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
+    solde_lu = {**solde(), "pending_charge_ids": [inconnu]}
+    resultat = range_(scene, lecture, [du_compte(comptes[0], [], balance=solde_lu)], personne=scene.f.sam)
+    assert resultat == {"status": "parametre_invalide"}
+
+
+@pytest.mark.parametrize(
+    "issue, requetes",
+    [("inconnue", 2), ("ok", 5000), ("ok", -1)],
+)
+def test_un_parametre_mal_forme_ferme_la_lecture_en_echec(scene: Scene, issue: str, requetes: int) -> None:
+    connexion, comptes = scene.branche(scene.f.sam)
+    lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
+    resultat = range_(
+        scene, lecture, [du_compte(comptes[0], [])], issue=issue, requetes=requetes, personne=scene.f.sam
+    )
+    assert resultat == {"status": "parametre_invalide"}
+    assert etat(scene, lecture)[0] == "failed"
