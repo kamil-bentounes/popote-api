@@ -34,6 +34,7 @@ ETIQUETTE_PAIRE_DE_CODE = b"popote/code-paire/v1\x00"
 ETIQUETTE_COUPLE_DE_CONNEXION = b"popote/connexion-couple/v1\x00"
 # Le code se protège par une clé dérivée du poivre (`login-code/v1`), jamais par le poivre lui-même.
 ETIQUETTE_DU_CODE = b"popote/login-code/v1\x00"
+ETIQUETTE_CODE_D_INVITATION = b"popote/code-invitation/v1\x00"
 # Une requête sans adresse (relais absent ou invalide) : une clé commune, jamais « personne ».
 IP_ABSENTE = "sans-ip"
 PREFIXE_IPV6 = 64  # une IPv6 se regroupe par /64 : un foyer reçoit au moins un /64 (B12)
@@ -117,10 +118,17 @@ class Empreintes:
             raise PoivreAbsentError
         return cle
 
-    def cle_lien_requise(self, empreinte_du_lien: bytes) -> bytes:
-        """La clé de limite d'un lien d'invitation : un HMAC de son empreinte (la table des limites ne garde
-        donc jamais l'empreinte elle-même)."""
-        cle = self._hmac(ETIQUETTE_LIEN, empreinte_du_lien.hex())
+    def cle_lien_requise(self, lien: UUID) -> bytes:
+        """La clé de limite d'un lien d'invitation : un HMAC de son identifiant, que le remplacement du jeton
+        ne change pas (un hôte ne remet pas les compteurs à zéro en changeant le lien)."""
+        cle = self._hmac(ETIQUETTE_LIEN, str(lien))
+        if cle is None:
+            raise PoivreAbsentError
+        return cle
+
+    def cle_de_code_d_invitation_requise(self, lien: UUID) -> bytes:
+        """La clé de compte des codes d'un lien : un HMAC de son identifiant, que le renvoi ne change pas."""
+        cle = self._hmac(ETIQUETTE_CODE_D_INVITATION, str(lien))
         if cle is None:
             raise PoivreAbsentError
         return cle
