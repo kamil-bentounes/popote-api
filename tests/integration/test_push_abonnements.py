@@ -1,6 +1,7 @@
 """Les abonnements push en base (0173) : rattachés à la session, bornés, jamais repris sans preuve."""
 
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import UUID, uuid4
@@ -198,18 +199,26 @@ def test_la_liste_ne_montre_que_les_miens_du_plus_recent_au_plus_ancien_sans_tro
 ) -> None:
     enregistre(lea, fabrique.session(lea.id).id)
     cree = [enregistre(sam, fabrique.session(sam.id).id)[0] for _ in range(4)]
-    fabrique.admin.execute(
-        "update public.push_subscription set created_at = '2026-11-01 10:00:00+00' where person_id = %s",
-        (sam.id,),
-    )
+    for rang, identifiant in enumerate(cree):
+        fabrique.admin.execute(
+            "update public.push_subscription set created_at = '2026-11-01 10:00:00+00'::timestamptz"
+            " + make_interval(mins => %s) where id = %s",
+            (rang if rang < 2 else 0, identifiant),
+        )
     page, suite = comme(sam.id, LISTE, 3, None, None), None
     assert len(page) == 3
     dernier = page[-1]
     suite = comme(sam.id, LISTE, 3, dernier[2], dernier[0])
     vus = [ligne[0] for ligne in page + suite]
+    attendu = [
+        ligne[0]
+        for ligne in fabrique.admin.execute(
+            "select id from public.push_subscription where person_id = %s order by created_at desc, id desc",
+            (sam.id,),
+        ).fetchall()
+    ]
+    assert vus == attendu
     assert sorted(vus) == sorted(cree)
-    assert len(set(vus)) == 4
-    assert vus == sorted(vus, reverse=True)
 
 
 def test_un_curseur_a_moitie_nul_ou_une_page_trop_grande_est_refuse(
@@ -324,3 +333,33 @@ def test_des_inscriptions_simultanees_ne_depassent_jamais_cinq_et_ne_doublent_ja
         resultats = list(pool.map(lambda s: enregistre(sam, s, point), autres))
     assert all(etat == "cree" for _, etat in resultats)
     assert len(lignes(fabrique, sam)) == 1
+
+
+def test_une_fermeture_de_session_qui_arrive_pendant_l_enregistrement_ne_laisse_aucun_abonnement(
+    fabrique: Fabrique, sam: Personne
+) -> None:
+    session = fabrique.session(sam.id)
+    with connecte(DSN_API) as fermeture:
+        fermeture.execute("set local role authenticated")
+        fermeture.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": str(sam.id), "role": "authenticated"}),),
+        )
+        fermeture.execute("select public.ferme_un_appareil(%s, null)", (session.id,))
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            tentative = pool.submit(enregistre, sam, session.id)
+            time.sleep(0.4)
+            fermeture.commit()
+            assert tentative.result(timeout=10) == (None, "session_inconnue")
+    assert lignes(fabrique, sam) == []
+
+
+def test_des_cles_nulles_ne_contournent_pas_la_preuve_de_possession(
+    fabrique: Fabrique, sam: Personne, lea: Personne
+) -> None:
+    point = adresse()
+    ancien, _ = enregistre(sam, fabrique.session(sam.id).id, point)
+    session = fabrique.session(lea.id)
+    for cles in ((None, AUTH), (LOT, None), (None, None)):
+        assert comme(lea.id, ENREGISTRE, point, cles[0], cles[1], session.id) == [(None, "conflit")]
+    assert [ligne[0] for ligne in lignes(fabrique, sam)] == [ancien]

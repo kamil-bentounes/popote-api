@@ -75,13 +75,17 @@ begin
   else
     perform private.verrouille_la_personne(v_person);
   end if;
-  if not exists (select 1 from public.login_session s where s.id = p_session and s.person_id = v_person
-                  and s.revoked_at is null and s.expires_at > pg_catalog.now() and s.absolute_expires_at > pg_catalog.now()) then
+  -- `for no key update` : une fermeture de session qui arrive en même temps attend la fin de l'enregistrement, et son déclencheur retire alors
+  -- la ligne ; sans lui l'abonnement resterait attaché à une session fermée.
+  perform 1 from public.login_session s where s.id = p_session and s.person_id = v_person
+     and s.revoked_at is null and s.expires_at > pg_catalog.now() and s.absolute_expires_at > pg_catalog.now()
+   for no key update;
+  if not found then
     return query select null::uuid, 'session_inconnue'::text;
     return;
   end if;
   -- 3. Preuve de possession : le MÊME triplet (adresse, p256dh, auth). Sans lui, personne ne reprend l'abonnement d'un autre.
-  if v_existe and v_autre.person_id <> v_person and (v_autre.p256dh <> p_p256dh or v_autre.auth <> p_auth) then
+  if v_existe and v_autre.person_id <> v_person and (v_autre.p256dh is distinct from p_p256dh or v_autre.auth is distinct from p_auth) then
     return query select null::uuid, 'conflit'::text;
     return;
   end if;
@@ -103,7 +107,9 @@ begin
   if v_existe and v_autre.person_id = v_person then
     update public.push_subscription ps set session_id = p_session, p256dh = p_p256dh, auth = p_auth
      where ps.id = v_autre.id returning ps.id into v_id;
-  else
+  end if;
+  -- Nouvelle adresse, ou adresse retirée entre la lecture et les verrous : on l'inscrit.
+  if v_id is null then
     insert into public.push_subscription as ps (person_id, session_id, endpoint, endpoint_sha256, p256dh, auth)
     values (v_person, p_session, p_endpoint, v_hash, p_p256dh, p_auth) returning ps.id into v_id;
   end if;
