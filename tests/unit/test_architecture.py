@@ -681,3 +681,52 @@ def test_le_controle_attrape_une_capture_de_variables_locales(source: str) -> No
 def test_le_controle_laisse_passer_la_configuration_sure_de_sentry() -> None:
     source = SENTRY + SENTRY_SUR + ")\nimport traceback\ntraceback.TracebackException(a, b, c)"
     assert captures_de_variables_locales(source) == []
+
+
+def fautes_du_client_banque(source: str) -> list[str]:
+    """Ce que le client de la banque ne fait jamais : suivre une redirection, lire l'environnement, payer."""
+    fautes = []
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.Call) and getattr(noeud.func, "attr", getattr(noeud.func, "id", "")) in (
+            "AsyncClient",
+            "Client",
+        ):
+            reglages = {
+                k.arg: isinstance(k.value, ast.Constant) and k.value.value is False for k in noeud.keywords
+            }
+            fautes += [nom for nom in ("follow_redirects", "trust_env") if not reglages.get(nom)]
+        if isinstance(noeud, ast.Constant) and isinstance(noeud.value, str) and "payments" in noeud.value:
+            fautes.append("payments")
+    return fautes
+
+
+def clients_de_la_banque() -> list[Path]:
+    return sorted((SRC / "infra").glob("banque*.py"))
+
+
+@pytest.mark.parametrize("chemin", clients_de_la_banque(), ids=lambda c: c.name)
+def test_le_client_de_la_banque_ne_suit_rien_ne_lit_pas_l_environnement_et_ne_paie_pas(chemin: Path) -> None:
+    assert fautes_du_client_banque(chemin.read_text()) == []
+
+
+def test_le_controle_du_client_de_la_banque_voit_les_deux_modules() -> None:
+    assert {c.name for c in clients_de_la_banque()} >= {"banque.py", "banque_enable.py"}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "httpx.AsyncClient(follow_redirects=True)",
+        "httpx.AsyncClient()",
+        "httpx.AsyncClient(follow_redirects=False)",
+        "httpx.AsyncClient(trust_env=flag)",
+        "httpx.AsyncClient(trust_env=True)",
+        "client.post('/payments', json=x)",
+    ],
+)
+def test_le_controle_attrape_un_client_de_banque_qui_suit_lit_ou_paie(source: str) -> None:
+    assert fautes_du_client_banque(source) != []
+
+
+def test_le_controle_laisse_passer_un_client_de_banque_sobre() -> None:
+    assert fautes_du_client_banque("httpx.AsyncClient(follow_redirects=False, trust_env=False)") == []
