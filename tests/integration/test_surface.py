@@ -28,6 +28,7 @@ TABLES = [
     "public.webauthn_user",
     "public.webauthn_credential",
     "public.webauthn_challenge",
+    "public.compte_a_supprimer",
 ]
 
 I7 = ", integer" * 7
@@ -102,6 +103,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
+    "private.revoque_les_liens_de(uuid)": set(),
+    "private.sort_du_foyer(uuid)": set(),
+    "private.efface_le_compte(uuid, boolean)": set(),
+    "private.refuse_un_profil_en_suppression()": set(),
+    "public.comptes_a_supprimer(integer)": {"service_role"},
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),
     "public.demande_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
