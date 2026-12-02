@@ -1,7 +1,7 @@
 """Les clés d'un abonnement push, vérifiées avant d'être rangées (RFC 8291 § 3.1 et § 3.2)."""
 
 import base64
-import binascii
+import math
 import re
 from typing import Final
 
@@ -17,15 +17,14 @@ class CleInvalide(ValueError):
 
 
 def _decode(texte: object, octets: int) -> bytes:
-    # Base64url sans remplissage : l'alphabet standard et le `=` sont refusés, la taille se déduit du texte.
-    if not isinstance(texte, str) or BASE64_URL.fullmatch(texte) is None or len(texte) % 4 == 1:
+    # Base64url sans remplissage, sous sa seule écriture canonique : un même secret ne s'écrit pas de
+    # plusieurs façons (les bits de fin sont nuls), sinon l'unicité des abonnements se contournerait.
+    longueur = math.ceil(octets * 4 / 3)
+    if not isinstance(texte, str) or len(texte) != longueur or BASE64_URL.fullmatch(texte) is None:
         raise CleInvalide("base64url sans remplissage attendu")
-    try:
-        brut = base64.urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
-    except (binascii.Error, ValueError) as erreur:
-        raise CleInvalide("base64url sans remplissage attendu") from erreur
-    if len(brut) != octets:
-        raise CleInvalide(f"{octets} octets attendus")
+    brut = base64.urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
+    if len(brut) != octets or base64.urlsafe_b64encode(brut).decode("ascii").rstrip("=") != texte:
+        raise CleInvalide(f"{octets} octets attendus, écrits sous leur forme canonique")
     return brut
 
 

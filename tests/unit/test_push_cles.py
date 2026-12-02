@@ -61,3 +61,23 @@ def test_le_message_d_erreur_ne_contient_pas_la_valeur() -> None:
     with pytest.raises(CleInvalide) as erreur:
         decode_auth(secret)
     assert secret not in str(erreur.value)
+
+
+def test_un_secret_n_a_qu_une_ecriture() -> None:
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    canonique = b64(bytes(range(16)))
+    rang = alphabet.index(canonique[-1])
+    # Le dernier caractère porte 2 bits utiles et 4 de bourrage : seule l'écriture à bourrage nul passe.
+    memes_bits_utiles = [c for c in alphabet if alphabet.index(c) >> 4 == rang >> 4 and c != canonique[-1]]
+    assert len(memes_bits_utiles) == 15
+    for c in memes_bits_utiles:
+        with pytest.raises(CleInvalide):
+            decode_auth(canonique[:-1] + c)
+    assert decode_auth(canonique) == bytes(range(16))
+
+
+def test_un_texte_enorme_est_refuse_sans_etre_decode() -> None:
+    with pytest.raises(CleInvalide):
+        decode_p256dh("A" * 1_000_000)
+    with pytest.raises(CleInvalide):
+        decode_auth("A" * 1_000_000)
