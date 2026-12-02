@@ -1,6 +1,6 @@
 """Les gestes sur un virement : « C'est fait », « Pas encore fait », « Lui rappeler ».
 
-Chaque route est un appel de fonction SQL (0171) qui rend un statut ; ce module le traduit en HTTP. La
+Chaque route est un appel de fonction SQL (0178) qui rend un statut ; ce module le traduit en HTTP. La
 réponse rend le virement tel que `GET /me/budget` le lit : l'écran se met à jour sans relire l'état.
 """
 
