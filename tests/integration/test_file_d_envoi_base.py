@@ -1,4 +1,4 @@
-"""0.4ter F1b (base) : la migration 0176, la file d'envoi des mails qui comptent, contre la base locale."""
+"""0.4ter F1b (base) : la migration 0177, la file d'envoi des mails qui comptent, contre la base locale."""
 
 # ruff: noqa: E501
 

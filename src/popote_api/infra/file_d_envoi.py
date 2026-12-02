@@ -1,6 +1,6 @@
 """La file d'envoi des mails qui comptent (0.4ter F1b) : vider ce que la base a mis en file.
 
-La fonction d'effet écrit la ligne dans sa propre transaction (`private.met_en_file`, migration 0176) : rien
+La fonction d'effet écrit la ligne dans sa propre transaction (`private.met_en_file`, migration 0177) : rien
 ne se perd entre la validation et l'envoi. Ce module la vide APRÈS la réponse d'une route et pendant la tâche
 quotidienne : une prise globale et bornée (`prend_les_mails`, les identifiants qu'une route vient d'écrire ne
 font que passer en tête), un envoi par ligne, puis `confirme_l_envoi` ou `echec_d_envoi`.
