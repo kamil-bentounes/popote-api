@@ -133,6 +133,13 @@ class Empreintes:
             raise PoivreAbsentError
         return cle
 
+    def cle_de_code_d_invitation_requise(self, lien: UUID) -> bytes:
+        """La clé de compte des codes d'un lien : un HMAC de son identifiant, que le renvoi ne change pas."""
+        cle = self._hmac(ETIQUETTE_CODE_D_INVITATION, str(lien))
+        if cle is None:
+            raise PoivreAbsentError
+        return cle
+
     def protege_l_empreinte_d_une_requete(self, empreinte: str) -> str:
         """L'empreinte d'une requête dont le corps porte une donnée personnelle, en HMAC du poivre.
 
