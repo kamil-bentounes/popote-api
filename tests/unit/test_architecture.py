@@ -36,6 +36,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
+    # est appelée entre deux transactions, jamais dans l'une d'elles (K5c).
+    "api/budget_lecture.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
