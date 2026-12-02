@@ -1,4 +1,7 @@
+import base64
+import binascii
 import re
+from dataclasses import dataclass, field
 from enum import StrEnum
 from functools import lru_cache
 from ipaddress import ip_address
@@ -119,6 +122,39 @@ class MailProvider(StrEnum):
     aucun = "aucun"  # aucun envoi : le code de connexion et les invitations sont inopérants (le défaut)
     local = "local"  # une boîte en mémoire (`BoiteDeTest`) : local seulement
     scaleway = "scaleway"  # l'envoi réel par Scaleway Transactional Email (`infra/mail_scaleway.py`)
+
+
+class BankProvider(StrEnum):
+    aucun = "aucun"  # aucune banque : chaque appel lève `BanqueIndisponible` (le défaut)
+    enable_banking = "enable_banking"  # Enable Banking, par `infra/banque_enable.py`
+    faux = "faux"  # le faux prestataire des tests : local seulement
+
+
+# Une valeur que le coffre de secrets n'a pas résolue reste la référence : elle ne doit jamais servir de clé.
+MARQUE_D_UNE_REFERENCE_NON_RESOLUE = "@Microsoft.KeyVault("
+OCTETS_D_UNE_CLE_DE_BANQUE = 32
+
+
+@dataclass(frozen=True)
+class ReglagesBanque:
+    """Les réglages de la banque décodés ; les secrets n'entrent pas dans `repr`."""
+
+    provider: BankProvider
+    base_url: str | None
+    app_id: UUID | None
+    private_key: bytes | None = field(repr=False)
+    vault_key: bytes | None = field(repr=False)
+    vault_key_id: int
+    vault_key_previous: bytes | None = field(repr=False)
+    vault_key_previous_id: int | None
+    dedupe_key: bytes | None = field(repr=False)
+
+
+def _decode_une_cle_de_banque(secret: SecretStr, nom: str) -> bytes:
+    try:
+        return base64.b64decode(secret.get_secret_value(), validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError(f"{nom} : du base64 est attendu.") from None
 
 
 class BreachCheck(StrEnum):
@@ -288,6 +324,108 @@ class Settings(BaseSettings):
     # Facultative pour l'instant : sans elle, l'adresse sert encore à `iss`, et chaque opération de compte
     # rend 503. Jamais sans l'adresse.
     supabase_secret_key: SecretStr | None = None
+
+    # La lecture des comptes bancaires (`infra/banque.py`). `aucun` : l'application démarre sans banque.
+    # `enable_banking` exige les secrets ci-dessous (tout ou rien). `faux` : local seulement ; seul lui admet
+    # une adresse de base (`bank_base_url`), pour viser le faux prestataire des tests.
+    bank_provider: BankProvider = BankProvider.aucun
+    bank_base_url: AnyHttpUrl | None = None
+    bank_app_id: UUID | None = None
+    # PEM PKCS8 de la clé privée de l'application, en base64 (Scaleway recommande ce codage pour une valeur
+    # multiligne). Sa taille et son type sont contrôlés à la construction du signataire (`jwt_banque.py`).
+    bank_private_key_b64: SecretStr | None = None
+    # Clés de chiffrement des secrets de la banque : 32 octets en base64, un identifiant de clé chacune. La
+    # précédente ne sert qu'à lire pendant une rotation.
+    bank_vault_key: SecretStr | None = None
+    bank_vault_key_id: int = Field(default=1, ge=0, le=255)
+    bank_vault_key_previous: SecretStr | None = None
+    bank_vault_key_previous_id: int | None = Field(default=None, ge=0, le=255)
+    # Clé HMAC des clés de dédoublonnage : elle ne se tourne jamais sans migration des clés existantes.
+    bank_dedupe_key: SecretStr | None = None
+
+    @field_validator(
+        "bank_base_url",
+        "bank_app_id",
+        "bank_private_key_b64",
+        "bank_vault_key",
+        "bank_vault_key_id",
+        "bank_vault_key_previous",
+        "bank_vault_key_previous_id",
+        "bank_dedupe_key",
+        mode="before",
+    )
+    @classmethod
+    def _reglage_de_banque_vide_vaut_absent(cls, valeur: object, info: ValidationInfo) -> object:
+        if isinstance(valeur, str) and MARQUE_D_UNE_REFERENCE_NON_RESOLUE in valeur:
+            raise ValueError(f"{info.field_name} : référence de secret non résolue.")
+        if valeur == "":
+            return 1 if info.field_name == "bank_vault_key_id" else None
+        return valeur
+
+    @field_validator("bank_vault_key", "bank_vault_key_previous", "bank_dedupe_key")
+    @classmethod
+    def _cle_de_banque_de_32_octets(cls, secret: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
+        nom = str(info.field_name)
+        if secret is not None and len(_decode_une_cle_de_banque(secret, nom)) != OCTETS_D_UNE_CLE_DE_BANQUE:
+            raise ValueError(f"{nom} : {OCTETS_D_UNE_CLE_DE_BANQUE} octets en base64 sont attendus.")
+        return secret
+
+    @field_validator("bank_private_key_b64")
+    @classmethod
+    def _cle_privee_de_banque_en_pem(cls, secret: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
+        if secret is None:
+            return secret
+        contenu = _decode_une_cle_de_banque(secret, str(info.field_name))
+        if not contenu.startswith(b"-----BEGIN "):
+            raise ValueError(f"{info.field_name} : le base64 d'un PEM est attendu.")
+        return secret
+
+    @model_validator(mode="after")
+    def _regle_la_banque(self) -> Self:
+        if self.bank_base_url is not None and self.bank_provider is not BankProvider.faux:
+            raise ValueError("bank_base_url : réservé à bank_provider=faux.")
+        if self.bank_provider is BankProvider.faux and self.env is not Env.local:
+            raise ValueError("bank_provider : « faux » est réservé à l'environnement local.")
+        if self.bank_provider is BankProvider.enable_banking:
+            manquants = [
+                nom
+                for nom in ("bank_app_id", "bank_private_key_b64", "bank_vault_key", "bank_dedupe_key")
+                if getattr(self, nom) is None
+            ]
+            if manquants:
+                raise ValueError(f"{', '.join(manquants)} : obligatoire avec bank_provider=enable_banking.")
+        decodees = {
+            nom: _decode_une_cle_de_banque(secret, nom)
+            for nom in ("bank_vault_key", "bank_vault_key_previous", "bank_dedupe_key")
+            if (secret := getattr(self, nom)) is not None
+        }
+        if len(set(decodees.values())) != len(decodees):
+            raise ValueError(
+                "bank_vault_key, bank_vault_key_previous et bank_dedupe_key : trois clés distinctes."
+            )
+        if (self.bank_vault_key_previous is None) != (self.bank_vault_key_previous_id is None):
+            raise ValueError("bank_vault_key_previous et son identifiant se posent ensemble.")
+        if self.bank_vault_key_previous_id == self.bank_vault_key_id:
+            raise ValueError("bank_vault_key_previous_id : doit différer de bank_vault_key_id.")
+        return self
+
+    @property
+    def banque(self) -> ReglagesBanque:
+        def octets(nom: str) -> bytes | None:
+            secret: SecretStr | None = getattr(self, nom)
+            return None if secret is None else _decode_une_cle_de_banque(secret, nom)
+
+        return ReglagesBanque(
+            provider=self.bank_provider,
+            base_url=None if self.bank_base_url is None else str(self.bank_base_url),
+            app_id=self.bank_app_id,
+            private_key=octets("bank_private_key_b64"),
+            vault_key=octets("bank_vault_key"),
+            vault_key_id=self.bank_vault_key_id,
+            vault_key_previous=octets("bank_vault_key_previous"),
+            vault_key_previous_id=self.bank_vault_key_previous_id,
+            dedupe_key=octets("bank_dedupe_key"),
+        )
 
     @field_validator("supabase_url", "supabase_secret_key", mode="before")
     @classmethod
