@@ -28,6 +28,7 @@ TABLES = [
     "public.webauthn_user",
     "public.webauthn_credential",
     "public.webauthn_challenge",
+    "public.mail_outbox",
 ]
 
 I7 = ", integer" * 7
@@ -278,6 +279,19 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     (
         "private.marque_la_reauth_par_cle(bytea, uuid, bigint, bigint, boolean, boolean, timestamptz, text)"
     ): set(),
+    "public.prend_les_mails(integer, uuid[])": {"popote_api"},
+    "public.confirme_l_envoi(uuid, text)": {"popote_api"},
+    "public.echec_d_envoi(uuid)": {"popote_api"},
+    "public.remet_en_file(uuid)": {"popote_api"},
+    "public.remet_en_file_les_abandonnes(timestamptz)": {"popote_api"},
+    "private.met_en_file(text, uuid, uuid[], jsonb, text, timestamptz)": set(),
+    "private.prend_les_mails(integer, uuid[], timestamptz)": set(),
+    "private.echec_d_envoi(uuid, timestamptz)": set(),
+    "private.remet_en_file(uuid, timestamptz)": set(),
+    "private.remet_en_file_les_abandonnes(timestamptz, timestamptz, integer)": set(),
+    "private.efface_les_mails_de(uuid)": set(),
+    "private.purge_mail_outbox(timestamptz, integer)": set(),
+    "private.purge_mail_outbox()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

@@ -36,6 +36,8 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
+    "infra/file_d_envoi.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

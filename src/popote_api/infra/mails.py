@@ -222,17 +222,17 @@ class EnvoiMail(Protocol):
     async def envoie_l_avis(self, message: MessageAvis) -> None:
         """Lève `MailIndisponible` si le message n'est pas parti."""
 
-    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
-        """Lève `MailIndisponible` si le message n'est pas parti."""
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> str | None:
+        """L'identifiant du mail chez le fournisseur, s'il en donne un ; lève `MailIndisponible` sinon."""
 
-    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
-        """Lève `MailIndisponible` si le message n'est pas parti."""
+    async def envoie_le_retrait(self, message: MessageRetrait) -> str | None:
+        """L'identifiant du mail chez le fournisseur, s'il en donne un ; lève `MailIndisponible` sinon."""
 
-    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
-        """Lève `MailIndisponible` si le message n'est pas parti."""
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> str | None:
+        """L'identifiant du mail chez le fournisseur, s'il en donne un ; lève `MailIndisponible` sinon."""
 
-    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
-        """Lève `MailIndisponible` si le message n'est pas parti."""
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> str | None:
+        """L'identifiant du mail chez le fournisseur, s'il en donne un ; lève `MailIndisponible` sinon."""
 
 
 @dataclass(slots=True)
@@ -262,21 +262,25 @@ class BoiteDeTest:
         self._verifie_la_panne()
         self.avis.append(message)
 
-    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> str | None:
         self._verifie_la_panne()
         self.demandes_de_lien.append(message)
+        return None
 
-    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
+    async def envoie_le_retrait(self, message: MessageRetrait) -> str | None:
         self._verifie_la_panne()
         self.retraits.append(message)
+        return None
 
-    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> str | None:
         self._verifie_la_panne()
         self.departs.append(message)
+        return None
 
-    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> str | None:
         self._verifie_la_panne()
         self.rappels.append(message)
+        return None
 
     def _verifie_la_panne(self) -> None:
         if self.en_panne:
@@ -295,16 +299,16 @@ class MailAbsent:
     async def envoie_l_avis(self, message: MessageAvis) -> None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
-    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> str | None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
-    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
+    async def envoie_le_retrait(self, message: MessageRetrait) -> str | None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
-    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> str | None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
-    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> str | None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
 
@@ -331,21 +335,22 @@ class EnvoiParEnveloppe(ABC):
     async def envoie_l_avis(self, message: MessageAvis) -> None:
         await self._transmet(textes.enveloppe_de_l_avis(message, self._origine_publique))
 
-    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
-        await self._transmet(textes.enveloppe_de_la_demande_de_lien(message, self._origine_publique))
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> str | None:
+        return await self._transmet(textes.enveloppe_de_la_demande_de_lien(message, self._origine_publique))
 
-    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
-        await self._transmet(textes.enveloppe_du_retrait(message, self._origine_publique))
+    async def envoie_le_retrait(self, message: MessageRetrait) -> str | None:
+        return await self._transmet(textes.enveloppe_du_retrait(message, self._origine_publique))
 
-    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
-        await self._transmet(textes.enveloppe_du_depart_de_l_autre(message, self._origine_publique))
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> str | None:
+        return await self._transmet(textes.enveloppe_du_depart_de_l_autre(message, self._origine_publique))
 
-    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
-        await self._transmet(textes.enveloppe_du_rappel_d_effacement(message, self._origine_publique))
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> str | None:
+        return await self._transmet(textes.enveloppe_du_rappel_d_effacement(message, self._origine_publique))
 
     @abstractmethod
-    async def _transmet(self, enveloppe: Enveloppe) -> None:
-        """Lève `MailIndisponible` si l'enveloppe n'est pas partie."""
+    async def _transmet(self, enveloppe: Enveloppe) -> str | None:
+        """L'identifiant du mail chez le fournisseur, s'il en donne un. Lève `MailIndisponible` si l'enveloppe
+        n'est pas partie."""
 
 
 def cree_envoi_mail(reglages: Settings) -> EnvoiMail:
