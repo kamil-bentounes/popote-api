@@ -774,6 +774,10 @@ aléa de 64 caractères à toutes les classes, jeté) ; `email_exists` à la cr�
 le compte puis on reprend ou on rend `409`, jamais `500` ; (8) **une seule transaction** (`accepte_invitation`, § 4.22) : lien,
 code, profil, session, événements. `429` + `Retry-After`.
 
+- **Session facultative (A5, 3)** : la route lit le cookie sans l'exiger (`session_courante` serait un `401`) ; un cookie absent,
+  mal formé, fermé ou échu vaut le chemin anonyme. **Cookie valide** : la personne doit être le compte de l'adresse invitée, sinon
+  `409 session_differente` ; si elle a déjà un foyer, `409 deja_dans_un_foyer` ; sans foyer elle rejoint, sans appel à Auth, et sa
+  session présentée est révoquée (B22). L'ordre des contrôles reste : lien, code de secours s'il est exigé, puis les `409`.
 - **Leçon 3 : l'appel à Auth précède la transaction, et une erreur ne brûle rien.** Si la transaction échoue, le lien et le code
   restent valables ; le compte créé est un orphelin sans profil que la tentative suivante **reprend**. Auth en panne : `503` +
   `Retry-After`, lien intact. Il n'y a plus de compensation (`compte_orphelin_a_nettoyer` a disparu).

@@ -15,7 +15,8 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from _fabrique import Fabrique
+from _client import NOM_DU_COOKIE
+from _fabrique import Fabrique, SessionDeTest
 from pydantic import SecretStr
 from test_auth_admin_local import ENV_LOCAL
 from test_connexion import ECRITURE, Banc
@@ -190,6 +191,13 @@ class Cadre:
 
     async def accepte(self, jeton: str, **plus: Any) -> httpx.Response:
         return await self.post(ACCEPTATION, {"token": jeton} | plus)
+
+    async def accepte_avec_la_session(
+        self, jeton: str, session: SessionDeTest, **plus: Any
+    ) -> httpx.Response:
+        return await self.post(
+            ACCEPTATION, {"token": jeton} | plus, Cookie=f"{NOM_DU_COOKIE}={session.jeton}"
+        )
 
     async def inspecte(self, jeton: str) -> httpx.Response:
         return await self.post(INSPECTION, {"token": jeton})

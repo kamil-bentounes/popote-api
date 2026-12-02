@@ -32,7 +32,7 @@ from popote_api.infra.db import Base, Curseur
 from popote_api.security.appareil import resume_agent
 from popote_api.security.code_de_connexion import Courrier
 from popote_api.security.codes import VIE_DU_CODE_S, code_neuf
-from popote_api.security.connexion import Ouverte
+from popote_api.security.connexion import Ouverte, empreinte_presentee
 from popote_api.security.empreintes import Empreintes
 from popote_api.security.jeton import FORME_DU_JETON, jeton_neuf
 
@@ -92,11 +92,32 @@ class CompteExistant:
 
 
 @dataclass(frozen=True, slots=True)
+class SessionDifferente:
+    """La session présentée n'est pas celle du compte de l'adresse invitée : le lien n'est pas consommé."""
+
+
+@dataclass(frozen=True, slots=True)
+class DejaDansUnFoyer:
+    """La personne de la session présentée est déjà membre d'un foyer : le lien n'est pas consommé."""
+
+
+@dataclass(frozen=True, slots=True)
 class Occupee:
     """Un autre lien vise la même adresse, ou le compte est en cours de suppression : réessayer."""
 
 
-Resultat = Ouverte | Bloquee | Inconnue | LienRefuse | CodeIncorrect | FoyerComplet | CompteExistant | Occupee
+Resultat = (
+    Ouverte
+    | Bloquee
+    | Inconnue
+    | LienRefuse
+    | CodeIncorrect
+    | FoyerComplet
+    | CompteExistant
+    | SessionDifferente
+    | DejaDansUnFoyer
+    | Occupee
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +341,13 @@ def _refus_du_compte(compte: Compte | None) -> CompteExistant | Occupee | None:
     return Occupee() if compte.en_suppression else None
 
 
+async def _personne_de_la_session(curseur: Curseur, empreinte: bytes) -> UUID | None:
+    """La personne d'une session ouverte (lecture sans écriture ni verrou), qu'elle ait un foyer ou non."""
+    await curseur.execute("select person_id from public.lit_la_session(%s)", (empreinte,))
+    ligne = await curseur.fetchone()
+    return None if ligne is None else ligne["person_id"]
+
+
 async def _compte_de(base: Base, adresse: str) -> Compte | None:
     async with base.service() as curseur:
         return await lit_le_compte(curseur, adresse)
@@ -335,12 +363,14 @@ async def accepte(
     first_name: str | None,
     code_request_id: UUID | None,
     code: str | None,
+    jeton_de_session: str | None,
     ip: str | None,
     agent: str | None,
     request_id: str | None,
 ) -> Resultat:
-    """Les huit étapes. Lève `PoivreAbsentError`, `AuthIndisponible` et les erreurs de la base ; les autres
-    issues se rendent. `first_name` est déjà filtré par `prenom_valide`."""
+    """Les huit étapes. `jeton_de_session` : le cookie présenté, s'il y en a un (un cookie invalide ou fermé
+    vaut pas de cookie : chemin anonyme). Lève `PoivreAbsentError`, `AuthIndisponible` et les erreurs de la
+    base ; les autres issues se rendent. `first_name` est déjà filtré par `prenom_valide`."""
     cle_ip = empreintes.cle_ip_requise(ip)
     empreinte = empreinte_du_lien(jeton)
     # (1) à (6) : une transaction courte, validée avant tout appel externe (les compteurs survivent).
@@ -376,6 +406,25 @@ async def accepte(
         if adresse is None:  # le lien a fini entre la lecture et ici
             return Inconnue()
         compte = await lit_le_compte(curseur, adresse)
+        presentee = empreinte_presentee(jeton_de_session)
+        connectee = None if presentee is None else await _personne_de_la_session(curseur, presentee)
+    if connectee is not None:
+        # Session valide : la personne est celle de l'adresse invitée, sans foyer ; elle rejoint sans Auth.
+        if compte is None or compte.id != connectee:
+            return SessionDifferente()
+        if compte.a_un_profil:
+            return DejaDansUnFoyer()
+        return await _termine(
+            base,
+            empreinte,
+            connectee,
+            first_name,
+            preuve if lien.par_l_hote else None,
+            reprise=False,
+            ancienne=presentee,
+            agent=agent,
+            request_id=request_id,
+        )
     refus_du_compte = _refus_du_compte(compte)
     if refus_du_compte is not None:
         return refus_du_compte
@@ -406,6 +455,7 @@ async def accepte(
             first_name,
             preuve if lien.par_l_hote else None,
             reprise=reprise,
+            ancienne=None,
             agent=agent,
             request_id=request_id,
         )
@@ -440,6 +490,7 @@ async def _termine(
     preuve: Preuve | None,
     *,
     reprise: bool,
+    ancienne: bytes | None,
     agent: str | None,
     request_id: str | None,
 ) -> Resultat:
@@ -456,7 +507,7 @@ async def _termine(
                 empreinte_de_session,
                 appareil.navigateur,
                 appareil.systeme,
-                None,
+                ancienne,
                 preuve.code_request_id if preuve else None,
                 preuve.cle_de_compte if preuve else None,
                 preuve.empreinte if preuve else None,
@@ -475,6 +526,8 @@ async def _termine(
             return CodeIncorrect()
         case "foyer_complet":
             return FoyerComplet()
+        case "a_deja_un_profil" if ancienne is not None:
+            return DejaDansUnFoyer()
         case "a_deja_un_profil" | "adresse_differente" | "compte_refuse":
             return CompteExistant()
         case _:
