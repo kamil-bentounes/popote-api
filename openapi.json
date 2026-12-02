@@ -1,6 +1,231 @@
 {
   "components": {
     "schemas": {
+      "AFaireParMoi": {
+        "properties": {
+          "advances_to_confirm": {
+            "description": "Les avances dites pour moi, à confirmer (forme de C8).",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Advances To Confirm",
+            "type": "array"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropositionAFaire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La proposition de l'autre que je dois accepter ou refuser."
+          }
+        },
+        "required": [
+          "proposal",
+          "advances_to_confirm"
+        ],
+        "title": "AFaireParMoi",
+        "type": "object"
+      },
+      "AFinir": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour finir le mois, ou la somme reçue au début du mois ; nul avant et sans solde."
+          },
+          "balance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le solde comptable, ou le solde estimé sans banque."
+          },
+          "balance_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le type de solde rendu par la banque, ou `estimated`.",
+            "title": "Balance Kind"
+          },
+          "cushion": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "mode": {
+            "enum": [
+              "finish",
+              "on_account",
+              "whole_month",
+              "not_started"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awaiting_both_transfers",
+                  "missing_other_transfer",
+                  "other_paid_missing_mine",
+                  "both_received_covered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "partial": {
+            "description": "Vrai si la dernière lecture n'a pas lu tous les comptes.",
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "pending_debit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "per_day": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "read_state": {
+            "enum": [
+              "fresh",
+              "stale",
+              "none"
+            ],
+            "title": "Read State",
+            "type": "string"
+          },
+          "reserved": {
+            "$ref": "#/components/schemas/Reserves"
+          },
+          "shortfalls": {
+            "description": "Ce que les charges posées en cours de cycle ajoutent aux virements de ce mois.",
+            "items": {
+              "$ref": "#/components/schemas/ManqueDEcheance"
+            },
+            "title": "Shortfalls",
+            "type": "array"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `not_started` : le jour où le budget commence.",
+            "title": "Starts On"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "negative",
+              "no_balance_yet"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "state",
+          "note",
+          "starts_on",
+          "amount",
+          "per_day",
+          "balance",
+          "balance_kind",
+          "pending_debit",
+          "reserved",
+          "cushion",
+          "shortfalls",
+          "partial",
+          "read_at",
+          "read_state"
+        ],
+        "title": "AFinir",
+        "type": "object"
+      },
+      "ARanger": {
+        "properties": {
+          "count": {
+            "description": "Le compteur : les opérations du foyer et les miennes (jamais celles de l'autre).",
+            "title": "Count",
+            "type": "integer"
+          },
+          "household": {
+            "title": "Household",
+            "type": "integer"
+          },
+          "pending_at_bank": {
+            "title": "Pending At Bank",
+            "type": "integer"
+          },
+          "personal_mine": {
+            "title": "Personal Mine",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "pending_at_bank",
+          "household",
+          "personal_mine"
+        ],
+        "title": "ARanger",
+        "type": "object"
+      },
       "AcceptationDemandee": {
         "additionalProperties": false,
         "description": "Accepter un lien : ni adresse ni mot de passe, l'adresse est celle du lien.",
@@ -176,6 +401,102 @@
         "title": "Appareil",
         "type": "object"
       },
+      "Banque": {
+        "properties": {
+          "access_days_left": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Days Left"
+          },
+          "bank_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Name"
+          },
+          "can_take_over": {
+            "title": "Can Take Over",
+            "type": "boolean"
+          },
+          "consents": {
+            "items": {
+              "$ref": "#/components/schemas/ConsentementBancaire"
+            },
+            "title": "Consents",
+            "type": "array"
+          },
+          "granted_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "none",
+              "choosing_account",
+              "reading",
+              "connected",
+              "unreachable",
+              "expiring",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "unreachable_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreachable Since"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "state",
+          "bank_name",
+          "granted_by",
+          "valid_until",
+          "access_days_left",
+          "can_take_over",
+          "unreachable_since",
+          "consents"
+        ],
+        "title": "Banque",
+        "type": "object"
+      },
       "BrouillonAvance": {
         "properties": {
           "plan_version": {
@@ -250,6 +571,160 @@
           "transfers_from"
         ],
         "title": "BudgetPose",
+        "type": "object"
+      },
+      "Bulle": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Count"
+          },
+          "days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Days"
+          },
+          "late": {
+            "title": "Late",
+            "type": "boolean"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Combien de mois restent à boucler, pour `month_review`.",
+            "title": "Months"
+          },
+          "other_already_paid": {
+            "title": "Other Already Paid",
+            "type": "boolean"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "enum": [
+                  "prepared",
+                  "month_start"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `transfer_due` : le virement est préparé (dès le 29) ou attendu (dès le 1er).",
+            "title": "Since"
+          },
+          "situation": {
+            "enum": [
+              "bank_access_expiring",
+              "bank_access_stopped",
+              "share_to_confirm",
+              "plan_change_to_answer",
+              "paused",
+              "month_review",
+              "transfer_due",
+              "transfer_announced",
+              "transfer_received_other_pending",
+              "to_sort",
+              "bank_unreachable",
+              "all_sorted"
+            ],
+            "title": "Situation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "situation",
+          "amount",
+          "count",
+          "days",
+          "other_already_paid",
+          "months",
+          "month",
+          "late",
+          "since"
+        ],
+        "title": "Bulle",
+        "type": "object"
+      },
+      "Calendrier": {
+        "properties": {
+          "next_prepare_on": {
+            "format": "date",
+            "title": "Next Prepare On",
+            "type": "string"
+          },
+          "prepared_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepared On"
+          },
+          "state": {
+            "description": "Où en est le mois que les lignes montrent.",
+            "enum": [
+              "forecast",
+              "prepared",
+              "open"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "prepared_on",
+          "next_prepare_on"
+        ],
+        "title": "Calendrier",
         "type": "object"
       },
       "Catalogue": {
@@ -629,6 +1104,125 @@
         "title": "Charge",
         "type": "object"
       },
+      "ChargeCorrigee": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "auto_accepted": {
+            "description": "Vrai si le changement vaut accord d'office (seul le virement de son auteur change) ; faux quand une proposition attend, ou que le budget n'est pas encore posé.",
+            "title": "Auto Accepted",
+            "type": "boolean"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "due_month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Month"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "nature": {
+            "enum": [
+              "fixed",
+              "post"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "owner_seat_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Seat Id"
+          },
+          "period": {
+            "enum": [
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La proposition ouverte pour l'autre ; nulle quand le changement n'en demande pas.",
+            "title": "Proposal Id"
+          },
+          "scope": {
+            "enum": [
+              "shared",
+              "seat"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "theme": {
+            "title": "Theme",
+            "type": "integer"
+          },
+          "version": {
+            "description": "La version de la charge : `If-Match: \"v<version>\"` pour la changer.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "proposal_id",
+          "auto_accepted",
+          "id",
+          "scope",
+          "owner_seat_id",
+          "label",
+          "code",
+          "theme",
+          "amount",
+          "period",
+          "due_month",
+          "nature",
+          "version"
+        ],
+        "title": "ChargeCorrigee",
+        "type": "object"
+      },
       "ChargeDite": {
         "additionalProperties": false,
         "properties": {
@@ -732,10 +1326,39 @@
         "title": "ChargeDite",
         "type": "object"
       },
+      "ChargeFixe": {
+        "properties": {
+          "charge_id": {
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "charge_id",
+          "label",
+          "passed"
+        ],
+        "title": "ChargeFixe",
+        "type": "object"
+      },
       "ChargePosee": {
         "properties": {
           "amount": {
             "$ref": "#/components/schemas/Montant"
+          },
+          "auto_accepted": {
+            "description": "Vrai si le changement vaut accord d'office (seul le virement de son auteur change) ; faux quand une proposition attend, ou que le budget n'est pas encore posé.",
+            "title": "Auto Accepted",
+            "type": "boolean"
           },
           "code": {
             "anyOf": [
@@ -806,6 +1429,19 @@
             "title": "Period",
             "type": "string"
           },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La proposition ouverte pour l'autre ; nulle quand le changement n'en demande pas.",
+            "title": "Proposal Id"
+          },
           "scope": {
             "enum": [
               "shared",
@@ -825,6 +1461,8 @@
           }
         },
         "required": [
+          "proposal_id",
+          "auto_accepted",
           "id",
           "scope",
           "owner_seat_id",
@@ -839,6 +1477,105 @@
           "outcome"
         ],
         "title": "ChargePosee",
+        "type": "object"
+      },
+      "ChargesFixes": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChargeFixe"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "passed",
+          "total",
+          "items"
+        ],
+        "title": "ChargesFixes",
+        "type": "object"
+      },
+      "CibleDeRegle": {
+        "properties": {
+          "charge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le poste ou la charge fixe.",
+            "title": "Charge Id"
+          },
+          "charge_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charge Label"
+          },
+          "kind": {
+            "enum": [
+              "post",
+              "fixed",
+              "transfer",
+              "advance_refund",
+              "not_shared",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "seat_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour un virement : la place dont c'est le virement.",
+            "title": "Seat Id"
+          },
+          "seat_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Name"
+          }
+        },
+        "required": [
+          "kind",
+          "charge_id",
+          "charge_label",
+          "seat_id",
+          "seat_name"
+        ],
+        "title": "CibleDeRegle",
         "type": "object"
       },
       "CleAjoutee": {
@@ -1017,6 +1754,68 @@
         "title": "CodeDemandeAccepte",
         "type": "object"
       },
+      "ComptePersoDeLAutre": {
+        "properties": {
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connected"
+        ],
+        "title": "ComptePersoDeLAutre",
+        "type": "object"
+      },
+      "ComptePersoDeMoi": {
+        "properties": {
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "read_state": {
+            "enum": [
+              "fresh",
+              "stale",
+              "none"
+            ],
+            "title": "Read State",
+            "type": "string"
+          },
+          "to_sort": {
+            "title": "To Sort",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connected",
+          "to_sort",
+          "read_state"
+        ],
+        "title": "ComptePersoDeMoi",
+        "type": "object"
+      },
+      "ComptesPerso": {
+        "properties": {
+          "any_connected": {
+            "title": "Any Connected",
+            "type": "boolean"
+          },
+          "mine": {
+            "$ref": "#/components/schemas/ComptePersoDeMoi"
+          },
+          "partner": {
+            "$ref": "#/components/schemas/ComptePersoDeLAutre"
+          }
+        },
+        "required": [
+          "any_connected",
+          "mine",
+          "partner"
+        ],
+        "title": "ComptesPerso",
+        "type": "object"
+      },
       "ConnexionParCle": {
         "additionalProperties": false,
         "description": "L'ouverture par clé d'accès : la réponse de `navigator.credentials.get()`, sans adresse ni nom.",
@@ -1078,6 +1877,71 @@
           "code"
         ],
         "title": "ConnexionParCode",
+        "type": "object"
+      },
+      "ConsentementBancaire": {
+        "properties": {
+          "account_use": {
+            "enum": [
+              "joint",
+              "personal"
+            ],
+            "title": "Account Use",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "read_state": {
+            "enum": [
+              "fresh",
+              "stale",
+              "none"
+            ],
+            "title": "Read State",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "choosing_account",
+              "reading",
+              "connected",
+              "unreachable",
+              "expiring",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "valid_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valid Until"
+          }
+        },
+        "required": [
+          "account_use",
+          "owner",
+          "state",
+          "valid_until",
+          "read_state"
+        ],
+        "title": "ConsentementBancaire",
         "type": "object"
       },
       "DefiDeCle": {
@@ -1198,6 +2062,230 @@
           "state"
         ],
         "title": "EtatDeLEnvoi",
+        "type": "object"
+      },
+      "EtatDuBudget": {
+        "properties": {
+          "advances": {
+            "description": "Une carte par personne qui a avancé ce mois-ci (forme de C8).",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Advances",
+            "type": "array"
+          },
+          "bank": {
+            "$ref": "#/components/schemas/Banque"
+          },
+          "bubble": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Bulle"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La chose à faire ; nulle tant que le budget n'est pas posé."
+          },
+          "calendar": {
+            "$ref": "#/components/schemas/Calendrier"
+          },
+          "currency": {
+            "const": "EUR",
+            "title": "Currency",
+            "type": "string"
+          },
+          "days_left": {
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "double_payments": {
+            "description": "Les doubles paiements à trancher (forme de C8).",
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Double Payments",
+            "type": "array"
+          },
+          "fixed": {
+            "$ref": "#/components/schemas/ChargesFixes"
+          },
+          "leftover": {
+            "$ref": "#/components/schemas/Reste"
+          },
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "month_paid": {
+            "title": "Month Paid",
+            "type": "boolean"
+          },
+          "my_share": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MaPart"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul tant que le budget n'est pas posé."
+          },
+          "next_transfers": {
+            "description": "Ceux du mois suivant : une prévision jusqu'au 29.",
+            "items": {
+              "$ref": "#/components/schemas/Virement"
+            },
+            "title": "Next Transfers",
+            "type": "array"
+          },
+          "partner": {
+            "$ref": "#/components/schemas/Partenaire"
+          },
+          "pending_for_me": {
+            "$ref": "#/components/schemas/AFaireParMoi"
+          },
+          "personal": {
+            "$ref": "#/components/schemas/ComptesPerso"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/Poste"
+            },
+            "title": "Posts",
+            "type": "array"
+          },
+          "review": {
+            "$ref": "#/components/schemas/Point"
+          },
+          "set_aside": {
+            "$ref": "#/components/schemas/MisDeCote"
+          },
+          "setup": {
+            "$ref": "#/components/schemas/MiseEnPlace"
+          },
+          "tile": {
+            "discriminator": {
+              "mapping": {
+                "bank_access": "#/components/schemas/TuileBanque",
+                "bank_stale": "#/components/schemas/TuileBanquePerimee",
+                "monthly_review": "#/components/schemas/TuilePoint",
+                "not_set": "#/components/schemas/TuilePasPosee",
+                "not_started": "#/components/schemas/TuilePasCommencee",
+                "paused": "#/components/schemas/TuileEnPause",
+                "remaining": "#/components/schemas/TuileRestant",
+                "share_to_confirm": "#/components/schemas/TuilePart",
+                "to_sort": "#/components/schemas/TuileARanger",
+                "transfer_due": "#/components/schemas/TuileVirement"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TuilePasPosee"
+              },
+              {
+                "$ref": "#/components/schemas/TuileEnPause"
+              },
+              {
+                "$ref": "#/components/schemas/TuileBanque"
+              },
+              {
+                "$ref": "#/components/schemas/TuilePart"
+              },
+              {
+                "$ref": "#/components/schemas/TuilePoint"
+              },
+              {
+                "$ref": "#/components/schemas/TuileVirement"
+              },
+              {
+                "$ref": "#/components/schemas/TuileARanger"
+              },
+              {
+                "$ref": "#/components/schemas/TuileBanquePerimee"
+              },
+              {
+                "$ref": "#/components/schemas/TuilePasCommencee"
+              },
+              {
+                "$ref": "#/components/schemas/TuileRestant"
+              }
+            ],
+            "title": "Tile"
+          },
+          "to_finish": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AFinir"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bloc du haut ; nul tant que le budget n'est pas posé."
+          },
+          "to_sort": {
+            "$ref": "#/components/schemas/ARanger"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "transfers": {
+            "description": "Les virements du mois, le mien d'abord ; vide avant leur début.",
+            "items": {
+              "$ref": "#/components/schemas/Virement"
+            },
+            "title": "Transfers",
+            "type": "array"
+          },
+          "transfers_focus": {
+            "description": "Dès le 29 : `next`.",
+            "enum": [
+              "current",
+              "next"
+            ],
+            "title": "Transfers Focus",
+            "type": "string"
+          }
+        },
+        "required": [
+          "today",
+          "month",
+          "days_left",
+          "currency",
+          "setup",
+          "partner",
+          "my_share",
+          "pending_for_me",
+          "double_payments",
+          "bubble",
+          "to_finish",
+          "transfers",
+          "next_transfers",
+          "transfers_focus",
+          "calendar",
+          "month_paid",
+          "advances",
+          "posts",
+          "fixed",
+          "to_sort",
+          "set_aside",
+          "leftover",
+          "personal",
+          "review",
+          "bank",
+          "tile"
+        ],
+        "title": "EtatDuBudget",
         "type": "object"
       },
       "FoyerResume": {
@@ -1511,6 +2599,167 @@
         "title": "LienDeSecours",
         "type": "object"
       },
+      "MaPart": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ma part par mois, à l'euro supérieur ; nulle sans règle ni revenu."
+          },
+          "state": {
+            "enum": [
+              "accepted",
+              "to_confirm"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "amount"
+        ],
+        "title": "MaPart",
+        "type": "object"
+      },
+      "ManqueDEcheance": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "charge_id": {
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge_id",
+          "label",
+          "amount"
+        ],
+        "title": "ManqueDEcheance",
+        "type": "object"
+      },
+      "MisDeCote": {
+        "properties": {
+          "leftover_to_decide": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "prepaid_transfers": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "to_deduct": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "to_take": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Montant"
+          }
+        },
+        "required": [
+          "total",
+          "leftover_to_decide",
+          "to_take",
+          "to_deduct",
+          "prepaid_transfers"
+        ],
+        "title": "MisDeCote",
+        "type": "object"
+      },
+      "MiseEnPlace": {
+        "properties": {
+          "started": {
+            "description": "Faux tant que le budget posé n'a pas commencé : le 1er virement est à venir.",
+            "title": "Started",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "not_posed",
+              "drafting",
+              "posed",
+              "paused"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "enum": [
+                  "incomes",
+                  "charges",
+                  "share",
+                  "bank"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "theme": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Theme"
+          },
+          "tracking_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tracking From"
+          },
+          "transfers_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfers From"
+          }
+        },
+        "required": [
+          "state",
+          "started",
+          "step",
+          "theme",
+          "tracking_from",
+          "transfers_from"
+        ],
+        "title": "MiseEnPlace",
+        "type": "object"
+      },
       "Moi": {
         "description": "La personne connectée, telle qu'elle se voit : de quoi afficher son nom, son foyer et son adresse.",
         "properties": {
@@ -1810,6 +3059,34 @@
         "title": "Page[InvitationDuFoyer]",
         "type": "object"
       },
+      "Page_RegleRetenue_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RegleRetenue"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[RegleRetenue]",
+        "type": "object"
+      },
       "ParametreEnCause": {
         "description": "Le paramètre de requête, d'en-tête ou de chemin que la validation a refusé.",
         "properties": {
@@ -1867,11 +3144,45 @@
         "title": "PartDeLaRegle",
         "type": "object"
       },
+      "PartDuReste": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          }
+        },
+        "required": [
+          "person",
+          "amount"
+        ],
+        "title": "PartDuReste",
+        "type": "object"
+      },
       "PartageChoisi": {
         "properties": {
+          "auto_accepted": {
+            "description": "Vrai si le changement vaut accord d'office (seul le virement de son auteur change) ; faux quand une proposition attend, ou que le budget n'est pas encore posé.",
+            "title": "Auto Accepted",
+            "type": "boolean"
+          },
           "plan_version": {
             "title": "Plan Version",
             "type": "integer"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La proposition ouverte pour l'autre ; nulle quand le changement n'en demande pas.",
+            "title": "Proposal Id"
           },
           "share_rule": {
             "enum": [
@@ -1884,6 +3195,8 @@
           }
         },
         "required": [
+          "proposal_id",
+          "auto_accepted",
           "share_rule",
           "plan_version"
         ],
@@ -1921,6 +3234,32 @@
           "rule"
         ],
         "title": "PartageDit",
+        "type": "object"
+      },
+      "Partenaire": {
+        "properties": {
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Name"
+          },
+          "joined": {
+            "description": "Faux tant que l'autre n'a pas rejoint le foyer.",
+            "title": "Joined",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "joined",
+          "first_name"
+        ],
+        "title": "Partenaire",
         "type": "object"
       },
       "PastilleDuCatalogue": {
@@ -1979,6 +3318,32 @@
           "also_in"
         ],
         "title": "PastilleDuCatalogue",
+        "type": "object"
+      },
+      "PersonneNommee": {
+        "properties": {
+          "first_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom ; nul si la place n'a jamais été nommée.",
+            "title": "First Name"
+          },
+          "is_me": {
+            "title": "Is Me",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "first_name",
+          "is_me"
+        ],
+        "title": "PersonneNommee",
         "type": "object"
       },
       "Place": {
@@ -2096,6 +3461,97 @@
           "display_name"
         ],
         "title": "PlaceDemandee",
+        "type": "object"
+      },
+      "Point": {
+        "properties": {
+          "defaulted": {
+            "title": "Defaulted",
+            "type": "boolean"
+          },
+          "figures_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Figures Read At"
+          },
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "review",
+              "leftover"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_due",
+              "due",
+              "done",
+              "defaulted"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "state",
+          "defaulted",
+          "reason",
+          "figures_read_at"
+        ],
+        "title": "Point",
+        "type": "object"
+      },
+      "Poste": {
+        "properties": {
+          "charge_id": {
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "over_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Montant"
+          }
+        },
+        "required": [
+          "charge_id",
+          "label",
+          "spent",
+          "planned",
+          "over_by"
+        ],
+        "title": "Poste",
         "type": "object"
       },
       "ProblemDetails": {
@@ -2618,6 +4074,41 @@
         "title": "Proposition",
         "type": "object"
       },
+      "PropositionAFaire": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "plan",
+              "review",
+              "leftover",
+              "leftover_rule"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "created_at",
+          "author"
+        ],
+        "title": "PropositionAFaire",
+        "type": "object"
+      },
       "PropositionCourante": {
         "properties": {
           "last_answered": {
@@ -2769,6 +4260,58 @@
         "title": "RegleDePartage",
         "type": "object"
       },
+      "RegleRetenue": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "pattern": {
+            "description": "Le libellé normalisé : minuscules, sans accent, sans date ni référence.",
+            "title": "Pattern",
+            "type": "string"
+          },
+          "source": {
+            "description": "D'où vient la règle : l'historique, une correction, un modèle.",
+            "enum": [
+              "history",
+              "correction",
+              "model"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/CibleDeRegle"
+          }
+        },
+        "required": [
+          "id",
+          "pattern",
+          "target",
+          "source",
+          "created_at",
+          "created_by"
+        ],
+        "title": "RegleRetenue",
+        "type": "object"
+      },
       "RenvoiDemande": {
         "description": "Un renvoi pris en compte : le mail suit la réponse.",
         "properties": {
@@ -2813,6 +4356,157 @@
         "title": "ReponseDonnee",
         "type": "object"
       },
+      "ReserveDuMois": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "charge_id": {
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "due_month": {
+            "description": "Le mois de la prochaine échéance (le mois courant pour une charge mensuelle).",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Due Month",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge_id",
+          "label",
+          "due_month",
+          "amount"
+        ],
+        "title": "ReserveDuMois",
+        "type": "object"
+      },
+      "Reserves": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReserveDuMois"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Montant"
+          }
+        },
+        "required": [
+          "total",
+          "items"
+        ],
+        "title": "Reserves",
+        "type": "object"
+      },
+      "Reste": {
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Montant"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "take",
+                  "cushion",
+                  "deduct"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choice"
+          },
+          "effective_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Month"
+          },
+          "months": {
+            "items": {
+              "description": "Un mois civil, `YYYY-MM`.",
+              "pattern": "^\\d{4}-\\d{2}$",
+              "type": "string"
+            },
+            "title": "Months",
+            "type": "array"
+          },
+          "proposer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rule": {
+            "enum": [
+              "ask",
+              "take",
+              "cushion",
+              "deduct"
+            ],
+            "title": "Rule",
+            "type": "string"
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/PartDuReste"
+            },
+            "title": "Shares",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "none",
+              "to_decide",
+              "proposed",
+              "decided"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "months",
+          "amount",
+          "shares",
+          "choice",
+          "proposer",
+          "effective_month",
+          "rule"
+        ],
+        "title": "Reste",
+        "type": "object"
+      },
       "RevenuDit": {
         "additionalProperties": false,
         "properties": {
@@ -2829,12 +4523,30 @@
       },
       "RevenuPose": {
         "properties": {
+          "auto_accepted": {
+            "description": "Vrai si le changement vaut accord d'office (seul le virement de son auteur change) ; faux quand une proposition attend, ou que le budget n'est pas encore posé.",
+            "title": "Auto Accepted",
+            "type": "boolean"
+          },
           "income": {
             "$ref": "#/components/schemas/Montant"
           },
           "plan_version": {
             "title": "Plan Version",
             "type": "integer"
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La proposition ouverte pour l'autre ; nulle quand le changement n'en demande pas.",
+            "title": "Proposal Id"
           },
           "seat_id": {
             "format": "uuid",
@@ -2843,6 +4555,8 @@
           }
         },
         "required": [
+          "proposal_id",
+          "auto_accepted",
           "seat_id",
           "income",
           "plan_version"
@@ -3051,6 +4765,219 @@
         "title": "Totaux",
         "type": "object"
       },
+      "TuileARanger": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "state": {
+            "const": "to_sort",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "count"
+        ],
+        "title": "TuileARanger",
+        "type": "object"
+      },
+      "TuileBanque": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "renew",
+              "stopped"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "const": "bank_access",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason"
+        ],
+        "title": "TuileBanque",
+        "type": "object"
+      },
+      "TuileBanquePerimee": {
+        "properties": {
+          "state": {
+            "const": "bank_stale",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "TuileBanquePerimee",
+        "type": "object"
+      },
+      "TuileEnPause": {
+        "properties": {
+          "state": {
+            "const": "paused",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "TuileEnPause",
+        "type": "object"
+      },
+      "TuilePart": {
+        "properties": {
+          "reason": {
+            "enum": [
+              "share",
+              "change"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "const": "share_to_confirm",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason"
+        ],
+        "title": "TuilePart",
+        "type": "object"
+      },
+      "TuilePasCommencee": {
+        "properties": {
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          },
+          "state": {
+            "const": "not_started",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "starts_on"
+        ],
+        "title": "TuilePasCommencee",
+        "type": "object"
+      },
+      "TuilePasPosee": {
+        "properties": {
+          "state": {
+            "const": "not_set",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "TuilePasPosee",
+        "type": "object"
+      },
+      "TuilePoint": {
+        "properties": {
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "state": {
+            "const": "monthly_review",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "month"
+        ],
+        "title": "TuilePoint",
+        "type": "object"
+      },
+      "TuileRestant": {
+        "properties": {
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "remaining_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Négatif quand il manque ; nul au début du mois et sans solde.",
+            "title": "Remaining Cents"
+          },
+          "state": {
+            "const": "remaining",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "remaining_cents",
+          "month"
+        ],
+        "title": "TuileRestant",
+        "type": "object"
+      },
+      "TuileVirement": {
+        "properties": {
+          "amount_cents": {
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "late": {
+            "title": "Late",
+            "type": "boolean"
+          },
+          "state": {
+            "const": "transfer_due",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "amount_cents",
+          "late"
+        ],
+        "title": "TuileVirement",
+        "type": "object"
+      },
       "ValidationDemandee": {
         "additionalProperties": false,
         "properties": {
@@ -3066,6 +4993,133 @@
           "plan_version"
         ],
         "title": "ValidationDemandee",
+        "type": "object"
+      },
+      "Virement": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "announced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announced At"
+          },
+          "announced_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declared",
+                  "personal_auto",
+                  "personal_validation"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announced Source"
+          },
+          "calendar": {
+            "enum": [
+              "forecast",
+              "prepared",
+              "open"
+            ],
+            "title": "Calendar",
+            "type": "string"
+          },
+          "forecast": {
+            "description": "Vrai avant le 29 : le montant est recalculé si le budget change.",
+            "title": "Forecast",
+            "type": "boolean"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul tant que le virement n'est qu'une prévision.",
+            "title": "Id"
+          },
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "received": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          },
+          "state": {
+            "enum": [
+              "to_pay",
+              "announced",
+              "received",
+              "partly_received",
+              "late",
+              "tied",
+              "to_confirm",
+              "waiting_for_partner"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "forecast",
+          "calendar",
+          "month",
+          "person",
+          "amount",
+          "state",
+          "announced_at",
+          "announced_source",
+          "received",
+          "received_on"
+        ],
+        "title": "Virement",
         "type": "object"
       },
       "VirementPrevu": {
@@ -4764,7 +6818,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Charge"
+                  "$ref": "#/components/schemas/ChargeCorrigee"
                 }
               }
             },
@@ -5055,6 +7109,445 @@
           }
         ],
         "summary": "Corriger une charge",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/label-rules": {
+      "get": {
+        "description": "Les règles du foyer, la plus récente d'abord : un libellé normalisé et ce qu'il range (un poste, une charge fixe, un virement, une étiquette). Tout le foyer lit tout.",
+        "operationId": "list_budget_label_rules",
+        "parameters": [
+          {
+            "description": "Nombre de lignes par page (20 par défaut, 100 au plus).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Nombre de lignes par page (20 par défaut, 100 au plus).",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Curseur opaque rendu par la page précédente.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Curseur opaque rendu par la page précédente.",
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RegleRetenue_"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ce que le classement a retenu",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/label-rules/{regle_id}": {
+      "delete": {
+        "description": "Le classement ne reconnaîtra plus ce libellé tout seul. `404 regle_introuvable` si elle n'existe pas ou est d'un autre foyer.",
+        "operationId": "delete_budget_label_rule",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "regle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Regle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "La règle est oubliée.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Oublier une règle retenue",
         "tags": [
           "budget"
         ]
@@ -9443,6 +11936,300 @@
         "summary": "La personne connectée",
         "tags": [
           "moi"
+        ]
+      }
+    },
+    "/api/v1/me/budget": {
+      "get": {
+        "description": "Tout ce que l'écran Budget lit : le bloc « Pour finir le mois », les deux virements (la personne d'abord), les postes, les charges fixes, la banque, la chose à faire (`bubble`) et la tuile de l'accueil. Aucun texte rédigé. Tout le foyer lit tout ; rien d'un autre foyer. La première lecture d'un mois l'ouvre. `403 aucun_foyer` sans foyer.",
+        "operationId": "get_my_budget",
+        "parameters": [
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EtatDuBudget"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "L'état du Budget : l'écran, la bulle, la tuile",
+        "tags": [
+          "budget"
         ]
       }
     },

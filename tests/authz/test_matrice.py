@@ -54,6 +54,7 @@ class Monde:
     cle: UUID  # une clé d'accès de `moi`
     place: UUID  # la place de `moi` dans le budget de son foyer
     charge: UUID  # une charge du budget de son foyer
+    regle: UUID  # une règle retenue de son foyer
     version_du_plan: int
 
 
@@ -236,6 +237,41 @@ def _cle_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert len(reponse.json()["themes"]) == 7
+
+
+def _budget_etat_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert (reponse.json()["setup"]["state"], reponse.json()["tile"]) == ("drafting", {"state": "not_set"})
+
+
+def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Projeté sur la personne » : l'autre foyer lit son état (pas de budget), jamais celui du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["setup"]["state"] == "not_posed"
+    assert "Électricité" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [r["id"] for r in reponse.json()["items"]] == [str(monde.regle)]
+
+
+def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.regle) not in reponse.text
+
+
+def _budget_regle_oubliee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _budget_regle_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une règle désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "regle_introuvable"
 
 
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -458,6 +494,17 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/me/budget"): Cas(
+        lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/budget/label-rules"): Cas(
+        lambda _: "/api/v1/budget/label-rules", _budget_regles_chez_moi, _budget_regles_chez_un_autre_foyer
+    ),
+    ("DELETE", "/api/v1/budget/label-rules/{regle_id}"): Cas(
+        lambda monde: f"/api/v1/budget/label-rules/{monde.regle}",
+        _budget_regle_oubliee,
+        _budget_regle_introuvable,
+    ),
     ("GET", "/api/v1/budget/catalog"): Cas(
         lambda _: "/api/v1/budget/catalog", _budget_catalogue, _budget_catalogue
     ),
@@ -600,7 +647,7 @@ class AuthSansEffet:
         return None
 
 
-def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int]:
+def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID]:
     """Le plan du foyer de `moi`, sa place et une charge : ce que les routes du Budget désignent."""
     admin = fabrique.admin
     admin.execute(
@@ -619,8 +666,13 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int]:
     version = admin.execute(
         "select version from public.budget_plan where household_id = %s", (moi.foyer_id,)
     ).fetchone()
-    assert place is not None and charge is not None and version is not None
-    return place[0], charge[0], version[0]
+    regle = admin.execute(
+        "insert into public.budget_label_rule (household_id, pattern, target_kind, created_by)"
+        " values (%s, 'carrefour', 'other', %s) returning id",
+        (moi.foyer_id, moi.id),
+    ).fetchone()
+    assert place is not None and charge is not None and version is not None and regle is not None
+    return place[0], charge[0], version[0], regle[0]
 
 
 @pytest.fixture
@@ -634,7 +686,7 @@ def monde(fabrique: Fabrique) -> Monde:
     fabrique.admin.execute(
         "update public.invite_link set last_sent_at = now() - interval '1 hour' where id = %s", (lien[0],)
     )
-    place, charge, version = _budget_de(fabrique, moi)
+    place, charge, version, regle = _budget_de(fabrique, moi)
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -643,6 +695,7 @@ def monde(fabrique: Fabrique) -> Monde:
         cle=fabrique.cle(moi.id),
         place=place,
         charge=charge,
+        regle=regle,
         version_du_plan=version,
     )
 

@@ -110,6 +110,18 @@ class AccordDonne(Entree):
     )
 
 
+class SuiteDuChangement(Sortie):
+    """Ce que devient un changement du plan sur un budget posé : accepté d'office, ou proposé à l'autre."""
+
+    proposal_id: UUID | None = Field(
+        description="La proposition ouverte pour l'autre ; nulle quand le changement n'en demande pas."
+    )
+    auto_accepted: bool = Field(
+        description="Vrai si le changement vaut accord d'office (seul le virement de son auteur change) ;"
+        " faux quand une proposition attend, ou que le budget n'est pas encore posé."
+    )
+
+
 class Charge(Sortie):
     id: UUID
     scope: Portee
@@ -140,8 +152,12 @@ class Charge(Sortie):
         )
 
 
-class ChargePosee(Charge):
+class ChargePosee(Charge, SuiteDuChangement):
     outcome: Resultat = Field(description="`created`, ou `already_exists` : la même charge existait déjà.")
+
+
+class ChargeCorrigee(Charge, SuiteDuChangement):
+    pass
 
 
 class Place(Sortie):
@@ -197,7 +213,7 @@ class Setup(Sortie):
     )
 
 
-class RevenuPose(Sortie):
+class RevenuPose(SuiteDuChangement):
     seat_id: UUID
     income: Montant
     plan_version: int
