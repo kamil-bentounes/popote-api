@@ -82,7 +82,7 @@ async def vide_la_file(
     indice: Sequence[UUID] | None = None,
 ) -> BilanDeLaFile:
     """Prend au plus `limite` mails dus, les envoie un par un et rend le bilan. Une annulation repart : la
-    ligne reste prise deux minutes, puis la prochaine passe la reprend."""
+    ligne reste réservée (une minute et 25 secondes par mail du lot), puis la prochaine passe la reprend."""
     async with base.connexion() as curseur:
         await curseur.execute(
             "select * from public.prend_les_mails(%s, %s)", (limite, list(indice or []) or None)
@@ -98,15 +98,15 @@ async def vide_la_file(
         except (KeyError, ValueError, TypeError):
             journal.error("File d'envoi : paramètres invalides pour un mail (%s)", ligne["kind"])
             invalides += 1
-            await _echec(base, ligne["id"])
+            await _echec(base, ligne)
             continue
         parti, identifiant = await _envoie(genre, envoi, message)
         if parti:
             envoyes += 1
-            await _confirme(base, ligne["id"], identifiant)
+            await _confirme(base, ligne, identifiant)
         else:
             echecs += 1
-            await _echec(base, ligne["id"])
+            await _echec(base, ligne)
     return BilanDeLaFile(envoyes, echecs, invalides)
 
 
@@ -120,11 +120,26 @@ async def _envoie(genre: _Genre, envoi: EnvoiMail, message: Any) -> tuple[bool, 
     return parti, identifiants[0] if identifiants else None
 
 
-async def _confirme(base: Base, ligne: UUID, identifiant: str | None) -> None:
-    async with base.connexion() as curseur:
-        await curseur.execute("select public.confirme_l_envoi(%s, %s)", (ligne, identifiant))
+async def _confirme(base: Base, ligne: dict[str, Any], identifiant: str | None) -> None:
+    """Le mail est parti : une panne de la base ici ne doit pas priver le reste du lot de son tour (la ligne,
+    restée prise, repart à la fin de sa réservation)."""
+    try:
+        async with base.connexion() as curseur:
+            await curseur.execute(
+                "select public.confirme_l_envoi(%s, %s, %s) as confirmee",
+                (ligne["id"], ligne["claim"], identifiant),
+            )
+            confirmee = await curseur.fetchone()
+    except Exception as erreur:
+        journal.error("File d'envoi : confirmation impossible (%s)", type(erreur).__name__)
+        return
+    if confirmee is not None and confirmee["confirmee"] is False:
+        journal.warning("File d'envoi : confirmation refusée, la ligne avait été reprise (%s)", ligne["kind"])
 
 
-async def _echec(base: Base, ligne: UUID) -> None:
-    async with base.connexion() as curseur:
-        await curseur.execute("select public.echec_d_envoi(%s)", (ligne,))
+async def _echec(base: Base, ligne: dict[str, Any]) -> None:
+    try:
+        async with base.connexion() as curseur:
+            await curseur.execute("select public.echec_d_envoi(%s, %s)", (ligne["id"], ligne["claim"]))
+    except Exception as erreur:
+        journal.error("File d'envoi : remise en attente impossible (%s)", type(erreur).__name__)

@@ -1302,12 +1302,11 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
   aucun événement, jamais remis en file.
 - **Prise globale et bornée.** `for update skip locked` : deux travailleurs ne prennent jamais la même ligne. Les
   identifiants qu'une route vient d'écrire ne font que passer en tête : une ligne laissée par un processus mort est
-  prise par la passe suivante, sans qu'on connaisse son identifiant. Une ligne prise est réservée 2 minutes.
+  prise par la passe suivante, sans qu'on connaisse son identifiant. Une ligne prise n'est jamais échue (`deadline_at > now`) et reçoit un jeton de prise (`claim`) ; elle est réservée une minute plus 25 secondes par mail du lot (un envoi dure 20 secondes au plus). `confirme_l_envoi` et `echec_d_envoi` exigent ce jeton : un travailleur dont la réservation a expiré ne peut ni confirmer ni remettre en file la ligne qu'un autre a reprise. Une panne de la base pendant une confirmation ne coûte que cette ligne, jamais le reste du lot.
 - **Aucune adresse stockée.** `prend_les_mails` la lit chez Auth et la rend à `popote_api` seul (`base.connexion()`, ajouté à la
   liste fermée de `tests/unit/test_architecture.py`). Les prénoms cités (`params`) sont effacés à la remise ; `concerned_persons`
-  fait disparaître la ligne avec le compte cité (`private.efface_les_mails_de`, que `efface_le_compte` appellera : F3).
-  Sept jours après l'envoi (`sent_at`), ou 30 jours après la création ou la dernière remise en file pour les autres, la
-  purge nocturne efface la ligne.
+  fait disparaître la ligne avec le compte cité : un déclencheur sur `auth.users` appelle `private.efface_les_mails_de`, quel que soit le chemin d'effacement (`delete_my_account`, S14, F3).
+  Sept jours après l'envoi (`sent_at`), ou 30 jours après la création ou la dernière remise en file pour les lignes `abandoned` et `dropped`, la purge nocturne efface la ligne ; une ligne encore due n'est jamais purgée.
 - **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
   `dropped`. Gestes : `docs/exploitation.md`.
 

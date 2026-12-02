@@ -151,7 +151,13 @@ class TestPrise:
         identifiant = en_file(fabrique, destinataire)
         lignes = fabrique.admin.execute(PRISE, (10, None, MAINTENANT)).fetchall()
         (prise,) = [ligne for ligne in lignes if ligne[0] == identifiant]
-        assert prise == (identifiant, "retrait", adresse_de(fabrique, destinataire), {"prenom_reste": "Sam"})
+        assert prise[:4] == (
+            identifiant,
+            "retrait",
+            adresse_de(fabrique, destinataire),
+            {"prenom_reste": "Sam"},
+        )
+        assert prise[4] is not None
         assert etat(fabrique, identifiant)[:2] == ("sending", 1)
 
     def test_la_prise_est_globale_et_les_indices_passent_en_tete(
@@ -205,10 +211,10 @@ class TestPrise:
         self, fabrique: Fabrique, destinataire: Personne
     ) -> None:
         identifiant = en_file(fabrique, destinataire)
-        fabrique.admin.execute(PRISE, (10, None, MAINTENANT)).fetchall()
-        encore = fabrique.admin.execute(PRISE, (10, None, MAINTENANT + timedelta(minutes=1))).fetchall()
+        fabrique.admin.execute(PRISE, (1, None, MAINTENANT)).fetchall()
+        encore = fabrique.admin.execute(PRISE, (1, None, MAINTENANT + timedelta(minutes=1))).fetchall()
         assert identifiant not in {ligne[0] for ligne in encore}
-        apres = fabrique.admin.execute(PRISE, (10, None, MAINTENANT + timedelta(minutes=3))).fetchall()
+        apres = fabrique.admin.execute(PRISE, (1, None, MAINTENANT + timedelta(minutes=3))).fetchall()
         assert identifiant in {ligne[0] for ligne in apres}
         assert etat(fabrique, identifiant)[1] == 2
 
@@ -269,48 +275,98 @@ class TestEcheance:
         self, fabrique: Fabrique, destinataire: Personne
     ) -> None:
         identifiant = en_file(fabrique, destinataire, echeance=MAINTENANT + timedelta(minutes=1))
-        fabrique.admin.execute(PRISE, (10, None, MAINTENANT)).fetchall()
-        apres = fabrique.admin.execute(PRISE, (10, None, MAINTENANT + timedelta(minutes=5))).fetchall()
+        fabrique.admin.execute(PRISE, (1, None, MAINTENANT)).fetchall()
+        apres = fabrique.admin.execute(PRISE, (1, None, MAINTENANT + timedelta(minutes=5))).fetchall()
         assert identifiant not in {ligne[0] for ligne in apres}
         assert etat(fabrique, identifiant)[0] == "abandoned"
 
 
 class TestConfirmationEtEchec:
+    def prise(self, fabrique: Fabrique, identifiant: UUID, maintenant: datetime = MAINTENANT) -> UUID:
+        lignes = fabrique.admin.execute(PRISE, (10, None, maintenant)).fetchall()
+        (jeton,) = [ligne[4] for ligne in lignes if ligne[0] == identifiant]
+        return UUID(str(jeton))
+
     def test_confirmer_marque_envoye_garde_l_identifiant_et_efface_les_parametres(
         self, fabrique: Fabrique, destinataire: Personne
     ) -> None:
         identifiant = en_file(fabrique, destinataire)
-        fabrique.admin.execute(PRISE, (10, None, MAINTENANT)).fetchall()
+        jeton = self.prise(fabrique, identifiant)
         assert fabrique.admin.execute(
-            "select public.confirme_l_envoi(%s, 'tem-123')", (identifiant,)
+            "select public.confirme_l_envoi(%s, %s, 'tem-123')", (identifiant, jeton)
         ).fetchone() == (True,)
         statut, _, _, reserve, fournisseur, params, *_ = etat(fabrique, identifiant)
         assert (statut, reserve, fournisseur, params) == ("sent", None, "tem-123", {})
-        # Une seconde confirmation ne change rien.
         assert fabrique.admin.execute(
-            "select public.confirme_l_envoi(%s, 'autre')", (identifiant,)
+            "select public.confirme_l_envoi(%s, %s, 'autre')", (identifiant, jeton)
         ).fetchone() == (False,)
 
-    def test_on_ne_confirme_pas_une_ligne_non_prise(self, fabrique: Fabrique, destinataire: Personne) -> None:
+    def test_on_ne_confirme_pas_une_ligne_non_prise_ni_avec_un_autre_jeton(
+        self, fabrique: Fabrique, destinataire: Personne
+    ) -> None:
         identifiant = en_file(fabrique, destinataire)
         assert fabrique.admin.execute(
-            "select public.confirme_l_envoi(%s, null)", (identifiant,)
+            "select public.confirme_l_envoi(%s, %s, null)", (identifiant, uuid4())
         ).fetchone() == (False,)
+        self.prise(fabrique, identifiant)
+        assert fabrique.admin.execute(
+            "select public.confirme_l_envoi(%s, %s, null)", (identifiant, uuid4())
+        ).fetchone() == (False,)
+        assert etat(fabrique, identifiant)[0] == "sending"
+
+    def test_un_travailleur_dont_la_reservation_a_expire_ne_touche_pas_la_ligne_reprise(
+        self, fabrique: Fabrique, destinataire: Personne
+    ) -> None:
+        identifiant = en_file(fabrique, destinataire)
+        ancien = self.prise(fabrique, identifiant)
+        nouveau = self.prise(fabrique, identifiant, MAINTENANT + timedelta(minutes=10))
+        assert nouveau != ancien
+        assert fabrique.admin.execute(
+            "select private.echec_d_envoi(%s, %s, %s)", (identifiant, ancien, MAINTENANT)
+        ).fetchone() == (False,)
+        assert fabrique.admin.execute(
+            "select public.confirme_l_envoi(%s, %s, 'tard')", (identifiant, ancien)
+        ).fetchone() == (False,)
+        assert etat(fabrique, identifiant)[0] == "sending"
+        assert fabrique.admin.execute(
+            "select public.confirme_l_envoi(%s, %s, 'ok')", (identifiant, nouveau)
+        ).fetchone() == (True,)
+
+    def test_la_reservation_couvre_un_lot_envoye_un_par_un(
+        self, fabrique: Fabrique, destinataire: Personne
+    ) -> None:
+        identifiant = en_file(fabrique, destinataire)
+        self.prise(fabrique, identifiant)
+        (reserve,) = fabrique.admin.execute(
+            "select claimed_until from public.mail_outbox where id = %s", (identifiant,)
+        ).fetchone() or (None,)
+        assert reserve == MAINTENANT + timedelta(minutes=1) + 10 * timedelta(seconds=25)
 
     @pytest.mark.parametrize(("tentative", "minutes"), [(1, 1), (2, 5), (3, 30), (4, 360), (9, 360)])
     def test_les_reprises_se_font_a_1_5_30_minutes_puis_toutes_les_6_heures(
         self, fabrique: Fabrique, destinataire: Personne, tentative: int, minutes: int
     ) -> None:
         identifiant = en_file(fabrique, destinataire, echeance=MAINTENANT + timedelta(days=30))
+        jeton = uuid4()
         fabrique.admin.execute(
-            "update public.mail_outbox set state = 'sending', attempts = %s, claimed_until = %s where id = %s",
-            (tentative, MAINTENANT, identifiant),
+            "update public.mail_outbox set state = 'sending', attempts = %s, claimed_until = %s, claim = %s"
+            " where id = %s",
+            (tentative, MAINTENANT, jeton, identifiant),
         )
         assert fabrique.admin.execute(
-            "select private.echec_d_envoi(%s, %s)", (identifiant, MAINTENANT)
+            "select private.echec_d_envoi(%s, %s, %s)", (identifiant, jeton, MAINTENANT)
         ).fetchone() == (True,)
         statut, _, prochaine, reserve, *_ = etat(fabrique, identifiant)
         assert (statut, prochaine, reserve) == ("queued", MAINTENANT + timedelta(minutes=minutes), None)
+
+    def test_plus_de_cent_lignes_echues_n_en_laissent_aucune_a_la_prise(
+        self, fabrique: Fabrique, destinataire: Personne
+    ) -> None:
+        lignes = [
+            en_file(fabrique, destinataire, echeance=MAINTENANT - timedelta(seconds=1)) for _ in range(102)
+        ]
+        pris = {ligne[0] for ligne in fabrique.admin.execute(PRISE, (100, None, MAINTENANT)).fetchall()}
+        assert not pris & set(lignes)
 
 
 class TestRemiseEnFile:
