@@ -25,7 +25,10 @@ RAPPELLE: Final[LiteralString] = "select public.budget_rappelle_le_virement(%s::
 def _range(resultat: dict[str, Any], response: Response) -> VirementRange:
     if resultat["outcome"] == "already_done":
         response.status_code = 200
-    return VirementRange(outcome=resultat["outcome"], transfer=Virement.model_validate(resultat["transfer"]))
+    return VirementRange(
+        outcome=resultat["outcome"],
+        transfer=Virement.model_validate(resultat["transfer"]) if resultat["transfer"] else None,
+    )
 
 
 @router.post(

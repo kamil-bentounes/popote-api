@@ -18,7 +18,8 @@ end $$;
 create trigger budget_transfer_rappel before update on public.budget_transfer
   for each row execute function private.budget_garde_le_rappel();
 
--- Le virement tel que B1 le lit, pour la réponse d'une route : `state`, `announced_at`, `version`.
+-- Le virement tel que B1 le lit, pour la réponse d'une route : `state`, `announced_at`, `version`. Nul quand B1 ne le lit plus (le plan a
+-- reculé le début des virements depuis la préparation du mois) : la réponse le dit, l'écriture reste valable.
 create function private.budget_virement_lu(p_foyer uuid, p_virement uuid, p_moi uuid, p_now timestamptz) returns jsonb
 language sql stable set search_path = '' as $$
   select e from public.budget_transfer t,
@@ -122,7 +123,7 @@ declare
   v_personne constant uuid := auth.uid();
   v_foyer constant uuid := public.current_household();
   v_maintenant constant timestamptz := public.maintenant();
-  v_aujourdhui constant date := (public.maintenant() at time zone 'Europe/Paris')::date;
+  v_aujourdhui constant date := (v_maintenant at time zone 'Europe/Paris')::date;
   v_virement public.budget_transfer;
   v_place public.budget_seat;
   v_de_l_autre public.budget_seat;

@@ -202,6 +202,26 @@ def test_on_ne_rappelle_que_le_virement_attendu_de_l_autre(novembre: Foyers, cas
     ).fetchone() == (0,)
 
 
+def test_un_rappel_n_efface_pas_le_compte_d_un_autre_changement_du_meme_ordre(novembre: Foyers) -> None:
+    identifiant, version = virement(novembre, novembre.place_lea)
+    with comme(novembre.admin, None, garde=True) as curseur:
+        curseur.execute("select private.budget_autorise('annonce', true)")
+        curseur.execute(
+            "update public.budget_transfer set nudged_on = '2026-11-13', announced_at = now() where id = %s",
+            (identifiant,),
+        )
+    assert virement(novembre, novembre.place_lea)[1] == version + 1
+
+
+def test_la_reponse_dit_nul_un_virement_que_l_etat_ne_lit_plus(novembre: Foyers) -> None:
+    identifiant, version = virement(novembre, novembre.place_sam)
+    novembre.admin.execute(
+        "update public.budget_plan set transfers_from = '2027-01-01' where household_id = %s", (novembre.a,)
+    )
+    resultat = appelle_a(novembre.sam, VENDREDI_13, ANNONCE, identifiant, version)
+    assert (resultat["status"], resultat["transfer"]) == ("ok", None)
+
+
 def test_un_rappel_pour_un_virement_inconnu_ou_sans_foyer_est_refuse(novembre: Foyers) -> None:
     assert appelle_a(novembre.sam, VENDREDI_13, RAPPELLE, UUID(int=1)) == {"status": "virement_inconnu"}
     assert appelle_a(uuid4(), VENDREDI_13, RAPPELLE, UUID(int=1)) == {"status": "aucun_foyer"}

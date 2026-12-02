@@ -19,7 +19,9 @@ class VirementRange(Sortie):
     outcome: Literal["done", "already_done"] = Field(
         description="`already_done` : le virement était déjà dans l'état demandé, rien n'a changé."
     )
-    transfer: Virement = Field(description="Le virement tel que `GET /me/budget` le rend maintenant.")
+    transfer: Virement | None = Field(
+        description="Le virement tel que `GET /me/budget` le rend maintenant ; nul s'il n'y est plus lu."
+    )
 
 
 class RappelPose(Sortie):

@@ -5185,8 +5185,15 @@
             "type": "string"
           },
           "transfer": {
-            "$ref": "#/components/schemas/Virement",
-            "description": "Le virement tel que `GET /me/budget` le rend maintenant."
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Virement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le virement tel que `GET /me/budget` le rend maintenant ; nul s'il n'y est plus lu."
           }
         },
         "required": [
