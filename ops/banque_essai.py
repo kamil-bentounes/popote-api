@@ -43,14 +43,10 @@ from urllib.parse import parse_qs, quote, urlsplit
 from uuid import UUID
 
 import httpx
-from cryptography.exceptions import UnsupportedAlgorithm
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+from popote_api.infra.jwt_banque import CleRefusee, SignataireBanque
 
 BASE_URL = "https://api.enablebanking.com"
-DUREE_DU_JETON_S = 300
-DERIVE_S = 10
-TAILLE_MINIMALE_DE_CLE = 2048
 JOURS_DE_CONSENTEMENT = 10
 REQUETES_DE_DONNEES_MAX = 6
 PAGES_MAX = 3
@@ -143,19 +139,6 @@ def enumerations(valeurs: Any) -> tuple[str, ...]:
     return tuple(sorted({v for v in valeurs if isinstance(v, str) and est_un_nom(v)}))
 
 
-def base64url(octets: bytes) -> str:
-    return base64.urlsafe_b64encode(octets).rstrip(b"=").decode("ascii")
-
-
-def signe_un_jeton(cle: rsa.RSAPrivateKey, application_id: str, maintenant: float) -> str:
-    emis_a = int(maintenant) - DERIVE_S
-    en_tete = {"typ": "JWT", "alg": "RS256", "kid": application_id}
-    corps = {"iss": "enablebanking.com", "aud": "api.enablebanking.com", "iat": emis_a}
-    corps["exp"] = emis_a + DUREE_DU_JETON_S
-    signe = ".".join(base64url(json.dumps(x, separators=(",", ":")).encode()) for x in (en_tete, corps))
-    return f"{signe}.{base64url(cle.sign(signe.encode(), padding.PKCS1v15(), hashes.SHA256()))}"
-
-
 @dataclass(frozen=True)
 class Reponse:
     status: int
@@ -178,14 +161,10 @@ class Client:
 
     def __init__(
         self,
-        cle: rsa.RSAPrivateKey,
-        application_id: str,
-        horloge: Callable[[], float] = time.time,
+        signataire: SignataireBanque,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self._cle = cle
-        self._application_id = application_id
-        self._horloge = horloge
+        self._signataire = signataire
         self._http = httpx.Client(
             base_url=BASE_URL,
             transport=transport,
@@ -205,7 +184,7 @@ class Client:
     def appelle(
         self, methode: str, chemin: str, *, params: dict[str, str] | None = None, corps: Any = None
     ) -> Reponse:
-        jeton = signe_un_jeton(self._cle, self._application_id, self._horloge())
+        jeton = self._signataire.jeton()
         self.requetes.append((methode, chemin))
         try:
             with self._http.stream(
@@ -287,6 +266,10 @@ def _powershell(commande: str) -> str:
     return resultat.stdout
 
 
+def copie_dans_le_presse_papiers_de_windows(texte: str) -> None:
+    _powershell("Set-Clipboard -Value @'\n" + texte + "\n'@")
+
+
 def vide_le_presse_papiers_de_windows() -> None:
     _powershell("Set-Clipboard -Value ' '")
 
@@ -301,7 +284,7 @@ def moyens_reels() -> Moyens:
     )
 
 
-def lis_la_cle(cle_saisie: bool, moyens: Moyens) -> rsa.RSAPrivateKey:
+def lis_la_cle(cle_saisie: bool, application_id: str, moyens: Moyens) -> SignataireBanque:
     """Lit la clé privée ; le presse-papiers est vidé dans tous les cas, clé valide ou non."""
     try:
         if cle_saisie:
@@ -314,12 +297,9 @@ def lis_la_cle(cle_saisie: bool, moyens: Moyens) -> rsa.RSAPrivateKey:
         if not cle_saisie:
             moyens.vide_le_presse_papiers()
     try:
-        cle = serialization.load_pem_private_key(pem.strip(), None)
-    except (ValueError, TypeError, UnsupportedAlgorithm):
-        raise AccesError("clé illisible : un PEM RSA sans mot de passe est attendu") from None
-    if not isinstance(cle, rsa.RSAPrivateKey) or cle.key_size < TAILLE_MINIMALE_DE_CLE:
-        raise AccesError(f"la clé doit être du RSA d'au moins {TAILLE_MINIMALE_DE_CLE} bits")
-    return cle
+        return SignataireBanque(pem.strip(), application_id, moyens.horloge)
+    except CleRefusee as erreur:
+        raise AccesError(str(erreur)) from None
 
 
 def releve_l_application(client: Client, environnement: str) -> list[Releve]:
@@ -649,8 +629,8 @@ def lance(argv: Sequence[str], moyens: Moyens) -> int:
         return 0
     client: Client | None = None
     try:
-        cle = lis_la_cle(arguments.cle_saisie, moyens)
-        client = Client(cle, str(arguments.application_id), moyens.horloge, moyens.transport)
+        signataire = lis_la_cle(arguments.cle_saisie, str(arguments.application_id), moyens)
+        client = Client(signataire, moyens.transport)
         if mode == "reel":
             releves, banques = parcours_reel(client)
         else:
