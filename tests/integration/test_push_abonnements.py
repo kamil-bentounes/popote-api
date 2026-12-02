@@ -1,4 +1,4 @@
-"""Les abonnements push en base (0173) : rattachés à la session, bornés, jamais repris sans preuve."""
+"""Les abonnements push en base (0179) : rattachés à la session, bornés, jamais repris sans preuve."""
 
 import json
 import time
