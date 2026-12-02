@@ -44,7 +44,7 @@ exclude-newer-package = { opentelemetry-api = "2026-10-30T00:00:00Z" }
 [tool.pytest.ini_options]
 testpaths = ["tests/unit", "tests/integration", "tests/authz", "tests/contract"]
 # Les aides de tests (`_commun`, `_routes`, `_fabrique`, `_client`, `_fixtures`) servent aussi à `tests/authz`.
-pythonpath = ["tests/unit", "tests/integration"]
+pythonpath = ["tests/unit", "tests/integration", "tests/fakes"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 strict_markers = true
