@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- 0173 · LES ABONNEMENTS PUSH (plan des notifications push, N1a)
+-- 0179 · LES ABONNEMENTS PUSH (plan des notifications push, N1a)
 --
 -- Un abonnement est la clé d'un appareil : adresse du service de push + deux clés de chiffrement. Ce sont des SECRETS de la
 -- personne : aucun droit de table, RLS forcée, lus par les fonctions d'envoi seulement (M2b). Rattaché à une SESSION : il disparaît avec
