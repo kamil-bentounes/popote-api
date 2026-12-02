@@ -398,6 +398,42 @@ def test_le_schema_prive_ne_donne_rien_a_public(admin: psycopg.Connection[Ligne]
     assert (0,) not in grantees
 
 
+def test_aucune_table_de_public_ne_donne_trigger_truncate_ni_references_aux_roles_de_l_api(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    """`trigger` laisse un membre créer un déclencheur qui tourne en propriétaire (écriture par une fonction
+    `security definer`) ; `truncate` vide sans RLS ; `references` pose des clés étrangères (0183)."""
+    fautives = admin.execute(
+        """
+        select c.oid::regclass::text, r.rolname, a.privilege_type
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace,
+               aclexplode(c.relacl) a
+          join pg_roles r on r.oid = a.grantee
+         where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+           and r.rolname in ('anon', 'authenticated')
+           and a.privilege_type in ('TRIGGER', 'TRUNCATE', 'REFERENCES')
+         order by 1, 2, 3
+        """
+    ).fetchall()
+    assert fautives == []
+
+
+def test_une_table_creee_plus_tard_naitra_sans_ces_trois_droits(admin: psycopg.Connection[Ligne]) -> None:
+    ligne = admin.execute(
+        """
+        select count(*)
+          from pg_default_acl d, aclexplode(d.defaclacl) a
+          join pg_roles r on r.oid = a.grantee
+         where d.defaclnamespace = 'public'::regnamespace and d.defaclobjtype = 'r'
+           and d.defaclrole = 'postgres'::regrole
+           and r.rolname in ('anon', 'authenticated')
+           and a.privilege_type in ('TRIGGER', 'TRUNCATE', 'REFERENCES')
+        """
+    ).fetchone()
+    assert ligne == (0,)
+
+
 def test_aucune_table_du_schema_prive_n_est_ouverte(admin: psycopg.Connection[Ligne]) -> None:
     ouvertes = admin.execute(
         "select c.oid::regclass::text, a.grantee"
