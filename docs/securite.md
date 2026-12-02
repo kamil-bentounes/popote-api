@@ -1261,3 +1261,12 @@ ou du foyer ne précède la preuve de boîte. Le code n'est consommé qu'au succ
 celle de la session présentée), puis le lien, le compte, le code ; le profil s'insère sous ces verrous, donc le nombre de places tient
 sous deux acceptations simultanées. Le profil porte le prénom corrigé par l'invitée (revérifié par la base), sinon celui de
 l'invitation ; l'adresse du lien est effacée avec la consommation ; la session naît avec une preuve fraîche. Une reprise ferme les sessions et jetons de renouvellement d'Auth du compte. `adresse_d_une_invitation` ne rend l'adresse que d'un lien valide, à `service_role` seul : la route l'envoie à Auth et ne la rend jamais.
+
+**`POST /api/v1/invitations/codes` (S13c).** Publique. Corps `{token}` seul (un champ d'adresse est un `422` : le code part à
+l'adresse du lien, lue en base). Ordre : créneau `invitation_ip` ; lecture sans effet du lien (inconnu, mal formé ou sans adresse :
+`404`, échu, utilisé, révoqué : `410`, avant tout le reste) ; créneau `invitation_link` ; `demande_un_code_d_invitation`, le tout
+en une transaction que le refus de limite ne défait pas. Réponse `202 {code_request_id, expires_in_s}` ; un code de moins de
+60 secondes n'est pas remplacé (même identifiant, aucun mail). Le mail part après la réponse par le même chemin que le code de
+connexion (coupe-circuit global de 60 par heure, échec jamais remonté) ; son texte dit qu'il confirme l'adresse pour rejoindre un
+foyer. La clé de compte du code est un HMAC de l'identifiant du lien, donc un renvoi qui change le jeton ne rouvre pas un second
+code. Ni le jeton, ni l'adresse, ni le code n'entrent dans un journal.

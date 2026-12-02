@@ -138,6 +138,17 @@ class InvitationInspectee(Sortie):
     _prenoms_lus = field_validator("host_first_name", "invited_first_name", mode="before")(_prenom_ou_rien)
 
 
+class CodeDInvitationDemande(Entree):
+    """Le lien dont l'invité veut le code : il part à l'adresse DU LIEN, jamais à une adresse du corps."""
+
+    token: str = Field(max_length=256, description="Le jeton du lien.", repr=False)
+
+
+class CodeDInvitationAccepte(Sortie):
+    code_request_id: UUID = Field(description="L'identifiant de la demande : l'acceptation le redemande.")
+    expires_in_s: int = Field(description="Les secondes de validité du code.")
+
+
 class AcceptationDemandee(Entree):
     token: str = Field(max_length=256, description="Le jeton du lien.", repr=False)
     email: str = Field(max_length=254, description="L'adresse du compte à créer.", repr=False)

@@ -9,15 +9,17 @@ l'adresse : il n'entre dans aucun journal d'accès, aucune table d'idempotence, 
 import logging
 from typing import Final
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from popote_api.errors import CODE_COMPTE_EXISTANT, Probleme, reponse, reponses_erreur
 from popote_api.infra.fuites import Fuites
 from popote_api.relais import ip_de
-from popote_api.routes_publiques import ACCEPTATION, INSPECTION
+from popote_api.routes_publiques import ACCEPTATION, CODES_D_INVITATION, INSPECTION
 from popote_api.schemas.connexion import SessionOuverte
 from popote_api.schemas.invitations import (
     AcceptationDemandee,
+    CodeDInvitationAccepte,
+    CodeDInvitationDemande,
     InspectionDemandee,
     InvitationInspectee,
 )
@@ -25,6 +27,7 @@ from popote_api.security.acceptation_invitation import (
     Bloquee,
     CompteExistant,
     CompteOrphelinANettoyer,
+    Demandee,
     EtatDuLien,
     Inconnue,
     Inspectee,
@@ -32,8 +35,11 @@ from popote_api.security.acceptation_invitation import (
     MotDePasseRefuse,
     Refusee,
     accepte,
+    demande_le_code,
     inspecte,
 )
+from popote_api.security.code_de_connexion import envoie_le_courrier
+from popote_api.security.codes import VIE_DU_CODE_S
 from popote_api.security.connexion import Ouverte
 from popote_api.security.cookie import pose_le_cookie_de_session
 from popote_api.security.empreintes import PoivreAbsentError
@@ -99,6 +105,47 @@ async def inspecte_le_lien(corps: InspectionDemandee, request: Request) -> Invit
             needs_mail_code=resultat.needs_mail_code,
         )
     raise _refus_du_lien(resultat)
+
+
+@router.post(
+    CODES_D_INVITATION,
+    operation_id="request_invitation_code",
+    summary="Demander le code d'un lien d'invitation",
+    description=(
+        "Quand l'hôte a vu le lien (`needs_mail_code`), l'invité prouve sa boîte par un code à six chiffres "
+        "(10 minutes, 5 essais) envoyé APRÈS la réponse à l'adresse DE L'INVITATION, jamais à une adresse du "
+        "client. Un code de moins de 60 secondes n'est pas remplacé (le même `code_request_id` revient, "
+        "aucun mail ne part). Un jeton inconnu ou mal formé rend `404`, un lien échu, utilisé ou révoqué "
+        "`410`, comme l'inspection. Mêmes limites que l'acceptation (par IP et par lien) : `429`. Sans "
+        "`Idempotency-Key` (route publique)."
+    ),
+    status_code=202,
+    response_model=CodeDInvitationAccepte,
+    responses={
+        429: {**reponses_erreur(429)[429], **ENTETE_RETRY_AFTER},
+        **reponses_erreur(400, 403, 404, 410, 422, 500, 503),
+    },
+)
+async def demande_le_code_du_lien(
+    corps: CodeDInvitationDemande, request: Request, taches: BackgroundTasks
+) -> CodeDInvitationAccepte:
+    app = request.app
+    try:
+        resultat = await demande_le_code(
+            app.state.base,
+            app.state.empreintes,
+            app.state.settings,
+            jeton=corps.token,
+            ip=ip_de(request),
+            maintenant=app.state.horloge(),
+        )
+    except PoivreAbsentError as erreur:
+        raise Probleme(503, "service_indisponible", INDISPONIBLE) from erreur
+    if not isinstance(resultat, Demandee):
+        raise _refus_du_lien(resultat)
+    if resultat.courrier is not None:
+        taches.add_task(envoie_le_courrier, app.state, resultat.courrier)
+    return CodeDInvitationAccepte(code_request_id=resultat.code_request_id, expires_in_s=VIE_DU_CODE_S)
 
 
 @router.post(
