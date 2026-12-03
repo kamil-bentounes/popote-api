@@ -303,8 +303,9 @@ def test_la_session_se_rend_a_celui_qui_a_reserve_pendant_la_lecture(scene: Scen
     ligne = scene.cx.execute(
         "select * from public.budget_secret_pour_lire(%s, %s)", (scene.f.sam, lecture)
     ).fetchall()
-    assert [(r[0], r[1], r[2], r[3]) for r in ligne] == [(1, SESSION, comptes[0], "joint")]
-    assert ligne[0][4] is not None and ligne[0][5] == 1
+    assert [(r[0], r[1], r[2], r[3], r[4]) for r in ligne] == [(1, SESSION, connexion, comptes[0], "joint")]
+    assert ligne[0][5] is not None and ligne[0][6] == 1
+    assert len(ligne[0][7]) == 64 and ligne[0][8] is None
     for autre in (scene.f.lea, scene.f.eve, uuid4()):
         assert (
             scene.cx.execute(

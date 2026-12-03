@@ -1373,3 +1373,18 @@ compte ; une banque qui limite le débit n'est plus lue sans la personne pendant
 par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
 Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
 perdre l'accès arrête le consentement et supprime sa session.
+
+### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
+
+La route enchaîne quatre temps sans en tenir aucun à la fois : réserver (la base juge la pause, le quota, le blocage et le périmètre),
+lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien.
+La session et les `uid` ne sont déchiffrés qu'en mémoire, pour la durée de la requête ; un secret illisible fait échouer la lecture ou
+passer le compte, jamais la route. Les en-têtes `Psu-*` ne partent que si la banque les liste tous et que l'application peut les fournir
+(`Psu-Geo-Location` jamais) ; un refus de la banque est repris une seule fois sans eux. Chaque appel envoyé compte une requête.
+La clé de dédoublonnage porte l'identité du compte (`identity_hmac`), jamais son identifiant local. Aucun montant, libellé, solde,
+session ni `uid` n'entre dans un journal. `api/budget_lecture.py` rejoint la liste fermée des appelants de `Base.connexion()`.
+La lecture se coupe d'elle-même après 12 s (`partial` si un compte est rangé, sinon `unreachable`) pour tenir sous le délai de
+l'API et sous celui d'une transaction qui attend ; le rangement est protégé de l'annulation. Sans la personne, elle s'arrête à une page et un
+solde par compte (le coût que la base a réservé). « Avec la personne » n'est annoncé à la base que si les en-têtes que la banque exige
+partiront. Un compte écarté (identifiant illisible) rend la lecture `partial` : le jour d'où l'on relit n'avance pas. La dernière
+lecture complète se compte par compte.
