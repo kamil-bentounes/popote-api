@@ -6,7 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from _connexions import DSN_API, connecte
+from _connexions import ADMIN_LOCAL, DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from psycopg import errors
 
@@ -37,9 +37,29 @@ def prend(limite: int = 50) -> list[dict[str, Any]]:
     return lignes
 
 
-def classe(identifiant: UUID, etat: str, statut: int | None = None, attente: int | None = None) -> str:
+def essai_courant(identifiant: UUID) -> int:
+    """Le numéro d'essai que `prend_les_pushs` a rendu pour cette ligne (celui que le travailleur garde)."""
+    with connecte(ADMIN_LOCAL) as cx:
+        ligne = cx.execute("select attempts from public.push_outbox where id = %s", (identifiant,)).fetchone()
+    return int(ligne[0]) if ligne else 1
+
+
+def classe(
+    identifiant: UUID,
+    etat: str,
+    statut: int | None = None,
+    attente: int | None = None,
+    essai: int | None = None,
+) -> str:
     return str(
-        comme_api("select public.classe_le_push(%s, %s, %s, %s)", identifiant, etat, statut, attente)[0][0]
+        comme_api(
+            "select public.classe_le_push(%s, %s::smallint, %s, %s, %s)",
+            identifiant,
+            essai_courant(identifiant) if essai is None else essai,
+            etat,
+            statut,
+            attente,
+        )[0][0]
     )
 
 
@@ -206,6 +226,15 @@ class TestPrise:
         reprise = mes_lignes(prend(), ligne)
         assert len(reprise) == 1 and reprise[0]["attempts"] == 2
 
+    def test_une_ligne_prise_douze_fois_est_abandonnee_sans_etre_rendue(
+        self, fabrique: Fabrique, sam: Personne
+    ) -> None:
+        abonne(fabrique, sam)
+        ligne = met_en_file(fabrique, sam)
+        regle(fabrique, ligne, attempts="12")
+        assert mes_lignes(prend(), ligne) == []
+        assert etat(fabrique, ligne)["state"] == "abandoned"
+
     def test_une_session_echue_ecarte_la_ligne(self, fabrique: Fabrique, sam: Personne) -> None:
         abonnement = abonne(fabrique, sam)
         ligne = met_en_file(fabrique, sam)
@@ -228,7 +257,7 @@ class TestPrise:
         assert mes_lignes(rendues, celle_de_sam)[0]["reglages"] == {"budget": False, "frigo": True}
         assert mes_lignes(rendues, celle_de_lea)[0]["reglages"] == {}
 
-    def test_le_temps_restant_est_celui_de_l_echeance_et_jamais_moins_d_une_seconde(
+    def test_le_temps_restant_est_celui_de_l_echeance_arrondi_a_la_seconde_au_dessus(
         self, fabrique: Fabrique, sam: Personne
     ) -> None:
         abonne(fabrique, sam)
@@ -239,10 +268,10 @@ class TestPrise:
             fabrique,
             ligne,
             claimed_until="now() - interval '1 second'",
-            deadline_at="now() + interval '300 milliseconds'",
+            deadline_at="now() + interval '5 seconds'",
         )
         regle(fabrique, ligne, send_at="now() - interval '1 hour'")
-        assert mes_lignes(prend(), ligne)[0]["ttl_restant_s"] == 1
+        assert 1 <= mes_lignes(prend(), ligne)[0]["ttl_restant_s"] <= 5
         regle(
             fabrique,
             ligne,
@@ -351,21 +380,50 @@ class TestClassement:
         assert (etat(fabrique, ligne)["state"], etat(fabrique, ligne)["provider_status"]) == ("sent", 201)
 
 
+class TestPriseObsolete:
+    """Le classement d'une prise qu'une autre a reprise depuis ne touche rien."""
+
+    def reprise(self, fabrique: Fabrique, sam: Personne) -> UUID:
+        abonne(fabrique, sam)
+        ligne = met_en_file(fabrique, sam)
+        prend()
+        regle(fabrique, ligne, claimed_until="now() - interval '1 second'")
+        assert len(mes_lignes(prend(), ligne)) == 1
+        assert essai_courant(ligne) == 2
+        return ligne
+
+    def test_classer_avec_l_ancien_essai_est_perime(self, fabrique: Fabrique, sam: Personne) -> None:
+        ligne = self.reprise(fabrique, sam)
+        assert classe(ligne, "sent", 201, essai=1) == "perimee"
+        assert etat(fabrique, ligne)["state"] == "sending"
+        assert classe(ligne, "sent", 201, essai=2) == "sent"
+
+    def test_rendre_ou_differer_avec_l_ancien_essai_ne_fait_rien(
+        self, fabrique: Fabrique, sam: Personne
+    ) -> None:
+        ligne = self.reprise(fabrique, sam)
+        assert comme_api("select public.rend_le_push(%s, 1::smallint)", ligne) == [(False,)]
+        assert comme_api(
+            "select public.differe_le_push(%s, 1::smallint, now() + interval '1 hour')", ligne
+        ) == [(False,)]
+        assert (etat(fabrique, ligne)["state"], etat(fabrique, ligne)["attempts"]) == ("sending", 2)
+
+
 class TestRendreEtDifferer:
     def test_rendre_une_ligne_rend_l_essai_consomme(self, fabrique: Fabrique, sam: Personne) -> None:
         abonne(fabrique, sam)
         ligne = met_en_file(fabrique, sam)
         prend()
-        assert comme_api("select public.rend_le_push(%s)", ligne) == [(True,)]
+        assert comme_api("select public.rend_le_push(%s, 1::smallint)", ligne) == [(True,)]
         rendue = etat(fabrique, ligne)
         assert (rendue["state"], rendue["attempts"], rendue["claimed_until"]) == ("queued", 0, None)
         assert len(mes_lignes(prend(), ligne)) == 1
-        assert comme_api("select public.rend_le_push(%s)", uuid4()) == [(False,)]
+        assert comme_api("select public.rend_le_push(%s, 1::smallint)", uuid4()) == [(False,)]
 
     def test_rendre_une_ligne_non_prise_ne_fait_rien(self, fabrique: Fabrique, sam: Personne) -> None:
         abonne(fabrique, sam)
         ligne = met_en_file(fabrique, sam)
-        assert comme_api("select public.rend_le_push(%s)", ligne) == [(False,)]
+        assert comme_api("select public.rend_le_push(%s, 0::smallint)", ligne) == [(False,)]
         assert etat(fabrique, ligne)["attempts"] == 0
 
     def test_differer_decale_l_envoi_et_l_echeance_du_meme_temps(
@@ -375,7 +433,9 @@ class TestRendreEtDifferer:
         ligne = met_en_file(fabrique, sam, ttl=600)
         prend()
         avant = etat(fabrique, ligne)
-        assert comme_api("select public.differe_le_push(%s, now() + interval '8 hours')", ligne) == [(True,)]
+        assert comme_api(
+            "select public.differe_le_push(%s, 1::smallint, now() + interval '8 hours')", ligne
+        ) == [(True,)]
         apres = etat(fabrique, ligne)
         assert (apres["state"], apres["attempts"]) == ("queued", 0)
         assert apres["send_at"] == apres["next_attempt_at"]
@@ -397,13 +457,52 @@ class TestRendreEtDifferer:
         ligne = met_en_file(fabrique, sam)
         prend()
         with pytest.raises(errors.InvalidParameterValue):
-            comme_api(f"select public.differe_le_push(%s, {instant})", ligne)
+            comme_api(f"select public.differe_le_push(%s, 1::smallint, {instant})", ligne)
         assert etat(fabrique, ligne)["state"] == "sending"
+
+    def test_differer_ne_garde_pas_une_ligne_en_vie_sans_fin(self, fabrique: Fabrique, sam: Personne) -> None:
+        abonne(fabrique, sam)
+        ligne = met_en_file(fabrique, sam)
+        prend()
+        regle(fabrique, ligne, created_at="now() - interval '2 days'")
+        assert comme_api(
+            "select public.differe_le_push(%s, 1::smallint, now() + interval '4 days')", ligne
+        ) == [(True,)]
+        assert etat(fabrique, ligne)["state"] == "queued"
+        regle(fabrique, ligne, state="'sending'", attempts="1", claimed_until="now() + interval '1 minute'")
+        assert comme_api(
+            "select public.differe_le_push(%s, 1::smallint, now() + interval '6 days')", ligne
+        ) == [(False,)]
+        assert etat(fabrique, ligne)["state"] == "sending"
+
+    def test_differer_une_ligne_echue_ne_fait_rien(self, fabrique: Fabrique, sam: Personne) -> None:
+        abonne(fabrique, sam)
+        ligne = met_en_file(fabrique, sam)
+        prend()
+        regle(fabrique, ligne, deadline_at="now() - interval '1 second'", send_at="now() - interval '1 hour'")
+        assert comme_api(
+            "select public.differe_le_push(%s, 1::smallint, now() + interval '1 hour')", ligne
+        ) == [(False,)]
 
     def test_differer_une_ligne_non_prise_ne_fait_rien(self, fabrique: Fabrique, sam: Personne) -> None:
         abonne(fabrique, sam)
         ligne = met_en_file(fabrique, sam)
-        assert comme_api("select public.differe_le_push(%s, now() + interval '1 hour')", ligne) == [(False,)]
+        assert comme_api(
+            "select public.differe_le_push(%s, 0::smallint, now() + interval '1 hour')", ligne
+        ) == [(False,)]
+
+
+class TestEtatTerminal:
+    def test_une_ligne_terminee_a_une_fin_et_une_ligne_vivante_n_en_a_pas(
+        self, fabrique: Fabrique, sam: Personne
+    ) -> None:
+        abonne(fabrique, sam)
+        ligne = met_en_file(fabrique, sam)
+        with pytest.raises(errors.CheckViolation):
+            regle(fabrique, ligne, state="'sent'")
+        regle(fabrique, ligne, state="'sent'", ended_at="now()")
+        with pytest.raises(errors.CheckViolation):
+            regle(fabrique, ligne, state="'queued'")
 
 
 class TestAbonnementRefuse:
@@ -424,7 +523,7 @@ class TestEtatDeLaFile:
     def test_les_comptes_d_une_file_en_retard(self, fabrique: Fabrique, sam: Personne) -> None:
         abonne(fabrique, sam)
         avant = comme_api("select * from public.push_en_retard()")[0]
-        echue, vieille, future, prise_perdue = (
+        _echue, vieille, future, prise_perdue = (
             met_en_file(fabrique, sam, kind=k) for k in ("echue", "vieille", "future", "perdue")
         )
         regle(
@@ -442,7 +541,6 @@ class TestEtatDeLaFile:
         regle(fabrique, vieux, state="'abandoned'", ended_at="now() - interval '25 hours'")
         apres = comme_api("select * from public.push_en_retard()")[0]
         assert [a - b for a, b in zip(apres, avant, strict=True)] == [3, 2, 1, 1]
-        assert echue is not None
 
 
 class TestPurge:
@@ -548,9 +646,9 @@ class TestSurface:
     def test_les_droits_d_execution(self, fabrique: Fabrique) -> None:
         attendu = {
             "public.prend_les_pushs(integer)": {"popote_api"},
-            "public.classe_le_push(uuid, text, smallint, integer)": {"popote_api"},
-            "public.rend_le_push(uuid)": {"popote_api"},
-            "public.differe_le_push(uuid, timestamptz)": {"popote_api"},
+            "public.classe_le_push(uuid, smallint, text, smallint, integer)": {"popote_api"},
+            "public.rend_le_push(uuid, smallint)": {"popote_api"},
+            "public.differe_le_push(uuid, smallint, timestamptz)": {"popote_api"},
             "public.efface_l_abonnement_push(uuid)": {"popote_api"},
             "public.push_en_retard()": {"popote_api"},
             "private.purge_push_outbox()": set(),

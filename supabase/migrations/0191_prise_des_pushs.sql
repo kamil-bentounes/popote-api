@@ -9,9 +9,9 @@
 --
 -- Retour arrière :
 --   select cron.unschedule('push-outbox-purge');   -- si pg_cron est là
---   drop function public.prend_les_pushs(integer), public.classe_le_push(uuid, text, smallint, integer), public.rend_le_push(uuid),
---     public.differe_le_push(uuid, timestamptz), public.efface_l_abonnement_push(uuid), public.push_en_retard(),
---     private.purge_push_outbox();
+--   drop function public.prend_les_pushs(integer), public.classe_le_push(uuid, smallint, text, smallint, integer),
+--     public.rend_le_push(uuid, smallint), public.differe_le_push(uuid, smallint, timestamptz),
+--     public.efface_l_abonnement_push(uuid), public.push_en_retard(), private.purge_push_outbox();
 --   alter table public.push_outbox drop column ended_at;
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '5s';
@@ -34,10 +34,12 @@ begin
   if p_limite is null or p_limite not between 1 and 500 then
     raise exception 'limite hors bornes' using errcode = 'invalid_parameter_value';
   end if;
-  -- 1. Une ligne dont l'échéance est passée n'est jamais rendue : abandonnée.
+  -- 1. Une ligne dont l'échéance est passée n'est jamais rendue : abandonnée. Une ligne prise douze fois ou plus l'est aussi : une qui fait
+  --    tomber le travailleur à chaque prise ne se reprend pas toutes les deux minutes jusqu'à son échéance (les reprises légitimes, 60 à 7 200 s
+  --    d'écart, n'atteignent pas douze essais avant une vingtaine d'heures).
   update public.push_outbox o set state = 'abandoned', claimed_until = null, ended_at = pg_catalog.now()
    where ((o.state = 'queued' and o.next_attempt_at <= pg_catalog.now()) or (o.state = 'sending' and o.claimed_until <= pg_catalog.now()))
-     and o.deadline_at <= pg_catalog.now();
+     and (o.deadline_at <= pg_catalog.now() or o.attempts >= 12);
   -- 2. Une ligne dont la session de l'abonné n'est plus active : écartée.
   update public.push_outbox o set state = 'dropped', claimed_until = null, ended_at = pg_catalog.now()
    where ((o.state = 'queued' and o.next_attempt_at <= pg_catalog.now()) or (o.state = 'sending' and o.claimed_until <= pg_catalog.now()))
@@ -48,7 +50,7 @@ begin
   select pg_catalog.array_agg(t.id) into v_ids from (
     select o.id from public.push_outbox o
      where ((o.state = 'queued' and o.next_attempt_at <= pg_catalog.now()) or (o.state = 'sending' and o.claimed_until <= pg_catalog.now()))
-       and o.deadline_at > pg_catalog.now()
+       and o.deadline_at > pg_catalog.now() and o.attempts < 12
        and exists (select 1 from public.push_subscription ps join public.login_session s on s.id = ps.session_id
                     where ps.id = o.subscription_id and s.revoked_at is null
                       and s.expires_at > pg_catalog.now() and s.absolute_expires_at > pg_catalog.now())
@@ -69,9 +71,10 @@ end $$;
 
 -- Dit ce que l'envoi a donné : `sent`, `retry` (le service a répondu qu'il faut réessayer), `abandoned` ou `dropped` (terminaux).
 -- Le délai d'une reprise est (60, 300, 1800, 7200 s) selon l'essai, au moins ce que le service demande (86 400 s au plus) ; si l'échéance ne le
--- permet plus, la ligne est abandonnée. Rend l'état de la ligne, `inconnue` si elle n'existe plus (abonnement effacé entre-temps), et ne touche
--- pas une ligne qui n'est plus `sending` (une autre prise l'a reprise, ou elle est déjà classée).
-create function public.classe_le_push(p_id uuid, p_etat text, p_status smallint default null, p_retry_after_s integer default null)
+-- permet plus, la ligne est abandonnée. `p_essai` est le numéro d'essai que `prend_les_pushs` a rendu : le classement d'une prise qu'une autre
+-- a reprise depuis (deux minutes passées) est `perimee` et ne touche rien. Rend l'état de la ligne, `inconnue` si elle n'existe plus
+-- (abonnement effacé entre-temps), et ne touche pas une ligne qui n'est plus `sending` (déjà classée).
+create function public.classe_le_push(p_id uuid, p_essai smallint, p_etat text, p_status smallint default null, p_retry_after_s integer default null)
 returns text language plpgsql volatile security definer set search_path = '' as $$
 declare v_ligne public.push_outbox%rowtype; v_delai integer; v_nouveau text;
 begin
@@ -81,6 +84,7 @@ begin
   select * into v_ligne from public.push_outbox where id = p_id for update;
   if not found then return 'inconnue'; end if;
   if v_ligne.state <> 'sending' then return v_ligne.state; end if;
+  if v_ligne.attempts <> p_essai then return 'perimee'; end if;
   if p_etat = 'sent' then
     update public.push_outbox set state = 'sent', sent_at = pg_catalog.now(), ended_at = pg_catalog.now(), claimed_until = null,
            provider_status = p_status where id = p_id;
@@ -105,18 +109,19 @@ begin
 end $$;
 
 -- Remet une ligne prise mais NON commencée (le budget de la passe est dépassé) : l'essai qu'elle avait consommé est rendu.
-create function public.rend_le_push(p_id uuid) returns boolean language plpgsql volatile security definer set search_path = '' as $$
+create function public.rend_le_push(p_id uuid, p_essai smallint) returns boolean language plpgsql volatile security definer set search_path = '' as $$
 declare v_n integer;
 begin
   update public.push_outbox set state = 'queued', attempts = greatest(attempts - 1, 0), next_attempt_at = pg_catalog.now(), claimed_until = null
-   where id = p_id and state = 'sending';
+   where id = p_id and state = 'sending' and attempts = p_essai;
   get diagnostics v_n = row_count;
   return v_n = 1;
 end $$;
 
 -- Heures calmes : remet la ligne prise en file, rend l'essai, et la repousse à `p_jusqua` en gardant sa durée de vie utile
--- (l'échéance suit le même décalage). Un instant passé ou à plus de sept jours est refusé.
-create function public.differe_le_push(p_id uuid, p_jusqua timestamptz) returns boolean
+-- (l'échéance suit le même décalage). Un instant passé ou à plus de sept jours d'ici est refusé ; une ligne déjà échue ou qu'un report mènerait
+-- à plus de sept jours après sa création n'est pas reportée (rend faux) : des reports répétés ne gardent pas une ligne en vie sans fin.
+create function public.differe_le_push(p_id uuid, p_essai smallint, p_jusqua timestamptz) returns boolean
 language plpgsql volatile security definer set search_path = '' as $$
 declare v_n integer;
 begin
@@ -125,7 +130,8 @@ begin
   end if;
   update public.push_outbox set state = 'queued', attempts = greatest(attempts - 1, 0), claimed_until = null,
          deadline_at = p_jusqua + (deadline_at - send_at), send_at = p_jusqua, next_attempt_at = p_jusqua
-   where id = p_id and state = 'sending';
+   where id = p_id and state = 'sending' and attempts = p_essai
+     and deadline_at > pg_catalog.now() and p_jusqua <= created_at + interval '7 days';
   get diagnostics v_n = row_count;
   return v_n = 1;
 end $$;
@@ -156,7 +162,8 @@ language sql stable security definer set search_path = '' as $$
 $$;
 
 -- La conservation annoncée : `sent` 3 jours, `abandoned` et `dropped` 30 jours, les essais 1 jour, et les abonnements dont la session est échue
--- (sans attendre la purge des sessions, qui garde 30 jours de plus). Rend le nombre de lignes de la file effacées.
+-- (sans attendre la purge des sessions, qui garde 30 jours de plus ; les lignes d'un abonnement effacé partent avec lui, quel que soit leur
+-- état). Rend le nombre de lignes de la file effacées par la rétention, celles qui partent avec un abonnement non comprises.
 create function private.purge_push_outbox() returns integer language plpgsql volatile security definer set search_path = '' as $$
 declare v_n integer;
 begin
@@ -169,11 +176,13 @@ begin
   return v_n;
 end $$;
 
-revoke all on function public.prend_les_pushs(integer), public.classe_le_push(uuid, text, smallint, integer), public.rend_le_push(uuid),
-  public.differe_le_push(uuid, timestamptz), public.efface_l_abonnement_push(uuid), public.push_en_retard(), private.purge_push_outbox()
+revoke all on function public.prend_les_pushs(integer), public.classe_le_push(uuid, smallint, text, smallint, integer),
+  public.rend_le_push(uuid, smallint), public.differe_le_push(uuid, smallint, timestamptz), public.efface_l_abonnement_push(uuid),
+  public.push_en_retard(), private.purge_push_outbox()
   from public, anon, authenticated, service_role, popote_api, popote_internal;
-grant execute on function public.prend_les_pushs(integer), public.classe_le_push(uuid, text, smallint, integer), public.rend_le_push(uuid),
-  public.differe_le_push(uuid, timestamptz), public.efface_l_abonnement_push(uuid), public.push_en_retard() to popote_api;
+grant execute on function public.prend_les_pushs(integer), public.classe_le_push(uuid, smallint, text, smallint, integer),
+  public.rend_le_push(uuid, smallint), public.differe_le_push(uuid, smallint, timestamptz), public.efface_l_abonnement_push(uuid),
+  public.push_en_retard() to popote_api;
 
 /* Planification gardée comme 0153 : sans `pg_cron`, la migration passe et un avertissement le dit. 03 h 41 UTC. */
 do $$
