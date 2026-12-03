@@ -5,17 +5,20 @@ import base64
 import http_ece
 from cryptography.hazmat.primitives.asymmetric import ec
 
-# Recopié de https://www.rfc-editor.org/rfc/rfc8291.txt, § 5 et annexe A.
+# Recopié de https://www.rfc-editor.org/rfc/rfc8291.txt, § 5 et annexe A : des clés d'exemple, sans valeur.
 TEXTE = b"When I grow up, I want to be a watermelon"
-SECRET_D_AUTHENTIFICATION = "BTBZMqHH6r4Tts7J_aSIgg"
-RECEVEUR_PUBLIQUE = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"
-RECEVEUR_PRIVEE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"
-EMETTEUR_PRIVEE = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"
-SEL = "DGv6ra1nlYgDCS1FRnbzlw"
+SECRET_D_AUTHENTIFICATION = "BTBZMqHH6r4Tts7J_aSIgg"  # gitleaks:allow
+RECEVEUR_PUBLIQUE = (
+    "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4"  # gitleaks:allow
+    "bjyPjs7Vd8pZGH6SRpkNtoIAiw4"  # gitleaks:allow
+)
+RECEVEUR_PRIVEE = "q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94"  # gitleaks:allow
+EMETTEUR_PRIVEE = "yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"  # gitleaks:allow
+SEL = "DGv6ra1nlYgDCS1FRnbzlw"  # gitleaks:allow
 CORPS_ATTENDU = (
-    "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml"
-    "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT"
-    "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
+    "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml"  # gitleaks:allow
+    "mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT"  # gitleaks:allow
+    "pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"  # gitleaks:allow
 )
 
 
