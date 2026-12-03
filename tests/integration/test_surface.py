@@ -29,6 +29,7 @@ TABLES = [
     "public.webauthn_credential",
     "public.webauthn_challenge",
     "public.mail_outbox",
+    "public.compte_a_supprimer",
 ]
 
 I7 = ", integer" * 7
@@ -100,6 +101,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
+    "private.revoque_les_liens_de(uuid)": set(),
+    "private.sort_du_foyer(uuid)": set(),
+    "private.efface_le_compte(uuid, boolean)": set(),
+    "private.refuse_un_profil_en_suppression()": set(),
+    "public.comptes_a_supprimer(integer)": {"service_role"},
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),
     "public.demande_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
@@ -197,6 +203,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_la_bulle(jsonb)": set(),
     "private.budget_la_tuile(jsonb)": set(),
     "private.budget_lignes_lues(uuid, date, uuid[])": set(),
+    "private.budget_garde_la_connexion()": set(),
+    "private.budget_garde_le_compte()": set(),
+    "private.budget_garde_le_demandeur()": set(),
+    "private.budget_garde_le_donneur()": set(),
+    "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
     "private.etat_monde_budget(uuid, uuid, timestamptz, date, text)": set(),
