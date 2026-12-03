@@ -1,7 +1,8 @@
 """L'envoi des mails, derrière une interface (0.4bis S3 ; l'envoi réel vient avec S4).
 
-Le reste de l'application ne connaît que `EnvoiMail` : trois messages, le code de connexion, l'invitation
-et l'avis de sécurité.
+Le reste de l'application ne connaît que `EnvoiMail` : sept messages, le code de connexion, l'invitation,
+l'avis de sécurité, la demande de nouveau lien, le retrait du foyer, le départ de l'autre et le rappel
+d'effacement.
 Un message ne se retrouve JAMAIS dans un journal : le code et le lien sont des secrets, l'adresse est une
 donnée personnelle (`__repr__` les masque, et les journaux de ce module ne nomment que le type d'une erreur).
 
@@ -139,6 +140,74 @@ class MessageAvis:
         return "MessageAvis(destinataire=…, genre=…, appareil=…, quand=…)"
 
 
+@dataclass(frozen=True, slots=True)
+class MessageDemandeDeLien:
+    """À l'hôte : la personne invitée, dont le lien est mort, en demande un autre."""
+
+    destinataire: str
+    prenom_demandeur: str
+
+    def __post_init__(self) -> None:
+        if not destinataire_valide(self.destinataire):
+            raise ValueError("MessageDemandeDeLien : destinataire : une seule adresse, forme stricte")
+        if type(self.prenom_demandeur) is not str:
+            raise ValueError("MessageDemandeDeLien : le prénom est une chaîne")
+
+    def __repr__(self) -> str:
+        return "MessageDemandeDeLien(destinataire=…, prenom_demandeur=…)"
+
+
+@dataclass(frozen=True, slots=True)
+class MessageRetrait:
+    """À la personne retirée du foyer : `prenom_reste` est celui de la personne qui y reste."""
+
+    destinataire: str
+    prenom_reste: str
+
+    def __post_init__(self) -> None:
+        if not destinataire_valide(self.destinataire):
+            raise ValueError("MessageRetrait : destinataire : une seule adresse, forme stricte")
+        if type(self.prenom_reste) is not str:
+            raise ValueError("MessageRetrait : le prénom est une chaîne")
+
+    def __repr__(self) -> str:
+        return "MessageRetrait(destinataire=…, prenom_reste=…)"
+
+
+@dataclass(frozen=True, slots=True)
+class MessageDepartDeLAutre:
+    """À la personne qui reste : `prenom_parti` est celui de la personne qui a quitté le foyer."""
+
+    destinataire: str
+    prenom_parti: str
+
+    def __post_init__(self) -> None:
+        if not destinataire_valide(self.destinataire):
+            raise ValueError("MessageDepartDeLAutre : destinataire : une seule adresse, forme stricte")
+        if type(self.prenom_parti) is not str:
+            raise ValueError("MessageDepartDeLAutre : le prénom est une chaîne")
+
+    def __repr__(self) -> str:
+        return "MessageDepartDeLAutre(destinataire=…, prenom_parti=…)"
+
+
+@dataclass(frozen=True, slots=True)
+class MessageRappelDEffacement:
+    """À une personne sans foyer : son compte s'efface le `efface_le` (avec fuseau)."""
+
+    destinataire: str
+    efface_le: datetime
+
+    def __post_init__(self) -> None:
+        if not destinataire_valide(self.destinataire):
+            raise ValueError("MessageRappelDEffacement : destinataire : une seule adresse, forme stricte")
+        if not isinstance(self.efface_le, datetime) or self.efface_le.utcoffset() is None:
+            raise ValueError("MessageRappelDEffacement : efface_le est une date avec fuseau horaire")
+
+    def __repr__(self) -> str:
+        return "MessageRappelDEffacement(destinataire=…, efface_le=…)"
+
+
 def _correspond(motif: re.Pattern[str], valeur: object) -> bool:
     return isinstance(valeur, str) and motif.fullmatch(valeur) is not None
 
@@ -153,6 +222,18 @@ class EnvoiMail(Protocol):
     async def envoie_l_avis(self, message: MessageAvis) -> None:
         """Lève `MailIndisponible` si le message n'est pas parti."""
 
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
+        """Lève `MailIndisponible` si le message n'est pas parti."""
+
+    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
+        """Lève `MailIndisponible` si le message n'est pas parti."""
+
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
+        """Lève `MailIndisponible` si le message n'est pas parti."""
+
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
+        """Lève `MailIndisponible` si le message n'est pas parti."""
+
 
 @dataclass(slots=True)
 class BoiteDeTest:
@@ -161,6 +242,10 @@ class BoiteDeTest:
     codes: list[MessageCode] = field(default_factory=list)
     invitations: list[MessageInvitation] = field(default_factory=list)
     avis: list[MessageAvis] = field(default_factory=list)
+    demandes_de_lien: list[MessageDemandeDeLien] = field(default_factory=list)
+    retraits: list[MessageRetrait] = field(default_factory=list)
+    departs: list[MessageDepartDeLAutre] = field(default_factory=list)
+    rappels: list[MessageRappelDEffacement] = field(default_factory=list)
     en_panne: bool = (
         False  # vrai : chaque envoi lève `MailIndisponible`, comme un fournisseur qui ne répond plus
     )
@@ -176,6 +261,22 @@ class BoiteDeTest:
     async def envoie_l_avis(self, message: MessageAvis) -> None:
         self._verifie_la_panne()
         self.avis.append(message)
+
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
+        self._verifie_la_panne()
+        self.demandes_de_lien.append(message)
+
+    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
+        self._verifie_la_panne()
+        self.retraits.append(message)
+
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
+        self._verifie_la_panne()
+        self.departs.append(message)
+
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
+        self._verifie_la_panne()
+        self.rappels.append(message)
 
     def _verifie_la_panne(self) -> None:
         if self.en_panne:
@@ -194,26 +295,53 @@ class MailAbsent:
     async def envoie_l_avis(self, message: MessageAvis) -> None:
         raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
 
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
+        raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
+
+    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
+        raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
+
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
+        raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
+
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
+        raise MailIndisponible("Aucun fournisseur de mail configuré (POPOTE_MAIL_PROVIDER=aucun).")
+
 
 class EnvoiParEnveloppe(ABC):
     """Base de toute réalisation qui envoie pour de bon : elle ne voit QUE l'`Enveloppe`.
 
-    Les trois méthodes de `EnvoiMail` rendent l'enveloppe par `mails_textes` (objet constant, texte,
+    Les méthodes de `EnvoiMail` rendent l'enveloppe par `mails_textes` (objet constant, texte et HTML,
     destinataire strict, lien d'une origine du front) et la passent à `_transmet`, que la réalisation écrit :
     elle n'a ni le code, ni le lien, ni le prénom sous les yeux, donc ne peut pas les mettre dans l'objet.
     """
 
-    def __init__(self, origines: frozenset[str]) -> None:
+    def __init__(self, origines: frozenset[str], origine_publique: str | None = None) -> None:
         self._origines = origines  # celles du front de l'environnement (`Settings.origines`)
+        self._origine_publique = origine_publique  # `public_base_url` : l'image et les boutons en viennent
 
     async def envoie_le_code(self, message: MessageCode) -> None:
-        await self._transmet(textes.enveloppe_du_code(message))
+        await self._transmet(textes.enveloppe_du_code(message, self._origine_publique))
 
     async def envoie_l_invitation(self, message: MessageInvitation) -> None:
-        await self._transmet(textes.enveloppe_de_l_invitation(message, self._origines))
+        await self._transmet(
+            textes.enveloppe_de_l_invitation(message, self._origines, self._origine_publique)
+        )
 
     async def envoie_l_avis(self, message: MessageAvis) -> None:
-        await self._transmet(textes.enveloppe_de_l_avis(message))
+        await self._transmet(textes.enveloppe_de_l_avis(message, self._origine_publique))
+
+    async def envoie_la_demande_de_lien(self, message: MessageDemandeDeLien) -> None:
+        await self._transmet(textes.enveloppe_de_la_demande_de_lien(message, self._origine_publique))
+
+    async def envoie_le_retrait(self, message: MessageRetrait) -> None:
+        await self._transmet(textes.enveloppe_du_retrait(message, self._origine_publique))
+
+    async def envoie_le_depart_de_l_autre(self, message: MessageDepartDeLAutre) -> None:
+        await self._transmet(textes.enveloppe_du_depart_de_l_autre(message, self._origine_publique))
+
+    async def envoie_le_rappel_d_effacement(self, message: MessageRappelDEffacement) -> None:
+        await self._transmet(textes.enveloppe_du_rappel_d_effacement(message, self._origine_publique))
 
     @abstractmethod
     async def _transmet(self, enveloppe: Enveloppe) -> None:
@@ -241,23 +369,44 @@ class TypeDeMail(StrEnum):
     code = "code"
     invitation = "invitation"
     avis = "avis"
+    demande_de_lien = "demande_de_lien"
+    retrait = "retrait"
+    depart_de_l_autre = "depart_de_l_autre"
+    rappel_d_effacement = "rappel_d_effacement"
 
 
 # Sous les 25 s de la requête (`limites.DELAI_SECONDES`) et au-dessus des 15 s de l'envoi réel (S4) : un envoi
 # bloqué ne garde jamais la tâche ni sa connexion au-delà.
 DELAI_D_UN_ENVOI_S = 20.0
-# Ce qu'un appelant écrit : l'énumération, ou ses trois littéraux (convertis et vérifiés à l'exécution).
-Sorte = TypeDeMail | Literal["code", "invitation", "avis"]
+# Ce qu'un appelant écrit : l'énumération, ou ses littéraux (convertis et vérifiés à l'exécution).
+Sorte = (
+    TypeDeMail
+    | Literal[
+        "code", "invitation", "avis", "demande_de_lien", "retrait", "depart_de_l_autre", "rappel_d_effacement"
+    ]
+)
 MESSAGE_PAR_SORTE: dict[TypeDeMail, type] = {
     TypeDeMail.code: MessageCode,
     TypeDeMail.invitation: MessageInvitation,
     TypeDeMail.avis: MessageAvis,
+    TypeDeMail.demande_de_lien: MessageDemandeDeLien,
+    TypeDeMail.retrait: MessageRetrait,
+    TypeDeMail.depart_de_l_autre: MessageDepartDeLAutre,
+    TypeDeMail.rappel_d_effacement: MessageRappelDEffacement,
 }
 
 
-async def envoie_sans_remonter[Message: (MessageCode, MessageInvitation, MessageAvis)](
-    envoyer: Callable[[Message], Awaitable[None]], message: Message, quoi: Sorte
-) -> bool:
+async def envoie_sans_remonter[
+    Message: (
+        MessageCode,
+        MessageInvitation,
+        MessageAvis,
+        MessageDemandeDeLien,
+        MessageRetrait,
+        MessageDepartDeLAutre,
+        MessageRappelDEffacement,
+    )
+](envoyer: Callable[[Message], Awaitable[None]], message: Message, quoi: Sorte) -> bool:
     """Envoie un message APRÈS la réponse : vrai s'il est parti, faux s'il a échoué (journalisé).
 
     Le journal ne porte que `quoi` (un `TypeDeMail`, vérifié ici : une chaîne libre, qui pourrait contenir une

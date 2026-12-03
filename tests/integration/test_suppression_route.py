@@ -9,6 +9,7 @@ celles que le test a fait naître.
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable, Iterator
 from datetime import timedelta
 from typing import Any
@@ -24,10 +25,13 @@ from test_connexion import ECRITURE, MOT_DE_PASSE
 from test_reauthentification import Personne, fabrique_de_banc, moi, sans_coupe_circuit
 
 from popote_api.infra.auth_admin import AuthAdmin, AuthIndisponible
+from popote_api.security import signature
 
 pytestmark = pytest.mark.integration
 
 ROUTE = "/api/v1/me"
+ROUTE_INTERNE = "/internal/accounts/deletions"
+SECRET_INTERNE = "i" * 32
 TOUS_LES_JETONS_VIDES = (
     "update auth.users set confirmation_token = '', recovery_token = '', email_change_token_new = '', "
     "email_change = '', email_change_token_current = '', phone_change = '', phone_change_token = '', "
@@ -129,6 +133,15 @@ def profil(moi: Personne, personne: UUID | None = None) -> bool:
 
 def compte_auth(moi: Personne, personne: UUID | None = None) -> bool:
     return existe(moi, "select 1 from auth.users where id = %s", personne or moi.id)
+
+
+def inscrite(moi: Personne) -> bool:
+    return existe(moi, "select 1 from public.compte_a_supprimer where person_id = %s", moi.id)
+
+
+async def passage_interne(moi: Personne) -> Any:
+    en_tete = signature.signe(SECRET_INTERNE.encode(), "POST", ROUTE_INTERNE.encode(), b"", int(time.time()))
+    return await moi.banc.client().post(ROUTE_INTERNE, headers={signature.EN_TETE: en_tete})
 
 
 def sessions(moi: Personne, personne: UUID | None = None) -> int:
@@ -291,10 +304,10 @@ class TestAuthEnPanne:
         assert "max-age=0" in reponse.headers["set-cookie"].lower()  # la session n'existe plus
         assert panne.appels == [moi.id]
         assert not profil(moi) and sessions(moi) == 0 and compte_auth(moi)
+        assert inscrite(moi)
         assert len(evenements_avant()) == 1
         assert (await moi.banc.client().get(ROUTE, headers=cookie(moi.session))).status_code == 401
-        # Une session neuve, posée en direct : depuis S7 la personne sans profil n'entre plus par code (A1) ;
-        # la reprise réelle, `compte_a_supprimer`, est S14 (amendement 12).
+        # Une session neuve, posée en direct : sans profil, la personne n'entre plus par code (A1).
         jeton = moi.banc.fabrique.session(moi.id).jeton
         # ... et recommence, Auth étant revenu : l'effacement se rejoue sans erreur.
         moi.banc.app.state.auth_admin = auth = AuthEnregistre()
@@ -321,3 +334,47 @@ class TestAuthEnPanne:
         moi.banc.app.state.auth_admin = auth_repondant(500, {"msg": "boum"})
         assert (await supprime(moi)).status_code == 503
         assert compte_auth(moi) and not profil(moi)
+
+
+class TestLaFinDeLaSuppression:
+    @pytest.fixture
+    def interne(self, fabrique_de_banc: Callable[..., Personne], sans_coupe_circuit: None) -> Personne:
+        return fabrique_de_banc(mail_provider="local", internal_secret=SECRET_INTERNE)
+
+    async def test_apres_une_panne_la_route_interne_vide_auth_et_la_ligne_part(
+        self, interne: Personne, evenements_avant: Any
+    ) -> None:
+        repare_les_jetons(interne)
+        interne.banc.app.state.auth_admin = AuthEnPanne()
+        assert (await supprime(interne)).status_code == 503
+        assert inscrite(interne) and compte_auth(interne)
+        interne.banc.app.state.auth_admin = auth = AuthEnregistre()
+        reponse = await passage_interne(interne)
+        assert reponse.status_code == 200
+        assert reponse.json()["failed"] == 0 and reponse.json()["deleted"] >= 1
+        assert interne.id in auth.appels
+        assert not compte_auth(interne) and not inscrite(interne)
+        assert (await passage_interne(interne)).json()[
+            "deleted"
+        ] == 0  # rien à finir : rejouer ne change rien
+
+    async def test_si_auth_est_encore_en_panne_la_personne_reste_inscrite(
+        self, interne: Personne, evenements_avant: Any
+    ) -> None:
+        interne.banc.app.state.auth_admin = AuthEnPanne()
+        assert (await supprime(interne)).status_code == 503
+        reponse = await passage_interne(interne)
+        assert reponse.status_code == 200 and reponse.json()["failed"] >= 1
+        assert inscrite(interne) and compte_auth(interne)
+
+    async def test_la_personne_inscrite_ne_peut_plus_demander_de_code(
+        self, interne: Personne, evenements_avant: Any
+    ) -> None:
+        interne.banc.app.state.auth_admin = AuthEnPanne()
+        assert (await supprime(interne)).status_code == 503
+        (ligne,) = interne.banc.lignes("select private.personne_peut_entrer(%s)", interne.id)
+        assert ligne[0] is False
+
+    async def test_la_route_interne_refuse_une_requete_non_signee(self, interne: Personne) -> None:
+        reponse = await interne.banc.client().post(ROUTE_INTERNE)
+        assert reponse.status_code == 404
