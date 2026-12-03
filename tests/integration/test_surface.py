@@ -203,6 +203,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_la_tuile(jsonb)": set(),
     "private.budget_lignes_lues(uuid, date, uuid[])": set(),
     "private.budget_oublie_les_comptes_laisses()": set(),
+    "private.budget_cree_la_lecture(uuid, uuid, uuid, uuid, text, boolean, timestamptz)": set(),
     "private.budget_apres_une_lecture(uuid, uuid, uuid[])": set(),
     "private.budget_garde_l_operation()": set(),
     "private.budget_garde_le_rattachement()": set(),

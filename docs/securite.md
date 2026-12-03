@@ -1360,3 +1360,16 @@ Le périmètre, le titulaire, le foyer et la clé d'une opération sont figés p
 périmètre de ce compte (joint : foyer ; perso : son titulaire). Seul le compte joint a un solde. Débrancher efface ce qui a été lu
 (`private.budget_efface_les_donnees_lues`) : pour le joint, tout sauf les opérations validées (qui perdent leur compte) ; pour un perso, tout.
 Les règles apprises d'un perso attendent `budget_label_rule.owner_person_id` (C15). `public.export_my_data()` gagne `budget_operations`.
+
+### La banque : réserver, lire et ranger une lecture (voie Banque K5b2, migration 0177)
+
+Cinq fonctions, un rôle chacune : `budget_reserve_une_lecture` (`authenticated`, « Actualiser »), `budget_reserve_une_lecture_de_service`
+(`service_role`, tours du matin, du soir et reprises), `budget_secret_pour_lire` (`popote_api`), `budget_secret_du_service` (`service_role`)
+et `budget_range_une_lecture` (`popote_api`, `service_role`). L'aide `private.budget_cree_la_lecture` n'est à personne.
+La session et les `uid` ne sortent que pour une lecture en cours, réservée par la personne qui les demande (ou sans personne pour le service).
+Quota D7 : 4 requêtes par personne et par banque (à travers renouvellements et nouveaux branchements) sur 24 heures glissantes, hors lectures
+avec la personne ; ce que l'appelant dit des en-têtes ne vaut qu'une fois la lecture rangée par l'application ; la pause de 10 minutes est par
+compte ; une banque qui limite le débit n'est plus lue sans la personne pendant 6 heures (blocage lui aussi par personne et par banque, joint et perso confondus) ; un tour du matin ou du soir ne se répète pas avant 5 heures ; le tour du matin et du soir n'est jamais refusé
+par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
+Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
+perdre l'accès arrête le consentement et supprime sa session.
