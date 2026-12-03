@@ -1324,3 +1324,30 @@ le donneur en lit les comptes proposés et seul lui agira dessus. Un « ne chang
 suivent que les transitions écrites ; un compte garde son identité, son titulaire et son choix. Le compte d'un usage ne vit que dans
 une connexion du même usage (clé étrangère composite). Les personnes d'une ligne sont du foyer de la ligne et le titulaire d'un compte est le donneur de sa connexion (déclencheurs d'insertion) ; un compte ne se rattache qu'à une connexion du même foyer, et du même donneur s'il est perso ; une révocation ne se réécrit pas. Index : un joint vivant par foyer, une candidate par personne et par usage,
 une demande vivante par foyer (joint) ou par personne (perso).
+
+### 4.24 La file d'envoi des mails qui comptent (0.4ter F1b, migration 0181 ; code : `infra/file_d_envoi.py`)
+
+Quatre mails passent par la file : la demande de nouveau lien, le retrait du foyer, le départ de l'autre et le rappel avant
+effacement. Le code de connexion, l'invitation et les avis de sécurité restent « au mieux » (envoyés après la réponse, sans
+file : un code se redemande, un renvoi d'invitation est visible à l'écran).
+
+- **Écrit avec l'effet.** `private.met_en_file` s'appelle dans la transaction de la fonction d'effet : si l'effet est annulé,
+  la ligne l'est aussi ; entre la validation et l'envoi rien ne se perd. Un second événement de même clé (`kind`,
+  `dedupe_key`) ne met rien en file : **un seul mail mis en file** par événement, pas un seul mail reçu.
+- **Au moins une fois.** Un doublon reste possible si le processus meurt entre l'acceptation par Scaleway et
+  `confirme_l_envoi` ; l'identifiant du premier envoi est alors inconnu. Il se repère dans la console TEM (même destinataire,
+  même objet, même heure).
+- **Repris jusqu'à l'échéance, puis abandon visible.** Reprises à 1, 5, 30 minutes, puis toutes les 6 heures. Avant toute
+  prise, `prend_les_mails` abandonne les lignes dont l'échéance est passée : jamais envoyées, événement `mail_abandonne`.
+  L'avis de départ d'une suppression de compte (aucune personne citée) passe à `dropped` à la place : paramètres effacés,
+  aucun événement, jamais remis en file.
+- **Prise globale et bornée.** `for update skip locked` : deux travailleurs ne prennent jamais la même ligne. Les
+  identifiants qu'une route vient d'écrire ne font que passer en tête : une ligne laissée par un processus mort est
+  prise par la passe suivante, sans qu'on connaisse son identifiant. Une ligne prise n'est jamais échue (`deadline_at > now`) et reçoit un jeton de prise (`claim`) ; elle est réservée une minute plus 25 secondes par mail du lot (un envoi dure 20 secondes au plus). `confirme_l_envoi` et `echec_d_envoi` exigent ce jeton : un travailleur dont la réservation a expiré ne peut ni confirmer ni remettre en file la ligne qu'un autre a reprise. Une panne de la base pendant une confirmation ne coûte que cette ligne, jamais le reste du lot.
+- **Aucune adresse stockée.** `prend_les_mails` la lit chez Auth et la rend à `popote_api` seul (`base.connexion()`, ajouté à la
+  liste fermée de `tests/unit/test_architecture.py`). Les prénoms cités (`params`) sont effacés à la remise ; `concerned_persons`
+  fait disparaître la ligne avec le compte cité : un déclencheur sur `auth.users` appelle `private.efface_les_mails_de`, quel que soit le chemin d'effacement (`delete_my_account`, S14, F3).
+  Sept jours après l'envoi (`sent_at`), ou 30 jours après la création ou la dernière remise en file pour les lignes `abandoned` et `dropped`, la purge nocturne efface la ligne ; une ligne encore due n'est jamais purgée.
+- **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
+  `dropped`. Gestes : `docs/exploitation.md`.
+
