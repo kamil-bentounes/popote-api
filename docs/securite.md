@@ -1350,3 +1350,13 @@ session part en file de fermeture avec son contexte d'origine, les comptes de la
 les demandes d'accord qui visaient la connexion expirent. L'effacement des données lues (opérations, soldes, lectures ; pour un perso
 toutes les opérations et les règles apprises) passe par `private.budget_efface_les_donnees_lues`, crochet vide jusqu'à K5, qui crée ces
 tables : à K5 de le remplir et de le tester.
+
+### La banque : les opérations lues, les soldes et les lectures (voie Banque K5b1, migration 0176)
+
+Trois tables sans écriture directe, `select` par colonnes à `authenticated` seul (ni `dedupe_key` ni `cursor_enc`) ; RLS activée et forcée.
+Une opération ne garde que ce que D5 autorise (date, montant signé, libellé de 140 caractères, clé HMAC opaque) ; l'historique d'avant la
+mise en place (`history`) ne se lit jamais, les opérations d'un compte perso se lisent dans le foyer et s'exportent pour leur seul titulaire.
+Le périmètre, le titulaire, le foyer et la clé d'une opération sont figés par déclencheur ; une opération rattachée à un compte a le
+périmètre de ce compte (joint : foyer ; perso : son titulaire). Seul le compte joint a un solde. Débrancher efface ce qui a été lu
+(`private.budget_efface_les_donnees_lues`) : pour le joint, tout sauf les opérations validées (qui perdent leur compte) ; pour un perso, tout.
+Les règles apprises d'un perso attendent `budget_label_rule.owner_person_id` (C15). `public.export_my_data()` gagne `budget_operations`.
