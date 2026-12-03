@@ -58,7 +58,8 @@ def delai_de_reprise(valeur: str | None, maintenant: datetime) -> int | None:
     if not valeur:
         return None
     if valeur.isascii() and valeur.isdigit():
-        return min(int(valeur), RETRY_AFTER_MAX_S)
+        # Au-delà de sept chiffres c'est déjà le plafond ; `int` refuse les nombres de plus de 4300 chiffres.
+        return RETRY_AFTER_MAX_S if len(valeur) > 7 else min(int(valeur), RETRY_AFTER_MAX_S)
     try:
         date = parsedate_to_datetime(valeur)
     except (TypeError, ValueError):
@@ -148,7 +149,9 @@ async def envoie(
     try:
         async with asyncio.timeout(DELAI_MURAL_S):
             # `stream` : l'état et les en-têtes se lisent, jamais le corps de la réponse.
-            async with client.stream("POST", adresse, content=corps, headers=entetes) as reponse:
+            async with client.stream(
+                "POST", adresse, content=corps, headers=entetes, follow_redirects=False
+            ) as reponse:
                 statut, retry_after = reponse.status_code, reponse.headers.get("retry-after")
     except (httpx.HTTPError, TimeoutError):
         # On sort du bloc `except` avant de rendre : aucun `__context__` ne porte l'exception d'`httpx`.

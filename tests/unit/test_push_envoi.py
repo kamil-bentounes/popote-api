@@ -1,5 +1,6 @@
 """Chiffrer, signer et envoyer : contre un faux service local, jamais le réseau."""
 
+import asyncio
 import base64
 import json
 import logging
@@ -201,7 +202,24 @@ class TestEnvoi:
             assert len(service.requetes) == 1
 
 
+class TestClient:
+    def test_le_client_ne_suit_aucune_redirection_et_ignore_l_environnement(self) -> None:
+        client = nouveau_client()
+        assert client.follow_redirects is False
+        assert client.trust_env is False
+
+
 class TestDelais:
+    async def test_une_annulation_n_est_pas_avalee(
+        self, service: FauxService, abonne: Abonne, vapid: Vapid02
+    ) -> None:
+        service.dort_s = 3.0
+        tache = asyncio.create_task(envoie_a(service, abonne, vapid))
+        await asyncio.sleep(0.3)
+        tache.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tache
+
     async def test_un_service_qui_dort_est_a_reessayer_sans_attendre_sa_reponse(
         self, service: FauxService, abonne: Abonne, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -388,6 +406,8 @@ class TestReprise:
             ("120", 120),
             ("0", 0),
             ("999999", 86400),
+            ("9" * 5000, 86400),  # `int` refuserait plus de 4300 chiffres
+            ("0" * 5000, 86400),
             (None, None),
             ("", None),
             ("bientôt", None),
