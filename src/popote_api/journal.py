@@ -26,6 +26,7 @@ journal_acces = logging.getLogger("popote_api.acces")
 # Les seuls champs `extra` qui sortent : tout autre est écarté, pour qu'une valeur ne passe pas par mégarde.
 CHAMPS_AUTORISES = ("method", "route", "status", "duration_ms")
 SANS_ROUTE = "(aucune)"
+MESSAGE_RETIRE = "(message retiré : formé sans modèle)"
 _MARQUE = "_popote_journal"
 # Les journaux des SDK de modèles et de ce qui les porte : à `debug`, ils écrivent le corps des requêtes
 # (consignes, données du foyer) et des réponses ; `httpx` écrit chaque requête à `info`, adresse comprise, et
@@ -112,7 +113,9 @@ class Reduction(logging.Filter):
     """Ne laisse passer de `JOURNAUX_REDUITS` que les avertissements, réduits au modèle du message.
 
     Leur niveau est relevé à `WARNING`, mais un diagnostic peut le rabaisser : ce filtre, posé sur notre
-    gestionnaire, vaut aussi pour leurs enfants. Le modèle s'arrête au premier `%`, sans ses arguments.
+    gestionnaire, vaut aussi pour leurs enfants. Le modèle s'arrête au premier `%`, sans ses arguments. Un
+    message sans arguments a pu être formé avant l'appel (langgraph et google-genai écrivent des f-strings,
+    l'état du graphe dedans) : rien ne le distingue d'un texte fixe, il est retiré.
     """
 
     def filter(self, record: logging.LogRecord) -> bool:
@@ -120,7 +123,7 @@ class Reduction(logging.Filter):
             return True
         if record.levelno < logging.WARNING:
             return False
-        record.msg = str(record.msg).partition("%")[0].rstrip(" :")
+        record.msg = str(record.msg).partition("%")[0].rstrip(" :") if record.args else MESSAGE_RETIRE
         record.args = None
         return True
 

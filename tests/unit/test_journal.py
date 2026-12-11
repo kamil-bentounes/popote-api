@@ -332,6 +332,19 @@ def test_un_avertissement_d_un_sdk_est_reduit_au_modele_du_message(
     assert [ligne["msg"] for ligne in lignes(capsys.readouterr().out)] == ["Réponse inattendue"]
 
 
+def test_un_avertissement_d_un_sdk_deja_interpole_est_retire(
+    etat_du_journal: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journal.configure()
+
+    # Comme langgraph et google-genai : le message arrive déjà formé, la donnée dedans.
+    logging.getLogger("langgraph.pregel").warning(f"Input channel absent de {{'consigne': '{DONNEE}'}}")
+
+    assert [(ligne["logger"], ligne["msg"]) for ligne in lignes(capsys.readouterr().out)] == [
+        ("langgraph.pregel", journal.MESSAGE_RETIRE)
+    ]
+
+
 def test_configure_est_idempotente(etat_du_journal: None, capsys: pytest.CaptureFixture[str]) -> None:
     for _ in range(3):
         journal.configure()

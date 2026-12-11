@@ -756,14 +756,26 @@ LANGCHAIN = re.compile(r"^langchain(_[a-z]+)?(\.|$)")
 JETON_DE_DEPLOIEMENT_CLOUDFLARE = re.compile(r"cloudflare_api_token", re.IGNORECASE)
 
 
+IMPORTS_DYNAMIQUES = frozenset({"__import__", "import_module"})
+
+
 def modules_importes(source: str) -> Iterator[str]:
-    """Chaque module importé, y compris `google.genai` dans `from google import genai`."""
+    """Chaque module importé, y compris `google.genai` dans `from google import genai` et un nom littéral
+    passé à `__import__` ou `importlib.import_module`."""
     for noeud in ast.walk(ast.parse(source)):
         if isinstance(noeud, ast.Import):
             yield from (alias.name for alias in noeud.names)
         elif isinstance(noeud, ast.ImportFrom) and noeud.module and noeud.level == 0:
             yield noeud.module
             yield from (f"{noeud.module}.{alias.name}" for alias in noeud.names)
+        elif (
+            isinstance(noeud, ast.Call)
+            and getattr(noeud.func, "id", getattr(noeud.func, "attr", None)) in IMPORTS_DYNAMIQUES
+            and noeud.args
+            and isinstance(noeud.args[0], ast.Constant)
+            and isinstance(noeud.args[0].value, str)
+        ):
+            yield noeud.args[0].value
 
 
 def imports_interdits(source: str, motif: re.Pattern[str]) -> list[str]:
@@ -798,6 +810,8 @@ def test_aucun_module_n_importe_langchain() -> None:
         "from google.genai import types",
         "import cloudflare.types",
         "from anthropic import AsyncAnthropic",
+        'importlib.import_module("groq")',
+        '__import__("google.genai")',
     ],
 )
 def test_le_controle_attrape_un_import_de_sdk_de_fournisseur(source: str) -> None:

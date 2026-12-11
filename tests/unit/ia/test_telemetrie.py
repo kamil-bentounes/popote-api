@@ -71,6 +71,14 @@ def test_la_fabrique_coupe_la_telemetrie(tracage_demande: None) -> None:
     assert langsmith_utils.tracing_is_enabled() is False
 
 
+def test_la_coupure_vaut_meme_apres_une_premiere_lecture_de_langsmith(tracage_demande: None) -> None:
+    assert langsmith_utils.tracing_is_enabled() is True  # LangSmith a lu, et gardé, `true`
+
+    cut_telemetry()
+
+    assert langsmith_utils.tracing_is_enabled() is False
+
+
 def test_l_image_impose_la_deserialisation_stricte_des_points_de_reprise() -> None:
     # Lue par langgraph à l'import : la poser plus tard, dans le code, ne servirait à rien.
     lignes = DOCKERFILE.read_text().splitlines()
