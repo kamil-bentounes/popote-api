@@ -192,8 +192,14 @@ class _Acces(_Lu):
     valid_until: Texte
 
 
+class _BanqueDeLaSession(_Lu):
+    name: Texte
+    country: Pays
+
+
 class _SessionOuverte(_Lu):
     session_id: Identifiant
+    aspsp: _BanqueDeLaSession
     accounts: list[_Compte]
     access: _Acces
 
@@ -367,7 +373,9 @@ class EnableBanking:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         dort: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        base_url: str = BASE_URL,
     ) -> None:
+        self._base_url = base_url
         self._signataire = signataire
         self._transport = transport
         self._dort = dort
@@ -420,6 +428,8 @@ class EnableBanking:
         brut = _valide(_SessionOuverte, await self._appelle("POST", "/sessions", corps={"code": code}))
         return Session(
             session_id=brut.session_id,
+            aspsp_name=brut.aspsp.name,
+            aspsp_country=brut.aspsp.country,
             comptes=tuple(_compte(c) for c in brut.accounts),
             valid_until=_fin_du_consentement(brut.access),
         )
@@ -555,7 +565,7 @@ class EnableBanking:
         delais = httpx.Timeout(DELAI_LECTURE_S, connect=DELAI_CONNEXION_S, pool=DELAI_CONNEXION_S)
         # trust_env=False : ni HTTP(S)_PROXY ni SSL_CERT_* du poste ne détournent le jeton.
         async with httpx.AsyncClient(
-            base_url=BASE_URL,
+            base_url=self._base_url,
             timeout=delais,
             transport=self._transport,
             follow_redirects=False,
