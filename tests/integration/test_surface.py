@@ -29,6 +29,8 @@ TABLES = [
     "public.webauthn_credential",
     "public.webauthn_challenge",
     "public.compte_a_supprimer",
+    "public.account_departure",
+    "public.account_departure_archive",
 ]
 
 I7 = ", integer" * 7
@@ -104,10 +106,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.revoque_les_liens_de(uuid)": set(),
     "private.sort_du_foyer(uuid)": set(),
     "private.efface_le_compte(uuid, boolean)": set(),
+    "private.export_de_la_personne(uuid)": set(),
     "private.tg_profil_avant_deplacement()": set(),
     "private.tg_profil_avant_insertion()": set(),
     "private.tg_profil_avant_suppression()": set(),
     "private.tg_profil_garde_le_role()": set(),
+    "private.tg_profil_controle_un_owner()": set(),
     "private.tg_profil_promeut_le_suivant()": set(),
     "public.comptes_a_supprimer(integer)": {"service_role"},
     "public.lit_une_invitation(bytea)": {"service_role"},
