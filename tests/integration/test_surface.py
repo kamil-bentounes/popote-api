@@ -416,6 +416,44 @@ def test_le_schema_prive_ne_donne_rien_a_public(admin: psycopg.Connection[Ligne]
     assert (0,) not in grantees
 
 
+def test_aucune_table_de_public_ne_donne_trigger_truncate_ni_references_aux_roles_de_l_api(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    """`trigger` laisse un membre créer un déclencheur qui tourne en propriétaire (écriture par une fonction
+    `security definer`) ; `truncate` vide sans RLS ; `references` pose des clés étrangères (0183). Les droits
+    effectifs sont lus (`PUBLIC`, héritage et droits de colonne compris), pas seulement les listes nommées."""
+    fautives = admin.execute(
+        """
+        select c.oid::regclass::text, r.rolname, p.droit
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          cross join (values ('anon'), ('authenticated')) as r (rolname)
+          cross join (values ('trigger'), ('truncate'), ('references')) as p (droit)
+         where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+           and (has_table_privilege(r.rolname, c.oid, p.droit)
+                or (p.droit = 'references' and exists (
+                        select 1 from pg_attribute t
+                         where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
+                           and has_column_privilege(r.rolname, c.oid, t.attnum, 'references'))))
+         order by 1, 2, 3
+        """
+    ).fetchall()
+    assert fautives == []
+
+
+def test_une_table_creee_plus_tard_naitra_sans_ces_trois_droits(admin: psycopg.Connection[Ligne]) -> None:
+    with admin.transaction(force_rollback=True):
+        admin.execute("create table public.zz_table_neuve (id int)")
+        droits = admin.execute(
+            """
+            select r.rolname, p.droit, has_table_privilege(r.rolname, 'public.zz_table_neuve', p.droit)
+              from (values ('anon'), ('authenticated')) as r (rolname),
+                   (values ('trigger'), ('truncate'), ('references')) as p (droit)
+            """
+        ).fetchall()
+        assert [ligne for ligne in droits if ligne[2]] == []
+
+
 def test_aucune_table_du_schema_prive_n_est_ouverte(admin: psycopg.Connection[Ligne]) -> None:
     ouvertes = admin.execute(
         "select c.oid::regclass::text, a.grantee"
