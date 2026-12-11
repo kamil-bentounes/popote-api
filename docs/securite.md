@@ -1368,9 +1368,10 @@ virement) : il reste, comme au débranchement, mais plus rien ne relie l'opérat
 C10 y ajoute la part du foyer. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
 jamais empêcher un départ ; une erreur ailleurs dans le départ annule aussi la coupure (une seule transaction). Une lecture qui croise le
 départ attend le verrou du foyer, puis est refusée (`banque_non_branchee`) ; la banque qui répond après le départ n'ouvre rien (la demande a
-expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre membre et ses consentements ne sont pas touchés. L'export (`export_my_data`) porte
-déjà la part de la banque (0172, 0176) : K7 n'y ajoute rien. Écarts connus : les règles apprises perso attendent
-`budget_label_rule.owner_person_id` (C15) ; le retrait d'un membre par l'autre (F5) n'existe pas encore et devra appeler `sort_du_foyer`.
+expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre
+membre et ses consentements ne sont pas touchés. L'export (`export_my_data`) porte déjà la part de la banque (0172, 0176) : K7 n'y ajoute
+rien. Écarts connus : les règles apprises perso attendent `budget_label_rule.owner_person_id` (C15) ; le retrait d'un membre par l'autre
+(F5) n'existe pas encore et devra appeler `sort_du_foyer`.
 
 ### La banque : les opérations lues, les soldes et les lectures (voie Banque K5b1, migration 0176)
 
