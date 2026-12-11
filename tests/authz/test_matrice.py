@@ -299,6 +299,20 @@ def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> No
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _semaine_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["me"] == str(monde.moi.id)
+
+
+def _semaine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit sa propre semaine, rien de la mienne.
+    assert reponse.status_code == 200
+    assert reponse.json()["me"] == str(monde.autre.id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _yaourt_du_jour(monde: Monde) -> dict[str, Any]:
     return {
         "id": str(uuid4()),
@@ -713,6 +727,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/today"): Cas(
         lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/week"): Cas(
+        lambda _: "/api/v1/me/week", _semaine_chez_moi, _semaine_chez_un_autre_foyer
     ),
     ("POST", "/api/v1/me/meal-entries"): Cas(
         lambda _: "/api/v1/me/meal-entries",
