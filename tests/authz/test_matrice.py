@@ -83,6 +83,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _foyer_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.foyer_id)
+    assert [m["id"] for m in reponse.json()["members"]] == [str(monde.moi.id)]
+    assert reponse.json()["members"][0]["is_me"] is True
+
+
+def _foyer_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer lit le sien, jamais le mien ni mes membres.
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.foyer_id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _sessions_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
@@ -438,6 +453,9 @@ def _une_charge(_: Monde) -> dict[str, Any]:
 
 
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/household"): Cas(
+        lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
+    ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
