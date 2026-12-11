@@ -117,7 +117,9 @@ def configure(flux: TextIO | None = None) -> None:
     logging.getLogger("uvicorn.access").disabled = True
     # httpx écrit chaque requête à INFO, adresse comprise : celle de l'API des mots de passe divulgués
     # porte la plage SHA-1 du mot de passe. Le silence ne dépend donc pas de l'import de `infra.fuites`.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    # `httpcore` (son transport) trace l'hôte et le port à DEBUG : fermé aussi, adresse de push comprise.
+    for nom in ("httpx", "httpcore"):
+        logging.getLogger(nom).setLevel(logging.WARNING)
 
 
 def gabarit_de_la_route(scope: Scope) -> str | None:
