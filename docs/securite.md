@@ -1544,7 +1544,23 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
 - Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
 
-### 4.27 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
+### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
+
+- **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
+- **Vol d'abonnement** : l'adresse d'un autre ne se reprend qu'avec son triplet complet (adresse, `p256dh`, `auth`) ; sinon `conflit`, et rien n'est supprimé chez l'autre. Cinq abonnements par personne au plus, tenus sous simultanéité (verrous de l'adresse puis des personnes, dans l'ordre des UUID, et de la session).
+- **Appareil prêté** : l'abonnement meurt avec sa session (déclencheur sur `revoked_at`, cascade à la suppression). Une session échue n'est pas révoquée : l'envoi ne retient que les sessions non révoquées et non échues.
+- **SSRF** : la base ne fait que borner la forme de l'adresse (`https`, sans identifiants) ; la liste blanche des services de push est celle de N2a, vérifiée de nouveau avant chaque envoi (N4b), sans suivre de redirection.
+- **Réglages** : un interrupteur par monde, sans donnée sensible ; supprimé avec le compte par `private.efface_les_donnees_push` et, en secours, par la cascade.
+
+### 4.28 Les routes d'abonnement push (notifications N2a et N2b ; code : `push/`, `api/push_abonnements.py`)
+
+- **SSRF.** L'adresse d'un abonnement vient du navigateur et le serveur y enverra un message : `push/adresse.py` n'admet que `https`, l'hôte exact d'un service connu (`fcm.googleapis.com`, `updates.push.services.mozilla.com`) ou un sous-domaine de `push.apple.com` et `notify.windows.com`, sans identifiants, sans port, sans fragment, sans IP, en ASCII, 2048 caractères au plus et **sous une seule écriture** (hôte en minuscules : deux écritures d'un même service seraient deux abonnements). La table refuse en plus tout ce qui n'est pas `https` (défense en profondeur).
+- **Les secrets.** Adresse, `p256dh` et `auth` ne sortent d'aucune réponse, d'aucun journal et d'aucun `422` (le message cite le chemin du champ, jamais la valeur ; `repr=False` sur les champs). Les clés se lisent sous leur seule écriture base64url (bits de bourrage nuls, longueur bornée avant décodage) ; `p256dh` est un point de la courbe P-256. La table d'idempotence garde l'empreinte SHA-256 du corps (adresse et clés comprises) 24 h : elle est à haute entropie et non rejouable, comme celle des autres routes.
+- **La configuration.** Les clés VAPID vont par paire, la publique doit être celle de la privée, le sujet est un `mailto:` ou un `https://` ; les contrôles sont par champ pour que `ValidationError.errors()` ne rende jamais la clé privée. `push_hotes_de_test` n'existe qu'en local, `127.0.0.1:port` seulement.
+- **Limites.** Un abonnement par session, cinq par personne ; une adresse reprise par une autre personne exige le même triplet (adresse, `p256dh`, `auth`) : sans preuve de possession, `409 abonnement_push_conflit`.
+
+
+### 4.29 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
 
 Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde son compte 30 jours. `quitte_le_foyer()` (F3b) pose la ligne ;
 0184 pose ce qui la porte.
