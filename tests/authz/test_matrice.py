@@ -828,3 +828,28 @@ async def test_la_connexion_publique_ne_change_rien_pour_qui_a_deja_une_session(
     assert "set-cookie" not in refus.headers
     assert str(monde.moi.id) not in refus.text
     assert (await client.get("/api/v1/me", headers=ouverte)).status_code == 200  # l'échec ne l'a pas fermée
+
+
+async def test_le_retour_de_la_banque_ne_depend_d_aucune_session(
+    client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde
+) -> None:
+    """Route publique : chaque acteur, avec ou sans session, reçoit la même réponse, jamais un `401`.
+
+    Aucune banque n'est configurée ici : le refus précède toute lecture. Le périmètre (autre personne,
+    autre foyer, demande inconnue) est éprouvé de bout en bout dans
+    `tests/integration/test_budget_banque_retour_http.py`.
+    """
+    sessions = {
+        "mon foyer": cookie(fabrique.session(monde.moi.id)),
+        "un autre foyer": cookie(fabrique.session(monde.autre.id)),
+        "session illisible": {"Cookie": "__Host-popote_session=illisible"},
+        "sans session": {},
+    }
+    corps = {"state": f"{uuid4()}.{'A' * 43}", "code": "code"}
+    for acteur, entetes in sessions.items():
+        reponse = await client.post(
+            "/api/v1/budget/bank-authorizations/returns", json=corps, headers=entetes | ECRITURE
+        )
+        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible"), acteur
+        assert "set-cookie" not in reponse.headers, acteur
+    assert (await client.get("/api/v1/me", headers=sessions["mon foyer"])).status_code == 200
