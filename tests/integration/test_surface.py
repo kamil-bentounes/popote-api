@@ -210,6 +210,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_solde()": set(),
     "private.budget_debranche_la_connexion(uuid, boolean)": set(),
     "private.budget_efface_les_donnees_lues(uuid, boolean)": set(),
+    "private.budget_coupe_l_acces_de(uuid)": set(),
+    "private.budget_apres_un_depart(uuid)": set(),
     "private.budget_egaux_en_temps_constant(bytea, bytea)": set(),
     "private.budget_expire_les_demandes(uuid, timestamptz)": set(),
     "private.budget_ferme_la_session(uuid)": set(),
