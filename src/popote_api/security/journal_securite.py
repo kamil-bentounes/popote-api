@@ -47,6 +47,7 @@ class Evenement(StrEnum):
     banque_debranchee = "banque_debranchee"
     mail_abandonne = "mail_abandonne"
     role_transfere = "role_transfere"
+    renouvellement_demande = "renouvellement_demande"
 
 
 async def journalise(
