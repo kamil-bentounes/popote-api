@@ -370,6 +370,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_portion_a_avant_le_donnee()": set(),
     "private.tg_portion_z_avant_le()": set(),
     "private.tg_portion_zz_version()": set(),
+    # 0271 (Semaine et Frigo, MS3) : la case, ses versions, la réservation d'une part, sous leur propriétaire.
+    "private.tg_meal_slot_garde_neuf()": set(),
+    "private.tg_meal_slot_reservation()": set(),
+    "private.tg_meal_extra_version_de_la_case()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
