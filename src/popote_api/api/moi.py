@@ -22,7 +22,7 @@ router = APIRouter(prefix="/me", tags=["moi"])
 # dans `user_profile`, et `authenticated` ne lit pas `auth.users` : elle vient de `mon_email()` (0134).
 # Sans profil, la jointure rend le foyer et le prénom absents ; la ligne existe toujours.
 LIT_MOI: Final[LiteralString] = """
-    select public.mon_email() as email, p.display_name, h.id as household_id, h.name as household_name
+    select public.mon_email() as email, p.display_name, p.role, h.id as household_id, h.name as household_name
       from (select 1) as moi
       left join public.user_profile p on p.id = auth.uid()
       left join public.household h on h.id = p.household_id
@@ -37,6 +37,7 @@ def _corps(personne: PersonneDeLaSession, ligne: dict[str, Any]) -> dict[str, An
             "email": ligne["email"],
             "display_name": ligne["display_name"],
             "household": foyer,
+            "role": ligne["role"],
         }
     )
     return moi.model_dump(mode="json")
