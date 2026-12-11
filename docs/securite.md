@@ -801,8 +801,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   membre, repartage pour l'autre), plus : mise à `null` de `account_key` et `ip_hash` de **tous** les événements de la
   personne (B7), suppression de ses lignes `login_session` (leur clé étrangère ne coule qu'avec `auth.users`, que la
   fonction ne supprime pas) et de ses `auth.sessions` / `auth.refresh_tokens` (B9, `private.ferme_les_sessions_auth`),
-  puis l'événement `compte_supprime` dans la même transaction. Ses lignes `idempotency_key` partent en cascade avec son
-  profil (B8). `invite_link.created_by` et `accepted_by` passent à `null` (`on delete set null`) : un lien accepté reste.
+  puis l'événement `compte_supprime` dans la même transaction. Ses lignes `idempotency_key` partent avec (B8 ; en cascade
+  avec le profil jusqu'à 0184, explicitement depuis : leur clé étrangère vise désormais `auth.users`). `invite_link.created_by` et `accepted_by` passent à `null` (`on delete set null`) : un lien accepté reste.
 - **Journal** : `compte_supprime` ne porte aucune clé ; `person_id` passe à `null` quand `auth.users` est supprimé (clé
   étrangère). Les événements `connexion_ratee` et `connexion_bloquee` (clés de compte) se purgent à 90 jours, le reste à 1 an
   (0136).
@@ -830,8 +830,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   orphelin est inscrit dans `compte_a_supprimer` et sa suppression se termine seule (ci-dessous). `deleteUser` sur `404 user_not_found` vaut
   succès ; un `404` d'une autre origine, non. L'événement `compte_supprime` est écrit par `efface_mes_donnees`, pas par la
   route ; sa `person_id` passe à null quand `auth.users` disparaît. Un journal ne reçoit jamais mot de passe ni jeton.
-  Pas d'`Idempotency-Key` : `idempotency_key.person_id` référence le profil, que la route vient d'effacer (clé étrangère
-  violée à l'enregistrement de la réponse) ; un second `DELETE` avec le même cookie rend `401`. Tests :
+  Pas d'`Idempotency-Key` : l'effacement emporte les lignes d'idempotence et la session de la personne ; un second
+  `DELETE` avec le même cookie rend `401`. Tests :
   `tests/integration/test_suppression_route.py` ; mutations rejouées : sans garde de réauth, sans effacement, sans appel à
   Auth, et effacement dans la transaction de session (le `503` annule alors l'effacement) font chacun échouer un test.
 
@@ -1560,3 +1560,38 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Limites.** Un abonnement par session, cinq par personne ; une adresse reprise par une autre personne exige le même triplet (adresse, `p256dh`, `auth`) : sans preuve de possession, `409 abonnement_push_conflit`.
 
 
+### 4.29 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
+
+Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde son compte 30 jours. `quitte_le_foyer()` (F3b) pose la ligne ;
+0184 pose ce qui la porte.
+
+- **`account_departure`** : une ligne par personne partie (`person_id` clé primaire, vers `auth.users` en cascade). `scheduled_deletion_at =
+  left_at + interval '720 hours'` (CHECK) : `+ '30 days'` dépend du fuseau de la session (721 heures au passage à l'heure d'hiver) et un `update`
+  quelconque réévaluerait la contrainte. `other_member_id` (la personne restée ; son prénom se lit à la volée, jamais copié) et `removed_by` (le
+  responsable qui a retiré, nul pour un départ volontaire, CHECK) passent à `null` quand leur profil part. `reminder_queued_at` sert le rappel (F8).
+- **`account_departure_archive`** : la copie, une ligne par élément `(person_id, section, seq, payload)`, paginable, **sans limite de taille ni
+  troncature** (un droit d'accès ne se tronque pas). Elle part avec sa ligne de départ (cascade), qui part avec le compte Auth ; le départ
+  pose donc sa ligne avant d'y ranger la copie (écart à l'ordre du plan, sans effet visible : une seule transaction). Les deux tables : RLS
+  activée et forcée, aucune politique, **aucun droit** pour aucun rôle ; on n'y accède que par des fonctions du propriétaire.
+- **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
+  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
+  comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
+  foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses rappels, ses
+  signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure. Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
+  `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
+  `user_profile`, `auth.users` ou une table « relais » dont une ligne est à elle : sa place du Budget, ses comptes, ses repas ; ou nom de la
+  liste du plan) est soit exportée, soit une exception écrite avec sa raison (traces d'un geste sur une donnée du foyer, secrets d'accès,
+  journal, liens d'invitation, et la banque : ses opérations perso sont effacées au départ, D44, la copie ne les garde donc pas).
+  Reste dit : les colonnes `jsonb` du Budget (`budget_month.plan_snapshot`, `budget_proposal.changes`) peuvent
+  porter son revenu ; ce sont des données du foyer, exportées avec lui (F10). Chaque filtre de la copie suit un index (trois index neufs :
+  `recipe.created_by`, `versement_epargne` et `cloture_choix` par personne ; les repas se cherchent par son foyer). Trois ans de données d'un
+  foyer se copient en 0,2 à 0,3 s sur la pile locale (test borné à 5 s, `docs/preuves-0.2.md`).
+- **`private.personne_peut_entrer`** : un profil **ou** une ligne de départ dont l'échéance n'est pas passée, ni bannie, ni supprimée, ni inscrite
+  dans `compte_a_supprimer`. Une personne partie demande un code, se connecte par clé, reçoit le mail d'avis ; passé `scheduled_deletion_at`, elle
+  n'entre plus, même si l'effacement quotidien (F8) a du retard.
+- **`idempotency_key.person_id`** référence `auth.users` (en cascade) au lieu de `user_profile` : une personne sans profil fait encore des requêtes
+  qui écrivent. Seule contraction de l'étape, sans effet sur l'appli en ligne (qui n'écrit pas dans cette table) ; à reconfirmer sur l'essai et la
+  prod avant la fusion. Le retrait de l'ancienne clé verrouille `user_profile` en exclusif le temps de la migration (comme 0182), borné à 5 s par
+  `lock_timeout`.
+- **`private.efface_le_compte`** supprime aussi la ligne de départ (et sa copie, en cascade) : la copie ne survit pas à un `DELETE /me` dont l'appel
+  à Auth échoue. Une personne partie qui efface son compte écrit `compte_supprime` (une fois : le second appel ne trouve plus rien).
