@@ -1,5 +1,6 @@
 """Le classeur d'opérations : normalisation, ordre des réponses, sens, propriétés. Données inventées."""
 
+from dataclasses import replace
 from uuid import UUID, uuid4
 
 import pytest
@@ -115,6 +116,11 @@ def test_une_regle_de_virement_vers_une_place_sans_virement_attendu_est_ignoree(
     regle = Regle(uuid4(), "vir sam", "transfer", None, SAM)
     assert classe(credit("VIR SAM", 12), [regle], CHARGES, []) == A_TOI_DE_DIRE
     assert classe(credit("VIR SAM", 12), [regle], CHARGES, [SAM_VIREMENT]).ref == SAM
+
+
+def test_une_regle_vers_une_charge_qui_a_change_de_nature_est_ignoree() -> None:
+    regle = Regle(uuid4(), "burger", "post", FAST_FOOD.id)
+    assert classe(debit("BURGER", 9), [regle], [replace(FAST_FOOD, nature="fixed")], []) == A_TOI_DE_DIRE
 
 
 def test_une_charge_fixe_se_reconnait_au_centime_et_par_un_mot_du_libelle() -> None:
