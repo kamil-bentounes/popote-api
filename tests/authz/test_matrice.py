@@ -11,7 +11,9 @@ Un cas dit, pour sa route, quel chemin vise la ressource de mon foyer et ce que 
 - sans session : `401`, partout.
 """
 
+import base64
 import hashlib
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -23,6 +25,9 @@ from _client import application_de_test, client_de, cookie
 from _commun import reglages
 from _fabrique import Fabrique, Personne
 from _routes import routes_de_l_api
+from _vapid import paire_vapid
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
 from popote_api.api import v1
@@ -30,6 +35,12 @@ from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
+PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
+VAPID = {
+    "vapid_private_key": PRIVEE_VAPID,
+    "vapid_public_key": PUBLIQUE_VAPID,
+    "vapid_subject": "mailto:essai@notre-popote.test",
+}
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 
@@ -55,8 +66,10 @@ class Monde:
     place: UUID  # la place de `moi` dans le budget de son foyer
     charge: UUID  # une charge du budget de son foyer
     regle: UUID  # une règle retenue de son foyer
+    operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
+    abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
 
 
 @dataclass(frozen=True)
@@ -288,6 +301,47 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert str(monde.regle) not in reponse.text
 
 
+def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.operation)]
+
+
+def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.operation) not in reponse.text
+
+
+def _choix_d_etiquettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.charge) in [c["charge_id"] for c in reponse.json()["choices"]]
+
+
+def _operation_rangee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["operation"]["id"], reponse.json()["operation"]["version"]) == (
+        str(monde.operation),
+        2,
+    )
+
+
+def _operation_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une opération désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "operation_introuvable"
+
+
+def _operation_validee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["results"] == [{"id": str(monde.operation), "result": "validated", "version": 2}]
+
+
+def _operation_a_valider_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une validation en lot rend une ligne par opération : hors du foyer, la même que pour une inconnue.
+    assert reponse.status_code == 200
+    assert reponse.json()["results"] == [{"id": str(monde.operation), "result": "not_found", "version": None}]
+
+
 def _lecture_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
     # Aucune banque n'est configurée ici : le refus précède toute réservation. Le périmètre est éprouvé
     # de bout en bout dans `tests/integration/test_budget_lecture_http.py`.
@@ -497,6 +551,57 @@ def _une_charge(_: Monde) -> dict[str, Any]:
     }
 
 
+def _push_config_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"enabled": True, "public_key": VAPID["vapid_public_key"]}
+
+
+def _push_abonne(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'appareil de la session s'abonne ; la réponse ne rend ni adresse, ni clé, ni `moi`.
+    assert reponse.status_code == 201
+    assert set(reponse.json()) == {"id"}
+    assert str(monde.moi.id) not in reponse.text
+
+
+def _push_abonnements_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [a["id"] for a in reponse.json()["items"]] == [str(monde.abonnement)]
+    assert "endpoint" not in reponse.text and "p256dh" not in reponse.text
+
+
+def _push_abonnements_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Liste « de soi » : l'autre personne n'a aucun abonnement, et le mien n'apparaît pas.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.abonnement) not in reponse.text
+
+
+def _push_abonnement_retire(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un abonnement désigné par son identifiant : introuvable, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "abonnement_push_introuvable"
+    assert str(monde.abonnement) not in reponse.text
+
+
+def _un_abonnement_push(_: Monde) -> dict[str, Any]:
+    point = (
+        ec.generate_private_key(ec.SECP256R1())
+        .public_key()
+        .public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    )
+    return {
+        "endpoint": f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}{uuid4().hex}",
+        "keys": {
+            "p256dh": base64.urlsafe_b64encode(point).decode().rstrip("="),
+            "auth": base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip("="),
+        },
+    }
+
+
 MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
@@ -588,6 +693,29 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/budget/label-rules/{monde.regle}",
         _budget_regle_oubliee,
         _budget_regle_introuvable,
+    ),
+    ("GET", "/api/v1/budget/operations"): Cas(
+        lambda _: "/api/v1/budget/operations", _operations_chez_moi, _operations_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/budget/label-choices"): Cas(
+        lambda monde: f"/api/v1/budget/label-choices?operation_id={monde.operation}",
+        _choix_d_etiquettes_chez_moi,
+        _operation_introuvable,
+    ),
+    ("PATCH", "/api/v1/budget/operations/{id}"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.operation}",
+        _operation_rangee,
+        _operation_introuvable,
+        lambda _: {"label": {"kind": "other"}, "remember_rule": False},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/operation-validations"): Cas(
+        lambda _: "/api/v1/budget/operation-validations",
+        _operation_validee,
+        _operation_a_valider_introuvable,
+        lambda monde: {"operations": [{"id": str(monde.operation), "version": 1}]},
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/budget/banks"): Cas(lambda _: "/api/v1/budget/banks", _banque_absente, _banque_absente),
     ("POST", "/api/v1/budget/bank-authorizations"): Cas(
@@ -742,6 +870,26 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_charge_introuvable,
         entetes=_version_de_la_charge,
     ),
+    ("GET", "/api/v1/push-config"): Cas(
+        lambda _: "/api/v1/push-config", _push_config_chez_moi, _push_config_chez_moi
+    ),
+    ("POST", "/api/v1/me/push-subscriptions"): Cas(
+        lambda _: "/api/v1/me/push-subscriptions",
+        _push_abonne,
+        _push_abonne,
+        _un_abonnement_push,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/push-subscriptions"): Cas(
+        lambda _: "/api/v1/me/push-subscriptions",
+        _push_abonnements_chez_moi,
+        _push_abonnements_chez_un_autre_foyer,
+    ),
+    ("DELETE", "/api/v1/me/push-subscriptions/{id}"): Cas(
+        lambda monde: f"/api/v1/me/push-subscriptions/{monde.abonnement}",
+        _push_abonnement_retire,
+        _push_abonnement_introuvable,
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -818,6 +966,18 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
     return place[0], charge[0], version[0], regle[0]
 
 
+def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
+    """Une opération du joint du foyer de `moi`, proposée sur sa charge : à ranger, en version 1."""
+    operation = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, op_date, amount_cents, label, dedupe_key,"
+        " state, label_kind, charge_id, counted_month) values (%s, 'household', '2026-12-01', -6500,"
+        " 'PRLV EDF', %s, 'proposed', 'fixed', %s, '2026-12-01') returning id",
+        (moi.foyer_id, uuid4().bytes * 2, charge),
+    ).fetchone()
+    assert operation is not None
+    return operation[0]
+
+
 def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     """La banque jointe du foyer de `moi`, lue, avec son compte choisi."""
     connexion = uuid4()
@@ -847,17 +1007,28 @@ def monde(fabrique: Fabrique) -> Monde:
         "update public.invite_link set last_sent_at = now() - interval '1 hour' where id = %s", (lien[0],)
     )
     place, charge, version, regle = _budget_de(fabrique, moi)
+    adresse = f"https://fcm.googleapis.com/fcm/send/{uuid4().hex}"
+    a_viser = fabrique.session(moi.id).id
+    abonnement = fabrique.admin.execute(
+        "insert into public.push_subscription"
+        " (person_id, session_id, endpoint, endpoint_sha256, p256dh, auth)"
+        " values (%s, %s, %s, %s, %s, %s) returning id",
+        (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
+    ).fetchone()
+    assert abonnement is not None
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
-        a_viser=fabrique.session(moi.id).id,
+        a_viser=a_viser,
         invitation=lien[0],
         cle=fabrique.cle(moi.id),
         place=place,
         charge=charge,
         regle=regle,
+        operation=_operation_de(fabrique, moi, charge),
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
+        abonnement=abonnement[0],
     )
 
 
@@ -877,6 +1048,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
         connexion_essais_par_ip=10000,
         public_base_url="http://localhost:5173",
         mail_provider="local",
+        **VAPID,
     )
     # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
