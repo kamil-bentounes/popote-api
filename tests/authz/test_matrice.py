@@ -271,6 +271,13 @@ def _lecture_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["code"] == "banque_indisponible"
 
 
+def _banque_absente(monde: Monde, reponse: httpx.Response) -> None:
+    # Aucune banque n'est configurée ici : la liste et le départ s'arrêtent avant toute lecture du foyer.
+    # Le périmètre est éprouvé de bout en bout dans `tests/integration/test_budget_banque_http.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "banque_indisponible"
+
+
 def _lecture_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
 
@@ -515,6 +522,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/budget/label-rules/{monde.regle}",
         _budget_regle_oubliee,
         _budget_regle_introuvable,
+    ),
+    ("GET", "/api/v1/budget/banks"): Cas(lambda _: "/api/v1/budget/banks", _banque_absente, _banque_absente),
+    ("POST", "/api/v1/budget/bank-authorizations"): Cas(
+        lambda _: "/api/v1/budget/bank-authorizations",
+        _banque_absente,
+        _banque_absente,
+        lambda _: {
+            "id": str(uuid4()),
+            "purpose": "new",
+            "account_use": "joint",
+            "aspsp": {"name": "Banque d'exemple", "country": "FR"},
+        },
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/bank-readings"): Cas(
         lambda _: "/api/v1/budget/bank-readings",
