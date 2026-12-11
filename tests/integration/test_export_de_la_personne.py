@@ -112,6 +112,27 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("idempotency_key", "person_id"): "réponses gardées 24 h pour un rejeu, effacées au départ",
     ("compte_a_supprimer", "person_id"): "file technique de l'effacement du compte Auth",
     (
+        "budget_bank_connection",
+        "granted_by",
+    ): "consentement donné à une banque : la ligne est au foyer, coupée quand le donneur part (nul)",
+    (
+        "budget_bank_account",
+        "owner_person_id",
+    ): "compte choisi sur une connexion : sans valeur hors d'elle, effacé avec le profil",
+    (
+        "budget_bank_authorization",
+        "person_id",
+    ): "demande d'accord à la banque, vivante quelques minutes : effacée avec le profil",
+    (
+        "budget_bank_read",
+        "requested_by",
+    ): "lecture chez la banque : des compteurs pour le quota, sans donnée de la personne",
+    (
+        "budget_operation",
+        "owner_person_id",
+    ): "opération lue sur un compte perso : effacée au départ (D44), donc jamais copiée",
+    ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
+    (
         "security_event",
         "person_id",
     ): "journal de sécurité : gardé pour l'enquête, hors des données de l'appli",

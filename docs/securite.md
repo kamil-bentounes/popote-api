@@ -1559,7 +1559,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
   `user_profile`, `auth.users` ou une table « relais » dont une ligne est à elle : sa place du Budget, ses comptes, ses repas ; ou nom de la
   liste du plan) est soit exportée, soit une exception écrite avec sa raison (traces d'un geste sur une donnée du foyer, secrets d'accès,
-  journal, liens d'invitation). Reste dit : les colonnes `jsonb` du Budget (`budget_month.plan_snapshot`, `budget_proposal.changes`) peuvent
+  journal, liens d'invitation, et la banque : ses opérations perso sont effacées au départ, D44, la copie ne les garde donc pas).
+  Reste dit : les colonnes `jsonb` du Budget (`budget_month.plan_snapshot`, `budget_proposal.changes`) peuvent
   porter son revenu ; ce sont des données du foyer, exportées avec lui (F10). Chaque filtre de la copie suit un index (trois index neufs :
   `recipe.created_by`, `versement_epargne` et `cloture_choix` par personne ; les repas se cherchent par son foyer). Trois ans de données d'un
   foyer se copient en 0,2 à 0,3 s sur la pile locale (test borné à 5 s, `docs/preuves-0.2.md`).
