@@ -16,6 +16,7 @@ import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -31,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
 from popote_api.api import v1
+from popote_api.formats import PARIS
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
@@ -70,6 +72,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    aliment: UUID  # un aliment du foyer de `moi`
 
 
 @dataclass(frozen=True)
@@ -279,6 +282,42 @@ def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert reponse.status_code == 200
     assert reponse.json()["setup"]["state"] == "not_posed"
     assert "Électricité" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _aujourdhui_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.moi.id.hex[:6]}"
+
+
+def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre écran, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.autre.id.hex[:6]}"
+    assert f"personne-{monde.moi.id.hex[:6]}" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _yaourt_du_jour(monde: Monde) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "day": datetime.now(PARIS).date().isoformat(),
+        "meal": "lunch",
+        "items": [{"type": "food", "food_id": str(monde.aliment), "quantity": {"amount": 1, "unit": "pot"}}],
+    }
+
+
+def _repas_note_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["lines"] == [{"index": 0, "result": "noted", "kcal": 80, "protein_g": 8.0}]
+
+
+def _repas_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'aliment d'un autre foyer : le même refus qu'un aliment inconnu, rien de lui dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert str(monde.aliment) not in reponse.text
+    assert "Yaourt" not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -672,6 +711,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/me/today"): Cas(
+        lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/meal-entries"): Cas(
+        lambda _: "/api/v1/me/meal-entries",
+        _repas_note_chez_moi,
+        _repas_refuse_chez_un_autre_foyer,
+        corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
     ),
@@ -1005,6 +1054,12 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    aliment = fabrique.admin.execute(
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite, unite_g)"
+        " values (%s, 'Yaourt nature', 80, 8, 'pot', 100) returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert aliment is not None
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1018,6 +1073,7 @@ def monde(fabrique: Fabrique) -> Monde:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        aliment=aliment[0],
     )
 
 
