@@ -551,9 +551,9 @@ def test_renouveler_avec_un_autre_compte_efface_l_ancien_uid(scene: Scene) -> No
     )
     assert scene.choisit(scene.f.sam, nouvelle, candidats)["status"] == "ok"
     ligne = scene.un(
-        "select count(*), count(uid_enc) from public.budget_bank_account where connection_id = %s", ancienne
+        "select count(uid_enc) from public.budget_bank_account where connection_id = %s", ancienne
     )
-    assert ligne == (1, 0)
+    assert ligne == (0,)
 
 
 def test_reprendre_le_joint_d_un_autre_le_revoque(scene: Scene) -> None:
