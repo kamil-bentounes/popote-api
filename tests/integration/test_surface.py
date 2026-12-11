@@ -109,6 +109,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_profil_avant_suppression()": set(),
     "private.tg_profil_garde_le_role()": set(),
     "private.tg_profil_promeut_le_suivant()": set(),
+    "private.tg_profil_controle_un_owner()": set(),
     "public.comptes_a_supprimer(integer)": {"service_role"},
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),
