@@ -22,7 +22,7 @@ router = APIRouter(prefix="/me", tags=["moi"])
 # dans `user_profile`, et `authenticated` ne lit pas `auth.users` : elle vient de `mon_email()` (0134).
 # Sans profil, la jointure rend le foyer et le prénom absents ; la ligne existe toujours.
 LIT_MOI: Final[LiteralString] = """
-    select public.mon_email() as email, p.display_name, h.id as household_id, h.name as household_name
+    select public.mon_email() as email, p.display_name, p.role, h.id as household_id, h.name as household_name
       from (select 1) as moi
       left join public.user_profile p on p.id = auth.uid()
       left join public.household h on h.id = p.household_id
@@ -37,6 +37,7 @@ def _corps(personne: PersonneDeLaSession, ligne: dict[str, Any]) -> dict[str, An
             "email": ligne["email"],
             "display_name": ligne["display_name"],
             "household": foyer,
+            "role": ligne["role"],
         }
     )
     return moi.model_dump(mode="json")
@@ -68,7 +69,7 @@ async def lire_moi(request: Request, personne: PersonneDeLaSession) -> Response:
 
 
 SUPPRESSION_INCOMPLETE: Final = (
-    "Tes données sont effacées, mais ton compte n'a pas pu être supprimé : reconnecte-toi, puis recommence."
+    "Tes données sont effacées ; la suppression de ton adresse sera terminée automatiquement."
 )
 
 
@@ -78,13 +79,14 @@ SUPPRESSION_INCOMPLETE: Final = (
     summary="Supprimer son compte",
     description=(
         "Exige une réauthentification de moins de 5 minutes. Deux transactions, dans cet ordre : (1) "
-        "`efface_mes_donnees()` (données, sessions, clés de l'événement ; le dernier membre emporte le "
-        "foyer ; l'événement `compte_supprime` est écrit), validée AVANT (2) la suppression du compte dans "
-        "Auth (un compte déjà absent vaut succès). Si Auth ne répond pas : `503 suppression_incomplete`, les "
-        "données et les sessions sont parties et le compte Auth reste ; la personne se reconnecte et "
-        "recommence (l'effacement se rejoue sans erreur). Le cookie est vidé dans les deux cas. Sans "
-        "`Idempotency-Key` : la table d'idempotence référence le profil, qui n'existe plus ; un second "
-        "`DELETE` avec le même cookie rend `401`."
+        "`efface_mes_donnees()` (verrous du foyer, de l'invitation et de la personne ; données, liens, "
+        "sessions, codes, clés d'accès ; le dernier membre emporte le foyer ; l'événement `compte_supprime` "
+        "est écrit ; la personne est inscrite dans `compte_a_supprimer`), validée AVANT (2) la suppression "
+        "du compte dans Auth (un compte déjà absent vaut succès). Si Auth ne répond pas : `503 "
+        "suppression_incomplete`, les données et les sessions sont parties, le compte Auth reste sans aucun "
+        "accès et sa suppression se termine seule (`POST /internal/accounts/deletions`). Le cookie est vidé "
+        "dans les deux cas. Sans `Idempotency-Key` : la table d'idempotence référence le profil, qui "
+        "n'existe plus ; un second `DELETE` avec le même cookie rend `401`."
     ),
     status_code=204,
     response_class=Response,

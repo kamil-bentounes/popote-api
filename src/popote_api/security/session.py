@@ -18,6 +18,8 @@ from fastapi.security import APIKeyCookie
 
 from popote_api.config import NOM_DU_COOKIE_DE_SESSION
 from popote_api.errors import (
+    AUCUN_FOYER,
+    CODE_AUCUN_FOYER,
     DEFI_D_AUTHENTIFICATION,
     ETAT_SESSION_VALIDEE,
     PAS_DE_SESSION,
@@ -96,3 +98,26 @@ EXIGE_UNE_PERSONNE: Final = Depends(personne_connectee, scope="function")
 # Dans la signature d'une route : `personne: PersonneDeLaSession`. Même `Depends` que celui du routeur, donc
 # résolu une seule fois par requête.
 PersonneDeLaSession = Annotated[PersonneConnectee, EXIGE_UNE_PERSONNE]
+
+
+@dataclass(frozen=True, slots=True)
+class MembreDuFoyer:
+    """Une personne de la session qui a un profil : son foyer et son rôle (`owner` ou `member`)."""
+
+    personne: PersonneConnectee
+    foyer: UUID
+    role: str
+
+
+async def membre_du_foyer(personne: PersonneDeLaSession) -> MembreDuFoyer:
+    """Exige un profil : `403 aucun_foyer` sinon. Lu sous la RLS de la personne, dans sa transaction."""
+    await personne.curseur.execute("select household_id, role from public.user_profile where id = auth.uid()")
+    ligne = await personne.curseur.fetchone()
+    if ligne is None:
+        raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+    return MembreDuFoyer(personne, ligne["household_id"], ligne["role"])
+
+
+# Dans la signature d'une route de foyer : `membre: PersonneDuFoyer`. Toute route de foyer la prend ;
+# `tests/unit/test_routes_de_foyer.py` énumère les routes et garde la liste fermée de celles qui ne l'ont pas.
+PersonneDuFoyer = Annotated[MembreDuFoyer, Depends(membre_du_foyer, scope="function")]

@@ -30,6 +30,7 @@ from popote_api.infra.mails import (
     MessageAvis,
     MessageCode,
     MessageInvitation,
+    MessageRetrait,
     TypeDeMail,
     cree_envoi_mail,
     envoie_sans_remonter,
@@ -49,6 +50,7 @@ LIEN = "https://essai.notre-popote.fr/invitation#jeton-secret"
 MAINTENANT = datetime(2026, 11, 13, 9, 30, 15, 987654, tzinfo=UTC)
 HORLOGE = MAINTENANT + timedelta(seconds=3)
 ORIGINES = reglages("essai").origines
+ORIGINE_PUBLIQUE = "https://essai.notre-popote.fr"
 # Ce que TEM recopie dans ses réponses : l'adresse du destinataire. Elle ne doit sortir nulle part.
 ACCEPTE = {"emails": [{"id": "e1", "status": "new", "mail_rcpt": ADRESSE, "status_details": ADRESSE}]}
 
@@ -87,6 +89,7 @@ def envoi(
             PROJET,
             EXPEDITEUR,
             ORIGINES,
+            ORIGINE_PUBLIQUE,
             transport=httpx.MockTransport(gestionnaire),
             maintenant=lambda: HORLOGE,
             pause=pause,
@@ -140,8 +143,9 @@ async def test_le_code_part_avec_la_charge_utile_exacte() -> None:
         "from": {"email": "bonjour@notre-popote.fr", "name": "Popote"},
         "to": [{"email": ADRESSE}],
         "subject": "Ton code de connexion Popote",
-        "text": "Ton code Popote est 482916. Il est valable 10 minutes. "
-        "Si tu n'as rien demandé, ignore ce message.",
+        "text": "Ton code Popote est 482916. Il est valable 10 minutes. Si tu n'as rien\n"
+        "demandé, ignore ce message.",
+        "html": mails_textes.enveloppe_du_code(message_code(), ORIGINE_PUBLIQUE).html,
         "project_id": str(PROJET),
         "send_before": "2026-11-13T09:40:15Z",
     }
@@ -158,6 +162,7 @@ async def test_l_invitation_part_avec_la_charge_utile_exacte_et_sans_send_before
         "to": [{"email": ADRESSE}],
         "subject": "Marc t'a gardé une place en cuisine",
         "text": mails_textes.texte_de_l_invitation(message_invitation()),
+        "html": mails_textes.enveloppe_de_l_invitation(message_invitation(), ORIGINES, ORIGINE_PUBLIQUE).html,
         "project_id": str(PROJET),
     }
 
@@ -172,6 +177,7 @@ async def test_l_avis_part_avec_la_charge_utile_exacte_et_sans_send_before() -> 
         "to": [{"email": ADRESSE}],
         "subject": "Une clé d'accès a été ajoutée à Popote",
         "text": mails_textes.texte_de_l_avis(message),
+        "html": mails_textes.enveloppe_de_l_avis(message, ORIGINE_PUBLIQUE).html,
         "project_id": str(PROJET),
     }
 
@@ -1152,3 +1158,31 @@ def test_la_fabrique_refuse_un_autre_fournisseur() -> None:
 def test_le_chemin_est_celui_de_la_region_de_paris_et_ne_se_regle_pas() -> None:
     assert mail_scaleway.URL_DES_MAILS == URL
     assert "scaleway_tem_url" not in Settings.model_fields
+
+
+# --- L'identifiant que TEM donne au mail (la file d'envoi le garde) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("identifiant", "attendu"),
+    [
+        ("e1", "e1"),
+        ("5a3e-90bc", "5a3e-90bc"),
+        ("a b", None),
+        ("x" * 65, None),
+        ("", None),
+        (7, None),
+        (None, None),
+    ],
+)
+async def test_l_envoi_rend_l_identifiant_du_mail_quand_il_a_la_forme_d_un_identifiant(
+    identifiant: object, attendu: str | None
+) -> None:
+    reponse = httpx.Response(200, json={"emails": [{"id": identifiant, "status": "new"}]})
+    boite, _ = envoi(lambda _: reponse)
+    assert await boite.envoie_le_retrait(MessageRetrait(ADRESSE, "Sam")) == attendu
+
+
+async def test_un_corps_sans_identifiant_ne_fait_pas_echouer_un_envoi_accepte() -> None:
+    boite, _ = envoi(lambda _: httpx.Response(200, json={"emails": [{"status": "sending"}]}))
+    assert await boite.envoie_le_retrait(MessageRetrait(ADRESSE, "Sam")) is None
