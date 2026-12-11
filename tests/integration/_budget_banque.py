@@ -117,12 +117,25 @@ class Scene:
         *,
         confirmation: str = "confirm_joint",
         version: int = 1,
+        porteurs: dict[UUID, UUID] | None = None,
     ) -> dict[str, Any]:
+        """`porteurs` : le compte qui portera l'`uid` de chaque compte proposé (lu comme l'API par défaut)."""
+        if porteurs is None:
+            porteurs = self.porteurs(personne, connexion, comptes)
+        uids = {str(porteurs.get(c, c)): UID for c in comptes}
         self.moi(personne)
         return self.appel(
             "select public.budget_choisit_les_comptes(%s, %s::uuid[], %s, %s, %s, %s::smallint)",
-            connexion, comptes, confirmation, version, Jsonb({str(c): UID for c in comptes}), 1,
+            connexion, comptes, confirmation, version, Jsonb(uids), 1,
         )  # fmt: skip
+
+    def porteurs(self, personne: UUID, connexion: UUID, comptes: list[UUID]) -> dict[UUID, UUID]:
+        self.cx.execute("reset role")
+        lignes = self.cx.execute(
+            "select proposed_id, retained_id from public.budget_comptes_retenus(%s, %s, %s::uuid[])",
+            (personne, connexion, comptes),
+        ).fetchall()
+        return {propose: retenu for propose, retenu in lignes}
 
     def un(self, requete: str, *parametres: Any) -> Ligne | None:
         self.cx.execute("reset role")
