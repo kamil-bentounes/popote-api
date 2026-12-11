@@ -353,6 +353,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.etat_monde_semaine(uuid, uuid, timestamptz, date, text)": set(),
     "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
+    "private.etats_de_session_en_cours()": set(),
+    "private.case_du_repas(uuid, uuid, date, text)": set(),
+    "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.disponibilite_de_popote(uuid, timestamptz)": set(),
+    "private.popote_disponible(uuid, timestamptz)": set(),
+    "public.aujourdhui_etat(date, text)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
