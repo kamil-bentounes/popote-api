@@ -8,3 +8,7 @@ d6784627eb019c0896c335748b9ba329b1261cd3:docs/normes-api.md:generic-api-key:102
 # Valeur factice d'un test d'idempotence (secret d'essai), remplacée par 3448a60.
 73f70ba6f89cb5d3976da998c84d1c180034c495:tests/integration/test_idempotence_http.py:generic-api-key:548
 73f70ba6f89cb5d3976da998c84d1c180034c495:tests/integration/test_idempotence_http.py:generic-api-key:568
+# La clé d'authentification d'exemple de la RFC 8291 (annexe A), publique ; marquée `gitleaks:allow` depuis 1c30cf0.
+8c5266363e3b5be8eacd2f68cc72398af9b7ad01:tests/unit/test_rfc8291.py:generic-api-key:10
+# Une adresse de service push factice (`…/x/abcdefghij`) d'un test de normalisation, sans secret.
+7cf2c75766e9f982f961dafd48046cabbf679c3d:tests/unit/test_push_envoi.py:generic-api-key:369
