@@ -663,3 +663,76 @@ async def test_une_validee_du_perso_se_corrige_dans_le_mois_courant_seulement(fo
         "POST", VALIDATIONS, {"operations": [{"id": str(a_dire_d_avant), "version": 2}]}
     )
     assert validation.json()["results"] == [{"id": str(a_dire_d_avant), "result": "validated", "version": 3}]
+
+
+# ── « Mon compte » (C15b) ─────────────────────────────────────────────────────────────────────────────
+
+
+def apercu(place: UUID, mois: str | None = None) -> str:
+    return f"/api/v1/budget/personal-accounts/{place}/overview" + (f"?month={mois}" if mois else "")
+
+
+def euros(centimes: int) -> dict[str, Any]:
+    return {"amount_cents": centimes, "currency": "EUR"}
+
+
+async def test_mon_compte_rend_ses_nombres_et_ses_cinquante_dernieres_operations(foyer: Foyer) -> None:
+    monde = foyer.monde
+    restos = _charge_a_moi(monde, foyer.id, foyer.place_sam, "Mes restos", "post")
+    salle = _charge_a_moi(monde, foyer.id, foyer.place_sam, "Salle de sport", "fixed")
+    foyer.operation("2026-12-01", -6900, "PRLV EDF", etat="proposed", genre="fixed", cible=foyer.edf)
+    foyer.operation("2026-11-30", -800, "CB FNAC", titulaire=monde.sam)
+    foyer.operation("2026-12-03", -1200, "CB FNAC", titulaire=monde.lea)
+    resto = foyer.operation(
+        "2026-12-02", -3500, "BRASSERIE", etat="validated", genre="post", cible=restos, valideur=monde.sam,
+        titulaire=monde.sam,
+    )  # fmt: skip
+    a_ranger = [
+        foyer.operation(f"2026-12-{1 + n % 28:02d}", -100 - n, "CB ZARA", titulaire=monde.sam)
+        for n in range(50)
+    ]
+
+    reponse = await monde.sam.lit(apercu(foyer.place_sam, "2026-12"))
+
+    assert reponse.status_code == 200
+    corps = reponse.json()
+    assert (corps["month"], corps["owner"], corps["can_manage"]) == (
+        "2026-12", {"first_name": "Sam", "is_me": True}, True,
+    )  # fmt: skip
+    # Les deux charges de Sam sont du thème 4 : 59,80 € prévus, le restaurant validé dépensé.
+    [theme] = corps["themes"]
+    assert theme == {
+        "theme": 4, "planned": euros(5980), "spent": euros(3500),
+        "remaining": euros(2480), "over_by": euros(0),
+    }  # fmt: skip
+    assert corps["expected_fixed"] == [
+        {"charge_id": str(salle), "name": "Salle de sport", "amount": euros(2990), "period": "month"}
+    ]
+    assert corps["unplanned"] == {"total": euros(0), "count": 0}
+    assert corps["accounts"] == []
+    dernieres = corps["latest_operations"]
+    assert len(dernieres) == 50
+    assert {o["id"] for o in dernieres} <= {str(i) for i in [resto, *a_ranger]}
+    assert [(o["date"], o["id"]) for o in dernieres] == sorted(
+        ((o["date"], o["id"]) for o in dernieres), reverse=True
+    )
+    assert {o["scope"] for o in dernieres} == {"personal"}
+
+    par_lea = (await monde.lea.lit(apercu(foyer.place_sam, "2026-12"))).json()
+    assert (par_lea["owner"], par_lea["can_manage"]) == ({"first_name": "Sam", "is_me": False}, False)
+    assert [o["id"] for o in par_lea["latest_operations"]] == [o["id"] for o in dernieres]
+
+
+async def test_mon_compte_d_une_place_inconnue_ou_d_ailleurs_rend_404_et_sans_foyer_403(foyer: Foyer) -> None:
+    monde = foyer.monde
+    for qui, place in ((monde.eve, foyer.place_sam), (monde.sam, uuid4())):
+        reponse = await qui.lit(apercu(place))
+        assert (reponse.status_code, reponse.json()["code"]) == (404, "place_introuvable")
+    sans_foyer = await monde.orpheline.lit(apercu(foyer.place_sam))
+    assert (sans_foyer.status_code, sans_foyer.json()["code"]) == (403, "aucun_foyer")
+
+
+@pytest.mark.parametrize("mois", ["2026-13", "2026-1", "2026-12-01"])
+async def test_mon_compte_d_un_mois_hors_format_rend_422(foyer: Foyer, mois: str) -> None:
+    reponse = await foyer.monde.sam.lit(apercu(foyer.place_sam, mois))
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")

@@ -1654,6 +1654,40 @@
         "title": "ChargeFixe",
         "type": "object"
       },
+      "ChargeFixeAttendue": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le montant d'une échéance, pas ramené au mois."
+          },
+          "charge_id": {
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Period",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge_id",
+          "name",
+          "amount",
+          "period"
+        ],
+        "title": "ChargeFixeAttendue",
+        "type": "object"
+      },
       "ChargePosee": {
         "properties": {
           "amount": {
@@ -2171,6 +2205,67 @@
           "chosen"
         ],
         "title": "CompteDuConsentement",
+        "type": "object"
+      },
+      "CompteDuPerso": {
+        "properties": {
+          "bank_name": {
+            "title": "Bank Name",
+            "type": "string"
+          },
+          "consent_state": {
+            "enum": [
+              "choosing_account",
+              "reading",
+              "connected",
+              "unreachable",
+              "expired"
+            ],
+            "title": "Consent State",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last4": {
+            "title": "Last4",
+            "type": "string"
+          },
+          "last_ok_read_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La dernière lecture réussie de ce compte.",
+            "title": "Last Ok Read At"
+          },
+          "read_state": {
+            "description": "`stale` : la dernière lecture réussie a plus de 24 h.",
+            "enum": [
+              "fresh",
+              "stale",
+              "none"
+            ],
+            "title": "Read State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "bank_name",
+          "last4",
+          "consent_state",
+          "last_ok_read_at",
+          "read_state"
+        ],
+        "title": "CompteDuPerso",
         "type": "object"
       },
       "ComptePersoDeLAutre": {
@@ -3789,6 +3884,71 @@
         "title": "Moi",
         "type": "object"
       },
+      "MonCompte": {
+        "properties": {
+          "accounts": {
+            "description": "Les comptes perso choisis et encore branchés du titulaire.",
+            "items": {
+              "$ref": "#/components/schemas/CompteDuPerso"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "can_manage": {
+            "description": "Vrai pour le titulaire seul : l'autre lit sans rien ranger.",
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "expected_fixed": {
+            "description": "Les charges fixes de la place qui tombent ce mois sans opération encore vue.",
+            "items": {
+              "$ref": "#/components/schemas/ChargeFixeAttendue"
+            },
+            "title": "Expected Fixed",
+            "type": "array"
+          },
+          "latest_operations": {
+            "description": "Les 50 dernières opérations du mois, par date, la plus récente d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/Operation"
+            },
+            "title": "Latest Operations",
+            "type": "array"
+          },
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "themes": {
+            "description": "Les thèmes qui ont un prévu ou une dépense, dans l'ordre.",
+            "items": {
+              "$ref": "#/components/schemas/ThemeDuPerso"
+            },
+            "title": "Themes",
+            "type": "array"
+          },
+          "unplanned": {
+            "$ref": "#/components/schemas/PasPrevu"
+          }
+        },
+        "required": [
+          "month",
+          "owner",
+          "can_manage",
+          "themes",
+          "expected_fixed",
+          "unplanned",
+          "accounts",
+          "latest_operations"
+        ],
+        "title": "MonCompte",
+        "type": "object"
+      },
       "Montant": {
         "additionalProperties": false,
         "description": "Une somme d'argent : des centimes entiers (négatif pour un avoir) et la devise, toujours l'euro.",
@@ -4560,6 +4720,24 @@
           "first_name"
         ],
         "title": "Partenaire",
+        "type": "object"
+      },
+      "PasPrevu": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "total": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Les opérations validées « Pas prévu », avoirs déduits."
+          }
+        },
+        "required": [
+          "total",
+          "count"
+        ],
+        "title": "PasPrevu",
         "type": "object"
       },
       "PastilleDuCatalogue": {
@@ -6287,6 +6465,41 @@
           "pastilles"
         ],
         "title": "ThemeDuCatalogue",
+        "type": "object"
+      },
+      "ThemeDuPerso": {
+        "properties": {
+          "over_by": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le dépassement du prévu ; zéro en deçà."
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Les charges de la place, ramenées au mois, celles dites par l'autre comprises."
+          },
+          "remaining": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce qui reste du prévu ; zéro au-delà."
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Les opérations validées rangées sur ces charges, avoirs déduits."
+          },
+          "theme": {
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Theme",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "theme",
+          "planned",
+          "spent",
+          "remaining",
+          "over_by"
+        ],
+        "title": "ThemeDuPerso",
         "type": "object"
       },
       "TotalDePlace": {
@@ -12553,6 +12766,228 @@
           }
         ],
         "summary": "Poser l'étiquette d'une opération",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/personal-accounts/{seat_id}/overview": {
+      "get": {
+        "description": "Pour la place `seat_id` du foyer et le mois dit (le mois courant sinon) : par thème le prévu, le dépensé (validé seulement), le reste et le dépassement ; les charges fixes attendues ; « Pas prévu » ; chaque compte perso et sa lecture ; les 50 dernières opérations. Calculé à la lecture, par la date des opérations : rien n'est figé. Les deux membres le lisent ; jamais le joint. `404 place_introuvable` pour une place d'un autre foyer.",
+        "operationId": "get_budget_personal_account_overview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "seat_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Seat Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Un mois civil, `YYYY-MM`.",
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonCompte"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "« Mon compte » : le perso d'une place, par thème",
         "tags": [
           "budget"
         ]

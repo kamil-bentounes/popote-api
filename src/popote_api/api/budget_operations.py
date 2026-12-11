@@ -135,7 +135,7 @@ def _refus(resultat: dict[str, Any]) -> Probleme:
     return Probleme(*REFUS_DU_RANGEMENT[statut])
 
 
-def _operation(ligne: dict[str, Any]) -> Operation:
+def operation_de_la_ligne(ligne: dict[str, Any]) -> Operation:
     genre = ligne["label_kind"]
     return Operation(
         id=ligne["id"],
@@ -172,7 +172,7 @@ async def _lit_une_operation(curseur: Curseur, operation_id: UUID) -> Operation:
     await curseur.execute(LIT_UNE_OPERATION, (operation_id,))
     ligne = await curseur.fetchone()
     assert ligne is not None  # noqa: S101  # la base vient de la trouver, sous le verrou du foyer
-    return _operation(ligne)
+    return operation_de_la_ligne(ligne)
 
 
 def perimetre_demande(
@@ -248,7 +248,7 @@ async def liste_les_operations(
     lignes = await personne.curseur.fetchall()
     positions = {ligne["id"]: Position(ligne["op_date"], ligne["id"]) for ligne in lignes}
     return construit_page(
-        [_operation(ligne) for ligne in lignes],
+        [operation_de_la_ligne(ligne) for ligne in lignes],
         page.limit,
         TRI_DES_OPERATIONS,
         lambda operation: positions[operation.id],
