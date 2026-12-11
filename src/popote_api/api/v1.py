@@ -25,6 +25,7 @@ from popote_api.api import (
     moi,
     push_abonnements,
     reauthentification,
+    repas,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
 
@@ -32,6 +33,7 @@ from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, R
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
     aujourdhui.router,
+    repas.router,
     foyer.router,
     appareils.router,
     push_abonnements.routeur_de_la_configuration,

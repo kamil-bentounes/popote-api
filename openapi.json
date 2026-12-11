@@ -3062,6 +3062,32 @@
         "title": "EtiquettePosee",
         "type": "object"
       },
+      "Food": {
+        "additionalProperties": false,
+        "description": "Un aliment du foyer : ses valeurs sont recalculées par le serveur, jamais envoyées.",
+        "properties": {
+          "food_id": {
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/Quantity"
+          },
+          "type": {
+            "const": "food",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "food_id",
+          "quantity"
+        ],
+        "title": "Food",
+        "type": "object"
+      },
       "Foyer": {
         "description": "Le foyer de la personne connectée : son nom, ses places et ses membres (le responsable d'abord).",
         "properties": {
@@ -3113,6 +3139,65 @@
           "name"
         ],
         "title": "FoyerResume",
+        "type": "object"
+      },
+      "Free": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated": {
+            "description": "Des valeurs estimées par la personne, et non lues.",
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "grams": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le poids mangé, de 0,1 à 5000 g au dixième ; nul s'il n'est pas connu.",
+            "title": "Grams"
+          },
+          "kcal": {
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Kcal",
+            "type": "integer"
+          },
+          "label": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel, comme une donnée.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "protein_g": {
+            "description": "En grammes, au dixième.",
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Protein G",
+            "type": "number"
+          },
+          "type": {
+            "const": "free",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "kcal",
+          "protein_g",
+          "grams",
+          "estimated"
+        ],
+        "title": "Free",
         "type": "object"
       },
       "Fridge": {
@@ -3718,6 +3803,58 @@
         "title": "LienDeSecours",
         "type": "object"
       },
+      "LineResult": {
+        "properties": {
+          "index": {
+            "description": "Le rang de la ligne dans `items`.",
+            "exclusiveMaximum": 20.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Calculé par le serveur ; nul si le plat n'a pas de valeurs connues.",
+            "title": "Kcal"
+          },
+          "protein_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En grammes, au dixième ; nul comme `kcal`.",
+            "title": "Protein G"
+          },
+          "result": {
+            "description": "`already_noted` : le plat prévu de ce repas était déjà noté ; rien n'a changé.",
+            "enum": [
+              "noted",
+              "already_noted"
+            ],
+            "title": "Result",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "result",
+          "kcal",
+          "protein_g"
+        ],
+        "title": "LineResult",
+        "type": "object"
+      },
       "MaPart": {
         "properties": {
           "amount": {
@@ -3770,6 +3907,86 @@
         "title": "ManqueDEcheance",
         "type": "object"
       },
+      "MealEntry": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "description": "`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté.",
+            "enum": [
+              "meal",
+              "addition"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "version": {
+            "description": "La version qu'« Annuler » envoie.",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "kind",
+          "day",
+          "meal"
+        ],
+        "title": "MealEntry",
+        "type": "object"
+      },
+      "MealEntryNoted": {
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealEntry"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle quand toutes les lignes sont `already_noted` : aucune saisie, rien à annuler."
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineResult"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/MealPatchWithOutcome"
+          }
+        },
+        "required": [
+          "entry",
+          "lines",
+          "patch"
+        ],
+        "title": "MealEntryNoted",
+        "type": "object"
+      },
       "MealMoment": {
         "properties": {
           "day": {
@@ -3791,6 +4008,132 @@
           "meal"
         ],
         "title": "MealMoment",
+        "type": "object"
+      },
+      "MealPatch": {
+        "description": "Les clés de `GET /me/today` qu'un repas noté change, pour le jour et le repas courants.",
+        "properties": {
+          "chore": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "discard_thawed": "#/components/schemas/DiscardThawed",
+                    "take_out": "#/components/schemas/TakeOut"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DiscardThawed"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOut"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chore"
+          },
+          "journey": {
+            "$ref": "#/components/schemas/Journey"
+          },
+          "meal_row": {
+            "$ref": "#/components/schemas/MealRow"
+          },
+          "server_now": {
+            "description": "L'instant de la réponse, en UTC.",
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          },
+          "streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "worlds": {
+            "$ref": "#/components/schemas/MealWorlds"
+          }
+        },
+        "required": [
+          "meal_row",
+          "journey",
+          "streak",
+          "chore",
+          "worlds",
+          "server_now"
+        ],
+        "title": "MealPatch",
+        "type": "object"
+      },
+      "MealPatchWithOutcome": {
+        "properties": {
+          "chore": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "discard_thawed": "#/components/schemas/DiscardThawed",
+                    "take_out": "#/components/schemas/TakeOut"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DiscardThawed"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOut"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chore"
+          },
+          "journey": {
+            "$ref": "#/components/schemas/Journey"
+          },
+          "meal_row": {
+            "$ref": "#/components/schemas/MealRow"
+          },
+          "outcome": {
+            "description": "`already_done` : rejeu, ou repas déjà noté sans rien à ajouter ; `partly_done` : le plat prévu était déjà noté, les autres lignes s'ajoutent.",
+            "enum": [
+              "done",
+              "already_done",
+              "partly_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "server_now": {
+            "description": "L'instant de la réponse, en UTC.",
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          },
+          "streak": {
+            "$ref": "#/components/schemas/Streak"
+          },
+          "worlds": {
+            "$ref": "#/components/schemas/MealWorlds"
+          }
+        },
+        "required": [
+          "meal_row",
+          "journey",
+          "streak",
+          "chore",
+          "worlds",
+          "server_now",
+          "outcome"
+        ],
+        "title": "MealPatchWithOutcome",
         "type": "object"
       },
       "MealRow": {
@@ -3847,6 +4190,37 @@
           "other_ate_planned"
         ],
         "title": "MealRow",
+        "type": "object"
+      },
+      "MealWorlds": {
+        "properties": {
+          "fridge": {
+            "$ref": "#/components/schemas/Fridge"
+          },
+          "week": {
+            "discriminator": {
+              "mapping": {
+                "nothing_planned": "#/components/schemas/WeekNothingPlanned",
+                "upcoming": "#/components/schemas/WeekUpcoming"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WeekUpcoming"
+              },
+              {
+                "$ref": "#/components/schemas/WeekNothingPlanned"
+              }
+            ],
+            "title": "Week"
+          }
+        },
+        "required": [
+          "week",
+          "fridge"
+        ],
+        "title": "MealWorlds",
         "type": "object"
       },
       "MembreDuFoyerLu": {
@@ -4141,6 +4515,84 @@
           "currency"
         ],
         "title": "Montant",
+        "type": "object"
+      },
+      "NewMealEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "Le jour du repas : aujourd'hui ou l'un des 7 jours passés (Paris).",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "habit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'habitude de la personne dont viennent les lignes.",
+            "title": "Habit Id"
+          },
+          "id": {
+            "description": "Créé par le client : le même `id` renvoyé ne note rien de plus.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "items": {
+            "description": "Au plus une ligne `planned_dish` ou `stock_dish`.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "food": "#/components/schemas/Food",
+                  "free": "#/components/schemas/Free",
+                  "planned_dish": "#/components/schemas/PlannedDish",
+                  "stock_dish": "#/components/schemas/StockDish"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PlannedDish"
+                },
+                {
+                  "$ref": "#/components/schemas/StockDish"
+                },
+                {
+                  "$ref": "#/components/schemas/Food"
+                },
+                {
+                  "$ref": "#/components/schemas/Free"
+                }
+              ]
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "day",
+          "meal",
+          "items"
+        ],
+        "title": "NewMealEntry",
         "type": "object"
       },
       "NextMeal": {
@@ -5130,6 +5582,28 @@
         "title": "PlaceDemandee",
         "type": "object"
       },
+      "PlannedDish": {
+        "additionalProperties": false,
+        "properties": {
+          "portion_id": {
+            "description": "La part du plat prévu, `dish.portion_id` lue dans `GET /me/today`.",
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "type": {
+            "const": "planned_dish",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "portion_id"
+        ],
+        "title": "PlannedDish",
+        "type": "object"
+      },
       "Point": {
         "properties": {
           "defaulted": {
@@ -5664,6 +6138,74 @@
         "title": "ProblemeDeValidation",
         "type": "object"
       },
+      "ProblemeDuRepas": {
+        "description": "Un `409` du repas rend l'état à jour : le front le fusionne et propose de nouveau, sans relecture.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "today": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent pour `requete_en_cours`."
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDuRepas",
+        "type": "object"
+      },
       "ProblemeOperationPerimee": {
         "description": "Le `412` d'une opération : la version courante est dans `current`.",
         "properties": {
@@ -5988,6 +6530,32 @@
           "state"
         ],
         "title": "PropositionRepondue",
+        "type": "object"
+      },
+      "Quantity": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "description": "En grammes (`unit: g`) : 0,1 à 5000, au dixième. En pièces (l'unité de l'aliment) : un entier de 1 à 20.",
+            "exclusiveMinimum": 0.0,
+            "maximum": 5000.0,
+            "title": "Amount",
+            "type": "number"
+          },
+          "unit": {
+            "description": "`g`, ou l'unité de l'aliment (`pot`, `tranche`...) ; une autre unité est refusée.",
+            "maxLength": 20,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "title": "Quantity",
         "type": "object"
       },
       "RappelPose": {
@@ -6663,6 +7231,73 @@
           "portions"
         ],
         "title": "SingleDish",
+        "type": "object"
+      },
+      "StockDish": {
+        "additionalProperties": false,
+        "properties": {
+          "dish": {
+            "$ref": "#/components/schemas/StockDishChoice"
+          },
+          "type": {
+            "const": "stock_dish",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "dish"
+        ],
+        "title": "StockDish",
+        "type": "object"
+      },
+      "StockDishChoice": {
+        "additionalProperties": false,
+        "description": "Un plat du stock, tel que la liste des barquettes le groupe : la part est choisie par le serveur.",
+        "properties": {
+          "label": {
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*$",
+            "title": "Label",
+            "type": "string"
+          },
+          "location": {
+            "enum": [
+              "frigo",
+              "congelateur"
+            ],
+            "title": "Location",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "state": {
+            "enum": [
+              "au_frais",
+              "decongelee"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "label",
+          "location",
+          "state"
+        ],
+        "title": "StockDishChoice",
         "type": "object"
       },
       "Streak": {
@@ -20379,6 +21014,317 @@
         "summary": "Copier le lien d'une invitation",
         "tags": [
           "invitations"
+        ]
+      }
+    },
+    "/api/v1/me/meal-entries": {
+      "post": {
+        "description": "« Mangé » est une ligne `planned_dish` ; un plat du stock, des aliments du foyer et des lignes libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des 7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, `already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. Un `409` porte l'état à jour dans `today`.",
+        "operationId": "note_meal_entry",
+        "parameters": [
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewMealEntry"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealEntryNoted"
+                }
+              }
+            },
+            "description": "Déjà noté : rien n'a changé (`outcome: already_done`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealEntryNoted"
+                }
+              }
+            },
+            "description": "La saisie est notée.",
+            "headers": {
+              "Location": {
+                "description": "La ressource de la saisie.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDuRepas"
+                }
+              }
+            },
+            "description": "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible`), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Noter un repas, ou ajouter à un repas",
+        "tags": [
+          "aujourdhui"
         ]
       }
     },
