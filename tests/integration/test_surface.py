@@ -359,6 +359,17 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
+    "private.jour_de_paris(timestamptz)": set(),
+    "private.durees_de_garde()": set(),
+    "private.jour_limite(text, text, date, date, date)": set(),
+    "private.plat_par_defaut(uuid, uuid, uuid, text, date)": set(),
+    "private.cuisson_acceptable(date)": set(),
+    "private.recette_se_congele(uuid)": set(),
+    "private.congelabilite_du_plat(uuid, date, date)": set(),
+    "private.tg_portion_a_avant_le_donnee()": set(),
+    "private.tg_portion_z_avant_le()": set(),
+    "private.tg_portion_zz_version()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

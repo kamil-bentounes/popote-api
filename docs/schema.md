@@ -19,6 +19,16 @@ congélateur, mais elle ne s'applique plus que faute de mieux : une date donnée
 l'insertion — celle imprimée sur un emballage — est respectée (0047). Elle était
 écrasée en silence.
 
+Depuis 0270, une part se compte en **jours de Paris**, jamais en heures : `due_on`
+est le jour AVANT lequel elle se mange (exclu) — cuisson + 4 au frigo, mise au
+froid + 90 au congélateur, sortie (`taken_out_on`) + 2 ; une date donnée est
+inclusive (« jusqu'au 20/11 » : `due_on` 21/11). Les durées vivent dans
+`private.durees_de_garde()` et nulle part ailleurs. `cooked_on`, `dish_id` (les
+parts d'une même cuisson), `discarded_at` et `state_before_discard` sont posés par
+les déclencheurs ; `version` monte d'un à chaque changement de la ligne, jamais
+écrite par un client ; `reservation_seq` monte quand la part est posée sur une
+case ou la quitte. `expires_at` reste celui de l'ancienne appli.
+
 `recipe_nutrition` fait exception à la traçabilité : elle n'a ni
 `edited_by_household_id` ni garde de classe B, donc une correction des macros du
 catalogue mutualisé y reste anonyme (0039).
@@ -132,6 +142,9 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_derive_household` | Générique. Dérive `household_id` du parent (`TG_ARGV`) : RLS empêche d'écrire au nom d'un autre foyer, pas de s'accrocher à SON cycle. |
 | `tg_portion_peremption` | Pose `expires_at` selon le lieu : frigo 4 j, congélateur 90 j, décongelée **24 h**. Sortir du congélateur *est* une décongélation. |
 | `tg_portion_journal` | `AFTER` : écrit `portion_event`. Le journal n'a ni `INSERT`, ni `UPDATE`, ni `DELETE` pour personne. |
+| `private.tg_portion_a_avant_le_donnee`, `private.tg_portion_z_avant_le`, `private.tg_portion_zz_version` | 0270, `SECURITY DEFINER` (l'ancienne appli écrit `portion` en `authenticated`, à qui `private` est fermé), fermés à tout rôle. L'ordre des noms est l'ordre d'exécution : la date **donnée** à l'insertion est retenue avant que `tg_portion_peremption` ne comble `expires_at` ; puis les jours, le plat, la sortie et le jet ; puis la version, sur la ligne finie. Ne lèvent jamais, ne prennent aucun verrou. |
+| `private.jour_de_paris`, `durees_de_garde`, `jour_limite`, `plat_par_defaut` | 0270, fermés à tout rôle : les règles des jours d'une part, une seule définition. |
+| `private.cuisson_acceptable(p_cooked_on)`, `private.congelabilite_du_plat(p_recipe, p_cooked_on, p_today)`, `private.recette_se_congele(p_recipe)` | 0270, fermés à tout rôle : les gardes de « Tout ranger » (Cuisiner). « Cuit le » au plus 3 jours en arrière ; « Congeler » jusqu'à la cuisson + 2 jours (`yes`, `no`, `check` : la recette ne dit pas, ou pas de recette). |
 | `tg_shopping_check` / `tg_shopping_check_apres` | Cocher = rang + ordre des rayons appris + entrée à l'inventaire + habitude retenue. **En base**, parce que deux téléphones cochent la même liste. Pas d’entrée à l’inventaire pour le non-alimentaire : rayons Entretien et Hygiène (0117) ; « Autre », rayon par défaut des libellés inconnus, se range. Pas de fusion avec une ligne de stock existante : décocher défait exactement ce que cocher a fait, par `shopping_item_id`. |
 | `tg_session_task_duree` / `_mesure` | La durée réelle est mesurée entre « je prends » et « c'est fait », jamais demandée. Alimente `duration_observation`. |
 | `tg_meal_slot_consomme` | Une case passée à « mangé » consomme sa barquette. |
