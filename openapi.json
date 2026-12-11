@@ -2010,6 +2010,23 @@
         "title": "ChargesFixes",
         "type": "object"
       },
+      "ChargesFixesDuPoint": {
+        "properties": {
+          "counted": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que le point en retient : une charge qui ne tombe pas chaque mois compte pour sa mensualité, jamais pour son débit ; une charge mensuelle pas encore passée compte 0 avec la banque, son montant sans banque."
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Montant"
+          }
+        },
+        "required": [
+          "planned",
+          "counted"
+        ],
+        "title": "ChargesFixesDuPoint",
+        "type": "object"
+      },
       "ChoixDeComptes": {
         "additionalProperties": false,
         "properties": {
@@ -2039,6 +2056,32 @@
           "confirmation"
         ],
         "title": "ChoixDeComptes",
+        "type": "object"
+      },
+      "ChoixDuManque": {
+        "properties": {
+          "cover_from_cushion": {
+            "description": "Vrai seulement s'il y a un manque et que le coussin le couvre.",
+            "title": "Cover From Cushion",
+            "type": "boolean"
+          },
+          "pay_more": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VerserPlus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul sans manque."
+          }
+        },
+        "required": [
+          "pay_more",
+          "cover_from_cushion"
+        ],
+        "title": "ChoixDuManque",
         "type": "object"
       },
       "CibleDeRegle": {
@@ -2671,6 +2714,71 @@
           "read_state"
         ],
         "title": "ConsentementBancaire",
+        "type": "object"
+      },
+      "DecisionDuManque": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le manque au moment de la décision."
+          },
+          "choice": {
+            "enum": [
+              "cover_from_cushion",
+              "pay_more"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposal_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La proposition de « Verser plus », que l'autre accepte.",
+            "title": "Proposal Id"
+          },
+          "proposal_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "accepted",
+                  "refused",
+                  "withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal State"
+          }
+        },
+        "required": [
+          "choice",
+          "amount",
+          "decided_by",
+          "proposal_id",
+          "proposal_state"
+        ],
+        "title": "DecisionDuManque",
         "type": "object"
       },
       "DefiDeCle": {
@@ -4382,6 +4490,34 @@
         "title": "PartDeLaRegle",
         "type": "object"
       },
+      "PartDuManque": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part du manque, arrondie à l'euro supérieur."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "seat_id": {
+            "format": "uuid",
+            "title": "Seat Id",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seat_id",
+          "slot",
+          "person",
+          "amount"
+        ],
+        "title": "PartDuManque",
+        "type": "object"
+      },
       "PartDuReste": {
         "properties": {
           "amount": {
@@ -4754,6 +4890,146 @@
         "title": "Point",
         "type": "object"
       },
+      "PointDuMois": {
+        "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/ChoixDuManque"
+          },
+          "cushion": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le coussin au centime."
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionDuManque"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "figures_outdated": {
+            "description": "Pas validé, et le joint n'a pas été lu depuis la fin du mois : « Actualiser ».",
+            "title": "Figures Outdated",
+            "type": "boolean"
+          },
+          "figures_read_at": {
+            "anyOf": [
+              {
+                "description": "Un instant RFC 3339 avec décalage, ex. 2026-11-12T10:00:00+01:00.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "De quand datent les chiffres : la dernière lecture du joint, figée à la validation.",
+            "title": "Figures Read At"
+          },
+          "fixed": {
+            "$ref": "#/components/schemas/ChargesFixesDuPoint"
+          },
+          "leftover": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "month": {
+            "description": "Un mois civil, `YYYY-MM`.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "other": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Les autres dépenses à deux, nettes."
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "posts": {
+            "items": {
+              "$ref": "#/components/schemas/PosteDuPoint"
+            },
+            "title": "Posts",
+            "type": "array"
+          },
+          "set_aside": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le reste mis de côté jusqu'à sa reprise, sa déduction ou sa décision."
+          },
+          "shortfall": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Montant"
+          },
+          "state": {
+            "enum": [
+              "due",
+              "done"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "to_sort_count": {
+            "description": "Les opérations du foyer encore à ranger, jusqu'à la fin du mois.",
+            "title": "To Sort Count",
+            "type": "integer"
+          },
+          "validated_at": {
+            "anyOf": [
+              {
+                "description": "Un instant RFC 3339 avec décalage, ex. 2026-11-12T10:00:00+01:00.",
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validated At"
+          },
+          "validated_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "À rendre en `If-Match` pour décider.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "version",
+          "state",
+          "validated_at",
+          "validated_by",
+          "figures_read_at",
+          "figures_outdated",
+          "to_sort_count",
+          "posts",
+          "fixed",
+          "other",
+          "planned",
+          "spent",
+          "leftover",
+          "shortfall",
+          "cushion",
+          "set_aside",
+          "decision",
+          "choices"
+        ],
+        "title": "PointDuMois",
+        "type": "object"
+      },
       "Poste": {
         "properties": {
           "charge_id": {
@@ -4790,6 +5066,40 @@
           "over_by"
         ],
         "title": "Poste",
+        "type": "object"
+      },
+      "PosteDuPoint": {
+        "properties": {
+          "charge_id": {
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "gap": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Dépensé moins prévu : positif, le poste a dépassé."
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le prévu du mois figé ; 0 pour un poste posé depuis."
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Le dépensé validé du joint et les avances confirmées du mois."
+          }
+        },
+        "required": [
+          "charge_id",
+          "label",
+          "planned",
+          "spent",
+          "gap"
+        ],
+        "title": "PosteDuPoint",
         "type": "object"
       },
       "ProblemDetails": {
@@ -6460,6 +6770,29 @@
           "plan_version"
         ],
         "title": "ValidationDemandee",
+        "type": "object"
+      },
+      "VerserPlus": {
+        "properties": {
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/PartDuManque"
+            },
+            "title": "Shares",
+            "type": "array"
+          },
+          "target_month": {
+            "description": "Le premier virement pas encore préparé, que la hausse viserait.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Target Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_month",
+          "shares"
+        ],
+        "title": "VerserPlus",
         "type": "object"
       },
       "VersionDuVirement": {
@@ -13984,6 +14317,333 @@
           }
         ],
         "summary": "Retirer sa proposition",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/reviews/{month}": {
+      "get": {
+        "description": "Dû le 1er du mois suivant : après la lecture du matin du compte joint, à midi si elle a échoué ou manque, dès minuit sans banque. Par poste le dépensé validé sur le prévu, les charges fixes, les autres dépenses, le reste ou le manque, le coussin au centime, de quand datent les chiffres, ce qui reste à ranger ; pour un manque, « Verser plus » (les parts de chacun, à l'euro supérieur) et « Prendre sur le coussin » s'il couvre. Tout le foyer lit le même point.",
+        "operationId": "get_budget_review",
+        "parameters": [
+          {
+            "description": "Le mois bouclé, `YYYY-MM`.",
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "description": "Le mois bouclé, `YYYY-MM`.",
+              "examples": [
+                "2026-11"
+              ],
+              "pattern": "^[1-9][0-9]{3}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointDuMois"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Le point d'un mois bouclé",
         "tags": [
           "budget"
         ]

@@ -294,6 +294,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
     "private.budget_reconnait_un_double_paiement(uuid, uuid[])": set(),
     "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
+    "private.budget_le_joint(uuid, timestamp with time zone)": set(),
+    "private.budget_point_du(uuid, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_reste(uuid, date, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_point(uuid, date, timestamp with time zone)": set(),
+    "private.budget_parts_du_manque(public.budget_month, bigint, uuid)": set(),
+    "public.budget_lit_le_point(date)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"

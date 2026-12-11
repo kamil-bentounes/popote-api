@@ -77,6 +77,8 @@ describe('RGPD', () => {
       budget_operation: 'budget_operations',
       // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
       budget_advance: 'budget_advances',
+      // Les points du mois (0214)
+      budget_review: 'budget_reviews',
     }
 
     const oubliees = (tables as { table_name: string }[])
