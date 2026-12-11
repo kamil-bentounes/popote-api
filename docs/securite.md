@@ -1312,3 +1312,77 @@ code. Ni le jeton, ni l'adresse, ni le code n'entrent dans un journal.
 ### 4.23 `GET /me/budget` écrit la première fois d'un mois (voie Cœur C5, migration 0169)
 
 `public.budget_etat()` est `security definer`, sans paramètre : la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Elle ouvre le mois courant (et prépare le suivant si le calendrier a manqué le jour de préparation) : c'est une lecture qui écrit, ce que fait déjà `pg_cron` chaque heure, à l'instant du serveur, sous le verrou du foyer, sans que l'appelant en choisisse rien. Elle échappe donc à la garde d'origine des méthodes qui écrivent ; l'effet est idempotent et borné au mois courant. Le verrou n'est pris que si l'ouverture peut aboutir. Un échec d'ouverture n'empêche pas la lecture (un `warning` sans libellé ni prénom). `private.etat_monde_budget(p_person, p_household, …)` n'est exécutable par aucun rôle : son futur appelant doit tirer la personne et le foyer de `auth.uid()` et `current_household()`.
+
+### La banque : les tables et leurs droits (voie Banque K3a, migration 0172)
+
+Cinq tables, aucune écriture directe. `budget_bank_connection` ne donne que `select` à `authenticated`, `budget_bank_account` que `select` par colonnes (jamais `identity_hmac`, `uid_enc` ni `uid_key_id`, même pour un compte choisi) ;
+`budget_bank_secret`, `budget_bank_authorization` et `budget_bank_closure` ne donnent rien à personne (ni `service_role`, ni
+`popote_api`, ni `popote_internal`) : RLS activée et forcée, aucune politique, les fonctions `security definer` de K3b et K3c y
+touchent seules. Le consentement est lié à la personne qui l'a donné (`granted_by`), pas au foyer : tout le foyer en lit l'état, seul
+le donneur en lit les comptes proposés et seul lui agira dessus. Un « ne change pas » est un déclencheur (`budget_garde_la_connexion`,
+`budget_garde_le_compte`) : identité, foyer, banque et usage d'une connexion figés, `version` qui n'avance que de 1, états qui ne
+suivent que les transitions écrites ; un compte garde son identité, son titulaire et son choix. Le compte d'un usage ne vit que dans
+une connexion du même usage (clé étrangère composite). Les personnes d'une ligne sont du foyer de la ligne et le titulaire d'un compte est le donneur de sa connexion (déclencheurs d'insertion) ; un compte ne se rattache qu'à une connexion du même foyer, et du même donneur s'il est perso ; une révocation ne se réécrit pas. Index : un joint vivant par foyer, une candidate par personne et par usage,
+une demande vivante par foyer (joint) ou par personne (perso).
+
+### La banque : le consentement (voie Banque K3b, migration 0173)
+
+Sept fonctions `security definer` (`search_path` vide), chacune avec son seul rôle : `authenticated` pour `budget_demarre_un_accord` et
+`budget_choisit_les_comptes` ; `popote_api` pour `budget_prend_la_demande`, `budget_termine_la_demande`, `budget_secret_du_candidat` et
+`budget_comptes_retenus` (l'id qui restera pour chaque compte proposé : l'`uid` se chiffre pour lui, contexte `budget_bank_account|uid|<id>`) ;
+`service_role` pour `budget_secret_de_fermeture`. Les trois aides `private.*` ne sont à personne. Un client ne dit jamais l'heure (les
+fonctions d'`authenticated` lisent `public.maintenant()`). Le retour de la banque (route publique) ne rend qu'un statut `introuvable`
+pour tout refus (inconnue, périmée, bail pris, autre personne, autre adhésion, mauvais secret) ; l'empreinte du secret se compare octet
+par octet sans sortie anticipée ; un seul passage à l'échange (`pending` -> `exchanging`, bail de 60 s), rejouable ensuite dans la
+fenêtre de 15 minutes pour la même issue. Une session chiffrée qui quitte une connexion (remplacée, candidate abandonnée) entre dans la
+file de fermeture avec son contexte d'origine ; la session d'une candidate ne se rend qu'à son donneur. Renouveler ou reprendre
+rattache les comptes de même identité à la nouvelle connexion (leur historique ne se perd pas) et révoque l'ancienne. Une session que
+l'application a obtenue de la banque et qu'aucune connexion ne garde (demande périmée, issue mal formée) entre en file de fermeture dans
+le même appel ; un refus définitif du choix (`connexion_existante`) ferme la candidate ; rejouer un choix réussi rend le même résultat.
+
+### La banque : débrancher (voie Banque K3c, migration 0175)
+
+`budget_debranche` (joint) et `budget_debranche_un_perso` (perso), `authenticated` seul. Le donneur seul débranche (un autre membre reçoit
+`compte_d_un_autre` ; le consentement est lié à la personne) ; débrancher vaut aussi plan en pause, consentement échu ou en choix. La
+session part en file de fermeture avec son contexte d'origine, les comptes de la connexion sont supprimés (le numéro masqué avec eux) et
+les demandes d'accord qui visaient la connexion expirent. L'effacement des données lues (opérations, soldes, lectures ; pour un perso
+toutes les opérations et les règles apprises) passe par `private.budget_efface_les_donnees_lues`, crochet vide jusqu'à K5, qui crée ces
+tables : à K5 de le remplir et de le tester.
+
+### La banque : les opérations lues, les soldes et les lectures (voie Banque K5b1, migration 0176)
+
+Trois tables sans écriture directe, `select` par colonnes à `authenticated` seul (ni `dedupe_key` ni `cursor_enc`) ; RLS activée et forcée.
+Une opération ne garde que ce que D5 autorise (date, montant signé, libellé de 140 caractères, clé HMAC opaque) ; l'historique d'avant la
+mise en place (`history`) ne se lit jamais, les opérations d'un compte perso se lisent dans le foyer et s'exportent pour leur seul titulaire.
+Le périmètre, le titulaire, le foyer et la clé d'une opération sont figés par déclencheur ; une opération rattachée à un compte a le
+périmètre de ce compte (joint : foyer ; perso : son titulaire). Seul le compte joint a un solde. Débrancher efface ce qui a été lu
+(`private.budget_efface_les_donnees_lues`) : pour le joint, tout sauf les opérations validées (qui perdent leur compte) ; pour un perso, tout.
+Les règles apprises d'un perso attendent `budget_label_rule.owner_person_id` (C15). `public.export_my_data()` gagne `budget_operations`.
+
+### La banque : réserver, lire et ranger une lecture (voie Banque K5b2, migration 0177)
+
+Cinq fonctions, un rôle chacune : `budget_reserve_une_lecture` (`authenticated`, « Actualiser »), `budget_reserve_une_lecture_de_service`
+(`service_role`, tours du matin, du soir et reprises), `budget_secret_pour_lire` (`popote_api`), `budget_secret_du_service` (`service_role`)
+et `budget_range_une_lecture` (`popote_api`, `service_role`). L'aide `private.budget_cree_la_lecture` n'est à personne.
+La session et les `uid` ne sortent que pour une lecture en cours, réservée par la personne qui les demande (ou sans personne pour le service).
+Quota D7 : 4 requêtes par personne et par banque (à travers renouvellements et nouveaux branchements) sur 24 heures glissantes, hors lectures
+avec la personne ; ce que l'appelant dit des en-têtes ne vaut qu'une fois la lecture rangée par l'application ; la pause de 10 minutes est par
+compte ; une banque qui limite le débit n'est plus lue sans la personne pendant 6 heures (blocage lui aussi par personne et par banque, joint et perso confondus) ; un tour du matin ou du soir ne se répète pas avant 5 heures ; le tour du matin et du soir n'est jamais refusé
+par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
+Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
+perdre l'accès arrête le consentement et supprime sa session.
+
+### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
+
+La route enchaîne quatre temps sans en tenir aucun à la fois : réserver (la base juge la pause, le quota, le blocage et le périmètre),
+lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien.
+La session et les `uid` ne sont déchiffrés qu'en mémoire, pour la durée de la requête ; un secret illisible fait échouer la lecture ou
+passer le compte, jamais la route. Les en-têtes `Psu-*` ne partent que si la banque les liste tous et que l'application peut les fournir
+(`Psu-Geo-Location` jamais) ; un refus de la banque est repris une seule fois sans eux. Chaque appel envoyé compte une requête.
+La clé de dédoublonnage porte l'identité du compte (`identity_hmac`), jamais son identifiant local. Aucun montant, libellé, solde,
+session ni `uid` n'entre dans un journal. `api/budget_lecture.py` rejoint la liste fermée des appelants de `Base.connexion()`.
+La lecture se coupe d'elle-même après 12 s (`partial` si un compte est rangé, sinon `unreachable`) pour tenir sous le délai de
+l'API et sous celui d'une transaction qui attend ; le rangement est protégé de l'annulation. Sans la personne, elle s'arrête à une page et un
+solde par compte (le coût que la base a réservé). « Avec la personne » n'est annoncé à la base que si les en-têtes que la banque exige
+partiront. Un compte écarté (identifiant illisible) rend la lecture `partial` : le jour d'où l'on relit n'avance pas. La dernière
+lecture complète se compte par compte.
