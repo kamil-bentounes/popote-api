@@ -213,3 +213,28 @@ transaction annulée : rien ne reste sur la base.
 À surveiller : le plan ne montre que l'appel (sa durée et ses pages), car une fonction `security definer` ne se
 déplie pas. Pour voir le détail de ses requêtes, il faut `auto_explain` avec `log_nested_statements`, que seul un
 superutilisateur peut charger.
+
+## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
+
+Ce qu'il faut prouver : sur l'essai, `public.semaine_etat` (la lecture de `GET /api/v1/me/week`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_semaine.py` :
+- 1 488 cases : 1 464 midis et dîners mangés jusqu'à aujourd'hui, 24 prévus sur les six jours suivants ;
+- 1 464 extras ;
+- 420 barquettes, dont 40 vivantes (24 prévues, dont 8 encore au congélateur, et 16 libres au congélateur) ;
+- 365 saisies, 10 jours marqués, 10 avis de part prise déjà lus.
+
+C'est le pire cas pour la bulle, à toute heure : ni part neuve, ni part à placer, ni repas à rattraper ou à
+remplir. Elle passe ses cinq premières situations avant de dire `all_set`. La mesure fait 300 appels sous
+`authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la
+base.
+
+- **Essai : pas encore mesuré.** `public.semaine_etat` n'y sera qu'après la fusion de ses migrations (0270 à
+  0274). Ensuite : `MESURE_SEMAINE_DSN=… uv run python ops/mesure_semaine.py`. Sortie non nulle si le p95
+  dépasse 100 ms.
+- Base locale (12/12/2026, PostgreSQL 17.11) : p50 17,7 ms, p95 22,8 ms, p99 24,5 ms. Le plan de l'appel le
+  plus lent montre 7 485 pages lues dans le cache. `tests/integration/test_semaine_perf.py` (marqueurs
+  `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
