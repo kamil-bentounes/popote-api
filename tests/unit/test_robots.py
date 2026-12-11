@@ -37,6 +37,12 @@ def test_le_groupe_de_notre_robot_remplace_celui_de_tous() -> None:
     assert allows("User-agent: *\nDisallow: /\n\nUser-agent: PopoteLecture\nDisallow:", "/tarte")
 
 
+def test_un_user_agent_se_juge_par_son_jeton_sans_sa_version() -> None:
+    assert not allows("User-agent: PopoteLecture/1\nDisallow: /", "/tarte")
+    assert not allows("User-agent: PopoteLecture (+https://popote.example)\nDisallow: /", "/tarte")
+    assert allows("User-agent: PopoteLecture-Test\nDisallow: /", "/tarte")
+
+
 def test_un_groupe_d_un_autre_robot_ne_nous_concerne_pas() -> None:
     assert allows("User-agent: Googlebot\nDisallow: /", "/tarte")
     assert allows("User-agent: Popote\nDisallow: /", "/tarte")
@@ -107,10 +113,33 @@ def test_etoile_et_dollar(pattern: str, target: str, matched: bool) -> None:
     assert allows(f"User-agent: *\nDisallow: {pattern}", target) is not matched
 
 
-def test_les_echappements_se_comparent_sous_une_meme_forme() -> None:
-    assert not allows("User-agent: *\nDisallow: /crème", "/cr%C3%A8me")
-    assert not allows("User-agent: *\nDisallow: /cr%c3%a8me", "/cr%C3%A8me")
-    assert not allows("User-agent: *\nDisallow: /%7Eamis", "/~amis")
+@pytest.mark.parametrize(
+    ("pattern", "target"),
+    [
+        ("/crème", "/cr%C3%A8me"),
+        ("/cr%c3%a8me", "/cr%C3%A8me"),
+        ("/%7Eamis", "/~amis"),
+        ("/tarte/%62%61%7A", "/tarte/baz"),
+        ("/tarte-a-%2A.html", "/tarte-a-*.html"),
+        ("/tarte-%24", "/tarte-$"),
+        ("/prix$euros", "/prix$euros"),
+    ],
+)
+def test_les_echappements_se_comparent_sous_la_forme_de_la_rfc(pattern: str, target: str) -> None:
+    assert not allows(f"User-agent: *\nDisallow: {pattern}", target)
+
+
+@pytest.mark.parametrize(
+    ("pattern", "target"),
+    [
+        ("/a%2Fb", "/a/b"),
+        ("/tarte%3Fpart", "/tarte?part"),
+        ("/tarte-a-%2A", "/tarte-a-crumble"),
+        ("/tarte-%24", "/tarte-"),
+    ],
+)
+def test_un_caractere_reserve_echappe_reste_une_lettre(pattern: str, target: str) -> None:
+    assert allows(f"User-agent: *\nDisallow: {pattern}", target)
 
 
 def test_commentaires_lignes_inconnues_et_regles_hors_groupe_sont_ignores() -> None:

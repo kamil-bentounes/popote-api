@@ -595,8 +595,10 @@ un réseau interne (API7).
 - **`robots.txt`** (RFC 9309, agent `PopoteLecture`) : lu une fois par nom et par lecture, avant la première
   requête vers ce nom, par le même chemin (vérifications, redirections, durée commune), 500 Kio au plus. Ses
   règles jugent **chaque saut**. Absent ou refusé (4xx) : tout est permis ; erreur serveur ou réseau : refus.
-  `infra/robots.py` applique la règle la plus longue et lit `*` et `$`, ce que `urllib.robotparser` ne fait
-  pas ; un motif hostile se juge en temps linéaire.
+  `infra/robots.py` applique la règle la plus longue, lit `*` et `$`, et compare les échappements sous la
+  forme de la RFC, ce que `urllib.robotparser` ne fait pas. Les motifs se jugent sans retour arrière, hors de
+  la boucle d'événements : un fichier hostile coûte quelques dixièmes de seconde de calcul, sans bloquer
+  les autres requêtes.
 - **Bornes** :
   - 10 s pour toute la chaîne, résolution comprise ;
   - un statut `200` seulement ;

@@ -44,7 +44,10 @@ REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 READABLE_ENCODINGS = frozenset({"identity", "gzip", "deflate"})
 # Un en-tête gzip ou zlib, reconnu par zlib : `deflate` est en pratique envoyé dans l'un ou l'autre.
 GZIP_OR_ZLIB = zlib.MAX_WBITS | 32
-HEADERS = {"User-Agent": "PopoteLecture/1", "Accept": "text/html", "Accept-Encoding": "gzip, deflate"}
+HEADERS = {"User-Agent": "PopoteLecture/1", "Accept-Encoding": "gzip, deflate"}
+PAGE_ACCEPT = "text/html"
+# Un serveur strict sur la négociation rendrait 406 à `text/html`, qui vaudrait « tout permis ».
+ROBOTS_ACCEPT = "*/*"
 # Les autorités de certifi, comme httpx par défaut, sans lire `SSL_CERT_FILE` ni `SSL_CERT_DIR`.
 TLS_CONTEXT = httpx.create_ssl_context(trust_env=False)
 # Des réseaux que `is_global` laisse passer, selon la version de Python, ou qui mènent à une IPv4 cachée.
@@ -195,11 +198,11 @@ class _Reading:
         self._robots: dict[str, RobotsRules] = {}
 
     async def page(self, url: str) -> Page:
-        address, html = await self._follow_redirects(url, _read_html, check_robots=True)
+        address, html = await self._follow_redirects(url, PAGE_ACCEPT, _read_html, check_robots=True)
         return Page(address.url, html)
 
     async def _follow_redirects[T](
-        self, url: str, read: Callable[[httpx.Response], Awaitable[T]], *, check_robots: bool
+        self, url: str, accept: str, read: Callable[[httpx.Response], Awaitable[T]], *, check_robots: bool
     ) -> tuple[CheckedAddress, T]:
         for _ in range(MAX_REDIRECTS + 1):
             address = check_address(url)
@@ -212,7 +215,7 @@ class _Reading:
                 trust_env=False,
                 follow_redirects=False,
                 timeout=TOTAL_SECONDS,
-                headers=HEADERS,
+                headers={**HEADERS, "Accept": accept},
             ) as client:
                 response = await _send(client, address, addresses)
                 try:
@@ -231,10 +234,11 @@ class _Reading:
     async def _check_robots(self, address: CheckedAddress) -> None:
         if address.host not in self._robots:
             _, rules = await self._follow_redirects(
-                f"https://{address.host}/robots.txt", _read_robots, check_robots=False
+                f"https://{address.host}/robots.txt", ROBOTS_ACCEPT, _read_robots, check_robots=False
             )
             self._robots[address.host] = rules
-        if not self._robots[address.host].allows(address.target):
+        # Hors de la boucle : des règles hostiles coûtent jusqu'à quelques dixièmes de seconde de calcul.
+        if not await asyncio.to_thread(self._robots[address.host].allows, address.target):
             raise LinkRefused(Reason.ROBOTS)
 
 

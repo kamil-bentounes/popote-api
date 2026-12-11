@@ -253,6 +253,7 @@ async def test_la_page_est_lue_par_l_ip_verifiee_avec_le_nom_en_sni_et_en_host(s
         assert request.headers["host"] == SITE
         assert request.headers["user-agent"] == "PopoteLecture/1"
         assert request.headers["accept-encoding"] == "gzip, deflate"
+    assert [request.headers["accept"] for request in site.received] == ["*/*", "text/html"]
 
 
 async def test_une_ipv6_est_epinglee_entre_crochets(site: LocalSite) -> None:
@@ -639,6 +640,29 @@ async def test_un_robots_txt_compresse_de_plus_de_500_kio_est_refuse_meme_petit_
     site.replies["/"] = Reply()
 
     assert await refusal(site, f"https://{SITE}/") == Reason.SIZE
+
+
+async def test_des_regles_hostiles_ne_bloquent_pas_la_boucle(site: LocalSite) -> None:
+    rule = "Allow: /*" + "a" * 30 + "ba\n"
+    count = (link_reading.MAX_ROBOTS_SIZE - 20) // len(rule)
+    site.replies["/robots.txt"] = robots("User-agent: *\n" + rule * count)
+    target = "/" + "a" * 2_000
+    site.replies[target] = Reply()
+    gaps: list[float] = []
+
+    async def tick() -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            before = loop.time()
+            await asyncio.sleep(0)
+            gaps.append(loop.time() - before)
+
+    ticker = asyncio.create_task(tick())
+    try:
+        assert (await read(site, f"https://{SITE}{target}")).html == HTML
+    finally:
+        ticker.cancel()
+    assert max(gaps) < 0.1
 
 
 @pytest.fixture
