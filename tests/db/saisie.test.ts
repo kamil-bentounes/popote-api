@@ -170,7 +170,8 @@ describe('les gardes de la saisie', () => {
     await sansSaisie(sam)
     const id = await saisie({ kind: 'addition' })
     for (const affectation of [
-      `kind = 'meal'`, 'slot_created = true', `prev_state = 'saute'`, 'habit_id = gen_random_uuid()', 'finalisee = false',
+      `kind = 'meal'`, 'slot_created = true', `prev_state = 'saute'`, 'habit_id = gen_random_uuid()', 'tombstone = true',
+      'finalisee = false',
     ]) {
       await refus(change(id, affectation), '42501')
     }

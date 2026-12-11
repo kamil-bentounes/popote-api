@@ -493,7 +493,7 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 | Objet | Ce qu'il porte |
 |---|---|
-| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
+| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
 | `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
 | `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
 
@@ -578,10 +578,10 @@ Verrous, dans l'ordre de `mange_une_part` : la personne et le repas (`pg_advisor
 triées par identifiant, ma case. La saisie provisoire est insérée avant tout effet : même personne et même contenu (empreinte
 du jour, du repas, de l'habitude et des lignes), c'est un rejeu, sans nouvel effet ; sinon `identifiant_deja_utilise`, un seul
 statut quel que soit le propriétaire de l'identifiant. Un repas déjà noté (ma case `mange` ou une saisie de repas vivante) rend
-`already_noted` et la saisie devient une pierre tombale (finie puis annulée, `version = 2`). Sinon ma case prévue doit porter
-la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas, plafonnée à maintenant), le
-déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus annule la sous-transaction, puis
-`today` est relu sur l'état propre. Retour arrière : en tête de la migration.
+`already_noted` et la saisie devient une pierre tombale (finie avec `tombstone`, puis annulée, `version = 2`). Sinon
+ma case prévue doit porter la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas,
+plafonnée à maintenant), le déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus
+annule la sous-transaction, puis `today` est relu sur l'état propre. Retour arrière : en tête de la migration.
 
 ## Noter un repas : un plat du stock (migration 0235, parcours « Aujourd'hui » A7a2)
 
