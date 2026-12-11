@@ -2692,6 +2692,88 @@
         "title": "DefiDeCle",
         "type": "object"
       },
+      "DoublePaiement": {
+        "description": "« Payée deux fois ? » : une charge fixe avancée est aussi passée sur le joint le même mois.",
+        "properties": {
+          "advance_id": {
+            "format": "uuid",
+            "title": "Advance Id",
+            "type": "string"
+          },
+          "advanced": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que la ligne de l'avance a payé."
+          },
+          "can_answer": {
+            "description": "Vrai pour le payeur et pour celui qui a dit l'avance.",
+            "title": "Can Answer",
+            "type": "boolean"
+          },
+          "charge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul si la charge a été retirée depuis : son nom reste.",
+            "title": "Charge Id"
+          },
+          "incurred_on": {
+            "description": "Le jour de l'avance.",
+            "format": "date",
+            "title": "Incurred On",
+            "type": "string"
+          },
+          "label": {
+            "description": "Le nom de la charge quand l'avance a été dite.",
+            "title": "Label",
+            "type": "string"
+          },
+          "op_date": {
+            "description": "Un jour du calendrier AAAA-MM-JJ, au sens de Europe/Paris.",
+            "format": "date",
+            "title": "Op Date",
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "operation_version": {
+            "description": "La version de l'opération, pour trancher.",
+            "title": "Operation Version",
+            "type": "integer"
+          },
+          "paid": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que le joint a payé."
+          },
+          "payer": {
+            "$ref": "#/components/schemas/PersonneNommee",
+            "description": "La personne de la place qui a avancé."
+          }
+        },
+        "required": [
+          "operation_id",
+          "operation_version",
+          "op_date",
+          "paid",
+          "advance_id",
+          "incurred_on",
+          "advanced",
+          "charge_id",
+          "label",
+          "payer",
+          "can_answer"
+        ],
+        "title": "DoublePaiement",
+        "type": "object"
+      },
       "EnregistrementDeCle": {
         "additionalProperties": false,
         "properties": {
@@ -2830,10 +2912,9 @@
             "type": "integer"
           },
           "double_payments": {
-            "description": "Les doubles paiements à trancher (forme de C8).",
+            "description": "Les doubles paiements à trancher, du plus ancien au plus récent.",
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/DoublePaiement"
             },
             "title": "Double Payments",
             "type": "array"
