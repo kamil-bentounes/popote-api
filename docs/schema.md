@@ -582,3 +582,14 @@ statut quel que soit le propriétaire de l'identifiant. Un repas déjà noté (m
 la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas, plafonnée à maintenant), le
 déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus annule la sous-transaction, puis
 `today` est relu sur l'état propre. Retour arrière : en tête de la migration.
+
+## Noter un repas : un plat du stock (migration 0235, parcours « Aujourd'hui » A7a2)
+
+`public.note_un_repas` prend aussi une ligne `stock_dish` (`dish` : `recipe_id` ou nul, `label`, `location`, `state`, le
+plat comme l'écran regroupe les parts) ; une seule ligne de plat par saisie. Le serveur choisit la part, parmi celles du
+plat verrouillées : de mon foyer, encore à manger, qu'aucune autre case prévue ne réclame (ni d'un autre membre, ni la
+mienne d'un autre repas), destinée à moi ou à personne sauf si ma case la porte déjà ; ordre : celle de ma case, la mienne,
+celle de personne, la plus pressée, l'identifiant. Aucune : `part_plus_disponible`. Ma case, créée au besoin
+(`slot_created`), passe à `mange` avec cette part ; la saisie garde ce qu'elle portait (`prev_portion_id`, `prev_state`).
+Sur un repas déjà noté : `repas_deja_note` (rien n'est écrasé ni consommé). `private.lignes_rendues` prend la part mangée en
+paramètre. Retour arrière : en tête de la migration.
