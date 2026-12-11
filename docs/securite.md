@@ -1387,6 +1387,19 @@ solde par compte (le coût que la base a réservé). « Avec la personne » n'es
 partiront. Un compte écarté (identifiant illisible) rend la lecture `partial` : le jour d'où l'on relit n'avance pas. La dernière
 lecture complète se compte par compte.
 
+### La banque : choisir sa banque et partir vers elle (voie Banque K4a, routes `GET /budget/banks` et `POST /budget/bank-authorizations`)
+
+La liste des banques est gardée 24 heures en mémoire (`infra/banque_liste.py`) : un seul appel à la fois, un échec n'est pas gardé et la
+demande annulée d'une personne ne coupe pas la lecture qu'une autre attend. Seuls le nom, le pays, le groupe et le nombre de caisses sortent
+(liste blanche) ; une banque au nom plus long que la colonne `aspsp_name` n'est jamais proposée. Le départ n'accepte qu'une banque de cette
+liste (`422 banque_inconnue`) ; un renouvellement ou une reprise part vers la banque du consentement, lu sous la RLS (un consentement d'un
+autre foyer est introuvable avant tout appel). Le secret du `state` (32 octets de `secrets`) ne va qu'à la banque : la base n'en garde que
+le SHA-256, aucun journal ne l'écrit. La banque est appelée avant l'écriture, sous 12 s : la transaction de la personne l'attend, et la base
+coupe une transaction inactive après 15 s. La liste se lit aussi sous 12 s (sa lecture continue pour la suivante). Une panne, un
+délai dépassé ou une adresse de départ qui n'est pas en `https` rend `503` et n'écrit rien. Un refus de la base après l'appel laisse chez le prestataire
+un accord que personne ne suivra et qui expire seul. Le retour vise `<public_base_url>/budget/banque/retour` ; sans origine du front, le
+départ est indisponible. La réponse annonce les lectures avant l'accord (D33) : un perso n'a ni solde ni deux lectures garanties par jour.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
