@@ -36,6 +36,8 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
+    "infra/file_d_envoi.py",
     # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
     # est appelée entre deux transactions, jamais dans l'une d'elles (K5c).
     "api/budget_lecture.py",
