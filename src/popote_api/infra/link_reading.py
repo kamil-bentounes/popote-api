@@ -76,6 +76,9 @@ def check_address(url: str) -> CheckedAddress:
     if not _is_public_name(host):
         raise LinkRefused(Reason.ADDRESS)
     target = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+    # Le chemin vide devient « / » : l'adresse lue peut dépasser d'un caractère celle reçue.
+    if len(f"https://{host}{target}") > MAX_URL_LENGTH:
+        raise LinkRefused(Reason.ADDRESS)
     return CheckedAddress(host, target)
 
 

@@ -51,6 +51,13 @@ def test_an_address_of_2048_characters_is_accepted() -> None:
     assert check_address(url).host == "exemple.fr"
 
 
+def test_the_length_bound_holds_on_the_address_once_its_empty_path_becomes_a_slash() -> None:
+    url = "https://exemple.fr?" + "a" * (2048 - len("https://exemple.fr?"))
+
+    with pytest.raises(LinkRefused):
+        check_address(url)
+
+
 def test_a_label_of_64_characters_is_refused_and_one_of_63_accepted() -> None:
     with pytest.raises(LinkRefused):
         check_address(f"https://{'a' * 64}.fr/")
