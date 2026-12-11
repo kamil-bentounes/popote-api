@@ -192,8 +192,14 @@ class _Acces(_Lu):
     valid_until: Texte
 
 
+class _BanqueDeLaSession(_Lu):
+    name: Texte
+    country: Pays
+
+
 class _SessionOuverte(_Lu):
     session_id: Identifiant
+    aspsp: _BanqueDeLaSession
     accounts: list[_Compte]
     access: _Acces
 
@@ -422,6 +428,8 @@ class EnableBanking:
         brut = _valide(_SessionOuverte, await self._appelle("POST", "/sessions", corps={"code": code}))
         return Session(
             session_id=brut.session_id,
+            aspsp_name=brut.aspsp.name,
+            aspsp_country=brut.aspsp.country,
             comptes=tuple(_compte(c) for c in brut.accounts),
             valid_until=_fin_du_consentement(brut.access),
         )
