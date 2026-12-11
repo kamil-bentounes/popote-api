@@ -1595,3 +1595,32 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `lock_timeout`.
 - **`private.efface_le_compte`** supprime aussi la ligne de départ (et sa copie, en cascade) : la copie ne survit pas à un `DELETE /me` dont l'appel
   à Auth échoue. Une personne partie qui efface son compte écrit `compte_supprime` (une fois : le second appel ne trouve plus rien).
+
+### 4.30 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
+
+- **`public.quitte_le_foyer()`** (`security definer`, `authenticated` seul) : un seul appel, une transaction. Verrous dans l'ordre de § 4.14 : foyer,
+  invitation du foyer, personne ; le profil est relu sous eux (un départ concurrent rend `aucun_foyer`, un foyer changé `40001`). Seule dans le
+  foyer : `seule_dans_le_foyer`, rien n'est écrit (elle supprime son compte). Sinon : ligne de départ (échéance `left_at + 720 hours`), copie de
+  ses données (§ 4.27), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
+  effacées, mail `depart_de_l_autre` en file pour la personne restée (7 jours ; la clé porte l'instant du départ : un départ, un mail), événement
+  `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.24. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
+  l'issue, l'échéance, l'instant, la personne restée, son propre prénom et son ancien rôle. Un départ prend moins de 15 s pour un foyer de trois
+  ans (test borné, `docs/preuves-0.2.md`).
+- **`public.ma_sortie()`** (`authenticated` seul) : sa ligne de départ ; le prénom de la personne restée se lit à la volée (nul si elle est partie).
+- **Le retour** : `private.tg_profil_avant_insertion()` efface la ligne de départ (et sa copie) quand un profil est recréé, quel que soit le chemin
+  (acceptation, Edge Function, `create_household`), après le refus d'un compte en cours de suppression et sous le verrou de la personne, que
+  l'effacement quotidien (F8) prendra aussi.
+- **Sans foyer, plus rien du foyer quitté.** Une personne partie lit ce que lit un compte sans foyer, et n'efface, ne modifie ni n'insère rien
+  (balayage de toutes les tables sous RLS, `tests/integration/test_sans_foyer.py`, et test statique : toute politique d'écriture passe par
+  `current_household()`, exceptions écrites). Trois trous fermés : `versement_epargne_delete` et `versement_epargne_update` ne testaient que
+  `user_profile_id = auth.uid()` (une personne partie, ou revenue dans un autre foyer, effaçait ses versements de l'ancien) ; les quatre
+  politiques de mise à jour du catalogue partagé et `arc_corrigible` acceptaient une personne sans foyer (le catalogue reste lisible, il ne se
+  corrige plus que depuis un foyer).
+- **Bug corrigé** : `tg_recipe_proprietaire` (0036) refusait la mise à nul de `recipe.created_by` par la clé étrangère quand le profil de
+  l'auteure part : le départ, `efface_mes_donnees` et la suppression du compte Auth d'une auteure échouaient. Seule exception ajoutée : une
+  recette d'un foyer dont l'auteure n'a plus de profil, que la clé étrangère seule produit (un client n'atteint par `recipe_update` que son foyer,
+  où la garde ne joue pas, et le catalogue, exclu).
+- **Parité** (`tests/integration/test_parite_des_departs.py`) : quitter le foyer et supprimer son compte laissent les mêmes lignes dans toutes les
+  tables de `public`, hors ligne de départ, copie, mail et file de suppression ; scénario de la revue : un mois confirmé garde son partage, ce qui
+  ne l'est pas passe à 100 % pour la personne restée. **Courses** (`test_course_depart.py`) : deux départs simultanés, un double appel, un lien
+  d'invitation accepté pendant le départ, une connexion par code en vol.

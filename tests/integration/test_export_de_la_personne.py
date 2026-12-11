@@ -450,12 +450,9 @@ def test_la_fonction_refuse_une_personne_nulle(fabrique: Fabrique) -> None:
         fabrique.admin.execute("select * from private.export_de_la_personne(null)")
 
 
-def test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes(fabrique: Fabrique) -> None:
-    """La copie se fait dans la transaction du départ : sa durée est bornée sur un foyer semé sur trois ans
-    (30 charges, leurs lignes et parts de 36 mois, quatre saisies par ligne, trois repas par jour pour deux).
-
-    Les lignes sont posées en masse, sans les déclencheurs du Budget : seule la lecture est mesurée.
-    """
+def seme_trois_ans(fabrique: Fabrique) -> tuple[UUID, Personne, Personne]:
+    """Un foyer de deux semé sur trois ans : 30 charges, leurs lignes et parts de 36 mois, quatre saisies par
+    ligne, trois repas par jour pour chacun. Posé en masse, sans les déclencheurs du Budget."""
     admin = fabrique.admin
     foyer = fabrique.foyer()
     a, b = fabrique.personne(foyer), fabrique.personne(foyer)
@@ -499,6 +496,13 @@ def test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes(fabrique: Fab
             "  cross join unnest(array[%s::uuid, %s::uuid]) p",
             (foyer, a.id, b.id),
         )
+    return foyer, a, b
+
+
+def test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes(fabrique: Fabrique) -> None:
+    """La copie se fait dans la transaction du départ : sa durée est bornée. Seule la lecture est mesurée."""
+    admin = fabrique.admin
+    _, a, _ = seme_trois_ans(fabrique)
     debut = time.perf_counter()
     lignes = admin.execute("select count(*) from private.export_de_la_personne(%s)", (a.id,)).fetchone()
     duree = time.perf_counter() - debut
