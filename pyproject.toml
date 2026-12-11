@@ -21,6 +21,8 @@ dependencies = [
   "py-vapid==1.9.6",
   # Les photos d'une recette : décodées en mémoire, ré-encodées en JPEG sans leurs métadonnées.
   "pillow==13.0.0",
+  # Le corps multipart de ces photos, lu par flux dans des tampons en mémoire (jamais `UploadFile`).
+  "python-multipart==0.0.32",
 ]
 
 [dependency-groups]
