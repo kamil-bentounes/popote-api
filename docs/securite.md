@@ -555,13 +555,14 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 ### 6.1 Photos du frigo, des tickets, des étiquettes
 
 - Une lecture de recette ou de ticket (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`) reçoit ses
-  photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`), 3 photos de 4 Mio au
-  plus, refusées dès qu'elles se présentent, avant tout décodage (`infra/photos.py`). Les parties sont lues
+  photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`, qui le lit en entier
+  avant la route), 3 photos de 4 Mio au plus, refusées avant tout décodage (`infra/photos.py`). Les parties sont lues
   par flux dans des tampons en mémoire, jamais dans un `UploadFile` (qui déborde sur le disque au-delà de
   1 Mio) : **une photo lue n'est jamais écrite**, ni sur le disque ni dans le seau.
 - Le type annoncé d'une partie est ignoré : seules les signatures JPEG, PNG et WEBP sont décodées. La taille
-  annoncée est contrôlée avant le décodage (25 Mpx au plus, après la réduction propre au décodeur JPEG) : une
-  bombe de pixels est refusée sans être allouée. La photo est redressée, réduite à 1600 px et ré-encodée en
+  annoncée (25 Mpx au plus) et le nombre de passes d'un JPEG progressif (100 au plus) sont contrôlés avant le
+  décodage : une bombe de pixels ou de passes est refusée sans être allouée ni parcourue. Deux photos au plus
+  se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
   JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
   survivent pas, avant tout envoi au modèle.
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,

@@ -7,6 +7,7 @@ pendant la lecture, avant tout décodage ; le type annoncé d'une partie est ign
 import asyncio
 import math
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from enum import StrEnum
 from io import BytesIO
@@ -29,8 +30,15 @@ LONGEST_SIDE = 1600
 JPEG_QUALITY = 85
 ACCEPTED_FORMATS = ("JPEG", "PNG", "WEBP")
 MAX_BOUNDARY_LENGTH = 70  # RFC 2046 § 5.1.1
+# Chaque passe d'un JPEG progressif parcourt toute l'image ; les encodeurs en écrivent une dizaine.
+MAX_JPEG_SCANS = 100
+START_OF_SCAN = b"\xff\xda"
+# Un décodage garde jusqu'à 200 Mo (coefficients d'un JPEG progressif de 25 Mpx) et continue après un
+# délai dépassé, un fil ne s'annulant pas : deux à la fois au plus, les autres attendent leur tour.
+MAX_CONCURRENT_DECODINGS = 2
 # Ce que Pillow lève sur un fichier hostile ou abîmé ; `DecompressionBombError` n'hérite d'aucune d'elles.
 DECODING_ERRORS = (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError)
+_DECODING_POOL = ThreadPoolExecutor(MAX_CONCURRENT_DECODINGS, thread_name_prefix="photos")
 # Le redressement de chaque orientation EXIF, comme `ImageOps.exif_transpose`, qui réécrit en plus l'EXIF
 # et lève alors sur une entrée mal typée : on n'en garde rien, on ne fait que tourner l'image.
 UPRIGHT_TRANSPOSITIONS = {
@@ -77,14 +85,19 @@ class PhotoForm:
 def prepare(content: bytes) -> PreparedPhoto:
     """Décode une photo JPEG, PNG ou WEBP, la redresse, la réduit et la ré-encode sans aucune métadonnée.
 
-    La taille annoncée est contrôlée avant `load()` : une bombe de pixels est refusée sans être allouée.
+    La taille annoncée et le nombre de passes JPEG sont contrôlés avant tout décodage : une bombe est refusée
+    sans être allouée.
     """
     try:
         with Image.open(BytesIO(content), formats=ACCEPTED_FORMATS) as image:
-            image.draft("RGB", _fitted_size(*image.size))
             width, height = image.size
             if width * height > MAX_PIXELS:
                 raise PhotoRefused(Refusal.UNREADABLE)
+            # Compte large : un 0xFFDA ne peut apparaître dans les données d'une passe, seulement dans un
+            # segment de métadonnées, ce qui refuserait au pire une photo improbable.
+            if image.format in {"JPEG", "MPO"} and content.count(START_OF_SCAN) > MAX_JPEG_SCANS:
+                raise PhotoRefused(Refusal.UNREADABLE)
+            image.draft("RGB", _fitted_size(width, height))
             orientation = image.getexif().get(ExifTags.Base.Orientation, 1)
             upright = image.convert("RGB")
     except DECODING_ERRORS as error:
@@ -109,7 +122,7 @@ async def read_photo_form(request: Request, text_fields: frozenset[str]) -> Phot
     """Lit un `multipart/form-data` (1 à `MAX_PHOTOS` photos, champs `text_fields`) et prépare les photos.
 
     Les parties vont dans des tampons en mémoire (jamais `UploadFile`, qui déborde sur le disque au-delà
-    de 1 Mio). Une photo de trop ou trop grosse est refusée dès qu'elle se présente, sans attendre la fin.
+    de 1 Mio). Une photo de trop ou trop grosse est refusée dès qu'elle se présente, avant tout décodage.
     """
     parser_state = _FormState(text_fields)
     parser = MultipartParser(_boundary(request), parser_state.callbacks())
@@ -123,9 +136,10 @@ async def read_photo_form(request: Request, text_fields: frozenset[str]) -> Phot
         raise PhotoRefused(Refusal.MALFORMED)
     if not parser_state.photos:
         raise PhotoRefused(Refusal.NO_PHOTO)
+    loop = asyncio.get_running_loop()
     prepared = []
     for photo in parser_state.photos:
-        prepared.append(await asyncio.to_thread(prepare, photo.getvalue()))
+        prepared.append(await loop.run_in_executor(_DECODING_POOL, prepare, photo.getvalue()))
         photo.close()
     return PhotoForm(fields=parser_state.fields, photos=tuple(prepared))
 

@@ -1,8 +1,11 @@
 """Lire un formulaire de photos par flux : plafonds avant le décodage, rien sur le disque."""
 
+import asyncio
 import builtins
 import os
 import tempfile
+import threading
+import time
 from io import BytesIO
 
 import httpx
@@ -14,7 +17,14 @@ from starlette.requests import Request
 from starlette.types import Message
 
 from popote_api.infra import photos
-from popote_api.infra.photos import PHOTO_MAX_BYTES, PhotoForm, PhotoRefused, Refusal, read_photo_form
+from popote_api.infra.photos import (
+    MAX_CONCURRENT_DECODINGS,
+    PHOTO_MAX_BYTES,
+    PhotoForm,
+    PhotoRefused,
+    Refusal,
+    read_photo_form,
+)
 from popote_api.limites import PHOTO_BODY_MAX_BYTES
 from popote_api.main import create_app
 
@@ -199,6 +209,31 @@ async def test_one_unreadable_photo_stops_the_others_from_being_decoded(preparat
 
 
 # --- Le type annoncé ne compte pas ----------------------------------------------------------------
+
+
+async def test_no_more_than_two_photos_are_decoded_at_once_across_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Un décodage garde jusqu'à 200 Mo et continue après un délai dépassé : il ne s'empile pas."""
+    lock = threading.Lock()
+    running, peak = 0, 0
+    prepare = photos.prepare
+
+    def slow_prepare(content: bytes) -> photos.PreparedPhoto:
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return prepare(content)
+
+    monkeypatch.setattr(photos, "prepare", slow_prepare)
+
+    await asyncio.gather(*(read(form(photo(jpeg()))) for _ in range(4)))
+
+    assert peak == MAX_CONCURRENT_DECODINGS == 2
 
 
 async def test_an_executable_announced_as_a_jpeg_is_unreadable() -> None:

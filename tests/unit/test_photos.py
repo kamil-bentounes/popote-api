@@ -12,11 +12,12 @@ import pytest
 from PIL import ExifTags, Image, ImageCms, ImageFile, ImageOps
 from PIL.PngImagePlugin import PngInfo
 
-from popote_api.infra.photos import PhotoRefused, Refusal, prepare
+from popote_api.infra.photos import MAX_JPEG_SCANS, PhotoRefused, Refusal, prepare
 
 MODEL = "Pixel de Sam"
 XMP = b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:Description>Sam, rue des Lilas</rdf:Description></x:xmpmeta>'
 PNG_COMMENT = "Prise chez Sam et Léa"
+START_OF_SCAN = b"\xff\xda"
 SRGB = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
@@ -69,6 +70,14 @@ def jpeg_announcing(width: int, height: int) -> bytes:
     start_of_frame = content.index(b"\xff\xc0")
     struct.pack_into(">HH", content, start_of_frame + 5, height, width)
     return bytes(content)
+
+
+def progressive_jpeg_with_scans(count: int) -> bytes:
+    """Un JPEG progressif dont la dernière passe est répétée jusqu'à `count` passes."""
+    content = encode(Image.effect_noise((64, 64), 64).convert("RGB"), "JPEG", progressive=True)
+    last_scan = content.rindex(START_OF_SCAN)
+    repeats = count - content.count(START_OF_SCAN) + 1
+    return content[:last_scan] + content[last_scan:-2] * repeats + content[-2:]
 
 
 @pytest.fixture
@@ -209,12 +218,13 @@ def test_a_small_photo_is_not_enlarged() -> None:
     assert opened(prepare(source).jpeg).size == (640, 480)
 
 
-def test_a_48_megapixel_jpeg_is_decoded_at_a_reduced_scale(decodings: list[tuple[int, int]]) -> None:
-    """Un téléphone en mode 48 Mpx : le décodeur JPEG réduit au quart, sous le plafond de pixels."""
-    source = encode(Image.new("L", (8000, 6000), 128), "JPEG")
+def test_a_25_megapixel_jpeg_is_decoded_at_a_reduced_scale(decodings: list[tuple[int, int]]) -> None:
+    source = encode(Image.new("L", (5000, 5000), 128), "JPEG")
 
-    assert opened(prepare(source).jpeg).size == (1600, 1200)
-    assert decodings[0] == (2000, 1500)
+    prepared = prepare(source)
+
+    assert decodings == [(2500, 2500)]
+    assert opened(prepared.jpeg).size == (1600, 1600)
 
 
 def test_a_multi_picture_jpeg_from_a_phone_is_read() -> None:
@@ -255,6 +265,28 @@ def test_a_photo_of_exactly_25_megapixels_is_read() -> None:
     source = encode(Image.new("L", (5000, 5000), 200), "PNG")
 
     assert opened(prepare(source).jpeg).size == (1600, 1600)
+
+
+def test_a_jpeg_above_25_megapixels_is_refused_even_if_it_would_decode_smaller(
+    decodings: list[tuple[int, int]],
+) -> None:
+    """Un JPEG progressif garde les coefficients de sa taille annoncée, quelle que soit l'échelle."""
+    assert refusal_of(jpeg_announcing(8000, 6000)) is Refusal.UNREADABLE
+    assert decodings == []
+
+
+def test_a_progressive_jpeg_with_as_many_scans_as_allowed_is_read() -> None:
+    source = progressive_jpeg_with_scans(MAX_JPEG_SCANS)
+
+    assert_without_metadata(prepare(source).jpeg)
+
+
+def test_a_jpeg_with_more_scans_than_allowed_is_refused_without_being_decoded(
+    decodings: list[tuple[int, int]],
+) -> None:
+    """Chaque passe parcourt toute l'image : des milliers tiennent en 4 Mio et occupent le processeur."""
+    assert refusal_of(progressive_jpeg_with_scans(MAX_JPEG_SCANS + 1)) is Refusal.UNREADABLE
+    assert decodings == []
 
 
 def test_a_jpeg_too_large_even_at_its_smallest_scale_is_refused(decodings: list[tuple[int, int]]) -> None:
