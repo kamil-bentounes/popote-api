@@ -1,0 +1,108 @@
+"""Toute route de foyer prend `PersonneDuFoyer` (`403 aucun_foyer`) : la liste fermée des exceptions."""
+
+import pytest
+from _commun import reglages
+from _routes import routes_de_l_api
+from fastapi import APIRouter, FastAPI
+from fastapi.dependencies.models import Dependant
+
+from popote_api.api import v1
+from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.security.session import membre_du_foyer
+
+DE_SOI = "route de soi : sans profil, elle rend une fiche sans foyer (`GET`) ou efface le compte (`DELETE`)"
+DE_COMPTE = "route de compte : une personne sans foyer ouvre des sessions, se réauthentifie et gère ses clés"
+DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mêmes (Budget, invitations)"
+DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
+
+# Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
+# Chaque entrée dit pourquoi elle s'en passe.
+SANS_FOYER: dict[tuple[str, str], str] = {
+    ("GET", "/api/v1/me"): DE_SOI,
+    ("DELETE", "/api/v1/me"): DE_SOI,
+    ("GET", "/api/v1/me/sessions"): DE_COMPTE,
+    ("DELETE", "/api/v1/me/sessions/{id}"): DE_COMPTE,
+    ("DELETE", "/api/v1/me/sessions"): DE_COMPTE,
+    ("POST", "/api/v1/me/reauthentication-codes"): DE_COMPTE,
+    ("POST", "/api/v1/me/reauthentication"): DE_COMPTE,
+    ("POST", "/api/v1/me/passkey-challenges"): DE_COMPTE,
+    ("POST", "/api/v1/me/passkeys"): DE_COMPTE,
+    ("PATCH", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
+    ("GET", "/api/v1/me/passkeys"): DE_COMPTE,
+    ("DELETE", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
+    ("GET", "/api/v1/push-config"): DE_L_APPAREIL,
+    ("POST", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
+    ("GET", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
+    ("DELETE", "/api/v1/me/push-subscriptions/{id}"): DE_L_APPAREIL,
+    ("POST", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/me/invitations/{id}/deliveries"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/me/invitations/{id}/links"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("DELETE", "/api/v1/me/invitations/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/me/budget"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/catalog"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/setup"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/seats"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("PUT", "/api/v1/budget/seats/{seat_id}/income"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/charges"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/charges"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("PATCH", "/api/v1/budget/charges/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("DELETE", "/api/v1/budget/charges/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("PATCH", "/api/v1/budget/plan"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/acceptances"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/share-options"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("PUT", "/api/v1/budget/share"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/plan-validations"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/proposals/current"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/proposals/{proposition_id}/answers"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/proposals/{proposition_id}/withdrawals"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/transfers/{virement_id}/declarations"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/transfers/{virement_id}/retractions"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/transfers/{virement_id}/reminders"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/label-rules"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("DELETE", "/api/v1/budget/label-rules/{regle_id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/bank-readings"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/bank-readings/{reading_id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/banks"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/bank-authorizations"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/bank-connections"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+}
+
+
+def dependances(dependant: Dependant) -> set[object]:
+    appels: set[object] = set()
+    for dependance in dependant.dependencies:
+        appels.add(dependance.call)
+        appels |= dependances(dependance)
+    return appels
+
+
+def sans_la_dependance(app: FastAPI) -> set[tuple[str, str]]:
+    return {
+        (sorted(route.methods or [])[0], route.path)
+        for route in routes_de_l_api(app)
+        if route.path.startswith("/api/v1/")
+        and route.path not in ROUTES_PUBLIQUES
+        and membre_du_foyer not in dependances(route.dependant)
+    }
+
+
+def test_toute_route_de_foyer_prend_personne_du_foyer() -> None:
+    assert sans_la_dependance(create_app(reglages("local"))) == set(SANS_FOYER)
+
+
+def test_chaque_entree_de_la_liste_fermee_a_une_raison_et_une_route() -> None:
+    assert all(raison.strip() for raison in SANS_FOYER.values())
+
+
+def test_le_controle_attrape_une_route_de_foyer_sans_la_dependance(monkeypatch: pytest.MonkeyPatch) -> None:
+    sous_routeur = APIRouter()
+
+    @sous_routeur.get("/essai/foyer")
+    async def oubli() -> dict[str, bool]:
+        return {"ok": True}
+
+    monkeypatch.setattr(v1, "SOUS_ROUTEURS", (sous_routeur,))
+    assert sans_la_dependance(create_app(reglages("local"))) == {("GET", "/api/v1/essai/foyer")}
