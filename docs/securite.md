@@ -1580,12 +1580,12 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **`private.efface_le_compte`** supprime aussi la ligne de départ (et sa copie, en cascade) : la copie ne survit pas à un `DELETE /me` dont l'appel
   à Auth échoue. Une personne partie qui efface son compte écrit `compte_supprime` (une fois : le second appel ne trouve plus rien).
 
-### 4.27 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
+### 4.28 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
 
 - **`public.quitte_le_foyer()`** (`security definer`, `authenticated` seul) : un seul appel, une transaction. Verrous dans l'ordre de § 4.14 : foyer,
   invitation du foyer, personne ; le profil est relu sous eux (un départ concurrent rend `aucun_foyer`, un foyer changé `40001`). Seule dans le
   foyer : `seule_dans_le_foyer`, rien n'est écrit (elle supprime son compte). Sinon : ligne de départ (échéance `left_at + 720 hours`), copie de
-  ses données (§ 4.26), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
+  ses données (§ 4.27), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
   effacées, mail `depart_de_l_autre` en file pour la personne restée (7 jours ; la clé porte l'instant du départ : un départ, un mail), événement
   `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.24. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
   l'issue, l'échéance, l'instant, la personne restée, son propre prénom et son ancien rôle. Un départ prend moins de 15 s pour un foyer de trois
