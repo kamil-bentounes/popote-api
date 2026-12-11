@@ -71,7 +71,10 @@ TRACE_DU_FOYER = (
 )
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
-    ("account_departure", "person_id"): "la ligne de départ porte la copie, elle ne s'y copie pas",
+    (
+        "account_departure",
+        "person_id",
+    ): "la ligne de départ porte la copie, sans s'y copier ; lue par `GET /me/export` (section `sortie`)",
     ("account_departure", "other_member_id"): "la personne restée : une donnée de l'autre",
     ("account_departure", "removed_by"): "le responsable qui a retiré la personne : une donnée de l'autre",
     ("account_departure_archive", "person_id"): "la copie elle-même",
@@ -131,16 +134,23 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "budget_operation",
         "owner_person_id",
     ): "opération lue sur un compte perso : effacée au départ (D44), donc jamais copiée",
-    ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
+    (
+        "mail_outbox",
+        "person_id",
+    ): "courriel : file technique effacée avec le compte Auth, lue par `GET /me/export` (section `mails`)",
     (
         "security_event",
         "person_id",
-    ): "journal de sécurité : gardé pour l'enquête, hors des données de l'appli",
+    ): "journal de sécurité : gardé pour l'enquête, lu par `GET /me/export` (section `evenements`)",
     ("login_code", "person_id"): ACCES,
-    ("login_session", "person_id"): ACCES,
+    ("login_session", "person_id"): ACCES
+    + " ; sans son jeton, lue par `GET /me/export` (section `sessions`)",
     ("password_reset", "person_id"): ACCES,
     ("webauthn_user", "person_id"): ACCES,
-    ("webauthn_credential", "person_id"): ACCES,
+    (
+        "webauthn_credential",
+        "person_id",
+    ): ACCES + " ; sans sa clé publique, lue par `GET /me/export` (section `cles`)",
     ("webauthn_challenge", "person_id"): ACCES,
 }
 
