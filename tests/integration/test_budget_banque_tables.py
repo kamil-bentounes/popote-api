@@ -211,20 +211,24 @@ def test_un_membre_ne_lit_ni_l_identite_ni_l_uid_d_un_compte(monde: Monde) -> No
             )
 
 
-def test_les_cinq_tables_ont_la_securite_de_ligne_activee_et_forcee(monde: Monde) -> None:
+def test_les_tables_ont_la_securite_de_ligne_activee_et_forcee(monde: Monde) -> None:
     lignes = monde.admin.execute(
         "select relname, relrowsecurity, relforcerowsecurity from pg_class"
         " where relname like 'budget\\_bank\\_%%' and relkind = 'r'"
     ).fetchall()
-    assert {ligne[0] for ligne in lignes} == {f"budget_bank_{t}" for t in TABLES}
+    assert {ligne[0] for ligne in lignes} == {f"budget_bank_{t}" for t in (*TABLES, "read")}
     assert all(ligne[1] and ligne[2] for ligne in lignes)
 
 
-def test_aucune_politique_n_ecrit_et_les_trois_tables_n_en_ont_aucune(monde: Monde) -> None:
+def test_aucune_politique_n_ecrit_et_les_autres_tables_n_en_ont_aucune(monde: Monde) -> None:
     lignes = monde.admin.execute(
         "select tablename, cmd from pg_policies where tablename like 'budget\\_bank\\_%%'"
     ).fetchall()
-    assert set(lignes) == {("budget_bank_connection", "SELECT"), ("budget_bank_account", "SELECT")}
+    assert set(lignes) == {
+        ("budget_bank_connection", "SELECT"),
+        ("budget_bank_account", "SELECT"),
+        ("budget_bank_read", "SELECT"),
+    }
 
 
 @pytest.mark.parametrize(

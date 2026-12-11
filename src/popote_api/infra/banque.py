@@ -101,7 +101,11 @@ class CompteLu:
 
 @dataclass(frozen=True, slots=True)
 class Session:
+    """`aspsp_*` : la banque où l'accord a été donné, que le retour compare à celle de la demande."""
+
     session_id: str
+    aspsp_name: str
+    aspsp_country: str
     comptes: tuple[CompteLu, ...]
     valid_until: datetime
 

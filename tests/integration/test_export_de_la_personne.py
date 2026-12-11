@@ -123,6 +123,14 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "budget_bank_authorization",
         "person_id",
     ): "demande d'accord à la banque, vivante quelques minutes : effacée avec le profil",
+    (
+        "budget_bank_read",
+        "requested_by",
+    ): "lecture chez la banque : des compteurs pour le quota, sans donnée de la personne",
+    (
+        "budget_operation",
+        "owner_person_id",
+    ): "opération lue sur un compte perso : effacée au départ (D44), donc jamais copiée",
     ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
     (
         "security_event",
