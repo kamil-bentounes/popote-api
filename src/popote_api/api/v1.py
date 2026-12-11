@@ -16,6 +16,7 @@ from popote_api.api import (
     budget_propositions,
     budget_regles,
     cles,
+    foyer,
     invitations_hote,
     moi,
     reauthentification,
@@ -25,6 +26,7 @@ from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, R
 # Les routes de chaque domaine, ajoutées au fil des étapes ; lue à la construction de l'application.
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
+    foyer.router,
     appareils.router,
     reauthentification.routeur_des_codes,
     reauthentification.routeur_de_la_preuve,
