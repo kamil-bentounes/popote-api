@@ -19,6 +19,8 @@ dependencies = [
   "cryptography==50.0.2",
   "http-ece==1.2.1",
   "py-vapid==1.9.6",
+  # Les photos d'une recette : décodées en mémoire, ré-encodées en JPEG sans leurs métadonnées.
+  "pillow==13.0.0",
 ]
 
 [dependency-groups]
