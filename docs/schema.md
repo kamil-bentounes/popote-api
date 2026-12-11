@@ -596,6 +596,28 @@ la recette si elle a une photo, `portion_id`) vient de la barquette, ou pour `ot
 `other_ate_planned` (`first_name`) est le seul fait de l'autre membre : quand mon plat est prévu, il a mangé à ce repas la
 même recette, ou sans recette le même libellé. Retour arrière : en tête de la migration.
 
+## La semaine en une lecture (migration 0274, Semaine et Frigo W7b)
+
+`public.semaine_etat()` rend tout l'écran « Semaine » en un `jsonb` de codes, de nombres et de noms de plats, par une seule
+requête, avec les mêmes gardes que `aujourdhui_etat` : `security definer`, `authenticated` **seul**, bornée à `auth.uid()`
+et à son foyer, nulle sans l'un ou l'autre, l'instant de `public.maintenant()` (rendu dans `server_now`).
+
+- `people` : les membres, `color_slot` = rang d'arrivée dans le foyer (l'ordre des cases et des cartes).
+- `days` : 14 jours, de 7 jours avant aujourd'hui à 6 jours après ; `marked` : **mon** jour marqué « je ne note pas ce
+  jour ». Chaque repas (`lunch`, `dinner`) dit s'il est passé (`private.fin_du_repas`), ses cases (une par membre, d'après
+  `private.repas_effectifs` : `state`, `version`, `needs_noting`, `plan`, `set_by`, `skipped`) et ses cartes : les membres
+  qui mangent le même plat avec la même étiquette font une carte (`from_other` : ceux dont la part a été dressée pour un
+  autre). Étiquette : `eaten`, sinon pour une part congelée `to_take_out` (la veille) ou `still_frozen` (aujourd'hui),
+  sinon `eat_today` (dernier jour, repas d'aujourd'hui pas passé), sinon `taken_out` (sortie).
+- `fresh` : les parts vivantes, pas à jeter, créées depuis `placement_state.answered_at` (toutes sans réponse), réservées
+  ou non ; `cursor` est l'instant de la plus récente, brut (la route le rend opaque).
+- `bubble` : la première qui s'applique de `part_taken` (mes avis non lus dont le repas est encore vide, avec une part
+  libre à proposer, du même plat d'abord, puis du frigo, puis la plus pressée, qui tienne jusqu'au premier repas perdu),
+  `fresh_portions`, `unplaced_portions` (le plat du frigo, libre et bon, le plus pressé dont le dernier jour tombe avant
+  aujourd'hui + 6), `uncaught_meals` (`private.repas_a_rattraper`), `empty_meal_ahead` (mon premier repas à remplir vide,
+  d'ici demain soir) et `all_set` (mon prochain repas prévu ; `covered_until`, le dernier repas couvert avant le premier
+  vide). `valid_until` (le prochain changement d'horaire) est calculé par la route. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
