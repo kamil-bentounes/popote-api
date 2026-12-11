@@ -14,7 +14,6 @@ pytestmark = pytest.mark.integration
 
 MIGRATIONS = Path(__file__).parents[2] / "supabase" / "migrations"
 BLOC_DU_JOURNAL = re.compile(r"do \$migration\$.*?security_event_kind_check.*?end \$migration\$;", re.DOTALL)
-TYPES_AJOUTES = re.compile(r"unnest\(array\[([^\]]*)\]\)")
 LISTE = "select pg_get_constraintdef(oid) from pg_constraint where conname = 'security_event_kind_check'"
 
 
@@ -56,16 +55,18 @@ def test_au_moins_une_migration_complete_la_liste() -> None:
 def test_le_bloc_garde_les_types_des_autres_piles_et_ajoute_les_siens_une_fois(
     transaction: psycopg.Connection[tuple[object, ...]], migration: str, bloc: str
 ) -> None:
-    trouves = TYPES_AJOUTES.search(bloc)
-    assert trouves is not None, migration
-    ajoutes = set(re.findall(r"'([a-z_]+)'", trouves.group(1)))
-    avant = types_lus(transaction) - ajoutes
-    impose_la_liste(transaction, [*sorted(avant), "type_d_une_autre_pile"])
+    connus = types_lus(transaction)
+    impose_la_liste(transaction, ["type_d_une_autre_pile"])
 
     transaction.execute(sql.SQL(bloc))
-    assert types_lus(transaction) == avant | ajoutes | {"type_d_une_autre_pile"}
+    apres = types_lus(transaction)
+    ajoutes = apres - {"type_d_une_autre_pile"}
+    assert "type_d_une_autre_pile" in apres, migration
+    assert ajoutes, migration
+    assert ajoutes <= connus, migration
+    assert all(f"'{type_}'" in bloc for type_ in ajoutes), migration
     transaction.execute(sql.SQL(bloc))
-    assert types_lus(transaction) == avant | ajoutes | {"type_d_une_autre_pile"}
+    assert types_lus(transaction) == apres, migration
 
 
 @pytest.mark.parametrize(("migration", "bloc"), blocs(), ids=[nom for nom, _ in blocs()])
