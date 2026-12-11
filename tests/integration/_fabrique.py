@@ -55,6 +55,21 @@ class Fabrique:
         self._foyers.append(foyer_id)
         return foyer_id
 
+    def compte(self) -> UUID:
+        """Un compte Auth sans profil : une personne qui n'est dans aucun foyer."""
+        compte_id = uuid4()
+        self._admin.execute(
+            """
+            insert into auth.users
+              (instance_id, id, aud, role, email, email_confirmed_at, created_at, updated_at)
+            values ('00000000-0000-0000-0000-000000000000', %s, 'authenticated', 'authenticated', %s,
+                    now(), now(), now())
+            """,
+            (compte_id, f"{compte_id.hex[:12]}@test.local"),
+        )
+        self._utilisateurs.append(compte_id)
+        return compte_id
+
     def personne(self, foyer_id: UUID) -> Personne:
         personne_id = uuid4()
         self._admin.execute(
