@@ -856,7 +856,7 @@ code, profil, session, événements. `429` + `Retry-After`.
   `ops/finit_les_suppressions.py <adresse de l'API>` (secret interne dans l'environnement) le jour d'une panne d'Auth, puis chaque jour tant
   que `compte_a_supprimer` n'est pas vide (RGPD, art. 17). `docs/exploitation.md` le dit.
 - **Aucun profil ne renaît pour une personne inscrite.** Un déclencheur `before insert` sur `user_profile`
-  (`private.refuse_un_profil_en_suppression`, `55000`) refuse tout profil dont la personne est dans `compte_a_supprimer` : acceptation d'une
+  (`private.refuse_un_profil_en_suppression` ; depuis 0182 ce refus, `55000`, est une garde de `private.tg_profil_avant_insertion`) refuse tout profil dont la personne est dans `compte_a_supprimer` : acceptation d'une
   invitation qui attendait derrière la suppression, `create_household`, Edge Function de l'appli en ligne. Le `503` de l'acceptation s'ensuit.
   `efface_mes_donnees` relit le foyer après avoir pris les verrous (`40001` s'il a changé). Le prénom que l'hôte avait saisi pour la personne
   part aussi du lien qu'elle a accepté.
@@ -1455,3 +1455,35 @@ choix rend le choix rangé même si les comptes envoyés diffèrent (le rejeu se
 l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la débranche ou recommence l'accord ; `read_state` est l'issue de la
 dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
 gérer (le joint se reprend, `take_over`).
+
+### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
+
+Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
+
+- **Posé à l'insertion.** Le seul déclencheur `before insert` de `user_profile` prend le verrou du foyer, puis celui de la personne (l'ordre de
+  l'appli : foyer, invitation, personne), refuse un profil pour une personne de `compte_a_supprimer` (`55000`), puis écrit `owner` si le foyer n'a
+  aucun profil, `member` sinon, **quoi qu'on ait écrit** : l'acceptation d'une invitation, `create_household` et l'Edge Function de l'appli en
+  ligne passent tous par lui. Plusieurs déclencheurs `before insert` s'ordonneraient par nom : un seul garde l'ordre des verrous.
+- **Jamais à la main.** `before update` (`security invoker`, quand le rôle ou `created_at` change, sans dépendre des colonnes de l'instruction) refuse
+  `42501` sous `authenticated` et `anon` : un membre ne se promeut pas, le responsable ne se rétrograde pas, l'ancienneté ne se réécrit pas. Ce
+  déclencheur est `invoker` : en `definer`, `current_user` vaudrait le propriétaire et il ne refuserait jamais. `authenticated` et `anon` perdent
+  `trigger`, `truncate` et `references` sur `user_profile` : un membre qui créerait son déclencheur le ferait tourner en propriétaire. L'index unique partiel refuse un second responsable (`23505`) ; la garde parle d'abord. Un contrôle différé (`constraint trigger`, `23514` à la
+  validation) exige qu'un foyer non vide ait exactement un responsable, quel que soit le rôle qui écrit (`service_role`, propriétaire, GoTrue en cascade).
+- **Toujours un responsable.** Le seul déclencheur `after delete` (`when old.role = 'owner'`, `definer`) promeut le plus ancien membre restant
+  (`created_at`, puis `id`) et écrit `role_transfere` pour lui, **une fois, quel que soit le chemin** : départ, retrait, `efface_mes_donnees`,
+  `delete_my_account`, suppression directe d'un profil ou du compte Auth. Il passe malgré la garde (il tourne sous le propriétaire). Un foyer
+  supprimé (en cascade) ou vidé d'un coup ne promeut personne. Un profil déplacé vers un autre foyer (`service_role` seulement) reçoit son rôle comme
+  à l'insertion, sous les verrous des deux foyers, et le foyer quitté promeut son suivant. Un `before delete` prend les mêmes verrous que l'insertion : une suppression et une
+  insertion directe pour le même foyer s'enchaînent sans interblocage, et le foyer n'a jamais zéro ni deux responsables.
+- **Lire.** `GET /api/v1/household` (sous la RLS : `household` et `user_profile` ne rendent que le foyer de la personne) rend
+  `{id, name, seats, members: [{id, first_name, role, is_me}]}`, le responsable d'abord ; `first_name` vaut `null` pour un prénom vide ;
+  `ETag` fort et `no-store`. `GET /me` gagne `role` et quatre champs que F3 remplit (`scheduled_deletion_at`, `left_household_at`,
+  `left_reason`, `other_member_first_name`, `null` tant qu'on est dans un foyer) : ajouts compatibles.
+- **`PersonneDuFoyer`.** La dépendance exige un profil (`403 aucun_foyer`, « Tu n'es dans aucun foyer. ») et rend le foyer et le rôle. Toute route de
+  foyer la prend : `tests/unit/test_routes_de_foyer.py` énumère les routes de `/api/v1` et garde la liste **fermée** de celles qui s'en passent, chacune
+  avec sa raison (routes de soi, de compte, Budget et invitations dont les fonctions SQL disent `aucun_foyer`).
+- **L'effacement d'un compte** (`private.efface_le_compte`, redéfinie en 0182 avec le corps de 0171) appelle aussi `private.efface_les_donnees_push(uuid)` quand
+  elle existe (`to_regprocedure`, plan push N1b) : les notifications d'une personne partent avec son compte, dans l'ordre des migrations qu'on veut.
+- **Reste dit.** Une suppression directe d'un profil par un rôle autre qu'`authenticated` (cascade GoTrue, `service_role`) verrouille la ligne avant que le déclencheur prenne le
+  verrou du foyer : face à l'effacement du responsable du même foyer, `40P01` est possible, rare, sûr (une des deux transactions est annulée, rien n'est écrit) et se rejoue.
+  `authenticated` prend le verrou du foyer en instruction (`a_verrou_du_foyer`, 0095). `accept-invite` et la fonction d'acceptation passent par le verrou du foyer d'abord.
