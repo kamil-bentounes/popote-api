@@ -152,7 +152,8 @@ def configure(flux: TextIO | None = None) -> None:
         logger.propagate = True
         logger.setLevel(logging.NOTSET)
     logging.getLogger("uvicorn.access").disabled = True
-    # Le silence ne dépend pas de l'import d'un module (`infra.fuites` relève aussi `httpx`).
+    # Le silence ne dépend pas de l'import d'un module (`infra.fuites` relève aussi `httpx`) ; `httpcore`
+    # trace l'hôte et le port à DEBUG, adresse de push comprise.
     for nom in JOURNAUX_REDUITS:
         logging.getLogger(nom).setLevel(logging.WARNING)
 
