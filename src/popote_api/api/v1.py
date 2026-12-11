@@ -19,6 +19,7 @@ from popote_api.api import (
     budget_regles,
     budget_virements,
     cles,
+    food_references,
     foyer,
     invitations_hote,
     moi,
@@ -54,6 +55,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_des_defis,
     cles.routeur_des_cles,
     cles.routeur_de_gestion,
+    food_references.router,
 )
 
 
