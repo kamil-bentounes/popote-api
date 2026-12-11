@@ -15,6 +15,7 @@ from popote_api.config import Env, Settings
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
 from popote_api.infra.banque_fabrique import construit_la_banque
+from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.mails import cree_envoi_mail
@@ -115,6 +116,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.mails = mails
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
+    app.state.liste_des_banques = ListeDesBanques()
 
     # Le dernier middleware ajouté est le plus extérieur. De l'extérieur vers l'intérieur : `Identifiant`,
     # `Trace`, `Acces`, `Garde`, `LimiteParAdresse` (un refus de débit ne lit pas le corps), puis les
