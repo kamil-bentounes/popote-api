@@ -28,6 +28,7 @@ TABLES = [
     "public.webauthn_user",
     "public.webauthn_credential",
     "public.webauthn_challenge",
+    "public.mail_outbox",
     "public.compte_a_supprimer",
 ]
 
@@ -66,6 +67,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_login_throttle(timestamptz, integer)": set(),
     "public.mes_sessions(integer, timestamptz, uuid)": {"authenticated"},
     "public.ferme_un_appareil(uuid, uuid)": {"authenticated"},
+    "private.retire_les_abonnements_de_la_session()": set(),
+    "public.enregistre_mon_abonnement_push(text, text, text, uuid)": {"authenticated"},
+    "public.mes_abonnements_push(integer, timestamptz, uuid)": {"authenticated"},
+    "public.retire_mon_abonnement_push(uuid)": {"authenticated"},
     "public.ferme_les_autres_appareils(uuid)": {"authenticated"},
     "public.fait_tourner_et_ferme_les_autres(bytea, bytea)": {"popote_api"},
     "public.confirme_le_changement_de_mot_de_passe(uuid, uuid, text)": {"popote_api"},
@@ -253,6 +258,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_choix_d_etiquette(uuid)": {"authenticated"},
     "public.budget_etiquette_une_operation(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_valide_les_operations(jsonb)": {"authenticated"},
+    "private.budget_garde_le_rappel()": set(),
+    "private.budget_virement_lu(uuid, uuid, uuid, timestamptz)": set(),
+    "public.budget_annonce_le_virement(uuid, integer)": {"authenticated"},
+    "public.budget_retire_l_annonce(uuid, integer)": {"authenticated"},
+    "public.budget_rappelle_le_virement(uuid)": {"authenticated"},
     "public.budget_demarre()": {"authenticated"},
     "public.budget_pose_une_place(uuid, text)": {"authenticated"},
     "public.budget_lie_mon_siege()": {"authenticated"},
@@ -341,6 +351,20 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     (
         "private.marque_la_reauth_par_cle(bytea, uuid, bigint, bigint, boolean, boolean, timestamptz, text)"
     ): set(),
+    "public.prend_les_mails(integer, uuid[])": {"popote_api"},
+    "public.confirme_l_envoi(uuid, uuid, text)": {"popote_api"},
+    "public.echec_d_envoi(uuid, uuid)": {"popote_api"},
+    "public.remet_en_file(uuid)": {"popote_api"},
+    "public.remet_en_file_les_abandonnes(timestamptz)": {"popote_api"},
+    "private.met_en_file(text, uuid, uuid[], jsonb, text, timestamptz)": set(),
+    "private.prend_les_mails(integer, uuid[], timestamptz)": set(),
+    "private.echec_d_envoi(uuid, uuid, timestamptz)": set(),
+    "private.remet_en_file(uuid, timestamptz)": set(),
+    "private.remet_en_file_les_abandonnes(timestamptz, timestamptz, integer)": set(),
+    "private.efface_les_mails_de(uuid)": set(),
+    "private.tg_efface_les_mails()": set(),
+    "private.purge_mail_outbox(timestamptz, integer)": set(),
+    "private.purge_mail_outbox()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
