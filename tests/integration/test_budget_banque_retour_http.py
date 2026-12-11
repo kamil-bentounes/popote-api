@@ -8,8 +8,7 @@ retoucher la session rendue (une autre banque, aucun compte) ou la retarder.
 
 import asyncio
 import logging
-from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -19,26 +18,34 @@ import pytest
 from _banque_http import (  # noqa: F401
     ACCORDS,
     CLE_DE_DEDOUBLONNAGE,
+    RETOURS,
     Banque,
+    Depart,
+    Espion,
+    accorde,
     appuie,
     avec_un_budget,
     banque,
+    branche_deja,
     cle,
+    comptes_de,
     connexion,
+    connexions_de,
+    espion,
     nouvel_accord,
+    part,
+    revient,
+    sessions_a_fermer,
 )
 from _budget_http import ECRITURE, Acteur, Monde, monde  # noqa: F401
 from faux_enable_banking import EN_TETES_REQUIS, VIE_D_UN_CODE_S
 
 from popote_api.domain.banque.proposition import identite
-from popote_api.infra.banque import Session
-from popote_api.infra.secrets_banque import SecretIllisible
 from popote_api.security import debit, retour_banque
 from popote_api.security.debit import Politique
 
 pytestmark = pytest.mark.integration
 
-RETOURS = "/api/v1/budget/bank-authorizations/returns"
 INTROUVABLE = {
     "type": "https://notre-popote.fr/problemes/autorisation_introuvable",
     "title": "Introuvable",
@@ -54,71 +61,11 @@ def introuvable(reponse: httpx.Response) -> bool:
     return reponse.status_code == 404 and corps == INTROUVABLE
 
 
-@dataclass
-class Espion:
-    """La banque vue par la route : chaque appel est noté ; la session échangée peut être retouchée."""
-
-    banque: Any
-    retouche: Callable[[Session], Session] = lambda session: session
-    attente_s: float = 0.0
-    appels: list[str] = field(default_factory=list)
-
-    async def banques(self, country: str) -> Any:
-        self.appels.append("banques")
-        return await self.banque.banques(country)
-
-    async def demarre(self, *args: Any, **kwargs: Any) -> Any:
-        self.appels.append("demarre")
-        return await self.banque.demarre(*args, **kwargs)
-
-    async def echange(self, code: str) -> Session:
-        self.appels.append("echange")
-        session: Session = await self.banque.echange(code)
-        await asyncio.sleep(self.attente_s)
-        return self.retouche(session)
-
-    async def ferme(self, session_id: str) -> None:
-        self.appels.append("ferme")
-        await self.banque.ferme(session_id)
-
-
-@pytest.fixture
-def espion(monde: Monde, banque: Banque) -> Espion:
-    application = monde.sam.client._transport.app  # type: ignore[attr-defined]
-    espion = Espion(banque.client)
-    application.state.banque_configuree = replace(application.state.banque_configuree, banque=espion)
-    return espion
-
-
-@dataclass(frozen=True)
-class Depart:
-    demande: UUID
-    autorisation: str
-
-
-async def part(monde: Monde, acteur: Acteur, usage: str = "joint") -> Depart:
-    await avec_un_budget(monde.sam, monde.lea)
-    corps = nouvel_accord(usage)
-    reponse = await acteur.ecrit("POST", ACCORDS, corps)
-    assert reponse.status_code == 201, reponse.text
-    return Depart(UUID(corps["id"]), reponse.json()["url"].rsplit("/", 1)[1])
-
-
-async def accorde(banque: Banque, depart: Depart) -> dict[str, str]:
-    """La personne accepte à la banque : le corps que le front enverra, tiré de l'adresse de retour."""
-    accord = await appuie(banque, f"/_test/accord/{depart.autorisation}")
-    return {"state": accord["state"], "code": accord["code"]}
-
-
 async def refuse(banque: Banque, depart: Depart) -> dict[str, str]:
     await appuie(banque, "/_test/refuse-l-accord")
     retour = await appuie(banque, f"/_test/accord/{depart.autorisation}")
     parametres = parse_qs(urlsplit(retour["redirect_url"]).query)
     return {"state": parametres["state"][0], "error": parametres["error"][0]}
-
-
-async def revient(monde: Monde, corps: Any, cookies: dict[str, str] | None = None) -> httpx.Response:
-    return await monde.sam.client.post(RETOURS, json=corps, headers=(cookies or {}) | ECRITURE)
 
 
 def etat_de(monde: Monde, demande: UUID) -> str:
@@ -127,59 +74,6 @@ def etat_de(monde: Monde, demande: UUID) -> str:
     ).fetchone()
     assert ligne is not None
     return str(ligne[0])
-
-
-def connexions_de(monde: Monde, personne: Acteur) -> list[tuple[Any, ...]]:
-    return monde.fabrique.admin.execute(
-        "select id, state, account_use, required_psu_headers from public.budget_bank_connection"
-        " where granted_by = %s",
-        (personne.id,),
-    ).fetchall()
-
-
-def comptes_de(monde: Monde, connexion_id: UUID) -> list[tuple[Any, ...]]:
-    return monde.fabrique.admin.execute(
-        "select ordinal, last4, kind, encode(identity_hmac, 'hex'), owner_person_id, chosen"
-        " from public.budget_bank_account where connection_id = %s order by ordinal",
-        (connexion_id,),
-    ).fetchall()
-
-
-def sessions_a_fermer(monde: Monde, banque: Banque) -> set[str]:
-    """Les sessions de CE faux mises en file de fermeture (d'autres bancs écrivent dans la même base)."""
-    lignes = monde.fabrique.admin.execute(
-        "select session_enc, aad from public.budget_bank_closure"
-        " where done_at is null and next_attempt_at > now() - interval '10 minutes'"
-    ).fetchall()
-    sessions = set()
-    for chiffre, contexte in lignes:
-        try:
-            session = banque.coffre.dechiffre(bytes(chiffre), contexte.encode()).decode()
-        except SecretIllisible:
-            continue
-        if session in banque.faux.etat.sessions:
-            sessions.add(session)
-    return sessions
-
-
-def branche_deja(monde: Monde, donneur: Acteur, *empreintes: str, usage: str = "joint") -> UUID:
-    """Une connexion lue du foyer, dont les comptes des `empreintes` sont choisis."""
-    connexion_id = connexion(monde, donneur, usage)
-    for rang, empreinte in enumerate(empreintes):
-        monde.fabrique.admin.execute(
-            "insert into public.budget_bank_account (id, connection_id, account_use, owner_person_id,"
-            " ordinal, last4, identity_hmac, kind, chosen)"
-            " values (%s, %s, %s, %s, %s, '0000', decode(%s, 'hex'), 'CACC', true)",
-            (
-                uuid4(),
-                connexion_id,
-                usage,
-                donneur.id if usage == "personal" else None,
-                rang,
-                identite(CLE_DE_DEDOUBLONNAGE, empreinte),
-            ),
-        )
-    return connexion_id
 
 
 # ── Le chemin nominal ───────────────────────────────────────────────────────────────────────────────────
