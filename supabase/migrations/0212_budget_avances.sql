@@ -428,7 +428,7 @@ language sql security definer set search_path = '' as $$
 
 -- ── Confirmer, annuler, régler, se faire rembourser ─────────────────────────────────────────────────────
 -- « C'est ça » : seule la personne de la place qui a payé confirme. L'avance compte alors dans le mois où elle tombe aujourd'hui (D25)
--- et, à déduire, se retire de son prochain virement. Rejouée, elle ne fait rien de plus.
+-- et, à déduire, se retire de son prochain virement. Rejouée, elle ne fait rien de plus et le dit (`replayed`).
 create function public.budget_confirme_une_avance(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -455,7 +455,7 @@ begin
     return jsonb_build_object('status', 'annulee');
   end if;
   if v_avance.state = 'confirmed' then
-    return private.budget_avance_en_json(v_avance);
+    return private.budget_avance_en_json(v_avance) || jsonb_build_object('replayed', true);
   end if;
   if v_avance.mode = 'deduct' and not exists (select 1 from public.budget_plan p
                                                 where p.household_id = v_foyer and p.state = 'posed' and p.transfers_from is not null) then
@@ -472,7 +472,7 @@ begin
 end $$;
 
 -- Annule une avance : la personne de la place qui a payé, ou celle qui l'a dite, tant que le point de son mois n'est pas validé. Ce
--- qu'elle retirait est rendu. Rejouée, elle ne fait rien de plus.
+-- qu'elle retirait est rendu. Rejouée, elle ne fait rien de plus et le dit (`replayed`).
 create function public.budget_annule_une_avance(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -496,7 +496,7 @@ begin
     return jsonb_build_object('status', 'reserve_au_payeur');
   end if;
   if v_avance.state = 'cancelled' then
-    return private.budget_avance_en_json(v_avance);
+    return private.budget_avance_en_json(v_avance) || jsonb_build_object('replayed', true);
   end if;
   if private.budget_point_valide(v_foyer, v_avance.counted_month) then
     return jsonb_build_object('status', 'mois_valide');
@@ -539,7 +539,7 @@ begin
     return jsonb_build_object('status', 'a_confirmer');
   end if;
   if v_avance.mode = 'reimburse' then
-    return private.budget_avance_en_json(v_avance);
+    return private.budget_avance_en_json(v_avance) || jsonb_build_object('replayed', true);
   end if;
   if private.budget_point_valide(v_foyer, v_avance.counted_month) then
     return jsonb_build_object('status', 'mois_valide');

@@ -297,7 +297,8 @@ def test_l_avance_dite_pour_l_autre_attend_sa_confirmation(paye: Foyers) -> None
         DECEMBRE,
     )
     assert prevus(paye, DECEMBRE) == [69100, 32700]
-    assert appelle_a(paye.lea, VENDREDI_13, CONFIRME, dite["id"])["status"] == "ok"
+    assert "replayed" not in confirmee
+    assert appelle_a(paye.lea, VENDREDI_13, CONFIRME, dite["id"])["replayed"] is True
     assert prevus(paye, DECEMBRE) == [69100, 32700]
 
 
@@ -315,10 +316,10 @@ def test_l_autre_peut_annuler_l_avance_qu_on_a_dite_pour_lui(paye: Foyers) -> No
 def test_annuler_remet_le_poste_et_le_virement(paye: Foyers) -> None:
     courses = charge(paye, "courses")
     notee = appelle_a(paye.sam, VENDREDI_13, DEPENSE, uuid4(), paye.place_sam, "2026-11-13", courses, 2000)
-    assert appelle_a(paye.sam, VENDREDI_13, ANNULE, notee["id"])["status"] == "ok"
+    assert "replayed" not in appelle_a(paye.sam, VENDREDI_13, ANNULE, notee["id"])
     assert depense_par_poste(paye)[str(courses)] == 32500
     assert prevus(paye, DECEMBRE) == [69100, 37200]
-    assert appelle_a(paye.sam, VENDREDI_13, ANNULE, notee["id"])["status"] == "ok"
+    assert appelle_a(paye.sam, VENDREDI_13, ANNULE, notee["id"])["replayed"] is True
     assert prevus(paye, DECEMBRE) == [69100, 37200]
 
 
@@ -344,9 +345,10 @@ def test_me_rembourser_plutot_ne_baisse_rien(paye: Foyers) -> None:
     assert avances(paye, paye.sam)["advanced_charge_ids"] != []
     deduite = note(paye, paye.sam, paye.place_sam, [ligne("post", charge(paye, "courses"), 2000)])
     assert prevus(paye, DECEMBRE) == [67100, 37200]
-    assert appelle_a(paye.sam, VENDREDI_13, REMBOURSE, deduite["id"])["status"] == "ok"
+    assert "replayed" not in appelle_a(paye.sam, VENDREDI_13, REMBOURSE, deduite["id"])
     assert avance(paye, deduite["id"])[:3] == ("confirmed", "reimburse", None)
     assert prevus(paye, DECEMBRE) == [69100, 37200]
+    assert appelle_a(paye.sam, VENDREDI_13, REMBOURSE, deduite["id"])["replayed"] is True
     assert appelle_a(paye.lea, VENDREDI_13, REMBOURSE, deduite["id"]) == {"status": "reserve_au_payeur"}
 
 
