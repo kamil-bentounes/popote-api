@@ -28,8 +28,10 @@ SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
 # À venir : les routes internes (T10), l'acceptation d'une invitation et les purges.
 APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py", "security/suppressions.py"}
-# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
+# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
+# la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
+    "infra/push_file.py",
     "security/connexion.py",
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
