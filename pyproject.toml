@@ -17,6 +17,8 @@ dependencies = [
   # Signature RS256 du jeton d'Enable Banking et chiffrement AES-GCM des secrets de la banque (déjà verrouillée,
   # venue avec webauthn).
   "cryptography==50.0.2",
+  "http-ece==1.2.1",
+  "py-vapid==1.9.6",
 ]
 
 [dependency-groups]
@@ -74,3 +76,8 @@ strict = true
 python_version = "3.13"
 mypy_path = "src"
 files = ["src/popote_api", "scripts/ruptures_admises.py"]
+
+[[tool.mypy.overrides]]
+# Aucune de ces deux bibliothèques ne publie de types.
+module = ["py_vapid", "py_vapid.*", "http_ece"]
+ignore_missing_imports = true

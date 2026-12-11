@@ -134,11 +134,14 @@ def _par_une_regle(
     charges: list[ChargeDuFoyer],
     virements: list[VirementAttendu],
 ) -> Classement | None:
-    ids = {c.id for c in charges} | {v.seat_id for v in virements}
+    natures = {c.id: c.nature for c in charges}
+    places = {v.seat_id for v in virements}
     candidates = [
         r
         for r in regles
-        if _contient(mots, r.pattern.split()) and _sens_permis(r.target_kind, debit) and _cible_connue(r, ids)
+        if _contient(mots, r.pattern.split())
+        and _sens_permis(r.target_kind, debit)
+        and _cible_connue(r, natures, places)
     ]
     if not candidates:
         return None
@@ -153,11 +156,11 @@ def _sens_permis(genre: Genre, debit: bool) -> bool:
     return debit if genre in {"post", "fixed", "advance_refund"} else True
 
 
-def _cible_connue(regle: Regle, connus: set[UUID]) -> bool:
-    """Une règle vers une charge ou une place que la liste donnée ne contient pas est ignorée."""
+def _cible_connue(regle: Regle, natures: dict[UUID, Literal["fixed", "post"]], places: set[UUID]) -> bool:
+    """Une règle vers une charge (de sa nature) ou une place que les listes données n'ont pas est ignorée."""
     if regle.target_kind in {"post", "fixed"}:
-        return regle.charge_id in connus
-    return regle.target_kind != "transfer" or regle.seat_id in connus
+        return regle.charge_id is not None and natures.get(regle.charge_id) == regle.target_kind
+    return regle.target_kind != "transfer" or regle.seat_id in places
 
 
 def _mots_utiles(texte: str) -> set[str]:
