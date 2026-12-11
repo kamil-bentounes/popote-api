@@ -75,6 +75,8 @@ describe('RGPD', () => {
       budget_bank_connection: 'budget_bank_connections', budget_bank_authorization: 'budget_bank_authorizations',
       // Les opérations lues (0176)
       budget_operation: 'budget_operations',
+      // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
+      budget_advance: 'budget_advances',
     }
 
     const oubliees = (tables as { table_name: string }[])
