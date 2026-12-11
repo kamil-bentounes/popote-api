@@ -4,7 +4,7 @@
 
 | Classe | Règle | Tables |
 |---|---|---|
-| **A — référentiel** | Lecture : tout authentifié. Écriture : rôle de service. | `food`, `food_yield_factor`, `unit_weight`, `unit_conversion`, `density`, `default_temperature`, `default_duration`, `typical_quantity`, `appliance_catalog`, `ingestion_job`, `instance_setting`, `non_action_pattern`, `suggested_item`, `cycle_transition` |
+| **A — référentiel** | Lecture : tout authentifié. Écriture : rôle de service. | `food`, `food_yield_factor`, `unit_weight`, `unit_conversion`, `density`, `default_temperature`, `default_duration`, `typical_quantity`, `appliance_catalog`, `ingestion_job`, `instance_setting`, `non_action_pattern`, `suggested_item`, `cycle_transition`, `food_allergen` |
 | **B — catalogue partagé** | Lecture : tous. `UPDATE` tracé, refusé si `confidence >= 0.8`, et **seulement sur ce que personne ne possède** (`owner_household_id is null`) ou sur ce qui est à soi — 0036/0038. Ni `INSERT` ni `DELETE`. | `recipe`, `recipe_ingredient`, `recipe_step`, `recipe_step_dependency`, `recipe_nutrition` |
 
 `portion` porte `source` (`session` · `manuel` · `achete`, migration 0046) : une
@@ -273,9 +273,10 @@ et documentés, mais **aucun écran ne les lit** :
 | `household_ingredient_resolution` | La correction d'un rattachement PAR LE FOYER (D3, D16). La table, la RLS et les tests existent ; l'écran qui permettrait de corriger « crème » quand il tombe sur la crème dessert n'est pas écrit. |
 | `duration_observation` → `default_duration` | La boucle D48 est à moitié fermée : la durée réelle est bien MESURÉE et consignée à chaque session, mais rien ne la réagrège vers `default_duration`. Les durées par défaut restent donc celles du seed. |
 | `poids_unitaire()` | La règle « poids appris s'il est actif, sinon la référence » est appliquée côté client dans `courses.ts`. La fonction SQL dit la même chose et n'a pas d'appelant. |
+| `food_allergen`, `private.allergies_du_foyer()`, `private.allergies_connues()` (0265) | Enregistrer une allergie, donnée de santé, attend la décision du propriétaire (consentement, article 9 du RGPD). Les deux fonctions sont l'interface que le filtre des recettes lit : aucune ligne et `false` en attendant, et l'API dit « Je ne connais pas tes allergies » au lieu de filtrer. Le jour où il tranche, seul leur corps change. `food_allergen` dit en une ligne par aliment ce qu'il contient (`contains`) et ce qu'on ne peut pas exclure (`unverifiable`) ; un aliment sans ligne ne se vérifie pas, une ligne aux deux listes vides dit « ne contient rien ». Aucun rôle de l'appli n'appelle les deux fonctions en direct. |
 
 > Les deux premières lignes sont des fonctionnalités promises par la conception.
-> La troisième est une duplication à résorber le jour où la règle bougera.
+> La troisième est une duplication à résorber le jour où la règle bougera. La quatrième attend une décision.
 
 ## Le budget (migrations 0049 à 0057)
 
