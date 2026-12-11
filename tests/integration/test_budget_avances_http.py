@@ -15,6 +15,7 @@ pytestmark = pytest.mark.integration
 
 ADVANCES = "/api/v1/budget/advances"
 ETAT = "/api/v1/me/budget"
+OPERATIONS = "/api/v1/budget/operations"
 NOTE = "select public.budget_note_une_avance(%s, %s, (now() at time zone 'Europe/Paris')::date, %s, %s)"
 GESTES = ("confirmations", "cancellations", "reimbursements")
 
@@ -195,3 +196,108 @@ async def test_une_avance_hors_du_foyer_est_introuvable(monde: Monde) -> None:
     assert refus(await geste(monde.orpheline, avance, "confirmations")) == (403, "aucun_foyer")
     assert (await geste(monde.sam, "pas-une-avance", "confirmations")).status_code == 422
     assert version_de(monde, avance) == 1
+
+
+async def payee_deux_fois(monde: Monde) -> tuple[UUID, UUID]:
+    """Sam a avancé l'électricité aujourd'hui ; son prélèvement arrive ensuite sur le joint."""
+    await budget_pose_et_accepte(monde)
+    avance = await une_avance(monde, monde.sam, await monde.sam.ma_place())
+    admin = monde.fabrique.admin
+    ligne = admin.execute(
+        "insert into public.budget_operation (household_id, op_date, amount_cents, label, dedupe_key, state)"
+        " select c.household_id, (now() at time zone 'Europe/Paris')::date, -c.amount_cents,"
+        " 'PRLV ELECTRICITE', %s, 'to_tell' from public.budget_charge c where c.id = %s"
+        " returning id, household_id",
+        (uuid4().bytes * 2, charge(monde)),
+    ).fetchone()
+    assert ligne is not None
+    admin.execute("select private.budget_apres_une_lecture(%s, null, %s::uuid[])", (ligne[1], [ligne[0]]))
+    return avance, UUID(str(ligne[0]))
+
+
+async def tranche(acteur: Acteur, operation: UUID, corps: Any, version: int = 1) -> httpx.Response:
+    return await acteur.ecrit("PATCH", f"{OPERATIONS}/{operation}", corps, **{"If-Match": f'"v{version}"'})
+
+
+def etat_de(monde: Monde, avance: UUID) -> str:
+    ligne = monde.fabrique.admin.execute("select state from public.budget_advance where id = %s", (avance,))
+    return str(ligne.fetchone()[0])  # type: ignore[index]
+
+
+async def test_oui_deux_fois_range_l_operation_sur_la_charge_et_garde_l_avance(monde: Monde) -> None:
+    avance, operation = await payee_deux_fois(monde)
+    [a_ranger] = (await monde.lea.lit(f"{OPERATIONS}?status=to_sort")).json()["items"]
+    assert (a_ranger["id"], a_ranger["label"], a_ranger["question"]) == (
+        str(operation),
+        None,
+        "double_payment",
+    )
+    [question] = (await monde.sam.lit(ETAT)).json()["double_payments"]
+    assert (question["operation_id"], question["can_answer"]) == (str(operation), True)
+
+    reponse = await tranche(monde.sam, operation, {"double_payment": "paid_twice"})
+    assert reponse.status_code == 200
+    rangee = reponse.json()["operation"]
+    assert (rangee["version"], rangee["label"]["kind"], rangee["label"]["charge_id"], rangee["question"]) == (
+        2,
+        "fixed",
+        str(charge(monde)),
+        None,
+    )
+    assert reponse.json()["retained_rule"] is None
+    assert reponse.headers["etag"] == '"v2"'
+    assert etat_de(monde, avance) == "confirmed"
+    assert (await monde.sam.lit(ETAT)).json()["double_payments"] == []
+
+
+async def test_je_m_etais_trompe_annule_l_avance(monde: Monde) -> None:
+    avance, operation = await payee_deux_fois(monde)
+    reponse = await tranche(monde.sam, operation, {"double_payment": "mistaken"})
+    assert (reponse.status_code, reponse.json()["operation"]["label"]["kind"]) == (200, "fixed")
+    assert etat_de(monde, avance) == "cancelled"
+
+
+async def test_trancher_est_reserve_au_payeur_a_la_version_lue_et_une_seule_fois(monde: Monde) -> None:
+    avance, operation = await payee_deux_fois(monde)
+    assert refus(await tranche(monde.lea, operation, {"double_payment": "mistaken"})) == (
+        403,
+        "reserve_au_payeur",
+    )
+    perimee = await tranche(monde.sam, operation, {"double_payment": "mistaken"}, version=4)
+    assert refus(perimee) == (412, "precondition_echouee")
+    assert (perimee.json()["current"]["version"], perimee.json()["current"]["question"]) == (
+        1,
+        "double_payment",
+    )
+    assert (await tranche(monde.sam, operation, {"double_payment": "paid_twice"})).status_code == 200
+    assert refus(await tranche(monde.sam, operation, {"double_payment": "mistaken"}, version=2)) == (
+        409,
+        "sans_double_paiement",
+    )
+    assert etat_de(monde, avance) == "confirmed"
+
+
+@pytest.mark.parametrize(
+    "corps",
+    [
+        {"double_payment": "owed"},
+        {"double_payment": None},
+        {"double_payment": "paid_twice", "remember_rule": False},
+        {"double_payment": "paid_twice", "label": {"kind": "other"}, "remember_rule": False},
+        {"remember_rule": False},
+    ],
+)
+async def test_une_reponse_mal_formee_rend_422(monde: Monde, corps: dict[str, Any]) -> None:
+    avance, operation = await payee_deux_fois(monde)
+    assert (await tranche(monde.sam, operation, corps)).status_code == 422
+    assert etat_de(monde, avance) == "confirmed"
+
+
+async def test_une_operation_d_ailleurs_ne_se_tranche_pas(monde: Monde) -> None:
+    avance, operation = await payee_deux_fois(monde)
+    for cible in (operation, uuid4()):
+        assert refus(await tranche(monde.eve, cible, {"double_payment": "mistaken"})) == (
+            404,
+            "operation_introuvable",
+        )
+    assert etat_de(monde, avance) == "confirmed"
