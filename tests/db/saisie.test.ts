@@ -191,6 +191,15 @@ describe('les gardes de la saisie', () => {
     await refus(change(enCours, 'cancelled_at = now(), version = version + 1'), '42501')
   })
 
+  it('ne laissent dire si le plat prévu est revenu qu’avec l’annulation, puis le figent', async () => {
+    await sansSaisie(sam)
+    const id = await saisie()
+    await refus(change(id, 'restored_planned = true'), '42501')
+    await change(id, 'cancelled_at = now(), version = version + 1, restored_planned = false')
+    await refus(change(id, 'restored_planned = true'), '42501')
+    await refus(change(id, 'restored_planned = null'), '42501')
+  })
+
   it('laissent la base effacer la part d’une saisie finalisée (clé étrangère `set null`)', async () => {
     await sansSaisie(sam)
     const { data: part, error } = await db.from('portion').insert({
