@@ -21,6 +21,7 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/me/reauthentication": "réauthentification : effet naturellement idempotent",
     "/api/v1/me/reauthentication-codes": "demande de code : comptée et limitée par personne",
     "/api/v1/me/passkey-challenges": "défi de clé : à usage unique, 10 minutes ; rejouer en crée un autre",
+    "/api/v1/budget/bank-authorizations/returns": "retour de banque : public ; la demande rejoue son issue",
 }
 PREFIXE = "/api/v1/"
 

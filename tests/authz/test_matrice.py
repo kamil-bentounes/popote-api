@@ -83,6 +83,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _foyer_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.foyer_id)
+    assert [m["id"] for m in reponse.json()["members"]] == [str(monde.moi.id)]
+    assert reponse.json()["members"][0]["is_me"] is True
+
+
+def _foyer_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer lit le sien, jamais le mien ni mes membres.
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.foyer_id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _sessions_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
@@ -264,6 +279,24 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert str(monde.regle) not in reponse.text
 
 
+def _lecture_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
+    # Aucune banque n'est configurée ici : le refus précède toute réservation. Le périmètre est éprouvé
+    # de bout en bout dans `tests/integration/test_budget_lecture_http.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "banque_indisponible"
+
+
+def _banque_absente(monde: Monde, reponse: httpx.Response) -> None:
+    # Aucune banque n'est configurée ici : la liste et le départ s'arrêtent avant toute lecture du foyer.
+    # Le périmètre est éprouvé de bout en bout dans `tests/integration/test_budget_banque_http.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "banque_indisponible"
+
+
+def _lecture_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+
+
 def _budget_regle_oubliee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
@@ -420,6 +453,9 @@ def _une_charge(_: Monde) -> dict[str, Any]:
 
 
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/household"): Cas(
+        lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
+    ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
@@ -504,6 +540,29 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/budget/label-rules/{monde.regle}",
         _budget_regle_oubliee,
         _budget_regle_introuvable,
+    ),
+    ("GET", "/api/v1/budget/banks"): Cas(lambda _: "/api/v1/budget/banks", _banque_absente, _banque_absente),
+    ("POST", "/api/v1/budget/bank-authorizations"): Cas(
+        lambda _: "/api/v1/budget/bank-authorizations",
+        _banque_absente,
+        _banque_absente,
+        lambda _: {
+            "id": str(uuid4()),
+            "purpose": "new",
+            "account_use": "joint",
+            "aspsp": {"name": "Banque d'exemple", "country": "FR"},
+        },
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/bank-readings"): Cas(
+        lambda _: "/api/v1/budget/bank-readings",
+        _lecture_sans_banque,
+        _lecture_sans_banque,
+        lambda _: {"id": str(uuid4()), "connection_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/bank-readings/{reading_id}"): Cas(
+        lambda _: f"/api/v1/budget/bank-readings/{uuid4()}", _lecture_introuvable, _lecture_introuvable
     ),
     ("GET", "/api/v1/budget/catalog"): Cas(
         lambda _: "/api/v1/budget/catalog", _budget_catalogue, _budget_catalogue
@@ -787,3 +846,28 @@ async def test_la_connexion_publique_ne_change_rien_pour_qui_a_deja_une_session(
     assert "set-cookie" not in refus.headers
     assert str(monde.moi.id) not in refus.text
     assert (await client.get("/api/v1/me", headers=ouverte)).status_code == 200  # l'échec ne l'a pas fermée
+
+
+async def test_le_retour_de_la_banque_ne_depend_d_aucune_session(
+    client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde
+) -> None:
+    """Route publique : chaque acteur, avec ou sans session, reçoit la même réponse, jamais un `401`.
+
+    Aucune banque n'est configurée ici : le refus précède toute lecture. Le périmètre (autre personne,
+    autre foyer, demande inconnue) est éprouvé de bout en bout dans
+    `tests/integration/test_budget_banque_retour_http.py`.
+    """
+    sessions = {
+        "mon foyer": cookie(fabrique.session(monde.moi.id)),
+        "un autre foyer": cookie(fabrique.session(monde.autre.id)),
+        "session illisible": {"Cookie": "__Host-popote_session=illisible"},
+        "sans session": {},
+    }
+    corps = {"state": f"{uuid4()}.{'A' * 43}", "code": "code"}
+    for acteur, entetes in sessions.items():
+        reponse = await client.post(
+            "/api/v1/budget/bank-authorizations/returns", json=corps, headers=entetes | ECRITURE
+        )
+        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible"), acteur
+        assert "set-cookie" not in reponse.headers, acteur
+    assert (await client.get("/api/v1/me", headers=sessions["mon foyer"])).status_code == 200
