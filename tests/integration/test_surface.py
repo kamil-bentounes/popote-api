@@ -364,6 +364,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
+    "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
+    "private.cuisiner_purge_les_brouillons()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
