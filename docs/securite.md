@@ -1538,7 +1538,13 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
   `dropped`. Gestes : `docs/exploitation.md`.
 
-### 4.26 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
+### 4.26 Les gestes sur un virement (voie Cœur C7a, migration 0178)
+
+- Trois fonctions `security definer`, à `authenticated` seul, sous le verrou du foyer ; la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Un virement qui n'est pas celui de la personne (ou, pour un rappel, qui est le sien) se répond `virement_inconnu` : aucun refus ne dit qu'il existe dans un autre foyer.
+- `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
+- Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
+
+### 4.27 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
 
 Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde son compte 30 jours. `quitte_le_foyer()` (F3b) pose la ligne ;
 0184 pose ce qui la porte.
@@ -1574,12 +1580,12 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **`private.efface_le_compte`** supprime aussi la ligne de départ (et sa copie, en cascade) : la copie ne survit pas à un `DELETE /me` dont l'appel
   à Auth échoue. Une personne partie qui efface son compte écrit `compte_supprime` (une fois : le second appel ne trouve plus rien).
 
-### 4.27 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
+### 4.28 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
 
 - **`public.quitte_le_foyer()`** (`security definer`, `authenticated` seul) : un seul appel, une transaction. Verrous dans l'ordre de § 4.14 : foyer,
   invitation du foyer, personne ; le profil est relu sous eux (un départ concurrent rend `aucun_foyer`, un foyer changé `40001`). Seule dans le
   foyer : `seule_dans_le_foyer`, rien n'est écrit (elle supprime son compte). Sinon : ligne de départ (échéance `left_at + 720 hours`), copie de
-  ses données (§ 4.26), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
+  ses données (§ 4.27), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
   effacées, mail `depart_de_l_autre` en file pour la personne restée (7 jours ; la clé porte l'instant du départ : un départ, un mail), événement
   `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.24. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
   l'issue, l'échéance, l'instant, la personne restée, son propre prénom et son ancien rôle. Un départ prend moins de 15 s pour un foyer de trois
@@ -1603,7 +1609,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   ne l'est pas passe à 100 % pour la personne restée. **Courses** (`test_course_depart.py`) : deux départs simultanés, un double appel, un lien
   d'invitation accepté pendant le départ, une connexion par code en vol.
 
-### 4.28 Les départs quotidiens, la base : le rappel à J − 7, l'effacement à J, l'appel de `pg_cron` (0.4ter F8a, migration 0186)
+### 4.29 Les départs quotidiens, la base : le rappel à J − 7, l'effacement à J, l'appel de `pg_cron` (0.4ter F8a, migration 0186)
 
 - **Les fonctions de la passe** (`security definer`, `execute` à `service_role` seul ; la route interne de F8b les appelle par `base.service()`) :
   `departs_a_traiter(p_limite)` (1 à 100) rend des identifiants et une action, **jamais d'adresse** : les rappels d'abord (échéance dans les
@@ -1611,7 +1617,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   le verrou de la personne, pose `reminder_queued_at` et met le mail `rappel_d_effacement` en file dans la même transaction (`efface_le` en UTC ;
   événement `rappel_depart_envoye`) : un rappel par départ, la clé du mail portant l'instant du départ. `efface_un_compte_expire(p)` : drapeau armé,
   verrou de la personne, puis relit « ligne de départ, aucun profil, échéance passée » ; sinon rend `desarme`, `aucun_depart` ou `pas_echu` sans
-  rien écrire. Sinon `private.efface_le_compte(p, false)` (§ 4.26 : sessions, codes, clés, idempotence, ligne de départ et copie, clés du journal)
+  rien écrire. Sinon `private.efface_le_compte(p, false)` (§ 4.27 : sessions, codes, clés, idempotence, ligne de départ et copie, clés du journal)
   inscrit la personne dans `compte_a_supprimer` dans la même transaction, puis `depart_efface`. Il ne reste qu'Auth à vider :
   `comptes_a_supprimer(p_limite)` (§ 4.11) rend aussi les personnes d'une passe coupée avant Auth. `etat_des_departs()` : le drapeau et trois
   nombres (à rappeler, échus drapeau armé ou non, comptes Auth à vider).
@@ -1626,7 +1632,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   de `popote_api_url`. Un secret absent, une extension absente ou une erreur de l'appel s'écrit dans `depart_passe`, sans lever ; une erreur
   n'y garde que son SQLSTATE (`error_code`), jamais son message, qui pourrait citer l'adresse. `pg_net` ne garde ses réponses que 6 heures : le
   job `departs-releve` (04 h 41 UTC) recopie le statut. `depart_passe` : RLS forcée, aucun droit, 120 jours.
-- **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.27) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
+- **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.28) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
   cours d'envoi, paramètres vidés : la personne revenue dans un foyer ne reçoit pas l'annonce d'un effacement qui n'aura pas lieu.
 
 ### 4.29 Les départs quotidiens, la route : la passe, le script, le workflow (0.4ter F8b, migration 0187 ; code : `security/departs.py`, `api/internes.py`)
