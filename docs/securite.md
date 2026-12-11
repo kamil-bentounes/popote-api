@@ -1349,6 +1349,30 @@ les demandes d'accord qui visaient la connexion expirent. L'effacement des donn�
 toutes les opérations et les règles apprises) passe par `private.budget_efface_les_donnees_lues`, crochet vide jusqu'à K5, qui crée ces
 tables : à K5 de le remplir et de le tester.
 
+### La banque : le départ d'une personne (voie Banque K7, migration 0203)
+
+Quitter le foyer et supprimer son compte passent par `private.sort_du_foyer`, sous les verrous du foyer, de l'invitation du foyer et de la
+personne (§ 4.14). 0203 la redéfinit à signature égale (le corps de 0171, plus deux appels juste après le verrou du foyer, **avant** les
+suppressions héritées : après la suppression du profil, `granted_by` ne désigne plus personne). `private.budget_coupe_l_acces_de` coupe
+tous les consentements que la personne a donnés, joint comme perso, vivants, en panne ou en choix. D'abord, en une instruction et avant
+tout verrou de connexion, ses demandes vivantes (`pending`, `exchanging`) et celles d'un autre qui visaient une de ses connexions expirent :
+`budget_termine_la_demande` tient la ligne de la demande puis pose, par la clé étrangère `supersedes_id`, un verrou partagé sur la connexion
+remplacée ; l'ordre inverse serait un interblocage avec la reprise que l'autre membre termine au même moment. Puis, connexion par connexion :
+la session part en file de fermeture avec son contexte d'origine (SQL ne rechiffre rien), le secret est supprimé, la lecture en cours est
+close (`failed` : ni la personne ni le service ne peuvent plus la ranger), ce qui a été lu est effacé comme au débranchement
+(`budget_efface_les_donnees_lues` : du joint, seules les opérations validées restent au foyer, sans compte), les comptes sont supprimés, la
+connexion est révoquée et le joint perd son donneur. Le libellé bancaire d'une opération validée peut contenir un nom (celui d'un
+virement) : il reste, comme au débranchement, mais plus rien ne relie l'opération à la personne partie. Un seul événement
+`banque_debranchee`, sans donnée, s'il y avait quelque chose à couper.
+`private.budget_apres_un_depart` (I10) efface sa part (D44) : ses consentements perso (lectures en cascade) et toutes ses opérations perso ;
+C10 y ajoute la part du foyer. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
+jamais empêcher un départ ; une erreur ailleurs dans le départ annule aussi la coupure (une seule transaction). Une lecture qui croise le
+départ attend le verrou du foyer, puis est refusée (`banque_non_branchee`) ; la banque qui répond après le départ n'ouvre rien (la demande a
+expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre
+membre et ses consentements ne sont pas touchés. L'export (`export_my_data`) porte déjà la part de la banque (0172, 0176) : K7 n'y ajoute
+rien. Écarts connus : les règles apprises perso attendent `budget_label_rule.owner_person_id` (C15) ; le retrait d'un membre par l'autre
+(F5) n'existe pas encore et devra appeler `sort_du_foyer`.
+
 ### La banque : les opérations lues, les soldes et les lectures (voie Banque K5b1, migration 0176)
 
 Trois tables sans écriture directe, `select` par colonnes à `authenticated` seul (ni `dedupe_key` ni `cursor_enc`) ; RLS activée et forcée.
