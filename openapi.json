@@ -1812,7 +1812,7 @@
       "ChoixDEtiquettes": {
         "properties": {
           "choices": {
-            "description": "La liste fermée du foyer pour le sens de l'opération.",
+            "description": "La liste fermée de l'opération (du joint ou de ton perso), pour son sens.",
             "items": {
               "$ref": "#/components/schemas/Etiquette"
             },
@@ -1890,6 +1890,7 @@
               "transfer",
               "advance_refund",
               "not_shared",
+              "unplanned",
               "other"
             ],
             "title": "Kind",
@@ -2867,6 +2868,7 @@
               "transfer",
               "advance_refund",
               "not_shared",
+              "unplanned",
               "other",
               "leftover_take"
             ],
@@ -2931,6 +2933,7 @@
               "transfer",
               "advance_refund",
               "not_shared",
+              "unplanned",
               "other",
               "leftover_take"
             ],
@@ -3870,18 +3873,41 @@
             ],
             "description": "Nulle : « À toi de dire »."
           },
+          "owner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonneNommee"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titulaire d'une opération perso ; seul lui la range. Nul pour le joint."
+          },
           "question": {
             "anyOf": [
               {
-                "const": "whose_transfer",
+                "enum": [
+                  "whose_transfer",
+                  "for_household"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Deux virements attendus du même montant : la personne dit de qui il est.",
+            "description": "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; `for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette posée.",
             "title": "Question"
+          },
+          "scope": {
+            "description": "`household` : le compte joint ; `personal` : un compte perso.",
+            "enum": [
+              "household",
+              "personal"
+            ],
+            "title": "Scope",
+            "type": "string"
           },
           "status": {
             "enum": [
@@ -3932,7 +3958,9 @@
           "estimated",
           "question",
           "validated_at",
-          "validated_by"
+          "validated_by",
+          "scope",
+          "owner"
         ],
         "title": "Operation",
         "type": "object"
@@ -5710,6 +5738,15 @@
             "title": "Pattern",
             "type": "string"
           },
+          "scope": {
+            "description": "`household` : elle range le joint ; `personal` : ton compte perso, et lui seul.",
+            "enum": [
+              "household",
+              "personal"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "source": {
             "description": "D'où vient la règle : l'historique, une correction, un modèle.",
             "enum": [
@@ -5728,6 +5765,7 @@
           "id",
           "pattern",
           "target",
+          "scope",
           "source",
           "created_at",
           "created_by"
@@ -5943,7 +5981,8 @@
               "already_validated",
               "needs_label",
               "stale_version",
-              "not_found"
+              "not_found",
+              "forbidden"
             ],
             "title": "Result",
             "type": "string"
@@ -10875,7 +10914,7 @@
     },
     "/api/v1/budget/label-choices": {
       "get": {
-        "description": "La liste fermée du foyer, dans l'ordre de l'écran et selon le sens : un débit se range sur un poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; les deux, « Pas pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer.",
+        "description": "La liste fermée, dans l'ordre de l'écran et selon le sens. Le joint : un débit se range sur un poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; les deux, « Pas pour le foyer » ou « Autre ». Ton perso : un débit sur un poste ou une charge fixe « à moi » ; les deux, « Pas prévu » ou « Autre ». `404 operation_introuvable` hors du foyer ; `403 compte_d_un_autre` pour le perso de l'autre.",
         "operationId": "list_budget_label_choices",
         "parameters": [
           {
@@ -11080,7 +11119,7 @@
     },
     "/api/v1/budget/label-rules": {
       "get": {
-        "description": "Les règles du foyer, la plus récente d'abord : un libellé normalisé et ce qu'il range (un poste, une charge fixe, un virement, une étiquette). Tout le foyer lit tout.",
+        "description": "Les règles du foyer et celles de ton perso (`scope`), la plus récente d'abord : un libellé normalisé et ce qu'il range (un poste, une charge fixe, un virement, une étiquette). Celles du perso de l'autre n'y sont pas.",
         "operationId": "list_budget_label_rules",
         "parameters": [
           {
@@ -11323,7 +11362,7 @@
     },
     "/api/v1/budget/label-rules/{regle_id}": {
       "delete": {
-        "description": "Le classement ne reconnaîtra plus ce libellé tout seul. `404 regle_introuvable` si elle n'existe pas ou est d'un autre foyer.",
+        "description": "Le classement ne reconnaîtra plus ce libellé tout seul. `404 regle_introuvable` si elle n'existe pas ou est d'un autre foyer ; `403 compte_d_un_autre` si elle range le perso de l'autre.",
         "operationId": "delete_budget_label_rule",
         "parameters": [
           {
@@ -11519,7 +11558,7 @@
     },
     "/api/v1/budget/operation-validations": {
       "post": {
-        "description": "« Tout valider » ou une seule ligne : les lignes montrées, avec la version lue (500 au plus). Un résultat par ligne, dans l'ordre : `validated` ; `already_validated` (l'autre l'a déjà fait) ; `stale_version` (elle a changé : rien n'est fait) ; `needs_label` (« À toi de dire ») ; `not_found`.",
+        "description": "« Tout valider » ou une seule ligne : les lignes montrées, avec la version lue (500 au plus). Un résultat par ligne, dans l'ordre : `validated` ; `already_validated` (l'autre l'a déjà fait) ; `stale_version` (elle a changé : rien n'est fait) ; `needs_label` (« À toi de dire ») ; `not_found` ; `forbidden` (le perso de l'autre : rien n'est fait).",
         "operationId": "validate_budget_operations",
         "parameters": [
           {
@@ -11806,7 +11845,7 @@
     },
     "/api/v1/budget/operations": {
       "get": {
-        "description": "La plus récente d'abord (jour, puis identifiant). `status=to_sort` : à ranger (proposées ou « À toi de dire ») ; `validated` : rangées ; `all` (par défaut) : les deux. `month` : le mois où elles comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. L'historique d'avant le suivi n'y est jamais.",
+        "description": "La plus récente d'abord (jour, puis identifiant). `status=to_sort` : à ranger (proposées ou « À toi de dire ») ; `validated` : rangées ; `all` (par défaut) : les deux. `month` : le mois où elles comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. Sans `scope`, le joint et ton perso ; `scope=personal&owner=partner` : le perso de l'autre, en lecture seule. L'historique n'y est jamais.",
         "operationId": "list_budget_operations",
         "parameters": [
           {
@@ -11892,6 +11931,50 @@
               ],
               "description": "Curseur opaque rendu par la page précédente.",
               "title": "Cursor"
+            }
+          },
+          {
+            "description": "`household` : le joint ; `personal` : un perso. Sans : le joint et ton perso.",
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "household",
+                    "personal"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`household` : le joint ; `personal` : un perso. Sans : le joint et ton perso.",
+              "title": "Scope"
+            }
+          },
+          {
+            "description": "Avec `scope=personal` : ton perso (`me`, par défaut) ou celui de l'autre.",
+            "in": "query",
+            "name": "owner",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "me",
+                    "partner"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Avec `scope=personal` : ton perso (`me`, par défaut) ou celui de l'autre.",
+              "title": "Owner"
             }
           }
         ],
@@ -12094,7 +12177,7 @@
             "session": []
           }
         ],
-        "summary": "Les opérations du compte joint",
+        "summary": "Les opérations du joint et des perso",
         "tags": [
           "budget"
         ]
@@ -12102,7 +12185,7 @@
     },
     "/api/v1/budget/operations/{id}": {
       "patch": {
-        "description": "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération validée tant que le point de son mois ne l'est pas (`409 mois_valide`). L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`). `remember_rule` retient le libellé : la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). `If-Match: \"v<version>\"` ; version périmée : `412` avec l'opération à jour.",
+        "description": "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération validée tant que le point de son mois ne l'est pas (`409 mois_valide`) ; pour un perso, dans le mois courant seulement (`409 mois_clos`), et par son titulaire seul (`403 compte_d_un_autre`). L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`). `remember_rule` retient le libellé (pour un perso, une règle à toi) : la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). `If-Match: \"v<version>\"` ; version périmée : `412` avec l'opération à jour.",
         "operationId": "update_budget_operation",
         "parameters": [
           {

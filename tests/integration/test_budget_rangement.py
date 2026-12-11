@@ -359,21 +359,21 @@ def test_un_autre_foyer_ne_voit_ni_ne_range_et_ses_regles_ne_s_appliquent_pas(jo
     assert etiquette(joint, burger, "other", None, qui=f.eve)["status"] == "introuvable"
     assert valide(joint, f.eve, [(burger, 1)]) == ["introuvable"]
     assert joint.scene.appel("select public.budget_choix_d_etiquette(%s)", burger)["status"] == "introuvable"
-    # Une opération perso n'est jamais rangée par le classeur du foyer ni étiquetée comme du foyer.
+    # Une opération perso n'est jamais rangée par une règle du foyer ni étiquetée comme du foyer ; l'autre n'y touche pas.
     perso = joint.scene.un(
         "insert into public.budget_operation"
         " (household_id, scope, owner_person_id, op_date, amount_cents, label, dedupe_key, state)"
         " values (%s, 'personal', %s, '2026-12-01', -1490, 'BURGER EXPRESS', %s, 'to_tell')"
         " returning id",
         f.a,
-        f.lea,
+        f.sam,
         uuid4().bytes * 2,
     )[0]  # type: ignore[index]
     joint.scene.un("select private.budget_classe_les_operations(%s, %s)", f.a, [perso])
     assert joint.scene.un("select label_kind from public.budget_operation where id = %s", perso) == (None,)
-    assert etiquette(joint, perso, "other", None, qui=f.lea)["status"] == "introuvable"
-    assert valide(joint, f.lea, [(perso, 1)]) == ["introuvable"]
-    assert joint.scene.appel("select public.budget_choix_d_etiquette(%s)", perso)["status"] == "introuvable"
+    assert etiquette(joint, perso, "other", None)["status"] == "introuvable"
+    assert valide(joint, f.lea, [(perso, 1)]) == ["forbidden"]
+    assert joint.scene.appel("select public.budget_choix_d_etiquette(%s)", perso)["status"] == "compte_d_un_autre"
 
 
 def test_seules_les_fonctions_inscrites_lisent_les_operations(scene: Scene) -> None:

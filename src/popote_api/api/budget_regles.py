@@ -1,7 +1,8 @@
 """`/api/v1/budget/label-rules` : ce que le classement a retenu (« Ce que j'ai retenu »).
 
-Tout le foyer lit tout. Une règle se retire (`DELETE`) ; elle ne se corrige pas : une correction de la
-personne en retient une autre pour le même motif. Un motif est une donnée : rendu tel quel, jamais journalisé.
+Chacun lit les règles du foyer et celles de son perso ; il retire les unes et les autres, jamais celles du
+perso de l'autre. Une règle se retire (`DELETE`) ; elle ne se corrige pas : une correction de la personne en
+retient une autre pour le même motif. Un motif est une donnée : rendu tel quel, jamais journalisé.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -10,8 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response
 from psycopg import sql
 
-from popote_api.api.budget_mise_en_place import PersonneDuBudget, _appelle, _refuse
-from popote_api.errors import reponses_erreur
+from popote_api.api.budget_mise_en_place import REFUS, PersonneDuBudget, _appelle
+from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.pagination import (
     Page,
@@ -31,17 +32,29 @@ router = APIRouter(prefix="/budget/label-rules", tags=["budget"])
 
 TRI_DES_REGLES: Final = Tri(nom="budget-regles", cle="created_at", type_cle="instant", descendant=True)
 OUBLIE: Final[LiteralString] = "select public.budget_oublie_une_regle(%s::uuid) as resultat"
+REFUS_DE_L_OUBLI: Final[dict[str, tuple[int, str, str]]] = {
+    "aucun_foyer": REFUS["aucun_foyer"],
+    "regle_introuvable": REFUS["regle_introuvable"],
+    "compte_d_un_autre": (
+        403,
+        "compte_d_un_autre",
+        "Cette règle range le compte perso d'un autre membre du foyer : lui seul la retire.",
+    ),
+}
+# La RLS ouvre au foyer les règles du perso de l'autre, comme ses opérations ; la liste ne les montre pas.
 LIT_LES_REGLES: Final[LiteralString] = """
     select r.id, r.pattern, r.target_kind, r.charge_id, c.label as charge_label, r.seat_id,
            coalesce(u.display_name, s.display_name) as seat_name, r.source, r.created_at,
-           r.created_by, a.display_name as author_name, r.created_by = auth.uid() as is_me
+           r.created_by, a.display_name as author_name, r.created_by = auth.uid() as is_me,
+           case when r.owner_person_id is null then 'household' else 'personal' end as scope
       from public.budget_label_rule r
       left join public.budget_charge c on c.id = r.charge_id
       left join public.budget_seat s on s.id = r.seat_id
       left join public.user_profile u on u.id = s.person_id
       left join public.user_profile a on a.id = r.created_by
+     where r.owner_person_id is null or r.owner_person_id = auth.uid()
 """
-LIT_UNE_REGLE: Final[LiteralString] = LIT_LES_REGLES + " where r.id = %s"
+LIT_UNE_REGLE: Final[LiteralString] = LIT_LES_REGLES + " and r.id = %s"
 
 
 def regle_de_la_ligne(ligne: dict[str, Any]) -> RegleRetenue:
@@ -55,6 +68,7 @@ def regle_de_la_ligne(ligne: dict[str, Any]) -> RegleRetenue:
             seat_id=ligne["seat_id"],
             seat_name=ligne["seat_name"],
         ),
+        scope=ligne["scope"],
         source=ligne["source"],
         created_at=ligne["created_at"],
         created_by=PersonneNommee(first_name=ligne["author_name"], is_me=ligne["is_me"])
@@ -64,7 +78,7 @@ def regle_de_la_ligne(ligne: dict[str, Any]) -> RegleRetenue:
 
 
 async def lit_une_regle(curseur: Curseur, regle_id: UUID) -> RegleRetenue:
-    """Une règle du foyer, lue sous la RLS de la personne."""
+    """Une règle du foyer ou du perso de la personne, lue sous sa RLS."""
     await curseur.execute(LIT_UNE_REGLE, (regle_id,))
     ligne = await curseur.fetchone()
     assert ligne is not None  # noqa: S101  # la règle vient d'être retenue, dans la même transaction
@@ -76,8 +90,9 @@ async def lit_une_regle(curseur: Curseur, regle_id: UUID) -> RegleRetenue:
     operation_id="list_budget_label_rules",
     summary="Ce que le classement a retenu",
     description=(
-        "Les règles du foyer, la plus récente d'abord : un libellé normalisé et ce qu'il range (un poste, "
-        "une charge fixe, un virement, une étiquette). Tout le foyer lit tout."
+        "Les règles du foyer et celles de ton perso (`scope`), la plus récente d'abord : un libellé "
+        "normalisé et ce qu'il range (un poste, une charge fixe, un virement, une étiquette). Celles du "
+        "perso de l'autre n'y sont pas."
     ),
     response_model=Page[RegleRetenue],
     responses=reponses_erreur(400, 403, 422),
@@ -102,7 +117,7 @@ async def liste_les_regles(
     summary="Oublier une règle retenue",
     description=(
         "Le classement ne reconnaîtra plus ce libellé tout seul. `404 regle_introuvable` si elle n'existe "
-        "pas ou est d'un autre foyer."
+        "pas ou est d'un autre foyer ; `403 compte_d_un_autre` si elle range le perso de l'autre."
     ),
     status_code=204,
     response_class=Response,
@@ -110,6 +125,10 @@ async def liste_les_regles(
 )
 async def oublie_une_regle(regle_id: UUID, personne: PersonneDuBudget) -> Response:
     resultat = await _appelle(personne, OUBLIE, (regle_id,))
-    if resultat["status"] != "ok":
-        raise _refuse(resultat)
+    statut = resultat["status"]
+    if statut != "ok":
+        if statut not in REFUS_DE_L_OUBLI:
+            msg = f"Statut inattendu de la base : {statut}."
+            raise RuntimeError(msg)
+        raise Probleme(*REFUS_DE_L_OUBLI[statut])
     return Response(status_code=204)

@@ -404,10 +404,8 @@ def test_avant_le_suivi_c_est_de_l_historique_apres_c_est_a_dire(scene: Scene) -
     lignes = scene.cx.execute(
         "select op_date::text, state, scope, owner_person_id from public.budget_operation order by op_date"
     ).fetchall()
-    assert lignes == [
-        (debut[1], "history", "personal", scene.f.sam),
-        (debut[0], "to_tell", "personal", scene.f.sam),
-    ]
+    # L'historique d'un perso ne sert qu'à tirer des règles : il est effacé dès la lecture rangée (D29, C15a).
+    assert lignes == [(debut[0], "to_tell", "personal", scene.f.sam)]
 
 
 def test_sans_suivi_pose_tout_est_de_l_historique(scene: Scene) -> None:

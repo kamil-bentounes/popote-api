@@ -24,6 +24,7 @@ from popote_api.domain.budget.classement import (
     Regle,
     VirementAttendu,
     classe,
+    classe_le_perso,
     motif,
     normalise,
 )
@@ -33,6 +34,7 @@ pytestmark = pytest.mark.integration
 
 REGLAGES = settings(max_examples=400, deadline=None)
 CLASSE = "select private.budget_classe(%s, %s, %s, %s, %s)"
+CLASSE_LE_PERSO = "select private.budget_classe_perso(%s, %s, %s, %s, %s, %s)"
 # Des morceaux de libellés de banque : ce qui doit tomber (dates, références, longs nombres) et ce qui reste.
 MORCEAUX = [
     "CB", "PRLV", "SEPA", "EDF", "Électricité", "CARREFOUR", "MARKET", "MC", "DONALD'S", "Burger", "EXPRESS",
@@ -52,16 +54,7 @@ def _sans_null(valeur: Any) -> Any:
 @st.composite
 def foyers(draw: st.DrawFn) -> tuple[list[Regle], list[ChargeDuFoyer], list[VirementAttendu]]:
     """Un foyer tiré : peu de mots et de montants, pour que règles, charges et virements se rencontrent."""
-    charges = [
-        ChargeDuFoyer(
-            draw(st.uuids()),
-            " ".join(draw(st.lists(st.sampled_from(MOTS), min_size=1, max_size=3))),
-            draw(st.sampled_from([None, "", "groceries", "fast_food"])),
-            draw(st.sampled_from(["fixed", "post"])),
-            draw(st.sampled_from([6900, 1490, 6901])),
-        )
-        for _ in range(draw(st.integers(0, 4)))
-    ]
+    charges = _charges(draw)
     places = draw(st.lists(st.uuids(), min_size=1, max_size=2))
     virements = [
         VirementAttendu(
@@ -71,9 +64,23 @@ def foyers(draw: st.DrawFn) -> tuple[list[Regle], list[ChargeDuFoyer], list[Vire
         )
         for _ in range(draw(st.integers(0, 3)))
     ]
+    genres = ["post", "fixed", "transfer", "advance_refund", "not_shared", "other"]
+    return _regles(draw, genres, charges, places), charges, virements
+
+
+@st.composite
+def persos(draw: st.DrawFn) -> tuple[list[Regle], list[ChargeDuFoyer]]:
+    """Les règles et les charges « à moi » d'un titulaire : sans virement ni place."""
+    charges = _charges(draw)
+    return _regles(draw, ["post", "fixed", "unplanned", "other"], charges, []), charges
+
+
+def _regles(
+    draw: st.DrawFn, genres: list[str], charges: list[ChargeDuFoyer], places: list[UUID]
+) -> list[Regle]:
     regles = []
     for _ in range(draw(st.integers(0, 4))):
-        genre = draw(st.sampled_from(["post", "fixed", "transfer", "advance_refund", "not_shared", "other"]))
+        genre = draw(st.sampled_from(genres))
         connues = [c.id for c in charges] if genre in {"post", "fixed"} else places
         cible = draw(st.sampled_from([*connues, draw(st.uuids())]))
         regles.append(
@@ -85,7 +92,20 @@ def foyers(draw: st.DrawFn) -> tuple[list[Regle], list[ChargeDuFoyer], list[Vire
                 cible if genre == "transfer" else None,
             )
         )
-    return regles, charges, virements
+    return regles
+
+
+def _charges(draw: st.DrawFn) -> list[ChargeDuFoyer]:
+    return [
+        ChargeDuFoyer(
+            draw(st.uuids()),
+            " ".join(draw(st.lists(st.sampled_from(MOTS), min_size=1, max_size=3))),
+            draw(st.sampled_from([None, "", "groceries", "fast_food"])),
+            draw(st.sampled_from(["fixed", "post"])),
+            draw(st.sampled_from([6900, 1490, 6901])),
+        )
+        for _ in range(draw(st.integers(0, 4)))
+    ]
 
 
 @pytest.fixture(scope="module")
@@ -95,6 +115,19 @@ def admin() -> Iterator[psycopg.Connection[Any]]:
         yield connexion
 
 
+def _en_json_regles(regles: list[Regle]) -> Jsonb:
+    return Jsonb([
+        {"id": str(r.id), "pattern": r.pattern, "target_kind": r.target_kind,
+         "charge_id": _sans_null(r.charge_id), "seat_id": _sans_null(r.seat_id)}
+        for r in regles
+    ])  # fmt: skip
+
+
+def _en_json_charges(charges: list[ChargeDuFoyer]) -> Jsonb:
+    return Jsonb([{"id": str(c.id), "label": c.label, "code": c.code, "nature": c.nature,
+                   "amount_cents": c.amount_cents} for c in charges])  # fmt: skip
+
+
 def sql_classe(
     admin: psycopg.Connection[Any], operation: Operation, foyer: tuple[Any, Any, Any]
 ) -> Classement:
@@ -102,15 +135,28 @@ def sql_classe(
     ligne = admin.execute(
         CLASSE,
         (
-            operation.label, operation.amount_cents,
-            Jsonb([{"id": str(r.id), "pattern": r.pattern, "target_kind": r.target_kind,
-                    "charge_id": _sans_null(r.charge_id), "seat_id": _sans_null(r.seat_id)} for r in regles]),
-            Jsonb([{"id": str(c.id), "label": c.label, "code": c.code, "nature": c.nature,
-                    "amount_cents": c.amount_cents} for c in charges]),
+            operation.label, operation.amount_cents, _en_json_regles(regles), _en_json_charges(charges),
             Jsonb([{"seat_id": str(v.seat_id), "seat_name": v.seat_name, "remaining_cents": v.remaining_cents}
                    for v in virements]),
         ),
     ).fetchone()  # fmt: skip
+    return _classement(ligne)
+
+
+def sql_classe_le_perso(
+    admin: psycopg.Connection[Any], operation: Operation, perso: tuple[Any, Any], foyer: tuple[Any, Any, Any]
+) -> Classement:
+    ligne = admin.execute(
+        CLASSE_LE_PERSO,
+        (
+            operation.label, operation.amount_cents, _en_json_regles(perso[0]), _en_json_charges(perso[1]),
+            _en_json_regles(foyer[0]), _en_json_charges(foyer[1]),
+        ),
+    ).fetchone()  # fmt: skip
+    return _classement(ligne)
+
+
+def _classement(ligne: tuple[Any, ...] | None) -> Classement:
     assert ligne is not None
     rendu: dict[str, Any] = ligne[0]
     return Classement(
@@ -156,3 +202,22 @@ def test_le_classement_sql_est_celui_du_domaine_sur_des_libelles_qui_se_rencontr
 ) -> None:
     operation = Operation(libelle.upper(), centimes)
     assert sql_classe(admin, operation, foyer) == classe(operation, *foyer)
+
+
+@REGLAGES
+@given(
+    st.lists(st.sampled_from([*MOTS, "zara", "leclerc"]), max_size=6).map(" ".join),
+    st.sampled_from(CENTIMES),
+    persos(),
+    foyers(),
+)
+def test_le_classement_perso_sql_est_celui_du_domaine(
+    admin: psycopg.Connection[Any],
+    libelle: str,
+    centimes: int,
+    perso: tuple[Any, Any],
+    foyer: tuple[Any, Any, Any],
+) -> None:
+    operation = Operation(libelle.upper(), centimes)
+    attendu = classe_le_perso(operation, *perso, foyer[0], foyer[1])
+    assert sql_classe_le_perso(admin, operation, perso, foyer) == attendu

@@ -1,10 +1,11 @@
-"""`/api/v1/budget/operations` et ses voisines : ranger les opérations du compte joint (B7, B14).
+"""`/api/v1/budget/operations` et ses voisines : ranger les opérations du joint et des perso (B7, B14, B15).
 
-Tout le foyer lit et range tout. Une opération se lit d'abord « à ranger » (proposée ou « À toi de
+Tout le foyer lit et range le joint. Une opération se lit d'abord « à ranger » (proposée ou « À toi de
 dire ») ; la personne accepte ou corrige son étiquette, dans la liste fermée de son sens (un débit n'est
-jamais un virement reçu), puis la valide, seule ou avec les autres. L'historique d'avant le suivi ne se
-montre jamais. Les opérations perso viennent avec C15a. Un libellé de banque est une donnée : rendu tel
-quel, jamais journalisé.
+jamais un virement reçu), puis la valide, seule ou avec les autres. Une opération perso se range dans la
+liste de son titulaire (ses charges « à moi », « Pas prévu », « Autre »), par lui seul : l'autre la lit
+sans y toucher (D39 à D41). L'historique ne se montre jamais. Un libellé de banque est une donnée : rendu
+tel quel, jamais journalisé.
 """
 
 from datetime import date
@@ -12,13 +13,14 @@ from typing import Annotated, Any, Final, Literal, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from popote_api.api.budget_mise_en_place import REFUS, PersonneDuBudget, _appelle
 from popote_api.api.budget_regles import lit_une_regle
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
-from popote_api.errors import Probleme, reponses_erreur
+from popote_api.errors import Probleme, ValeurRefusee, reponses_erreur
 from popote_api.formats import Montant
 from popote_api.infra.db import Curseur
 from popote_api.pagination import (
@@ -66,7 +68,17 @@ REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
         "etiquette_hors_liste",
         "Cette étiquette n'est pas dans la liste de cette opération.",
     ),
+    "compte_d_un_autre": (
+        403,
+        "compte_d_un_autre",
+        "Cette opération est celle du compte perso d'un autre membre du foyer : lui seul la range.",
+    ),
     "mois_valide": (409, "mois_valide", "Le point de ce mois est validé : l'opération ne se corrige plus."),
+    "mois_clos": (
+        409,
+        "mois_clos",
+        "Cette opération est validée et son mois est passé : elle ne se corrige plus.",
+    ),
     "trop_de_regles": (
         409,
         "trop_de_regles",
@@ -79,20 +91,38 @@ LIT_LES_OPERATIONS: Final[LiteralString] = """
            o.charge_id, c.label as charge_label, o.transfer_seat_id,
            coalesce(u.display_name, s.display_name) as seat_name, o.estimated, o.household_question,
            o.validated_at, o.validated_by, v.display_name as validator_name,
-           o.validated_by = auth.uid() as validated_by_me
+           o.validated_by = auth.uid() as validated_by_me, o.scope, o.owner_person_id,
+           t.display_name as owner_name, coalesce(o.owner_person_id = auth.uid(), false) as owner_is_me
       from public.budget_operation o
       left join public.budget_charge c on c.id = o.charge_id
       left join public.budget_seat s on s.id = o.transfer_seat_id
       left join public.user_profile u on u.id = s.person_id
       left join public.user_profile v on v.id = o.validated_by
-     where o.household_id = (select public.current_household()) and o.scope = 'household'
-       and o.state <> 'history'
+      left join public.user_profile t on t.id = o.owner_person_id
+     where o.household_id = (select public.current_household()) and o.state <> 'history'
 """
+# Sans `scope` : le joint et son propre perso, ce que la personne a à ranger (D48).
+PERIMETRES: Final[dict[tuple[str | None, str | None], LiteralString]] = {
+    (None, None): "(scope = 'household' or owner_is_me)",
+    ("household", None): "scope = 'household'",
+    ("personal", None): "scope = 'personal' and owner_is_me",
+    ("personal", "me"): "scope = 'personal' and owner_is_me",
+    ("personal", "partner"): "scope = 'personal' and not owner_is_me",
+}
+OWNER_SANS_PERSO: Final = "`owner` ne se dit que d'un perso : avec `scope=personal`."
 LIT_UNE_OPERATION: Final[LiteralString] = LIT_LES_OPERATIONS + " and o.id = %s"
 CHOIX: Final[LiteralString] = "select public.budget_choix_d_etiquette(%s::uuid) as resultat"
 ETIQUETTE: Final[LiteralString] = (
     "select public.budget_etiquette_une_operation(%s::uuid, %s::text, %s::uuid, %s::boolean, %s::integer)"
     " as resultat"
+)
+CORRIGE_PERSO: Final[LiteralString] = (
+    "select public.budget_corrige_une_operation_perso(%s::uuid, %s::text, %s::uuid, %s::boolean, %s::integer)"
+    " as resultat"
+)
+# Le périmètre ne change jamais (déclencheur de 0176) : lu avant l'appel, il choisit la fonction qui range.
+PERIMETRE_DE_L_OPERATION: Final[LiteralString] = (
+    "select scope from public.budget_operation where id = %s and state <> 'history'"
 )
 VALIDE: Final[LiteralString] = "select public.budget_valide_les_operations(%s::jsonb) as resultat"
 
@@ -131,6 +161,10 @@ def _operation(ligne: dict[str, Any]) -> Operation:
         validated_by=PersonneNommee(first_name=ligne["validator_name"], is_me=ligne["validated_by_me"])
         if ligne["validated_by"]
         else None,
+        scope=ligne["scope"],
+        owner=PersonneNommee(first_name=ligne["owner_name"], is_me=ligne["owner_is_me"])
+        if ligne["owner_person_id"]
+        else None,
     )
 
 
@@ -139,6 +173,27 @@ async def _lit_une_operation(curseur: Curseur, operation_id: UUID) -> Operation:
     ligne = await curseur.fetchone()
     assert ligne is not None  # noqa: S101  # la base vient de la trouver, sous le verrou du foyer
     return _operation(ligne)
+
+
+def perimetre_demande(
+    scope: Annotated[
+        Literal["household", "personal"] | None,
+        Query(description="`household` : le joint ; `personal` : un perso. Sans : le joint et ton perso."),
+    ] = None,
+    owner: Annotated[
+        Literal["me", "partner"] | None,
+        Query(description="Avec `scope=personal` : ton perso (`me`, par défaut) ou celui de l'autre."),
+    ] = None,
+) -> LiteralString:
+    if owner is not None and scope != "personal":
+        erreur = {
+            "type": "value_error",
+            "loc": ("query", "owner"),
+            "msg": "",
+            "ctx": {"error": ValeurRefusee(OWNER_SANS_PERSO)},
+        }
+        raise RequestValidationError([erreur])
+    return PERIMETRES[scope, owner]
 
 
 def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
@@ -155,11 +210,12 @@ def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
 @router.get(
     "/operations",
     operation_id="list_budget_operations",
-    summary="Les opérations du compte joint",
+    summary="Les opérations du joint et des perso",
     description=(
         "La plus récente d'abord (jour, puis identifiant). `status=to_sort` : à ranger (proposées ou « À toi "
         "de dire ») ; `validated` : rangées ; `all` (par défaut) : les deux. `month` : le mois où elles "
-        "comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. L'historique d'avant le suivi n'y "
+        "comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. Sans `scope`, le joint et ton "
+        "perso ; `scope=personal&owner=partner` : le perso de l'autre, en lecture seule. L'historique n'y "
         "est jamais."
     ),
     response_model=Page[Operation],
@@ -168,6 +224,7 @@ def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
 async def liste_les_operations(
     personne: PersonneDuBudget,
     page: Annotated[Parametres, Depends(parametres_de_page)],
+    perimetre: Annotated[LiteralString, Depends(perimetre_demande)],
     status: Literal["to_sort", "validated", "all"] = "all",
     month: Annotated[str | None, Query(pattern=MOIS, description="Un mois civil, `YYYY-MM`.")] = None,
     charge_id: Annotated[UUID | None, Query(description="Un poste ou une charge fixe du foyer.")] = None,
@@ -177,9 +234,14 @@ async def liste_les_operations(
     requete = sql.SQL(
         "select * from ({lecture}) as operations"
         " where state = any(%s) and (%s::date is null or counted_month = %s::date)"
-        " and (%s::uuid is null or charge_id = %s::uuid) and {apres}"
+        " and (%s::uuid is null or charge_id = %s::uuid) and {perimetre} and {apres}"
         " order by {ordre} limit %s"
-    ).format(lecture=sql.SQL(LIT_LES_OPERATIONS), apres=apres, ordre=ordre(TRI_DES_OPERATIONS))
+    ).format(
+        lecture=sql.SQL(LIT_LES_OPERATIONS),
+        perimetre=sql.SQL(perimetre),
+        apres=apres,
+        ordre=ordre(TRI_DES_OPERATIONS),
+    )
     await personne.curseur.execute(
         requete, (ETATS[status], mois, mois, charge_id, charge_id, *parametres, page.limit + 1)
     )
@@ -198,9 +260,11 @@ async def liste_les_operations(
     operation_id="list_budget_label_choices",
     summary="Les étiquettes possibles d'une opération",
     description=(
-        "La liste fermée du foyer, dans l'ordre de l'écran et selon le sens : un débit se range sur un "
+        "La liste fermée, dans l'ordre de l'écran et selon le sens. Le joint : un débit se range sur un "
         "poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; "
-        "les deux, « Pas pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer."
+        "les deux, « Pas pour le foyer » ou « Autre ». Ton perso : un débit sur un poste ou une charge fixe "
+        "« à moi » ; les deux, « Pas prévu » ou « Autre ». `404 operation_introuvable` hors du foyer ; "
+        "`403 compte_d_un_autre` pour le perso de l'autre."
     ),
     response_model=ChoixDEtiquettes,
     responses=reponses_erreur(403, 404, 422),
@@ -220,9 +284,11 @@ async def liste_les_choix(
     summary="Poser l'étiquette d'une opération",
     description=(
         "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération "
-        "validée tant que le point de son mois ne l'est pas (`409 mois_valide`). L'étiquette doit être "
-        "dans la liste de l'opération (`422 etiquette_hors_liste`). `remember_rule` retient le libellé : "
-        "la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). "
+        "validée tant que le point de son mois ne l'est pas (`409 mois_valide`) ; pour un perso, dans le "
+        "mois courant seulement (`409 mois_clos`), et par son titulaire seul (`403 compte_d_un_autre`). "
+        "L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`). `remember_rule` "
+        "retient le libellé (pour un perso, une règle à toi) : la règle est rendue (`409 trop_de_regles` "
+        "au-delà de 500, rien n'est alors rangé). "
         '`If-Match: "v<version>"` ; version périmée : `412` avec l\'opération à jour.'
     ),
     response_model=EtiquettePosee,
@@ -238,8 +304,11 @@ async def etiquette_une_operation(
 ) -> EtiquettePosee:
     version = exige_une_version(request)
     etiquette = corps.label
+    await personne.curseur.execute(PERIMETRE_DE_L_OPERATION, (id,))
+    lue = await personne.curseur.fetchone()
+    range_ = CORRIGE_PERSO if lue and lue["scope"] == "personal" else ETIQUETTE
     resultat = await _appelle(
-        personne, ETIQUETTE, (id, etiquette.kind, etiquette.ref, corps.remember_rule, version)
+        personne, range_, (id, etiquette.kind, etiquette.ref, corps.remember_rule, version)
     )
     if resultat["status"] == "version_perimee":
         courante = await _lit_une_operation(personne.curseur, id)
@@ -268,7 +337,8 @@ async def etiquette_une_operation(
     description=(
         "« Tout valider » ou une seule ligne : les lignes montrées, avec la version lue (500 au plus). Un "
         "résultat par ligne, dans l'ordre : `validated` ; `already_validated` (l'autre l'a déjà fait) ; "
-        "`stale_version` (elle a changé : rien n'est fait) ; `needs_label` (« À toi de dire ») ; `not_found`."
+        "`stale_version` (elle a changé : rien n'est fait) ; `needs_label` (« À toi de dire ») ; "
+        "`not_found` ; `forbidden` (le perso de l'autre : rien n'est fait)."
     ),
     response_model=OperationsValidees,
     status_code=200,
