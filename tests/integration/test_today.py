@@ -205,7 +205,8 @@ async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ec
         (saisie, ecran.foyer, ecran.sam, ecran.jour, bytes(32)),
     )
     ecran.fabrique.admin.execute(
-        "insert into public.meal_entry_line (entry_id, extra_id, estimated) values (%s, %s, true)",
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated)"
+        " values (%s, %s, 0, true)",
         (saisie, ecran.ajoute_un_extra(ce_soir, "Yaourt", 90, 4)),
     )
     ecran.a(19)
