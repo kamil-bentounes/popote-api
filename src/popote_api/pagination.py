@@ -23,7 +23,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -43,8 +43,8 @@ VERSION_CURSEUR = 1
 # Bornes du `bigint` de Postgres : une clé entière au-delà ferait échouer la requête.
 ENTIER_MIN, ENTIER_MAX = -(2**63), 2**63 - 1
 
-TypeCle = Literal["texte", "entier", "instant"]
-CleDeTri = str | int | datetime
+TypeCle = Literal["texte", "entier", "instant", "jour"]
+CleDeTri = str | int | datetime | date
 
 _ALPHABET_CURSEUR = re.compile(r"[A-Za-z0-9_-]+")
 _NOM_SQL = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
@@ -120,6 +120,10 @@ def _valide_cle(type_cle: TypeCle, cle: object) -> CleDeTri:
         case "instant":
             if isinstance(cle, datetime) and cle.utcoffset() is not None:
                 return cle
+        case "jour":
+            # Un `datetime` est aussi une `date` : il comparerait autrement qu'un jour dans Postgres.
+            if type(cle) is date:
+                return cle
     raise CurseurInvalide(f"Clé de tri invalide pour le type {type_cle}.")
 
 
@@ -134,6 +138,8 @@ def _est_utf8(texte: str) -> bool:
 def _json_de_la_cle(cle: CleDeTri) -> str | int:
     if isinstance(cle, datetime):
         return cle.astimezone(UTC).isoformat(timespec="microseconds")
+    if isinstance(cle, date):
+        return cle.isoformat()
     return cle
 
 
@@ -145,6 +151,13 @@ def _cle_du_json(type_cle: TypeCle, valeur: object) -> CleDeTri:
             valeur = datetime.fromisoformat(valeur)
         except ValueError as erreur:
             raise CurseurInvalide("Instant illisible.") from erreur
+    elif type_cle == "jour":
+        if not isinstance(valeur, str):
+            raise CurseurInvalide("Un jour s'écrit en texte.")
+        try:
+            valeur = date.fromisoformat(valeur)
+        except ValueError as erreur:
+            raise CurseurInvalide("Jour illisible.") from erreur
     return _valide_cle(type_cle, valeur)
 
 
