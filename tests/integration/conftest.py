@@ -1,3 +1,4 @@
+from _budget_banque import scene  # noqa: F401  # fixture des tests de la banque
 from _budget_foyers import duo, foyers  # noqa: F401  # fixture des tests de la mise en place du Budget
 from _budget_http import monde  # noqa: F401  # fixture des tests HTTP de la mise en place du Budget
 from _cadre_acceptation import cadre, cadre_de  # noqa: F401  # fixtures des tests de l'acceptation

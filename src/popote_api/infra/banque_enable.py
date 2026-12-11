@@ -367,7 +367,9 @@ class EnableBanking:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         dort: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        base_url: str = BASE_URL,
     ) -> None:
+        self._base_url = base_url
         self._signataire = signataire
         self._transport = transport
         self._dort = dort
@@ -555,7 +557,7 @@ class EnableBanking:
         delais = httpx.Timeout(DELAI_LECTURE_S, connect=DELAI_CONNEXION_S, pool=DELAI_CONNEXION_S)
         # trust_env=False : ni HTTP(S)_PROXY ni SSL_CERT_* du poste ne détournent le jeton.
         async with httpx.AsyncClient(
-            base_url=BASE_URL,
+            base_url=self._base_url,
             timeout=delais,
             transport=self._transport,
             follow_redirects=False,

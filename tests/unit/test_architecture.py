@@ -27,7 +27,7 @@ import pytest
 SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
 # À venir : les routes internes (T10), l'acceptation d'une invitation et les purges.
-APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py"}
+APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py", "security/suppressions.py"}
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/connexion.py",
@@ -36,6 +36,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
+    # est appelée entre deux transactions, jamais dans l'une d'elles (K5c).
+    "api/budget_lecture.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -260,13 +263,12 @@ UNE_ECRITURE = re.compile(
     re.IGNORECASE,
 )
 # Les fonctions qui ferment des sessions SANS la personne, chacune avec sa raison (une fonction ajoutée ici se
-# justifie en relecture). `efface_mes_donnees` y reste jusqu'à S14, qui lui donne les trois verrous.
+# justifie en relecture).
 SANS_VERROU_DE_PERSONNE: dict[str, str] = {
     "public.ferme_session/1": "une seule session, désignée par son jeton : les autres ne sont pas visées",
     "public.ferme_un_appareil/2": "une seule session désignée par la personne : pas les autres",
     "private.purge_login_session/2": "la purge nocturne efface des lignes mortes depuis 30 jours",
-    "public.efface_mes_donnees/0": "S14 (0156) la redéfinit avec les trois verrous",
-    "public.delete_my_account/0": "appelle efface_mes_donnees d'abord (S14 y pose les verrous)",
+    "public.delete_my_account/0": "appelle efface_mes_donnees d'abord, qui prend le verrou de la personne",
 }
 
 
