@@ -1538,3 +1538,17 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
   `dropped`. Gestes : `docs/exploitation.md`.
 
+### 4.26 Les gestes sur un virement (voie Cœur C7a, migration 0178)
+
+- Trois fonctions `security definer`, à `authenticated` seul, sous le verrou du foyer ; la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Un virement qui n'est pas celui de la personne (ou, pour un rappel, qui est le sien) se répond `virement_inconnu` : aucun refus ne dit qu'il existe dans un autre foyer.
+- `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
+- Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
+
+### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
+
+- **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
+- **Vol d'abonnement** : l'adresse d'un autre ne se reprend qu'avec son triplet complet (adresse, `p256dh`, `auth`) ; sinon `conflit`, et rien n'est supprimé chez l'autre. Cinq abonnements par personne au plus, tenus sous simultanéité (verrous de l'adresse puis des personnes, dans l'ordre des UUID, et de la session).
+- **Appareil prêté** : l'abonnement meurt avec sa session (déclencheur sur `revoked_at`, cascade à la suppression). Une session échue n'est pas révoquée : l'envoi ne retient que les sessions non révoquées et non échues.
+- **SSRF** : la base ne fait que borner la forme de l'adresse (`https`, sans identifiants) ; la liste blanche des services de push est celle de N2a, vérifiée de nouveau avant chaque envoi (N4b), sans suivre de redirection.
+- **Réglages** : un interrupteur par monde, sans donnée sensible ; supprimé avec le compte par `private.efface_les_donnees_push` et, en secours, par la cascade.
+
