@@ -17,6 +17,7 @@ from popote_api.infra.mails import (
     TypeDeMail,
     envoie_sans_remonter,
 )
+from popote_api.infra.mails_gabarit import enroule
 from popote_api.infra.mails_textes import Enveloppe
 from popote_api.security import avis as module_avis
 from popote_api.security.appareil import NAVIGATEURS, SYSTEMES, Appareil
@@ -69,7 +70,8 @@ def test_le_texte_et_l_objet_de_chaque_genre_sont_exacts(
     assert enveloppe.destinataire == ADRESSE
     assert enveloppe.objet == objet
     assert enveloppe.texte == (
-        f"{debut}\n\nQuand : le 01/03/2031 à 13 h 05 (heure de Paris)\nAppareil : Chrome sur Windows\n\n{fin}"
+        f"{enroule(debut)}\n\nQuand : le 01/03/2031 à 13 h 05 (heure de Paris)\nAppareil : Chrome sur Windows"
+        "\n\n" + "\n\n".join(enroule(paragraphe) for paragraphe in fin.split("\n\n"))
     )
 
 

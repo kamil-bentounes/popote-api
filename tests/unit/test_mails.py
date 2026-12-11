@@ -19,6 +19,7 @@ from popote_api.infra.mails import (
     cree_envoi_mail,
     envoie_sans_remonter,
 )
+from popote_api.infra.mails_gabarit import enroule
 from popote_api.main import create_app
 
 ADRESSE = "claire@example.org"
@@ -38,7 +39,7 @@ def invitation(prenom_invite: str = "Claire", prenom_hote: str = "Marc") -> Mess
 
 
 def test_texte_du_code_est_exact() -> None:
-    assert textes.texte_du_code(code()) == (
+    assert textes.texte_du_code(code()) == enroule(
         "Ton code Popote est 123456. Il est valable 10 minutes. Si tu n'as rien demandé, ignore ce message."
     )
 
@@ -47,9 +48,11 @@ def test_texte_de_l_invitation_est_exact() -> None:
     assert textes.texte_de_l_invitation(invitation()) == (
         "Bonjour Claire,\n\n"
         "Marc t'invite à rejoindre son foyer sur Popote.\n\n"
-        f"Pour accepter, ouvre ce lien : {LIEN}\n\n"
-        "Ce lien est valable jusqu'au 20/11/2026 à 11 h 30. Si tu en as reçu un autre avant, "
-        "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message."
+        f"Pour accepter, ouvre ce lien :\n{LIEN}\n\n"
+        + enroule(
+            "Ce lien est valable jusqu'au 20/11/2026 à 11 h 30. Si tu en as reçu un autre avant, "
+            "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message."
+        )
     )
 
 
@@ -307,7 +310,7 @@ def test_le_code_de_reauthentification_a_son_objet_et_son_texte() -> None:
     enveloppe = textes.enveloppe_du_code(message)
     assert enveloppe.objet == textes.OBJET_DU_CODE_DE_REAUTH != textes.OBJET_DU_CODE
     assert len(enveloppe.objet) >= 10 and "123456" not in enveloppe.objet
-    assert enveloppe.texte == (
+    assert enveloppe.texte == enroule(
         "Ton code Popote est 123456. Il confirme un geste sensible (clé d'accès, suppression du compte) "
         "demandé depuis une session déjà ouverte. Il est valable 10 minutes. Ne le donne à personne. "
         "Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
@@ -321,7 +324,7 @@ def test_le_code_d_invitation_a_son_objet_et_son_texte() -> None:
     assert enveloppe.objet == textes.OBJET_DU_CODE_D_INVITATION
     assert enveloppe.objet not in (textes.OBJET_DU_CODE, textes.OBJET_DU_CODE_DE_REAUTH)
     assert "123456" not in enveloppe.objet
-    assert enveloppe.texte == (
+    assert enveloppe.texte == enroule(
         "Ton code Popote est 123456. Il confirme que cette adresse est bien la tienne, pour rejoindre un "
         "foyer sur Popote. Il est valable 10 minutes. Ne le donne à personne. "
         "Si tu n'attendais pas cette invitation, ignore ce message."
