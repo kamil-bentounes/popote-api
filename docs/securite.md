@@ -588,9 +588,15 @@ un réseau interne (API7).
 - **La connexion part vers l'IP vérifiée**, jamais vers le nom (pas de seconde résolution, donc pas de
   rebinding). Le nom ne sert qu'au SNI, à la vérification du certificat et à l'en-tête `Host`. L'IPv4
   passe d'abord ; si la connexion échoue, l'adresse vérifiée suivante est essayée.
-- **Trois redirections au plus**, chacune vérifiée comme une adresse neuve puis résolue de nouveau. Un
-  client neuf sert à chaque saut : aucun cookie, aucune connexion ouverte ne passe d'un nom à l'autre.
-  Aucun mandataire de l'environnement n'est suivi, et aucun en-tête `Authorization` n'est envoyé.
+- **Trois redirections au plus**, chacune vérifiée comme une adresse neuve. Un nom n'est résolu qu'une fois
+  par lecture : revenir sur un nom déjà vu reprend ses adresses vérifiées. Un client neuf sert à chaque
+  requête : aucun cookie, aucune connexion ouverte ne passe de l'une à l'autre. Aucun mandataire de
+  l'environnement n'est suivi, et aucun en-tête `Authorization` n'est envoyé.
+- **`robots.txt`** (RFC 9309, agent `PopoteLecture`) : lu une fois par nom et par lecture, avant la première
+  requête vers ce nom, par le même chemin (vérifications, redirections, durée commune), 500 Kio au plus. Ses
+  règles jugent **chaque saut**. Absent ou refusé (4xx) : tout est permis ; erreur serveur ou réseau : refus.
+  `infra/robots.py` applique la règle la plus longue et lit `*` et `$`, ce que `urllib.robotparser` ne fait
+  pas ; un motif hostile se juge en temps linéaire.
 - **Bornes** :
   - 10 s pour toute la chaîne, résolution comprise ;
   - un statut `200` seulement ;

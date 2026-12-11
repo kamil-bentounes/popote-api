@@ -1,4 +1,4 @@
-"""La lecture d'un lien contre un vrai serveur TLS local : épinglage de l'IP, redirections, taille, durée.
+"""La lecture d'un lien contre un vrai serveur TLS local : IP épinglée, redirections, taille, durée, robots.
 
 Aucune pile Supabase requise. Le résolveur rend des IP publiques ; la connexion TCP vers ces IP est
 détournée vers le serveur local (`anyio.connect_tcp`, que httpcore appelle), qui note l'IP demandée.
@@ -61,7 +61,10 @@ class Received:
 
 @dataclass
 class LocalSite:
-    """Le serveur local, ce qu'il a reçu, et les questions posées au résolveur."""
+    """Le serveur local, ce qu'il a reçu, et les questions posées au résolveur.
+
+    Une réponse se cherche par nom et chemin (`autre.example/robots.txt`), puis par chemin seul.
+    """
 
     replies: dict[str, Reply] = field(default_factory=dict)
     received: list[Received] = field(default_factory=list)
@@ -160,9 +163,9 @@ def _server_context(
 async def _serve(site: LocalSite, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
     head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1").split("\r\n")
     path = head[0].split(" ")[1]
-    headers = dict(line.split(": ", 1) for line in head[1:] if line)
-    site.received.append(Received(path, {name.lower(): value for name, value in headers.items()}))
-    reply = site.replies.get(path, Reply(status=404, body=b""))
+    headers = {name.lower(): value for name, value in (line.split(": ", 1) for line in head[1:] if line)}
+    site.received.append(Received(path, headers))
+    reply = site.replies.get(headers["host"] + path) or site.replies.get(path, Reply(status=404, body=b""))
     await asyncio.sleep(reply.delay)
     lines = [f"HTTP/1.1 {reply.status} X", *(f"{name}: {value}" for name, value in reply.headers)]
     lines += [f"Content-Length: {len(reply.body)}", "Connection: close", "", ""]
@@ -228,18 +231,28 @@ def html(body: bytes, *headers: tuple[str, str]) -> Reply:
     return Reply(headers=(("Content-Type", "text/html"), *headers), body=body)
 
 
+def robots(text: str) -> Reply:
+    return Reply(headers=(("Content-Type", "text/plain"),), body=text.encode())
+
+
+def pages(site: LocalSite) -> list[str]:
+    """Les chemins demandés, hors `robots.txt`."""
+    return [request.path for request in site.received if request.path != "/robots.txt"]
+
+
 async def test_la_page_est_lue_par_l_ip_verifiee_avec_le_nom_en_sni_et_en_host(site: LocalSite) -> None:
     site.replies["/tarte?part=4"] = Reply()
 
     page = await read(site, "https://Recettes.Example./tarte?part=4#etapes")
 
     assert page == Page(url=f"https://{SITE}/tarte?part=4", html=HTML)
-    assert site.dialled == [(PUBLIC_IP, 443)]
-    assert site.server_names == [SITE]
-    assert site.received[0].path == "/tarte?part=4"
-    assert site.received[0].headers["host"] == SITE
-    assert site.received[0].headers["user-agent"] == "PopoteLecture/1"
-    assert site.received[0].headers["accept-encoding"] == "gzip, deflate"
+    assert site.dialled == [(PUBLIC_IP, 443)] * 2
+    assert site.server_names == [SITE] * 2
+    assert [request.path for request in site.received] == ["/robots.txt", "/tarte?part=4"]
+    for request in site.received:
+        assert request.headers["host"] == SITE
+        assert request.headers["user-agent"] == "PopoteLecture/1"
+        assert request.headers["accept-encoding"] == "gzip, deflate"
 
 
 async def test_une_ipv6_est_epinglee_entre_crochets(site: LocalSite) -> None:
@@ -247,7 +260,7 @@ async def test_une_ipv6_est_epinglee_entre_crochets(site: LocalSite) -> None:
     site.replies["/"] = Reply()
 
     assert (await read(site, f"https://{SITE}")).html == HTML
-    assert site.dialled == [(PUBLIC_IPV6, 443)]
+    assert site.dialled == [(PUBLIC_IPV6, 443)] * 2
 
 
 async def test_le_certificat_est_verifie_contre_le_nom(site: LocalSite) -> None:
@@ -279,7 +292,7 @@ async def test_rebinding_la_connexion_part_vers_l_ip_de_la_seule_resolution(site
     await read(site, f"https://{SITE}/")
 
     assert site.questions == [SITE]
-    assert site.dialled == [(PUBLIC_IP, 443)]
+    assert site.dialled == [(PUBLIC_IP, 443)] * 2
 
 
 async def test_si_la_premiere_ip_refuse_la_connexion_la_suivante_verifiee_est_essayee(
@@ -291,7 +304,7 @@ async def test_si_la_premiere_ip_refuse_la_connexion_la_suivante_verifiee_est_es
 
     assert (await read(site, f"https://{SITE}/")).html == HTML
     assert site.questions == [SITE]
-    assert site.dialled == [(PUBLIC_IP, 443), (OTHER_PUBLIC_IP, 443)]
+    assert site.dialled == [(PUBLIC_IP, 443), (OTHER_PUBLIC_IP, 443)] * 2
 
 
 async def test_si_aucune_ip_ne_repond_le_lien_est_injoignable(site: LocalSite) -> None:
@@ -300,7 +313,7 @@ async def test_si_aucune_ip_ne_repond_le_lien_est_injoignable(site: LocalSite) -
     assert await refusal(site, f"https://{SITE}/") == Reason.UNREACHABLE
 
 
-async def test_trois_redirections_reverifiees_et_resolues_chacune(site: LocalSite) -> None:
+async def test_trois_redirections_reverifiees_et_chaque_nom_resolu_une_fois(site: LocalSite) -> None:
     site.replies |= {
         "/1": redirect("/2", 301),
         "/2": redirect(f"https://{OTHER_SITE}/3", 307),
@@ -311,9 +324,16 @@ async def test_trois_redirections_reverifiees_et_resolues_chacune(site: LocalSit
     page = await read(site, f"https://{SITE}/1")
 
     assert page.url == f"https://{SITE}/fin?x=1"
-    assert site.questions == [SITE, SITE, OTHER_SITE, SITE]
-    assert site.dialled == [(PUBLIC_IP, 443), (PUBLIC_IP, 443), (OTHER_PUBLIC_IP, 443), (PUBLIC_IP, 443)]
-    assert [request.headers["host"] for request in site.received] == [SITE, SITE, OTHER_SITE, SITE]
+    assert site.questions == [SITE, OTHER_SITE]
+    assert [(request.headers["host"], request.path) for request in site.received] == [
+        (SITE, "/robots.txt"),
+        (SITE, "/1"),
+        (SITE, "/2"),
+        (OTHER_SITE, "/robots.txt"),
+        (OTHER_SITE, "/3"),
+        (SITE, "/fin?x=1"),
+    ]
+    assert site.dialled == [(PUBLIC_IP, 443)] * 3 + [(OTHER_PUBLIC_IP, 443)] * 2 + [(PUBLIC_IP, 443)]
 
 
 async def test_une_quatrieme_redirection_est_refusee(site: LocalSite) -> None:
@@ -321,7 +341,7 @@ async def test_une_quatrieme_redirection_est_refusee(site: LocalSite) -> None:
     site.replies["/5"] = Reply()
 
     assert await refusal(site, f"https://{SITE}/1") == Reason.REDIRECT
-    assert len(site.received) == 4
+    assert pages(site) == ["/1", "/2", "/3", "/4"]
 
 
 @pytest.mark.parametrize(
@@ -341,7 +361,7 @@ async def test_une_redirection_est_verifiee_comme_une_adresse_neuve(
     site.replies["/"] = redirect(location)
 
     assert await refusal(site, f"https://{SITE}/") == reason
-    assert site.dialled == [(PUBLIC_IP, 443)]
+    assert site.dialled == [(PUBLIC_IP, 443)] * 2
 
 
 @pytest.mark.parametrize("location", ["", "https://[x/"])
@@ -352,6 +372,7 @@ async def test_une_redirection_sans_destination_lisible_est_refusee(site: LocalS
 
 
 async def test_aucun_cookie_ni_autorisation_n_est_envoye_meme_apres_une_redirection(site: LocalSite) -> None:
+    site.replies["/robots.txt"] = Reply(status=404, headers=(("Set-Cookie", "robot=1; Path=/"),), body=b"")
     site.replies["/"] = Reply(
         status=302, headers=(("Location", "/suite"), ("Set-Cookie", "session=1; Path=/"))
     )
@@ -359,7 +380,7 @@ async def test_aucun_cookie_ni_autorisation_n_est_envoye_meme_apres_une_redirect
 
     await read(site, f"https://{SITE}/")
 
-    assert len(site.received) == 2
+    assert [request.path for request in site.received] == ["/robots.txt", "/", "/suite"]
     for request in site.received:
         assert "cookie" not in request.headers
         assert "authorization" not in request.headers
@@ -499,6 +520,125 @@ async def test_le_texte_suit_le_jeu_de_caracteres_annonce_sinon_utf8(
     site.replies["/"] = Reply(headers=(("Content-Type", content_type),), body=body)
 
     assert (await read(site, f"https://{SITE}/")).html == "Crème brûlée"
+
+
+async def test_un_robots_txt_qui_interdit_refuse_sans_demander_la_page(site: LocalSite) -> None:
+    site.replies["/robots.txt"] = robots("User-agent: *\nDisallow: /tarte")
+    site.replies["/menu"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/tarte?part=4") == Reason.ROBOTS
+    assert pages(site) == []
+    assert (await read(site, f"https://{SITE}/menu")).html == HTML
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 410, 429])
+async def test_un_robots_txt_absent_ou_refuse_permet_tout(site: LocalSite, status: int) -> None:
+    site.replies["/robots.txt"] = Reply(status=status, body=b"User-agent: *\nDisallow: /")
+    site.replies["/"] = Reply()
+
+    assert (await read(site, f"https://{SITE}/")).html == HTML
+
+
+@pytest.mark.parametrize("status", [500, 503, 304])
+async def test_un_robots_txt_en_erreur_serveur_interdit_tout(site: LocalSite, status: int) -> None:
+    site.replies["/robots.txt"] = Reply(status=status, body=b"")
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ROBOTS
+    assert pages(site) == []
+
+
+async def test_un_robots_txt_injoignable_refuse_le_lien(site: LocalSite) -> None:
+    site.replies["/robots.txt"] = Reply(body=b"x" * 1000, corrupt_record_after_headers=True)
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.UNREACHABLE
+    assert pages(site) == []
+
+
+async def test_le_robots_txt_du_nom_suivant_est_lu_a_chaque_redirection(site: LocalSite) -> None:
+    site.replies[f"{OTHER_SITE}/robots.txt"] = robots("User-agent: PopoteLecture\nDisallow: /")
+    site.replies["/"] = redirect(f"https://{OTHER_SITE}/tarte")
+    site.replies["/tarte"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ROBOTS
+    assert pages(site) == ["/"]
+
+
+async def test_les_regles_deja_lues_jugent_chaque_redirection_sur_le_meme_nom(site: LocalSite) -> None:
+    site.replies["/robots.txt"] = robots("User-agent: *\nDisallow: /prive")
+    site.replies["/"] = redirect("/prive/tarte")
+    site.replies["/prive/tarte"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ROBOTS
+    assert [request.path for request in site.received] == ["/robots.txt", "/"]
+
+
+async def test_le_robots_txt_suit_ses_redirections_verifiees_comme_des_adresses_neuves(
+    site: LocalSite,
+) -> None:
+    site.replies[f"{SITE}/robots.txt"] = redirect(f"https://{OTHER_SITE}/regles.txt", 301)
+    site.replies[f"{OTHER_SITE}/regles.txt"] = robots("User-agent: *\nDisallow: /")
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ROBOTS
+    assert site.questions == [SITE, OTHER_SITE]
+    assert pages(site) == ["/regles.txt"]
+
+
+async def test_une_redirection_du_robots_txt_vers_une_adresse_interne_refuse_le_lien(site: LocalSite) -> None:
+    site.replies["/robots.txt"] = redirect("https://169.254.169.254/robots.txt")
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ADDRESS
+    assert pages(site) == []
+
+
+async def test_un_robots_txt_compresse_est_lu(site: LocalSite) -> None:
+    site.replies["/robots.txt"] = Reply(
+        headers=(("Content-Type", "text/plain"), ("Content-Encoding", "gzip")),
+        body=_gzip(b"User-agent: *\nDisallow: /"),
+    )
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ROBOTS
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        Reply(headers=(("Content-Type", "text/html"),), body=b"User-agent: *\nDisallow: /"),
+        Reply(headers=(), body="\ufeffUser-agent: *\nDisallow: /".encode()),
+    ],
+)
+async def test_le_robots_txt_se_lit_quel_que_soit_son_type_et_malgre_une_marque_d_ordre(
+    site: LocalSite, reply: Reply
+) -> None:
+    site.replies["/robots.txt"] = reply
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.ROBOTS
+
+
+async def test_un_robots_txt_de_plus_de_500_kio_est_refuse(site: LocalSite) -> None:
+    rules = b"User-agent: *\nDisallow: /prive\n"
+    limit = link_reading.MAX_ROBOTS_SIZE
+    site.replies[f"{SITE}/robots.txt"] = Reply(headers=(), body=rules + b"#" * (limit - len(rules)))
+    site.replies[f"{OTHER_SITE}/robots.txt"] = Reply(headers=(), body=rules + b"#" * (limit + 1 - len(rules)))
+    site.replies["/"] = Reply()
+
+    assert (await read(site, f"https://{SITE}/")).html == HTML
+    assert await refusal(site, f"https://{OTHER_SITE}/") == Reason.SIZE
+
+
+async def test_un_robots_txt_compresse_de_plus_de_500_kio_est_refuse_meme_petit_une_fois_lu(
+    site: LocalSite,
+) -> None:
+    padded = _gzip(b"User-agent: *\nDisallow: /prive") + bytes(link_reading.MAX_ROBOTS_SIZE)
+    site.replies["/robots.txt"] = Reply(headers=(("Content-Encoding", "gzip"),), body=padded)
+    site.replies["/"] = Reply()
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.SIZE
 
 
 @pytest.fixture
