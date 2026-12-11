@@ -23,7 +23,6 @@ from pydantic import BaseModel, ConfigDict
 from popote_api.ia.adaptateurs.base import (
     Block,
     Call,
-    Message,
     ModelClient,
     ModelError,
     Result,
@@ -282,7 +281,7 @@ class Pseudonyms:
 
     def mask_call(self, call: Call) -> Call:
         messages = tuple(
-            Message(message.role, tuple(map(self._mask_block, message.blocks))) for message in call.messages
+            replace(message, blocks=tuple(map(self._mask_block, message.blocks))) for message in call.messages
         )
         return replace(call, system=self.mask(call.system), messages=messages)
 
