@@ -15,6 +15,10 @@
    pas de `show_locals`, de `rich.traceback`, de `capture_locals=True`, et `sentry_sdk.init`
    n'est appelé qu'avec
    `include_local_variables=False`, `send_default_pii=False` et `max_request_body_size="never"`.
+8. Les SDK des fournisseurs de modèles ne s'importent que dans `ia/adaptateurs/`, et aucun module n'importe
+   `langchain*` (plan 0.5 IA) : le reste du code ne voit que le protocole `Modele`.
+9. Le jeton de déploiement Cloudflare n'est jamais lu à l'exécution : ni le code, ni l'image, ni les
+   workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
 """
 
 import ast
@@ -741,3 +745,86 @@ def test_le_controle_attrape_un_client_de_banque_qui_suit_lit_ou_paie(source: st
 
 def test_le_controle_laisse_passer_un_client_de_banque_sobre() -> None:
     assert fautes_du_client_banque("httpx.AsyncClient(follow_redirects=False, trust_env=False)") == []
+
+
+# --- Les fournisseurs de modèles (plan 0.5 IA, I1) -------------------------------------------------------
+
+RACINE = Path(__file__).parents[2]
+ADAPTATEURS = "ia/adaptateurs/"
+SDK_DES_FOURNISSEURS = re.compile(r"^(google\.genai|groq|cloudflare|anthropic)(\.|$)")
+LANGCHAIN = re.compile(r"^langchain(_[a-z]+)?(\.|$)")
+JETON_DE_DEPLOIEMENT_CLOUDFLARE = re.compile(r"cloudflare_api_token", re.IGNORECASE)
+
+
+def modules_importes(source: str) -> Iterator[str]:
+    """Chaque module importé, y compris `google.genai` dans `from google import genai`."""
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.Import):
+            yield from (alias.name for alias in noeud.names)
+        elif isinstance(noeud, ast.ImportFrom) and noeud.module and noeud.level == 0:
+            yield noeud.module
+            yield from (f"{noeud.module}.{alias.name}" for alias in noeud.names)
+
+
+def imports_interdits(source: str, motif: re.Pattern[str]) -> list[str]:
+    return [module for module in modules_importes(source) if motif.match(module)]
+
+
+def test_les_sdk_des_fournisseurs_ne_s_importent_que_dans_les_adaptateurs() -> None:
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in fichiers_source()
+        if not chemin.relative_to(SRC).as_posix().startswith(ADAPTATEURS)
+        and (imports := imports_interdits(chemin.read_text(), SDK_DES_FOURNISSEURS))
+    }
+    assert fautes == {}
+
+
+def test_aucun_module_n_importe_langchain() -> None:
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in fichiers_source()
+        if (imports := imports_interdits(chemin.read_text(), LANGCHAIN))
+    }
+    assert fautes == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import groq",
+        "from groq import AsyncGroq",
+        "from google import genai",
+        "from google.genai import types",
+        "import cloudflare.types",
+        "from anthropic import AsyncAnthropic",
+    ],
+)
+def test_le_controle_attrape_un_import_de_sdk_de_fournisseur(source: str) -> None:
+    assert imports_interdits(source, SDK_DES_FOURNISSEURS) != []
+
+
+@pytest.mark.parametrize("source", ["import langchain", "from langchain_core.messages import AIMessage"])
+def test_le_controle_attrape_un_import_de_langchain(source: str) -> None:
+    assert imports_interdits(source, LANGCHAIN) != []
+
+
+def test_le_controle_laisse_passer_les_voisins_d_un_sdk() -> None:
+    source = "import groqueur\nfrom google import auth\nfrom langgraph.graph import StateGraph"
+    assert imports_interdits(source, SDK_DES_FOURNISSEURS) == []
+    assert imports_interdits(source, LANGCHAIN) == []
+
+
+def fichiers_qui_nomment_le_jeton_de_deploiement() -> list[str]:
+    candidats = [
+        *(c for c in SRC.rglob("*") if c.is_file() and "__pycache__" not in c.parts),
+        RACINE / "Dockerfile",
+        *(RACINE / ".github" / "workflows").glob("*.yml"),
+    ]
+    return sorted(
+        str(c.relative_to(RACINE)) for c in candidats if JETON_DE_DEPLOIEMENT_CLOUDFLARE.search(c.read_text())
+    )
+
+
+def test_le_jeton_de_deploiement_cloudflare_n_est_jamais_nomme_a_l_execution() -> None:
+    assert fichiers_qui_nomment_le_jeton_de_deploiement() == []
