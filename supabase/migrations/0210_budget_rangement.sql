@@ -107,6 +107,7 @@ insert into private.budget_lecteur_inscrit (signature, perimetre, raison) values
   ('public.export_my_data()', 'all', 'le joint et les comptes perso de la personne seule'),
   ('private.budget_efface_les_donnees_lues(uuid, boolean)', 'all', 'débrancher un compte'),
   ('private.budget_oublie_les_comptes_laisses()', 'all', 'les comptes laissés par un renouvellement'),
+  ('private.budget_apres_un_depart(uuid)', 'personal', 'les opérations perso de la personne qui part'),
   ('private.budget_ops_du_foyer(uuid)', 'household', 'la seule lecture des agrégats du foyer'),
   ('private.budget_extrait_les_regles(uuid, date)', 'household', 'l''historique du joint donne ses règles, s''efface ou entre dans le suivi'),
   ('private.budget_apres_une_lecture(uuid, uuid, uuid[])', 'household', 'l''historique relu, suivi commencé, s''efface'),
