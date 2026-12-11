@@ -884,6 +884,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/budget/reviews/{month}"): Cas(
         lambda _: "/api/v1/budget/reviews/2026-11", _budget_rien_a_accepter, _point_sans_place
     ),
+    ("PUT", "/api/v1/budget/reviews/{month}/decision"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11/decision",
+        _budget_rien_a_accepter,
+        _point_sans_place,
+        lambda _: {"choice": "pay_more"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/reviews/{month}/validations"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11/validations",
+        _budget_rien_a_accepter,
+        _point_sans_place,
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",
         _budget_rien_a_accepter,

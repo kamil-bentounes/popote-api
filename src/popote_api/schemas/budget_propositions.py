@@ -8,16 +8,22 @@ from pydantic import Field
 
 from popote_api.formats import Montant
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.budget_etat import Mois
 
 GenreDeProposition = Literal["plan", "review", "leftover", "leftover_rule"]
 EtatDeProposition = Literal["open", "accepted", "refused", "withdrawn"]
 Reponse = Literal["accept", "refuse"]
 
 
-class ChangementPropose(Sortie):
-    """Un changement : `type` dit lequel (revenu, charge ajoutée, changée ou retirée, règle de partage)."""
+class PartDeLaHausse(Sortie):
+    seat_id: UUID
+    amount_cents: int = Field(description="Ce que la place verse en plus, à l'euro supérieur.")
 
-    type: Literal["income", "charge_added", "charge_changed", "charge_removed", "share_rule"]
+
+class ChangementPropose(Sortie):
+    """Un changement : `type` dit lequel (revenu, charge ajoutée, changée ou retirée, partage, manque)."""
+
+    type: Literal["income", "charge_added", "charge_changed", "charge_removed", "share_rule", "shortfall"]
     seat_id: UUID | None = Field(None, description="Pour `income` : la place.")
     before: dict[str, Any] | None = Field(None, description="Ce qui valait avant (charge, règle).")
     after: dict[str, Any] | None = Field(None, description="Ce qui vaudrait après (charge, règle).")
@@ -25,6 +31,11 @@ class ChangementPropose(Sortie):
     charge_id: UUID | None = None
     before_cents: int | None = None
     after_cents: int | None = None
+    month: Mois | None = Field(None, description="Pour `shortfall` : le mois bouclé dont le point manque.")
+    amount_cents: int | None = Field(None, description="Pour `shortfall` : le manque.")
+    shares: list[PartDeLaHausse] | None = Field(
+        None, description="Pour `shortfall` (« Verser plus ») : ce que chacun verse en plus."
+    )
 
 
 class VirementPrevu(Sortie):
@@ -49,7 +60,10 @@ class Proposition(Sortie):
         description="Les virements d'aujourd'hui, sur le dernier budget accepté."
     )
     new_transfers: list[VirementPrevu] = Field(
-        description="Ceux que la proposition donnerait ; vide une fois répondue."
+        description=(
+            "Ceux que la proposition donnerait ; vide une fois répondue, et pour une hausse du point "
+            "(`shortfall` : ses `shares` s'ajoutent au virement visé)."
+        )
     )
 
 

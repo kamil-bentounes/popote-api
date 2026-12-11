@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from popote_api.api.budget_mise_en_place import IMPOSSIBLES, REFUS, _refuse
+from popote_api.api.budget_point import REFUS_DU_POINT
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
 FONCTIONS = (
@@ -15,9 +16,10 @@ FONCTIONS = (
     "0166_budget_propositions.sql",
     "0170_budget_regles.sql",
     "0178_budget_annonces.sql",
+    "0215_budget_point_decisions.sql",
 )
 # Traités à part par les routes : rendent la ressource à jour, ou ne sont pas un refus.
-A_PART = frozenset({"ok", "plan_perime", "charge_perimee"})
+A_PART = frozenset({"ok", "plan_perime", "charge_perimee", "point_perime"})
 
 
 def statuts_de_la_base() -> set[str]:
@@ -40,7 +42,7 @@ def test_l_analyse_trouve_les_statuts() -> None:
 
 
 def test_chaque_statut_de_la_base_a_sa_traduction() -> None:
-    sans_traduction = statuts_de_la_base() - A_PART - IMPOSSIBLES - REFUS.keys()
+    sans_traduction = statuts_de_la_base() - A_PART - IMPOSSIBLES - REFUS.keys() - REFUS_DU_POINT.keys()
     assert sans_traduction == set()
 
 

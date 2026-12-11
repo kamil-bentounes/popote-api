@@ -9,8 +9,9 @@ from uuid import UUID
 
 from pydantic import Field
 
+from popote_api.errors import ProblemDetails
 from popote_api.formats import Instant, Montant
-from popote_api.schemas.base import Sortie
+from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.budget_etat import Mois, PersonneNommee
 
 
@@ -62,7 +63,7 @@ class DecisionDuManque(Sortie):
 
 class PointDuMois(Sortie):
     month: Mois
-    version: int = Field(description="À rendre en `If-Match` pour décider.")
+    version: int = Field(description='À rendre en `If-Match: "v<version>"` pour décider ou valider.')
     state: Literal["due", "done"]
     validated_at: Instant | None
     validated_by: PersonneNommee | None
@@ -86,3 +87,13 @@ class PointDuMois(Sortie):
     )
     decision: DecisionDuManque | None
     choices: ChoixDuManque
+
+
+class DecisionDemandee(Entree):
+    choice: Literal["cover_from_cushion", "pay_more"]
+
+
+class ProblemePointPerime(ProblemDetails, Sortie):
+    """Le `412` du point : il est dans `current`, à sa version courante."""
+
+    current: PointDuMois | None = Field(None, description="Le point à jour.")
