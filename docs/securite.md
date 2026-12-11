@@ -427,8 +427,8 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 - **Ordre des verrous, partout : foyer, puis invitation du foyer, puis personne, puis lignes** (session, code, clé). Les routes publiques
   prennent avant la personne leurs compteurs de limite (`login_throttle`) et, pour la demande de code, le verrou de la clé de compte ;
   aucune fonction qui tient une personne ne touche ces lignes, donc aucun chemin inverse (hiérarchie : limites et clé de compte, foyer,
-  invitation, personne, lignes). `efface_mes_donnees` (prend le foyer, jamais la personne) et la cascade de `delete_my_account` restent
-  hors règle jusqu'à S14, qui leur donne les trois verrous et empêche une session après la suppression du profil. Tout code qui ouvre une session, en ferme
+  invitation, personne, lignes). `efface_mes_donnees` prend les trois verrous (0171, § 4.11) ; la cascade de `delete_my_account` s'exécute sous
+  celui de la personne. Tout code qui ouvre une session, en ferme
   plusieurs, révoque ou consomme un code, ajoute ou retire une clé ou supprime un compte prend d'abord la personne. `cree_session`,
   `ferme_les_autres_sessions`, `ferme_les_autres_appareils`, `fait_tourner_et_ferme_les_autres` et
   `confirme_le_changement_de_mot_de_passe` (retirée avec S15) la prennent **avant toute écriture** ; les quatre fonctions de réauthentification de 0160
@@ -436,7 +436,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   encore d'identifiant de transaction). `ferme_les_autres_sessions` et `ferme_les_autres_appareils` **révoquent aussi les codes en attente**
   de la personne : un code demandé avant la fermeture ne rouvre rien après. Un test d'architecture lit les migrations : toute fonction qui
   écrit `login_session.revoked_at` ou supprime des lignes de `login_session` appelle `verrouille_la_personne`, sauf quatre exceptions écrites
-  avec leur raison (`ferme_session`, `ferme_un_appareil` : une seule session désignée ; la purge ; `efface_mes_donnees` jusqu'à S14).
+  avec leur raison (`ferme_session`, `ferme_un_appareil` : une seule session désignée ; la purge).
 - **L'activité d'une session (amendement A2).** `private.session_valide` écrivait `last_seen_at` en tenant la ligne jusqu'à la fin de la
   requête, **avant** que la route prenne la personne ou le foyer : deux onglets d'un même navigateur s'interbloquent (`40P01`) et l'ordre
   foyer, invitation, personne serait inversé. Désormais `Base.session` **lit** la session sans écrire ni verrouiller (`lit_la_session`, qui dit si
@@ -491,19 +491,12 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   ferait un `40P01` avec elle ; la suppression d'un compte par Auth tient le compte puis supprime le code en cascade, donc le code se
   prend après le compte. Testé par deux courses déterministes (B attend sans tenir de ligne ; A supprime la session puis le compte
   pendant que B attend : aucun cycle, B est refusé), chacune casse sans l'ordre.
-- **Risques acceptés (dits, pas résolus ici).** (1) `efface_mes_donnees` (0145) ne prend pas le verrou de personne avant S14 (0156) : une
-  vérification qui a lu « peut entrer » avant l'effacement peut insérer sa session après lui (la clé étrangère vise `auth.users`, pas le
-  profil), avec un événement `connexion_par_code` portant la clé de compte ; elle meurt à la suppression d'Auth. Même défaut que
-  `cree_session` aujourd'hui ; **S14 le ferme et reçoit le test de course** (S7b ne doit pas précéder S14 en production sans le savoir).
+- **Risques acceptés (dits, pas résolus ici).** (1) *(fermé par S14, 0171)* `efface_mes_donnees` prend le verrou de personne avant d'effacer : une vérification qui attendait derrière lui est refusée (la personne n'a plus de profil, ou est dans `compte_a_supprimer`), sans session ; testé par une course (`tests/integration/test_suppression_acces.py`).
   (2) Un faux code présenté avec la session d'une autre personne attend le verrou de celle-ci pour une vraie ligne et pas pour une ligne
   factice : il faut déjà détenir un cookie valide de cette personne. (3) `demande_un_code` rend le même `code_request_id` pendant 60 s :
   qui connaît l'adresse peut brûler les 5 essais du code en cours ; la victime redemande après 60 s (même nature que le blocage du compte).
   (4) `personne_peut_entrer` compare le bannissement à `now()` : la variante à horloge n'y est pas fidèle (sans effet en production).
-  (5) Reste un cycle avec la suppression d'un compte par Auth : `login_session.person_id` référence `auth.users` en `on delete cascade`
-  (0133) ; Auth tient la ligne `auth.users` puis doit verrouiller les sessions pour la cascade, alors que la vérification tient la session
-  présentée (`for update`) puis demande `auth.users` (`key share`). Si la même personne se connecte en présentant une session valide à
-  l'instant où Auth supprime son compte : `40P01`. Issue : un `503` réessayable, aucune donnée abîmée. **S14 le ferme** en faisant prendre le
-  verrou de personne à toute suppression avant l'appel à Auth.
+  (5) *(fermé par S14, 0171)* Le cycle avec la suppression d'un compte par Auth (`login_session` en cascade depuis `auth.users`) ne se forme plus : Auth ne supprime `auth.users` qu'après `efface_mes_donnees`, qui a pris le verrou de personne et supprimé toutes les sessions ; une connexion qui arrive ensuite est refusée avant d'écrire une ligne de session.
   Une erreur de la base (CHECK) recopie la ligne dans son `DETAIL` : `erreurs_base.py` ne l'écrit jamais.
 - **Expand seulement.** `cree_session` garde sa signature et son corps (le code déjà déployé l'appelle) ; `ouvre_la_session` a un nom neuf
   et en répète le corps jusqu'à S15, qui retire `cree_session`.
@@ -789,7 +782,7 @@ code, profil, session, événements. `429` + `Retry-After`.
   reprennent jamais ensemble ; le perdant reçoit `503` + `Retry-After` (réessayer), pas un `409`. Seul le propriétaire la libère.
 - **Courses sur un même lien** : un seul `201` ; les autres reçoivent `410` (lien déjà utilisé) ou, si la réservation de l'adresse
   est encore prise, `503` à réessayer.
-- **Compte en suppression** : `503` + `Retry-After` (la colonne `en_suppression` est fixe tant que S14 n'existe pas).
+- **Compte en suppression** : `503` + `Retry-After` (`en_suppression` vient de `compte_a_supprimer`, § 4.11).
 - **Énumération d'adresses** : le `409` n'est rendu qu'à qui détient un lien valide (et la preuve de boîte quand l'hôte le détient),
   au plus 10 essais par lien et 30 par IP en 15 min ; un jeton inconnu rend toujours `404`. **Risque accepté** : le lien du mail
   transféré révèle à qui le tient si l'adresse a déjà un compte (`409 compte_existant`), puisque seul le lien de secours exige un
@@ -801,7 +794,7 @@ code, profil, session, événements. `429` + `Retry-After`.
 - **Fonctions de 0.4 restantes** (`consomme_invitation`, `rend_invitation`, `termine_invitation`, `compte_pour_email`, `etat_invitation`) :
   plus aucun code ne les appelle ; elles partent en S15.
 
-### 4.11 Effacer ses données et supprimer son compte (0.4 T14a, migration 0145 ; route T14b : `api/moi.py`)
+### 4.11 Effacer ses données et supprimer son compte (0.4 T14a, migration 0145 ; route T14b : `api/moi.py` ; 0.4bis S14, migration 0171 : `security/suppressions.py`, `api/internes.py`, `ops/finit_les_suppressions.py`)
 
 - **`public.efface_mes_donnees()`** : le corps de l'ancienne `delete_my_account()` sans la suppression de
   `auth.users` (foyer verrouillé d'abord, charges propres retirées, saisies, comptes perso, profil, foyer du dernier
@@ -819,8 +812,7 @@ code, profil, session, événements. `429` + `Retry-After`.
 - **`delete_my_account()`** (appli en ligne) : même signature, mêmes droits, même effet ; appelle `efface_mes_donnees()` puis
   supprime `auth.users`. Risque accepté : `efface_mes_donnees` est appelable directement (PostgREST) par une personne
   connectée, sans réauthentification ; elle n'y gagne que ce qu'elle obtiendrait déjà par `delete_my_account`, et le compte
-  Auth reste (depuis S7 elle ne peut plus se reconnecter : sans profil, pas d'entrée par code, A1 ; S14 apporte `compte_a_supprimer`,
-  la route interne signée et le script d'exploitation). La garde de réauth est celle de la route (T14b).
+  Auth est alors terminé par la route interne (S14). La garde de réauth est celle de la route (T14b).
 - **Résidus connus** (hors de la fonction) : `auth.audit_log_entries` (journal de GoTrue : `actor_id`, adresse et IP ; ni la
   fonction ni la suppression d'`auth.users` n'y touchent, à traiter côté Auth) et `auth.flow_state.user_id` ; `login_throttle`
   (clés HMAC de compte, purgées à l'échéance, pas à la suppression ; un couple (compte, IP) connu, pseudonyme : 30 jours après son
@@ -835,14 +827,54 @@ code, profil, session, événements. `429` + `Retry-After`.
   n'est pas validé, cette suppression l'attendrait, et lui attendrait Auth. Écart assumé à B4 (une transaction par
   requête quand c'est possible : ici ce ne l'est pas). Auth ne répond pas : `503 suppression_incomplete` AVEC le cookie vidé
   (la session n'existe plus) ; données et sessions sont parties, le compte Auth reste ; **depuis S7 la personne ne peut plus se reconnecter** (A1) : le compte Auth
-  orphelin attend S14 (`compte_a_supprimer`, amendement 12) ; avant S14 il faut un geste d'exploitation ; elle se reconnectait et recommençait
-  (l'effacement se rejoue sans erreur et n'écrit pas un second `compte_supprime`). `deleteUser` sur `404 user_not_found` vaut
+  orphelin est inscrit dans `compte_a_supprimer` et sa suppression se termine seule (ci-dessous). `deleteUser` sur `404 user_not_found` vaut
   succès ; un `404` d'une autre origine, non. L'événement `compte_supprime` est écrit par `efface_mes_donnees`, pas par la
   route ; sa `person_id` passe à null quand `auth.users` disparaît. Un journal ne reçoit jamais mot de passe ni jeton.
   Pas d'`Idempotency-Key` : `idempotency_key.person_id` référence le profil, que la route vient d'effacer (clé étrangère
   violée à l'enregistrement de la réponse) ; un second `DELETE` avec le même cookie rend `401`. Tests :
   `tests/integration/test_suppression_route.py` ; mutations rejouées : sans garde de réauth, sans effacement, sans appel à
   Auth, et effacement dans la transaction de session (le `503` annule alors l'effacement) font chacun échouer un test.
+
+- **0.4bis S14 (migration 0171) : l'accès part avec les données.** `public.efface_mes_donnees()` garde sa signature, ses droits et son effet sur
+  les tables de l'appli ; son corps est éclaté (A6) : `private.revoque_les_liens_de` (révoque les liens en attente de la personne,
+  efface prénom et adresse de l'invité sur tous ses liens, supprime les codes d'invitation de ces liens : **avant** la suppression du profil,
+  car `invite_link.created_by` passe à `null` avec lui), `private.sort_du_foyer` (les lignes 141 à 237 de 0145, `v_uid := p_person`),
+  `private.efface_le_compte(p_person, p_existait)` (verrou de personne, clés du journal, sessions de l'API puis de GoTrue, **puis** codes de
+  connexion, défis, clés d'accès, identifiant WebAuthn, lignes d'idempotence ; inscription dans `compte_a_supprimer` ; événement
+  `compte_supprime`). Les **trois verrous** se prennent dans l'ordre foyer, invitation du foyer (celui de `cree_invitation_par_mail`),
+  personne ; une connexion par code ou par clé, un enregistrement de clé ou une acceptation qui attendait derrière est refusé.
+  Une création de lien par l'hôte pendant sa suppression échoue sur la clé étrangère (`created_by`), jamais un lien valable.
+- **`compte_a_supprimer`** : `person_id` (clé étrangère vers `auth.users`, en cascade) et `created_at` ; ni adresse ni nom ; RLS forcée,
+  aucun droit. **L'inscription se fait dans la transaction de l'effacement** (écart au plan, qui la faisait faire à la route : un arrêt
+  entre l'effacement et l'inscription ne laisse ainsi aucun compte sans reprise ; la reprise des effacements faits en direct par PostgREST
+  est aussi couverte). La ligne part avec le compte Auth. Une personne inscrite **n'entre plus** (`personne_peut_entrer`, y compris si un profil
+  est recréé) et n'est **pas reprise** par une invitation (`compte_pour_acceptation.en_suppression`, `503` + `Retry-After`).
+- **La fin de la suppression.** `DELETE /me` rend `503 suppression_incomplete` si Auth échoue (« Tes données sont effacées ; la
+  suppression de ton adresse sera terminée automatiquement. »). `POST /internal/accounts/deletions` (signée, § 3.10 ; `security/suppressions.py`,
+  contexte service ; corps vide ; réponse `{"deleted", "failed"}`) reprend les 50 plus anciennes inscrites et supprime leur compte Auth
+  (`404 user_not_found` vaut succès) ; elle se rejoue sans effet. Tant qu'aucune tâche `pg_cron` ne la lance (0.7), l'exploitation lance
+  `ops/finit_les_suppressions.py <adresse de l'API>` (secret interne dans l'environnement) le jour d'une panne d'Auth, puis chaque jour tant
+  que `compte_a_supprimer` n'est pas vide (RGPD, art. 17). `docs/exploitation.md` le dit.
+- **Aucun profil ne renaît pour une personne inscrite.** Un déclencheur `before insert` sur `user_profile`
+  (`private.refuse_un_profil_en_suppression`, `55000`) refuse tout profil dont la personne est dans `compte_a_supprimer` : acceptation d'une
+  invitation qui attendait derrière la suppression, `create_household`, Edge Function de l'appli en ligne. Le `503` de l'acceptation s'ensuit.
+  `efface_mes_donnees` relit le foyer après avoir pris les verrous (`40001` s'il a changé). Le prénom que l'hôte avait saisi pour la personne
+  part aussi du lien qu'elle a accepté.
+- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) restent attachées à la place vide
+  après le départ, et passent à l'arrivant ; c'est le choix du Budget (`test_un_depart_garde_la_place_et_les_charges`) à trancher avec lui ;
+  (2) la table `public.invitation` de l'appli en ligne (0032) garde l'adresse invitée, dans le foyer qui reste : contraction de 0.8 ;
+  (3) la suppression du dernier membre efface le foyer sans supprimer d'abord `budget_transfer_deduction` : latent tant qu'aucun code n'en écrit
+  (C16 le prouve par un test) ; (4) `public.mon_identifiant_webauthn` peut créer un identifiant pseudonyme pour une personne qui vient d'être inscrite
+  (il part avec `auth.users`, l'enregistrement de la clé est refusé) ; (5) le message du `503` promet une fin « automatique » : tant que la tâche
+  `pg_cron` de 0.7 n'existe pas, c'est `ops/finit_les_suppressions.py` ; la tâche doit être posée avant la mise en ligne ; (6) un passage traite
+  50 comptes, les plus anciens d'abord, et s'arrête à la première panne d'Auth : cinquante échecs permanents affameraient les suivants.
+- **Budget** (amendement 33) : supprimer le profil détache la place du Budget (`person_id` à `null`) ; les gardes de 0162 et 0166 effacent alors
+  revenu, accords et nom de la place, le revenu de la baseline et celui des propositions ; testé par `efface_mes_donnees`
+  (`tests/integration/test_suppression_acces.py`). Les mois gelés gardent le fait comptable (spec Budget).
+- **Plafond de codes d'invitation.** `demande_un_code_d_invitation` (redéfinie) refuse un sixième code par lien en 24 heures (état `plafond`,
+  `429` + `Retry-After: 3600`) : sans cela l'hôte, qui détient le jeton du lien de secours, demandait un code par minute (cinq essais chacun) et
+  devinait celui de l'invité en quelques jours. **Risque accepté** : le même hôte peut brûler les cinq codes d'un lien et empêcher l'invité
+  d'accepter ; il peut déjà retirer l'invitation, ce n'est donc pas un pouvoir de plus.
 
 ### 4.12 L'interface d'envoi des mails (0.4bis S3 ; code : `infra/mails.py`, `infra/mails_textes.py`)
 
@@ -1035,9 +1067,8 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
 - **Fermer toutes les sessions ne retire pas les clés** (la clé est un facteur de la personne, pas de la session) : S10 les liste et les supprime.
   Ce qui est fermé ici, c'est l'**enregistrement en vol** : une session volée qui lance l'enregistrement puis une fermeture de toutes les sessions
   ne laissent pas la clé de l'attaquant (course testée, A tient le verrou, B est refusé `401` ou `session_perimee`, aucune clé).
-- **Risque accepté, comme § 4.15 (1)** : `efface_mes_donnees` (0145) ne prend pas le verrou de personne avant S14 (0156) ; un enregistrement qui a
-  lu « peut entrer » avant l'effacement peut écrire sa clé après lui (la clé étrangère vise `webauthn_user` puis `auth.users`). Elle meurt avec le
-  compte Auth. **S14 efface codes, défis, clés et identifiant sous les trois verrous.**
+- **Fermé par S14 (0171)** : `efface_mes_donnees` prend les trois verrous, puis efface codes, défis, clés et identifiant ; un enregistrement qui
+  attendait derrière lui relit la session sous le verrou et est refusé.
 - **Limites dites.** (1) Une clé publique COSE de plus de 1 Kio est refusée **en Python** (`422 cle_refusee`), comme la contrainte de la table ; la RSA de
   4096 bits en fait environ 550. (2) Le nom refuse les catégories Unicode C* et les séparateurs de ligne ou de paragraphe, **pas** les caractères « blancs » des
   catégories Lo, So et Mn (U+3164, U+2800, U+115F…) : un nom peut s'afficher vide, à la seule personne qui l'a choisi ; les émojis à ZWJ (Cf) sont refusés.
@@ -1087,7 +1118,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
 - **Journaux** : jamais le défi, l'assertion, l'identifiant de clé (testé par `caplog` sur un refus et un succès) ; un refus écrit `type_de_la_cause` seul.
 - **Limites dites.** (1) Le refus d'une clé inconnue ne vérifie pas de signature et ne prend aucun verrou : il est plus court de quelques millisecondes qu'un
   refus de signature fausse ; un identifiant de clé (16 octets au moins, au hasard) ne se devine pas. (2) `GET /me/sessions` rend `opened_with` depuis S10 (§ 4.18). (3) Une session ouverte par clé se ferme avec la clé depuis S10 (§ 4.18) ;
-  `efface_mes_donnees` ne prend pas encore le verrou de personne ni ne ferme les clés avant S14. (4) Le plafond de 5 000 défis vivants
+  `efface_mes_donnees` prend le verrou de personne et efface les clés depuis S14 (0171). (4) Le plafond de 5 000 défis vivants
   est global : environ 84 IP (ou /64) à 60 défis par 15 minutes le saturent, et toute la connexion par clé répond alors `429` pendant 60 s (le code par mail reste) ;
   risque accepté par le plan, l'alerte `plafond atteint` est journalisée. (5) Le créneau `cle_ip` se prend avant même la forme de la réponse et n'est pas rendu après un
   succès : 20 requêtes triviales, ou 20 connexions réussies derrière une même IP (NAT), bloquent la connexion par clé de cette IP de 15 minutes à 1 h (risque 6). Il se
@@ -1128,9 +1159,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   nomment pas la clé qui a ouvert une session.
 - **Limites dites.** (1) Une session ouverte par une clé qu'on retire en même temps qu'une connexion se croise par le même verrou : l'une des deux issues
   seulement existe (testé dans un sens par `test_course_suppression_de_cle.py`, l'autre par la session posée sous le verrou). (2) **Course avec la
-  suppression de compte, non couverte avant S14** : `delete_my_account` (0145) ne prend pas le verrou de personne ; une suppression de clé qui attend
-  derrière elle relit des sessions effacées puis écrit son événement sur un compte disparu (clé étrangère, erreur et non refus). S14 prend le verrou en
-  premier dans `efface_mes_donnees` (amendement 28) et ajoute alors la course et le test « les sessions de la clé tombent avec le compte ». (3) Les
+  suppression de compte, fermée par S14 (0171)** : `efface_mes_donnees` prend le verrou de personne en premier (amendement 28), ferme les sessions avant de supprimer les clés (une session née d'une clé tombe avec elle) ; une suppression de clé qui attend derrière lui est refusée. (3) Les
   événements `session_fermee` d'une suppression portent la session fermée, `cle_supprimee` porte la session qui a supprimé, jamais l'identifiant de la clé.
   (4) `now()` est l'heure de début de transaction : une suppression restée en attente du verrou juge la preuve de 300 s à l'heure d'avant l'attente (même
   comportement que l'enregistrement). (5) Le `PATCH` garde l'`Idempotency-Key` de la spec § 3.5 (une réponse gardée 24 h) : un rejeu après la suppression de
@@ -1204,7 +1233,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   plus de sept jours ; le retrait l'efface aussitôt (0164) et `termine_invitation` aussi (l'acceptation de 0.4, jusqu'à S13 qui
   écrira son propre chemin) ; le prénom reste jusqu'à la purge du lien (30 jours après la fin de vie). Sous-traitant : Scaleway
   TEM, qui reçoit l'adresse, le prénom de l'invité (corps) et celui de l'hôte (objet et corps) : voir § 4.12. À la suppression du
-  compte de l'hôte, ses invitations en attente restent jusqu'à leur échéance (14 jours au plus) : S14 les révoque (A6).
+  compte de l'hôte, `efface_mes_donnees` révoque ses invitations en attente et efface le prénom et l'adresse de l'invité de tous ses liens (§ 4.11).
 - **Échéance** : le `CHECK` d'`expires_at` passe de 7 à 56 jours (sept jours de vie, trois renvois, sept jours de grâce où le lien
   échu reste renvoyable, de la marge) ; un lien neuf vit toujours sept jours. Un renvoi ou un lien de secours qui prolongerait
   au-delà de 56 jours de vie est refusé (`409 invitation_terminee`) : le `CHECK` ne lève jamais une erreur de base.
@@ -1256,8 +1285,8 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
 - **Lecture sans effet.** `lit_une_invitation` ne pose ni `opened_at` ni compteur ; elle rend le foyer, `delivered_by_host` et
   `foyer_complet`, jamais l'adresse. Un lien valide sans adresse se lit `inconnue`.
 - **Le compte de l'adresse.** `compte_pour_acceptation` (nom neuf : `compte_pour_invitation` de 0089 sert l'appli en ligne) : un
-  compte avec profil ou `externe` (SSO, anonyme, autre fournisseur, banni, supprimé) n'est jamais repris ; `en_suppression` reste
-  faux tant que la suppression de compte en deux temps n'existe pas.
+  compte avec profil ou `externe` (SSO, anonyme, autre fournisseur, banni, supprimé) n'est jamais repris ; `en_suppression` vaut vrai pour une personne inscrite dans
+  `compte_a_supprimer` (0171).
 - **Droits.** Les cinq fonctions publiques sont à `service_role` seul ; les variantes à horloge sont fermées.
 
 **`accepte_invitation` (S13b, migration 0168).** Auth a déjà créé ou repris le compte (appel externe, avant la transaction) ;
@@ -1283,3 +1312,11 @@ code. Ni le jeton, ni l'adresse, ni le code n'entrent dans un journal.
 ### 4.23 `GET /me/budget` écrit la première fois d'un mois (voie Cœur C5, migration 0169)
 
 `public.budget_etat()` est `security definer`, sans paramètre : la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Elle ouvre le mois courant (et prépare le suivant si le calendrier a manqué le jour de préparation) : c'est une lecture qui écrit, ce que fait déjà `pg_cron` chaque heure, à l'instant du serveur, sous le verrou du foyer, sans que l'appelant en choisisse rien. Elle échappe donc à la garde d'origine des méthodes qui écrivent ; l'effet est idempotent et borné au mois courant. Le verrou n'est pris que si l'ouverture peut aboutir. Un échec d'ouverture n'empêche pas la lecture (un `warning` sans libellé ni prénom). `private.etat_monde_budget(p_person, p_household, …)` n'est exécutable par aucun rôle : son futur appelant doit tirer la personne et le foyer de `auth.uid()` et `current_household()`.
+
+### 4.25 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
+
+- **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
+- **Vol d'abonnement** : l'adresse d'un autre ne se reprend qu'avec son triplet complet (adresse, `p256dh`, `auth`) ; sinon `conflit`, et rien n'est supprimé chez l'autre. Cinq abonnements par personne au plus, tenus sous simultanéité (verrous de l'adresse puis des personnes, dans l'ordre des UUID, et de la session).
+- **Appareil prêté** : l'abonnement meurt avec sa session (déclencheur sur `revoked_at`, cascade à la suppression). Une session échue n'est pas révoquée : l'envoi ne retient que les sessions non révoquées et non échues.
+- **SSRF** : la base ne fait que borner la forme de l'adresse (`https`, sans identifiants) ; la liste blanche des services de push est celle de N2a, vérifiée de nouveau avant chaque envoi (N4b), sans suivre de redirection.
+- **Réglages** : un interrupteur par monde, sans donnée sensible ; supprimé avec le compte par `private.efface_les_donnees_push` et, en secours, par la cascade.
