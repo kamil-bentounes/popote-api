@@ -43,6 +43,11 @@ class Coffre:
     def __repr__(self) -> str:
         return "Coffre(...)"
 
+    @property
+    def id_courant(self) -> int:
+        """La clé de tout nouveau chiffré : la base la garde à côté (`key_id`) pour la rotation."""
+        return self._id_courant
+
     def chiffre(self, clair: bytes, contexte: bytes) -> bytes:
         nonce = os.urandom(TAILLE_DU_NONCE)
         entete = bytes([VERSION, self._id_courant])
