@@ -1,0 +1,118 @@
+{
+  "description": "Dosage d'une habitude (plan « Aujourd'hui », § Le dosage). Joué par tests/unit/test_dosage.py, copié dans popote-web pour que « − » et « + » recalculent à l'identique. Nombres décimaux en texte (exacts) ; remaining_energy = objectif d'énergie moins l'énergie du jour, null sans objectif.",
+  "vecteurs": [
+    {
+      "cas": "l'exemple de la spec : Sam, 280 kcal restants, tombe juste",
+      "remaining_energy": 280,
+      "lines": [
+        {"name": "Fromage blanc", "unit": "pot", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "80", "protein_100g": "8"},
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "adjusted", "fits": true, "quantities": ["2", "30"], "kcal": [160, 120], "protein_g": ["16.0", "3.0"], "total_kcal": 280, "total_protein": "19.0"}
+    },
+    {
+      "cas": "sans objectif d'énergie : l'habitude",
+      "remaining_energy": null,
+      "lines": [
+        {"name": "Fromage blanc", "unit": "pot", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "80", "protein_100g": "8"},
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "usual", "fits": true, "quantities": ["2", "40"], "kcal": [160, 160], "protein_g": ["16.0", "4.0"], "total_kcal": 320, "total_protein": "20.0"}
+    },
+    {
+      "cas": "rien ne reste : l'habitude, qui ne tient pas",
+      "remaining_energy": 0,
+      "lines": [
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "usual", "fits": false, "quantities": ["40"], "kcal": [160], "protein_g": ["4.0"], "total_kcal": 160, "total_protein": "4.0"}
+    },
+    {
+      "cas": "journée déjà dépassée : l'habitude, qui ne tient pas",
+      "remaining_energy": -150,
+      "lines": [
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "usual", "fits": false, "quantities": ["40"], "kcal": [160], "protein_g": ["4.0"], "total_kcal": 160, "total_protein": "4.0"}
+    },
+    {
+      "cas": "une seule ligne au gramme",
+      "remaining_energy": 100,
+      "lines": [
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "adjusted", "fits": true, "quantities": ["25"], "kcal": [100], "protein_g": ["2.5"], "total_kcal": 100, "total_protein": "2.5"}
+    },
+    {
+      "cas": "il reste plus que l'habitude : jamais plus que l'habitude",
+      "remaining_energy": 1000,
+      "lines": [
+        {"name": "Fromage blanc", "unit": "pot", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "80", "protein_100g": "8"},
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "usual", "fits": true, "quantities": ["2", "40"], "kcal": [160, 160], "protein_g": ["16.0", "4.0"], "total_kcal": 320, "total_protein": "20.0"}
+    },
+    {
+      "cas": "il reste exactement l'habitude",
+      "remaining_energy": 320,
+      "lines": [
+        {"name": "Fromage blanc", "unit": "pot", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "80", "protein_100g": "8"},
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "usual", "fits": true, "quantities": ["2", "40"], "kcal": [160, 160], "protein_g": ["16.0", "4.0"], "total_kcal": 320, "total_protein": "20.0"}
+    },
+    {
+      "cas": "même un pas de chaque dépasse : le minimum, jamais zéro",
+      "remaining_energy": 99,
+      "lines": [
+        {"name": "Fromage blanc", "unit": "pot", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "80", "protein_100g": "8"},
+        {"name": "Granola", "unit": "g", "mode": "gram", "usual_quantity": "40", "unit_g": "1", "kcal_100g": "400", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "minimum", "fits": false, "quantities": ["1", "5"], "kcal": [80, 20], "protein_g": ["8.0", "0.5"], "total_kcal": 100, "total_protein": "8.5"}
+    },
+    {
+      "cas": "même énergie : la plus riche en protéines, même plus loin de l'habitude",
+      "remaining_energy": 300,
+      "lines": [
+        {"name": "Biscuit", "unit": "paquet", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "100", "protein_100g": "0"},
+        {"name": "Poudre protéinée", "unit": "g", "mode": "gram", "usual_quantity": "100", "unit_g": "1", "kcal_100g": "400", "protein_100g": "80"}
+      ],
+      "expected": {"mode": "adjusted", "fits": true, "quantities": ["1", "50"], "kcal": [100, 200], "protein_g": ["0.0", "40.0"], "total_kcal": 300, "total_protein": "40.0"}
+    },
+    {
+      "cas": "même énergie et mêmes protéines : le plus proche de l'habitude",
+      "remaining_energy": 300,
+      "lines": [
+        {"name": "Biscuit", "unit": "paquet", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "100", "protein_100g": "0"},
+        {"name": "Sucre", "unit": "g", "mode": "gram", "usual_quantity": "100", "unit_g": "1", "kcal_100g": "400", "protein_100g": "0"}
+      ],
+      "expected": {"mode": "adjusted", "fits": true, "quantities": ["2", "25"], "kcal": [200, 100], "protein_g": ["0.0", "0.0"], "total_kcal": 300, "total_protein": "0.0"}
+    },
+    {
+      "cas": "égalité parfaite : la première ligne de l'habitude garde le plus",
+      "remaining_energy": 300,
+      "lines": [
+        {"name": "Biscuit", "unit": "paquet", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "100", "protein_100g": "0"},
+        {"name": "Gaufre", "unit": "paquet", "mode": "unit", "usual_quantity": "2", "unit_g": "100", "kcal_100g": "100", "protein_100g": "0"}
+      ],
+      "expected": {"mode": "adjusted", "fits": true, "quantities": ["2", "1"], "kcal": [200, 100], "protein_g": ["0.0", "0.0"], "total_kcal": 300, "total_protein": "0.0"}
+    },
+    {
+      "cas": "12,5 g de protéines, au dixième exact",
+      "remaining_energy": null,
+      "lines": [
+        {"name": "Skyr", "unit": "pot", "mode": "unit", "usual_quantity": "1", "unit_g": "125", "kcal_100g": "100", "protein_100g": "10"}
+      ],
+      "expected": {"mode": "usual", "fits": true, "quantities": ["1"], "kcal": [125], "protein_g": ["12.5"], "total_kcal": 125, "total_protein": "12.5"}
+    },
+    {
+      "cas": "les totaux additionnent les lignes arrondies, comme la journée",
+      "remaining_energy": null,
+      "lines": [
+        {"name": "Épices", "unit": "g", "mode": "gram", "usual_quantity": "5", "unit_g": "1", "kcal_100g": "9", "protein_100g": "0"},
+        {"name": "Herbes", "unit": "g", "mode": "gram", "usual_quantity": "5", "unit_g": "1", "kcal_100g": "9", "protein_100g": "0"}
+      ],
+      "expected": {"mode": "usual", "fits": true, "quantities": ["5", "5"], "kcal": [0, 0], "protein_g": ["0.0", "0.0"], "total_kcal": 0, "total_protein": "0.0"}
+    }
+  ]
+}
