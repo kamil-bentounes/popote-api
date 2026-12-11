@@ -17,10 +17,18 @@ from popote_api.security.journal_securite import Evenement
 
 pytestmark = pytest.mark.integration
 
-MAINTENANT = datetime.now(UTC) + timedelta(minutes=1)  # après les `now()` des lignes écrites par le test
+# Après les `now()` des lignes écrites par le test ; recalculé avant chaque test (`_maintenant`) : la suite
+# d'intégration dure plusieurs minutes, une valeur prise à l'import laisserait les lignes neuves pas encore dues.
+MAINTENANT = datetime.now(UTC) + timedelta(minutes=1)
 PRISE = "select * from private.prend_les_mails(%s, %s, %s)"
 MET_EN_FILE = "select private.met_en_file(%s, %s, %s, %s::jsonb, %s, %s)"
 ETAT = "select state, attempts, next_attempt_at, claimed_until, provider_id, params, deadline_at, requeued_at from public.mail_outbox where id = %s"
+
+
+@pytest.fixture(autouse=True)
+def _maintenant() -> None:
+    global MAINTENANT
+    MAINTENANT = datetime.now(UTC) + timedelta(minutes=1)
 
 
 @pytest.fixture
@@ -282,8 +290,8 @@ class TestEcheance:
 
 
 class TestConfirmationEtEchec:
-    def prise(self, fabrique: Fabrique, identifiant: UUID, maintenant: datetime = MAINTENANT) -> UUID:
-        lignes = fabrique.admin.execute(PRISE, (10, None, maintenant)).fetchall()
+    def prise(self, fabrique: Fabrique, identifiant: UUID, maintenant: datetime | None = None) -> UUID:
+        lignes = fabrique.admin.execute(PRISE, (10, None, maintenant or MAINTENANT)).fetchall()
         (jeton,) = [ligne[4] for ligne in lignes if ligne[0] == identifiant]
         return UUID(str(jeton))
 
