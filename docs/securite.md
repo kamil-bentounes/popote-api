@@ -662,6 +662,19 @@ Une application par environnement chez Enable Banking (bac à sable, essai, prod
 lit rien de la prod. Le jeton dure 300 s, gardé 240 s, `iat` reculé de 10 s ; la clé, le jeton et l'identifiant
 d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un journal.
 
+#### La clé des notifications push (`src/popote_api/push/`, plan push N8)
+
+Posée sur l'essai par `ops/pose-les-cles-push.sh` (jamais affichée, jamais écrite sur le disque ; de la publique,
+le script ne montre que 8 caractères). Il éprouve d'abord, sur un conteneur jetable, que le `PATCH` des secrets
+complète la collection au lieu de la remplacer. Ensuite il relit les empreintes des autres secrets, et il refuse un
+conteneur dont `POPOTE_ENV` n'est pas `essai`.
+
+| Secret | Propriétaire | Objet | Échéance | Rotation |
+|---|---|---|---|---|
+| `POPOTE_VAPID_PRIVATE_KEY` (avec `POPOTE_VAPID_PUBLIC_KEY`, non secrète) | le propriétaire | signe les envois de push de l'essai (VAPID, RFC 8292) | 12 mois | `pose-les-cles-push.sh --tourne` : nouvelle paire ; les abonnements pris avec l'ancienne sont refusés par le service de push jusqu'au réabonnement du front à l'ouverture (N11) ; aucune donnée ne dépend d'elle |
+
+Une paire par environnement : celle de la prod est posée au jour J, avec ses propres variables.
+
 ### 7.5 Chaîne d'approvisionnement
 
 - Versions figées (`uv.lock`, `package-lock.json`), mises à jour hebdomadaires automatiques et relues ;
