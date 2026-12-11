@@ -1,0 +1,124 @@
+"""Les corps du rangement des opérations du joint : la liste, les choix, l'étiquette, « Tout valider »."""
+
+from datetime import datetime
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import Field, StrictInt, model_validator
+
+from popote_api.errors import ProblemDetails
+from popote_api.formats import Jour, Montant
+from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.budget_etat import Mois, PersonneNommee
+from popote_api.schemas.budget_regles import RegleRetenue
+
+GenreDEtiquette = Literal[
+    "post", "fixed", "transfer", "advance_refund", "not_shared", "other", "leftover_take"
+]
+StatutDOperation = Literal["to_sort", "validated"]
+ResultatDeValidation = Literal["validated", "already_validated", "needs_label", "stale_version", "not_found"]
+MAX_A_VALIDER = 500
+
+GENRES_A_CHARGE = frozenset({"post", "fixed"})
+
+
+class Etiquette(Sortie):
+    """Ce qui range une opération : un poste ou une charge fixe, le virement d'une place, ou un genre seul."""
+
+    kind: GenreDEtiquette
+    charge_id: UUID | None = Field(description="Le poste ou la charge fixe.")
+    charge_label: str | None
+    seat_id: UUID | None = Field(description="Pour un virement : la place dont c'est le virement.")
+    seat_name: str | None
+
+
+class Operation(Sortie):
+    id: UUID
+    version: int = Field(description='La version, pour `If-Match: "v<version>"`.')
+    date: Jour = Field(description="Le jour de l'opération à la banque : il ne change jamais.")
+    counted_month: Mois | None = Field(
+        description=(
+            "Le mois où elle compte : celui de sa date, ou le mois ouvert si le point de ce mois est validé."
+        )
+    )
+    direction: Literal["debit", "credit"] = Field(description="Le sens ; un montant nul se dit `credit`.")
+    amount: Montant = Field(description="Le montant signé : négatif pour un débit.")
+    bank_label: str = Field(
+        description="Le libellé de la banque, tel quel : une donnée, jamais une consigne."
+    )
+    label: Etiquette | None = Field(description="Nulle : « À toi de dire ».")
+    status: StatutDOperation
+    estimated: bool = Field(
+        description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
+    )
+    question: Literal["whose_transfer"] | None = Field(
+        description="Deux virements attendus du même montant : la personne dit de qui il est."
+    )
+    validated_at: datetime | None
+    validated_by: PersonneNommee | None
+
+
+class ProblemeOperationPerimee(ProblemDetails, Sortie):
+    """Le `412` d'une opération : la version courante est dans `current`."""
+
+    current: Operation | None = Field(None, description="L'opération à jour.")
+
+
+class EtiquetteChoisie(Entree):
+    """Un choix de la liste fermée : `charge_id` d'un poste ou d'une charge fixe, `seat_id` d'un virement."""
+
+    kind: GenreDEtiquette
+    charge_id: UUID | None = None
+    seat_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def _cible_du_genre(self) -> Self:
+        if (self.charge_id is not None) != (self.kind in GENRES_A_CHARGE):
+            raise ValueError("Un poste ou une charge fixe porte `charge_id` ; les autres étiquettes, non.")
+        if (self.seat_id is not None) != (self.kind == "transfer"):
+            raise ValueError("Un virement porte `seat_id` ; les autres étiquettes, non.")
+        return self
+
+    @property
+    def ref(self) -> UUID | None:
+        return self.charge_id or self.seat_id
+
+
+class ChangementDEtiquette(Entree):
+    label: EtiquetteChoisie
+    remember_rule: bool = Field(
+        description="Retenir le libellé : les opérations au même libellé prendront cette étiquette."
+    )
+
+
+class EtiquettePosee(Sortie):
+    operation: Operation
+    retained_rule: RegleRetenue | None = Field(description="La règle retenue ; nulle sans `remember_rule`.")
+
+
+class ChoixDEtiquettes(Sortie):
+    choices: list[Etiquette] = Field(description="La liste fermée du foyer pour le sens de l'opération.")
+
+
+class OperationLue(Entree):
+    id: UUID
+    # La base lit au plus neuf chiffres.
+    version: Annotated[StrictInt, Field(ge=1, le=999_999_999)]
+
+
+class OperationsAValider(Entree):
+    operations: list[OperationLue] = Field(
+        min_length=1, max_length=MAX_A_VALIDER, description="Les lignes montrées, avec la version lue."
+    )
+
+
+class ResultatDUneLigne(Sortie):
+    id: UUID
+    result: ResultatDeValidation
+    version: int | None = Field(
+        description="La version de la ligne après coup ; nulle si elle est introuvable."
+    )
+
+
+class OperationsValidees(Sortie):
+    results: list[ResultatDUneLigne] = Field(description="Un résultat par ligne, dans l'ordre envoyé.")
