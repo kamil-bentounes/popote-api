@@ -46,6 +46,7 @@ class Evenement(StrEnum):
     invitation_renvoyee = "invitation_renvoyee"
     mail_abandonne = "mail_abandonne"
     role_transfere = "role_transfere"
+    foyer_quitte = "foyer_quitte"
 
 
 async def journalise(
