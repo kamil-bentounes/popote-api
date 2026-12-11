@@ -11,9 +11,19 @@ from typing import Any
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
-import httpx
 import pytest
-from _banque_http import RETOUR, Banque, banque, cle  # noqa: F401
+from _banque_http import (  # noqa: F401
+    ACCORDS,
+    BANQUE_D_EXEMPLE,
+    RETOUR,
+    Banque,
+    appuie,
+    avec_un_budget,
+    banque,
+    cle,
+    connexion,
+    nouvel_accord,
+)
 from _budget_http import SETUP, Acteur, Monde, monde  # noqa: F401
 
 from popote_api.infra.banque import BanqueDeLaListe, Demarrage
@@ -22,43 +32,7 @@ from popote_api.infra.banque_fabrique import DispositifBancaire
 pytestmark = pytest.mark.integration
 
 BANQUES = "/api/v1/budget/banks"
-ACCORDS = "/api/v1/budget/bank-authorizations"
-BANQUE_D_EXEMPLE = {"name": "Banque d'exemple", "country": "FR"}
 GROUPE = "Groupe d'exemple"
-
-
-async def appuie(banque: Banque, bouton: str) -> None:
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=banque.faux.app), base_url="http://faux"
-    ) as brut:
-        jeton = banque.client._signataire.jeton()
-        assert (await brut.post(bouton, headers={"Authorization": f"Bearer {jeton}"})).is_success
-
-
-async def avec_un_budget(*acteurs: Acteur) -> None:
-    """Le brouillon lu crée le plan et la place : un accord ne se donne que dans un budget."""
-    for acteur in acteurs:
-        assert (await acteur.lit(SETUP)).status_code == 200
-
-
-def nouvel_accord(usage: str = "joint", **plus: Any) -> dict[str, Any]:
-    return {"id": str(uuid4()), "purpose": "new", "account_use": usage, "aspsp": BANQUE_D_EXEMPLE} | plus
-
-
-def connexion(monde: Monde, donneur: Acteur, usage: str = "joint", etat: str = "reading") -> UUID:
-    admin = monde.fabrique.admin
-    ligne = admin.execute(
-        "select household_id from public.user_profile where id = %s", (donneur.id,)
-    ).fetchone()
-    assert ligne is not None
-    identifiant = uuid4()
-    admin.execute(
-        "insert into public.budget_bank_connection (id, household_id, granted_by, account_use, aspsp_name,"
-        " aspsp_country, state, valid_until)"
-        " values (%s, %s, %s, %s, %s, 'FR', %s, now() + interval '90 days')",
-        (identifiant, ligne[0], donneur.id, usage, BANQUE_D_EXEMPLE["name"], etat),
-    )
-    return identifiant
 
 
 def demandes(monde: Monde) -> list[tuple[Any, ...]]:

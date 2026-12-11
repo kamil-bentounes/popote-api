@@ -56,9 +56,10 @@ def test_les_fonctions_se_gardent_en_security_definer_sans_chemin(foyers: Foyers
         "select proname, prosecdef, proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
         " where proname like 'budget\\_%%' and proname in ("
         "'budget_demarre_un_accord','budget_prend_la_demande','budget_termine_la_demande',"
-        "'budget_secret_du_candidat','budget_secret_de_fermeture','budget_choisit_les_comptes')"
+        "'budget_secret_du_candidat','budget_secret_de_fermeture','budget_choisit_les_comptes',"
+        "'budget_identites_branchees','budget_ecarte_la_demande')"
     ).fetchall()
-    assert len(lignes) == 6
+    assert len(lignes) == 8
     for nom, definer, config in lignes:
         assert definer is True and config == ['search_path=""'], nom
 

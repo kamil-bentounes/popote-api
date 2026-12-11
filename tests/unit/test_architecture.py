@@ -39,6 +39,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
     # est appelée entre deux transactions, jamais dans l'une d'elles (K5c).
     "api/budget_lecture.py",
+    # Le retour de la banque est public : prendre et terminer la demande sont réservés à `popote_api`, qui
+    # rattache la session du cookie à la demande ; l'échange a lieu entre les deux transactions (K4b).
+    "security/retour_banque.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

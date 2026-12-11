@@ -78,6 +78,7 @@ def _json(corps: Any, statut: int = 200) -> httpx.Response:
 
 
 ACCES = {"valid_until": "2027-01-01T12:00:00+00:00"}
+ASPSP = {"name": "Caisse test", "country": "FR"}
 COMPTE = {
     "uid": UID,
     "account_id": {"iban": "FR7630006000011234567890189"},
@@ -188,6 +189,7 @@ async def test_echange_garde_les_quatre_derniers_chiffres_et_jamais_l_iban(
         lambda r: _json(
             {
                 "session_id": SESSION,
+                "aspsp": ASPSP,
                 "accounts": [COMPTE],
                 "access": {"valid_until": "2027-01-01T12:00:00+00:00"},
                 "psu_type": "personal",
@@ -198,6 +200,7 @@ async def test_echange_garde_les_quatre_derniers_chiffres_et_jamais_l_iban(
     assert json.loads(c.requetes[0].content) == {"code": "code-1"}
     assert session.session_id == SESSION
     assert session.valid_until == datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
+    assert (session.aspsp_name, session.aspsp_country) == ("Caisse test", "FR")
     (compte,) = session.comptes
     assert (compte.uid, compte.last4, compte.kind, compte.currency) == (UID, "0189", "CACC", "EUR")
     assert "FR7630006000011234567890189" not in repr(session)
@@ -210,7 +213,9 @@ async def test_un_compte_hors_euro_ou_sans_uid_n_est_jamais_offert(
     autre = {**COMPTE, "currency": "USD"}
     sans_uid = {k: v for k, v in COMPTE.items() if k != "uid"}
     c = client(
-        lambda r: _json({"session_id": SESSION, "accounts": [autre, sans_uid, COMPTE], "access": ACCES})
+        lambda r: _json(
+            {"session_id": SESSION, "aspsp": ASPSP, "accounts": [autre, sans_uid, COMPTE], "access": ACCES}
+        )
     )
     session = await c.banque.echange("code-1")
     assert [compte.uid for compte in session.comptes] == [None, None, UID]
@@ -218,7 +223,14 @@ async def test_un_compte_hors_euro_ou_sans_uid_n_est_jamais_offert(
 
 async def test_un_uid_de_forme_etrange_n_est_jamais_offert(client: Callable[[Gestionnaire], Client]) -> None:
     c = client(
-        lambda r: _json({"session_id": SESSION, "accounts": [{**COMPTE, "uid": "../x?y=1"}], "access": ACCES})
+        lambda r: _json(
+            {
+                "session_id": SESSION,
+                "aspsp": ASPSP,
+                "accounts": [{**COMPTE, "uid": "../x?y=1"}],
+                "access": ACCES,
+            }
+        )
     )
     assert (await c.banque.echange("code-1")).comptes[0].uid is None
 
@@ -741,7 +753,11 @@ async def test_un_statut_d_operation_hors_enumeration_est_refuse(
 async def test_une_fin_de_consentement_illisible_ou_sans_fuseau_est_refusee(
     client: Callable[[Gestionnaire], Client], fin: str
 ) -> None:
-    c = client(lambda r: _json({"session_id": SESSION, "accounts": [], "access": {"valid_until": fin}}))
+    c = client(
+        lambda r: _json(
+            {"session_id": SESSION, "aspsp": ASPSP, "accounts": [], "access": {"valid_until": fin}}
+        )
+    )
     with pytest.raises(ReponseInattendue):
         await c.banque.echange("code-1")
 
@@ -785,18 +801,50 @@ async def test_des_chaines_du_prestataire_hors_forme_sont_refusees(
     client: Callable[[Gestionnaire], Client],
 ) -> None:
     for corps in (
-        {"session_id": "a/b", "accounts": [], "access": ACCES},
-        {"session_id": SESSION, "accounts": [{**COMPTE, "currency": "<svg>"}], "access": ACCES},
-        {"session_id": SESSION, "accounts": [{**COMPTE, "identification_hash": "x" * 300}], "access": ACCES},
+        {"session_id": "a/b", "aspsp": ASPSP, "accounts": [], "access": ACCES},
+        {
+            "session_id": SESSION,
+            "aspsp": ASPSP,
+            "accounts": [{**COMPTE, "currency": "<svg>"}],
+            "access": ACCES,
+        },
+        {
+            "session_id": SESSION,
+            "aspsp": ASPSP,
+            "accounts": [{**COMPTE, "identification_hash": "x" * 300}],
+            "access": ACCES,
+        },
     ):
         c = client(lambda r, corps=corps: _json(corps))
         with pytest.raises(ReponseInattendue):
             await c.banque.echange("code-1")
 
 
+@pytest.mark.parametrize(
+    "aspsp",
+    [
+        None,
+        {"name": "Caisse test"},
+        {"name": "Caisse test", "country": "fr"},
+        {"name": "x" * 300, "country": "FR"},
+    ],
+)
+async def test_une_session_sans_banque_lisible_est_refusee(
+    client: Callable[[Gestionnaire], Client], aspsp: dict[str, str] | None
+) -> None:
+    corps: dict[str, Any] = {"session_id": SESSION, "accounts": [], "access": ACCES}
+    if aspsp is not None:
+        corps["aspsp"] = aspsp
+    c = client(lambda r: _json(corps))
+    with pytest.raises(ReponseInattendue):
+        await c.banque.echange("code-1")
+
+
 async def test_les_quatre_derniers_caracteres_sont_alphanumeriques_ascii(
     client: Callable[[Gestionnaire], Client],
 ) -> None:
     compte = {**COMPTE, "account_id": {"iban": "FR76 <svg> \u0663 ab-12"}}
-    c = client(lambda r: _json({"session_id": SESSION, "accounts": [compte], "access": ACCES}))
+    c = client(
+        lambda r: _json({"session_id": SESSION, "aspsp": ASPSP, "accounts": [compte], "access": ACCES})
+    )
     assert (await c.banque.echange("code-1")).comptes[0].last4 == "ab12"

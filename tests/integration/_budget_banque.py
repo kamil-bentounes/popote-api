@@ -26,6 +26,8 @@ FONCTIONS = {
     },
     "budget_secret_du_candidat(uuid, uuid)": {"popote_api"},
     "budget_comptes_retenus(uuid, uuid, uuid[])": {"popote_api"},
+    "budget_identites_branchees(uuid)": {"popote_api"},
+    "budget_ecarte_la_demande(uuid, uuid, bytea, smallint)": {"popote_api"},
     "budget_secret_de_fermeture(uuid)": {"service_role"},
 }
 ROLES = ("anon", "authenticated", "service_role", "popote_api", "popote_internal")
