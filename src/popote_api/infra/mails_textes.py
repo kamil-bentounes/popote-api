@@ -15,9 +15,25 @@ from zoneinfo import ZoneInfo
 
 from popote_api.config import HOTES_LOCAUX
 from popote_api.infra.comptes import adresse_valide
+from popote_api.infra.mails_gabarit import (
+    Bouton,
+    Contenu,
+    enroule,
+    lien_de_bouton,
+    rend_le_html,
+    rend_le_texte,
+)
 
 if TYPE_CHECKING:  # `mails` importe ce module : l'import ne se fait que pour le typage
-    from popote_api.infra.mails import MessageAvis, MessageCode, MessageInvitation
+    from popote_api.infra.mails import (
+        MessageAvis,
+        MessageCode,
+        MessageDemandeDeLien,
+        MessageDepartDeLAutre,
+        MessageInvitation,
+        MessageRappelDEffacement,
+        MessageRetrait,
+    )
 
 # TEM exige un objet d'au moins 10 caractères.
 OBJET_DU_CODE: Final = "Ton code de connexion Popote"
@@ -29,6 +45,12 @@ SUITE_DE_L_OBJET_DE_L_INVITATION: Final = " t'a gardé une place en cuisine"
 OBJET_DE_LA_CONNEXION_PAR_CODE: Final = "Nouvelle connexion à ton compte Popote"
 OBJET_DE_LA_CLE_AJOUTEE: Final = "Une clé d'accès a été ajoutée à Popote"
 OBJET_DE_LA_CLE_SUPPRIMEE: Final = "Une clé d'accès a été retirée de Popote"
+OBJET_DE_LA_DEMANDE_DE_LIEN: Final = "Une demande de nouveau lien"
+OBJET_DU_RETRAIT_DE_REPLI: Final = "Tu n'es plus dans ton foyer Popote"
+# Comme l'invitation : le prénom de la personne restée dans le foyer, le seul prénom admis dans cet objet.
+DEBUT_DE_L_OBJET_DU_RETRAIT: Final = "Tu n'es plus dans le foyer de "
+OBJET_DU_DEPART_DE_L_AUTRE: Final = "Un départ dans ton foyer"
+OBJET_DU_RAPPEL_D_EFFACEMENT: Final = "Ton compte Popote s'efface dans 7 jours"
 REPLI_DU_PRENOM: Final = "Quelqu'un"
 LONGUEUR_MAX_DU_PRENOM: Final = 30
 _SEPARATEURS_DU_PRENOM: Final = frozenset(" -'\u2019")  # espace, tiret, apostrophes droite et typographique
@@ -111,18 +133,18 @@ def prenom_affichable(texte: str) -> str:
 def texte_du_code(message: "MessageCode") -> str:
     minutes = f"{message.validite_min} minute{'s' if message.validite_min > 1 else ''}"
     if message.but == "reauth":
-        return (
+        return enroule(
             f"Ton code Popote est {message.code}. Il confirme un geste sensible (clé d'accès, "
             f"suppression du compte) demandé depuis une session déjà ouverte. Il est valable {minutes}. "
             "Ne le donne à personne. Si ce n'est pas toi, ferme tes sessions dans « Mes appareils »."
         )
     if message.but == "invitation":
-        return (
+        return enroule(
             f"Ton code Popote est {message.code}. Il confirme que cette adresse est bien la tienne, pour "
             f"rejoindre un foyer sur Popote. Il est valable {minutes}. Ne le donne à personne. "
             "Si tu n'attendais pas cette invitation, ignore ce message."
         )
-    return (
+    return enroule(
         f"Ton code Popote est {message.code}. Il est valable {minutes}. "
         "Si tu n'as rien demandé, ignore ce message."
     )
@@ -138,10 +160,12 @@ def texte_de_l_invitation(message: "MessageInvitation") -> str:
     return "\n\n".join(
         [
             f"Bonjour {invite}," if invite else "Bonjour,",
-            f"{hote} t'invite à rejoindre son foyer sur Popote.",
-            f"Pour accepter, ouvre ce lien : {message.lien}",
-            f"Ce lien est valable jusqu'au {_date(message.expire_le)}. Si tu en as reçu un autre avant, "
-            "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message.",
+            enroule(f"{hote} t'invite à rejoindre son foyer sur Popote."),
+            enroule(f"Pour accepter, ouvre ce lien : {message.lien}"),
+            enroule(
+                f"Ce lien est valable jusqu'au {_date(message.expire_le)}. Si tu en as reçu un autre avant, "
+                "celui-ci le remplace. Si tu ne connais pas cette personne, ignore ce message."
+            ),
         ]
     )
 
@@ -208,10 +232,10 @@ def texte_de_l_avis(message: "MessageAvis") -> str:
     appareil = _appareil_lisible(message.appareil.navigateur, message.appareil.systeme)
     return "\n\n".join(
         [
-            _CE_QUI_S_EST_PASSE[message.genre],
+            enroule(_CE_QUI_S_EST_PASSE[message.genre]),
             f"Quand : le {_date(message.quand)} (heure de Paris)\nAppareil : {appareil}",
-            _SI_C_EST_TOI[message.genre],
-            _SI_CE_N_EST_PAS_TOI[message.genre],
+            enroule(_SI_C_EST_TOI[message.genre]),
+            enroule(_SI_CE_N_EST_PAS_TOI[message.genre]),
         ]
     )
 
@@ -227,6 +251,10 @@ OBJETS_FIXES: Final = frozenset(
         OBJET_DE_LA_CONNEXION_PAR_CODE,
         OBJET_DE_LA_CLE_AJOUTEE,
         OBJET_DE_LA_CLE_SUPPRIMEE,
+        OBJET_DE_LA_DEMANDE_DE_LIEN,
+        OBJET_DU_RETRAIT_DE_REPLI,
+        OBJET_DU_DEPART_DE_L_AUTRE,
+        OBJET_DU_RAPPEL_D_EFFACEMENT,
     }
 )
 _CACHET: Final = object()  # seul ce module le détient : une enveloppe ne se fabrique pas ailleurs
@@ -235,6 +263,7 @@ CHEMIN_DU_LIEN: Final = "/invitation"
 
 
 LONGUEUR_MAX_DE_LA_PARTIE_LOCALE: Final = 64
+TAILLE_MAX_DU_HTML: Final = 100_000
 
 
 def objet_de_l_invitation(prenom_hote: str) -> str:
@@ -243,12 +272,22 @@ def objet_de_l_invitation(prenom_hote: str) -> str:
     return f"{hote}{SUITE_DE_L_OBJET_DE_L_INVITATION}" if hote else OBJET_DE_L_INVITATION_DE_REPLI
 
 
+def objet_du_retrait(prenom_reste: str) -> str:
+    """« Tu n'es plus dans le foyer de {Hôte} » ; le prénom est refusé : l'objet de repli."""
+    reste = prenom_valide(prenom_reste)
+    return f"{DEBUT_DE_L_OBJET_DU_RETRAIT}{reste}" if reste else OBJET_DU_RETRAIT_DE_REPLI
+
+
 def objet_admis(objet: str) -> bool:
-    """Un objet fixe, ou le gabarit de l'invitation avec un prénom présentable (30 caractères au plus)."""
+    """Un objet fixe, ou l'un des deux gabarits à prénom d'hôte (invitation, retrait), le prénom présentable
+    (30 caractères au plus)."""
     if objet in OBJETS_FIXES:
         return True
     prenom, suite, reste = objet.partition(SUITE_DE_L_OBJET_DE_L_INVITATION)
-    return bool(suite) and not reste and prenom_valide(prenom) == prenom
+    if suite and not reste and prenom_valide(prenom) == prenom:
+        return True
+    debut, _, prenom = objet.partition(DEBUT_DE_L_OBJET_DU_RETRAIT)
+    return not debut and bool(prenom) and prenom_valide(prenom) == prenom
 
 
 def destinataire_valide(valeur: object) -> bool:
@@ -262,9 +301,10 @@ def destinataire_valide(valeur: object) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class Enveloppe:
-    """Ce qu'une réalisation d'`EnvoiMail` transmet au fournisseur : destinataire, objet, texte, rien d'autre.
+    """Ce qu'une réalisation d'`EnvoiMail` transmet au fournisseur : destinataire, objet, texte et HTML, rien
+    d'autre. Le HTML dit la même chose que le texte, mis en page par `mails_gabarit`.
 
-    Seules `enveloppe_du_code`, `enveloppe_de_l_invitation` et `enveloppe_de_l_avis` la fabriquent (le cachet
+    Seules les fonctions `enveloppe_de_…` de ce module la fabriquent (le cachet
     est privé à ce module, un test d'architecture cherche tout autre appel) : l'objet est donc l'un des
     objets autorisés, constants, sans code ni prénom ni lien. Le `repr` masque tout : adresse, code et lien
     s'y trouveraient.
@@ -276,6 +316,7 @@ class Enveloppe:
     cachet: object = field(repr=False, compare=False)
     # Un code : l'heure après laquelle il est refusé ; le fournisseur ne le livre pas après (`send_before`).
     expire_le: datetime | None = None
+    html: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.cachet is not _CACHET:
@@ -286,18 +327,69 @@ class Enveloppe:
             raise ValueError("Enveloppe : destinataire invalide ou texte vide.")
         if self.expire_le is not None and self.expire_le.utcoffset() is None:
             raise ValueError("Enveloppe : expire_le doit porter un fuseau horaire.")
+        if self.html is not None and (
+            type(self.html) is not str or len(self.html.encode()) > TAILLE_MAX_DU_HTML
+        ):
+            raise ValueError("Enveloppe : html est une chaîne de 100 Ko au plus.")
 
     def __repr__(self) -> str:
-        return "Enveloppe(destinataire=…, objet=…, texte=…)"
+        return "Enveloppe(destinataire=…, objet=…, texte=…, html=…)"
 
 
-def enveloppe_du_code(message: "MessageCode") -> Enveloppe:
-    """L'échéance est celle du message (fixée à la demande) : elle n'est jamais recalculée à l'envoi."""
+def _jour(quand: datetime) -> str:
+    return quand.astimezone(_FUSEAU).strftime("%d/%m/%Y")
+
+
+def _minutes(message: "MessageCode") -> str:
+    return f"{message.validite_min} minute{'s' if message.validite_min > 1 else ''}"
+
+
+def contenu_du_code(message: "MessageCode") -> Contenu:
+    minutes = _minutes(message)
+    if message.but == "reauth":
+        return Contenu(
+            "rose",
+            "Confirme ton geste",
+            (
+                "Voici ton code. Il confirme un geste sensible (clé d'accès, suppression du compte) demandé "
+                f"depuis une session déjà ouverte. Il est valable {minutes}.",
+                "Ne le donne à personne. Si ce n'est pas toi, ferme tes sessions dans « Mes appareils ».",
+            ),
+            message.code,
+        )
+    if message.but == "invitation":
+        return Contenu(
+            "rose",
+            "Ton code pour rejoindre Popote",
+            (
+                "Voici ton code. Il confirme que cette adresse est bien la tienne, pour rejoindre un foyer "
+                f"sur Popote. Il est valable {minutes}.",
+                "Ne le donne à personne. Si tu n'attendais pas cette invitation, ignore ce message.",
+            ),
+            message.code,
+        )
+    return Contenu(
+        "rose",
+        "Ton code de connexion",
+        (
+            f"Voici ton code. Il est valable {minutes}.",
+            "Tu n'as rien demandé ? Ne fais rien : personne n'entre sans ce code.",
+        ),
+        message.code,
+    )
+
+
+def enveloppe_du_code(message: "MessageCode", origine: str | None = None) -> Enveloppe:
+    """L'échéance est celle du message (fixée à la demande) : elle n'est jamais recalculée à l'envoi.
+
+    `origine` (ici et plus bas) : celle du front, d'où vient l'image de la marmite ; sans elle, ni image
+    ni bouton."""
     objet = {
         "reauth": OBJET_DU_CODE_DE_REAUTH,
         "invitation": OBJET_DU_CODE_D_INVITATION,
     }.get(message.but, OBJET_DU_CODE)
-    return Enveloppe(message.destinataire, objet, texte_du_code(message), _CACHET, message.expire_le)
+    html = rend_le_html(contenu_du_code(message), origine)
+    return Enveloppe(message.destinataire, objet, texte_du_code(message), _CACHET, message.expire_le, html)
 
 
 def lien_d_invitation_admis(lien: str, origines: frozenset[str]) -> bool:
@@ -329,13 +421,124 @@ def lien_d_invitation_admis(lien: str, origines: frozenset[str]) -> bool:
     )
 
 
-def enveloppe_de_l_invitation(message: "MessageInvitation", origines: frozenset[str]) -> Enveloppe:
+def contenu_de_l_invitation(message: "MessageInvitation") -> Contenu:
+    invite = prenom_valide(message.prenom_invite)
+    hote = prenom_affichable(message.prenom_hote)
+    titre = f"{invite}, {hote} t'a gardé une place !" if invite else f"{hote} t'a gardé une place !"
+    return Contenu(
+        "soleil",
+        titre,
+        (
+            "Vous cuisinez une fois, vous vous régalez toute la semaine. Je pèse tes barquettes rien que "
+            "pour toi.",
+            f"{hote} t'invite à rejoindre son foyer sur Popote. Si tu ne connais pas cette personne, "
+            "ignore ce message.",
+        ),
+        bouton=Bouton(f"Rejoindre {hote}", message.lien),
+        note=f"Ce lien marche jusqu'au {_date(message.expire_le)}, et rien que pour toi.",
+    )
+
+
+def enveloppe_de_l_invitation(
+    message: "MessageInvitation", origines: frozenset[str], origine: str | None = None
+) -> Enveloppe:
     """`origines` : celles du front de l'environnement (`Settings.origines`)."""
     if not lien_d_invitation_admis(message.lien, origines):
         raise ValueError("Invitation : le lien n'est pas celui d'une origine du front.")
     objet = objet_de_l_invitation(message.prenom_hote)
-    return Enveloppe(message.destinataire, objet, texte_de_l_invitation(message), _CACHET)
+    html = rend_le_html(contenu_de_l_invitation(message), origine)
+    return Enveloppe(message.destinataire, objet, texte_de_l_invitation(message), _CACHET, html=html)
 
 
-def enveloppe_de_l_avis(message: "MessageAvis") -> Enveloppe:
-    return Enveloppe(message.destinataire, _OBJET_DE_L_AVIS[message.genre], texte_de_l_avis(message), _CACHET)
+_TITRE_DE_L_AVIS: Final = {
+    "connexion_par_code": "C'était bien toi ?",
+    "cle_ajoutee": "Une clé d'accès a été ajoutée",
+    "cle_supprimee": "Une clé d'accès a été retirée",
+}
+
+
+def contenu_de_l_avis(message: "MessageAvis", origine: str | None) -> Contenu:
+    appareil = _appareil_lisible(message.appareil.navigateur, message.appareil.systeme)
+    lien = lien_de_bouton(origine, "/compte")
+    return Contenu(
+        "ciel",
+        _TITRE_DE_L_AVIS[message.genre],
+        (
+            _CE_QUI_S_EST_PASSE[message.genre],
+            f"Quand : le {_date(message.quand)} (heure de Paris)\nAppareil : {appareil}",
+            f"{_SI_C_EST_TOI[message.genre]} {_SI_CE_N_EST_PAS_TOI[message.genre]}",
+        ),
+        bouton=Bouton("Voir mes appareils", lien) if lien else None,
+    )
+
+
+def enveloppe_de_l_avis(message: "MessageAvis", origine: str | None = None) -> Enveloppe:
+    html = rend_le_html(contenu_de_l_avis(message, origine), origine)
+    return Enveloppe(
+        message.destinataire, _OBJET_DE_L_AVIS[message.genre], texte_de_l_avis(message), _CACHET, html=html
+    )
+
+
+def _enveloppe_composee(destinataire: str, objet: str, contenu: Contenu, origine: str | None) -> Enveloppe:
+    return Enveloppe(
+        destinataire, objet, rend_le_texte(contenu), _CACHET, html=rend_le_html(contenu, origine)
+    )
+
+
+def _avec_bouton(libelle: str, origine: str | None, chemin: str) -> Bouton | None:
+    lien = lien_de_bouton(origine, chemin)
+    return Bouton(libelle, lien) if lien else None
+
+
+def enveloppe_de_la_demande_de_lien(message: "MessageDemandeDeLien", origine: str | None = None) -> Enveloppe:
+    """À l'hôte : la personne invitée dit que son lien ne marche plus. L'objet ne porte aucun prénom."""
+    demandeur = prenom_affichable(message.prenom_demandeur)
+    contenu = Contenu(
+        "soleil",
+        "Une demande de nouveau lien",
+        (f"{demandeur} demande un nouveau lien. Son lien d'invitation ne marche plus.",),
+        bouton=_avec_bouton("Renvoyer l'invitation", origine, "/foyer"),
+    )
+    return _enveloppe_composee(message.destinataire, OBJET_DE_LA_DEMANDE_DE_LIEN, contenu, origine)
+
+
+def enveloppe_du_retrait(message: "MessageRetrait", origine: str | None = None) -> Enveloppe:
+    """À la personne retirée : le prénom de celle qui reste est le seul prénom de l'objet (filtré)."""
+    reste = prenom_affichable(message.prenom_reste)
+    contenu = Contenu(
+        "ciel",
+        f"Tu n'es plus dans le foyer de {reste}",
+        ("Tu as 30 jours pour télécharger ce qui est à toi.",),
+        bouton=_avec_bouton("Télécharger mes données", origine, "/sans-foyer"),
+    )
+    return _enveloppe_composee(message.destinataire, objet_du_retrait(message.prenom_reste), contenu, origine)
+
+
+def enveloppe_du_depart_de_l_autre(message: "MessageDepartDeLAutre", origine: str | None = None) -> Enveloppe:
+    """À la personne qui reste. Une ligne déjà confirmée garde son partage : seules les charges communes
+    encore à régler passent à 100 % pour elle."""
+    parti = prenom_affichable(message.prenom_parti)
+    contenu = Contenu(
+        "ciel",
+        f"{parti} a quitté le foyer",
+        (
+            f"{parti} a quitté le foyer. Le foyer est à toi.",
+            "Les charges communes encore à régler passent à 100 % pour toi.",
+        ),
+    )
+    return _enveloppe_composee(message.destinataire, OBJET_DU_DEPART_DE_L_AUTRE, contenu, origine)
+
+
+def enveloppe_du_rappel_d_effacement(
+    message: "MessageRappelDEffacement", origine: str | None = None
+) -> Enveloppe:
+    contenu = Contenu(
+        "ciel",
+        "Ton compte s'efface bientôt",
+        (
+            f"Ton compte s'efface le {_jour(message.efface_le)}. Télécharge tes données, ou rejoins un "
+            "foyer avec une nouvelle invitation.",
+        ),
+        bouton=_avec_bouton("Télécharger mes données", origine, "/sans-foyer"),
+    )
+    return _enveloppe_composee(message.destinataire, OBJET_DU_RAPPEL_D_EFFACEMENT, contenu, origine)
