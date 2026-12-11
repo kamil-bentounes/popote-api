@@ -12,6 +12,7 @@ DEFIS_DE_CONNEXION: Final = "/api/v1/passkey-challenges"
 INSPECTION: Final = "/api/v1/invitations/inspections"
 ACCEPTATION: Final = "/api/v1/invitations/acceptances"
 CODES_D_INVITATION: Final = "/api/v1/invitations/codes"
+RETOUR_DE_BANQUE: Final = "/api/v1/budget/bank-authorizations/returns"
 
 ROUTES_PUBLIQUES: Final[dict[str, str]] = {
     "/api/healthz": "le processus répond, sans donnée",
@@ -25,6 +26,9 @@ ROUTES_PUBLIQUES: Final[dict[str, str]] = {
     CODES_D_INVITATION: "demander le code d'un lien : sans compte encore ; le code part à l'adresse du lien, "
     "jamais à une adresse du client ; limitée par IP et par lien avant tout envoi",
     ACCEPTATION: "accepter un lien : crée le compte ; limitée par IP et par lien avant tout appel externe",
+    RETOUR_DE_BANQUE: "revenir de la banque : la personne peut revenir dans un autre navigateur, le `state` "
+    "(secret de 256 bits, usage unique, 15 minutes) désigne la demande ; limitée par IP, aucun appel "
+    "à la base ni à la banque pour un `state` mal formé, aucun à la banque pour un secret faux",
 }
 # Sous `/api/v1/`, tant qu'aucune session n'est validée, un `404`, `405` ou `422` se rend `401` (la route
 # ne se révèle pas). Les routes publiques de `/api/v1/` rendent leurs propres refus.
