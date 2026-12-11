@@ -46,6 +46,8 @@ REAUTHENTIFICATION_REQUISE: Final = (
 CODE_AUTH_INDISPONIBLE = "auth_indisponible"
 CODE_SUPPRESSION_INCOMPLETE: Final = "suppression_incomplete"
 CODE_COMPTE_EXISTANT = "compte_existant"
+CODE_AUCUN_FOYER: Final = "aucun_foyer"
+AUCUN_FOYER: Final = "Tu n'es dans aucun foyer."
 TITRE_PAR_DEFAUT = "Erreur"
 CODE_PAR_DEFAUT = "erreur"
 # statut: (titre, code stable). Un statut absent prend le titre et le code par défaut.

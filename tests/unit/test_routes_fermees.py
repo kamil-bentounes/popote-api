@@ -6,7 +6,7 @@ from _routes import autres_routes, routes_de_l_api
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.dependencies.models import Dependant
 
-from popote_api.api import v1
+from popote_api.api import internes, v1
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.security.session import PersonneDeLaSession, personne_connectee
 
@@ -28,11 +28,12 @@ def dependances(dependant: Dependant) -> set[object]:
 
 
 def sans_session(app: FastAPI) -> list[str]:
-    """Les routes qui ne passent pas par `personne_connectee`, hors liste blanche."""
+    """Les routes sans `personne_connectee` ni signature interne, hors liste blanche."""
     return [
         f"{sorted(route.methods or [])[0]} {route.path}"
         for route in routes_de_l_api(app)
-        if route.path not in LISTE_BLANCHE and personne_connectee not in dependances(route.dependant)
+        if route.path not in LISTE_BLANCHE
+        and not {personne_connectee, internes.exige_la_signature} & dependances(route.dependant)
     ]
 
 

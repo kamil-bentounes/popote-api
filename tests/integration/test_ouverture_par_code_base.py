@@ -695,10 +695,12 @@ class TestConcurrence:
         cles: Cles,
         admin: psycopg.Connection[Ligne],
     ) -> None:
-        """A supprime la session présentée puis le compte (0145) ; B, qui la présente, ne tient pas le compte.
+        """A supprime la session présentée puis le compte, sous le verrou de la personne ; B, non.
 
         Sinon B tient le compte (`key share`) et attend la session que A a supprimée, pendant que A attend le
-        compte : `40P01`."""
+        compte : `40P01`. A prend d'abord le verrou de la personne, comme `efface_mes_donnees` : le
+        déclencheur de suppression du profil (0182) le prend de toute façon ; pris après une ligne
+        supprimée, il interbloquerait avec B (aucun chemin de l'appli ne l'ordonne ainsi)."""
         personne, _ = adresse_reelle
         presentee = fabrique.session(personne)
         code = pose(admin, cles, personne)
@@ -712,6 +714,7 @@ class TestConcurrence:
             return ligne["ouverte"], ligne["session"], ligne["personne"]
 
         with psycopg.connect(DSN_ADMIN) as a:
+            a.execute("select private.verrouille_la_personne(%s)", (personne,))
             a.execute("delete from public.login_session where id = %s", (presentee.id,))
             tache = asyncio.create_task(b())
             try:
