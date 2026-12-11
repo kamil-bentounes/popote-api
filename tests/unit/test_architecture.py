@@ -753,6 +753,10 @@ RACINE = Path(__file__).parents[2]
 ADAPTATEURS = "ia/adaptateurs/"
 SDK_DES_FOURNISSEURS = re.compile(r"^(google\.genai|groq|cloudflare|anthropic)(\.|$)")
 LANGCHAIN = re.compile(r"^langchain(_[a-z]+)?(\.|$)")
+# Les seuls chemins qui appellent `orjson`, sans correctif de ses failles : voir `test_orjson_inutilise.py`.
+CHEMINS_D_ORJSON = re.compile(
+    r"^(orjson|langgraph_sdk|langgraph\.pregel\.remote|langgraph\.store\.postgres)(\.|$)"
+)
 JETON_DE_DEPLOIEMENT_CLOUDFLARE = re.compile(r"cloudflare_api_token", re.IGNORECASE)
 
 
@@ -823,10 +827,33 @@ def test_le_controle_attrape_un_import_de_langchain(source: str) -> None:
     assert imports_interdits(source, LANGCHAIN) != []
 
 
+def test_aucun_module_n_atteint_orjson() -> None:
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in fichiers_source()
+        if (imports := imports_interdits(chemin.read_text(), CHEMINS_D_ORJSON))
+    }
+    assert fautes == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import orjson",
+        "from langgraph_sdk import get_client",
+        "from langgraph.pregel.remote import RemoteGraph",
+        "from langgraph.store.postgres import AsyncPostgresStore",
+    ],
+)
+def test_le_controle_attrape_un_chemin_vers_orjson(source: str) -> None:
+    assert imports_interdits(source, CHEMINS_D_ORJSON) != []
+
+
 def test_le_controle_laisse_passer_les_voisins_d_un_sdk() -> None:
     source = "import groqueur\nfrom google import auth\nfrom langgraph.graph import StateGraph"
     assert imports_interdits(source, SDK_DES_FOURNISSEURS) == []
     assert imports_interdits(source, LANGCHAIN) == []
+    assert imports_interdits(source, CHEMINS_D_ORJSON) == []
 
 
 def fichiers_qui_nomment_le_jeton_de_deploiement() -> list[str]:

@@ -25,10 +25,12 @@ Une clé par fournisseur-palier, toutes facultatives, lues par `ia/config.py` :
 ## Ce qui ne sort pas
 
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
-  `false` au démarrage ; un test refuse toute connexion sortante pendant qu'un graphe tourne.
+  `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
+  pendant qu'un graphe tourne.
 - **Journaux** : ceux des SDK de modèles, de `httpx`, de `langgraph` et de `langsmith` sont relevés à
   `WARNING` et réduits au modèle du message (`journal.Reduction`), même si un diagnostic les rabaisse à
-  `debug` : à ce niveau, ils écriraient le corps des requêtes.
+  `debug` : à ce niveau, ils écriraient le corps des requêtes. Un avertissement sans arguments a pu être
+  formé avant l'appel (f-string, l'état du graphe dedans) : il est retiré.
 - **Points de reprise** : l'image pose `LANGGRAPH_STRICT_MSGPACK=true` ; un point de reprise ne désérialise
   que les types qu'il connaît.
 
@@ -36,3 +38,12 @@ Une clé par fournisseur-palier, toutes facultatives, lues par `ia/config.py` :
 
 `tests/unit/test_licences.py` lit les métadonnées des paquets installés et n'admet que MIT, BSD,
 Apache-2.0, PSF, ISC et MPL-2.0 ; la LGPL-3.0 seulement pour `psycopg`. Une licence illisible est refusée.
+
+## Failles acceptées
+
+`orjson` 3.13.0, tiré par langsmith, `langgraph-sdk` et `langgraph-checkpoint-postgres`, porte
+CVE-2026-111182, -111186, -111189 et -120506, sans version corrigée ; langgraph ne s'importe pas sans lui.
+Rien ne l'appelle : un graphe et ses points de reprise passent par `ormsgpack`, la télémétrie est coupée
+(`tests/unit/ia/test_orjson_inutilise.py` piège ses entrées), et aucun module n'importe `orjson`,
+`langgraph_sdk`, `langgraph.pregel.remote` ni `langgraph.store.postgres` (`test_architecture.py`).
+`pip-audit` ignore ces quatre failles (`.github/workflows/ci.yml`) jusqu'au correctif.
