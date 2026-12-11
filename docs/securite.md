@@ -1630,3 +1630,36 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   (`vide_la_file_apres_la_reponse`). Un envoi en panne ou une base tombée ne change pas la réponse : la ligne reste `queued`, la tâche
   quotidienne la reprend ; le journal ne dit que le type de l'erreur. Tests : `tests/integration/test_depart_http.py` (dont une course : le
   responsable part pendant l'appel du membre, qui attend son verrou puis rend `409`).
+
+### 4.30 Retirer l'autre personne du foyer : `DELETE /api/v1/household/members/{member_id}` (0.4ter F5, R4, migration 0250)
+
+- **Réservé au responsable** (décision du 13/11). **Gardes, dans cet ordre** : session et origine (`401`, `403`), un foyer (`403 aucun_foyer`),
+  le rôle `owner` (`403 reserve_au_responsable` : un membre est refusé **avant** qu'on lui demande une preuve), puis une réauthentification de
+  moins de 5 minutes (`403 reauthentification_requise`, § 4.17). Le rôle lu par la route sert la réponse ; la fonction le relit sous le verrou.
+- **`public.retire_un_membre(p_token_hash, p_membre)`** (`security definer`, `execute` à `authenticated` seul), dans la transaction de la
+  session après `set local statement_timeout = '20s'` (comme le départ, § 4.29). Ordre : le foyer de l'appelant lu sans verrou (absent :
+  `aucun_foyer`) ; **verrou du foyer**, **verrou d'invitation du foyer** ; l'appelant relu (parti entre-temps : `aucun_foyer` ; autre foyer :
+  `40001`) ; **la session du cookie relue** (`p_token_hash`, l'empreinte de `lit_la_session`, comme `enregistre_une_cle` au § 4.17) : ouverte,
+  non échue, à l'appelant, sinon `session_perimee` (`401 pas_de_session` : fermée sur un autre appareil pendant l'attente du foyer) ; preuve de
+  plus de 300 s à l'horloge de la base → `preuve_perimee` (`403 reauthentification_requise`) ; pas `owner` → `reserve_au_responsable` ; soi-même → `retrait_de_soi` (`409`) ; pas dans **ce** foyer → `membre_introuvable` (`404`, même corps pour
+  un identifiant inconnu et pour celui d'un autre foyer). **Puis seulement** le verrou de la personne retirée : un identifiant d'un autre foyer
+  ne fait attendre personne et n'en verrouille aucune (écart assumé au plan, qui le prenait avant les contrôles ; l'ordre foyer, invitation,
+  personne est gardé).
+- **Effets, une transaction** : la ligne de départ (`left_reason = 'removed'`, `removed_by` et `other_member_id` = le responsable, effacement à
+  + 720 h), la copie de ses données, ses liens révoqués (`revoque_les_liens_de`), ses réponses d'idempotence effacées (elle ne rejoue rien en
+  se reconnectant), **toutes ses sessions fermées** (un `session_fermee` par session), ses codes de connexion en attente révoqués, ses sessions
+  Supabase Auth fermées (`private.ferme_toutes_les_sessions_de`, qui prend le verrou de la personne en premier, S6), sa sortie du foyer
+  (`sort_du_foyer`, sous l'identité du responsable : le test de parité des trois chemins prouve les mêmes lignes qu'un départ et qu'une
+  suppression), le mail `retrait` mis en file pour elle (le prénom du responsable, 7 jours), et l'événement `membre_retire` (sa personne).
+- **Une connexion en vol ne survit pas** (leçon 1 de T15b) : une connexion par code attend le verrou de la personne puis trouve son code
+  révoqué ; une session ouverte juste avant est fermée avec les autres ; une requête dont la session périmée note son activité attend puis
+  rend `401`. Elle garde son compte et ses clés 30 jours : une connexion par clé (ou un code demandé après) ouvre une session **postérieure** au
+  retrait, sans foyer ; `GET /api/v1/me` montre `left_reason: removed` et le prénom du responsable.
+- **Sans `Idempotency-Key`** (un `DELETE`) : rejouer rend `404 membre_introuvable`. Le mail part après la réponse
+  (`vide_la_file_apres_la_reponse`), comme au § 4.29.
+- **La preuve se relit en base**, à la différence du départ (§ 4.29) où la personne n'agit que sur elle-même : ce geste vise une autre
+  personne. `retire_un_membre` reste ouverte à `authenticated` (PostgREST l'expose jusqu'à J+2), mais un jeton Auth seul, par
+  `/rest/v1/rpc/`, n'y suffit plus : il faut l'empreinte du cookie d'une session ouverte du responsable, prouvée depuis 300 s au plus (relevé
+  par la revue adverse). Reste, par construction : qui détient ce cookie détient déjà la session. La session se lit sans le verrou de la
+  personne (rien ne s'y écrit) : fermée juste après, elle l'est après le retrait qu'elle a autorisé.
+- Tests : `test_retirer_un_membre_sql.py`, `test_course_retrait.py`, `test_retrait_http.py`, `test_parite_des_departs.py`, la matrice.
