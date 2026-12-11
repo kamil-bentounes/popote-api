@@ -386,11 +386,12 @@ describe('les refus', () => {
   })
 
   it('une saisie d’un autre foyer, même la sienne d’avant : saisie_introuvable', async () => {
+    // Créé d'abord : le responsable d'un foyer en est le plus ancien membre, Sam y arrive après lui.
+    const ailleurs = await makeActor('annule-nouveau-foyer')
     const { sam } = await foyer('annule-ancien-foyer')
     const lasagnes = await part(sam)
     await repas(sam, 'prevu', lasagnes)
     const id = await note(sam, mange(lasagnes))
-    const ailleurs = await makeActor('annule-nouveau-foyer')
     expect((await db.from('user_profile').update({ household_id: ailleurs.householdId }).eq('id', sam.userId)).error)
       .toBeNull()
 
