@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from popote_api.api import (
     appareils,
+    aujourdhui,
     budget_banque,
     budget_banque_choix,
     budget_etat,
@@ -29,6 +30,7 @@ from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, R
 # Les routes de chaque domaine, ajoutées au fil des étapes ; lue à la construction de l'application.
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
+    aujourdhui.router,
     foyer.router,
     appareils.router,
     push_abonnements.routeur_de_la_configuration,

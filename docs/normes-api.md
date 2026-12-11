@@ -344,6 +344,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   Pour les deux écritures : `404 connexion_introuvable` hors du foyer, `403 compte_d_un_autre` pour l'autre membre, `428`, `400`, `412 precondition_echouee` avec
   `current` et l'`ETag` courant. `confirmation` est une valeur et non deux booléens : elle suit `p_confirm` de la base et ne peut pas être incohérente. Sans
   `Idempotency-Key` (`PUT` et `DELETE`). Détail : `docs/securite.md`, « La banque : choisir les comptes et débrancher ».
+- **L'écran « Aujourd'hui »** (parcours « Aujourd'hui » A6, `api/aujourdhui.py`) : `GET /api/v1/me/today` (`ETag` fort, `304`, `no-store`,
+  `403 aucun_foyer`) : `day`, `meal` (`lunch` jusqu'à 15 h à Paris, `dinner` ensuite), `greeting`, `valid_until` (le prochain changement :
+  le front relit alors) viennent de `domain/moment.py` sur l'horloge de l'application, et la route les passe à la base (codes `dejeuner`
+  et `diner` par `REPAS_BASE`) : la base ne dérive jamais le repas de sa propre heure. Le reste vient d'une requête
+  (`public.aujourdhui_etat`, 0233) : `person`, `streak`, `meal_row`, `journey`, `chore` (union par `kind`), `worlds` (`week` union par
+  `state`, `fridge`, `budget` = la tuile de `GET /me/budget`, `kitchen`) et `popote`. Aucun texte rédigé ; de l'autre membre, seul son
+  prénom sort, dans `meal_row.other_ate_planned`.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
