@@ -116,8 +116,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_profil_avant_insertion()": set(),
     "private.tg_profil_avant_suppression()": set(),
     "private.tg_profil_garde_le_role()": set(),
-    "private.tg_profil_controle_un_owner()": set(),
     "private.tg_profil_promeut_le_suivant()": set(),
+    "private.tg_profil_controle_un_owner()": set(),
     "public.comptes_a_supprimer(integer)": {"service_role"},
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),
@@ -216,6 +216,21 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_la_bulle(jsonb)": set(),
     "private.budget_la_tuile(jsonb)": set(),
     "private.budget_lignes_lues(uuid, date, uuid[])": set(),
+    "private.budget_oublie_les_comptes_laisses()": set(),
+    "private.budget_cree_la_lecture(uuid, uuid, uuid, uuid, text, boolean, timestamptz)": set(),
+    "private.budget_apres_une_lecture(uuid, uuid, uuid[])": set(),
+    "private.budget_garde_l_operation()": set(),
+    "private.budget_garde_le_rattachement()": set(),
+    "private.budget_garde_le_solde()": set(),
+    "private.budget_debranche_la_connexion(uuid, boolean)": set(),
+    "private.budget_efface_les_donnees_lues(uuid, boolean)": set(),
+    "private.budget_coupe_l_acces_de(uuid)": set(),
+    "private.budget_apres_un_depart(uuid)": set(),
+    "private.budget_egaux_en_temps_constant(bytea, bytea)": set(),
+    "private.budget_expire_les_demandes(uuid, timestamptz)": set(),
+    "private.budget_ferme_la_session(uuid)": set(),
+    "private.budget_ferme_une_session_recue(uuid, smallint, bytea)": set(),
+    "private.budget_resultat_du_choix(budget_bank_connection, boolean)": set(),
     "private.budget_garde_la_connexion()": set(),
     "private.budget_garde_le_compte()": set(),
     "private.budget_garde_le_demandeur()": set(),
@@ -429,6 +444,44 @@ def test_le_schema_prive_ne_donne_rien_a_public(admin: psycopg.Connection[Ligne]
         "select a.grantee from pg_namespace n, aclexplode(n.nspacl) a where n.nspname = 'private'"
     ).fetchall()
     assert (0,) not in grantees
+
+
+def test_aucune_table_de_public_ne_donne_trigger_truncate_ni_references_aux_roles_de_l_api(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    """`trigger` laisse un membre créer un déclencheur qui tourne en propriétaire (écriture par une fonction
+    `security definer`) ; `truncate` vide sans RLS ; `references` pose des clés étrangères (0183). Les droits
+    effectifs sont lus (`PUBLIC`, héritage et droits de colonne compris), pas seulement les listes nommées."""
+    fautives = admin.execute(
+        """
+        select c.oid::regclass::text, r.rolname, p.droit
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          cross join (values ('anon'), ('authenticated')) as r (rolname)
+          cross join (values ('trigger'), ('truncate'), ('references')) as p (droit)
+         where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+           and (has_table_privilege(r.rolname, c.oid, p.droit)
+                or (p.droit = 'references' and exists (
+                        select 1 from pg_attribute t
+                         where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
+                           and has_column_privilege(r.rolname, c.oid, t.attnum, 'references'))))
+         order by 1, 2, 3
+        """
+    ).fetchall()
+    assert fautives == []
+
+
+def test_une_table_creee_plus_tard_naitra_sans_ces_trois_droits(admin: psycopg.Connection[Ligne]) -> None:
+    with admin.transaction(force_rollback=True):
+        admin.execute("create table public.zz_table_neuve (id int)")
+        droits = admin.execute(
+            """
+            select r.rolname, p.droit, has_table_privilege(r.rolname, 'public.zz_table_neuve', p.droit)
+              from (values ('anon'), ('authenticated')) as r (rolname),
+                   (values ('trigger'), ('truncate'), ('references')) as p (droit)
+            """
+        ).fetchall()
+        assert [ligne for ligne in droits if ligne[2]] == []
 
 
 def test_aucune_table_du_schema_prive_n_est_ouverte(admin: psycopg.Connection[Ligne]) -> None:

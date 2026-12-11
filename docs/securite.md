@@ -1325,33 +1325,162 @@ suivent que les transitions écrites ; un compte garde son identité, son titula
 une connexion du même usage (clé étrangère composite). Les personnes d'une ligne sont du foyer de la ligne et le titulaire d'un compte est le donneur de sa connexion (déclencheurs d'insertion) ; un compte ne se rattache qu'à une connexion du même foyer, et du même donneur s'il est perso ; une révocation ne se réécrit pas. Index : un joint vivant par foyer, une candidate par personne et par usage,
 une demande vivante par foyer (joint) ou par personne (perso).
 
-### 4.24 La file d'envoi des mails qui comptent (0.4ter F1b, migration 0181 ; code : `infra/file_d_envoi.py`)
+### La banque : le consentement (voie Banque K3b, migration 0173)
 
-Quatre mails passent par la file : la demande de nouveau lien, le retrait du foyer, le départ de l'autre et le rappel avant
-effacement. Le code de connexion, l'invitation et les avis de sécurité restent « au mieux » (envoyés après la réponse, sans
-file : un code se redemande, un renvoi d'invitation est visible à l'écran).
+Sept fonctions `security definer` (`search_path` vide), chacune avec son seul rôle : `authenticated` pour `budget_demarre_un_accord` et
+`budget_choisit_les_comptes` ; `popote_api` pour `budget_prend_la_demande`, `budget_termine_la_demande`, `budget_secret_du_candidat` et
+`budget_comptes_retenus` (l'id qui restera pour chaque compte proposé : l'`uid` se chiffre pour lui, contexte `budget_bank_account|uid|<id>`) ;
+`service_role` pour `budget_secret_de_fermeture`. Les trois aides `private.*` ne sont à personne. Un client ne dit jamais l'heure (les
+fonctions d'`authenticated` lisent `public.maintenant()`). Le retour de la banque (route publique) ne rend qu'un statut `introuvable`
+pour tout refus (inconnue, périmée, bail pris, autre personne, autre adhésion, mauvais secret) ; l'empreinte du secret se compare octet
+par octet sans sortie anticipée ; un seul passage à l'échange (`pending` -> `exchanging`, bail de 60 s), rejouable ensuite dans la
+fenêtre de 15 minutes pour la même issue. Une session chiffrée qui quitte une connexion (remplacée, candidate abandonnée) entre dans la
+file de fermeture avec son contexte d'origine ; la session d'une candidate ne se rend qu'à son donneur. Renouveler ou reprendre
+rattache les comptes de même identité à la nouvelle connexion (leur historique ne se perd pas) et révoque l'ancienne. Une session que
+l'application a obtenue de la banque et qu'aucune connexion ne garde (demande périmée, issue mal formée) entre en file de fermeture dans
+le même appel ; un refus définitif du choix (`connexion_existante`) ferme la candidate ; rejouer un choix réussi rend le même résultat.
 
-- **Écrit avec l'effet.** `private.met_en_file` s'appelle dans la transaction de la fonction d'effet : si l'effet est annulé,
-  la ligne l'est aussi ; entre la validation et l'envoi rien ne se perd. Un second événement de même clé (`kind`,
-  `dedupe_key`) ne met rien en file : **un seul mail mis en file** par événement, pas un seul mail reçu.
-- **Au moins une fois.** Un doublon reste possible si le processus meurt entre l'acceptation par Scaleway et
-  `confirme_l_envoi` ; l'identifiant du premier envoi est alors inconnu. Il se repère dans la console TEM (même destinataire,
-  même objet, même heure).
-- **Repris jusqu'à l'échéance, puis abandon visible.** Reprises à 1, 5, 30 minutes, puis toutes les 6 heures. Avant toute
-  prise, `prend_les_mails` abandonne les lignes dont l'échéance est passée : jamais envoyées, événement `mail_abandonne`.
-  L'avis de départ d'une suppression de compte (aucune personne citée) passe à `dropped` à la place : paramètres effacés,
-  aucun événement, jamais remis en file.
-- **Prise globale et bornée.** `for update skip locked` : deux travailleurs ne prennent jamais la même ligne. Les
-  identifiants qu'une route vient d'écrire ne font que passer en tête : une ligne laissée par un processus mort est
-  prise par la passe suivante, sans qu'on connaisse son identifiant. Une ligne prise n'est jamais échue (`deadline_at > now`) et reçoit un jeton de prise (`claim`) ; elle est réservée une minute plus 25 secondes par mail du lot (un envoi dure 20 secondes au plus). `confirme_l_envoi` et `echec_d_envoi` exigent ce jeton : un travailleur dont la réservation a expiré ne peut ni confirmer ni remettre en file la ligne qu'un autre a reprise. Une panne de la base pendant une confirmation ne coûte que cette ligne, jamais le reste du lot.
-- **Aucune adresse stockée.** `prend_les_mails` la lit chez Auth et la rend à `popote_api` seul (`base.connexion()`, ajouté à la
-  liste fermée de `tests/unit/test_architecture.py`). Les prénoms cités (`params`) sont effacés à la remise ; `concerned_persons`
-  fait disparaître la ligne avec le compte cité : un déclencheur sur `auth.users` appelle `private.efface_les_mails_de`, quel que soit le chemin d'effacement (`delete_my_account`, S14, F3).
-  Sept jours après l'envoi (`sent_at`), ou 30 jours après la création ou la dernière remise en file pour les lignes `abandoned` et `dropped`, la purge nocturne efface la ligne ; une ligne encore due n'est jamais purgée.
-- **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
-  `dropped`. Gestes : `docs/exploitation.md`.
+### La banque : débrancher (voie Banque K3c, migration 0175)
 
-### 4.25 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
+`budget_debranche` (joint) et `budget_debranche_un_perso` (perso), `authenticated` seul. Le donneur seul débranche (un autre membre reçoit
+`compte_d_un_autre` ; le consentement est lié à la personne) ; débrancher vaut aussi plan en pause, consentement échu ou en choix. La
+session part en file de fermeture avec son contexte d'origine, les comptes de la connexion sont supprimés (le numéro masqué avec eux) et
+les demandes d'accord qui visaient la connexion expirent. L'effacement des données lues (opérations, soldes, lectures ; pour un perso
+toutes les opérations et les règles apprises) passe par `private.budget_efface_les_donnees_lues`, crochet vide jusqu'à K5, qui crée ces
+tables : à K5 de le remplir et de le tester.
+
+### La banque : le départ d'une personne (voie Banque K7, migration 0203)
+
+Quitter le foyer et supprimer son compte passent par `private.sort_du_foyer`, sous les verrous du foyer, de l'invitation du foyer et de la
+personne (§ 4.14). 0203 la redéfinit à signature égale (le corps de 0171, plus deux appels juste après le verrou du foyer, **avant** les
+suppressions héritées : après la suppression du profil, `granted_by` ne désigne plus personne). `private.budget_coupe_l_acces_de` coupe
+tous les consentements que la personne a donnés, joint comme perso, vivants, en panne ou en choix. D'abord, en une instruction et avant
+tout verrou de connexion, ses demandes vivantes (`pending`, `exchanging`) et celles d'un autre qui visaient une de ses connexions expirent :
+`budget_termine_la_demande` tient la ligne de la demande puis pose, par la clé étrangère `supersedes_id`, un verrou partagé sur la connexion
+remplacée ; l'ordre inverse serait un interblocage avec la reprise que l'autre membre termine au même moment. Puis, connexion par connexion :
+la session part en file de fermeture avec son contexte d'origine (SQL ne rechiffre rien), le secret est supprimé, la lecture en cours est
+close (`failed` : ni la personne ni le service ne peuvent plus la ranger), ce qui a été lu est effacé comme au débranchement
+(`budget_efface_les_donnees_lues` : du joint, seules les opérations validées restent au foyer, sans compte), les comptes sont supprimés, la
+connexion est révoquée et le joint perd son donneur. Le libellé bancaire d'une opération validée peut contenir un nom (celui d'un
+virement) : il reste, comme au débranchement, mais plus rien ne relie l'opération à la personne partie. Un seul événement
+`banque_debranchee`, sans donnée, s'il y avait quelque chose à couper.
+`private.budget_apres_un_depart` (I10) efface sa part (D44) : ses consentements perso (lectures en cascade) et toutes ses opérations perso ;
+C10 y ajoute la part du foyer. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
+jamais empêcher un départ ; une erreur ailleurs dans le départ annule aussi la coupure (une seule transaction). Une lecture qui croise le
+départ attend le verrou du foyer, puis est refusée (`banque_non_branchee`) ; la banque qui répond après le départ n'ouvre rien (la demande a
+expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre
+membre et ses consentements ne sont pas touchés. L'export (`export_my_data`) porte déjà la part de la banque (0172, 0176) : K7 n'y ajoute
+rien. Écarts connus : les règles apprises perso attendent `budget_label_rule.owner_person_id` (C15) ; le retrait d'un membre par l'autre
+(F5) n'existe pas encore et devra appeler `sort_du_foyer`.
+
+### La banque : les opérations lues, les soldes et les lectures (voie Banque K5b1, migration 0176)
+
+Trois tables sans écriture directe, `select` par colonnes à `authenticated` seul (ni `dedupe_key` ni `cursor_enc`) ; RLS activée et forcée.
+Une opération ne garde que ce que D5 autorise (date, montant signé, libellé de 140 caractères, clé HMAC opaque) ; l'historique d'avant la
+mise en place (`history`) ne se lit jamais, les opérations d'un compte perso se lisent dans le foyer et s'exportent pour leur seul titulaire.
+Le périmètre, le titulaire, le foyer et la clé d'une opération sont figés par déclencheur ; une opération rattachée à un compte a le
+périmètre de ce compte (joint : foyer ; perso : son titulaire). Seul le compte joint a un solde. Débrancher efface ce qui a été lu
+(`private.budget_efface_les_donnees_lues`) : pour le joint, tout sauf les opérations validées (qui perdent leur compte) ; pour un perso, tout.
+Les règles apprises d'un perso attendent `budget_label_rule.owner_person_id` (C15). `public.export_my_data()` gagne `budget_operations`.
+
+### La banque : réserver, lire et ranger une lecture (voie Banque K5b2, migration 0177)
+
+Cinq fonctions, un rôle chacune : `budget_reserve_une_lecture` (`authenticated`, « Actualiser »), `budget_reserve_une_lecture_de_service`
+(`service_role`, tours du matin, du soir et reprises), `budget_secret_pour_lire` (`popote_api`), `budget_secret_du_service` (`service_role`)
+et `budget_range_une_lecture` (`popote_api`, `service_role`). L'aide `private.budget_cree_la_lecture` n'est à personne.
+La session et les `uid` ne sortent que pour une lecture en cours, réservée par la personne qui les demande (ou sans personne pour le service).
+Quota D7 : 4 requêtes par personne et par banque (à travers renouvellements et nouveaux branchements) sur 24 heures glissantes, hors lectures
+avec la personne ; ce que l'appelant dit des en-têtes ne vaut qu'une fois la lecture rangée par l'application ; la pause de 10 minutes est par
+compte ; une banque qui limite le débit n'est plus lue sans la personne pendant 6 heures (blocage lui aussi par personne et par banque, joint et perso confondus) ; un tour du matin ou du soir ne se répète pas avant 5 heures ; le tour du matin et du soir n'est jamais refusé
+par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
+Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
+perdre l'accès arrête le consentement et supprime sa session.
+
+### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
+
+La route enchaîne quatre temps sans en tenir aucun à la fois : réserver (la base juge la pause, le quota, le blocage et le périmètre),
+lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien.
+La session et les `uid` ne sont déchiffrés qu'en mémoire, pour la durée de la requête ; un secret illisible fait échouer la lecture ou
+passer le compte, jamais la route. Les en-têtes `Psu-*` ne partent que si la banque les liste tous et que l'application peut les fournir
+(`Psu-Geo-Location` jamais) ; un refus de la banque est repris une seule fois sans eux. Chaque appel envoyé compte une requête.
+La clé de dédoublonnage porte l'identité du compte (`identity_hmac`), jamais son identifiant local. Aucun montant, libellé, solde,
+session ni `uid` n'entre dans un journal. `api/budget_lecture.py` rejoint la liste fermée des appelants de `Base.connexion()`.
+La lecture se coupe d'elle-même après 12 s (`partial` si un compte est rangé, sinon `unreachable`) pour tenir sous le délai de
+l'API et sous celui d'une transaction qui attend ; le rangement est protégé de l'annulation. Sans la personne, elle s'arrête à une page et un
+solde par compte (le coût que la base a réservé). « Avec la personne » n'est annoncé à la base que si les en-têtes que la banque exige
+partiront. Un compte écarté (identifiant illisible) rend la lecture `partial` : le jour d'où l'on relit n'avance pas. La dernière
+lecture complète se compte par compte.
+
+### La banque : choisir sa banque et partir vers elle (voie Banque K4a, routes `GET /budget/banks` et `POST /budget/bank-authorizations`)
+
+La liste des banques est gardée 24 heures en mémoire (`infra/banque_liste.py`) : un seul appel à la fois, un échec n'est pas gardé et la
+demande annulée d'une personne ne coupe pas la lecture qu'une autre attend. Seuls le nom, le pays, le groupe et le nombre de caisses sortent
+(liste blanche) ; une banque au nom plus long que la colonne `aspsp_name` n'est jamais proposée. Le départ n'accepte qu'une banque de cette
+liste (`422 banque_inconnue`) ; un renouvellement ou une reprise part vers la banque du consentement, lu sous la RLS (un consentement d'un
+autre foyer est introuvable avant tout appel). Le secret du `state` (32 octets de `secrets`) ne va qu'à la banque : la base n'en garde que
+le SHA-256, aucun journal ne l'écrit. La banque est appelée avant l'écriture, sous 12 s : la transaction de la personne l'attend, et la base
+coupe une transaction inactive après 15 s. La liste se lit aussi sous 12 s (sa lecture continue pour la suivante). Une panne, un
+délai dépassé ou une adresse de départ qui n'est pas en `https` rend `503` et n'écrit rien. Un refus de la base après l'appel laisse chez le prestataire
+un accord que personne ne suivra et qui expire seul. Le retour vise `<public_base_url>/budget/banque/retour` ; sans origine du front, le
+départ est indisponible. La réponse annonce les lectures avant l'accord (D33) : un perso n'a ni solde ni deux lectures garanties par jour.
+
+### La banque : revenir de la banque (voie Banque K4b, route publique `POST /budget/bank-authorizations/returns`, migration 0201)
+
+La route est publique : le `state` seul désigne la demande, et le cookie, lu sans être exigé, n'y ajoute qu'un refus (la session d'une autre
+personne). Elle ne rend jamais `401` : le front ne doit pas entrer dans le chemin d'une session expirée avec le `code` dans l'adresse. Toute
+raison de refus (forme, demande inconnue, périmée, en cours d'échange, autre personne, autre foyer ou adhésion changée, autre banque) rend le
+même `404`. Un `state` hors de la forme `<uuid canonique>.<43 caractères base64url>`, ou dont le secret a une seconde écriture, ne touche ni
+la base ni la banque. La comparaison du secret se fait en base, sur son SHA-256 (`budget_prend_la_demande`), et passe la demande en
+`exchanging` sous un bail de 60 s : un second retour pendant l'échange rend `404`, un retour rejoué après rend l'issue rangée sans second
+échange (D9). Trois temps, jamais deux à la fois : prendre (transaction du rôle `popote_api`), échanger le `code` hors de toute transaction,
+ranger. Ils tournent dans une tâche que l'annulation de la requête n'atteint pas : la route rend `503` après 20 s, la tâche finit et range
+l'issue ou met la session en file de fermeture, de sorte qu'aucune session obtenue n'est perdue : un échec de la base après
+l'échange la met en file de fermeture, à défaut elle est fermée chez le prestataire, et l'arrêt de l'API laisse 35 s aux
+échanges en cours avant de fermer la base. La liste des banques est lue avant
+l'échange : son échec ne consomme pas le `code`. La session du prestataire est chiffrée par le coffre, avec l'identifiant de la connexion
+candidate (tiré avant) dans le contexte. Une session obtenue dans une autre banque que celle de la demande n'est jamais branchée :
+`budget_ecarte_la_demande` (0201) la met en file de fermeture et la demande devient `expired` (un rechargement rend le même `404`). Seuls l'ordinal, les quatre derniers caractères,
+le type et l'identité locale (HMAC) des comptes entrent en base, jamais un `uid` en clair ni l'empreinte du prestataire ; un compte hors
+euro, sans `uid`, d'un type inconnu ou déjà branché dans le foyer (`budget_identites_branchees`, 0201) n'est pas proposé. Ni le `state`, ni
+le `code`, ni la session, ni un `uid` n'entrent au journal. `security/retour_banque.py` rejoint la liste fermée des appelants de
+`Base.connexion()`. Écarts connus : l'injection d'un `code` obtenu par un tiers n'est arrêtée que par la banque comparée et par le choix
+des comptes, que la personne confirme ; une panne du prestataire ou de la liste après la prise laisse la demande en `exchanging` jusqu'à
+la fin du bail, puis `404` (le `code` peut être perdu : la personne recommence) ; un compte dont les quatre derniers caractères ne sont
+pas alphanumériques n'est pas proposé ; un choix concurrent entre la lecture des identités branchées et le rangement peut laisser proposer
+un compte déjà branché : le choix (K4c) le refuse (`compte_deja_branche`) ; qui détient un `state` fuité peut refuser la demande. Une
+connexion déjà rangée n'est jamais mise en fermeture par ce repli (validation du rangement dont la réponse s'est perdue).
+
+### La banque : choisir les comptes et débrancher (voie Banque K4c, routes `/budget/bank-connections`, migration 0202)
+
+`GET /budget/bank-connections` se lit sous la RLS dans la transaction de la personne : tout le foyer voit les consentements non révoqués
+(le joint d'abord), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
+proposés d'une candidate ne se montrent qu'à son donneur (politique `budget_bank_account_lecture`, 0172). Aucune colonne secrète n'est lue :
+ni session, ni `uid`, ni identité de compte. Les écritures se jugent d'abord sur la connexion lue sous la RLS : hors du foyer `404
+connexion_introuvable`, l'autre membre `403 compte_d_un_autre` (il la voit déjà), puis `If-Match` (`428`, `400`, `412` avec `current`).
+Choisir (`PUT …/accounts`) tient en trois temps, sans transaction ouverte pour l'occasion pendant l'appel à la banque : `popote_api`
+(`Base.connexion()`, liste fermée) rend la session chiffrée de la candidate (`budget_secret_du_candidat`) et, pour chaque compte proposé,
+le compte qui restera et son identité en hexadécimal (`budget_comptes_retenus`, redéfinie par 0202 : `identity_hmac` reste fermé à
+`authenticated`) ; la route déchiffre la session (contexte `budget_bank_secret|session|<connexion>`), lit la session chez la banque sous
+12 s, retrouve l'`uid` de chaque compte par son identité (HMAC de l'empreinte du prestataire) et le chiffre pour le compte qui restera
+(contexte `budget_bank_account|uid|<compte retenu>` : l'ancien compte lors d'un renouvellement ou d'une reprise) ; enfin
+`budget_choisit_les_comptes` juge et range sous le verrou du foyer, dans une transaction de la personne validée même sur un refus
+(`connexion_existante` abandonne la candidate et met sa session en fermeture). Le compte qui restera se relit sous ce verrou : l'ancien
+accès a pu être débranché pendant l'appel à la banque (un autre onglet), et un `uid` rangé sous un autre compte que celui pour lequel il a
+été chiffré serait illisible ; chaque compte choisi doit donc arriver avec l'`uid` chiffré pour son compte d'arrivée, sinon `409
+comptes_changes` et rien n'est écrit (réessayer refait le chiffrement). La banque n'est appelée que si la candidate attend ce choix à la
+version lue, avec la bonne confirmation (et un seul compte pour le joint), et que chaque compte lui appartient ; un rejeu, une version
+périmée ou un refus annoncé se jugent sans elle. Après la banque, la route relit la connexion dans la transaction de sa session : la base
+coupe une transaction inactive après 15 s, et l'appel (12 s au plus, échéance prise avant l'attente du pool) laisse la marge. Une panne, un délai dépassé ou une
+session illisible rend `503` ; une session qui n'est plus `AUTHORIZED` ou une banque qui n'ouvre plus le compte rend `409 acces_arrete` ou
+`409 compte_absent` : rien n'est écrit. Débrancher (`DELETE`) appelle `budget_debranche` (joint) ou `budget_debranche_un_perso` (perso)
+selon l'usage lu, dans la transaction de la personne (D29, D44). Un test rapproche chaque statut de ces fonctions de sa traduction
+(`tests/unit/test_banque_choix_refus.py`). Ni session ni `uid` n'entrent au journal. Écarts connus : rejouer avec la version qui suit le
+choix rend le choix rangé même si les comptes envoyés diffèrent (le rejeu se juge sur la version, comme en base) ; une candidate dont
+l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la débranche ou recommence l'accord ; `read_state` est l'issue de la
+dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
+gérer (le joint se reprend, `take_over`).
+
+### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
 
@@ -1383,6 +1512,32 @@ Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôl
   verrou du foyer : face à l'effacement du responsable du même foyer, `40P01` est possible, rare, sûr (une des deux transactions est annulée, rien n'est écrit) et se rejoue.
   `authenticated` prend le verrou du foyer en instruction (`a_verrou_du_foyer`, 0095). `accept-invite` et la fonction d'acceptation passent par le verrou du foyer d'abord.
 
+### 4.25 La file d'envoi des mails qui comptent (0.4ter F1b, migration 0181 ; code : `infra/file_d_envoi.py`)
+
+Quatre mails passent par la file : la demande de nouveau lien, le retrait du foyer, le départ de l'autre et le rappel avant
+effacement. Le code de connexion, l'invitation et les avis de sécurité restent « au mieux » (envoyés après la réponse, sans
+file : un code se redemande, un renvoi d'invitation est visible à l'écran).
+
+- **Écrit avec l'effet.** `private.met_en_file` s'appelle dans la transaction de la fonction d'effet : si l'effet est annulé,
+  la ligne l'est aussi ; entre la validation et l'envoi rien ne se perd. Un second événement de même clé (`kind`,
+  `dedupe_key`) ne met rien en file : **un seul mail mis en file** par événement, pas un seul mail reçu.
+- **Au moins une fois.** Un doublon reste possible si le processus meurt entre l'acceptation par Scaleway et
+  `confirme_l_envoi` ; l'identifiant du premier envoi est alors inconnu. Il se repère dans la console TEM (même destinataire,
+  même objet, même heure).
+- **Repris jusqu'à l'échéance, puis abandon visible.** Reprises à 1, 5, 30 minutes, puis toutes les 6 heures. Avant toute
+  prise, `prend_les_mails` abandonne les lignes dont l'échéance est passée : jamais envoyées, événement `mail_abandonne`.
+  L'avis de départ d'une suppression de compte (aucune personne citée) passe à `dropped` à la place : paramètres effacés,
+  aucun événement, jamais remis en file.
+- **Prise globale et bornée.** `for update skip locked` : deux travailleurs ne prennent jamais la même ligne. Les
+  identifiants qu'une route vient d'écrire ne font que passer en tête : une ligne laissée par un processus mort est
+  prise par la passe suivante, sans qu'on connaisse son identifiant. Une ligne prise n'est jamais échue (`deadline_at > now`) et reçoit un jeton de prise (`claim`) ; elle est réservée une minute plus 25 secondes par mail du lot (un envoi dure 20 secondes au plus). `confirme_l_envoi` et `echec_d_envoi` exigent ce jeton : un travailleur dont la réservation a expiré ne peut ni confirmer ni remettre en file la ligne qu'un autre a reprise. Une panne de la base pendant une confirmation ne coûte que cette ligne, jamais le reste du lot.
+- **Aucune adresse stockée.** `prend_les_mails` la lit chez Auth et la rend à `popote_api` seul (`base.connexion()`, ajouté à la
+  liste fermée de `tests/unit/test_architecture.py`). Les prénoms cités (`params`) sont effacés à la remise ; `concerned_persons`
+  fait disparaître la ligne avec le compte cité : un déclencheur sur `auth.users` appelle `private.efface_les_mails_de`, quel que soit le chemin d'effacement (`delete_my_account`, S14, F3).
+  Sept jours après l'envoi (`sent_at`), ou 30 jours après la création ou la dernière remise en file pour les lignes `abandoned` et `dropped`, la purge nocturne efface la ligne ; une ligne encore due n'est jamais purgée.
+- **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
+  `dropped`. Gestes : `docs/exploitation.md`.
+
 ### 4.26 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
 
 Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde son compte 30 jours. `quitte_le_foyer()` (F3b) pose la ligne ;
@@ -1404,7 +1559,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
   `user_profile`, `auth.users` ou une table « relais » dont une ligne est à elle : sa place du Budget, ses comptes, ses repas ; ou nom de la
   liste du plan) est soit exportée, soit une exception écrite avec sa raison (traces d'un geste sur une donnée du foyer, secrets d'accès,
-  journal, liens d'invitation). Reste dit : les colonnes `jsonb` du Budget (`budget_month.plan_snapshot`, `budget_proposal.changes`) peuvent
+  journal, liens d'invitation, et la banque : ses opérations perso sont effacées au départ, D44, la copie ne les garde donc pas).
+  Reste dit : les colonnes `jsonb` du Budget (`budget_month.plan_snapshot`, `budget_proposal.changes`) peuvent
   porter son revenu ; ce sont des données du foyer, exportées avec lui (F10). Chaque filtre de la copie suit un index (trois index neufs :
   `recipe.created_by`, `versement_epargne` et `cloture_choix` par personne ; les repas se cherchent par son foyer). Trois ans de données d'un
   foyer se copient en 0,2 à 0,3 s sur la pile locale (test borné à 5 s, `docs/preuves-0.2.md`).
@@ -1425,7 +1581,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   foyer : `seule_dans_le_foyer`, rien n'est écrit (elle supprime son compte). Sinon : ligne de départ (échéance `left_at + 720 hours`), copie de
   ses données (§ 4.26), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
   effacées, mail `depart_de_l_autre` en file pour la personne restée (7 jours ; la clé porte l'instant du départ : un départ, un mail), événement
-  `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.25. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
+  `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.24. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
   l'issue, l'échéance, l'instant, la personne restée, son propre prénom et son ancien rôle. Un départ prend moins de 15 s pour un foyer de trois
   ans (test borné, `docs/preuves-0.2.md`).
 - **`public.ma_sortie()`** (`authenticated` seul) : sa ligne de départ ; le prénom de la personne restée se lit à la volée (nul si elle est partie).
