@@ -8,3 +8,5 @@ d6784627eb019c0896c335748b9ba329b1261cd3:docs/normes-api.md:generic-api-key:102
 # Valeur factice d'un test d'idempotence (secret d'essai), remplacée par 3448a60.
 73f70ba6f89cb5d3976da998c84d1c180034c495:tests/integration/test_idempotence_http.py:generic-api-key:548
 73f70ba6f89cb5d3976da998c84d1c180034c495:tests/integration/test_idempotence_http.py:generic-api-key:568
+# Le vecteur d'exemple de la RFC 8291 (clés publiées dans la RFC, sans valeur), marqué gitleaks:allow par 1c30cf0.
+8c5266363e3b5be8eacd2f68cc72398af9b7ad01:tests/unit/test_rfc8291.py:generic-api-key:10
