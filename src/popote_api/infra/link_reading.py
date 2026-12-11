@@ -10,6 +10,7 @@ import asyncio
 import ipaddress
 import re
 import socket
+import ssl
 import zlib
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
@@ -173,7 +174,8 @@ async def read_page(url: str, resolver: Resolver = system_resolver) -> Page:
             return await _follow_redirects(url, resolver)
     except (TimeoutError, httpx.TimeoutException) as error:
         raise LinkRefused(Reason.TIMEOUT) from error
-    except httpx.TransportError as error:
+    except (httpx.TransportError, ssl.SSLError) as error:
+        # httpcore ne traduit une erreur TLS qu'à la poignée de main ; un enregistrement faux ensuite passe.
         raise LinkRefused(Reason.UNREACHABLE) from error
 
 
@@ -226,7 +228,10 @@ def _redirect_target(address: CheckedAddress, response: httpx.Response) -> str:
     location: str | None = response.headers.get("Location")
     if not location:
         raise LinkRefused(Reason.REDIRECT)
-    return urljoin(address.url, location)
+    try:
+        return urljoin(address.url, location)
+    except ValueError as error:
+        raise LinkRefused(Reason.REDIRECT) from error
 
 
 async def _read_html(response: httpx.Response) -> str:
@@ -261,5 +266,5 @@ async def _read_bounded(response: httpx.Response, decompressor: "zlib._Decompres
 def _decode(body: bytes, charset: str | None) -> str:
     try:
         return body.decode(charset or "utf-8", errors="replace")
-    except LookupError:
+    except (LookupError, UnicodeError):  # jeu inconnu, ou qui refuse `replace` (`idna`, `undefined`)
         return body.decode("utf-8", errors="replace")

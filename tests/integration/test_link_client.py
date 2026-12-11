@@ -10,6 +10,8 @@ import datetime
 import gzip
 import io
 import logging
+import os
+import socket
 import ssl
 import tracemalloc
 import zlib
@@ -48,6 +50,7 @@ class Reply:
     headers: tuple[tuple[str, str], ...] = (("Content-Type", "text/html; charset=utf-8"),)
     body: bytes = HTML.encode()
     delay: float = 0.0
+    corrupt_record_after_headers: bool = False
 
 
 @dataclass
@@ -163,8 +166,15 @@ async def _serve(site: LocalSite, reader: asyncio.StreamReader, writer: asyncio.
     await asyncio.sleep(reply.delay)
     lines = [f"HTTP/1.1 {reply.status} X", *(f"{name}: {value}" for name, value in reply.headers)]
     lines += [f"Content-Length: {len(reply.body)}", "Connection: close", "", ""]
-    writer.write("\r\n".join(lines).encode("latin-1") + reply.body)
-    await writer.drain()
+    if reply.corrupt_record_after_headers:
+        writer.write("\r\n".join(lines).encode("latin-1"))
+        await writer.drain()
+        # Un enregistrement TLS de données dont le chiffré est faux, écrit sous la couche TLS.
+        with socket.socket(fileno=os.dup(writer.get_extra_info("socket").fileno())) as raw:
+            raw.sendall(b"\x17\x03\x03\x00\x20" + bytes(32))
+    else:
+        writer.write("\r\n".join(lines).encode("latin-1") + reply.body)
+        await writer.drain()
     writer.close()
 
 
@@ -334,8 +344,9 @@ async def test_une_redirection_est_verifiee_comme_une_adresse_neuve(
     assert site.dialled == [(PUBLIC_IP, 443)]
 
 
-async def test_une_redirection_sans_destination_est_refusee(site: LocalSite) -> None:
-    site.replies["/"] = Reply(status=302, headers=(), body=b"")
+@pytest.mark.parametrize("location", ["", "https://[x/"])
+async def test_une_redirection_sans_destination_lisible_est_refusee(site: LocalSite, location: str) -> None:
+    site.replies["/"] = Reply(status=302, headers=(("Location", location),) if location else (), body=b"")
 
     assert await refusal(site, f"https://{SITE}/") == Reason.REDIRECT
 
@@ -446,6 +457,12 @@ async def test_une_page_en_clair_de_plus_de_2_mo_est_refusee(site: LocalSite) ->
     assert await refusal(site, f"https://{SITE}/trop") == Reason.SIZE
 
 
+async def test_un_enregistrement_tls_corrompu_rend_le_lien_injoignable(site: LocalSite) -> None:
+    site.replies["/"] = Reply(body=b"x" * 1000, corrupt_record_after_headers=True)
+
+    assert await refusal(site, f"https://{SITE}/") == Reason.UNREACHABLE
+
+
 async def test_une_reponse_trop_lente_est_coupee(site: LocalSite, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(link_reading, "TOTAL_SECONDS", 0.3)
     site.replies["/"] = Reply(delay=5)
@@ -471,6 +488,8 @@ async def test_la_duree_couvre_toute_la_chaine_de_redirections(
     [
         ("text/html; charset=iso-8859-1", "Crème brûlée".encode("latin-1")),
         ("text/html; charset=inconnu", "Crème brûlée".encode()),
+        ("text/html; charset=undefined", "Crème brûlée".encode()),
+        ("text/html; charset=idna", "Crème brûlée".encode()),
         ("text/html", "Crème brûlée".encode()),
     ],
 )
