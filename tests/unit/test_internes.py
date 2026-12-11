@@ -462,6 +462,7 @@ def test_l_enumeration_voit_les_routes_internes_de_l_application() -> None:
         "/internal/charge",
         "/internal/echo",
         "/internal/lecture",
+        "/internal/push/dispatch",
     ]
 
 
@@ -523,7 +524,7 @@ async def test_aucune_route_interne_ne_repond_sans_signature() -> None:
         for methode in sorted(getattr(route, "methods", None) or []):
             assert introuvable(await appel(app, methode, chemin, en_tetes={})), (methode, chemin)
             vues += 1
-    assert vues == 4
+    assert vues == 5
 
 
 # --- le corps est borné avant toute lecture (par `limites.TailleMax`, pour toute l'application) -----------
