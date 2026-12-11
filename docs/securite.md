@@ -1340,8 +1340,6 @@ rattache les comptes de même identité à la nouvelle connexion (leur historiqu
 l'application a obtenue de la banque et qu'aucune connexion ne garde (demande périmée, issue mal formée) entre en file de fermeture dans
 le même appel ; un refus définitif du choix (`connexion_existante`) ferme la candidate ; rejouer un choix réussi rend le même résultat.
 
-rattache les comptes de même identité à la nouvelle connexion (leur historique ne se perd pas) et révoque l'ancienne.
-
 ### La banque : débrancher (voie Banque K3c, migration 0175)
 
 `budget_debranche` (joint) et `budget_debranche_un_perso` (perso), `authenticated` seul. Le donneur seul débranche (un autre membre reçoit
