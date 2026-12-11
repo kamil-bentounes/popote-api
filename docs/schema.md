@@ -561,3 +561,24 @@ la recette si elle a une photo, `portion_id`) vient de la barquette, ou pour `ot
 `last_entry` est la dernière saisie finalisée et non annulée de ce repas (`estimated` : une de ses lignes l'est).
 `other_ate_planned` (`first_name`) est le seul fait de l'autre membre : quand mon plat est prévu, il a mangé à ce repas la
 même recette, ou sans recette le même libellé. Retour arrière : en tête de la migration.
+
+## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
+
+`public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
+un `jsonb` à statut (seul un `p_today_*` illisible lève `moment_invalide`, `22023` : c'est la route qui se trompe) : `ok` (`replay`, `outcome` `done` ou `already_done`, `entry` ou nul, `lines` avec
+pour chaque ligne `index`, `result` `noted` ou `already_noted` et les valeurs de la part, `today`), sinon `aucun_foyer`,
+`donnees_invalides`, `cible_impossible`, ou, avec `today`, `identifiant_deja_utilise`, `aucun_plat_prevu`, `repas_change`,
+`part_plus_disponible`. `security definer`, `search_path = public, pg_temp`, exécutable par `authenticated` **seul**.
+`p_day`/`p_meal` sont la cible (`dejeuner` ou `diner`, ni future ni de plus de 7 jours, au jour de Paris de
+`public.maintenant()`) ; `p_today_*` le moment de l'écran, dont `today` reprend les clés que la saisie change (`meal_row`,
+`journey`, `streak`, `chore`, `worlds.fridge`, `worlds.week`). Aucun instant n'entre (B19). Cette tranche ne prend qu'une
+ligne `planned_dish` ; une habitude est refusée jusqu'à A10.
+
+Verrous, dans l'ordre de `mange_une_part` : la personne et le repas (`pg_advisory_xact_lock(hashtext('repas'), …)`), les parts
+triées par identifiant, ma case. La saisie provisoire est insérée avant tout effet : même personne et même contenu (empreinte
+du jour, du repas, de l'habitude et des lignes), c'est un rejeu, sans nouvel effet ; sinon `identifiant_deja_utilise`, un seul
+statut quel que soit le propriétaire de l'identifiant. Un repas déjà noté (ma case `mange` ou une saisie de repas vivante) rend
+`already_noted` et la saisie devient une pierre tombale (finie puis annulée, `version = 2`). Sinon ma case prévue doit porter
+la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas, plafonnée à maintenant), le
+déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus annule la sous-transaction, puis
+`today` est relu sur l'état propre. Retour arrière : en tête de la migration.
