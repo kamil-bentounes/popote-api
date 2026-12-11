@@ -13,8 +13,10 @@
 -- création, un de plus à chaque modification de la recette, de ses lignes ou de l'ordre de ses étapes, quoi que le client
 -- envoie. Une étape qui change la fait déjà avancer : `tg_recipe_agrege` (0023) met la recette à jour. Les déclencheurs des
 -- lignes et des arcs sont `security definer`, comme `tg_recipe_agrege` : la version suit toute écriture que la RLS a laissée
--- passer sur une ligne, sans dépendre des politiques de `recipe`. Ils verrouillent la recette APRÈS la ligne : une fonction
--- qui écrit une recette et ses lignes verrouille donc la recette d'abord.
+-- passer sur une ligne, sans dépendre des politiques de `recipe`. Comme lui, ils verrouillent la recette APRÈS la ligne : deux
+-- écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent
+-- s'interbloquer (Postgres en annule une, 40P01). Une fonction qui écrit une recette et ses lignes verrouille donc la recette
+-- d'abord : elle s'ordonne ainsi avec les autres fonctions.
 --
 -- RETOUR ARRIÈRE :
 --   drop trigger recipe_step_dependency_version on public.recipe_step_dependency;

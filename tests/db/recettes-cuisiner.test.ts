@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { admin, makeActor, type Actor } from './helpers/db'
 
 let sam: Actor
+let lea: Actor
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`
 const PREFIXE = 'Banc 0260'
 
@@ -39,15 +40,19 @@ async function etape(recipeId: string, ordinal: number) {
   return data!
 }
 
-beforeAll(async () => { sam = await makeActor('sam-recettes-0260') })
+beforeAll(async () => {
+  sam = await makeActor('sam-recettes-0260')
+  lea = await makeActor('lea-recettes-0260')
+})
 
 afterAll(async () => {
   const rendre = (quoi: string, error: { message: string } | null) => {
     if (error) throw new Error(`le banc n’a pas rendu ${quoi} : ${error.message}`)
   }
   rendre('les recettes', (await admin().from('recipe').delete().like('title', `${PREFIXE} %`)).error)
-  rendre(`le compte ${sam.email}`, (await admin().auth.admin.deleteUser(sam.userId)).error)
-  rendre('le foyer', (await admin().from('household').delete().eq('id', sam.householdId)).error)
+  for (const a of [sam, lea])
+    rendre(`le compte ${a.email}`, (await admin().auth.admin.deleteUser(a.userId)).error)
+  rendre('les foyers', (await admin().from('household').delete().in('id', [sam.householdId, lea.householdId])).error)
 })
 
 describe("l'appli en ligne écrit comme avant", () => {
@@ -183,5 +188,19 @@ describe('la version de la fiche', () => {
     const { error } = await sam.client.from('recipe_ingredient').update({ qty: 1, unit: 'pincée' }).eq('id', ligne!.id)
     expect(error).toBeNull()
     expect(await version(recette.id)).toBe(depart + 1)
+  })
+
+  it("ne bouge pas quand un autre foyer tente d'écrire les lignes de la recette", async () => {
+    const recette = await recetteDeSam()
+    const { data: ligne } = await sam.client.from('recipe_ingredient')
+      .insert({ recipe_id: recette.id, ordinal: 1, raw_text: '1 citron', qty: 1 }).select().single()
+    const depart = await version(recette.id)
+
+    const correction = await lea.client.from('recipe_ingredient').update({ qty: 9 }).eq('id', ligne!.id).select()
+    expect(correction.data).toEqual([])
+    const ajout = await lea.client.from('recipe_ingredient')
+      .insert({ recipe_id: recette.id, ordinal: 2, raw_text: 'du poivre' })
+    expect(ajout.error?.code).toBe('42501')
+    expect(await version(recette.id)).toBe(depart)
   })
 })
