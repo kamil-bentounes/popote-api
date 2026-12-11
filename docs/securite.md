@@ -1446,3 +1446,29 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   tables de `public`, hors ligne de départ, copie, mail et file de suppression ; scénario de la revue : un mois confirmé garde son partage, ce qui
   ne l'est pas passe à 100 % pour la personne restée. **Courses** (`test_course_depart.py`) : deux départs simultanés, un double appel, un lien
   d'invitation accepté pendant le départ, une connexion par code en vol.
+
+### 4.28 Les départs quotidiens, la base : le rappel à J − 7, l'effacement à J, l'appel de `pg_cron` (0.4ter F8a, migration 0186)
+
+- **Les fonctions de la passe** (`security definer`, `execute` à `service_role` seul ; la route interne de F8b les appelle par `base.service()`) :
+  `departs_a_traiter(p_limite)` (1 à 100) rend des identifiants et une action, **jamais d'adresse** : les rappels d'abord (échéance dans les
+  168 heures, aucun rappel posé), puis les comptes échus, ceux-ci seulement drapeau armé. `met_en_file_le_rappel_de_depart(p)` relit la fenêtre sous
+  le verrou de la personne, pose `reminder_queued_at` et met le mail `rappel_d_effacement` en file dans la même transaction (`efface_le` en UTC ;
+  événement `rappel_depart_envoye`) : un rappel par départ, la clé du mail portant l'instant du départ. `efface_un_compte_expire(p)` : drapeau armé,
+  verrou de la personne, puis relit « ligne de départ, aucun profil, échéance passée » ; sinon rend `desarme`, `aucun_depart` ou `pas_echu` sans
+  rien écrire. Sinon `private.efface_le_compte(p, false)` (§ 4.26 : sessions, codes, clés, idempotence, ligne de départ et copie, clés du journal)
+  inscrit la personne dans `compte_a_supprimer` dans la même transaction, puis `depart_efface`. Il ne reste qu'Auth à vider :
+  `comptes_a_supprimer(p_limite)` (§ 4.11) rend aussi les personnes d'une passe coupée avant Auth. `etat_des_departs()` : le drapeau et trois
+  nombres (à rappeler, échus drapeau armé ou non, comptes Auth à vider).
+- **Le drapeau** `instance_setting.efface_les_departs` est faux à la migration ; seul `{"enabled": true}` l'arme (une faute de frappe laisse les
+  comptes). Il s'arme dans la fiche de bascule qui supprime les Edge Functions `accept-invite` et `invite`, qui insèrent un profil sans l'API.
+- **Courses** (`test_course_depart_effacement.py`) : un profil inséré pendant l'effacement attend le verrou de la personne, puis est refusé
+  (`55000`, la personne est dans `compte_a_supprimer`) ; inséré avant, l'effacement attend, puis ne trouve plus de ligne de départ ; deux
+  effacements ou deux rappels simultanés n'écrivent qu'une fois.
+- **L'appel quotidien** : `appelle_les_departs()` (job `departs-quotidiens`, 04 h 11 UTC, exécutable par personne d'autre que son propriétaire)
+  POSTe le corps `{}` à `/internal/departures/processing`, signé en SQL (`private.signe_interne`, la formule de `security/signature.py`, vérifiée
+  par un test contre `signature.verifie` sur la requête que `pg_net` met en file) avec le secret du coffre `popote_internal_secret` ; l'adresse vient
+  de `popote_api_url`. Un secret absent, une extension absente ou une erreur de l'appel s'écrit dans `depart_passe`, sans lever ; une erreur
+  n'y garde que son SQLSTATE (`error_code`), jamais son message, qui pourrait citer l'adresse. `pg_net` ne garde ses réponses que 6 heures : le
+  job `departs-releve` (04 h 41 UTC) recopie le statut. `depart_passe` : RLS forcée, aucun droit, 120 jours.
+- **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.27) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
+  cours d'envoi, paramètres vidés : la personne revenue dans un foyer ne reçoit pas l'annonce d'un effacement qui n'aura pas lieu.
