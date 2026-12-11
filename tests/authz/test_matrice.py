@@ -73,6 +73,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     aliment: UUID  # un aliment du foyer de `moi`
+    saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
 
 
 @dataclass(frozen=True)
@@ -318,6 +319,19 @@ def _repas_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> 
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
     assert str(monde.aliment) not in reponse.text
     assert "Yaourt" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _saisie_annulee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    entree = reponse.json()["entry"]
+    assert (entree["id"], entree["version"], entree["cancelled"]) == (str(monde.saisie), 2, True)
+
+
+def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une saisie désignée par son identifiant : introuvable, sans dire qu'elle existe ni rien du foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "saisie_introuvable")
+    assert "today" not in reponse.json()
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -721,6 +735,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_yaourt_du_jour,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/me/meal-entries/{entry_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/me/meal-entries/{monde.saisie}/cancellations",
+        _saisie_annulee,
+        _saisie_introuvable,
+        lambda _: {"entry_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
     ),
@@ -1060,6 +1081,12 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.foyer_id,),
     ).fetchone()
     assert aliment is not None
+    saisie = uuid4()
+    fabrique.admin.execute(
+        "insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)"
+        " values (%s, %s, %s, %s, 'dejeuner', 'addition', true, %s)",
+        (saisie, moi.foyer_id, moi.id, datetime.now(PARIS).date(), bytes(32)),
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1074,6 +1101,7 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         aliment=aliment[0],
+        saisie=saisie,
     )
 
 

@@ -361,6 +361,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `Probleme` avant que la réponse soit gardée : `403 aucun_foyer` ; `422 donnees_invalides`, `cible_impossible`, `aucun_plat_prevu` ;
   `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans
   `outcome`).
+- **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
+  `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
+  {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
+  `restored_planned` est faux quand le plat prévu d'avant n'est plus disponible (ou qu'il n'y en avait pas). La même annulation
+  renvoyée sous une autre clé (un autre appareil) rend `200` et la même réponse, sans effet. `patch` est le morceau du repas
+  **courant**, sans `outcome`. Refus : `403 aucun_foyer` ; `404 saisie_introuvable` (inconnue ou d'une autre personne : le même corps) ;
+  `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
