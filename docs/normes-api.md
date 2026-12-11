@@ -333,6 +333,17 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `404 autorisation_introuvable` ; un `state` mal formé aussi, sans toucher la base. Recharger la page rend la même issue sans second échange pendant les 15 minutes de la demande.
   `422` ; `429` (débit par adresse) ; `503 banque_indisponible`. Sans `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py` : sans personne, pas de clé ;
   la demande rejoue son issue). Détail : `docs/securite.md`, « La banque : revenir de la banque ».
+- **Les banques branchées** (voie Banque K4c, `api/budget_banque_choix.py`) : `GET /api/v1/budget/bank-connections` (page, `no-store`) : le joint d'abord, puis
+  les perso de la personne, puis ceux de l'autre membre ; par consentement `id`, `account_use`, `owner {first_name, is_me}`, `can_manage` (le donneur seul), `state`,
+  `valid_until`, `read_state` (issue de la dernière lecture, nulle sans lecture), `version`, `accounts [{id, last4, kind, chosen}]` ; jamais un secret. `PUT
+  /budget/bank-connections/{id}/accounts` `{account_ids, confirmation: confirm_joint | confirm_personal}` (`If-Match: "v<version>"`) : `200` + `ETag` avec le
+  consentement ; joint : un seul compte courant (`422 un_seul_compte`, `422 compte_non_courant`) ; la mauvaise confirmation `422 confirmation_requise` (`expected`) ;
+  `422 compte_inconnu` ; `409 compte_deja_branche`, `connexion_existante`, `budget_non_commence`, `plan_en_pause`, `acces_arrete`, `compte_absent`,
+  `comptes_changes` (l'accès remplacé a changé pendant le choix : réessayer) ; `503
+  banque_indisponible` (rien n'est écrit). Le même choix rejoué rend le même résultat. `DELETE /budget/bank-connections/{id}` (`If-Match`) : `204`, rejoué `204`.
+  Pour les deux écritures : `404 connexion_introuvable` hors du foyer, `403 compte_d_un_autre` pour l'autre membre, `428`, `400`, `412 precondition_echouee` avec
+  `current` et l'`ETag` courant. `confirmation` est une valeur et non deux booléens : elle suit `p_confirm` de la base et ne peut pas être incohérente. Sans
+  `Idempotency-Key` (`PUT` et `DELETE`). Détail : `docs/securite.md`, « La banque : choisir les comptes et débrancher ».
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou

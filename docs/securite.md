@@ -1426,6 +1426,36 @@ pas alphanumériques n'est pas proposé ; un choix concurrent entre la lecture d
 un compte déjà branché : le choix (K4c) le refuse (`compte_deja_branche`) ; qui détient un `state` fuité peut refuser la demande. Une
 connexion déjà rangée n'est jamais mise en fermeture par ce repli (validation du rangement dont la réponse s'est perdue).
 
+### La banque : choisir les comptes et débrancher (voie Banque K4c, routes `/budget/bank-connections`, migration 0202)
+
+`GET /budget/bank-connections` se lit sous la RLS dans la transaction de la personne : tout le foyer voit les consentements non révoqués
+(le joint d'abord), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
+proposés d'une candidate ne se montrent qu'à son donneur (politique `budget_bank_account_lecture`, 0172). Aucune colonne secrète n'est lue :
+ni session, ni `uid`, ni identité de compte. Les écritures se jugent d'abord sur la connexion lue sous la RLS : hors du foyer `404
+connexion_introuvable`, l'autre membre `403 compte_d_un_autre` (il la voit déjà), puis `If-Match` (`428`, `400`, `412` avec `current`).
+Choisir (`PUT …/accounts`) tient en trois temps, sans transaction ouverte pour l'occasion pendant l'appel à la banque : `popote_api`
+(`Base.connexion()`, liste fermée) rend la session chiffrée de la candidate (`budget_secret_du_candidat`) et, pour chaque compte proposé,
+le compte qui restera et son identité en hexadécimal (`budget_comptes_retenus`, redéfinie par 0202 : `identity_hmac` reste fermé à
+`authenticated`) ; la route déchiffre la session (contexte `budget_bank_secret|session|<connexion>`), lit la session chez la banque sous
+12 s, retrouve l'`uid` de chaque compte par son identité (HMAC de l'empreinte du prestataire) et le chiffre pour le compte qui restera
+(contexte `budget_bank_account|uid|<compte retenu>` : l'ancien compte lors d'un renouvellement ou d'une reprise) ; enfin
+`budget_choisit_les_comptes` juge et range sous le verrou du foyer, dans une transaction de la personne validée même sur un refus
+(`connexion_existante` abandonne la candidate et met sa session en fermeture). Le compte qui restera se relit sous ce verrou : l'ancien
+accès a pu être débranché pendant l'appel à la banque (un autre onglet), et un `uid` rangé sous un autre compte que celui pour lequel il a
+été chiffré serait illisible ; chaque compte choisi doit donc arriver avec l'`uid` chiffré pour son compte d'arrivée, sinon `409
+comptes_changes` et rien n'est écrit (réessayer refait le chiffrement). La banque n'est appelée que si la candidate attend ce choix à la
+version lue, avec la bonne confirmation (et un seul compte pour le joint), et que chaque compte lui appartient ; un rejeu, une version
+périmée ou un refus annoncé se jugent sans elle. Après la banque, la route relit la connexion dans la transaction de sa session : la base
+coupe une transaction inactive après 15 s, et l'appel (12 s au plus, échéance prise avant l'attente du pool) laisse la marge. Une panne, un délai dépassé ou une
+session illisible rend `503` ; une session qui n'est plus `AUTHORIZED` ou une banque qui n'ouvre plus le compte rend `409 acces_arrete` ou
+`409 compte_absent` : rien n'est écrit. Débrancher (`DELETE`) appelle `budget_debranche` (joint) ou `budget_debranche_un_perso` (perso)
+selon l'usage lu, dans la transaction de la personne (D29, D44). Un test rapproche chaque statut de ces fonctions de sa traduction
+(`tests/unit/test_banque_choix_refus.py`). Ni session ni `uid` n'entrent au journal. Écarts connus : rejouer avec la version qui suit le
+choix rend le choix rangé même si les comptes envoyés diffèrent (le rejeu se juge sur la version, comme en base) ; une candidate dont
+l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la débranche ou recommence l'accord ; `read_state` est l'issue de la
+dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
+gérer (le joint se reprend, `take_over`).
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
