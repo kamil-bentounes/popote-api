@@ -4,23 +4,11 @@ from typing import Any
 
 import pytest
 from _commun import reglages
-from cryptography.hazmat.primitives import serialization
-from py_vapid import Vapid02, b64urlencode
+from _vapid import paire_vapid
 from pydantic import ValidationError
 
-
-def paire() -> tuple[str, str]:
-    cle = Vapid02()
-    cle.generate_keys()
-    privee = cle.private_key.private_numbers().private_value.to_bytes(32, "big")
-    point = cle.public_key.public_bytes(
-        serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
-    )
-    return str(b64urlencode(privee)), str(b64urlencode(point))
-
-
-PRIVEE, PUBLIQUE = paire()
-AUTRE_PRIVEE, AUTRE_PUBLIQUE = paire()
+PRIVEE, PUBLIQUE = paire_vapid()
+AUTRE_PRIVEE, AUTRE_PUBLIQUE = paire_vapid()
 SUJET = "mailto:bonjour@notre-popote.fr"
 COMPLET: dict[str, Any] = {"vapid_private_key": PRIVEE, "vapid_public_key": PUBLIQUE, "vapid_subject": SUJET}
 
