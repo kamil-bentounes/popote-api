@@ -55,6 +55,16 @@ nulles, et `domain/recipes` les dérive à la lecture (`grams_reference` et `con
 `load_type`, `duration_source`) : `tg_class_b_guard` refuserait un rattrapage des lignes
 sûres. `recipe.version` sert l'`ETag` de la fiche et l'`If-Match` qui la corrige ; seuls
 les déclencheurs l'écrivent (voir ci-dessous).
+
+Ce que le foyer garde de ses recettes (0261), quatre tables de classe C que le foyer
+lit et qu'aucun rôle de l'appli n'écrit (`select` seul à `authenticated`, sans
+politique d'écriture) : seules des fonctions `security definer` y écrivent.
+`recipe_preference` (`like` · `never`, versionnée : sans ligne, la version attendue est
+0) ; `household_recipe_override` (la copie du foyer qui remplace une recette du
+catalogue pour ce foyer ; une copie ne remplace qu'une recette) ;
+`household_container_weight` (le poids d'un contenant, `pot` · `box` · `can` · `bag` ·
+`pack` · `bottle` · `jar`, par aliment, de 0 exclu à 5 kg) ; `cook_quota` (le compteur du
+mois par sorte de lecture, `read` · `invent` · `ticket`). Les quatre sont dans l'export.
 | **C — foyer** | RLS stricte, trois formes de prédicat. | `household`, `user_profile`, `nutrition_target`, `invitation`, `llm_usage`, `foyer_ami`, `session_convive` + les 18 tables du lot 1 et les 6 des lots 0c et 5 (ci-dessous) |
 
 Deux tables ouvrent une brèche *nommée* dans la classe C, et une seule à la fois :
@@ -152,6 +162,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
 | `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
+| `cuisiner_prefere_une_recette(recipe, kind, version)` | 0261, `security definer`, `authenticated`. Pose « On aime » ou « Plus jamais » sur une recette du catalogue ou du foyer, ou la retire (`kind` nul) ; `set_by` est l'appelant. Rend `ok`, `version_perimee` (avec la sorte et la version courantes), `recette_introuvable` (une recette d'un autre foyer, même publique, répond comme une inconnue), `parametre_invalide` ou `aucun_foyer`. Redemander ce qui est déjà posé est un rejeu, avant la version. Sous le verrou du foyer. |
 | `recettes_faisables()` | `STABLE`, `SECURITY INVOKER`, ids **triés** (`order by r.id`). Les recettes planifiables dont tous les ingrédients reconnus sont au placard du foyer, et qui en ont au moins un. La RLS de `recipe` et de `stock_item` s'applique telle quelle. `authenticated` seul (`revoke … from public, anon`). Voir [`api.md`](api.md) |
 | `tg_receipt_line_apprend` | `AFTER INSERT` sur `receipt_line` : apprend le prix (ramené au kilo ou au litre, **médiane mobile**) et reporte `paid_price_eur`. ⚠️ `SECURITY DEFINER`, donc il **vérifie lui-même** le foyer de l'article et du magasin — la RLS ne le protège pas. |
 | `tg_pesee_apprend` | `AFTER INSERT/UPDATE/DELETE` sur `weighing` : rejette les aberrantes hors `[0,4× ; 2,5×]` la référence, retient la **médiane**, active à 3 observations (5 sans référence). Repart des observations à chaque fois — une médiane incrémentale serait fausse dès la première suppression. |

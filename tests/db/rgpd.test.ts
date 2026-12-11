@@ -75,6 +75,9 @@ describe('RGPD', () => {
       budget_bank_connection: 'budget_bank_connections', budget_bank_authorization: 'budget_bank_authorizations',
       // Les opérations lues (0176)
       budget_operation: 'budget_operations',
+      // Ce que le foyer garde de ses recettes (0261)
+      recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
+      household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
     }
 
     const oubliees = (tables as { table_name: string }[])
