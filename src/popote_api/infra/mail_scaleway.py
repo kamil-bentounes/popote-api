@@ -16,7 +16,8 @@ Comportement :
 - UNE reprise sur coupure, délai ou `5xx`, après une courte pause (`Retry-After` respecté, plafonné) ;
   AUCUNE sur `4xx` ni redirection (non suivie) ; AUCUNE après un `2xx`, même illisible : le mail a pu partir ;
 - succès si le premier mail de la réponse est `new`, `sending` ou `sent` : « accepté par le fournisseur »,
-  pas « remis » (l'identifiant du mail n'est pas gardé : un rebond dur ne se voit pas d'ici) ;
+  pas « remis » (l'identifiant que TEM donne au mail est rendu à l'appelant : seuls les mails de la file
+  d'envoi le gardent) ;
 - un code porte `send_before` = `enveloppe.expire_le`, l'échéance ABSOLUE fixée une seule fois à la demande du
   code (jamais recalculée ici) : TEM ne le livre pas passé ce délai ; un code déjà expiré n'est pas envoyé ;
 - ce module ne voit que l'`Enveloppe` (base `EnvoiParEnveloppe`) : aucun code possible dans l'objet ;
@@ -82,6 +83,9 @@ class Expediteur:
             raise ValueError("Expéditeur : un nom affichable, sans caractère d'en-tête.")
 
 
+FORME_D_UN_IDENTIFIANT = re.compile(r"[A-Za-z0-9-]{1,64}")
+
+
 class _ReponseTropGrosse(Exception):
     """Interne : la réponse dépasse `OCTETS_MAX_REPONSE`."""
 
@@ -107,6 +111,7 @@ class _Issue:
     inconnue: bool = False  # le mail a pu partir
     attente_s: float = ATTENTE_AVANT_LA_REPRISE_S
     type_de_la_cause: str | None = None  # le type d'une erreur de transport, jamais son texte
+    identifiant: str | None = None  # l'identifiant que TEM donne au mail accepté
 
 
 @dataclass(slots=True)
@@ -126,12 +131,13 @@ class EnvoiScaleway(EnvoiParEnveloppe):
         projet: UUID,
         expediteur: Expediteur,
         origines: frozenset[str],
+        origine_publique: str | None = None,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         maintenant: Callable[[], datetime] = lambda: datetime.now(UTC),
         pause: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        super().__init__(origines)
+        super().__init__(origines, origine_publique)
         if type(projet) is not UUID:  # un réglage contourné (`model_construct`) peut y mettre une chaîne
             raise ValueError("Projet d'envoi : un UUID est attendu.")
         # La clé reste un `SecretStr` : déballée seulement dans `_en_tetes_ou_rien`, le temps des en-têtes.
@@ -147,7 +153,8 @@ class EnvoiScaleway(EnvoiParEnveloppe):
     def __repr__(self) -> str:
         return "EnvoiScaleway()"
 
-    async def _transmet(self, enveloppe: Enveloppe) -> None:
+    async def _transmet(self, enveloppe: Enveloppe) -> str | None:
+        """L'identifiant du mail chez TEM (`None` s'il manque dans la réponse), une fois le mail accepté."""
         objet = enveloppe.objet
         if len(objet) < LONGUEUR_MIN_DE_L_OBJET:
             raise ValueError(f"L'objet d'un mail fait {LONGUEUR_MIN_DE_L_OBJET} caractères au moins (TEM).")
@@ -163,6 +170,8 @@ class EnvoiScaleway(EnvoiParEnveloppe):
             "text": enveloppe.texte,
             "project_id": str(self._projet),
         }
+        if enveloppe.html is not None:
+            charge["html"] = enveloppe.html
         if send_before is not None:
             charge["send_before"] = send_before.strftime("%Y-%m-%dT%H:%M:%SZ")
         suivi = _Suivi()
@@ -179,7 +188,7 @@ class EnvoiScaleway(EnvoiParEnveloppe):
                 "Scaleway TEM : délai total dépassé.", issue_inconnue=suivi.en_vol or suivi.inconnue
             )
         if issue.acceptee:
-            return
+            return issue.identifiant
         journal.warning("Envoi Scaleway TEM abandonné : %s", issue.raison)
         cause = _CauseDeTransport(issue.type_de_la_cause) if issue.type_de_la_cause else None
         raise MailIndisponible(f"Scaleway TEM : {issue.raison}.", issue_inconnue=issue.inconnue) from cause
@@ -285,14 +294,13 @@ def _juge(reponse: _Reponse) -> _Issue:
         return _Issue(False, "réponse illisible ou trop grosse", inconnue=True)
     etat = _etat_du_premier_mail(reponse.contenu)
     if etat in ETATS_ACCEPTES:
-        return _Issue(True)
+        return _Issue(True, identifiant=_identifiant_du_premier_mail(reponse.contenu))
     if etat in ETATS_REFUSES:
         return _Issue(False, "mail non accepté")
     return _Issue(False, "réponse illisible", inconnue=True)  # corps sans état, ou « unknown » de TEM
 
 
-def _etat_du_premier_mail(contenu: bytes) -> str | None:
-    """L'état du premier mail de la réponse (`new`, `failed`...), ou `None` si elle n'a pas cette forme."""
+def _premier_mail(contenu: bytes) -> dict[str, Any] | None:
     try:
         reponse: Any = json.loads(contenu)
     except (ValueError, RecursionError):  # RecursionError : un corps de 200 000 crochets imbriqués
@@ -300,8 +308,23 @@ def _etat_du_premier_mail(contenu: bytes) -> str | None:
     mails = reponse.get("emails") if isinstance(reponse, dict) else None
     if not isinstance(mails, list) or not mails or not isinstance(mails[0], dict):
         return None
-    etat = mails[0].get("status")
+    return mails[0]
+
+
+def _etat_du_premier_mail(contenu: bytes) -> str | None:
+    """L'état du premier mail de la réponse (`new`, `failed`...), ou `None` si elle n'a pas cette forme."""
+    mail = _premier_mail(contenu)
+    etat = mail.get("status") if mail is not None else None
     return etat if isinstance(etat, str) else None
+
+
+def _identifiant_du_premier_mail(contenu: bytes) -> str | None:
+    """Son identifiant, s'il en a la forme (lettres, chiffres, tirets, 64 caractères au plus)."""
+    mail = _premier_mail(contenu)
+    identifiant = mail.get("id") if mail is not None else None
+    if isinstance(identifiant, str) and FORME_D_UN_IDENTIFIANT.fullmatch(identifiant):
+        return identifiant
+    return None
 
 
 def _attente_demandee(reponse: httpx.Response) -> float:
@@ -338,4 +361,5 @@ def cree_envoi_scaleway(reglages: Settings) -> EnvoiScaleway:
         reglages.scaleway_tem_project_id,
         Expediteur(reglages.mail_from_address, reglages.mail_from_name),
         reglages.origines,
+        str(reglages.public_base_url).rstrip("/") if reglages.public_base_url is not None else None,
     )
