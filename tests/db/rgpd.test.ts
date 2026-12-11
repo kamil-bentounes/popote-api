@@ -75,6 +75,8 @@ describe('RGPD', () => {
       budget_bank_connection: 'budget_bank_connections', budget_bank_authorization: 'budget_bank_authorizations',
       // Les opérations lues (0176)
       budget_operation: 'budget_operations',
+      // Les réponses à « C'est le tien ? » (0211)
+      budget_transfer_claim: 'budget_transfer_claims',
     }
 
     const oubliees = (tables as { table_name: string }[])
