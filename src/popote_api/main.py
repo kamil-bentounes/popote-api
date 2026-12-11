@@ -10,14 +10,26 @@ from fastapi import Depends, FastAPI
 from pydantic import SecretStr
 
 from popote_api import contrat, erreurs_base, errors, journal, limites, relais
-from popote_api.api import cles_publiques, codes, connexion, health, internes, invitations_publiques, v1
+from popote_api.api import (
+    budget_banque_retour,
+    cles_publiques,
+    codes,
+    connexion,
+    health,
+    internes,
+    invitations_publiques,
+    v1,
+)
 from popote_api.config import Env, Settings
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
+from popote_api.infra.banque_fabrique import construit_la_banque
+from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.routes_publiques import ROUTES_PUBLIQUES
+from popote_api.security import retour_banque
 from popote_api.security.debit import Debit, LimiteParAdresse
 from popote_api.security.empreintes import Empreintes
 from popote_api.security.origine import garde_origine
@@ -84,6 +96,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             await base.ouvre()  # sans attendre de connexion : le démarrage ne dépend pas de la base
             yield
         finally:
+            await retour_banque.laisse_finir_les_echanges()
             await base.ferme()
 
     # Le contrat n'est publié ni en prod, ni sous une forme interactive. Pas de redirection de
@@ -113,6 +126,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
+    app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
+    app.state.liste_des_banques = ListeDesBanques()
 
     # Le dernier middleware ajouté est le plus extérieur. De l'extérieur vers l'intérieur : `Identifiant`,
     # `Trace`, `Acces`, `Garde`, `LimiteParAdresse` (un refus de débit ne lit pas le corps), puis les
@@ -137,6 +152,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(cles_publiques.router)
     app.include_router(connexion.router)
     app.include_router(invitations_publiques.router)
+    app.include_router(budget_banque_retour.router)
     app.include_router(v1.cree_routeur())
     errors.installe(app)
     erreurs_base.installe(app)

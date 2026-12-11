@@ -36,6 +36,17 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
+    "infra/file_d_envoi.py",
+    # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
+    # est appelée entre deux transactions, jamais dans l'une d'elles (K5c).
+    "api/budget_lecture.py",
+    # Le retour de la banque est public : prendre et terminer la demande sont réservés à `popote_api`, qui
+    # rattache la session du cookie à la demande ; l'échange a lieu entre les deux transactions (K4b).
+    "security/retour_banque.py",
+    # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
+    # après cette transaction, le choix rangé dans une autre (K4c).
+    "api/budget_banque_choix.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
