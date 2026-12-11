@@ -788,3 +788,9 @@ def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
         "$$;"
     )
     assert not lit_une_autre_horloge(source)
+
+
+# D17 : un repas de la semaine passe à `private.fin_du_repas` (15 h, minuit) ; les 12 h et 19 h de
+# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`.
+def test_les_migrations_de_semaine_et_frigo_ne_passent_pas_un_repas_a_12_h_ou_19_h() -> None:
+    assert [c.name for c in migrations_semaine_et_frigo() if "moment_du_repas" in c.read_text()] == []

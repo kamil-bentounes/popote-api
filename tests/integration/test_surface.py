@@ -374,6 +374,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_meal_slot_garde_neuf()": set(),
     "private.tg_meal_slot_reservation()": set(),
     "private.tg_meal_extra_version_de_la_case()": set(),
+    # 0272 (Semaine et Frigo, MS2) : les états d'une part, ses réservations, « Sors… ».
+    "private.etat_de_la_part(text, text, date, date)": set(),
+    "private.urgence_de_la_part(text, text, date, date)": set(),
+    "private.fin_du_repas(date, text)": set(),
+    "private.verrouille_le_repas(uuid, date, text)": set(),
+    "private.peut_voir_les_valeurs_de(uuid)": set(),
+    "private.parts_reservees(uuid, timestamptz)": set(),
+    "private.parts_a_jeter_liees(uuid, timestamptz)": set(),
+    "private.parts_a_sortir(uuid, timestamptz)": set(),
+    "private.parts_a_manger_aujourdhui(uuid, timestamptz)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
