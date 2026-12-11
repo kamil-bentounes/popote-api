@@ -1399,3 +1399,29 @@ coupe une transaction inactive après 15 s. La liste se lit aussi sous 12 s (sa 
 délai dépassé ou une adresse de départ qui n'est pas en `https` rend `503` et n'écrit rien. Un refus de la base après l'appel laisse chez le prestataire
 un accord que personne ne suivra et qui expire seul. Le retour vise `<public_base_url>/budget/banque/retour` ; sans origine du front, le
 départ est indisponible. La réponse annonce les lectures avant l'accord (D33) : un perso n'a ni solde ni deux lectures garanties par jour.
+
+### La banque : revenir de la banque (voie Banque K4b, route publique `POST /budget/bank-authorizations/returns`, migration 0201)
+
+La route est publique : le `state` seul désigne la demande, et le cookie, lu sans être exigé, n'y ajoute qu'un refus (la session d'une autre
+personne). Elle ne rend jamais `401` : le front ne doit pas entrer dans le chemin d'une session expirée avec le `code` dans l'adresse. Toute
+raison de refus (forme, demande inconnue, périmée, en cours d'échange, autre personne, autre foyer ou adhésion changée, autre banque) rend le
+même `404`. Un `state` hors de la forme `<uuid canonique>.<43 caractères base64url>`, ou dont le secret a une seconde écriture, ne touche ni
+la base ni la banque. La comparaison du secret se fait en base, sur son SHA-256 (`budget_prend_la_demande`), et passe la demande en
+`exchanging` sous un bail de 60 s : un second retour pendant l'échange rend `404`, un retour rejoué après rend l'issue rangée sans second
+échange (D9). Trois temps, jamais deux à la fois : prendre (transaction du rôle `popote_api`), échanger le `code` hors de toute transaction,
+ranger. Ils tournent dans une tâche que l'annulation de la requête n'atteint pas : la route rend `503` après 20 s, la tâche finit et range
+l'issue ou met la session en file de fermeture, de sorte qu'aucune session obtenue n'est perdue : un échec de la base après
+l'échange la met en file de fermeture, à défaut elle est fermée chez le prestataire, et l'arrêt de l'API laisse 35 s aux
+échanges en cours avant de fermer la base. La liste des banques est lue avant
+l'échange : son échec ne consomme pas le `code`. La session du prestataire est chiffrée par le coffre, avec l'identifiant de la connexion
+candidate (tiré avant) dans le contexte. Une session obtenue dans une autre banque que celle de la demande n'est jamais branchée :
+`budget_ecarte_la_demande` (0201) la met en file de fermeture et la demande devient `expired` (un rechargement rend le même `404`). Seuls l'ordinal, les quatre derniers caractères,
+le type et l'identité locale (HMAC) des comptes entrent en base, jamais un `uid` en clair ni l'empreinte du prestataire ; un compte hors
+euro, sans `uid`, d'un type inconnu ou déjà branché dans le foyer (`budget_identites_branchees`, 0201) n'est pas proposé. Ni le `state`, ni
+le `code`, ni la session, ni un `uid` n'entrent au journal. `security/retour_banque.py` rejoint la liste fermée des appelants de
+`Base.connexion()`. Écarts connus : l'injection d'un `code` obtenu par un tiers n'est arrêtée que par la banque comparée et par le choix
+des comptes, que la personne confirme ; une panne du prestataire ou de la liste après la prise laisse la demande en `exchanging` jusqu'à
+la fin du bail, puis `404` (le `code` peut être perdu : la personne recommence) ; un compte dont les quatre derniers caractères ne sont
+pas alphanumériques n'est pas proposé ; un choix concurrent entre la lecture des identités branchées et le rangement peut laisser proposer
+un compte déjà branché : le choix (K4c) le refuse (`compte_deja_branche`) ; qui détient un `state` fuité peut refuser la demande. Une
+connexion déjà rangée n'est jamais mise en fermeture par ce repli (validation du rangement dont la réponse s'est perdue).

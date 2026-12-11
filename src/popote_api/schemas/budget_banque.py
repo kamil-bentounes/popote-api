@@ -1,4 +1,4 @@
-"""Les corps de `GET /budget/banks` et de `POST /budget/bank-authorizations` (B5, D33).
+"""Les corps de `GET /budget/banks`, de `POST /budget/bank-authorizations` et de son retour (B5, D9, D33).
 
 Liste blanche : seuls ces champs sortent ; rien de ce que rend le prestataire ne passe tel quel.
 """
@@ -13,6 +13,11 @@ from popote_api.domain.banque.annuaire import NOM_MAX
 from popote_api.schemas.base import Entree, Sortie
 
 Usage = Literal["joint", "personal"]
+# Le `state` fait 80 caractères (`<uuid>.<secret en base64url>`) ; les bornes laissent de la marge sans
+# laisser passer un corps démesuré.
+STATE_MAX = 256
+CODE_MAX = 1024
+ERREUR_MAX = 256
 
 
 class GroupeDeBanques(Sortie):
@@ -80,3 +85,30 @@ class AccordDemarre(Sortie):
     url: str = Field(description="L'adresse de la banque, en `https`, où envoyer la personne.")
     expires_at: datetime = Field(description="Au-delà, le retour de la banque n'est plus accepté.")
     disclosure: Annonce
+
+
+class RetourDeBanque(Entree):
+    """Les paramètres de l'adresse de retour, recopiés par le front. Secrets : hors de tout `repr`."""
+
+    state: str = Field(
+        max_length=STATE_MAX,
+        repr=False,
+        description="Le `state` rendu par la banque, tel quel. Inconnu, périmé ou mal formé : `404`.",
+    )
+    code: str | None = Field(
+        None, min_length=1, max_length=CODE_MAX, repr=False, description="Le code d'accord, s'il y en a un."
+    )
+    error: str | None = Field(
+        None,
+        max_length=ERREUR_MAX,
+        description="L'erreur rendue par la banque (`access_denied`…) : l'accord est refusé, code ou non.",
+    )
+
+
+class RetourRendu(Sortie):
+    outcome: Literal["received", "refused", "no_accounts"] = Field(
+        description=(
+            "`received` : les comptes attendent le choix (`choosing_account`) ; `refused` : l'accord a été "
+            "refusé ou son code a expiré ; `no_accounts` : aucun compte à proposer (tous déjà branchés)."
+        )
+    )
