@@ -15,7 +15,7 @@ import base64
 import hashlib
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -30,9 +30,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
-from popote_api.api import v1
+from popote_api.api import push_reglages, v1
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.push.types import DEFINITIONS, TypeDePush
+from popote_api.push.types import Monde as MondeDePush
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -42,6 +44,8 @@ VAPID = {
     "vapid_subject": "mailto:essai@notre-popote.test",
 }
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+# Le registre livré n'a aucun monde réglable : la matrice en pose un, pour que les réglages aient un objet.
+REGISTRE_AVEC_LE_BUDGET = {TypeDePush.ESSAI: replace(DEFINITIONS[TypeDePush.ESSAI], monde=MondeDePush.BUDGET)}
 
 
 def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = None) -> dict[str, str]:
@@ -467,6 +471,25 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` a coupé le Budget (fixture `monde`).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": False}]}
+
+
+def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Réglages « de soi » : l'autre lit la valeur par défaut, jamais le choix de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": True}]}
+
+
+def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
+    # Chacun règle le sien : la réponse ne dit que la valeur posée, jamais une personne.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"world": "budget", "enabled": True}
+    assert str(monde.moi.id) not in reponse.text
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -682,6 +705,15 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_abonnement_retire,
         _push_abonnement_introuvable,
     ),
+    ("GET", "/api/v1/me/push-settings"): Cas(
+        lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/push-settings/{world}"): Cas(
+        lambda _: "/api/v1/me/push-settings/budget",
+        _push_reglage_pose,
+        _push_reglage_pose,
+        lambda _: {"enabled": True},
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -779,6 +811,9 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    fabrique.admin.execute(
+        "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -813,6 +848,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     )
     # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    monkeypatch.setattr(push_reglages, "DEFINITIONS", REGISTRE_AVEC_LE_BUDGET)
     return client_de(app)
 
 
