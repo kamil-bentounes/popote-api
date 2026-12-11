@@ -1,4 +1,4 @@
-"""`GET /api/v1/me` : la personne connectée, son adresse et son foyer."""
+"""`/api/v1/me` : la personne connectée, son adresse et son foyer ; son prénom ; son compte supprimé."""
 
 import logging
 from typing import Any, Final, LiteralString
@@ -7,16 +7,26 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
-from popote_api.errors import CODE_SUPPRESSION_INCOMPLETE, Probleme, reponses_erreur
+from popote_api.errors import (
+    AUCUN_FOYER,
+    CODE_AUCUN_FOYER,
+    CODE_SUPPRESSION_INCOMPLETE,
+    Probleme,
+    reponses_erreur,
+)
 from popote_api.infra.auth_admin import AuthAdminError
-from popote_api.schemas.moi import Moi
+from popote_api.schemas.moi import ChangementDeMoi, Moi
 from popote_api.security.cookie import efface_le_cookie_de_session
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
-from popote_api.security.session import PersonneDeLaSession
+from popote_api.security.session import PersonneDeLaSession, PersonneDuFoyer
 
 journal = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/me", tags=["moi"])
+# Le `PATCH` garde sa réponse (`Idempotency-Key`) ; `DELETE /me` ne le peut pas : la table d'idempotence
+# référence le profil qu'il supprime.
+routeur_du_prenom = APIRouter(prefix="/me", tags=["moi"], route_class=RouteIdempotente)
 
 # Sous la RLS de la personne : `user_profile` et `household` ne rendent que son foyer. L'adresse n'est pas
 # dans `user_profile`, et `authenticated` ne lit pas `auth.users` : elle vient de `mon_email()` (0134).
@@ -129,3 +139,36 @@ async def supprime_mon_compte(request: Request, personne: PersonneDeLaSession) -
             headers={"Set-Cookie": reponse.headers["set-cookie"]},
         ) from erreur
     return reponse
+
+
+# Sous la RLS de la personne (`user_profile_update` : sa ligne, dans son foyer).
+CHANGE_LE_PRENOM: Final[LiteralString] = (
+    "update public.user_profile set display_name = %s where id = auth.uid()"
+)
+
+
+@routeur_du_prenom.patch(
+    "",
+    operation_id="update_me",
+    summary="Changer son prénom",
+    description=(
+        "`application/merge-patch+json` : seul `display_name` se change (30 caractères au plus : lettres, "
+        "espaces, tirets, apostrophes ; rendu en NFC) ; un corps vide ne change rien ; `display_name: null` "
+        "est un `422` (le prénom ne se retire pas). Rend la fiche de `GET /me`. Sans profil, ou sorti du "
+        "foyer pendant la requête : `403 aucun_foyer`. Pas d'`If-Match` : seule la personne change son "
+        "prénom, deux onglets se départagent par le dernier écrit."
+    ),
+    response_model=Moi,
+    responses=reponses_erreur(403, 422),
+)
+async def change_mon_prenom(corps: ChangementDeMoi, membre: PersonneDuFoyer) -> dict[str, Any]:
+    personne = membre.personne
+    if corps.display_name is not None:
+        await personne.curseur.execute(CHANGE_LE_PRENOM, (corps.display_name,))
+        if personne.curseur.rowcount == 0:
+            # Un départ a supprimé le profil entre sa lecture et cette écriture, qui l'a attendu.
+            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+    await personne.curseur.execute(LIT_MOI)
+    ligne = await personne.curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # `select … from (select 1)` rend toujours une ligne
+    return _corps(personne, ligne)
