@@ -1538,3 +1538,10 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Remise en file.** Seule une ligne `abandoned` repasse en `queued`, avec une échéance de la même durée ; jamais une ligne
   `dropped`. Gestes : `docs/exploitation.md`.
 
+### 4.26 Les gestes sur un virement (voie Cœur C7a, migration 0178)
+
+- Trois fonctions `security definer`, à `authenticated` seul, sous le verrou du foyer ; la personne et le foyer viennent de `auth.uid()` et de `current_household()`. Un virement qui n'est pas celui de la personne (ou, pour un rappel, qui est le sien) se répond `virement_inconnu` : aucun refus ne dit qu'il existe dans un autre foyer.
+- `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
+- Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
+
+

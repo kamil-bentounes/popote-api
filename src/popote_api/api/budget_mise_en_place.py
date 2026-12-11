@@ -225,6 +225,34 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "plan_en_pause",
         "Le budget est en pause : il reprend quand un second membre rejoint le foyer.",
     ),
+    "virement_inconnu": (404, "virement_introuvable", "Ce virement n'existe pas, ou ce n'est pas le tien."),
+    "virement_recu": (409, "virement_recu", "Ce virement est déjà reçu : il ne change plus."),
+    "virement_perime": (
+        409,
+        "virement_perime",
+        "Ce virement a changé depuis que tu l'as lu : relis-le avant de le dire.",
+    ),
+    "part_a_confirmer": (
+        409,
+        "part_a_confirmer",
+        "La part n'est pas encore acceptée : le virement se dit après son « D'accord ».",
+    ),
+    "virement_deja_annonce": (
+        409,
+        "virement_deja_annonce",
+        "Ce virement est déjà annoncé : on ne rappelle plus celui qui a dit « C'est fait ».",
+    ),
+    "rappel_de_soi": (403, "rappel_de_soi", "On ne rappelle que le virement de l'autre."),
+    "autre_absent": (
+        422,
+        "autre_absent",
+        "L'autre n'a pas encore rejoint le foyer : il n'y a personne à rappeler.",
+    ),
+    "rappel_deja_envoye": (
+        429,
+        "rappel_deja_envoye",
+        "Un rappel est déjà parti aujourd'hui pour ce virement.",
+    ),
 }
 # Ce que les routes ne peuvent pas provoquer : un statut de plus serait une faute de programmation.
 IMPOSSIBLES: Final = frozenset(
@@ -249,7 +277,14 @@ def _refuse(resultat: Mapping[str, Any]) -> Probleme:
         raise RuntimeError(msg)
     http, code, detail = REFUS[statut]
     raisons = resultat.get("reasons")
-    return Probleme(http, code, detail, extensions={"reasons": raisons} if raisons else None)
+    attente = resultat.get("retry_after_s")
+    return Probleme(
+        http,
+        code,
+        detail,
+        headers={"Retry-After": str(attente)} if attente is not None else None,
+        extensions={"reasons": raisons} if raisons else None,
+    )
 
 
 async def personne_du_budget(personne: PersonneDeLaSession) -> PersonneConnectee:
