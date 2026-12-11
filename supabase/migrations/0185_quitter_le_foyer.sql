@@ -21,7 +21,8 @@
 --    catalogue reste lisible, il n'est plus modifiable sans foyer.
 --  - `public.tg_recipe_proprietaire()` redéfinie (bug de 0036) : elle refusait la mise à nul de `recipe.created_by` par
 --    la clé étrangère quand le profil de l'auteure part ; le départ et l'effacement d'une auteure échouaient.
---  - Type d'événement `foyer_quitte`.
+--  - Type d'événement `foyer_quitte`. La liste de la contrainte est LUE puis complétée, comme en 0203 : sur l'essai et
+--    en prod, cette migration passe après d'autres piles (0200 à 0203) qui y ont ajouté leurs types.
 --
 -- DROITS : les deux fonctions publiques, `execute` à `authenticated` seul ; les fonctions des déclencheurs, à personne.
 --
@@ -42,17 +43,32 @@ set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 
 -- ── 1. Le journal : `foyer_quitte` ──────────────────────────────────────────
-alter table public.security_event
-  drop constraint security_event_kind_check,
-  add constraint security_event_kind_check check (kind in (
-    'connexion_reussie', 'connexion_ratee', 'connexion_bloquee', 'deconnexion',
-    'reauthentification_reussie', 'reauthentification_ratee', 'session_fermee',
-    'mot_de_passe_change', 'reinitialisation_demandee', 'reinitialisation_utilisee',
-    'invitation_creee', 'invitation_acceptee', 'invitation_revoquee',
-    'compte_supprime', 'compte_repris', 'verification_fuites_indisponible',
-    'code_demande', 'connexion_par_code', 'cle_ajoutee', 'connexion_par_cle', 'cle_suspecte',
-    'cle_supprimee', 'invitation_envoyee', 'invitation_renvoyee', 'mail_abandonne',
-    'role_transfere', 'foyer_quitte')) not valid;
+do $migration$
+declare
+  v_definition text;
+  v_types text[];
+  v_manquants text[];
+begin
+  select pg_catalog.pg_get_constraintdef(c.oid) into strict v_definition
+    from pg_catalog.pg_constraint c
+   where c.conrelid = 'public.security_event'::regclass and c.conname = 'security_event_kind_check';
+  select pg_catalog.array_agg(t.m[1] order by t.n) into v_types
+    from pg_catalog.regexp_matches(v_definition, '''([a-z_]+)''::text', 'g') with ordinality as t (m, n);
+  -- Un type que le motif ne lirait pas serait retiré de la contrainte en silence : on s'arrête plutôt.
+  if pg_catalog.cardinality(v_types) is distinct from
+     (select pg_catalog.count(*) from pg_catalog.regexp_matches(v_definition, '''::text', 'g'))::int then
+    raise exception 'security_event_kind_check : un type n''a pas été lu';
+  end if;
+  v_manquants := array(select t from pg_catalog.unnest(array['foyer_quitte']) as t
+                        where not t = any (v_types));
+  if pg_catalog.cardinality(v_manquants) > 0 then
+    execute pg_catalog.format(
+      'alter table public.security_event drop constraint security_event_kind_check,'
+      ' add constraint security_event_kind_check check (kind in (%s)) not valid',
+      (select pg_catalog.string_agg(pg_catalog.quote_literal(t), ', ')
+         from pg_catalog.unnest(v_types || v_manquants) as t));
+  end if;
+end $migration$;
 alter table public.security_event validate constraint security_event_kind_check;
 
 -- ── 2. Quitter le foyer ─────────────────────────────────────────────────────
