@@ -84,7 +84,7 @@ def test_no_plan_ever_beats_its_bounds(menu: list[tuple[Recipe, int]], cooks: in
         check_size(instance)
     except PlanRefusal:
         return
-    result = search(instance, seed=seed, trials=5)
+    result = search(instance, seed=seed, units=50)
     for plan in (result.plan, result.sequential):
         if plan is not None:
             reached, floor = score(plan), bounds(plan.instance)

@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,9 @@ from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, menus, st
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from popote_api.domain.plan import exact
 from popote_api.domain.plan import search as search_module
-from popote_api.domain.plan.generator import generate
+from popote_api.domain.plan.generator import Budget, generate
 from popote_api.domain.plan.model import Instance, Placement, Plan
 from popote_api.domain.plan.scaling import PlanRefusal, Recipe, check_size, retain
 from popote_api.domain.plan.search import InvalidPlan, Score, score, search
@@ -41,6 +43,44 @@ def sliced_twice() -> Instance:
     return retain([(soup, 2), (tart, 2)], cooks=(0,), appliances=KITCHEN)
 
 
+@dataclass(frozen=True, slots=True)
+class Call:
+    priority: list[str]
+    plan: Plan | None
+    leave_limit: int | None
+    budget: Budget | None
+
+
+def recording(monkeypatch: pytest.MonkeyPatch, cost: int | None = None) -> list[Call]:
+    """Le générateur, dont chaque appel est noté ; `cost` : les unités que chaque appel dépense à la place
+    des siennes."""
+    calls: list[Call] = []
+
+    def recorded(
+        instance: Instance,
+        priority: list[str],
+        *,
+        restricted_to: frozenset[int] | None = None,
+        leave_limit: int | None = None,
+        budget: Budget | None = None,
+    ) -> Plan | None:
+        spent_by_the_generator = budget if cost is None else None
+        plan = generate(
+            instance,
+            priority,
+            restricted_to=restricted_to,
+            leave_limit=leave_limit,
+            budget=spent_by_the_generator,
+        )
+        if cost is not None and budget is not None:
+            budget.left -= cost
+        calls.append(Call(list(priority), plan, leave_limit, budget))
+        return plan
+
+    monkeypatch.setattr(search_module, "generate", recorded)
+    return calls
+
+
 def test_criterion_13_the_example_gets_a_valid_plan_shorter_than_one_cook_alone() -> None:
     result = search(example(), seed=7)
     assert result.plan is not None and result.sequential is not None
@@ -49,7 +89,8 @@ def test_criterion_13_the_example_gets_a_valid_plan_shorter_than_one_cook_alone(
     assert score(result.plan).leave < score(result.sequential).leave
 
 
-def test_one_cook_alone_wins_when_sharing_the_work_ends_later() -> None:
+def test_one_cook_alone_wins_when_sharing_the_work_ends_later(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(exact, "UNITS", 0)  # la recherche exacte trouverait ce plan sur un si petit menu
     watched = Recipe(
         "watched",
         2,
@@ -63,7 +104,7 @@ def test_one_cook_alone_wins_when_sharing_the_work_ends_later() -> None:
     shared = generate(instance, [s.id for s in instance.steps])
     assert shared is not None
 
-    result = search(instance, seed=1, trials=0)
+    result = search(instance, seed=1, units=0)
 
     assert result.evaluations == 2
     assert result.plan == result.sequential
@@ -71,7 +112,7 @@ def test_one_cook_alone_wins_when_sharing_the_work_ends_later() -> None:
 
 
 def test_the_one_cook_plan_goes_to_the_first_cook_present() -> None:
-    result = search(gestures(3, 4, cooks=(2, 3)), seed=1, trials=0)
+    result = search(gestures(3, 4, cooks=(2, 3)), seed=1, units=0)
     assert result.sequential is not None
     assert {placement.cook for placement in result.sequential.placements} == {2}
 
@@ -114,23 +155,56 @@ print(search(retain(menu, cooks=(0, 1), appliances={"four": 2, "plaques": 4}), s
     assert len(outputs) == 1
 
 
-@pytest.mark.parametrize(
-    ("minutes", "cooks", "trials"),
-    [((3, 4), (0,), 40), ((3, 4), (0, 1), 80), ((3, 4, 5), (0, 1), 120)],
-)
-def test_the_trials_grow_with_steps_and_cooks(
-    minutes: tuple[int, ...], cooks: tuple[int, ...], trials: int
-) -> None:
-    assert search(gestures(*minutes, cooks=cooks), seed=1).evaluations == 2 + trials
+def test_the_budget_grows_with_the_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(search_module, "UNITS_PER_STEP", 10)
+    for minutes in ((3, 4), (3, 4, 5)):
+        calls = recording(monkeypatch, cost=1)
+        search(gestures(*minutes), seed=1)
+        assert len(calls) == 2 + 10 * len(minutes)
 
 
-def test_the_trials_stop_at_six_hundred() -> None:
-    assert search(example(), seed=1).evaluations == 2 + 600
+def test_the_trials_stop_once_the_budget_is_spent(monkeypatch: pytest.MonkeyPatch) -> None:
+    recording(monkeypatch, cost=7)
+    assert search(example(), seed=1, units=100).evaluations == 2 + 15
+
+
+def test_the_trials_stop_at_six_hundred(monkeypatch: pytest.MonkeyPatch) -> None:
+    recording(monkeypatch, cost=0)
+    assert search(example(), seed=1, units=1).evaluations == 2 + 600
+
+
+def test_the_mandatory_candidates_spend_nothing_and_are_never_pruned(monkeypatch: pytest.MonkeyPatch) -> None:
+    previous = search(example(), seed=1).plan
+    calls = recording(monkeypatch)
+    assert search(example(), seed=1, previous=previous, units=0).evaluations == 3
+    assert [(call.leave_limit, call.budget) for call in calls] == [(None, None)] * 3
+
+
+def test_each_trial_is_pruned_at_the_best_leave_and_charged(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = recording(monkeypatch)
+    search(example(), seed=2, units=3000)
+    best: Plan | None = None
+    for index, call in enumerate(calls):
+        if index >= 2:
+            assert best is not None
+            assert call.leave_limit == score(best).leave and call.budget is not None
+        if call.plan is not None and (best is None or score(call.plan) < score(best)):
+            best = call.plan
+    assert any(call.plan is None for call in calls[2:])
+
+
+def test_with_a_previous_plan_each_trial_also_pays_for_its_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance = gestures(3, 4, 5)
+    plan = search(instance, seed=1, units=0).plan
+    assert plan is not None and len(plan.placements) == 3
+    monkeypatch.setattr(search_module, "generate", lambda *args, **kwargs: plan)
+    assert search(instance, seed=1, previous=plan, units=30).evaluations == 3 + 10
+    assert search(instance, seed=1, units=30).evaluations == 2 + 600
 
 
 def test_the_previous_plan_is_one_more_candidate() -> None:
     previous = search(example(), seed=1).plan
-    assert search(example(), seed=1, previous=previous, trials=0).evaluations == 3
+    assert search(example(), seed=1, previous=previous, units=0).evaluations == 3
 
 
 def test_the_search_merges_the_same_gesture_of_two_recipes_when_it_ends_sooner() -> None:
@@ -143,7 +217,7 @@ def test_the_search_merges_the_same_gesture_of_two_recipes_when_it_ends_sooner()
 def test_the_previous_plan_keeps_its_merges() -> None:
     previous = search(sliced_twice(), seed=5).plan
     assert previous is not None
-    result = search(sliced_twice(), seed=5, previous=previous, trials=0)
+    result = search(sliced_twice(), seed=5, previous=previous, units=0)
     assert result.plan == previous
 
 
@@ -215,35 +289,49 @@ def test_the_score_of_a_plan() -> None:
     assert score(plan).changed == 0
 
 
-def test_the_local_search_always_starts_from_the_best_plan(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls: list[tuple[list[str], Plan | None]] = []
+@pytest.mark.parametrize(("max_trials", "units", "cost"), [(30, 10**6, None), (600, 300, 10)])
+def test_the_local_search_follows_the_random_trials_and_starts_from_the_best_plan(
+    monkeypatch: pytest.MonkeyPatch, max_trials: int, units: int, cost: int | None
+) -> None:
+    """Les essais au hasard prennent leur part des essais permis ou des unités, la limite atteinte d'abord :
+    ici 30 essais, dont 18 au hasard."""
+    monkeypatch.setattr(search_module, "MAX_TRIALS", max_trials)
+    calls = recording(monkeypatch, cost)
+    search(example(), seed=2, units=units)
 
-    def recorded(
-        instance: Instance, priority: list[str], *, restricted_to: frozenset[int] | None = None
-    ) -> Plan | None:
-        plan = generate(instance, priority, restricted_to=restricted_to)
-        calls.append((list(priority), plan))
-        return plan
-
-    monkeypatch.setattr(search_module, "generate", recorded)
-    trials = 30
-    search(example(), seed=2, trials=trials)
-
-    local_start = 2 + int(trials * search_module.RANDOM_SHARE)
+    assert len(calls) == 2 + 30
     best: Plan | None = None
-    swaps = 0
-    for index, (priority, plan) in enumerate(calls):
-        if index >= local_start:
+    for index, call in enumerate(calls):
+        if index >= 2 + 18:
             assert best is not None
             order = [placement.step for placement in best.placements]
             differences = [
-                position for position, (a, b) in enumerate(zip(order, priority, strict=True)) if a != b
+                position for position, (a, b) in enumerate(zip(order, call.priority, strict=True)) if a != b
             ]
             assert len(differences) == 2 and differences[1] == differences[0] + 1
-            swaps += 1
-        if plan is not None and (best is None or score(plan) < score(best)):
-            best = plan
-    assert swaps == trials - int(trials * search_module.RANDOM_SHARE)
+        if call.plan is not None and (best is None or score(call.plan) < score(best)):
+            best = call.plan
+
+
+def test_every_plan_is_judged_only_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un essai faux mais plus long ne gagne jamais : seul le drapeau des tests le fait juger."""
+    instance = gestures(5, 5, cooks=(0, 1))
+    clash = Plan(instance, (Placement("g0:1", 0, 10, 15), Placement("g1:1", 0, 10, 15)))
+
+    def clashing_trials(
+        instance: Instance,
+        priority: list[str],
+        *,
+        restricted_to: frozenset[int] | None = None,
+        leave_limit: int | None = None,
+        budget: Budget | None = None,
+    ) -> Plan | None:
+        return clash if budget is not None else generate(instance, priority, restricted_to=restricted_to)
+
+    monkeypatch.setattr(search_module, "generate", clashing_trials)
+    assert search(instance, seed=1, units=1).plan != clash
+    with pytest.raises(InvalidPlan):
+        search(instance, seed=1, units=1, check_every_plan=True)
 
 
 def test_a_plan_the_checker_refuses_is_an_error_not_a_plan(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -251,7 +339,7 @@ def test_a_plan_the_checker_refuses_is_an_error_not_a_plan(monkeypatch: pytest.M
     clash = Plan(instance, (Placement("g0:1", 0, 0, 5), Placement("g1:1", 0, 0, 5)))
     monkeypatch.setattr(search_module, "generate", lambda *args, **kwargs: clash)
     with pytest.raises(InvalidPlan):
-        search(instance, seed=1, trials=0)
+        search(instance, seed=1, units=0)
 
 
 @given(menus(), st.sampled_from([(0,), (0, 1), (0, 1, 2)]), st.integers(0, 2**32))
@@ -264,7 +352,7 @@ def test_the_plan_is_valid_and_never_longer_than_one_cook_alone(
         check_size(instance)
     except PlanRefusal:
         return
-    result = search(instance, seed=seed, trials=10)
+    result = search(instance, seed=seed, units=100)
     if result.plan is not None:
         assert validate(result.plan) == []
     if result.sequential is not None:

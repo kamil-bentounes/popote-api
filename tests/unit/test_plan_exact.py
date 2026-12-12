@@ -84,7 +84,7 @@ def test_the_exact_search_proves_nothing_above_six_blocks(gestures: int, reason:
     menu = [(Recipe(f"g{index}", 2, (step(1, HANDS, 2),)), 2) for index in range(gestures)]
     instance = retain([(curry(), 4), *menu], cooks=(0,), appliances={})
     assert len(instance.steps) - len(instance.links) == 3 + gestures
-    result = search(instance, seed=1, trials=0)
+    result = search(instance, seed=1, units=0)
     assert result.plan is None and result.no_plan_reason is reason
 
 
