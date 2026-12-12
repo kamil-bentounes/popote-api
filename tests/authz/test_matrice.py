@@ -81,7 +81,7 @@ class Cas:
     chez_moi: Callable[[Monde, httpx.Response], None]
     chez_un_autre_foyer: Callable[[Monde, httpx.Response], None]
     corps: Callable[[Monde], dict[str, Any]] | None = None  # le corps JSON d'une écriture, le même pour tous
-    avec_cle_d_idempotence: bool = False  # un `POST` à effet exige `Idempotency-Key`
+    avec_cle_d_idempotence: bool = False  # un `POST` ou un `PUT` à effet exige `Idempotency-Key`
     entetes: Callable[[Monde], dict[str, str]] | None = None  # en-têtes de plus (`If-Match`)
 
 
@@ -1062,18 +1062,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _appris_pour_soi,
         _appris_pour_soi,
         lambda _: {"grams": 125},
+        avec_cle_d_idempotence=True,
     ),
     ("PUT", "/api/v1/household/unit-weights/{food_id}"): Cas(
         lambda monde: f"/api/v1/household/unit-weights/{monde.aliment}",
         _appris_pour_soi,
         _appris_pour_soi,
         lambda _: {"grams": 110},
+        avec_cle_d_idempotence=True,
     ),
     ("PUT", "/api/v1/household/ingredient-resolutions/{term}"): Cas(
         lambda _: "/api/v1/household/ingredient-resolutions/creme",
         _appris_pour_soi,
         _appris_pour_soi,
         lambda monde: {"food_id": str(monde.aliment)},
+        avec_cle_d_idempotence=True,
     ),
 }
 

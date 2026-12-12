@@ -1,7 +1,7 @@
 """`PUT /api/v1/household/…` : ce que le foyer apprend (un contenant, une pièce, un mot), pour lui seul.
 
-Une même route dit et corrige : la dernière valeur dite l'emporte. Un `PUT` est idempotent par nature, d'où
-ni `Idempotency-Key` ni `If-Match` (le foyer corrige sur la fiche, il n'édite pas une version).
+Une même route dit et corrige : la dernière valeur dite l'emporte, d'où pas d'`If-Match` (le foyer corrige
+sur la fiche, il n'édite pas une version). Comme tout `PUT` neuf, chacune exige `Idempotency-Key`.
 """
 
 from collections.abc import Mapping
@@ -19,9 +19,10 @@ from popote_api.schemas.household_learning import (
     IngredientResolution,
     UnitWeight,
 )
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(prefix="/household", tags=["cuisiner"])
+router = APIRouter(prefix="/household", tags=["cuisiner"], route_class=RouteIdempotente)
 
 LEARN_CONTAINER: Final[LiteralString] = (
     "select public.cuisiner_apprend_un_contenant(%s, %s, %s::numeric) as result"
