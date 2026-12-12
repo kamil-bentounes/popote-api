@@ -30,12 +30,27 @@ class FauxService:
     goutte_a_goutte_s: float | None = None
     redirige_vers: "FauxService | None" = None
     requetes: list[Requete] = field(default_factory=list)
+    # Le plus grand nombre de requêtes traitées en même temps depuis le départ.
+    simultanees_max: int = 0
 
     def __post_init__(self) -> None:
         service = self
+        verrou = threading.Lock()
+        en_cours = 0
 
         class Gestionnaire(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
+                nonlocal en_cours
+                with verrou:
+                    en_cours += 1
+                    service.simultanees_max = max(service.simultanees_max, en_cours)
+                try:
+                    self._repond()
+                finally:
+                    with verrou:
+                        en_cours -= 1
+
+            def _repond(self) -> None:
                 longueur = int(self.headers.get("Content-Length", "0"))
                 corps = self.rfile.read(longueur)
                 service.requetes.append(

@@ -1,0 +1,452 @@
+{
+  "units": "g, cl, piece ; pas d'achat : 50 g, 10 cl, 1 pièce",
+  "lists": [
+    {
+      "name": "critere_8_un_aliment_couvert_est_deja_chez_toi",
+      "source": "critère 8",
+      "needs": [["A", 1, "onion", 3, "piece"], ["A", 1, "rice", 300, "g"]],
+      "pantry": [["onion", 5, "piece"]],
+      "expected": {"lines": {"onion": {"to_buy": {}, "at_home": {"piece": 5}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}, "rice": {"to_buy": {"g": 300}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "critere_8_retirer_une_recette_retire_ses_articles_pas_pris",
+      "source": "critère 8",
+      "needs": [["A", 1, "rice", 300, "g"]],
+      "pantry": [["spinach", 800, "g"]],
+      "taken": ["spinach"],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 300}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}, "spinach": {"to_buy": {}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "checked"}}, "ready": []}
+    },
+    {
+      "name": "critere_26_le_placard_sert_la_session_en_cuisine",
+      "source": "critère 26",
+      "needs": [["A", 0, "rice", 300, "g"], ["B", 1, "rice", 300, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 300}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "critere_26_l_ordre_est_le_rang_pas_l_ordre_d_ecriture",
+      "source": "critère 26",
+      "needs": [["B", 2, "rice", 200, "g"], ["A", 1, "rice", 200, "g"]],
+      "pantry": [["rice", 200, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 200}, "at_home": {"g": 200}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "critere_26_la_session_en_pause_passe_avant_une_plus_ancienne",
+      "source": "critère 26",
+      "needs": [["A", 1, "rice", 300, "g"], ["B", 0, "rice", 300, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 300}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["B"], "state": "to_buy"}}, "ready": ["B"]}
+    },
+    {
+      "name": "critere_27_un_menu_couvert_rend_la_session_prete",
+      "source": "critère 27",
+      "needs": [["A", 1, "rice", 300, "g"], ["A", 1, "onion", 2, "piece"]],
+      "pantry": [["rice", 500, "g"], ["onion", 2, "piece"]],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 500}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}, "onion": {"to_buy": {}, "at_home": {"piece": 2}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "critere_46_cochee_puis_recette_retiree_la_ligne_reste_valable",
+      "source": "critère 46",
+      "needs": [],
+      "pantry": [["rice", 300, "g"]],
+      "taken": ["rice"],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "checked"}}, "ready": []}
+    },
+    {
+      "name": "critere_46_le_besoin_monte_la_ligne_redemande_la_difference",
+      "source": "critère 46",
+      "needs": [["A", 1, "rice", 500, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "taken": ["rice"],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 200}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": [], "state": "partly"}}, "ready": []}
+    },
+    {
+      "name": "critere_46_la_difference_est_arrondie_au_pas",
+      "source": "critère 46",
+      "needs": [["A", 1, "rice", 520, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "taken": ["rice"],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 250}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": [], "state": "partly"}}, "ready": []}
+    },
+    {
+      "name": "critere_46_une_ligne_je_repasserai_survit_a_la_session",
+      "source": "critère 46",
+      "needs": [],
+      "extras": [["nutmeg", 5, "g"]],
+      "expected": {"lines": {"nutmeg": {"to_buy": {"g": 50}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "critere_11_le_dernier_article_coche_rend_la_session_prete",
+      "source": "critère 11",
+      "needs": [["A", 1, "rice", 300, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "taken": ["rice"],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["A"], "state": "checked"}}, "ready": ["A"]}
+    },
+    {
+      "name": "le_besoin_qui_retombe_sous_la_quantite_prise_reste_coche",
+      "source": "§ 9.2",
+      "needs": [["A", 1, "rice", 200, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "taken": ["rice"],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["A"], "state": "checked"}}, "ready": ["A"]}
+    },
+    {
+      "name": "le_placard_en_a_une_partie",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "rice", 500, "g"]],
+      "pantry": [["rice", 200, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 300}, "at_home": {"g": 200}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "un_pot_contre_des_grammes_se_rachete_en_entier",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "cream", 200, "g"]],
+      "pantry": [["cream", 1, "pot"]],
+      "expected": {"lines": {"cream": {"to_buy": {"g": 200}, "at_home": {}, "at_home_unknown": true, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "un_placard_sans_quantite_se_rachete_en_entier",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "cream", 200, "g"]],
+      "pantry": [["cream", null, null]],
+      "expected": {"lines": {"cream": {"to_buy": {"g": 200}, "at_home": {}, "at_home_unknown": true, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "le_placard_comparable_compte_le_pot_est_signale",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "cream", 200, "g"]],
+      "pantry": [["cream", 100, "g"], ["cream", 1, "pot"]],
+      "expected": {"lines": {"cream": {"to_buy": {"g": 100}, "at_home": {"g": 100}, "at_home_unknown": true, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "le_placard_s_additionne_entre_ses_lignes",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "rice", 500, "g"]],
+      "pantry": [["rice", 200, "g"], ["rice", 300, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 500}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "un_gramme_de_trop_arrondit_au_pas_suivant",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "rice", 301, "g"]],
+      "pantry": [],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 350}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "un_multiple_du_pas_n_est_pas_arrondi",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "rice", 250, "g"]],
+      "pantry": [],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 250}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "une_petite_quantite_s_achete_au_pas",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "butter", 5, "g"]],
+      "pantry": [],
+      "expected": {"lines": {"butter": {"to_buy": {"g": 50}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "les_liquides_au_pas_de_10_cl",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "milk", 25, "cl"]],
+      "pantry": [],
+      "expected": {"lines": {"milk": {"to_buy": {"cl": 30}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "les_liquides_arrondis_sur_la_somme",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "milk", 12, "cl"], ["B", 2, "milk", 13, "cl"]],
+      "pantry": [],
+      "expected": {"lines": {"milk": {"to_buy": {"cl": 30}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "la_creme_arrondie_sur_la_somme_pas_par_recette",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "cream", 20, "g"], ["A", 1, "cream", 20, "g"], ["B", 2, "cream", 20, "g"]],
+      "pantry": [],
+      "expected": {"lines": {"cream": {"to_buy": {"g": 100}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "des_grammes_fractionnaires_s_additionnent_avant_l_arrondi",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "flour", 12.5, "g"], ["B", 2, "flour", 37.5, "g"]],
+      "pantry": [],
+      "expected": {"lines": {"flour": {"to_buy": {"g": 50}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "les_pieces_s_achetent_a_l_unite_superieure",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "onion", 1.5, "piece"]],
+      "pantry": [],
+      "expected": {"lines": {"onion": {"to_buy": {"piece": 2}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "les_pieces_arrondies_sur_la_somme",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "onion", 1.5, "piece"], ["B", 2, "onion", 1.5, "piece"]],
+      "pantry": [],
+      "expected": {"lines": {"onion": {"to_buy": {"piece": 3}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "une_demi_piece_qui_manque_s_achete_entiere",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "egg", 1.5, "piece"]],
+      "pantry": [["egg", 1, "piece"]],
+      "expected": {"lines": {"egg": {"to_buy": {"piece": 1}, "at_home": {"piece": 1}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "des_pieces_fractionnaires_couvertes_par_le_placard",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "egg", 1.5, "piece"]],
+      "pantry": [["egg", 2, "piece"]],
+      "expected": {"lines": {"egg": {"to_buy": {}, "at_home": {"piece": 2}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "courgettes_300_g_plus_2_sans_poids_de_piece",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "zucchini", 300, "g"], ["B", 2, "zucchini", 2, "piece"]],
+      "pantry": [],
+      "expected": {"lines": {"zucchini": {"to_buy": {"g": 300, "piece": 2}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "courgettes_reunies_en_grammes_au_poids_connu",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "zucchini", 300, "g"], ["B", 2, "zucchini", 2, "piece"]],
+      "pantry": [],
+      "piece_grams": {"zucchini": 200},
+      "expected": {"lines": {"zucchini": {"to_buy": {"g": 700}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "des_pieces_seules_restent_en_pieces_contre_un_placard_en_grammes",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "onion", 3, "piece"]],
+      "pantry": [["onion", 250, "g"]],
+      "piece_grams": {"onion": 150},
+      "expected": {"lines": {"onion": {"to_buy": {"piece": 2}, "at_home": {"g": 250}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "des_pieces_sans_poids_connu_contre_des_grammes_sont_incomparables",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "onion", 3, "piece"]],
+      "pantry": [["onion", 250, "g"]],
+      "expected": {"lines": {"onion": {"to_buy": {"piece": 3}, "at_home": {}, "at_home_unknown": true, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "des_grammes_contre_un_placard_en_pieces_au_poids_connu",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "zucchini", 500, "g"]],
+      "pantry": [["zucchini", 2, "piece"]],
+      "piece_grams": {"zucchini": 200},
+      "expected": {"lines": {"zucchini": {"to_buy": {"g": 100}, "at_home": {"piece": 2}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "un_placard_en_pieces_couvre_des_grammes_au_poids_connu",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "onion", 300, "g"]],
+      "pantry": [["onion", 2, "piece"]],
+      "piece_grams": {"onion": 150},
+      "expected": {"lines": {"onion": {"to_buy": {}, "at_home": {"piece": 2}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "pieces_et_grammes_au_poids_connu_se_repartissent_par_rang",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "onion", 1, "piece"], ["B", 2, "onion", 100, "g"]],
+      "pantry": [["onion", 1, "piece"]],
+      "piece_grams": {"onion": 150},
+      "expected": {"lines": {"onion": {"to_buy": {"g": 100}, "at_home": {"piece": 1}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "des_centilitres_et_des_grammes_ne_se_comparent_pas",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "milk", 50, "cl"]],
+      "pantry": [["milk", 500, "g"]],
+      "expected": {"lines": {"milk": {"to_buy": {"cl": 50}, "at_home": {}, "at_home_unknown": true, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "sans_poids_connu_le_placard_couvre_une_seule_des_deux_quantites",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "zucchini", 300, "g"], ["A", 1, "zucchini", 2, "piece"]],
+      "pantry": [["zucchini", 300, "g"]],
+      "expected": {"lines": {"zucchini": {"to_buy": {"piece": 2}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "trois_sessions_le_placard_s_epuise_dans_l_ordre",
+      "source": "§ 9.1",
+      "needs": [["A", 0, "rice", 200, "g"], ["B", 1, "rice", 200, "g"], ["C", 2, "rice", 200, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 300}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "un_grand_placard_couvre_toutes_les_sessions",
+      "source": "§ 9.1",
+      "needs": [["A", 0, "rice", 100, "g"], ["B", 1, "rice", 100, "g"]],
+      "pantry": [["rice", 1000, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 1000}, "at_home_unknown": false, "covered": ["A", "B"], "state": "at_home"}}, "ready": ["A", "B"]}
+    },
+    {
+      "name": "deux_sessions_deux_aliments_une_seule_est_prete",
+      "source": "§ 9.5",
+      "needs": [["A", 1, "rice", 100, "g"], ["A", 1, "onion", 1, "piece"], ["B", 2, "rice", 100, "g"]],
+      "pantry": [["rice", 150, "g"], ["onion", 1, "piece"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 50}, "at_home": {"g": 150}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}, "onion": {"to_buy": {}, "at_home": {"piece": 1}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "deux_aliments_independants",
+      "source": "§ 9.1",
+      "needs": [["A", 1, "rice", 300, "g"], ["A", 1, "milk", 20, "cl"]],
+      "pantry": [["milk", 100, "cl"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 300}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}, "milk": {"to_buy": {}, "at_home": {"cl": 100}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": []}
+    },
+    {
+      "name": "je_les_ai_deja_couvre_sans_placard",
+      "source": "§ 9.5",
+      "needs": [["A", 1, "spinach", 800, "g"]],
+      "overrides": [["A", "spinach", "have"]],
+      "expected": {"lines": {"spinach": {"to_buy": {}, "at_home": {}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "je_les_ai_deja_ne_prend_pas_le_placard_de_l_autre_session",
+      "source": "§ 9.5",
+      "needs": [["A", 1, "rice", 300, "g"], ["B", 2, "rice", 300, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "overrides": [["A", "rice", "have"]],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["A", "B"], "state": "at_home"}}, "ready": ["A", "B"]}
+    },
+    {
+      "name": "je_les_ai_deja_sur_un_aliment_un_autre_manque",
+      "source": "§ 9.5",
+      "needs": [["A", 1, "spinach", 800, "g"], ["A", 1, "ricotta", 250, "g"]],
+      "overrides": [["A", "spinach", "have"]],
+      "expected": {"lines": {"spinach": {"to_buy": {}, "at_home": {}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}, "ricotta": {"to_buy": {"g": 250}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "on_fait_sans_retire_le_besoin",
+      "source": "§ 9.4",
+      "needs": [["A", 1, "nutmeg", 2, "g"], ["A", 1, "rice", 100, "g"]],
+      "pantry": [["rice", 100, "g"]],
+      "overrides": [["A", "nutmeg", "without"]],
+      "expected": {"lines": {"rice": {"to_buy": {}, "at_home": {"g": 100}, "at_home_unknown": false, "covered": ["A"], "state": "at_home"}}, "ready": ["A"]}
+    },
+    {
+      "name": "on_fait_sans_tout_rend_la_session_prete",
+      "source": "§ 9.4",
+      "needs": [["A", 1, "nutmeg", 2, "g"]],
+      "overrides": [["A", "nutmeg", "without"]],
+      "expected": {"lines": {}, "ready": ["A"]}
+    },
+    {
+      "name": "garde_les_couvre_la_session_et_laisse_la_ligne_a_reprendre",
+      "source": "§ 9.5",
+      "needs": [["A", 1, "nutmeg", 5, "g"]],
+      "overrides": [["A", "nutmeg", "kept"]],
+      "extras": [["nutmeg", 5, "g"]],
+      "expected": {"lines": {"nutmeg": {"to_buy": {"g": 50}, "at_home": {}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "une_ligne_detachee_n_est_pas_couverte_par_le_placard",
+      "source": "§ 9.2",
+      "needs": [],
+      "pantry": [["rice", 500, "g"]],
+      "extras": [["rice", 200, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 200}, "at_home": {"g": 500}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "un_besoin_et_une_ligne_detachee_s_additionnent",
+      "source": "§ 9.2",
+      "needs": [["A", 1, "rice", 300, "g"]],
+      "pantry": [["rice", 300, "g"]],
+      "extras": [["rice", 100, "g"]],
+      "expected": {"lines": {"rice": {"to_buy": {"g": 100}, "at_home": {"g": 300}, "at_home_unknown": false, "covered": ["A"], "state": "to_buy"}}, "ready": ["A"]}
+    },
+    {
+      "name": "un_article_ajoute_sans_quantite_n_en_porte_pas",
+      "source": "§ 9.3",
+      "needs": [],
+      "extras": [["paper_towel", null, null]],
+      "expected": {"lines": {"paper_towel": {"to_buy": {}, "at_home": {}, "at_home_unknown": false, "covered": [], "state": "to_buy"}}, "ready": []}
+    },
+    {
+      "name": "sans_besoin_ni_ligne_le_placard_ne_fait_aucune_ligne",
+      "source": "§ 9.1",
+      "needs": [],
+      "pantry": [["rice", 300, "g"]],
+      "expected": {"lines": {}, "ready": []}
+    }
+  ],
+  "debits": [
+    {
+      "name": "un_oignon_et_demi_deux_fois_en_retire_trois",
+      "source": "§ 12.4",
+      "consumptions": [["onion", 1.5, "piece"], ["onion", 1.5, "piece"]],
+      "expected": {"onion": {"piece": 3}}
+    },
+    {
+      "name": "les_pieces_arrondies_vers_le_bas",
+      "source": "§ 12.4",
+      "consumptions": [["onion", 2.5, "piece"]],
+      "expected": {"onion": {"piece": 2}}
+    },
+    {
+      "name": "moins_d_une_piece_ne_retire_rien",
+      "source": "§ 12.4",
+      "consumptions": [["egg", 0.5, "piece"]],
+      "expected": {}
+    },
+    {
+      "name": "les_grammes_au_plus_pres_sur_la_somme",
+      "source": "§ 12.4",
+      "consumptions": [["rice", 120.4, "g"], ["rice", 80.3, "g"]],
+      "expected": {"rice": {"g": 201}}
+    },
+    {
+      "name": "un_demi_gramme_s_arrondit_au_dessus",
+      "source": "§ 12.4",
+      "consumptions": [["butter", 12.25, "g"], ["butter", 12.25, "g"]],
+      "expected": {"butter": {"g": 25}}
+    },
+    {
+      "name": "les_centilitres_au_plus_pres",
+      "source": "§ 12.4",
+      "consumptions": [["milk", 12.4, "cl"]],
+      "expected": {"milk": {"cl": 12}}
+    },
+    {
+      "name": "deux_unites_d_un_aliment_se_retirent_chacune",
+      "source": "§ 12.4",
+      "consumptions": [["zucchini", 300, "g"], ["zucchini", 1.5, "piece"]],
+      "expected": {"zucchini": {"g": 300, "piece": 1}}
+    }
+  ],
+  "unchecks": [
+    {
+      "name": "decocher_avant_tout_usage_retire_ce_qui_a_ete_pris",
+      "source": "§ 9.2",
+      "taken": 300,
+      "pantry": 300,
+      "expected": {"removed": 300, "kept": 0}
+    },
+    {
+      "name": "decocher_apres_le_debit_ne_retire_rien",
+      "source": "critère 46",
+      "taken": 300,
+      "pantry": 0,
+      "expected": {"removed": 0, "kept": 300}
+    },
+    {
+      "name": "decocher_apres_un_debit_partiel_retire_ce_qui_reste",
+      "source": "critère 46",
+      "taken": 300,
+      "pantry": 120,
+      "expected": {"removed": 120, "kept": 180}
+    },
+    {
+      "name": "decocher_ne_retire_jamais_plus_que_ce_qui_a_ete_pris",
+      "source": "§ 9.2",
+      "taken": 300,
+      "pantry": 800,
+      "expected": {"removed": 300, "kept": 0}
+    }
+  ]
+}
