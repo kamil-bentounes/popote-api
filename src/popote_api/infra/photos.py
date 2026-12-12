@@ -34,11 +34,12 @@ MAX_BOUNDARY_LENGTH = 70  # RFC 2046 § 5.1.1
 MAX_JPEG_SCANS = 100
 START_OF_SCAN = b"\xff\xda"
 # Un décodage garde jusqu'à 200 Mo (coefficients d'un JPEG progressif de 25 Mpx) et continue après un
-# délai dépassé, un fil ne s'annulant pas : deux à la fois au plus, les autres attendent leur tour.
+# délai dépassé, un fil ne s'annulant pas : deux à la fois au plus, les autres attendent leur tour. Les images
+# des signalements passent par le même réservoir.
 MAX_CONCURRENT_DECODINGS = 2
 # Ce que Pillow lève sur un fichier hostile ou abîmé ; `DecompressionBombError` n'hérite d'aucune d'elles.
 DECODING_ERRORS = (OSError, ValueError, SyntaxError, EOFError, Image.DecompressionBombError)
-_DECODING_POOL = ThreadPoolExecutor(MAX_CONCURRENT_DECODINGS, thread_name_prefix="photos")
+DECODING_POOL = ThreadPoolExecutor(MAX_CONCURRENT_DECODINGS, thread_name_prefix="photos")
 # Le redressement de chaque orientation EXIF, comme `ImageOps.exif_transpose`, qui réécrit en plus l'EXIF
 # et lève alors sur une entrée mal typée : on n'en garde rien, on ne fait que tourner l'image.
 UPRIGHT_TRANSPOSITIONS = {
@@ -139,7 +140,7 @@ async def read_photo_form(request: Request, text_fields: frozenset[str]) -> Phot
     loop = asyncio.get_running_loop()
     prepared = []
     for photo in parser_state.photos:
-        prepared.append(await loop.run_in_executor(_DECODING_POOL, prepare, photo.getvalue()))
+        prepared.append(await loop.run_in_executor(DECODING_POOL, prepare, photo.getvalue()))
         photo.close()
     return PhotoForm(fields=parser_state.fields, photos=tuple(prepared))
 

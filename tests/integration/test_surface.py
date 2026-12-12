@@ -34,6 +34,7 @@ TABLES = [
     "public.account_departure_archive",
     "public.depart_passe",
     "private.push_passe",
+    "public.bug_report_image",
 ]
 
 I7 = ", integer" * 7
@@ -488,6 +489,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_signalements()": set(),
     "public.ajoute_un_mot(uuid, uuid, text)": {"authenticated"},
     "public.marque_les_signalements_vus()": {"authenticated"},
+    "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
+    "public.l_image_d_un_signalement(uuid)": {"authenticated"},
+    "private.tg_signalement_efface_l_image()": set(),
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par

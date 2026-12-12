@@ -48,6 +48,8 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/me/bug-reports"): DES_SIGNALEMENTS,
     ("GET", "/api/v1/me/bug-reports/{id}"): DES_SIGNALEMENTS,
     ("POST", "/api/v1/me/bug-reports/{id}/words"): DES_SIGNALEMENTS,
+    ("PUT", "/api/v1/me/bug-reports/{id}/image"): DES_SIGNALEMENTS,
+    ("GET", "/api/v1/me/bug-reports/{id}/image"): DES_SIGNALEMENTS,
     ("POST", "/api/v1/me/bug-report-views"): DES_SIGNALEMENTS,
     ("POST", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/me/invitations/{id}/deliveries"): DU_BUDGET_OU_DES_INVITATIONS,

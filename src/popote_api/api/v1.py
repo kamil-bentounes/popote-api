@@ -50,6 +50,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     push_reglages.router,
     signalements.router,
     signalements.routeur_des_vues,
+    signalements.routeur_de_l_image,
     reauthentification.routeur_des_codes,
     reauthentification.routeur_de_la_preuve,
     invitations_hote.routeur_de_creation,

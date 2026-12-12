@@ -1968,3 +1968,25 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   vide. Le texte ressort tel quel en `application/json`, n'est ni journalisé ni envoyé ailleurs (un test vérifie qu'aucun appel réseau
   ne part). Le refus du onzième du jour est levé avant l'idempotence : rien n'est gardé, la même clé repasse une fois la place libre.
 
+### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
+
+- **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,
+  sans paramètre ; `415` sinon). Le middleware borne le corps à 2 Mio et 64 Kio sur ce seul chemin (`limites.IMAGE_PATH`), la route à
+  2 Mio (`413 image_trop_lourde`). Le type est lu dans le contenu (Pillow limité à JPEG et PNG), la taille annoncée (16 Mpx) et les
+  passes d'un JPEG progressif sont contrôlées avant tout décodage, puis l'image est redressée, réduite à 2048 px, reconstruite à partir
+  des seuls pixels et réencodée : EXIF (position, appareil), ICC, XMP, commentaires, morceaux de texte et images suivantes (APNG, MPO)
+  ne survivent pas. Tout ce qui ne se lit pas rend `422 image_invalide`.
+- **Le décodage est borné** : il passe par le réservoir des photos (deux à la fois, § 6.1) sous un délai de 5 s (`503 delai_depasse`,
+  `Retry-After: 10`) ; un décodage pas encore commencé est annulé avec la requête. Un signalement inconnu, d'un autre ou clos est
+  refusé avant tout décodage.
+- **Une image par signalement ouvert** : `joint_une_image` (`authenticated` seul) prend la ligne du signalement `for no key update`
+  comme `ajoute_un_mot` ; deux envois simultanés ne joignent pas deux images, et une clôture ne croise pas un envoi. L'empreinte
+  SHA-256 des octets reçus fait l'idempotence (les mêmes : `200 already_done` ; d'autres : `409 image_deja_jointe`) : la route est
+  hors `RouteIdempotente`, pour ne pas garder 2 Mio de réponse de plus.
+- **Lue par son auteur seul** : `bug_report_image` n'a aucun droit ni politique ; `l_image_d_un_signalement` (`authenticated` seul) ne
+  rend que l'image d'un signalement de la personne. Une autre personne, même du foyer, reçoit le même `404 image_introuvable` que pour
+  un signalement sans image. L'image ressort avec le type gardé en base (l'un des deux, `check`),
+  `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff` et `Cache-Control: no-store`. Elle n'est ni
+  journalisée ni envoyée à un modèle (I-A8, comme le texte).
+- **Effacement** : le passage à Réparé ou Fermé l'efface dans la même transaction (`private.tg_signalement_efface_l_image`, quel que
+  soit l'auteur du passage) ; l'effacement du compte l'emporte avec le signalement (cascade).

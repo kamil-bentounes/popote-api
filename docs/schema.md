@@ -684,3 +684,15 @@ Retour arrière : en tête de la migration.
 | `public.ajoute_un_mot(p_report_id, p_id, p_body)` | Sous la ligne du signalement `for no key update` : rejeu (`already_done`, même après la clôture ; `identifiant_deja_utilise` sinon), `signalement_introuvable` (inconnu ou d'un autre, le même), `signalement_clos`, vingt mots **de la personne** au plus (`trop_de_mots`), sinon `done`. Corps nettoyé comme le texte, 1 à 1 000 caractères. |
 | `public.marque_les_signalements_vus()` | Pose `fixed_seen_at` sur les signalements réparés de la personne pas encore vus ; rend leur nombre. |
 | `private.purge_signalements()` | 90 jours après `fixed` ou `closed` (`state_at`), `text` et les `body` passent à `null` ; l'état et les dates restent. Job `pg_cron` `signalements-purge`, 03 h 23 UTC (tolérant). |
+
+### L'image d'un signalement (migration 0305, G16)
+
+Une image au plus par signalement, réencodée par l'API (jamais les octets reçus). Aucun droit sur la table, RLS forcée sans
+politique : tout passe par les deux fonctions ci-dessous. Retour arrière : en tête de la migration.
+
+| Objet | Ce qu'il fait |
+|---|---|
+| `bug_report_image` | `report_id` (clé primaire, → `bug_report`, cascade), `content_type` (`image/jpeg` ou `image/png`), `received_sha256` (32 octets, l'empreinte des octets reçus, pour l'idempotence), `data` (1 octet à 2 Mio). |
+| `public.joint_une_image(p_report_id, p_content_type, p_received_sha256, p_data)` | Sous la ligne du signalement `for no key update` : `signalement_introuvable` (inconnu ou d'un autre, le même), puis une image déjà là (`already_done` si l'empreinte est la même, `image_deja_jointe` sinon), puis `signalement_clos` (Réparé ou Fermé), sinon `done`. `authenticated` seul. |
+| `public.l_image_d_un_signalement(p_report_id)` | `(o_content_type, o_data)` pour un signalement de la personne ; rien sinon. `authenticated` seul. |
+| `bug_report_efface_l_image` (`private.tg_signalement_efface_l_image`) | Après le passage d'un signalement à `fixed` ou `closed`, efface son image dans la même transaction. |

@@ -1,18 +1,23 @@
 """`/api/v1/me/bug-reports` et `/api/v1/me/bug-report-views` : les signalements de bug de la personne (R9).
 
-Contexte « personne » : les fonctions SQL (0299, 0300) lisent `auth.uid()` et ne voient que les signalements
-de la personne, foyer ou pas ; celui d'un autre, même du foyer, se dit comme un inconnu. Aucune route ne
-change l'état d'un signalement : seul l'outil local du propriétaire le fait. Le texte est une donnée de tiers,
-jamais journalisée ni interprétée.
+Contexte « personne » : les fonctions SQL (0299, 0300, 0305) lisent `auth.uid()` et ne voient que les
+signalements de la personne, foyer ou pas ; celui d'un autre, même du foyer, se dit comme un inconnu. Aucune
+route ne change l'état d'un signalement : seul l'outil local du propriétaire le fait. Le texte et l'image sont
+des données de tiers, jamais journalisées ni interprétées.
 """
 
+import asyncio
+import hashlib
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Response
+from fastapi import APIRouter, Depends, Path, Request, Response
 
 from popote_api.errors import DEFI_D_AUTHENTIFICATION, PAS_DE_SESSION, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
+from popote_api.infra.image_signalement import MAX_BYTES, ImageTooHeavyError, InvalidImageError, reencode
+from popote_api.infra.photos import DECODING_POOL
+from popote_api.limites import ATTENTE_APRES_DELAI, IMAGE_TYPES
 from popote_api.pagination import (
     Page,
     Parametres,
@@ -25,6 +30,7 @@ from popote_api.pagination import (
 from popote_api.schemas.signalements import (
     CarteDeLAide,
     CartesRetouchees,
+    ImageJointe,
     LigneDeSignalement,
     MotAjoute,
     MotDemande,
@@ -40,6 +46,9 @@ from popote_api.security.session import PersonneDeLaSession
 
 router = APIRouter(prefix="/me/bug-reports", tags=["signalements"], route_class=RouteIdempotente)
 routeur_des_vues = APIRouter(prefix="/me/bug-report-views", tags=["signalements"])
+# Hors `RouteIdempotente` : garder la réponse obligerait à hacher et garder 2 Mio de plus ; l'idempotence est
+# l'empreinte des octets reçus, gardée avec l'image.
+routeur_de_l_image = APIRouter(prefix="/me/bug-reports", tags=["signalements"])
 
 TRI: Final = Tri(nom="bug-reports", cle="created_at", type_cle="instant", descendant=True)
 INTROUVABLE: Final = (404, "signalement_introuvable", "Ce signalement n'existe pas.")
@@ -61,7 +70,29 @@ REFUS_DES_SIGNALEMENTS: Final[dict[str, tuple[int, str, str]]] = {
         "trop_de_mots",
         "Ce signalement a déjà vingt mots : écris-en un nouveau au besoin.",
     ),
+    "image_deja_jointe": (409, "image_deja_jointe", "Ce signalement a déjà son image."),
 }
+IMAGE_INTROUVABLE: Final = (404, "image_introuvable", "Ce signalement n'a pas d'image.")
+IMAGE_TROP_LOURDE: Final = (413, "image_trop_lourde", f"L'image dépasse {MAX_BYTES // (1024 * 1024)} Mio.")
+IMAGE_INVALIDE: Final = (
+    422,
+    "image_invalide",
+    "Cette image ne se lit pas : envoie une capture JPEG ou PNG de 16 millions de pixels au plus.",
+)
+DECODAGE_TROP_LONG: Final = (
+    503,
+    "delai_depasse",
+    "L'image a pris trop de temps à lire. Réessaie dans un instant.",
+)
+# Bien en deçà des 25 s de la requête : le réservoir de décodage peut être occupé par des photos.
+DELAI_DU_DECODAGE_S: Final = 5.0
+# Rendue telle quelle, l'image ne doit rien pouvoir exécuter ni être devinée pour autre chose.
+EN_TETES_DE_L_IMAGE: Final = {
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "no-store",
+}
+OCTETS: Final = {"schema": {"type": "string", "format": "binary"}}
 QUOTA: Final = "C'est noté pour aujourd'hui. Tu pourras en envoyer d'autres demain."
 
 CREE: Final[LiteralString] = (
@@ -96,6 +127,9 @@ MOT: Final[LiteralString] = """
      where id = %s and person_id = auth.uid()
 """
 VUS: Final[LiteralString] = "select public.marque_les_signalements_vus()"
+ETAT: Final[LiteralString] = "select state from public.bug_report where id = %s and person_id = auth.uid()"
+JOINT: Final[LiteralString] = "select o_status from public.joint_une_image(%s, %s, %s, %s)"
+IMAGE: Final[LiteralString] = "select o_content_type, o_data from public.l_image_d_un_signalement(%s)"
 
 
 def refus(statut: str) -> Probleme:
@@ -275,3 +309,89 @@ async def ajoute_un_mot(
 async def marque_mes_signalements_vus(personne: PersonneDeLaSession) -> SignalementsVus:
     await personne.curseur.execute(VUS)
     return SignalementsVus(patch=await _retouche(personne.curseur))
+
+
+@routeur_de_l_image.put(
+    "/{id}/image",
+    operation_id="put_my_bug_report_image",
+    summary="Joindre une image à un signalement",
+    description=(
+        "Le corps est l'image elle-même, `image/jpeg` ou `image/png`, 2 Mio au plus "
+        "(`413 image_trop_lourde`). Le type est lu dans le contenu, jamais dans l'en-tête ; 16 millions de "
+        "pixels au plus, contrôlés avant tout décodage ; première image seule ; réencodée sans aucune "
+        "métadonnée, 2048 pixels de côté au plus (`422 image_invalide` sinon). Une image par signalement "
+        "ouvert : les mêmes octets renvoyés rendent `200`, `outcome: already_done` ; d'autres, "
+        "`409 image_deja_jointe` ; un signalement réparé ou fermé, `409 signalement_clos`. "
+        "Pas d'`Idempotency-Key` : l'empreinte des octets reçus en tient lieu."
+    ),
+    status_code=201,
+    response_model=ImageJointe,
+    responses={
+        201: {
+            "description": "L'image est jointe.",
+            "headers": {"Location": {"description": "L'image du signalement.", "schema": {"type": "string"}}},
+        },
+        200: {"description": "Ces mêmes octets étaient déjà joints : rien n'a changé.", "model": ImageJointe},
+        **reponses_erreur(404, 409, 413, 422),
+    },
+    openapi_extra={"requestBody": {"required": True, "content": dict.fromkeys(sorted(IMAGE_TYPES), OCTETS)}},
+)
+async def joint_une_image(
+    request: Request,
+    personne: PersonneDeLaSession,
+    response: Response,
+    id: Annotated[UUID, Path(description="UUID du signalement.")],
+) -> ImageJointe:
+    # Le refus d'un signalement inconnu ou clos ne coûte aucun décodage ; la fonction SQL le redit sous
+    # verrou.
+    await personne.curseur.execute(ETAT, (id,))
+    signalement = await personne.curseur.fetchone()
+    if signalement is None:
+        raise Probleme(*INTROUVABLE)
+    if signalement["state"] in {"fixed", "closed"}:
+        raise refus("signalement_clos")
+    recus = await request.body()
+    try:
+        async with asyncio.timeout(DELAI_DU_DECODAGE_S):
+            image = await asyncio.get_running_loop().run_in_executor(DECODING_POOL, reencode, recus)
+    except ImageTooHeavyError as erreur:
+        raise Probleme(*IMAGE_TROP_LOURDE) from erreur
+    except InvalidImageError as erreur:
+        raise Probleme(*IMAGE_INVALIDE) from erreur
+    except TimeoutError as erreur:
+        raise Probleme(*DECODAGE_TROP_LONG, headers={"Retry-After": str(ATTENTE_APRES_DELAI)}) from erreur
+    empreinte = hashlib.sha256(recus).digest()
+    statut = (await _une_ligne(personne.curseur, JOINT, (id, image.media_type, empreinte, image.content)))[
+        "o_status"
+    ]
+    if statut not in {"done", "already_done"}:
+        raise refus(statut)
+    if statut == "already_done":
+        response.status_code = 200
+    response.headers["Location"] = f"/api/v1/me/bug-reports/{id}/image"
+    return ImageJointe(outcome=statut)
+
+
+@routeur_de_l_image.get(
+    "/{id}/image",
+    operation_id="get_my_bug_report_image",
+    summary="L'image d'un de mes signalements",
+    description=(
+        "Rendue avec le type gardé en base, `Content-Security-Policy: default-src 'none'; sandbox`, "
+        "`nosniff` et `no-store`. Pas d'image, signalement inconnu ou d'une autre personne : le même "
+        "`404 image_introuvable`."
+    ),
+    response_class=Response,
+    responses={
+        200: {"description": "L'image.", "content": dict.fromkeys(sorted(IMAGE_TYPES), OCTETS)},
+        **reponses_erreur(404, 422),
+    },
+)
+async def lit_l_image(
+    personne: PersonneDeLaSession, id: Annotated[UUID, Path(description="UUID du signalement.")]
+) -> Response:
+    await personne.curseur.execute(IMAGE, (id,))
+    image = await personne.curseur.fetchone()
+    if image is None:
+        raise Probleme(*IMAGE_INTROUVABLE)
+    return Response(image["o_data"], media_type=image["o_content_type"], headers=EN_TETES_DE_L_IMAGE)

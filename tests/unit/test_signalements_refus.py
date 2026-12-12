@@ -1,4 +1,4 @@
-"""Chaque statut des signalements (0299, 0300) a sa traduction HTTP : un statut ajouté sans elle échoue."""
+"""Chaque statut des signalements (0299, 0300, 0305) a sa traduction HTTP : un statut ajouté sans elle échoue."""
 
 import re
 from pathlib import Path
@@ -11,6 +11,7 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
 FONCTIONS = {
     "0299_signalements.sql": "cree_un_signalement",
     "0300_signalements_garde.sql": "ajoute_un_mot",
+    "0305_image_de_signalement.sql": "joint_une_image",
 }
 # Les succès, et deux refus à en-tête : `Retry-After` jusqu'à minuit, le défi d'authentification.
 A_PART = frozenset({"done", "already_done", "quota_signalements", "session_inconnue"})

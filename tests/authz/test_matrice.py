@@ -16,6 +16,7 @@ import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -29,6 +30,7 @@ from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
+from PIL import Image
 
 from popote_api.api import push_reglages, v1
 from popote_api.infra.db import Base
@@ -76,7 +78,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
-    signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot
+    signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
 
 
 @dataclass(frozen=True)
@@ -87,6 +89,7 @@ class Cas:
     corps: Callable[[Monde], dict[str, Any]] | None = None  # le corps JSON d'une écriture, le même pour tous
     avec_cle_d_idempotence: bool = False  # un `POST` à effet exige `Idempotency-Key`
     entetes: Callable[[Monde], dict[str, str]] | None = None  # en-têtes de plus (`If-Match`)
+    octets: bytes | None = None  # le corps brut d'une écriture qui n'est pas du JSON (une image)
 
 
 def _me_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -741,6 +744,33 @@ def _mot_ajoute(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["message"]["author"] == "person"
 
 
+def _png() -> bytes:
+    sortie = BytesIO()
+    Image.new("RGB", (4, 4), "red").save(sortie, format="PNG")
+    return sortie.getvalue()
+
+
+IMAGE = _png()
+
+
+def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
+    # Les octets mêmes de l'image du monde : le rejeu, sans rien changer.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done"}
+
+
+def _image_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["content-type"] == "image/png"
+    assert reponse.content == IMAGE
+
+
+def _image_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "image_introuvable"
+    assert IMAGE not in reponse.content
+
+
 def _signalement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Un signalement désigné par son identifiant : introuvable, sans dire qu'il existe.
     assert reponse.status_code == 404
@@ -1163,6 +1193,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _un_mot,
         avec_cle_d_idempotence=True,
     ),
+    ("PUT", "/api/v1/me/bug-reports/{id}/image"): Cas(
+        lambda monde: f"/api/v1/me/bug-reports/{monde.signalement}/image",
+        _image_deja_jointe,
+        _signalement_introuvable,
+        entetes=lambda _: {"Content-Type": "image/png"},
+        octets=IMAGE,
+    ),
+    ("GET", "/api/v1/me/bug-reports/{id}/image"): Cas(
+        lambda monde: f"/api/v1/me/bug-reports/{monde.signalement}/image", _image_chez_moi, _image_introuvable
+    ),
     ("POST", "/api/v1/me/bug-report-views"): Cas(
         lambda _: "/api/v1/me/bug-report-views", _signalements_vus, _signalements_vus
     ),
@@ -1331,6 +1371,11 @@ def monde(fabrique: Fabrique) -> Monde:
         " now(), now())",
         (signalement, moi.id),
     )
+    fabrique.admin.execute(
+        "insert into public.bug_report_image (report_id, content_type, received_sha256, data)"
+        " values (%s, 'image/png', %s, %s)",
+        (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1388,6 +1433,7 @@ class TestMatriceParRoute:
             cas.chemin(monde),
             headers=cookie(fabrique.session(monde.moi.id)) | _entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
         )
         cas.chez_moi(monde, reponse)
 
@@ -1400,6 +1446,7 @@ class TestMatriceParRoute:
             cas.chemin(monde),
             headers=cookie(fabrique.session(monde.autre.id)) | _entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
         )
         cas.chez_un_autre_foyer(monde, reponse)
 
@@ -1412,6 +1459,7 @@ class TestMatriceParRoute:
             cas.chemin(monde),
             headers=_entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
         )
         assert reponse.status_code == 401
         assert reponse.headers["www-authenticate"] == DEFI_D_AUTHENTIFICATION

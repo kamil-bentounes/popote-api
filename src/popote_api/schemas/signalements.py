@@ -96,5 +96,11 @@ class MotAjoute(Sortie):
     message: MotDuSignalement
 
 
+class ImageJointe(Sortie):
+    outcome: Literal["done", "already_done"] = Field(
+        description="`already_done` : ces mêmes octets étaient déjà joints, rien n'a changé."
+    )
+
+
 class SignalementsVus(Sortie):
     patch: RetoucheDeLAide
