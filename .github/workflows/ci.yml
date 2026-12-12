@@ -105,9 +105,8 @@ jobs:
             --autorisees "$RUPTURES_ADMISES_AUTORISEES"
   base:
     name: ${{ github.event.pull_request.draft && 'base (au passage en prêt)' || 'base' }}
-    # Le job le plus long ne démarre que si les contrôles rapides passent : un échec de `python` ne coûte pas
-    # un quart d'heure de pile Supabase.
-    needs: python
+    # Pas de `needs: python` : un job qui attend un autre n'entre dans la file qu'à sa fin, et la file dure plus
+    # que `python`. Les contrôles rapides ont déjà joué sur le brouillon.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
