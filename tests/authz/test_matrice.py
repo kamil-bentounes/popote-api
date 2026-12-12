@@ -330,6 +330,13 @@ def _cle_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _aliments_trouves(monde: Monde, reponse: httpx.Response) -> None:
+    # Un référentiel : les deux foyers lisent la même liste.
+    assert reponse.status_code == 200
+    aliments = reponse.json()["items"]
+    assert aliments and all("lait" in aliment["name"].lower() for aliment in aliments)
+
+
 def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert len(reponse.json()["themes"]) == 7
@@ -346,6 +353,20 @@ def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert reponse.status_code == 200
     assert reponse.json()["setup"]["state"] == "not_posed"
     assert "Électricité" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _aujourdhui_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.moi.id.hex[:6]}"
+
+
+def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre écran, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.autre.id.hex[:6]}"
+    assert f"personne-{monde.moi.id.hex[:6]}" not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -741,6 +762,9 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
 
 
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/food-references"): Cas(
+        lambda _: "/api/v1/food-references?q=lait", _aliments_trouves, _aliments_trouves
+    ),
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
     ),
@@ -840,6 +864,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/today"): Cas(
+        lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
     ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer

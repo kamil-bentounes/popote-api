@@ -312,6 +312,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_choix_d_etiquette(uuid)": {"authenticated"},
     "public.budget_etiquette_une_operation(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_valide_les_operations(jsonb)": {"authenticated"},
+    "private.budget_garde_la_charge_du_perimetre()": set(),
+    "private.budget_ops_perso_de(uuid, uuid)": set(),
+    "private.budget_classe_perso(text, bigint, jsonb, jsonb, jsonb, jsonb)": set(),
+    "private.budget_retient_une_regle_perso(uuid, uuid, text, text, uuid, text)": set(),
+    "private.budget_extrait_les_regles_perso(uuid, uuid, uuid)": set(),
+    "private.budget_classe_le_perso(uuid, uuid, uuid[])": set(),
+    "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
+    "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -448,6 +456,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_portion_a_avant_le_donnee()": set(),
     "private.tg_portion_z_avant_le()": set(),
     "private.tg_portion_zz_version()": set(),
+    # 0271 (Semaine et Frigo, MS3) : la case, ses versions, la réservation d'une part, sous leur propriétaire.
+    "private.tg_meal_slot_garde_neuf()": set(),
+    "private.tg_meal_slot_reservation()": set(),
+    "private.tg_meal_extra_version_de_la_case()": set(),
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
@@ -473,6 +485,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.etat_monde_semaine(uuid, uuid, timestamptz, date, text)": set(),
     "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
+    "private.etats_de_session_en_cours()": set(),
+    "private.case_du_repas(uuid, uuid, date, text)": set(),
+    "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.disponibilite_de_popote(uuid, timestamptz)": set(),
+    "private.popote_disponible(uuid, timestamptz)": set(),
+    "public.aujourdhui_etat(date, text)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
