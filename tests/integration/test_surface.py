@@ -37,6 +37,9 @@ TABLES = [
     "public.chore_resolution",
     "public.chore_resolution_portion",
     "private.push_passe",
+    # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
+    "public.portion_gesture",
+    "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
 ]
@@ -519,6 +522,62 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
+    "private.etat_du_frigo(uuid, timestamptz)": set(),
+    "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
+    "private.chose_a_faire_du_foyer(uuid, timestamptz)": set(),
+    # 0276 (Semaine et Frigo, MS4b2) : le frigo, la fiche d'un plat, les parts choisies.
+    "private.parts_du_plat(uuid, uuid, timestamptz)": set(),
+    "public.frigo_etat(text)": {"authenticated"},
+    "public.plat_detail(uuid)": {"authenticated"},
+    "public.selection_de_parts(uuid, text, integer)": {"authenticated"},
+    # 0277 (Semaine et Frigo, W11a) : les repas qu'une personne remplit.
+    "public.regle_mes_repas_a_remplir(boolean, boolean)": {"authenticated"},
+    # 0278 (Semaine et Frigo, W11b) : les faits du placement.
+    "private.donnees_de_placement(uuid, timestamptz, uuid)": set(),
+    "public.placement_etat(uuid)": {"authenticated"},
+    # 0279 (Semaine et Frigo, W11c) : poser un placement, répondre à la bulle.
+    "private.empreinte_d_envoi(jsonb)": set(),
+    "private.affectations(jsonb)": set(),
+    "private.repond_aux_parts_neuves(uuid, timestamptz, timestamptz)": set(),
+    "public.pose_un_placement(uuid, jsonb, timestamptz)": {"authenticated"},
+    "public.repond_au_placement(uuid, text, timestamptz)": {"authenticated"},
+    # 0280 (Semaine et Frigo, W12a) : les plats qu'on peut poser sur un repas.
+    "private.plats_pour_un_repas(uuid, uuid, date, text, timestamptz)": set(),
+    "public.plats_pour_un_repas(date, text, uuid)": {"authenticated"},
+    # 0281 (Semaine et Frigo, W12b) : changer un repas.
+    "private.convives_du_repas(jsonb)": set(),
+    "public.change_un_repas(uuid, date, text, jsonb)": {"authenticated"},
+    # 0282 (Semaine et Frigo, W12c) : déplacer un repas.
+    "private.convives_du_deplacement(jsonb, jsonb)": set(),
+    "public.deplace_un_repas(uuid, jsonb, jsonb)": {"authenticated"},
+    # 0283 (Semaine et Frigo, W15a) : jeter des parts choisies, annuler un geste.
+    "private.fenetre_annuler_un_geste()": set(),
+    "private.parts_du_geste(jsonb)": set(),
+    "private.identifiants_du_geste(jsonb)": set(),
+    "private.ouvre_un_geste(uuid, uuid, uuid, text, bytea, timestamptz)": set(),
+    "private.verrouille_les_parts(uuid, uuid[])": set(),
+    "private.avant_des_parts(uuid[])": set(),
+    "private.note_les_parts(uuid, uuid[], jsonb)": set(),
+    "private.lache_les_cases(uuid, uuid[])": set(),
+    "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
+    "private.purge_des_gestes(timestamptz)": set(),
+    "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.annule_un_geste(uuid)": {"authenticated"},
+    # 0284 (Semaine et Frigo, W15b) : sortir et congeler des parts choisies.
+    "private.parts_ont_change(uuid, uuid, jsonb)": set(),
+    "private.refus_de_sortir(text, text, date, date)": set(),
+    "private.offres_de_repas(uuid, uuid, uuid[], timestamptz)": set(),
+    "private.sort_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.congele_les_parts(uuid, uuid, uuid, uuid, jsonb, boolean, timestamptz)": set(),
+    "public.sort_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.congele_des_parts(uuid, uuid, jsonb, boolean)": {"authenticated"},
+    # 0285 (Semaine et Frigo, W15c) : corriger et retirer des parts choisies.
+    "private.corrige_les_parts(uuid, uuid, jsonb, jsonb, timestamptz)": set(),
+    "private.retire_les_parts(uuid, uuid, jsonb, text, timestamptz)": set(),
+    "public.corrige_des_parts(uuid, jsonb, jsonb)": {"authenticated"},
+    "public.retire_des_parts(uuid, jsonb, text)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
