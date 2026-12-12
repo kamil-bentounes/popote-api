@@ -33,6 +33,7 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    "private.push_passe",
     # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
     "public.portion_gesture",
     "public.portion_gesture_item",
@@ -92,6 +93,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.efface_l_abonnement_push(uuid)": {"popote_api"},
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
+    "private.push_echue_depuis()": set(),
+    "private.signe_un_appel_interne(text, text)": set(),
+    "private.reveille_le_push()": set(),
+    "public.etat_du_reveil_push()": {"popote_api"},
     "public.ferme_les_autres_appareils(uuid)": {"authenticated"},
     "public.fait_tourner_et_ferme_les_autres(bytea, bytea)": {"popote_api"},
     "public.confirme_le_changement_de_mot_de_passe(uuid, uuid, text)": {"popote_api"},
@@ -340,6 +345,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_annule_une_avance(uuid)": {"authenticated"},
     "public.budget_rembourse_une_avance(uuid)": {"authenticated"},
     "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
+    "private.budget_reconnait_un_double_paiement(uuid, uuid[])": set(),
+    "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
