@@ -81,6 +81,7 @@ def test_sam_voit_l_objectif_courant_et_en_attente_de_lea_et_ses_jauges_du_jour(
 
     assert objectifs_de_l_autre(foyer.sam, foyer.lea) == [
         {
+            "day": JOUR,
             "current_energy_kcal": 1800,
             "current_protein_g": 90,
             "current_from": VEILLE,
@@ -96,6 +97,7 @@ def test_sam_voit_l_objectif_courant_et_en_attente_de_lea_et_ses_jauges_du_jour(
 def test_un_membre_sans_objectif_rend_une_ligne_vide_et_non_introuvable(foyer: Foyer) -> None:
     assert objectifs_de_l_autre(foyer.sam, foyer.lea) == [
         {
+            "day": JOUR,
             "current_energy_kcal": None,
             "current_protein_g": None,
             "current_from": None,

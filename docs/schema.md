@@ -729,8 +729,8 @@ Les deux fonctions publiques sont `security definer`, exécutables par `authenti
 tête de la migration.
 
 **L'autre membre (0302, critère 41)** : `public.objectifs_de_l_autre(p_member)` rend l'objectif courant et celui en attente
-de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour (`today_energy`, `today_protein`) ; une
-ligne, même vide, pour l'autre membre, aucune ligne sinon. Ses lecteurs (`private.objectif_de_membre`,
+de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour (`day`, `today_energy`,
+`today_protein`) ; une ligne, même vide, pour l'autre membre, aucune ligne sinon. Ses lecteurs (`private.objectif_de_membre`,
 `private.journee_du_membre`) exigent `private.est_l_autre_membre` ; ceux de la personne gardent leur interdit de lire
 l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
 `private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).

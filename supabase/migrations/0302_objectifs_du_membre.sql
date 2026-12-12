@@ -145,14 +145,14 @@ $$;
 -- Aucune ligne si le membre n'est pas l'autre du foyer courant (la route rend 404) ; sinon une ligne, même vide :
 -- la journée du membre, gardée et toujours d'une ligne pour l'autre, porte le résultat.
 create function public.objectifs_de_l_autre(p_member uuid)
-returns table (current_energy_kcal int, current_protein_g int, current_from date,
+returns table (day date, current_energy_kcal int, current_protein_g int, current_from date,
                pending_energy_kcal int, pending_protein_g int, pending_from date,
                today_energy int, today_protein int)
 language sql stable security definer set search_path = '' as $$
   with aujourdhui as (
     select private.jour_de_paris(public.maintenant()) as jour, public.current_household() as household
   )
-  select round(c.energy_kcal)::int, round(c.protein_g)::int, private.jour_de_paris(c.valid_from),
+  select a.jour, round(c.energy_kcal)::int, round(c.protein_g)::int, private.jour_de_paris(c.valid_from),
          round(p.energy_kcal)::int, round(p.protein_g)::int, private.jour_de_paris(p.valid_from),
          j.energy, j.protein
     from aujourdhui a
