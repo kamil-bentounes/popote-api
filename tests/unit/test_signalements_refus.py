@@ -1,4 +1,4 @@
-"""Chaque statut des signalements (0299, 0300, 0305) a sa traduction HTTP : un statut ajouté sans elle échoue."""
+"""Chaque statut des signalements (0299, 0300, 0305) a sa traduction HTTP : un statut sans elle échoue."""
 
 import re
 from pathlib import Path
