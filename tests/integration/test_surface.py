@@ -446,6 +446,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
+    # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
+    "private.journee_de(uuid, date)": set(),
+    "private.serie_de(uuid, date)": set(),
+    "private.moment_du_repas(date, text)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
