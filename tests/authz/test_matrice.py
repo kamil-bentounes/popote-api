@@ -1055,7 +1055,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/gestures",
         _session_au_menu_refusee,
         _session_de_cuisine_introuvable,
-        lambda _: {"key": "3c9e1f20-7a4b-4d6e-8f01-2b3c4d5e6f70", "kind": "done", "target_id": "r1:1"},
+        lambda _: {"key": str(uuid4()), "kind": "done", "target_id": "r1:1"},
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/gesture-cancellations"): Cas(
