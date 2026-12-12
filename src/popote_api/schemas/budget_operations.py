@@ -1,5 +1,5 @@
-"""Les corps du rangement des opérations du joint et du perso : la liste, les choix, l'étiquette, « C'est le tien ? »,
-« Tout valider ».
+"""Les corps du rangement des opérations du joint et du perso : la liste, les choix, l'étiquette,
+« C'est le tien ? », « Tout valider ».
 """
 
 from datetime import datetime

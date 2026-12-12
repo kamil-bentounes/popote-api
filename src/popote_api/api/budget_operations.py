@@ -317,10 +317,10 @@ async def liste_les_choix(
         "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération "
         "validée tant que le point de son mois ne l'est pas (`409 mois_valide`) ; pour un perso, dans le "
         "mois courant seulement (`409 mois_clos`), et par son titulaire seul (`403 compte_d_un_autre`). "
-        "L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`) ; un crédit à départager "
-        "ne se range pas chez une place (`409 virement_a_departager` : chacun répond). `remember_rule` "
-        "retient le libellé (pour un perso, une règle à toi) : la règle est rendue (`409 trop_de_regles` "
-        "au-delà de 500, rien n'est alors rangé). "
+        "L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`) ; un crédit à "
+        "départager ne se range pas chez une place (`409 virement_a_departager` : chacun répond). "
+        "`remember_rule` retient le libellé (pour un perso, une règle à toi) : la règle est rendue "
+        "(`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). "
         '`If-Match: "v<version>"` ; version périmée : `412` avec l\'opération à jour.'
     ),
     response_model=EtiquettePosee,
