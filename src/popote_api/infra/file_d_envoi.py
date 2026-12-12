@@ -110,6 +110,16 @@ async def vide_la_file(
     return BilanDeLaFile(envoyes, echecs, invalides)
 
 
+async def vide_la_file_apres_la_reponse(base: Base, envoi: EnvoiMail) -> None:
+    """Une prise après la réponse d'une route : la réponse est partie, une panne n'a plus personne à
+    qui le dire. Le type de l'erreur seul au journal ; les lignes restent en file, la tâche quotidienne
+    les reprend."""
+    try:
+        await vide_la_file(base, envoi)
+    except Exception as erreur:
+        journal.error("File d'envoi : prise impossible après la réponse (%s)", type(erreur).__name__)
+
+
 async def _envoie(genre: _Genre, envoi: EnvoiMail, message: Any) -> tuple[bool, str | None]:
     identifiants: list[str | None] = []
 
