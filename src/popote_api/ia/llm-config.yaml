@@ -1,0 +1,58 @@
+# Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
+# Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
+config_version: 0.1.0
+
+# D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
+# dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
+providers:
+  gemini_gratuit:
+    location: n'importe quel pays
+    keeps: peut servir à améliorer les produits de Google, relecture humaine possible
+    trains: true
+    human_review: true
+    # Ouvert par la ligne datée ia_gemini_gratuit_accepte_le, après lecture du palier de facturation du projet.
+    active: false
+    data_classes: [D0, D1]
+  gemini_payant:
+    location: n'importe quel pays
+    keeps: peut garder transitoirement ou en cache
+    trains: false
+    human_review: false
+    active: true
+    data_classes: [D0, D1, D2, D3, D5]
+    dated_classes:
+      D4: ia_aipd_banque_le
+  groq:
+    location: États-Unis
+    keeps: 30 jours, rien une fois la rétention nulle activée
+    trains: false
+    human_review: false
+    active: true
+    data_classes: [D0, D1, D3]
+    dated_classes:
+      D5: ia_groq_zdr_confirme_le
+  cloudflare:
+    location: non indiqué
+    keeps: rien
+    trains: false
+    human_review: false
+    active: true
+    data_classes: [D0, D1, D3]
+    # L'avenant de traitement (lieu, transferts) n'est pas encore lu.
+    dated_classes:
+      D2: ia_cloudflare_dpa_lu_le
+      D5: ia_cloudflare_dpa_lu_le
+  anthropic:
+    location: États-Unis
+    keeps: rien
+    trains: false
+    human_review: false
+    # Dormant : aucun maillon en 0.5.
+    active: false
+    data_classes: [D0, D1, D2, D3, D5]
+
+models: {}
+links: {}
+tasks: {}
+chains: {}
+nodes: {}

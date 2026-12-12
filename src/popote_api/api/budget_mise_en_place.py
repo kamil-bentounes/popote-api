@@ -68,10 +68,10 @@ from popote_api.schemas.budget_mise_en_place import (
     TotalDePlace,
     Totaux,
 )
-from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.idempotence import RouteIdempotenteSaufPut
 from popote_api.security.session import PersonneConnectee, PersonneDeLaSession
 
-router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotenteSaufPut)
 
 LIT_LE_PLAN: Final[LiteralString] = """
     select public.current_household() as foyer_id,
