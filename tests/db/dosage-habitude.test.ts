@@ -225,9 +225,10 @@ describe('les refus', () => {
     })
 
   it('une habitude d’un ancien foyer : ses aliments n’y sont plus, elle est obsolète', async () => {
+    // Créé d'abord : le responsable d'un foyer en est le plus ancien membre, Sam y arrive après lui.
+    const { sam: hote } = await foyer('dosage-demenage-hote')
     const { sam } = await foyer('dosage-demenage')
     const { habitude } = await dessert(sam)
-    const { sam: hote } = await foyer('dosage-demenage-hote')
     expect((await db.from('user_profile').update({ household_id: hote.householdId }).eq('id', sam.userId)).error)
       .toBeNull()
 
