@@ -16,6 +16,7 @@ from typing import Final
 from uuid import UUID
 
 from popote_api.domain.allergens import Allergen, Ingredient, Safe, verify
+from popote_api.domain.dish_type import DishType
 
 SERVING_SIZES: Final = (1, 2, 3, 4, 6, 8, 10, 12)
 MAX_BATCHES: Final = 3
@@ -50,6 +51,7 @@ class StockFood:
 @dataclass(frozen=True, slots=True)
 class Candidate:
     recipe_id: UUID
+    dish_type: DishType
     servings: int | None  # les parts que la recette fait
     never_again: bool
     plannable: bool
@@ -74,6 +76,8 @@ class MenuContext:
     energy_target: float | None
     allergies: frozenset[Allergen] | None  # nul : rien n'est connu, aucun filtre (D7)
     appliances: frozenset[str] | None  # nul : aucune session rangée, aucun filtre (A18)
+    excluded_dish_types: frozenset[DishType]  # les filtres de la personne
+    excluded_foods: frozenset[UUID]
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +199,10 @@ def _prepare(candidate: Candidate, context: MenuContext) -> _Recipe | None:
     if servings is None or servings < 1 or candidate.never_again or not candidate.plannable:
         return None
     if context.appliances is not None and not candidate.appliances <= context.appliances:
+        return None
+    if candidate.dish_type in context.excluded_dish_types or any(
+        ingredient.food_id in context.excluded_foods for ingredient in candidate.ingredients
+    ):
         return None
     verdict = Safe() if context.allergies is None else verify(candidate.ingredients, context.allergies)
     if not isinstance(verdict, Safe):
