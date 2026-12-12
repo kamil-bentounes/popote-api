@@ -19,6 +19,15 @@ dependencies = [
   "cryptography==50.0.2",
   "http-ece==1.2.1",
   "py-vapid==1.9.6",
+  "langgraph==1.2.18",
+  "langgraph-checkpoint-postgres==3.2.0",
+  "google-genai==2.33.0",
+  "groq==1.7.0",
+  "cloudflare==5.9.0",
+  # Les photos d'une recette : décodées en mémoire, ré-encodées en JPEG sans leurs métadonnées.
+  "pillow==13.0.0",
+  # Le corps multipart de ces photos, lu par flux dans des tampons en mémoire (jamais `UploadFile`).
+  "python-multipart==0.0.32",
 ]
 
 [dependency-groups]
