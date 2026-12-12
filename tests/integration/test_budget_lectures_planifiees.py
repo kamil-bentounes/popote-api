@@ -418,7 +418,7 @@ def repond(scene: Scene, statut: int) -> None:
 
 def etat_du_reveil(scene: Scene) -> str:
     scene.en_tant_que("service_role")
-    ligne = scene.cx.execute("select public.budget_etat_du_reveil()").fetchone()
+    ligne = scene.cx.execute("select public.budget_etat_du_reveil(public.maintenant())").fetchone()
     assert ligne is not None
     etat: str = ligne[0]
     return etat
@@ -535,6 +535,15 @@ def test_du_travail_qui_attend_plus_d_une_heure_sans_passe_dit_que_le_job_s_est_
     connectee(seule, seule.f.sam)
     a_l_heure(seule, paris("2026-12-02T08:06"))
 
+    assert etat_du_reveil(seule) == "jamais_appele"
+
+
+def test_l_etat_ne_voit_pas_une_passe_posterieure_a_son_instant(seule: Scene) -> None:
+    connectee(seule, seule.f.sam)
+    a_l_heure(seule, paris("2026-12-02T08:30"))
+    reveille(seule)
+
+    a_l_heure(seule, paris("2026-12-02T08:06"))
     assert etat_du_reveil(seule) == "jamais_appele"
 
 

@@ -10,7 +10,7 @@
 --   `public.budget_lectures_du_jour(p_now, p_limite)` (service_role)  les `(connection_id, kind)` dus, le joint d'abord ;
 --   `public.budget_prend_les_fermetures(p_now, p_limite)` (service_role)  les sessions à fermer chez la banque, prises pour 2 minutes ;
 --   `public.budget_note_la_fermeture(p_closure, p_ok, p_now)` (service_role)  succès : `done_at` ; échec : reprise à 1 h, 6 h, 24 h, puis plus rien ;
---   `public.budget_etat_du_reveil()` (service_role)  l'état du réveil, que la route rend (`cron_alive`) ;
+--   `public.budget_etat_du_reveil(p_now)` (service_role)  l'état du réveil, que la route rend (`cron_alive`) ;
 --   `public.budget_bilan_des_lectures(p_now)` (service_role)  le travail encore dû et les consentements sans lecture réussie depuis 48 h ;
 --   `private.budget_reveille_la_lecture()`  `pg_cron`, à la minute 5 de chaque heure : appelle `POST /internal/budget/readings` par `pg_net`,
 --                                           seulement s'il y a une lecture due ou une fermeture échue ;
@@ -25,7 +25,7 @@
 --
 -- RETOUR ARRIÈRE :
 --   select cron.unschedule('budget-lecture'); select cron.unschedule('budget-banque-purge');   -- si pg_cron est là
---   drop function public.budget_etat_du_reveil(), private.budget_reveille_la_lecture(), private.budget_purge_la_banque(),
+--   drop function public.budget_etat_du_reveil(timestamptz), private.budget_reveille_la_lecture(), private.budget_purge_la_banque(),
 --     public.budget_bilan_des_lectures(timestamptz),
 --     public.budget_note_la_fermeture(uuid, boolean, timestamptz), public.budget_prend_les_fermetures(timestamptz, int),
 --     public.budget_lectures_du_jour(timestamptz, int), private.budget_travail_du_depuis(timestamptz),
@@ -209,10 +209,11 @@ end $$;
 --   `secret_absent`        la dernière passe, après l'arrivée du travail, n'a trouvé ni l'adresse, ni le secret, ni les extensions ;
 --   `appel_echoue`         cette passe a échoué, son appel a été refusé, ou il est resté sans réponse plus de 2 minutes ;
 --   `ok`                   son appel a reçu 200 ou est en cours, ou le travail est trop neuf pour que le job soit déjà passé.
-create function public.budget_etat_du_reveil() returns text
+-- Une passe postérieure à `p_now` n'existe pas encore pour lui : l'horloge de l'appelant fait foi, comme pour le travail dû.
+create function public.budget_etat_du_reveil(p_now timestamptz) returns text
 language plpgsql stable security definer set search_path = '' as $$
 declare
-  v_now constant timestamptz := public.maintenant();
+  v_now constant timestamptz := p_now;
   v_depuis constant timestamptz := private.budget_travail_du_depuis(v_now);
   v_dernier record;
   v_statut integer;
@@ -221,7 +222,8 @@ begin
   if v_depuis is null then
     return 'inactif_sans_travail';
   end if;
-  select p.appelee_le, p.statut, p.requete_id into v_dernier from private.budget_reveil_passe p order by p.id desc limit 1;
+  select p.appelee_le, p.statut, p.requete_id into v_dernier from private.budget_reveil_passe p
+   where p.appelee_le <= v_now order by p.id desc limit 1;
   if v_depuis <= v_now - interval '65 minutes' and (not found or v_dernier.appelee_le <= v_now - interval '65 minutes') then
     return 'jamais_appele';
   end if;
@@ -268,7 +270,7 @@ revoke all on function
   public.budget_bilan_des_lectures(timestamptz),
   private.budget_travail_du_depuis(timestamptz),
   private.budget_reveille_la_lecture(),
-  public.budget_etat_du_reveil(),
+  public.budget_etat_du_reveil(timestamptz),
   private.budget_purge_la_banque()
   from public, anon, authenticated, service_role, popote_api, popote_internal;
 grant execute on function
@@ -276,7 +278,7 @@ grant execute on function
   public.budget_prend_les_fermetures(timestamptz, int),
   public.budget_note_la_fermeture(uuid, boolean, timestamptz),
   public.budget_bilan_des_lectures(timestamptz),
-  public.budget_etat_du_reveil()
+  public.budget_etat_du_reveil(timestamptz)
   to service_role;
 
 /* Planification gardée comme 0192 : sans `pg_cron`, la migration passe et un avertissement le dit. */

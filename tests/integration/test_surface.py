@@ -299,7 +299,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_prend_les_fermetures(timestamptz, integer)": {"service_role"},
     "public.budget_note_la_fermeture(uuid, boolean, timestamptz)": {"service_role"},
     "public.budget_bilan_des_lectures(timestamptz)": {"service_role"},
-    "public.budget_etat_du_reveil()": {"service_role"},
+    "public.budget_etat_du_reveil(timestamptz)": {"service_role"},
     "private.etat_monde_budget(uuid, uuid, timestamptz, date, text)": set(),
     "private.budget_change_l_autre(uuid, jsonb, jsonb, uuid)": set(),
     "public.budget_etat()": {"authenticated"},
