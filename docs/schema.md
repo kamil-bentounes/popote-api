@@ -834,3 +834,22 @@ l'instantané, ou que des valeurs corrigées portent l'habitude au-delà de 10 0
 garde le calcul court) ; sinon `{status: 'ok', items, day}` : les lignes dans l'ordre avec `kcal_100g` et
 `protein_100g` de l'aliment maintenant, et la journée de `private.journee_de` (`p_day` nul : `22023`). `security definer`
 (`private` est fermé aux clients), exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Ce que l'assistant lit : la journée, la semaine, le contexte (migration 0320, socle 0.5 IA I5a)
+
+Trois lectures `security invoker`, `search_path = public, pg_temp`, exécutables par `authenticated` **seul**, que les outils de
+l'assistant appellent sous la session de la personne. Aucune ne prend de personne : c'est `auth.uid()`, dans son foyer
+courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni montant ; un libellé sort tel quel, tronqué à
+80 caractères, et c'est au code de le délimiter.
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
+| `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
+| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total`. |
+
+Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
+passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni son jour « pas noté ». Le filtre
+`user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Projection provisoire :
+I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
+de la migration.

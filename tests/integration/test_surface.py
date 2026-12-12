@@ -567,6 +567,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
+    "private.ia_nom_du_repas(text)": {"authenticated"},
+    "private.ia_jour_lisible(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date)": {"authenticated"},
+    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_contexte()": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
