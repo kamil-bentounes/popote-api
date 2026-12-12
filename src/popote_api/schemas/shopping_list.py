@@ -1,12 +1,13 @@
-"""La liste de courses telle que l'écran la lit (spec Cuisiner § 9.2, § 13)."""
+"""La liste de courses telle que l'écran la lit, et le cochage d'une ligne (spec Cuisiner § 9.2, § 13)."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
-from popote_api.schemas.base import Sortie
+from popote_api.errors import ProblemDetails
+from popote_api.schemas.base import Entree, Sortie
 
 Aisle = Literal[
     "produce",
@@ -21,6 +22,11 @@ Aisle = Literal[
     "other",
 ]
 ListUnit = Literal["g", "cl", "piece"]
+LINE_KEY_PATTERN: Final = (
+    r"^(food:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|label:[a-z0-9-]{1,80})$"
+)
+# Au-delà, une faute de frappe : 100 kg, 100 l, mille pièces (les mêmes bornes en base, 0374).
+TAKEN_LIMITS: Final[dict[str, int]] = {"g": 100_000, "cl": 10_000, "piece": 1_000}
 
 
 class Quantity(Sortie):
@@ -105,3 +111,47 @@ class ShoppingList(Sortie):
         description="Le nom de chaque personne qui a coché une ligne."
     )
     last_aisle_of_other: LastAisleOfOther | None
+
+
+class TakenQuantity(Entree):
+    amount: float = Field(gt=0, strict=True, allow_inf_nan=False)
+    unit: ListUnit
+
+    @model_validator(mode="after")
+    def _within_limit(self) -> Self:
+        if self.amount > TAKEN_LIMITS[self.unit]:
+            msg = f"Au plus {TAKEN_LIMITS[self.unit]} {self.unit}."
+            raise ValueError(msg)
+        return self
+
+
+class TakenChange(Entree):
+    taken: list[TakenQuantity] = Field(
+        min_length=1,
+        max_length=2,
+        description="Ce que la personne a pris, tel qu'elle l'avait sous les yeux : une ou deux quantités "
+        "d'unités distinctes (« Courgettes 300 g + 2 »). Au plus 100 000 g, 10 000 cl, 1 000 pièces.",
+    )
+
+    @model_validator(mode="after")
+    def _distinct_units(self) -> Self:
+        if len({quantity.unit for quantity in self.taken}) < len(self.taken):
+            msg = "Une unité par quantité."
+            raise ValueError(msg)
+        return self
+
+
+class CheckedLine(Sortie):
+    outcome: Literal["checked", "already_done"] = Field(
+        description="`already_done` : la ligne l'était déjà, de la même quantité ; rien n'a changé."
+    )
+    ready_sessions: list[UUID] = Field(
+        description="Les sessions que ce cochage a rendues prêtes : tout ce qu'elles demandent est là."
+    )
+    shopping_list: ShoppingList
+
+
+class StaleLine(ProblemDetails, Sortie):
+    """Le `409 ligne_changee` : la ligne a changé depuis la lecture, la liste à jour dans `shopping_list`."""
+
+    shopping_list: ShoppingList

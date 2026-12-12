@@ -1,7 +1,8 @@
-"""`GET /api/v1/shopping-list` de bout en bout : la liste du foyer, son estimation, son `ETag`.
+"""La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher une ligne.
 
-Le calcul de la liste et de l'estimation a son banc en base (`tests/db/courses-lecture.test.ts`) ; ici, ce que
-la route en rend, à qui, et sa lecture conditionnelle. Données inventées.
+Le calcul de la liste, de l'estimation et du cochage a ses bancs en base (`tests/db/courses-lecture.test.ts`,
+`tests/db/courses-cocher.test.ts`) ; ici, ce que les routes en rendent, à qui, et leurs conditions. Données
+inventées.
 """
 
 import secrets
@@ -20,6 +21,12 @@ from popote_api.infra.db import Base
 pytestmark = pytest.mark.integration
 
 URL = "/api/v1/shopping-list"
+RICE_300 = {"taken": [{"amount": 300, "unit": "g"}]}
+WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+
+
+def _taken_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/taken"
 
 
 @pytest.fixture
@@ -241,6 +248,176 @@ async def test_a_person_without_a_household_is_refused(
     account = fabrique.compte()
 
     response = await application.get(URL, headers=cookie(fabrique.session(account)))
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "aucun_foyer"
+
+
+async def test_lea_checks_a_line_and_sam_sees_it(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+
+    response = await application.put(
+        _taken_url(f"food:{rice}"), json=RICE_300, headers=lea.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["ETag"] == '"v1"'
+    body = response.json()
+    assert (body["outcome"], body["ready_sessions"]) == ("checked", [])
+    [line] = body["shopping_list"]["aisles"][0]["lines"]
+    assert (line["state"], line["taken"], line["checked_by"], line["version"]) == (
+        "checked",
+        [{"amount": 300.0, "unit": "g"}],
+        str(lea.person),
+        1,
+    )
+    seen_by_sam = (await application.get(URL, headers=sam.headers)).json()
+    assert seen_by_sam["checked_by"] == {str(lea.person): {"name": _name(fabrique, lea.person)}}
+    assert seen_by_sam["last_aisle_of_other"]["aisle"] == "other"
+
+
+async def test_checking_again_is_already_done(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    url = _taken_url(f"food:{rice}")
+    await application.put(url, json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'})
+
+    again = await application.put(url, json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'})
+
+    assert again.status_code == 200, again.text
+    assert again.headers["ETag"] == '"v1"'
+    assert again.json()["outcome"] == "already_done"
+
+
+async def test_the_last_line_makes_the_session_ready(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    _, session = shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    fabrique.admin.execute("update public.cook_session set state = 'shopping' where id = %s", (session,))
+
+    response = await application.put(
+        _taken_url(f"food:{rice}"), json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["ready_sessions"] == [str(session)]
+
+
+async def test_a_line_that_changed_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    url = _taken_url(f"food:{rice}")
+    await application.put(url, json=RICE_300, headers=lea.headers | WRITE | {"If-Match": '"v0"'})
+
+    response = await application.put(
+        url,
+        json={"taken": [{"amount": 250, "unit": "g"}]},
+        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert body["code"] == "ligne_changee"
+    [line] = body["shopping_list"]["aisles"][0]["lines"]
+    assert (line["checked_by"], line["version"]) == (str(lea.person), 1)
+
+
+async def test_another_household_cannot_check_the_line(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    neighbour = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+
+    response = await application.put(
+        _taken_url(f"food:{rice}"), json=RICE_300, headers=neighbour.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["shopping_list"]["aisles"] == []
+    assert (await application.get(URL, headers=sam.headers)).json()["counts"] == {"done": 0, "total": 1}
+
+
+@pytest.mark.parametrize(("if_match", "status"), [(None, 428), ('"3"', 400), ("*", 400), ('W/"v0"', 400)])
+async def test_checking_needs_the_version_read(
+    application: httpx.AsyncClient, fabrique: Fabrique, if_match: str | None, status: int
+) -> None:
+    sam = _member(fabrique)
+    headers = sam.headers | WRITE | ({"If-Match": if_match} if if_match else {})
+
+    response = await application.put(_taken_url(f"food:{uuid4()}"), json=RICE_300, headers=headers)
+
+    assert response.status_code == status, response.text
+
+
+@pytest.mark.parametrize(
+    "taken",
+    [
+        [{"amount": 0, "unit": "g"}],
+        [{"amount": -1, "unit": "g"}],
+        [{"amount": 100_001, "unit": "g"}],
+        [{"amount": 10_001, "unit": "cl"}],
+        [{"amount": 1_001, "unit": "piece"}],
+        [{"amount": 1, "unit": "kg"}],
+        [{"amount": "300", "unit": "g"}],
+        [{"amount": 300, "unit": "g", "note": "bio"}],
+        [{"amount": 300, "unit": "g"}, {"amount": 1, "unit": "g"}],
+        [{"amount": 1, "unit": "g"}, {"amount": 1, "unit": "cl"}, {"amount": 1, "unit": "piece"}],
+        [],
+    ],
+)
+async def test_a_taken_quantity_out_of_bounds_is_422(
+    application: httpx.AsyncClient, fabrique: Fabrique, taken: list[dict[str, object]]
+) -> None:
+    sam = _member(fabrique)
+
+    response = await application.put(
+        _taken_url(f"food:{uuid4()}"),
+        json={"taken": taken},
+        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 422, response.text
+
+
+@pytest.mark.parametrize("line_key", ["riz", "food:pas-un-uuid", "label:Riz", f"label:{'x' * 81}"])
+async def test_a_malformed_line_key_is_422(
+    application: httpx.AsyncClient, fabrique: Fabrique, line_key: str
+) -> None:
+    sam = _member(fabrique)
+
+    response = await application.put(
+        _taken_url(line_key), json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 422, response.text
+
+
+async def test_a_person_without_a_household_cannot_check(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    account = fabrique.compte()
+
+    response = await application.put(
+        _taken_url(f"food:{uuid4()}"),
+        json=RICE_300,
+        headers=cookie(fabrique.session(account)) | WRITE | {"If-Match": '"v0"'},
+    )
 
     assert response.status_code == 403
     assert response.json()["code"] == "aucun_foyer"

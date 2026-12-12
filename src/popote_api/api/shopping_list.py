@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import reponses_erreur
 from popote_api.schemas.shopping_list import ShoppingList
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/shopping-list", tags=["cuisiner"])
 
@@ -42,9 +42,14 @@ READ: Final[LiteralString] = "select public.cuisiner_lit_la_liste() as list"
     },
 )
 async def get_shopping_list(request: Request, member: PersonneDuFoyer) -> Response:
+    body = (await read_shopping_list(member)).model_dump(mode="json", by_alias=True)
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+
+
+async def read_shopping_list(member: MembreDuFoyer) -> ShoppingList:
+    """La liste du foyer, lue dans la transaction de la personne : après un geste, elle le voit."""
     curseur = member.personne.curseur
     await curseur.execute(READ)
     row = await curseur.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
-    body = ShoppingList.model_validate(row["list"]).model_dump(mode="json", by_alias=True)
-    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+    return ShoppingList.model_validate(row["list"])
