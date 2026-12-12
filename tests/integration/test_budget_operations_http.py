@@ -171,6 +171,7 @@ async def test_la_liste_rend_les_operations_du_joint_la_plus_recente_d_abord(foy
         "validated_by": {"first_name": "Léa", "is_me": False},
         "scope": "household",
         "owner": None,
+        "transfer_answers": [],
     }  # fmt: skip
     a_dire = tout.json()["items"][0]
     assert (a_dire["direction"], a_dire["label"], a_dire["question"], a_dire["status"]) == (
@@ -310,7 +311,7 @@ async def test_corriger_une_etiquette_la_pose_et_retient_le_libelle(foyer: Foyer
 
 
 async def test_un_virement_se_range_a_la_place_de_quelqu_un(foyer: Foyer) -> None:
-    operation = foyer.operation("2026-12-01", 37200, "VIR", question="whose_transfer")
+    operation = foyer.operation("2026-12-01", 37200, "VIR")
     reponse = await foyer.monde.lea.ecrit(
         "PATCH",
         f"{OPERATIONS}/{operation}",
@@ -442,6 +443,91 @@ async def test_une_operation_d_un_mois_dont_le_point_est_valide_ne_se_corrige_pl
         **si_match(1),
     )
     assert (reponse.status_code, reponse.json()["code"]) == (409, "mois_valide")
+
+
+# ── « C'est le tien ? » ───────────────────────────────────────────────────────────────────────────────
+
+
+def attribution(operation: UUID) -> str:
+    return f"{OPERATIONS}/{operation}/transfer-attributions"
+
+
+async def test_le_virement_s_attribue_quand_les_reponses_s_accordent(foyer: Foyer) -> None:
+    monde = foyer.monde
+    operation = foyer.operation("2026-12-02", 37200, "VIREMENT RECU", question="whose_transfer")
+
+    sam = await monde.sam.ecrit("POST", attribution(operation), {"seat_id": None})
+    assert sam.status_code == 200
+    corps = sam.json()
+    assert corps["outcome"] == "waiting"
+    assert (corps["operation"]["version"], corps["operation"]["label"]) == (2, None)
+    assert corps["operation"]["question"] == "whose_transfer"
+    [reponse_de_sam] = corps["operation"]["transfer_answers"]
+    assert (reponse_de_sam["person"], reponse_de_sam["seat_id"]) == (
+        {"first_name": "Sam", "is_me": True},
+        None,
+    )
+    assert reponse_de_sam["answered_at"]
+
+    lea = await monde.lea.ecrit("POST", attribution(operation), {"seat_id": str(foyer.place_lea)})
+    assert lea.status_code == 200
+    corps = lea.json()
+    assert corps["outcome"] == "attributed"
+    assert (corps["operation"]["version"], corps["operation"]["question"]) == (3, None)
+    assert corps["operation"]["label"]["kind"] == "transfer"
+    assert corps["operation"]["label"]["seat_id"] == str(foyer.place_lea)
+
+    lue = (await monde.sam.lit(OPERATIONS)).json()["items"]
+    assert [(r["person"], r["seat_id"]) for r in lue[0]["transfer_answers"]] == [
+        ({"first_name": "Sam", "is_me": True}, None),
+        ({"first_name": "Léa", "is_me": False}, str(foyer.place_lea)),
+    ]
+
+
+async def test_une_reponse_hors_de_la_question_est_refusee(foyer: Foyer) -> None:
+    monde = foyer.monde
+    await monde.eve.brouillon()
+    ouverte = foyer.operation("2026-12-02", 37200, "VIREMENT RECU", question="whose_transfer")
+    rangee = foyer.operation(
+        "2026-12-02", 37200, "VIR SAM", etat="proposed", genre="transfer", cible=foyer.place_sam
+    )
+    d_eve = foyer.operation(
+        "2026-12-02", 37200, "VIR", question="whose_transfer", foyer=_foyer_de(monde, monde.eve)
+    )
+    refus = [
+        (rangee, {"seat_id": str(foyer.place_sam)}, 409, "question_close"),
+        (d_eve, {"seat_id": None}, 404, "operation_introuvable"),
+        (uuid4(), {"seat_id": None}, 404, "operation_introuvable"),
+        (ouverte, {"seat_id": str(await monde.eve.ma_place())}, 404, "place_introuvable"),
+        (ouverte, {"seat_id": str(foyer.place_lea)}, 422, "reponse_pour_soi"),
+        (ouverte, {}, 422, "donnees_invalides"),
+        (ouverte, {"seat_id": "pas-une-place"}, 422, "donnees_invalides"),
+    ]
+    for operation, corps, statut, code in refus:
+        reponse = await monde.sam.ecrit("POST", attribution(operation), corps)
+        assert (reponse.status_code, reponse.json()["code"]) == (statut, code), (corps, code)
+    assert (foyer.version(ouverte), foyer.version(rangee), foyer.version(d_eve)) == (1, 1, 1)
+
+
+async def test_un_virement_a_departager_ne_se_range_pas_par_l_etiquette(foyer: Foyer) -> None:
+    operation = foyer.operation("2026-12-02", 37200, "VIREMENT RECU", question="whose_transfer")
+    sam = foyer.monde.sam
+    reponse = await sam.ecrit(
+        "PATCH",
+        f"{OPERATIONS}/{operation}",
+        {"label": {"kind": "transfer", "seat_id": str(foyer.place_sam)}, "remember_rule": False},
+        **si_match(1),
+    )
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "virement_a_departager")
+    assert foyer.version(operation) == 1
+    autre = await sam.ecrit(
+        "PATCH",
+        f"{OPERATIONS}/{operation}",
+        {"label": {"kind": "other"}, "remember_rule": False},
+        **si_match(1),
+    )
+    assert autre.status_code == 200
+    assert autre.json()["operation"]["question"] is None
 
 
 # ── « Tout valider » ──────────────────────────────────────────────────────────────────────────────────

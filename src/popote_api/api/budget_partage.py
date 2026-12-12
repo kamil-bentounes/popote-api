@@ -30,9 +30,9 @@ from popote_api.schemas.budget_partage import (
     RegleDePartage,
     ValidationDemandee,
 )
-from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.idempotence import RouteIdempotenteSaufPut
 
-router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotenteSaufPut)
 
 LIT_LES_OPTIONS: Final[LiteralString] = "select public.budget_options_de_partage(%s::int) as resultat"
 CHOISIT_LE_PARTAGE: Final[LiteralString] = (
@@ -128,7 +128,8 @@ async def choisit_le_partage(
         "`plan_version` est celle du récapitulatif affiché : périmée, `409 plan_perime` avec le brouillon. "
         "Un budget incomplet n'est pas posé : `422 budget_incomplet`, avec `reasons` (`revenu_manquant`, "
         "`place_de_l_autre_manquante`, `aucune_charge_a_deux`, `regle_manquante`, `revenus_nuls`, "
-        "`parts_manquantes`). `201` la première fois, `200` si le budget est déjà posé à cette version ; "
+        "`parts_manquantes`, `echeance_manquante` : une charge reprise de l'ancien budget attend son "
+        "échéance). `201` la première fois, `200` si le budget est déjà posé à cette version ; "
         "une autre : `409 budget_deja_pose`. "
         "Un budget en pause se reprend quand un second membre rejoint le foyer (`409 plan_en_pause`)."
     ),
