@@ -1,9 +1,9 @@
 /**
- * Ce que les migrations 0337 et 0338 doivent tenir : les travaux du plan et les plans (spec § 10, amendements A9, A12,
- * A23, T3, T12). Demander un plan met en file un travail pour l'époque des entrées que la route a lue ; les mêmes
- * entrées partagent un travail, des entrées plus neuves remplacent les anciens. Le foyer lit ses travaux et ses plans ;
- * aucun client n'y écrit. La lecture des entrées et la pose sont testées comme le travailleur les appelle
- * (`tests/integration/test_plan_pose.py`).
+ * Ce que les migrations 0337, 0338 et 0341 doivent tenir : les travaux du plan et les plans (spec § 10, amendements
+ * A9, A12, A23, T3, T12). Demander un plan met en file un travail pour l'époque des entrées que la route a lue ; les
+ * mêmes entrées partagent un travail, des entrées plus neuves remplacent les anciens. Le foyer lit ses travaux, ses
+ * plans et les entrées de ses sessions, celles que lit le travailleur ; aucun client n'y écrit. La lecture des
+ * entrées et la pose sont testées comme le travailleur les appelle (`tests/integration/test_plan_pose.py`).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -348,5 +348,91 @@ describe('0338 · les plans', () => {
     const exported = (data.cook_plans as { id: string }[]).map(row => row.id)
     expect(exported).toContain(plan)
     expect(exported).not.toContain(theirs)
+  })
+})
+
+describe('0341 · les entrées d’une session', () => {
+  /** Une session prête : une recette de deux étapes au menu, un cuisinier invité, le four. */
+  async function kitchen(actor: Actor) {
+    const session = await readySession(actor)
+    const { rows } = await owner.query(
+      `insert into public.recipe (title, origin, visibility, owner_household_id, yield_servings)
+       values ('Soupe', 'manuelle', 'privee', $1, 2) returning id`, [actor.householdId])
+    const recipe = rows[0].id as string
+    await owner.query(
+      `insert into public.recipe_step (recipe_id, ordinal, text, load_type, duration_min, appliance_type)
+       values ($1, 1, 'Couper', 'actif', 5, null), ($1, 2, 'Cuire', 'passif', null, 'four')`, [recipe])
+    await owner.query(
+      `insert into public.cook_session_recipe (session_id, recipe_id, servings, position) values ($1, $2, 4, 0)`,
+      [session, recipe])
+    await owner.query(
+      `insert into public.cook_session_cook (session_id, display_name, rank, present) values ($1, 'Invité', 1, true)`,
+      [session])
+    await owner.query(
+      `insert into public.cook_session_appliance (session_id, appliance_code, places, available)
+       values ($1, 'four', 1, true)`, [session])
+    return { session, recipe }
+  }
+
+  async function readAsWorker(session: string) {
+    const job = crypto.randomUUID()
+    await owner.query(
+      `insert into public.cook_job (id, session_id, household_id, kind, inputs_epoch, state, attempts, locked_until)
+       select $1, s.id, s.household_id, 'plan', s.inputs_epoch, 'running', 1, now() + interval '90 seconds'
+         from public.cook_session s where s.id = $2`, [job, session])
+    const { rows } = await owner.query('select public.cuisiner_lit_les_entrees($1, 1) as read', [job])
+    return rows[0].read
+  }
+
+  it('le foyer lit les entrées que lit le travailleur', async () => {
+    const { session, recipe } = await kitchen(cook)
+
+    const { data, error } = await partner.client.rpc('cuisiner_entrees_de_la_session', { p_session: session })
+
+    expect(error).toBeNull()
+    expect(data).toEqual({
+      session_id: session,
+      epoch: 0,
+      menu: [{
+        recipe_id: recipe,
+        servings: 4,
+        recipe: {
+          yield_servings: 2,
+          steps: [
+            { rank: 1, load_type: 'actif', minutes: 5, scale_rule: null, appliance: null, temperature: null,
+              chained: false, depends_on: [], food: null, gesture: null, cut: null },
+            { rank: 2, load_type: 'passif', minutes: null, scale_rule: null, appliance: 'four', temperature: null,
+              chained: false, depends_on: [], food: null, gesture: null, cut: null },
+          ],
+        },
+      }],
+      cooks: [1],
+      appliances: { four: 1 },
+    })
+    expect(await readAsWorker(session)).toEqual({ status: 'ok', inputs: data })
+  })
+
+  it("une session d'un autre foyer se lit nulle, comme une inconnue", async () => {
+    const { session } = await kitchen(cook)
+
+    for (const id of [session, crypto.randomUUID()]) {
+      const { data, error } = await neighbour.client.rpc('cuisiner_entrees_de_la_session', { p_session: id })
+      expect(error).toBeNull()
+      expect(data).toBeNull()
+    }
+  })
+
+  it('seul `authenticated` appelle la lecture des entrées, seul le travailleur celle de son travail', async () => {
+    const { rows } = await owner.query(
+      `select r.role, f.name
+         from unnest(array['anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal']) r (role)
+         cross join unnest(array['public.cuisiner_entrees_de_la_session(uuid)',
+                                 'public.cuisiner_lit_les_entrees(uuid, integer)']) f (name)
+        where has_function_privilege(r.role, f.name, 'execute')
+        order by f.name, r.role`)
+    expect(rows).toEqual([
+      { role: 'authenticated', name: 'public.cuisiner_entrees_de_la_session(uuid)' },
+      { role: 'popote_api', name: 'public.cuisiner_lit_les_entrees(uuid, integer)' },
+    ])
   })
 })

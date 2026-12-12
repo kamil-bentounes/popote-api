@@ -14,9 +14,20 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
-from _plan import job_state, one, plans_of, ready_session, running_job, session_plan, wait_until_blocked
+from _plan import (
+    add_step,
+    add_to_menu,
+    job_state,
+    one,
+    plans_of,
+    ready_session,
+    running_job,
+    session_plan,
+    wait_until_blocked,
+)
 from test_plan_worker import kitchen, until
 
+from popote_api.domain.plan.scaling import MAX_PLAN_STEPS
 from popote_api.infra.db import Base
 from popote_api.infra.plan_worker import PlanWorker
 from popote_api.security import debit
@@ -311,6 +322,211 @@ class TestRequest:
         assert response.status_code == 404, response.text
         assert response.json()["code"] == "session_introuvable"
         assert jobs_of(fabrique, session) == []
+
+
+def menu_recipe(fabrique: Fabrique, session: UUID) -> UUID:
+    one_recipe = one(
+        fabrique, "select recipe_id from public.cook_session_recipe where session_id = %s", session
+    )
+    recipe: UUID = one_recipe["recipe_id"]
+    return recipe
+
+
+def roast_on_the_menu(fabrique: Fabrique, session: UUID, *, servings: int) -> UUID:
+    """Un rôti pour deux au four, ajouté au menu de la session pour `servings`."""
+    household = one(fabrique, "select household_id from public.cook_session where id = %s", session)
+    recipe = fabrique.recette(household["household_id"])
+    fabrique.admin.execute("update public.recipe set yield_servings = 2 where id = %s", (recipe,))
+    add_step(fabrique, recipe, 1, load_type="passif", duration_min=40, appliance_type="four")
+    add_to_menu(fabrique, session, recipe, servings=servings, position=9)
+    return recipe
+
+
+def without_minutes(fabrique: Fabrique, recipe: UUID, *ranks: int) -> None:
+    fabrique.admin.execute(
+        "update public.recipe_step set duration_min = null where recipe_id = %s and ordinal = any(%s)",
+        (recipe, list(ranks)),
+    )
+
+
+class TestRefusal:
+    """Un menu qu'aucun calcul ne planifierait est refusé avant la file : aucun travail ne reste."""
+
+    async def test_steps_without_minutes_are_named_for_the_questions(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique, recipes=2)
+        first, second = (
+            row[0]
+            for row in fabrique.admin.execute(
+                "select recipe_id from public.cook_session_recipe where session_id = %s order by position",
+                (session,),
+            ).fetchall()
+        )
+        without_minutes(fabrique, first, 3)
+        without_minutes(fabrique, second, 1, 2)
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "durees_manquantes"
+        assert response.json()["steps"] == [
+            {"recipe_id": str(first), "rank": 3},
+            {"recipe_id": str(second), "rank": 1},
+            {"recipe_id": str(second), "rank": 2},
+        ]
+        assert jobs_of(fabrique, session) == []
+        assert started.jobs == []
+
+    async def test_a_menu_too_big_is_refused_with_its_limit(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique, recipes=MAX_PLAN_STEPS // 40 + 1, steps=40)
+        without_minutes(fabrique, menu_recipe(fabrique, session), 1)
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "plan_trop_gros"
+        assert response.json()["max_steps"] == MAX_PLAN_STEPS
+        assert jobs_of(fabrique, session) == []
+        assert started.jobs == []
+
+    async def test_a_dish_bigger_than_its_appliance_is_refused_with_the_places(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique)
+        roast_on_the_menu(fabrique, session, servings=6)
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 422, response.text
+        body = response.json()
+        assert (body["code"], body["appliance"], body["needed"], body["places"]) == (
+            "appareil_trop_petit",
+            "four",
+            2,
+            1,
+        )
+        assert jobs_of(fabrique, session) == []
+        assert started.jobs == []
+
+    async def test_an_appliance_turned_off_is_refused_with_the_recipes_needing_it(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique)
+        roast = roast_on_the_menu(fabrique, session, servings=2)
+        fabrique.admin.execute(
+            "update public.cook_session_appliance set available = false"
+            " where session_id = %s and appliance_code = 'four'",
+            (session,),
+        )
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 409, response.text
+        body = response.json()
+        assert (body["code"], body["appliance"], body["recipe_ids"]) == (
+            "appareil_manquant",
+            "four",
+            [str(roast)],
+        )
+        assert jobs_of(fabrique, session) == []
+        assert started.jobs == []
+
+    async def test_steps_waiting_for_each_other_are_refused_with_the_loop(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique, steps=3)
+        recipe = menu_recipe(fabrique, session)
+        fabrique.admin.execute(
+            "insert into public.recipe_step_dependency (before_id, after_id)"
+            " select later.id, earlier.id from public.recipe_step later, public.recipe_step earlier"
+            " where later.recipe_id = %s and earlier.recipe_id = later.recipe_id"
+            " and later.ordinal = 3 and earlier.ordinal = 2",
+            (recipe,),
+        )
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 422, response.text
+        body = response.json()
+        assert (body["code"], body["recipe_id"], body["steps"]) == (
+            "dependance_en_boucle",
+            str(recipe),
+            [f"{recipe}:2", f"{recipe}:3"],
+        )
+        assert jobs_of(fabrique, session) == []
+        assert started.jobs == []
+
+    async def test_a_refusal_leaves_the_jobs_of_earlier_inputs_as_they_were(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique)
+        earlier = running_job(fabrique, session)
+        fabrique.admin.execute("update public.cook_session set inputs_epoch = 1 where id = %s", (session,))
+        without_minutes(fabrique, menu_recipe(fabrique, session), 2)
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 422, response.text
+        assert jobs_of(fabrique, session) == [earlier]
+        assert job_state(fabrique, earlier)["state"] == "running"
+        assert started.jobs == []
+
+    async def test_the_inputs_are_read_once_the_session_is_locked(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        """Une durée effacée pendant que la demande attend le verrou de la session est vue manquante."""
+        session = kitchen(fabrique)
+        headers = member_of(fabrique, session)
+
+        with connecte(DSN_ADMIN) as writer:
+            writer.execute("select from public.cook_session where id = %s for update", (session,))
+            request = asyncio.create_task(request_plan(application, headers, session, uuid4()))
+            await asyncio.to_thread(wait_until_blocked, fabrique, "cuisiner_demande_un_plan")
+            writer.execute(
+                "update public.recipe_step set duration_min = null where recipe_id = %s and ordinal = 2",
+                (menu_recipe(fabrique, session),),
+            )
+        response = await request
+
+        assert response.status_code == 422, response.text
+        assert response.json()["code"] == "durees_manquantes"
+        assert started.jobs == []
+
+    async def test_a_job_sent_again_is_answered_whatever_its_inputs_have_become(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        """Le travail est en file : le calcul le juge, la demande rejouée le rend comme la première fois."""
+        session = kitchen(fabrique)
+        headers = member_of(fabrique, session)
+        job = uuid4()
+        await request_plan(application, headers, session, job)
+        without_minutes(fabrique, menu_recipe(fabrique, session), 2)
+
+        response = await request_plan(application, headers, session, job)
+
+        assert response.status_code == 202, response.text
+        assert response.json() == queued(job)
+
+    async def test_a_menu_with_its_minutes_answered_is_queued(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique)
+        recipe = menu_recipe(fabrique, session)
+        without_minutes(fabrique, recipe, 2)
+        headers = member_of(fabrique, session)
+        assert (await request_plan(application, headers, session, uuid4())).status_code == 422
+        fabrique.admin.execute(
+            "update public.recipe_step set duration_min = 4 where recipe_id = %s and ordinal = 2", (recipe,)
+        )
+        job = uuid4()
+
+        response = await request_plan(application, headers, session, job)
+
+        assert response.status_code == 202, response.text
+        assert started.jobs == [job]
 
 
 class TestRead:

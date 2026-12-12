@@ -5,9 +5,11 @@ L'écran s'ouvre sur l'équipage de la session ; sans lui, sur celui de la derni
 membres partis ; sans elle, sur la personne seule avec le four et les plaques. L'écriture appelle
 `public.cuisiner_pose_l_equipage`, qui valide tout ; le corps n'est validé ici que pour le contrat.
 
-La demande de plan met un travail en file et le lance une fois la transaction validée (`BackgroundTasks`) :
-lancé plus tôt, le travailleur ne le verrait pas encore. La lecture qui le suit relance un travail resté en
-file ou dont le bail est échu : le conteneur qui s'était endormi en plein calcul le termine ainsi.
+La demande de plan met un travail en file, puis relit les entrées sous le verrou de la session qu'elle a
+pris : un menu qu'aucun calcul ne planifierait est refusé, et le travail part avec la transaction annulée. Le
+travail accepté est lancé une fois la transaction validée (`BackgroundTasks`) : lancé plus tôt, le travailleur
+ne le verrait pas encore. La lecture qui le suit relance un travail resté en file ou dont le bail est échu :
+le conteneur qui s'était endormi en plein calcul le termine ainsi.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -18,7 +20,16 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
+from popote_api.domain.plan.computation import MissingDurations, check_before_queueing
+from popote_api.domain.plan.scaling import (
+    ApplianceTooSmall,
+    DependencyCycle,
+    MissingAppliance,
+    PlanRefusal,
+    PlanTooBig,
+)
 from popote_api.errors import Probleme, reponses_erreur
+from popote_api.infra.db import Curseur
 from popote_api.schemas.plans import (
     Crew,
     CrewAppliance,
@@ -69,6 +80,7 @@ select a.code, coalesce(c.places, a.default_capacity) as places, c.available
 SET_CREW: Final[LiteralString] = "select public.cuisiner_pose_l_equipage(%s, %s, %s, %s) as result"
 EPOCH: Final[LiteralString] = "select inputs_epoch from public.cook_session where id = %s"
 REQUEST_PLAN: Final[LiteralString] = "select public.cuisiner_demande_un_plan(%s, %s, %s) as result"
+INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_de_la_session(%s) as inputs"
 # `locked_until` n'est posé que pendant le calcul : un bail échu est celui d'un calcul mort ou endormi.
 JOB: Final[LiteralString] = """
 select j.id, j.state, j.error_code, p.version as plan_version,
@@ -224,7 +236,11 @@ async def _set_crew(member: MembreDuFoyer, parameters: tuple[Any, ...]) -> dict[
         "travail-là. Si le plan courant répond déjà aux entrées : `200` avec sa version, sans calcul. "
         "`409 session_etat_incompatible` (avec `state`) hors des courses et de la session prête ; "
         "`409 entrees_perimees` si le menu ou l'équipage change pendant la demande ; `409 identifiant_pris` "
-        "pour un `job_id` qui désigne un autre travail."
+        "pour un `job_id` qui désigne un autre travail. Un menu qu'aucun calcul ne planifierait est refusé "
+        "sans travail, dans cet ordre : `422 plan_trop_gros` (avec `max_steps`), `409 appareil_manquant` "
+        "(avec `appliance` et `recipe_ids`), `422 appareil_trop_petit` (avec `appliance`, `needed`, "
+        "`places`), `422 dependance_en_boucle` (avec `recipe_id` et les `steps` du plan en boucle), puis "
+        "`422 durees_manquantes` (avec `steps`, `{recipe_id, rank}` des étapes sans durée)."
     ),
     status_code=202,
     response_model=PlanJob,
@@ -259,6 +275,9 @@ async def request_cooking_plan(
         return JSONResponse(CurrentPlan(plan_version=result["version"]).model_dump(mode="json"))
     if status not in {"ok", "replay"}:
         raise _plan_refused(result)
+    # Rejouée, la demande rend son travail tel qu'il a été mis en file.
+    if status == "ok":
+        await _check_inputs(curseur, session_id)
     job = await _job(request, background, member, session_id, UUID(result["job"]["id"]))
     response.headers["Location"] = f"/api/v1/cooking-sessions/{session_id}/plan-jobs/{job.id}"
     return job
@@ -297,6 +316,61 @@ async def _job(
     if row.pop("to_start"):
         background.add_task(request.app.state.plan_worker.start, job_id)
     return PlanJob(**row)
+
+
+async def _check_inputs(curseur: Curseur, session_id: UUID) -> None:
+    await curseur.execute(INPUTS, (session_id,))
+    row = await curseur.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    try:
+        check_before_queueing(row["inputs"])
+    except PlanRefusal as refusal:
+        raise _unplannable(refusal) from None
+
+
+def _unplannable(refusal: PlanRefusal) -> Exception:
+    match refusal:
+        case PlanTooBig():
+            return Probleme(
+                422,
+                "plan_trop_gros",
+                "Il y a trop de recettes pour un seul plan.",
+                extensions={"max_steps": refusal.max_steps},
+            )
+        case MissingAppliance():
+            return Probleme(
+                409,
+                "appareil_manquant",
+                "Une recette demande un appareil éteint dans l'équipage.",
+                extensions={"appliance": refusal.appliance, "recipe_ids": list(refusal.recipes)},
+            )
+        case ApplianceTooSmall():
+            return Probleme(
+                422,
+                "appareil_trop_petit",
+                "Un plat ne tient pas dans son appareil : ajoute des places ou baisse les parts.",
+                extensions={
+                    "appliance": refusal.appliance,
+                    "needed": refusal.needed,
+                    "places": refusal.places,
+                },
+            )
+        case DependencyCycle():
+            return Probleme(
+                422,
+                "dependance_en_boucle",
+                "Des étapes de la recette s'attendent l'une l'autre.",
+                extensions={"recipe_id": refusal.recipe, "steps": list(refusal.steps)},
+            )
+        case MissingDurations():
+            return Probleme(
+                422,
+                "durees_manquantes",
+                "Des étapes n'ont pas de durée.",
+                extensions={"steps": [{"recipe_id": recipe, "rank": rank} for recipe, rank in refusal.steps]},
+            )
+        case _:
+            return RuntimeError(f"Refus inattendu : {type(refusal).__name__}.")
 
 
 def _plan_refused(result: dict[str, Any]) -> Exception:

@@ -1,8 +1,9 @@
 """Le calcul d'un plan depuis les entrées d'une session (spec Cuisiner § 10.3), tel que le travailleur le fait
 tourner dans un processus à part : sans base, sans réseau, et le même résultat pour les mêmes entrées.
 
-Les entrées sont celles que rend `cuisiner_lit_les_entrees` ; le résultat est le plan que prend
-`cuisiner_pose_le_plan`, instantané complet, ou l'échec du travail.
+Les entrées sont celles que rend `cuisiner_entrees_de_la_session` ; le résultat est le plan que prend
+`cuisiner_pose_le_plan`, instantané complet, ou l'échec du travail. La route qui met le travail en file refuse
+d'abord les menus qu'aucun calcul ne planifierait (`check_before_queueing`).
 """
 
 import signal
@@ -54,11 +55,17 @@ class JobFailure(Exception):
         self.code = code
 
 
+class MissingDurations(PlanRefusal):
+    def __init__(self, steps: tuple[tuple[str, int], ...]) -> None:
+        super().__init__(steps)
+        self.steps = steps  # (recette, rang), dans l'ordre du menu
+
+
 def compute(inputs: Mapping[str, Any]) -> dict[str, Any]:
     """Le plan des entrées, ou `JobFailure` : trop gros, ou des entrées qu'aucun plan ne peut lire. La route
     refuse ces menus avant la file ; un travail qui en lit un échoue, il n'est jamais repris."""
     cooks = tuple(inputs["cooks"])
-    menu = [_retained(item) for item in inputs["menu"]]
+    menu = [_retained(item, minutes_if_missing=None) for item in inputs["menu"]]
     instance = retain(menu, cooks=cooks, appliances=inputs["appliances"])
     if not cooks or not instance.steps:
         raise JobFailure(ErrorCode.INVALID_INPUT)
@@ -90,24 +97,45 @@ def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
         signal.signal(signal.SIGALRM, previous)
 
 
-def _retained(item: Mapping[str, Any]) -> tuple[Recipe, int]:
+def check_before_queueing(inputs: Mapping[str, Any]) -> None:
+    """Le refus d'un menu qu'aucun calcul ne planifierait : celui de `check_size`, puis `MissingDurations`.
+    La taille, les appareils et les boucles ne lisent aucune durée : une durée manquante y vaut une minute.
+    Des entrées que le calcul ne lirait pas pour une autre raison passent : leur travail échoue en
+    `entree_invalide`."""
+    try:
+        menu = [_retained(item, minutes_if_missing=Decimal(1)) for item in inputs["menu"]]
+    except JobFailure:
+        return
+    check_size(retain(menu, cooks=tuple(inputs["cooks"]), appliances=inputs["appliances"]))
+    missing = tuple(
+        (item["recipe_id"], step["rank"])
+        for item in inputs["menu"]
+        for step in item["recipe"]["steps"]
+        if step["minutes"] is None
+    )
+    if missing:
+        raise MissingDurations(missing)
+
+
+def _retained(item: Mapping[str, Any], *, minutes_if_missing: Decimal | None) -> tuple[Recipe, int]:
     recipe = item["recipe"]
     if recipe is None or recipe["yield_servings"] is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
-    steps = tuple(_recipe_step(step) for step in recipe["steps"])
+    steps = tuple(_recipe_step(step, minutes_if_missing) for step in recipe["steps"])
     return Recipe(item["recipe_id"], recipe["yield_servings"], steps), item["servings"]
 
 
-def _recipe_step(step: Mapping[str, Any]) -> RecipeStep:
+def _recipe_step(step: Mapping[str, Any], minutes_if_missing: Decimal | None) -> RecipeStep:
     nature = nature_from_load_type(step["load_type"])
-    if nature is None or step["minutes"] is None:
+    # Le JSON lu rend un `numeric` en flottant : sa forme courte est le décimal écrit en base.
+    minutes = minutes_if_missing if step["minutes"] is None else Decimal(str(step["minutes"]))
+    if nature is None or minutes is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
     scale_rule = default_scale_rule(nature) if step["scale_rule"] is None else ScaleRule(step["scale_rule"])
     return RecipeStep(
         rank=step["rank"],
         nature=nature,
-        # Le JSON lu rend un `numeric` en flottant : sa forme courte est le décimal écrit en base.
-        minutes=Decimal(str(step["minutes"])),
+        minutes=minutes,
         scale_rule=scale_rule,
         appliance=step["appliance"],
         temperature=step["temperature"],

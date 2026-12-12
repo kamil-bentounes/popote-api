@@ -12,10 +12,26 @@ from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, step, two
 
 from popote_api.domain.plan import computation
 from popote_api.domain.plan.bounds import bounds
-from popote_api.domain.plan.computation import ErrorCode, JobFailure, compute, compute_within
+from popote_api.domain.plan.computation import (
+    ErrorCode,
+    JobFailure,
+    MissingDurations,
+    check_before_queueing,
+    compute,
+    compute_within,
+)
 from popote_api.domain.plan.exact import NoPlanReason
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
-from popote_api.domain.plan.scaling import MAX_PLAN_STEPS, Recipe, RecipeStep, retain
+from popote_api.domain.plan.scaling import (
+    MAX_PLAN_STEPS,
+    ApplianceTooSmall,
+    DependencyCycle,
+    MissingAppliance,
+    PlanTooBig,
+    Recipe,
+    RecipeStep,
+    retain,
+)
 from popote_api.domain.plan.search import score, search
 from popote_api.domain.plan.sentences import Sentence, bottleneck, instead_of
 
@@ -226,6 +242,72 @@ def test_a_recipe_the_plan_cannot_read_is_an_invalid_input(path: tuple[str | int
 )
 def test_a_session_with_nothing_to_plan_is_an_invalid_input(inputs: dict[str, Any]) -> None:
     assert failure_of(inputs) is ErrorCode.INVALID_INPUT
+
+
+def without_minutes(inputs: dict[str, Any], *ranks: int) -> dict[str, Any]:
+    for read in inputs["menu"][0]["recipe"]["steps"]:
+        if read["rank"] in ranks:
+            read["minutes"] = None
+    return inputs
+
+
+class TestCheckBeforeQueueing:
+    def test_a_menu_the_computation_can_plan_passes(self) -> None:
+        check_before_queueing(inputs_of([(curry(), 4), (gratin(), 2)]))
+
+    def test_steps_without_minutes_are_named_by_recipe_and_rank(self) -> None:
+        inputs = inputs_of([(curry(), 4), (gratin(), 2)])
+        for item in inputs["menu"]:
+            item["recipe"]["steps"][-1]["minutes"] = None
+
+        with pytest.raises(MissingDurations) as refusal:
+            check_before_queueing(inputs)
+
+        last = [(recipe.id, recipe.steps[-1].rank) for recipe in (curry(), gratin())]
+        assert refusal.value.steps == tuple(last)
+
+    def test_a_menu_too_big_is_refused_before_its_missing_minutes(self) -> None:
+        long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
+        with pytest.raises(PlanTooBig):
+            check_before_queueing(without_minutes(inputs_of([(long, 2)]), 1))
+
+    @pytest.mark.parametrize(
+        ("menu", "refusal"),
+        [
+            pytest.param(
+                [(Recipe("roast", 2, (roast(appliance="vapeur"),)), 2)], MissingAppliance, id="absent"
+            ),
+            pytest.param(
+                [(Recipe("roast", 2, (roast(appliance="four"),)), 6)], ApplianceTooSmall, id="petit"
+            ),
+            pytest.param([(Recipe("loop", 2, (loop(1, 2), loop(2, 1))), 2)], DependencyCycle, id="boucle"),
+        ],
+    )
+    def test_a_menu_no_plan_can_hold_is_refused_whatever_minutes_it_misses(
+        self, menu: list[tuple[Recipe, int]], refusal: type[Exception]
+    ) -> None:
+        with pytest.raises(refusal):
+            check_before_queueing(without_minutes(inputs_of(menu), 1))
+
+    @pytest.mark.parametrize(
+        ("path", "value"),
+        [
+            pytest.param(("recipe",), None, id="recette disparue"),
+            pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
+            pytest.param(("recipe", "steps", 0, "load_type"), None, id="nature manquante"),
+        ],
+    )
+    def test_inputs_the_computation_cannot_read_pass_to_fail_as_its_job(
+        self, path: tuple[str | int, ...], value: None
+    ) -> None:
+        inputs = without_minutes(inputs_of([(curry(), 4)]), 2)
+        target: Any = inputs["menu"][0]
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+        check_before_queueing(inputs)
+        assert failure_of(inputs) is ErrorCode.INVALID_INPUT
 
 
 def test_a_computation_past_its_time_stops_as_too_long() -> None:
