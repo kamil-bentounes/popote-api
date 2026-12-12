@@ -31,6 +31,7 @@ const HIER = '2027-03-09'
 const DEMAIN = '2027-03-11'
 const SOIR = '2027-03-10T19:30:00+01:00'
 const LASAGNES = { label: 'Lasagnes aux légumes', kcal: 480, protein_g: 31.25 }
+const CHILI = 'Chili con carne'
 
 type Foyer = { sam: Actor; lea: Actor }
 
@@ -43,13 +44,17 @@ async function foyer(nom: string): Promise<Foyer> {
   return { sam, lea }
 }
 
-type Plat = { label?: string; kcal?: number; protein_g?: number; state?: string; recipeId?: string }
+type Plat = {
+  label?: string; kcal?: number; protein_g?: number; state?: string; recipeId?: string; location?: string
+  pour?: Actor; expire?: string
+}
 
 async function part(membre: Actor, plat: Plat = {}) {
   const { data, error } = await db.from('portion').insert({
     household_id: membre.householdId, label: plat.label ?? LASAGNES.label, grams: 340,
     kcal: plat.kcal ?? LASAGNES.kcal, protein_g: plat.protein_g ?? LASAGNES.protein_g, fiber_g: 5, carb_g: 40, fat_g: 15,
-    recipe_id: plat.recipeId ?? null, location: 'frigo', state: plat.state ?? 'au_frais',
+    recipe_id: plat.recipeId ?? null, location: plat.location ?? 'frigo', state: plat.state ?? 'au_frais',
+    for_user_id: plat.pour?.userId ?? null, expires_at: plat.expire ?? null,
   }).select().single()
   expect(error).toBeNull()
   return data!.id as string
@@ -118,6 +123,14 @@ async function note(appelant: { userId: string }, a: Appel): Promise<Resultat> {
 }
 
 const mange = (portionId: string) => [{ type: 'planned_dish', portion_id: portionId }]
+
+type Groupe = { recipe_id?: string | null; label?: string; location?: string; state?: string }
+
+/** Une ligne « plat du stock », désignée comme l'écran regroupe les parts : recette, libellé, lieu, état. */
+const duStock = (g: Groupe = {}) => [{
+  type: 'stock_dish',
+  dish: { recipe_id: g.recipe_id ?? null, label: g.label ?? CHILI, location: g.location ?? 'frigo', state: g.state ?? 'au_frais' },
+}]
 
 async function saisies(membre: Actor) {
   const { rows } = await proprietaire.query(
@@ -479,5 +492,176 @@ describe('les courses : deux appuis, deux téléphones', () => {
     await seconde.query('commit')
     expect(r).toMatchObject({ status: 'ok', replay: true, entry: { id } })
     expect(await saisies(sam)).toHaveLength(1)
+  })
+})
+
+describe('un plat du stock (0235) : une part choisie par le serveur, libre ou à moi', () => {
+  it('sans case : la case est créée mangée, la part la plus pressée quitte le stock', async () => {
+    const { sam } = await foyer('stock')
+    const tard = await part(sam, { label: CHILI, kcal: 610, expire: '2027-03-13T12:00:00+01:00' })
+    const presse = await part(sam, { label: CHILI, kcal: 590, protein_g: 35.04, expire: '2027-03-11T12:00:00+01:00' })
+    const id = randomUUID()
+
+    const r = await note(sam, { id, items: duStock() })
+
+    expect(r).toMatchObject({
+      status: 'ok', replay: false, outcome: 'done',
+      entry: { id, version: 1, kind: 'meal', day: AUJOURDHUI, meal: 'dinner' },
+      lines: [{ index: 0, result: 'noted', kcal: 590, protein_g: 35 }],
+    })
+    expect(r.today!.meal_row).toMatchObject({ state: 'eaten', dish: { portion_id: presse } })
+    expect([await etatDe(presse), await etatDe(tard)]).toEqual(['mangee', 'au_frais'])
+    const { rows } = await proprietaire.query(
+      `select state, portion_id, eaten_at from public.meal_slot where user_profile_id = $1 and day = $2 and meal = 'diner'`,
+      [sam.userId, AUJOURDHUI])
+    expect(rows).toEqual([{ state: 'mange', portion_id: presse, eaten_at: new Date('2027-03-10T19:00:00+01:00') }])
+    expect(await saisies(sam)).toEqual([{
+      id, kind: 'meal', version: 1, finalisee: true, annulee: false, portion_id: presse,
+      prev_portion_id: null, prev_state: null, slot_created: true, habit_id: null,
+    }])
+  })
+
+  it('à la place du plat prévu : ma case prend la part du stock, le plat prévu reste au frigo et se retrouve', async () => {
+    const { sam } = await foyer('stock-prevu')
+    const lasagnes = await part(sam)
+    const chili = await part(sam, { label: CHILI })
+    const soir = await repas(sam, AUJOURDHUI, 'diner', 'prevu', lasagnes)
+
+    expect((await note(sam, { items: duStock() })).outcome).toBe('done')
+
+    expect(await caseDe(soir)).toMatchObject({ state: 'mange', portion_id: chili })
+    expect([await etatDe(chili), await etatDe(lasagnes)]).toEqual(['mangee', 'au_frais'])
+    expect(await saisies(sam)).toMatchObject([{ portion_id: chili, prev_portion_id: lasagnes, prev_state: 'prevu' }])
+  })
+
+  it('un repas sauté se note mangé, et la saisie garde qu’il était sauté', async () => {
+    const { sam } = await foyer('stock-saute')
+    const chili = await part(sam, { label: CHILI })
+    const soir = await repas(sam, AUJOURDHUI, 'diner', 'saute', null)
+    expect((await note(sam, { items: duStock() })).outcome).toBe('done')
+    expect(await caseDe(soir)).toMatchObject({ state: 'mange', portion_id: chili })
+    expect(await saisies(sam)).toMatchObject([{ prev_portion_id: null, prev_state: 'saute', slot_created: false }])
+  })
+
+  it('l’ordre du choix : la part de ma case, puis la mienne, puis celle de personne ; jamais une autre destinée à Léa', async () => {
+    const { sam, lea } = await foyer('stock-ordre')
+    const deLea = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-10T20:00:00+01:00' })
+    const dePersonne = await part(sam, { label: CHILI, expire: '2027-03-11T12:00:00+01:00' })
+    const aMoi = await part(sam, { label: CHILI, pour: sam, expire: '2027-03-12T12:00:00+01:00' })
+    const deMaCase = await part(sam, { label: CHILI, pour: lea, expire: '2027-03-13T12:00:00+01:00' })
+    await repas(sam, AUJOURDHUI, 'diner', 'prevu', deMaCase)
+
+    const choisies = []
+    for (const jour of [AUJOURDHUI, HIER, '2027-03-08']) {
+      await note(sam, { jour, items: duStock() })
+      choisies.push((await saisies(sam)).at(-1)!.portion_id)
+    }
+    expect(choisies).toEqual([deMaCase, aMoi, dePersonne])
+
+    expect(await note(sam, { jour: '2027-03-07', items: duStock() })).toMatchObject({ status: 'part_plus_disponible' })
+    expect(await etatDe(deLea)).toBe('au_frais')
+  })
+
+  it('jamais une part qu’une autre case prévue réclame, même la mienne d’un autre jour : part_plus_disponible', async () => {
+    const { sam, lea } = await foyer('stock-reclamee')
+    const pourLea = await part(sam, { label: CHILI })
+    const pourDemain = await part(sam, { label: CHILI })
+    const caseLea = await repas(lea, DEMAIN, 'diner', 'prevu', pourLea)
+    const demain = await repas(sam, DEMAIN, 'diner', 'prevu', pourDemain)
+    const id = randomUUID()
+
+    const r = await note(sam, { id, items: duStock() })
+
+    expect(Object.keys(r).sort()).toEqual(['status', 'today'])
+    expect(r.status).toBe('part_plus_disponible')
+    expect(r.today!.meal_row).toMatchObject({ state: 'nothing_planned' })
+    expect(await caseDe(caseLea)).toMatchObject({ state: 'prevu', portion_id: pourLea })
+    expect(await caseDe(demain)).toMatchObject({ state: 'prevu', portion_id: pourDemain })
+    expect([await etatDe(pourLea), await etatDe(pourDemain)]).toEqual(['au_frais', 'au_frais'])
+    expect(await saisies(sam)).toEqual([])
+    const { rowCount } = await proprietaire.query(
+      `select 1 from public.meal_slot where user_profile_id = $1 and day = $2`, [sam.userId, AUJOURDHUI])
+    expect(rowCount).toBe(0)
+  })
+
+  it('le plat est celui de l’écran : même recette, même libellé, même lieu, même état', async () => {
+    const { sam } = await foyer('stock-groupe')
+    const { data: recette, error } = await db.from('recipe').insert({
+      title: CHILI, origin: 'importee', owner_household_id: sam.householdId, yield_servings: 4, plannable: true,
+    }).select().single()
+    expect(error).toBeNull()
+    const autres = [
+      await part(sam, { label: CHILI, recipeId: recette!.id }),
+      await part(sam, { label: CHILI, location: 'congelateur' }),
+      await part(sam, { label: CHILI, state: 'decongelee' }),
+      await part(sam, { label: 'Chili sin carne' }),
+      await part(sam, { label: CHILI, state: 'jetee' }),
+    ]
+    const congelee = await part(sam, { label: CHILI, location: 'congelateur', recipeId: recette!.id })
+
+    await note(sam, { items: duStock({ recipe_id: recette!.id, location: 'congelateur' }) })
+
+    expect(await etatDe(congelee)).toBe('mangee')
+    expect(await Promise.all(autres.map(etatDe))).toEqual(['au_frais', 'au_frais', 'decongelee', 'au_frais', 'jetee'])
+  })
+
+  it('une part d’un autre foyer n’est jamais choisie ni décrite', async () => {
+    const { sam } = await foyer('stock-voisin')
+    const voisin = await makeActor('stock-voisin-autre')
+    const chezLui = await part(voisin, { label: CHILI })
+    expect(await note(sam, { items: duStock() })).toMatchObject({ status: 'part_plus_disponible' })
+    expect(await etatDe(chezLui)).toBe('au_frais')
+  })
+
+  it('un repas déjà noté : repas_deja_note, la case et les parts intactes, aucune saisie', async () => {
+    const { sam } = await foyer('stock-deja')
+    const lasagnes = await part(sam)
+    const chili = await part(sam, { label: CHILI })
+    const soir = await repas(sam, AUJOURDHUI, 'diner', 'mange', lasagnes)
+
+    const r = await note(sam, { items: duStock() })
+
+    expect(Object.keys(r).sort()).toEqual(['status', 'today'])
+    expect(r.status).toBe('repas_deja_note')
+    expect(r.today!.meal_row).toMatchObject({ state: 'eaten' })
+    expect(await caseDe(soir)).toMatchObject({ state: 'mange', portion_id: lasagnes })
+    expect(await etatDe(chili)).toBe('au_frais')
+    expect(await saisies(sam)).toEqual([])
+  })
+
+  it('le rejeu rend la part choisie la première fois, sans en consommer une autre', async () => {
+    const { sam } = await foyer('stock-rejeu')
+    const premiere = await part(sam, { label: CHILI, kcal: 590, expire: '2027-03-11T12:00:00+01:00' })
+    const seconde = await part(sam, { label: CHILI, kcal: 610, expire: '2027-03-12T12:00:00+01:00' })
+    const id = randomUUID()
+    await note(sam, { id, items: duStock() })
+
+    const r = await note(sam, { id, items: duStock() })
+
+    expect(r).toMatchObject({
+      status: 'ok', replay: true, outcome: 'already_done', entry: { id },
+      lines: [{ index: 0, result: 'already_noted', kcal: 590 }],
+    })
+    expect([await etatDe(premiere), await etatDe(seconde)]).toEqual(['mangee', 'au_frais'])
+    expect(await note(sam, { id, items: duStock({ location: 'congelateur' }) }))
+      .toMatchObject({ status: 'identifiant_deja_utilise' })
+  })
+
+  it.each([
+    ['sans plat', [{ type: 'stock_dish' }]],
+    ['un plat qui n’est pas un objet', [{ type: 'stock_dish', dish: CHILI }]],
+    ['sans recette dite', [{ type: 'stock_dish', dish: { label: CHILI, location: 'frigo', state: 'au_frais' } }]],
+    ['une clé de trop', [{ type: 'stock_dish', dish: { recipe_id: null, label: CHILI, location: 'frigo', state: 'au_frais', kcal: 0 } }]],
+    ['une recette illisible', duStock({ recipe_id: 'pas-un-uuid' })],
+    ['un libellé vide', duStock({ label: '' })],
+    ['un lieu inconnu', duStock({ location: 'cave' })],
+    ['un état qui ne se mange pas', duStock({ state: 'jetee' })],
+    ['un plat prévu et un plat du stock', [...mange(randomUUID()), ...duStock()]],
+    ['deux plats du stock', [...duStock(), ...duStock()]],
+  ])('%s : donnees_invalides, rien d’écrit', async (_cas, items) => {
+    const { sam } = await foyer('stock-invalide')
+    const chili = await part(sam, { label: CHILI })
+    expect(await note(sam, { items })).toEqual({ status: 'donnees_invalides' })
+    expect(await etatDe(chili)).toBe('au_frais')
   })
 })
