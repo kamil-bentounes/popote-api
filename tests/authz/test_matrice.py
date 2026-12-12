@@ -16,6 +16,7 @@ import hashlib
 import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -31,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
 from popote_api.api import push_reglages, v1
+from popote_api.formats import aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.push.types import DEFINITIONS, TypeDePush
@@ -387,6 +389,24 @@ def _objectifs_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> Non
 def _apercu_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"per_meal": {"energy_kcal": 770, "protein_g": 56}}
+
+
+def _changement_d_objectif_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` a déjà un objectif : son changement vaut demain, le jour du corps.
+    assert reponse.status_code == 201
+    assert reponse.json()["patch"]["cards"]["goals"]["energy_kcal"] == 2200
+
+
+def _changement_d_objectif_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer, sans objectif, règlerait le sien dès aujourd'hui ; l'état rendu est le sien.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "date_d_effet_changee"
+    assert reponse.json()["settings"]["cards"]["goals"] == {
+        "state": "to_set",
+        "energy_kcal": None,
+        "protein_g": None,
+        "pending": None,
+    }
 
 
 def _objectifs_d_un_membre_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -904,6 +924,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/goals/preview?energy_kcal=2200&protein_g=160",
         _apercu_le_meme_pour_tous,
         _apercu_le_meme_pour_tous,
+    ),
+    ("POST", "/api/v1/me/goal-changes"): Cas(
+        lambda _: "/api/v1/me/goal-changes",
+        _changement_d_objectif_chez_moi,
+        _changement_d_objectif_chez_un_autre_foyer,
+        lambda _: {
+            "id": str(uuid4()),
+            "energy_kcal": 2200,
+            "protein_g": 160,
+            "effective_from": (aujourdhui_a_paris() + timedelta(days=1)).isoformat(),
+        },
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/household/members/{member_id}/goals"): Cas(
         lambda monde: f"/api/v1/household/members/{monde.moi.id}/goals",

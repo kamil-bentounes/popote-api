@@ -396,8 +396,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `max`, `step` et `errors: [{parameter: {name, in: "query"}, message}]`. `GET
   /api/v1/household/members/{member_id}/goals` (`ETag` fort, `304`) : `{current, pending, today: {day, energy,
   protein: {value, goal}}}` de l'autre membre, en lecture seule (aucune route n'écrit les objectifs d'un autre) ;
-  `404 membre_introuvable` pour soi-même, une personne d'un autre foyer, inconnue ou partie. Les trois : `403
-  aucun_foyer` sans foyer. Détail : `docs/securite.md` § 4.49.
+  `404 membre_introuvable` pour soi-même, une personne d'un autre foyer, inconnue ou partie. `POST
+  /api/v1/me/goal-changes` (`Idempotency-Key`) : corps `{id, energy_kcal, protein_g, effective_from}` (le jour
+  d'effet vu par la personne) ; `201` + `Location: /api/v1/me/goals` + `{outcome: done, effective_from, patch}` ;
+  le même `id` et le même contenu d'un autre appareil : `200 outcome: already_done` ; `409 date_d_effet_changee`
+  (extension `effective_from`, le jour que la base calcule) ; `409 identifiant_deja_utilise` (autre contenu, ou
+  l'`id` d'une autre personne : même réponse) ; `422 objectif_hors_bornes` avant toute écriture (pointeur
+  `/energy_kcal` ou `/protein_g`). `patch` est le `SettingsPatch` des réglages (`{cards: {goals}, server_now}`,
+  seulement les cartes que la route change ; `cards.goals` : `{state: set|to_set, energy_kcal, protein_g, pending:
+  {effective_from}|null}`, les dernières valeurs, celles en attente comprises) ; un `409` le porte dans
+  `extensions.settings`. Les quatre : `403 aucun_foyer` sans foyer. Détail : `docs/securite.md` § 4.49.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon

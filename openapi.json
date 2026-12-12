@@ -3920,6 +3920,71 @@
         "title": "GoalBounds",
         "type": "object"
       },
+      "GoalChange": {
+        "additionalProperties": false,
+        "description": "Un appui sur « Enregistrer » : son identifiant le rend rejouable d'un autre appareil.",
+        "properties": {
+          "effective_from": {
+            "description": "Le jour d'effet que la personne a vu (`effective_from_next`) : `409 date_d_effet_changee` si la base en calcule un autre.",
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "energy_kcal": {
+            "description": "L'énergie par jour, en kcal, dans ses bornes et ses pas.",
+            "title": "Energy Kcal",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Choisi par l'appareil, un par appui ; le même appui rejoué est déjà fait.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "protein_g": {
+            "description": "Les protéines par jour, en grammes, dans leurs bornes et leurs pas.",
+            "title": "Protein G",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "energy_kcal",
+          "protein_g",
+          "effective_from"
+        ],
+        "title": "GoalChange",
+        "type": "object"
+      },
+      "GoalChangeRecorded": {
+        "properties": {
+          "effective_from": {
+            "description": "Le premier jour de Paris où le changement vaut.",
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`already_done` : le même appui était déjà enregistré, rien n'a changé.",
+            "enum": [
+              "done",
+              "already_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/SettingsPatch"
+          }
+        },
+        "required": [
+          "outcome",
+          "effective_from",
+          "patch"
+        ],
+        "title": "GoalChangeRecorded",
+        "type": "object"
+      },
       "GoalPreview": {
         "properties": {
           "per_meal": {
@@ -3930,6 +3995,63 @@
           "per_meal"
         ],
         "title": "GoalPreview",
+        "type": "object"
+      },
+      "GoalsCard": {
+        "description": "Les dernières valeurs enregistrées, celles en attente comprises : la carte dit « dès demain ».",
+        "properties": {
+          "energy_kcal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En kcal par jour ; nul en `to_set`.",
+            "title": "Energy Kcal"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PendingGoals"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le changement encore à venir ; nul sinon."
+          },
+          "protein_g": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En grammes par jour ; nul en `to_set`.",
+            "title": "Protein G"
+          },
+          "state": {
+            "description": "`to_set` tant qu'aucun objectif n'est enregistré.",
+            "enum": [
+              "set",
+              "to_set"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "energy_kcal",
+          "protein_g",
+          "pending"
+        ],
+        "title": "GoalsCard",
         "type": "object"
       },
       "GramsSaid": {
@@ -6134,6 +6256,21 @@
         "title": "PastilleDuCatalogue",
         "type": "object"
       },
+      "PendingGoals": {
+        "properties": {
+          "effective_from": {
+            "description": "Le jour de Paris où le changement prendra effet.",
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          }
+        },
+        "required": [
+          "effective_from"
+        ],
+        "title": "PendingGoals",
+        "type": "object"
+      },
       "PerMeal": {
         "description": "La part d'un repas : 35 % du jour, l'énergie arrondie à 10 kcal, les protéines au gramme.",
         "properties": {
@@ -8061,6 +8198,42 @@
           "id"
         ],
         "title": "SessionOuverte",
+        "type": "object"
+      },
+      "SettingsCards": {
+        "properties": {
+          "goals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoalsCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle si la route ne change pas les objectifs."
+          }
+        },
+        "title": "SettingsCards",
+        "type": "object"
+      },
+      "SettingsPatch": {
+        "properties": {
+          "cards": {
+            "$ref": "#/components/schemas/SettingsCards"
+          },
+          "server_now": {
+            "description": "L'heure de la base au moment de l'écriture.",
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cards",
+          "server_now"
+        ],
+        "title": "SettingsPatch",
         "type": "object"
       },
       "Setup": {
@@ -25768,6 +25941,317 @@
         "summary": "Une page d'une section de mes données",
         "tags": [
           "export"
+        ]
+      }
+    },
+    "/api/v1/me/goal-changes": {
+      "post": {
+        "description": "Le changement vaut le lendemain, en jour de Paris ; le tout premier objectif, dès aujourd'hui. `effective_from` est le jour que la personne a vu : si la base en calcule un autre (minuit est passé), `409 date_d_effet_changee` avec le bon en extension `effective_from`, rien n'est écrit. Un autre changement le même jour remplace celui en attente. Le même `id` rejoué avec le même contenu (un autre appareil) : `200`, `outcome: already_done` ; avec un autre contenu : `409 identifiant_deja_utilise`. Un `409` porte l'état à jour dans `extensions.settings`. `422 objectif_hors_bornes` (le premier en cause, l'énergie d'abord), avant toute écriture. `403 aucun_foyer` sans foyer.",
+        "operationId": "create_goal_change",
+        "parameters": [
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoalChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalChangeRecorded"
+                }
+              }
+            },
+            "description": "Déjà enregistré.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoalChangeRecorded"
+                }
+              }
+            },
+            "description": "Le changement est enregistré.",
+            "headers": {
+              "Location": {
+                "description": "Les objectifs, à relire.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Enregistrer un changement de ses objectifs",
+        "tags": [
+          "objectifs"
         ]
       }
     },

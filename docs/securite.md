@@ -1961,6 +1961,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   pour toute absence de ligne, sans dire laquelle des quatre raisons vaut ; aucune route ne sert une autre méthode sur
   ce chemin (un test énumère les routes des objectifs : rien que des `GET`). L'aperçu (`/me/goals/preview`) n'ouvre
   aucune requête après la vérification du foyer : il ne lit ni n'écrit d'objectif.
+- **Le changement (G3b, `POST /me/goal-changes`)** : les bornes se vérifient avant tout appel à la base (`422`, ni
+  verrou ni ligne d'idempotence : la même clé sert à l'envoi corrigé) ; la date d'effet ne vient jamais du corps,
+  la base la calcule et la compare au jour vu (`409 date_d_effet_changee`). L'état rendu dans `patch` ou dans
+  `extensions.settings` est lu par `mes_objectifs()`, celui de la personne seulement : un `id` pris par une autre
+  personne rend le même `409 identifiant_deja_utilise` qu'un `id` à soi, avec son propre état.
 - **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
   `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
   minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
