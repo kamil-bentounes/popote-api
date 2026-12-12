@@ -375,6 +375,65 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   ses `cards`, union par `kind`, `label` union par `code`), `bubble` (union par `kind`, six situations) et `fresh` : `cursor` est
   opaque (l'instant de la base encodé), à rendre tel quel en `fresh_cursor` au placement. Aucun texte rédigé ; de l'autre membre,
   ni ses jours marqués ni ses avis. `private.fin_du_repas` et `meal_schedule.meal_end` sont liés par `test_horaires_sql.py`.
+- **L'écran « Frigo » et la fiche d'un plat** (plan « Semaine et Frigo » W8c, `api/frigo.py`) : `GET /api/v1/me/fridge`
+  (`?arrival=take_out_reminder` à l'arrivée par le rappel), `GET /api/v1/dishes/{dish_id}` et
+  `GET /api/v1/dishes/{dish_id}/selections?gesture=&count=` (1 à 50). Toutes trois : `ETag` fort (sans `server_now` pour le frigo),
+  `304`, `no-store`, `403 aucun_foyer`. Une requête chacune (`public.frigo_etat`, `public.plat_detail`,
+  `public.selection_de_parts`, 0276), à l'heure de la base. `door` est la tuile « Frigo » d'« Aujourd'hui » (un seul calcul),
+  `bubble` une union par `kind`, l'urgence d'une part une union par `code`, `places` le frigo, le congélateur et le placard. Un plat
+  d'un autre foyer, inconnu ou sans part vivante : le même `404 introuvable`. Aucun texte rédigé.
+- **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
+  (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
+  placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
+  pour la personne connectée seule (`public.regle_mes_repas_a_remplir`, 0277) et le rend en `200`. `Idempotency-Key`
+  obligatoire, comme tout `PUT` d'un `RouteIdempotente` (§ 3.5) ; rejouer le même réglage ne change rien.
+- **La proposition de placement** (plan « Semaine et Frigo » W11b, `api/placement.py`) :
+  `GET /api/v1/me/placement-proposal?dish_id=` (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`, `422` sur un `dish_id`
+  qui n'est pas un UUID) n'écrit rien. Une requête (`public.placement_etat`, 0278) rend les faits du foyer à l'heure de la
+  base ; `domain.placement.place` les place. `state` : `needs_meals` (la personne connectée n'a pas de réglage : rien n'est
+  placé), `ready` ou `nothing_to_place`. `defaults_for` : les autres membres sans réglage (leurs soirs sont remplis sans
+  rien écrire). `assignments` porte les versions à rendre à l'écriture (`slot_version`, `portion_version`) ; `left_free`
+  et `wont_last` (avec `freezable`) comptent par plat ; `horizon` = aujourd'hui + 6 ; `fresh_cursor` est opaque, nul avec
+  `dish_id`. Un plat inconnu ou d'un autre foyer n'a rien à placer, sans dire s'il existe.
+- **Poser un placement, répondre à la bulle** (plan « Semaine et Frigo » W11c, `api/placement.py`), `Idempotency-Key`
+  obligatoire. `POST /api/v1/me/placements` `{id, assignments, fresh_cursor}` (« Ça me va » : les affectations de la
+  proposition telles quelles, 28 au plus, et son curseur opaque) rend `201` `{outcome, week_patch, fresh}`, sans
+  `Location` (aucune ressource à relire) ; le même `id` sous une autre clé, `200 already_done`. `week_patch` : `today`,
+  `server_now`, `valid_until`, `people`, les 7 jours d'aujourd'hui à aujourd'hui + 6 et `bubble` de `GET /me/week`. Tout
+  ou rien (`public.pose_un_placement`, 0279) : `409 semaine_changee` « La semaine a changé. Je refais ma proposition. »
+  porte `week_patch`, `fresh` et `proposal` (refaite sur l'état relu), rien n'est écrit ; `409 identifiant_deja_utilise`
+  sans extension, que l'`id` soit d'un autre foyer ou d'un autre contenu. `POST /api/v1/me/placement-answers`
+  `{id, choice: adjust|manual, fresh_cursor}` ne pose rien et rend `200` avec le même corps. Un curseur qui n'a pas été
+  rendu par une lecture : `422`.
+- **Les plats qu'on peut poser sur un repas** (plan « Semaine et Frigo » W12a, `api/repas_semaine.py`) :
+  `GET /api/v1/meal-choices?day=&meal=lunch|dinner&person_id=` (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) n'écrit
+  rien. Une requête (`public.plats_pour_un_repas`, 0280) à l'heure de la base rend `choices`, un plat par entrée qui a une
+  part libre et encore bonne ce jour-là, le frigo d'abord : `dish`, `place`, `portions`, `urgency` (une union par `code`),
+  et la part que le serveur poserait (`portion_id`, `due_on`, `take_out_on`, `still_frozen`). `person_id` (soi par défaut)
+  d'un autre foyer ou inconnu : le même `404 introuvable`. Un repas passé ou au-delà d'aujourd'hui + 6 :
+  `422 cible_impossible` ; des filtres hors liste blanche : `422`.
+- **Changer un repas** (plan « Semaine et Frigo » W12b, `api/repas_semaine.py`) : `POST /api/v1/meal-changes`,
+  `Idempotency-Key` obligatoire. `{id, day, meal, persons}` : 1 ou 2 convives `{person_id, slot_version, plan}`, chacun une
+  fois, `plan` une union par `kind` : `portion` (`dish_id`, `portion_id` facultatif), `other` (`label`, 1 à 80 caractères
+  une fois retirés les caractères de contrôle et les espaces du bord), `away`, `empty`. `public.change_un_repas` (0281)
+  écrit la feuille de chaque convive ou rien, et rend `201` `{outcome: done, meals, consequences, week_patch}` ;
+  `consequences` est une union par `code` (`part_released`, `part_stays_in_fridge`, `part_stays_in_freezer` :
+  `person_id`, `dish_id` ; `take_out_needed` : `dish_id`, `day`, `meal`, `take_out_on`). Le même `id` renvoyé : `200`
+  `already_done`, sans conséquences ; pris par un autre contenu : `409 identifiant_deja_utilise`. Les `409`
+  `semaine_changee`, `repas_note` (`person_ids`) et `plus_de_part` (`person_ids`, `dish_id`) portent `week_patch` ;
+  `422 trop_tard` (`dish_id`, `due_on`), `422 repas_passe`, `422 cible_impossible` (au-delà d'aujourd'hui + 6, ou vider un
+  repas où rien n'est prévu) ; un convive d'un autre foyer ou inconnu : `404 introuvable`.
+- **Déplacer un repas** (plan « Semaine et Frigo » W12c, `api/repas_semaine.py`) : `POST /api/v1/meal-moves`,
+  `Idempotency-Key` obligatoire. `{id, from, to}` : deux repas `{day, meal, persons}`, les mêmes 1 ou 2 convives des deux
+  côtés, chacun une fois, avec la version lue de sa case (`slot_version`, 0 pour une case qui n'existe pas encore).
+  `public.deplace_un_repas` (0282) échange ce qui est prévu au départ et à l'arrivée pour chaque convive, ou rien, et rend
+  `201` `{outcome: done, meals: [départ, arrivée], consequences, week_patch}` ; `consequences` : `take_out_needed`
+  (`dish_id`, `day`, `meal`, `take_out_on`) pour une part congelée qui change de jour pour un repas d'après aujourd'hui.
+  Le même `id` renvoyé : `200` `already_done`, sans conséquences ; pris par un autre contenu :
+  `409 identifiant_deja_utilise`. Les `409` `semaine_changee` et `repas_note` (`person_ids` : un des deux repas noté ou
+  « pas là ») portent `week_patch` ; `422 trop_tard` (`dish_id`, `due_on`), `422 repas_passe`, `422 cible_impossible`
+  (le même repas, au-delà d'aujourd'hui + 6, ou rien de prévu au départ) ; un convive d'un autre foyer ou inconnu :
+  `404 introuvable`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus ; `habit_id`, une habitude de la personne (`422 donnees_invalides` sinon, 0241), compte un usage quand le repas est noté.
