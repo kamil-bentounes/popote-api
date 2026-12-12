@@ -1466,6 +1466,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_de_cuisine_introuvable,
         lambda _: {"cooks": [{"name": "Max"}], "appliances": []},
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/plans"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans",
