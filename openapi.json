@@ -5476,7 +5476,8 @@
                 "aucune_charge_a_deux",
                 "regle_manquante",
                 "revenus_nuls",
-                "parts_manquantes"
+                "parts_manquantes",
+                "echeance_manquante"
               ],
               "type": "string"
             },
@@ -14739,7 +14740,7 @@
     },
     "/api/v1/budget/plan-validations": {
       "post": {
-        "description": "`plan_version` est celle du récapitulatif affiché : périmée, `409 plan_perime` avec le brouillon. Un budget incomplet n'est pas posé : `422 budget_incomplet`, avec `reasons` (`revenu_manquant`, `place_de_l_autre_manquante`, `aucune_charge_a_deux`, `regle_manquante`, `revenus_nuls`, `parts_manquantes`). `201` la première fois, `200` si le budget est déjà posé à cette version ; une autre : `409 budget_deja_pose`. Un budget en pause se reprend quand un second membre rejoint le foyer (`409 plan_en_pause`).",
+        "description": "`plan_version` est celle du récapitulatif affiché : périmée, `409 plan_perime` avec le brouillon. Un budget incomplet n'est pas posé : `422 budget_incomplet`, avec `reasons` (`revenu_manquant`, `place_de_l_autre_manquante`, `aucune_charge_a_deux`, `regle_manquante`, `revenus_nuls`, `parts_manquantes`, `echeance_manquante` : une charge reprise de l'ancien budget attend son échéance). `201` la première fois, `200` si le budget est déjà posé à cette version ; une autre : `409 budget_deja_pose`. Un budget en pause se reprend quand un second membre rejoint le foyer (`409 plan_en_pause`).",
         "operationId": "create_budget_plan_validation",
         "parameters": [
           {
