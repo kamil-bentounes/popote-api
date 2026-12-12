@@ -406,6 +406,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
     "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
     "private.tg_monte_la_version()": set(),
+    "private.tg_complement_change()": set(),
     "private.appareils_du_foyer(uuid)": set(),
     "private.verrouille_mon_foyer()": set(),
     "private.cree_la_cuisine(uuid)": set(),

@@ -11,7 +11,8 @@
 -- La version (`If-Match`) : une cuisine absente a la version 0. Elle naît à 0 et la même écriture la porte à 1, sinon un
 -- premier `If-Match: 0` serait périmé. `aliment` gagne la sienne. Un déclencheur la monte d'un pas quand une autre
 -- colonne change, sans jamais suivre la valeur écrite : l'ancienne appli écrit encore `aliment` directement, et la
--- suppression d'un produit choisi comme complément remet `supplement_food_id` à null par la clé étrangère.
+-- suppression d'un produit choisi comme complément remet `supplement_food_id` à null par la clé étrangère. La cuisine
+-- rend le nom et les protéines de son complément : les changer monte aussi sa version, d'où qu'ils changent.
 --
 -- Les repas à remplir ne sont pas ici : ils sont à la personne (amendement transverse n° 1, plan Semaine-frigo).
 --
@@ -35,8 +36,9 @@
 --     public.retire_un_produit(uuid, integer), private.appareils_du_foyer(uuid), private.verrouille_mon_foyer(),
 --     private.cree_la_cuisine(uuid);
 --   drop trigger aliment_version on public.aliment;
+--   drop trigger aliment_complement_change on public.aliment;
 --   drop table public.household_appliance, public.household_kitchen;
---   drop function private.tg_monte_la_version();
+--   drop function private.tg_monte_la_version(), private.tg_complement_change();
 --   alter table public.aliment drop column version;
 --   l'export : redéfinir `public.export_my_data()` sans les clés `household_kitchens` et `household_appliances`.
 -- ════════════════════════════════════════════════════════════════════════════════════════════════════════════
@@ -81,6 +83,20 @@ create trigger household_kitchen_touch before update on public.household_kitchen
   for each row execute function public.tg_touch_updated_at();
 create trigger household_kitchen_version before insert or update on public.household_kitchen
   for each row execute function private.tg_monte_la_version('0');
+
+-- La cuisine rend le nom et les protéines de son complément, et son `ETag` est sa version : les changer la monte.
+-- Après le produit, comme la clé étrangère : l'ordre produit puis cuisine. `definer` : l'ancienne appli corrige un
+-- produit en `authenticated`, qui n'écrit pas la cuisine.
+create function private.tg_complement_change()
+returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.household_kitchen k set version = k.version + 1 where k.supplement_food_id = new.id;
+  return null;
+end $$;
+create trigger aliment_complement_change after update of label, protein_100g on public.aliment
+  for each row when (old.label is distinct from new.label or old.protein_100g is distinct from new.protein_100g)
+  execute function private.tg_complement_change();
 
 create table public.household_appliance (
   household_id uuid not null references public.household_kitchen (household_id) on delete cascade,
@@ -238,9 +254,11 @@ begin
     return;
   end if;
   if p_food is not null then
+    -- `for share` attend l'ancienne appli qui renomme le produit : sinon la version écrite ici précéderait
+    -- le renommage, que la cuisine rendrait sans changer de version.
     select a.protein_100g into v_protein from public.aliment a
      where a.id = p_food and a.household_id = v_household
-       for key share;
+       for share;
     if not found then
       return query select 'produit_introuvable'::text, null::integer;
       return;
@@ -369,8 +387,8 @@ begin
   return query select 'ok'::text, null::integer;
 end $$;
 
-revoke all on function private.tg_monte_la_version(), private.appareils_du_foyer(uuid),
-  private.verrouille_mon_foyer(), private.cree_la_cuisine(uuid), public.ma_cuisine(),
+revoke all on function private.tg_monte_la_version(), private.tg_complement_change(),
+  private.appareils_du_foyer(uuid), private.verrouille_mon_foyer(), private.cree_la_cuisine(uuid), public.ma_cuisine(),
   public.regle_un_appareil(text, boolean, integer, integer), public.regle_le_complement(uuid, integer),
   public.corrige_un_produit(uuid, jsonb, integer), public.retire_un_produit(uuid, integer)
   from public, anon, authenticated, service_role, popote_api, popote_internal;

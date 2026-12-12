@@ -366,6 +366,26 @@ def test_le_nom_du_complement_est_rendu_tel_quel(fabrique: Fabrique, sam: Person
     assert cuisine(sam.id)["supplement"]["name"] == nom
 
 
+def test_ce_qui_change_le_complement_affiche_monte_la_version_de_la_cuisine(
+    fabrique: Fabrique, sam: Personne
+) -> None:
+    """La cuisine rend le nom et les protéines du complément : son `ETag` est sa version, qui doit suivre."""
+    skyr = produit(fabrique.admin, sam.foyer_id, "Skyr")
+    autre = produit(fabrique.admin, sam.foyer_id, "Fromage blanc")
+    assert regle_le_complement(sam.id, skyr, 0) == ("ok", 1)
+    assert corrige_un_produit(sam.id, skyr, {"label": "Skyr nature"}, 1) == ("ok", 2)
+    assert cuisine(sam.id)["version"] == 2
+    comme(sam.id, "update public.aliment set protein_100g = 11 where id = %s returning id", skyr)
+    assert cuisine(sam.id)["version"] == 3
+    # Ni ce que la cuisine ne montre pas, ni un autre produit.
+    assert corrige_un_produit(sam.id, skyr, {"kcal_100g": 80}, 3)[0] == "ok"
+    assert corrige_un_produit(sam.id, autre, {"label": "Faisselle"}, 1)[0] == "ok"
+    comme(sam.id, "update public.aliment set label = label where id = %s returning id", skyr)
+    etat = cuisine(sam.id)
+    assert etat["version"] == 3
+    assert etat["supplement"] == {"food_id": str(skyr), "name": "Skyr nature", "protein_100g": 11}
+
+
 def test_l_ancienne_appli_supprime_le_complement_et_la_cuisine_change_de_version(
     fabrique: Fabrique, sam: Personne
 ) -> None:
@@ -571,6 +591,21 @@ async def test_choisir_le_complement_pendant_qu_on_le_renomme(fabrique: Fabrique
 
     # A a mis les protéines à zéro : B le voit une fois A validé.
     assert await course(fabrique.admin, a, b, "regle_le_complement") == ("complement_sans_proteines", None)
+
+
+async def test_choisir_le_complement_attend_l_ancienne_appli_qui_le_renomme(
+    fabrique: Fabrique, sam: Personne
+) -> None:
+    """Sans cette attente, le choix validé après le renommage garderait la version qu'il a lue avant."""
+    skyr = produit(fabrique.admin, sam.foyer_id, "Skyr")
+    a = ouvre_comme(sam.id, "update public.aliment set label = 'Skyr grec' where id = %s", skyr)
+
+    async def b() -> Any:
+        return await asyncio.to_thread(regle_le_complement, sam.id, skyr, 0)
+
+    assert await course(fabrique.admin, a, b, "regle_le_complement") == ("ok", 1)
+    etat = cuisine(sam.id)
+    assert (etat["version"], etat["supplement"]["name"]) == (1, "Skyr grec")
 
 
 async def test_l_ancienne_appli_supprime_le_produit_pendant_qu_il_devient_le_complement(

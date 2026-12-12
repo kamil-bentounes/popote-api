@@ -1768,7 +1768,9 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Version** : `If-Match` porte sur `household_kitchen.version` (0 sans cuisine) ou `aliment.version`. Un déclencheur la monte d'un
   pas à chaque changement, y compris par l'ancienne appli qui écrit `aliment` en direct, sans suivre la valeur écrite : une écriture
   directe `version = 1` ne rouvre pas une précondition déjà passée, `version = 2147483647` ne bloque pas les corrections suivantes,
-  et un produit inséré en direct naît à la version 1.
+  et un produit inséré en direct naît à la version 1. La cuisine rend le nom et les protéines de son complément : les changer, en
+  direct ou par `corrige_un_produit`, monte aussi sa version (déclencheur `definer`, après le produit), sans quoi son `ETag` rendrait
+  un `304` périmé ; choisir le complément prend le produit en `for share` et attend donc un renommage en cours.
 - **Verrous** : le foyer (`verrou_du_foyer`, relu sous le verrou : un départ concurrent rend `aucun_foyer`, un foyer changé `40001`),
   puis le produit, puis la cuisine, puis ses appareils. Le produit passe avant la cuisine, à rebours de l'ordre du plan : l'ancienne
   appli supprime un produit sans le verrou du foyer, tient sa ligne, puis la clé étrangère `on delete set null` écrit la cuisine ;
