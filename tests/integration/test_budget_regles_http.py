@@ -19,14 +19,21 @@ def foyer_de(monde: Monde, acteur: Acteur) -> UUID:
 
 
 def retient(
-    monde: Monde, acteur: Acteur, motif: str, cible: str = "other", charge: UUID | None = None
+    monde: Monde,
+    acteur: Acteur,
+    motif: str,
+    cible: str = "other",
+    charge: UUID | None = None,
+    *,
+    perso: bool = False,
 ) -> UUID:
+    """Une règle du foyer retenue par `acteur`, ou une règle de son perso."""
     identifiant = uuid4()
     monde.fabrique.admin.execute(
-        "insert into public.budget_label_rule (id, household_id, pattern, target_kind, charge_id, source,"
-        " created_by)"
-        " values (%s, %s, %s, %s, %s, 'correction', %s)",
-        (identifiant, foyer_de(monde, acteur), motif, cible, charge, acteur.id),
+        "insert into public.budget_label_rule (id, household_id, owner_person_id, pattern, target_kind,"
+        " charge_id, source, created_by)"
+        " values (%s, %s, %s, %s, %s, %s, 'correction', %s)",
+        (identifiant, foyer_de(monde, acteur), acteur.id if perso else None, motif, cible, charge, acteur.id),
     )
     return identifiant
 
@@ -91,3 +98,20 @@ async def test_oublier_une_regle_du_foyer_la_retire_et_le_rejeu_est_introuvable(
 async def test_sans_foyer_la_liste_est_refusee(monde: Monde) -> None:
     reponse = await monde.orpheline.lit(REGLES)
     assert (reponse.status_code, reponse.json()["code"]) == (403, "aucun_foyer")
+
+
+async def test_chacun_lit_les_regles_du_foyer_et_les_siennes_et_n_oublie_que_celles_ci(monde: Monde) -> None:
+    await monde.sam.brouillon()
+    du_foyer = retient(monde, monde.lea, "carrefour")
+    a_sam = retient(monde, monde.sam, "burger express", "unplanned", perso=True)
+    a_lea = retient(monde, monde.lea, "fnac", perso=True)
+
+    lues = (await monde.sam.lit(REGLES)).json()["items"]
+    assert [(r["id"], r["scope"], r["target"]["kind"]) for r in lues] == [
+        (str(a_sam), "personal", "unplanned"),
+        (str(du_foyer), "household", "other"),
+    ]
+    refus = await monde.sam.ecrit("DELETE", f"{REGLES}/{a_lea}")
+    assert (refus.status_code, refus.json()["code"]) == (403, "compte_d_un_autre")
+    assert [r["id"] for r in (await monde.lea.lit(REGLES)).json()["items"]] == [str(a_lea), str(du_foyer)]
+    assert (await monde.sam.ecrit("DELETE", f"{REGLES}/{a_sam}")).status_code == 204
