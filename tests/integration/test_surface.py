@@ -30,6 +30,8 @@ TABLES = [
     "public.webauthn_challenge",
     "public.mail_outbox",
     "public.compte_a_supprimer",
+    "public.account_departure",
+    "public.account_departure_archive",
 ]
 
 I7 = ", integer" * 7
@@ -120,10 +122,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
+    "public.quitte_le_foyer()": {"authenticated"},
+    "public.ma_sortie()": {"authenticated"},
+    "public.arc_corrigible(uuid, uuid)": {"authenticated"},
+    "public.tg_recipe_proprietaire()": set(),
     "public.places_du_foyer()": {"authenticated"},
     "private.revoque_les_liens_de(uuid)": set(),
     "private.sort_du_foyer(uuid)": set(),
     "private.efface_le_compte(uuid, boolean)": set(),
+    "private.export_de_la_personne(uuid)": set(),
     "private.tg_profil_avant_deplacement()": set(),
     "private.tg_profil_avant_insertion()": set(),
     "private.tg_profil_avant_suppression()": set(),
