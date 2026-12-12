@@ -230,3 +230,25 @@ absent ou trop petit, une boucle, aucun cuisinier ; `calcul_trop_long` au-delà 
 garde qui ne sert qu'à ne jamais pendre. Si le processus du calcul meurt, le pool est recréé et le travail
 reste en cours jusqu'à l'échéance de son bail ; repris, il donne le même plan. Une autre erreur remonte :
 le travail est repris à l'échéance, puis abandonné (`calcul_abandonne`) après trois essais.
+
+## La reprise d'un travail
+
+Le conteneur de l'API dort quand personne ne s'en sert, et rien ne garantit qu'il calcule après avoir répondu.
+Un travail en attente ou au bail échu est donc repris de deux façons :
+
+- **par la lecture qui le suit** : elle mène le travail lu (`run(job)`) ;
+- **par `pg_cron`** (migration 0339) : chaque minute, `private.cuisiner_reveille_les_travaux` regarde s'il existe
+  un travail dû, celui que `cuisiner_prend_un_travail` prendrait. Seulement alors, elle appelle
+  `POST /internal/cooking/jobs/resume`, signé, par `pg_net`. Elle n'appelle jamais deux fois en 55 s, et elle
+  attend 5 minutes après un appel refusé ou resté sans réponse. Chaque passe qui avait du travail laisse une
+  ligne dans `private.cook_job_wakeup`.
+
+La route lance un vidage par processus de calcul, et seulement s'il n'en tourne pas déjà : un vidage prend
+des travaux tant qu'il en reste. Elle attend les vidages au plus `RESUME_WAIT_S` (20 s, sous le délai de
+25 s d'une requête), puis rend `{"draining": n}`, le nombre de vidages encore en cours. Ces vidages
+appartiennent au `PlanWorker` et continuent après la réponse ; l'arrêt de l'API les annule. Un travail
+interrompu ainsi reste en cours jusqu'à l'échéance de son bail, puis il est repris.
+
+Une purge de nuit (`private.cuisiner_purge_les_travaux`, 03 h 31 UTC) retire les travaux finis depuis
+7 jours, dont le plan reste, et les passes du réveil de plus de 30 jours. Elle saute les lignes qu'une autre
+transaction tient.
