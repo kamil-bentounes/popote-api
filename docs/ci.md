@@ -40,22 +40,26 @@ Avant : les 50 derniers runs de chaque workflow au matin du 12/12. Après : les 
 
 | Par poussée | Avant | Après, brouillon | Après, prête ou `main` |
 |---|---|---|---|
-| `ci.yml` + `workflows.yml` | 20,1 min-jobs, 8 jobs | 2,5 min-jobs, 2 jobs | 18,8 min-jobs, 8 jobs |
+| `ci.yml` + `workflows.yml` | 20,1 min-jobs, 8 jobs | 2,5 min-jobs, 2 jobs | ≈ 20 min-jobs, 8 jobs (inchangé) |
 | CodeQL (configuration par défaut) | 2,9 min-jobs, 3 jobs | inchangé | inchangé |
 
 | Job ou étape (médiane, minutes) | Avant | Après |
 |---|---|---|
 | `python` | 3,8 | 2,4 |
 | › tests unitaires (`-n auto`) | 3,4 | 2,0 |
-| `base` | 14,0 | inchangé (en série) |
+| `base` | 14,0 | inchangé (en série, de 11 à 17 selon le run) |
 | › tests d'intégration | 8,5 | inchangé |
 | › Vitest | 3,4 | inchangé |
 | › démarrage de la pile Supabase | 1,2 | inchangé |
 | `image`, `semgrep`, `contrat`, `secrets` | 0,8 ; 0,6 ; 0,3 ; 0,2 | identiques |
 | `workflows`, `dependances` | 0,2 ; 0,1 | identiques |
 
+Run complet de #567 (12/12) : 22,4 minutes-jobs, dont `base` 17,4. Le même matin, sans changement de code
+du job, `base` a duré de 11,2 à 17,4 minutes selon les demandes : la durée d'un run complet varie plus que ce
+que cette demande y change.
+
 94 des 100 derniers runs de `ci.yml` venaient d'un brouillon : une poussée coûte en moyenne
-0,94 × 5,4 + 0,06 × 21,7 ≈ 6,4 minutes-jobs, CodeQL compris, au lieu de 23 ; 3,6 si CodeQL ne tournait plus sur
+0,94 × 5,4 + 0,06 × 23 ≈ 6,5 minutes-jobs, CodeQL compris, au lieu de 23 ; 3,6 si CodeQL ne tournait plus sur
 les brouillons.
 
 Tests d'intégration sous `-n 4` (essai du 12/12) : 5,1 minutes au lieu de 8,5, mais dix-neuf tests tombent ; ils
