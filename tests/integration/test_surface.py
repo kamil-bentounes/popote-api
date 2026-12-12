@@ -438,6 +438,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
+    "private.etat_du_frigo(uuid, timestamptz)": set(),
+    "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
+    "private.chose_a_faire_du_foyer(uuid, timestamptz)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
