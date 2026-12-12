@@ -442,6 +442,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
     "private.chose_a_faire_du_foyer(uuid, timestamptz)": set(),
+    # 0276 (Semaine et Frigo, MS4b2) : le frigo, la fiche d'un plat, les parts choisies.
+    "private.parts_du_plat(uuid, uuid, timestamptz)": set(),
+    "public.frigo_etat(text)": {"authenticated"},
+    "public.plat_detail(uuid)": {"authenticated"},
+    "public.selection_de_parts(uuid, text, integer)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
