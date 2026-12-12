@@ -449,6 +449,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
+    "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
+    "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
+    "private.poids_de_piece(uuid, uuid)": set(),
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
