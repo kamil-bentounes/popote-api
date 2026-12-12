@@ -466,6 +466,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.frigo_etat(text)": {"authenticated"},
     "public.plat_detail(uuid)": {"authenticated"},
     "public.selection_de_parts(uuid, text, integer)": {"authenticated"},
+    # 0277 (Semaine et Frigo, W11a) : les repas qu'une personne remplit.
+    "public.regle_mes_repas_a_remplir(boolean, boolean)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

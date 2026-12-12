@@ -630,6 +630,15 @@ et à son foyer, nulle sans l'un ou l'autre, l'instant de `public.maintenant()` 
   d'ici demain soir) et `all_set` (mon prochain repas prévu ; `covered_until`, le dernier repas couvert avant le premier
   vide). `valid_until` (le prochain changement d'horaire) est calculé par la route. Retour arrière : en tête de la migration.
 
+## Les repas qu'une personne remplit (migration 0277, Semaine et Frigo W11a)
+
+`public.regle_mes_repas_a_remplir(p_lunch, p_dinner)` écrit le réglage de la personne connectée, et d'elle seule
+(`meal_fill_setting`, une ligne par personne) : `security definer`, `authenticated` **seul**, `auth.uid()` explicite,
+paramètres non nuls. Rend `{status: ok, lunch, dinner}`, ou `{status: aucun_foyer}` sans foyer. Ni midi ni soir est un
+choix ; sans ligne, `private.repas_vides` compte les soirs. Le profil est lu en partage de clé, aucun autre verrou ; le
+réglage suit la personne dans un nouveau foyer. Nommée autrement que `regle_les_repas_a_remplir` du plan « Foyer et
+réglages », qui range ce réglage au foyer (écart à trancher). Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
