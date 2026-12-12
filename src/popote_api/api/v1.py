@@ -13,6 +13,7 @@ from popote_api.api import (
     budget_etat,
     budget_lecture,
     budget_mise_en_place,
+    budget_operations,
     budget_partage,
     budget_propositions,
     budget_regles,
@@ -21,6 +22,7 @@ from popote_api.api import (
     foyer,
     invitations_hote,
     moi,
+    push_abonnements,
     reauthentification,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
@@ -31,6 +33,9 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     foyer.router,
     foyer.routeur_du_depart,
     appareils.router,
+    push_abonnements.routeur_de_la_configuration,
+    push_abonnements.routeur_de_l_abonnement,
+    push_abonnements.router,
     reauthentification.routeur_des_codes,
     reauthentification.routeur_de_la_preuve,
     invitations_hote.routeur_de_creation,
@@ -42,6 +47,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     budget_etat.router,
     budget_lecture.router,
     budget_mise_en_place.router,
+    budget_operations.router,
     budget_partage.router,
     budget_propositions.router,
     budget_virements.router,

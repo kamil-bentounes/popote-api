@@ -94,7 +94,7 @@ async def lire_le_foyer(request: Request, membre: PersonneDuFoyer) -> Response:
 
 
 # Le départ copie toutes les données de la personne : plus que les 8 s d'une transaction de personne
-# (un foyer de trois ans part en moins de 15 s, docs/securite.md § 4.28), moins que les 25 s de la
+# (un foyer de trois ans part en moins de 15 s, docs/securite.md § 4.30), moins que les 25 s de la
 # requête. Le délai d'une instruction est armé à son début : il se pose avant l'appel.
 DELAI_DU_DEPART: Final[LiteralString] = "set local statement_timeout = '20s'"
 QUITTE: Final[LiteralString] = "select issue, left_at, scheduled_deletion_at from public.quitte_le_foyer()"

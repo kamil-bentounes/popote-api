@@ -1544,7 +1544,23 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
 - Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
 
-### 4.27 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
+### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
+
+- **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
+- **Vol d'abonnement** : l'adresse d'un autre ne se reprend qu'avec son triplet complet (adresse, `p256dh`, `auth`) ; sinon `conflit`, et rien n'est supprimé chez l'autre. Cinq abonnements par personne au plus, tenus sous simultanéité (verrous de l'adresse puis des personnes, dans l'ordre des UUID, et de la session).
+- **Appareil prêté** : l'abonnement meurt avec sa session (déclencheur sur `revoked_at`, cascade à la suppression). Une session échue n'est pas révoquée : l'envoi ne retient que les sessions non révoquées et non échues.
+- **SSRF** : la base ne fait que borner la forme de l'adresse (`https`, sans identifiants) ; la liste blanche des services de push est celle de N2a, vérifiée de nouveau avant chaque envoi (N4b), sans suivre de redirection.
+- **Réglages** : un interrupteur par monde, sans donnée sensible ; supprimé avec le compte par `private.efface_les_donnees_push` et, en secours, par la cascade.
+
+### 4.28 Les routes d'abonnement push (notifications N2a et N2b ; code : `push/`, `api/push_abonnements.py`)
+
+- **SSRF.** L'adresse d'un abonnement vient du navigateur et le serveur y enverra un message : `push/adresse.py` n'admet que `https`, l'hôte exact d'un service connu (`fcm.googleapis.com`, `updates.push.services.mozilla.com`) ou un sous-domaine de `push.apple.com` et `notify.windows.com`, sans identifiants, sans port, sans fragment, sans IP, en ASCII, 2048 caractères au plus et **sous une seule écriture** (hôte en minuscules : deux écritures d'un même service seraient deux abonnements). La table refuse en plus tout ce qui n'est pas `https` (défense en profondeur).
+- **Les secrets.** Adresse, `p256dh` et `auth` ne sortent d'aucune réponse, d'aucun journal et d'aucun `422` (le message cite le chemin du champ, jamais la valeur ; `repr=False` sur les champs). Les clés se lisent sous leur seule écriture base64url (bits de bourrage nuls, longueur bornée avant décodage) ; `p256dh` est un point de la courbe P-256. La table d'idempotence garde l'empreinte SHA-256 du corps (adresse et clés comprises) 24 h : elle est à haute entropie et non rejouable, comme celle des autres routes.
+- **La configuration.** Les clés VAPID vont par paire, la publique doit être celle de la privée, le sujet est un `mailto:` ou un `https://` ; les contrôles sont par champ pour que `ValidationError.errors()` ne rende jamais la clé privée. `push_hotes_de_test` n'existe qu'en local, `127.0.0.1:port` seulement.
+- **Limites.** Un abonnement par session, cinq par personne ; une adresse reprise par une autre personne exige le même triplet (adresse, `p256dh`, `auth`) : sans preuve de possession, `409 abonnement_push_conflit`.
+
+
+### 4.29 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
 
 Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde son compte 30 jours. `quitte_le_foyer()` (F3b) pose la ligne ;
 0184 pose ce qui la porte.
@@ -1580,7 +1596,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **`private.efface_le_compte`** supprime aussi la ligne de départ (et sa copie, en cascade) : la copie ne survit pas à un `DELETE /me` dont l'appel
   à Auth échoue. Une personne partie qui efface son compte écrit `compte_supprime` (une fois : le second appel ne trouve plus rien).
 
-### 4.28 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
+### 4.30 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
 
 - **`public.quitte_le_foyer()`** (`security definer`, `authenticated` seul) : un seul appel, une transaction. Verrous dans l'ordre de § 4.14 : foyer,
   invitation du foyer, personne ; le profil est relu sous eux (un départ concurrent rend `aucun_foyer`, un foyer changé `40001`). Seule dans le
@@ -1613,7 +1629,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 
 - **Gardes, dans cet ordre** : session et origine (`401`, `403`), puis un foyer (`403 aucun_foyer`, avant la preuve : une personne déjà partie
   n'a rien à prouver), puis une réauthentification de moins de 5 minutes (`403 reauthentification_requise`, § 4.17). La preuve n'est pas consommée.
-- **Une transaction, celle de la session.** `quitte_le_foyer()` (§ 4.28) s'exécute dans la transaction de la personne ouverte par la session
+- **Une transaction, celle de la session.** `quitte_le_foyer()` (§ 4.30) s'exécute dans la transaction de la personne ouverte par la session
   (même rôle `authenticated`, mêmes revendications que `base.personne`), après `set local statement_timeout = '20s'` : plus que les 8 s d'une
   transaction de personne, moins que les 25 s de la requête. Écart au plan, qui disait « une transaction `base.personne()` » : une seconde
   transaction laisserait la première inactive pendant le départ, au-delà des 15 s de `idle_in_transaction_session_timeout`, et son commit
@@ -1624,7 +1640,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `scheduled_deletion_at`, `left_reason`, `other_member_first_name`, lu par `ma_sortie()`, `null` si vide ou si la personne restée est partie) ;
   `GET /api/v1/household` rend `403 aucun_foyer`.
 - **Sans `Idempotency-Key`** (exemption écrite) : le départ efface les réponses gardées de la personne, et le rejouer rend `403 aucun_foyer`.
-- **Risque accepté, comme pour `efface_mes_donnees`** : `quitte_le_foyer()` reste ouverte à `authenticated` (§ 4.28) ; un jeton Auth peut
+- **Risque accepté, comme pour `efface_mes_donnees`** : `quitte_le_foyer()` reste ouverte à `authenticated` (§ 4.30) ; un jeton Auth peut
   l'appeler par `/rest/v1/rpc/` sans la preuve récente. Le geste reste celui de la personne elle-même, sur son seul compte.
 - **Le mail** (`depart_de_l_autre`) est mis en file par la fonction, dans la transaction ; la file est vidée après la réponse
   (`vide_la_file_apres_la_reponse`). Un envoi en panne ou une base tombée ne change pas la réponse : la ligne reste `queued`, la tâche
