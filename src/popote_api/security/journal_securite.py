@@ -51,6 +51,7 @@ class Evenement(StrEnum):
     membre_retire = "membre_retire"
     depart_efface = "depart_efface"
     rappel_depart_envoye = "rappel_depart_envoye"
+    renouvellement_demande = "renouvellement_demande"
 
 
 async def journalise(
