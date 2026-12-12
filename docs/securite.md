@@ -1650,3 +1650,25 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   job `departs-releve` (04 h 41 UTC) recopie le statut. `depart_passe` : RLS forcée, aucun droit, 120 jours.
 - **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.30) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
   cours d'envoi, paramètres vidés : la personne revenue dans un foyer ne reçoit pas l'annonce d'un effacement qui n'aura pas lieu.
+
+### 4.32 Les départs quotidiens, la route : la passe, le script, le workflow (0.4ter F8b, migration 0187 ; code : `security/departs.py`, `api/internes.py`)
+
+- **La route** `POST /internal/departures/processing` est signée (§ 3.10 de `normes-api.md` : `404` sans signature valide, rejeu permis
+  dans les 300 s) et rangée avec les autres routes internes (`api/internes.py`). Le corps, `{}` chez `pg_net`, est ignoré. Elle ne rend que
+  des nombres et le drapeau : ni identifiant, ni adresse, ni prénom ; le journal non plus (`caplog` le vérifie).
+- **L'ordre** : la liste de `departs_a_traiter(20)`, puis une transaction par personne (rappel ou effacement, l'état relu sous le verrou,
+  § 4.31) ; puis `termine_les_suppressions` (§ 4.11) : Auth n'est appelé qu'après la validation de la transaction qui a inscrit la personne
+  dans `compte_a_supprimer`, une coupure entre les deux laisse la ligne à la passe suivante ; puis la file d'envoi, par prises de 5 tant
+  qu'elles sont pleines. Rejouer la passe ne fait rien de plus : l'état est en base, pas dans la requête.
+- **Les délais** : le travail s'arrête à 20 s (la file à 15 s au plus), sous les 25 s de `limites.Delai`, puis relit l'état et répond. Une
+  étape coupée ne laisse rien d'incohérent (une transaction annulée ne valide rien ; un mail coupé en plein envoi repart, au moins une fois,
+  § 4.25) ; la réponse compte ce qui reste (`remaining`). Deux passes simultanées (`pg_cron` et le workflow) se sérialisent sur le verrou de
+  chaque personne et sur la réservation des mails ; dans Auth, le second appel reçoit `404`, qui vaut succès.
+- **Les nombres** : `remaining` (à rappeler, à vider dans Auth, échus si le drapeau est armé), `due` (échus, drapeau armé ou non : un drapeau
+  resté faux alors que des comptes sont échus est l'alerte voulue), `abandoned` et `dropped` (`public.etat_de_la_file()`, 0187, `execute` à
+  `service_role` seul).
+- **Le workflow `departs.yml`** (05 h 07 UTC, environnement `essai`) lance `ops/traite_les_departs.py`, qui fait échouer le run si le statut
+  n'est pas `200`, si la réponse n'a pas exactement sa forme, ou si `due`, `remaining` ou `abandoned` n'est pas nul. Permissions vides au
+  niveau du workflow, `contents: read` au job ; actions épinglées par SHA ; aucun cache ; les dépendances s'installent avant que le secret
+  n'entre dans l'environnement ; le secret se lit dans l'environnement, jamais en argument. Le script n'accepte qu'une adresse `https`
+  (`http` en local seulement) et ne suit aucune redirection : elle emporterait l'en-tête signé vers une autre adresse.
