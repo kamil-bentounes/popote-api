@@ -1787,7 +1787,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
 
-### 4.37 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
+### 4.38 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
 
 - **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
   chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
