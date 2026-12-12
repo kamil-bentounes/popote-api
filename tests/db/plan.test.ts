@@ -1,0 +1,295 @@
+/**
+ * Ce que la migration 0337 doit tenir : les travaux du plan (spec § 10, amendements A9, A23, T3, T12). Demander un
+ * plan met en file un travail pour l'époque des entrées que la route a lue ; les mêmes entrées partagent un travail,
+ * des entrées plus neuves remplacent les anciens. Le foyer lit ses travaux ; aucun client n'y écrit.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import type pg from 'pg'
+import { admin, makeActor, type Actor } from './helpers/db'
+import { connexion } from './helpers/pg'
+
+type Result = { status: string, job?: { id: string, state: string, error_code: string | null }, state?: string,
+  epoch?: number, version?: string }
+
+let cook: Actor
+let partner: Actor
+let neighbour: Actor
+let owner: pg.Client
+
+async function ask(actor: Actor, session: string, epoch: number, job: string = crypto.randomUUID()) {
+  const { data, error } = await actor.client.rpc('cuisiner_demande_un_plan',
+    { p_job: job, p_session: session, p_epoch: epoch })
+  expect(error).toBeNull()
+  return data as Result
+}
+
+/** Une session du foyer, menu validé et tout acheté : prête, sauf `menu` (elle naît au menu). */
+async function readySession(actor: Actor = cook, state: 'menu' | 'ready' | 'cooking' = 'ready') {
+  const { rows } = await owner.query(
+    `insert into public.cook_session (id, household_id, created_by, target_servings, created_on)
+     values (gen_random_uuid(), $1, $2, 4, current_date) returning id`, [actor.householdId, actor.userId])
+  const session = rows[0].id as string
+  for (const next of { menu: [], ready: ['ready'], cooking: ['ready', 'cooking'] }[state])
+    await owner.query('update public.cook_session set state = $2 where id = $1', [session, next])
+  return session
+}
+
+async function epochOf(session: string) {
+  const { rows } = await owner.query('select inputs_epoch::int as epoch from public.cook_session where id = $1',
+    [session])
+  return rows[0].epoch as number
+}
+
+async function jobsOf(session: string) {
+  const { rows } = await owner.query(
+    `select id, kind, state, inputs_epoch::int as epoch, attempts, household_id, locked_until,
+            finished_at is not null as finished
+       from public.cook_job where session_id = $1 order by created_at, id`, [session])
+  return rows
+}
+
+/** Le travail tel que le prendrait le travailleur : en cours, un essai, un bail de 90 s. */
+async function markRunning(job: string) {
+  await owner.query(
+    `update public.cook_job set state = 'running', attempts = 1, locked_until = now() + interval '90 seconds'
+      where id = $1`, [job])
+}
+
+beforeAll(async () => {
+  cook = await makeActor('cuisinier-plan-0337')
+  partner = await makeActor('conjoint-plan-0337')
+  neighbour = await makeActor('voisin-plan-0337')
+  const { error } = await admin().from('user_profile')
+    .update({ household_id: cook.householdId }).eq('id', partner.userId)
+  expect(error, 'le conjoint doit rejoindre le foyer').toBeNull()
+  owner = await connexion()
+})
+
+afterEach(async () => {
+  await owner.query('delete from public.cook_session where household_id = any($1)',
+    [[cook.householdId, neighbour.householdId]])
+})
+
+afterAll(async () => {
+  await owner.end()
+})
+
+describe('0337 · demander un plan', () => {
+  it("met en file un travail pour l'époque lue, au foyer de la session", async () => {
+    const session = await readySession()
+    const job = crypto.randomUUID()
+
+    expect(await ask(partner, session, await epochOf(session), job))
+      .toEqual({ status: 'ok', job: { id: job, state: 'queued', error_code: null } })
+    expect(await jobsOf(session)).toEqual([{
+      id: job, kind: 'plan', state: 'queued', epoch: 0, attempts: 0, household_id: cook.householdId,
+      locked_until: null, finished: false,
+    }])
+  })
+
+  it('les mêmes entrées partagent un travail : une seconde demande rend le premier', async () => {
+    const session = await readySession()
+    const first = (await ask(cook, session, 0)).job!.id
+    await markRunning(first)
+
+    expect(await ask(partner, session, 0)).toEqual({ status: 'ok', job: { id: first, state: 'running', error_code: null } })
+    expect(await jobsOf(session)).toHaveLength(1)
+  })
+
+  it('deux demandes simultanées des deux téléphones ne font qu’un travail', async () => {
+    const session = await readySession()
+
+    const [fromCook, fromPartner] = await Promise.all([ask(cook, session, 0), ask(partner, session, 0)])
+
+    expect(fromCook.status).toBe('ok')
+    expect(fromPartner.status).toBe('ok')
+    expect(fromPartner.job!.id).toBe(fromCook.job!.id)
+    expect(await jobsOf(session)).toHaveLength(1)
+  })
+
+  it('des entrées plus neuves remplacent le travail en attente et celui qui tourne', async () => {
+    const session = await readySession()
+    const running = (await ask(cook, session, 0)).job!.id
+    await markRunning(running)
+    await owner.query('update public.cook_session set inputs_epoch = 1 where id = $1', [session])
+    const queued = (await ask(cook, session, 1)).job!.id
+    await owner.query('update public.cook_session set inputs_epoch = 2 where id = $1', [session])
+
+    const latest = await ask(cook, session, 2)
+
+    expect(latest.status).toBe('ok')
+    expect((await jobsOf(session)).map(({ id, state, epoch, locked_until, finished }) =>
+      ({ id, state, epoch, locked_until, finished }))).toEqual([
+      { id: running, state: 'superseded', epoch: 0, locked_until: null, finished: true },
+      { id: queued, state: 'superseded', epoch: 1, locked_until: null, finished: true },
+      { id: latest.job!.id, state: 'queued', epoch: 2, locked_until: null, finished: false },
+    ])
+  })
+
+  it('rejouée, la demande rend son travail, même remplacé depuis, sans rien écrire', async () => {
+    const session = await readySession()
+    const job = crypto.randomUUID()
+    await ask(cook, session, 0, job)
+    await owner.query('update public.cook_session set inputs_epoch = 1 where id = $1', [session])
+    await ask(cook, session, 1)
+
+    expect(await ask(partner, session, 0, job))
+      .toEqual({ status: 'replay', job: { id: job, state: 'superseded', error_code: null } })
+    expect(await jobsOf(session)).toHaveLength(2)
+  })
+
+  it("une clé déjà prise par un autre foyer ou une autre session est refusée, sans dire à qui", async () => {
+    const theirs = await readySession(neighbour)
+    const job = (await ask(neighbour, theirs, 0)).job!.id
+    const mine = await readySession()
+    const other = await readySession()
+    const mineJob = (await ask(cook, other, 0)).job!.id
+
+    expect(await ask(cook, mine, 0, job)).toEqual({ status: 'identifiant_pris' })
+    expect(await ask(cook, mine, 0, mineJob)).toEqual({ status: 'identifiant_pris' })
+    expect(await jobsOf(mine)).toEqual([])
+  })
+
+  it("une session d'un autre foyer répond comme une inconnue", async () => {
+    const theirs = await readySession(neighbour)
+
+    expect(await ask(cook, theirs, 0)).toEqual({ status: 'session_introuvable' })
+    expect(await ask(cook, crypto.randomUUID(), 0)).toEqual({ status: 'session_introuvable' })
+    expect(await jobsOf(theirs)).toEqual([])
+  })
+
+  it.each(['menu', 'cooking'] as const)("une session « %s » ne demande pas de plan", async state => {
+    const session = await readySession(cook, state)
+
+    expect(await ask(cook, session, 0)).toEqual({ status: 'session_etat_incompatible', state })
+  })
+
+  it("des entrées lues avant un changement sont périmées : la route relit et redemande", async () => {
+    const session = await readySession()
+    await owner.query('update public.cook_session set inputs_epoch = 3 where id = $1', [session])
+
+    expect(await ask(cook, session, 2)).toEqual({ status: 'entrees_perimees', epoch: 3 })
+    expect(await jobsOf(session)).toEqual([])
+  })
+
+  it('un plan déjà posé pour ces entrées se rend tout de suite, sans travail', async () => {
+    const session = await readySession()
+    await owner.query(`update public.cook_session set plan_version = 'f00dfeed' where id = $1`, [session])
+
+    expect(await ask(cook, session, 0)).toEqual({ status: 'plan_a_jour', version: 'f00dfeed' })
+    expect(await jobsOf(session)).toEqual([])
+  })
+
+  it.each([
+    ['sans clé', { p_job: null }],
+    ['sans session', { p_session: null }],
+    ['sans époque', { p_epoch: null }],
+  ])('%s : parametre_invalide', async (_, override) => {
+    const session = await readySession()
+    const { data, error } = await cook.client.rpc('cuisiner_demande_un_plan',
+      { p_job: crypto.randomUUID(), p_session: session, p_epoch: 0, ...override })
+    expect(error).toBeNull()
+    expect(data).toEqual({ status: 'parametre_invalide' })
+  })
+})
+
+describe('0337 · la table des travaux', () => {
+  it('le foyer lit ses travaux, le voisin ne les lit pas', async () => {
+    const session = await readySession()
+    const job = (await ask(cook, session, 0)).job!.id
+
+    const fromPartner = await partner.client.from('cook_job').select('id').eq('id', job)
+    expect(fromPartner.data).toEqual([{ id: job }])
+    const fromNeighbour = await neighbour.client.from('cook_job').select('id').eq('id', job)
+    expect(fromNeighbour.error).toBeNull()
+    expect(fromNeighbour.data).toEqual([])
+  })
+
+  it("aucun client n'écrit en direct (42501)", async () => {
+    const session = await readySession()
+    const job = (await ask(cook, session, 0)).job!.id
+
+    const inserted = await cook.client.from('cook_job').insert({
+      session_id: session, household_id: cook.householdId, kind: 'plan', inputs_epoch: 0,
+    })
+    expect(inserted.error?.code).toBe('42501')
+    expect((await cook.client.from('cook_job').update({ state: 'done' }).eq('id', job)).error?.code).toBe('42501')
+    expect((await cook.client.from('cook_job').delete().eq('id', job)).error?.code).toBe('42501')
+  })
+
+  it("seul `authenticated` a un droit, la lecture", async () => {
+    const { rows } = await owner.query(
+      `select r.role, p.privilege
+         from unnest(array['anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal']) r (role)
+         cross join unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p (privilege)
+        where has_table_privilege(r.role, 'public.cook_job', p.privilege)`)
+    expect(rows).toEqual([{ role: 'authenticated', privilege: 'select' }])
+  })
+
+  describe('les lignes refusées', () => {
+    const row = (session: string, household: string, overrides: Record<string, unknown> = {}) => ({
+      id: crypto.randomUUID(), session_id: session, household_id: household, kind: 'plan', inputs_epoch: 0,
+      ...overrides,
+    })
+    const running = { state: 'running', attempts: 1, locked_until: new Date() }
+
+    it.each<[string, Record<string, unknown>, string]>([
+      ['un genre inconnu', { kind: 'menu' }, '23514'],
+      ['un état inconnu', { state: 'paused' }, '23514'],
+      ['un travail en cours sans bail', { state: 'running', attempts: 1 }, '23514'],
+      ['un bail sur un travail en attente', { locked_until: new Date() }, '23514'],
+      ['un échec sans code', { state: 'failed', finished_at: new Date() }, '23514'],
+      ['un code inconnu', { state: 'failed', error_code: 'boom', finished_at: new Date() }, '23514'],
+      ["un code sur un travail qui n'a pas échoué", { error_code: 'trop_gros' }, '23514'],
+      ['un travail fini sans heure de fin', { state: 'done' }, '23514'],
+      ['une heure de fin sur un travail en attente', { finished_at: new Date() }, '23514'],
+      ['un quatrième essai', { ...running, attempts: 4 }, '23514'],
+      ['une époque négative', { inputs_epoch: -1 }, '23514'],
+    ])('%s', async (_, overrides, code) => {
+      const session = await readySession()
+      await expect(insertJob(row(session, cook.householdId, overrides))).rejects.toMatchObject({ code })
+    })
+
+    it('un second travail en attente du même genre pour la session (23505)', async () => {
+      const session = await readySession()
+      await insertJob(row(session, cook.householdId))
+      await expect(insertJob(row(session, cook.householdId))).rejects.toMatchObject({ code: '23505' })
+      await insertJob(row(session, cook.householdId, { kind: 'preview' }))
+    })
+
+    it('un second travail en cours pour le foyer, même sur une autre session (23505)', async () => {
+      await insertJob(row(await readySession(), cook.householdId, running))
+      await expect(insertJob(row(await readySession(), cook.householdId, running)))
+        .rejects.toMatchObject({ code: '23505' })
+      await insertJob(row(await readySession(neighbour), neighbour.householdId, running))
+    })
+
+    async function insertJob(values: Record<string, unknown>) {
+      const columns = Object.keys(values)
+      await owner.query(
+        `insert into public.cook_job (${columns.join(', ')}) values (${columns.map((_, index) => `$${index + 1}`)})`,
+        Object.values(values))
+    }
+  })
+
+  it('les travaux partent avec leur session', async () => {
+    const session = await readySession()
+    await ask(cook, session, 0)
+
+    await owner.query('delete from public.cook_session where id = $1', [session])
+
+    expect(await jobsOf(session)).toEqual([])
+  })
+
+  it("l'export du foyer porte ses travaux, pas ceux du voisin", async () => {
+    const job = (await ask(cook, await readySession(), 0)).job!.id
+    const theirs = (await ask(neighbour, await readySession(neighbour), 0)).job!.id
+
+    const { data, error } = await partner.client.rpc('export_my_data')
+
+    expect(error).toBeNull()
+    const exported = (data.cook_jobs as { id: string }[]).map(row => row.id)
+    expect(exported).toContain(job)
+    expect(exported).not.toContain(theirs)
+  })
+})
