@@ -83,6 +83,7 @@ class Monde:
     dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
     version_du_dejeuner: int
     geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
+    recette: UUID  # une recette privée du foyer de `moi`
     aliment_du_foyer: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
     a_jeter: UUID  # une part décongelée échue du foyer de `moi`
@@ -903,6 +904,38 @@ def _budget_regle_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["code"] == "regle_introuvable"
 
 
+def _recettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [r["id"] for r in reponse.json()["items"]] == [str(monde.recette)]
+
+
+def _recettes_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Les miennes » de l'autre foyer : aucune, et jamais celle du foyer de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.recette) not in reponse.text
+
+
+def _fiche_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.recette)
+
+
+def _preference_posee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"kind": "like", "version": 1}
+
+
+def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "recette_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["charges"]] == [str(monde.charge)]
@@ -1113,6 +1146,27 @@ def _push_essai_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "abonnement_push_introuvable"
     assert str(monde.abonnement) not in reponse.text
+
+
+def _preferences_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": True}, "device": {"hands_free": False}}
+
+
+def _preferences_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre lit les siennes, jamais celles de `moi` (qui a allumé « Popote parle »).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": False}, "device": {"hands_free": False}}
+
+
+def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
+    # Route « de soi » : chacun règle la sienne ; la réponse ne nomme personne.
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == 200
+        assert (reponse.json()["key"], reponse.json()["enabled"]) == (cle, False)
+        assert str(monde.moi.id) not in reponse.text
+
+    return verifie
 
 
 def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1680,6 +1734,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_essai_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/me/preferences"): Cas(
+        lambda _: "/api/v1/me/preferences", _preferences_chez_moi, _preferences_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/preferences/speak_replies",
+        _preference_reglee("speak_replies"),
+        _preference_reglee("speak_replies"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/device-preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/device-preferences/hands_free",
+        _preference_reglee("hands_free"),
+        _preference_reglee("hands_free"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/push-settings"): Cas(
         lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
     ),
@@ -1693,6 +1764,26 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
         _revoque_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/recipes"): Cas(
+        lambda _: "/api/v1/recipes?filters=mine", _recettes_chez_moi, _recettes_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/recipes/{id}"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}", _fiche_chez_moi, _recette_introuvable
+    ),
+    ("PUT", "/api/v1/recipes/{id}/preference"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/preference",
+        _preference_posee,
+        _recette_introuvable,
+        lambda _: {"kind": "like"},
+        entetes=lambda _: {"If-Match": '"v0"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/recipes/{id}"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}",
+        _recette_supprimee,
+        _recette_introuvable,
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("PUT", "/api/v1/household/container-weights/{food_id}/{container}"): Cas(
         lambda monde: f"/api/v1/household/container-weights/{monde.aliment}/pot",
@@ -1938,6 +2029,9 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         (geste, moi.foyer_id, moi.id, hashlib.sha256(geste.bytes).digest()),
     )
     fabrique.admin.execute(
+        "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
+    )
+    fabrique.admin.execute(
         "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
     )
     aliment = fabrique.admin.execute(
@@ -1961,6 +2055,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        recette=fabrique.recette(moi.foyer_id),
         aliment_du_foyer=aliment_du_foyer[0],
         aliment=aliment[0],
         plat=part[0],
