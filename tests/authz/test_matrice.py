@@ -377,6 +377,15 @@ def _semaine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _reglage_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : la même réponse dans les deux foyers, chacun pour soi.
+    assert (reponse.status_code, reponse.json()) == (200, {"fill_meals": None})
+
+
+def _reglage_ecrit(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()) == (200, {"fill_meals": {"lunch": True, "dinner": False}})
+
+
 def _frigo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.headers["cache-control"] == "no-store"
@@ -887,6 +896,15 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/week"): Cas(
         lambda _: "/api/v1/me/week", _semaine_chez_moi, _semaine_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/placement-settings"): Cas(
+        lambda _: "/api/v1/me/placement-settings", _reglage_chez_moi, _reglage_chez_moi
+    ),
+    ("PUT", "/api/v1/me/placement-settings"): Cas(
+        lambda _: "/api/v1/me/placement-settings",
+        _reglage_ecrit,
+        _reglage_ecrit,
+        lambda _: {"fill_meals": {"lunch": True, "dinner": False}},
     ),
     ("GET", "/api/v1/me/fridge"): Cas(
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer

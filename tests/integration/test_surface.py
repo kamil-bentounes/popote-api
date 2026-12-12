@@ -496,6 +496,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.frigo_etat(text)": {"authenticated"},
     "public.plat_detail(uuid)": {"authenticated"},
     "public.selection_de_parts(uuid, text, integer)": {"authenticated"},
+    # 0277 (Semaine et Frigo, W11a) : les repas qu'une personne remplit.
+    "public.regle_mes_repas_a_remplir(boolean, boolean)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
