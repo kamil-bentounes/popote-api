@@ -435,6 +435,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mes_preferences(uuid)": {"authenticated"},
     "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
     "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
+    "private.tg_monte_la_version()": set(),
+    "private.tg_complement_change()": set(),
+    "private.appareils_du_foyer(uuid)": set(),
+    "private.verrouille_mon_foyer()": set(),
+    "private.cree_la_cuisine(uuid)": set(),
+    "public.ma_cuisine()": {"authenticated"},
+    "public.regle_un_appareil(text, boolean, integer, integer)": {"authenticated"},
+    "public.regle_le_complement(uuid, integer)": {"authenticated"},
+    "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
+    "public.retire_un_produit(uuid, integer)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
@@ -459,6 +469,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.serie_de(uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
 }
+# Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
+TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
 # `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
@@ -504,6 +516,33 @@ def test_une_table_neuve_ne_donne_rien_a_public_et_force_la_rls_sans_politique(
         "select count(*) from pg_policy where polrelid = %s::regclass", (table,)
     ).fetchone()
     assert politiques == (0,)
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+@pytest.mark.parametrize("role", ROLES)
+def test_une_table_lue_par_le_foyer_ne_donne_que_la_lecture_a_authenticated(
+    table: str, role: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    for privilege in PRIVILEGES_DE_TABLE:
+        attendu = role == "authenticated" and privilege == "select"
+        assert (
+            vrai(admin, "select has_table_privilege(%s, %s::regclass, %s)", role, table, privilege) == attendu
+        ), f"{role} et {privilege} sur {table}"
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+def test_une_table_lue_par_le_foyer_force_la_rls_et_ne_lit_que_le_foyer(
+    table: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    assert vrai(
+        admin, "select relrowsecurity and relforcerowsecurity from pg_class where oid = %s::regclass", table
+    )
+    politiques = admin.execute(
+        "select polcmd, polroles::regrole[]::text[], pg_get_expr(polqual, polrelid) from pg_policy"
+        " where polrelid = %s::regclass",
+        (table,),
+    ).fetchall()
+    assert politiques == [("r", ["authenticated"], "(household_id = current_household())")]
 
 
 @pytest.mark.parametrize("fonction", sorted(EXECUTABLES_PAR))

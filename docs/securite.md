@@ -1937,3 +1937,29 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
+
+### 4.43 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
+
+- **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
+  du foyer (`household_id = current_household()`, forcée). Les quatre écritures sont `security definer`, tiennent le foyer de
+  `current_household()` et jamais d'un paramètre : un produit d'un autre foyer est `produit_introuvable`, comme un produit inconnu.
+- **Correction d'un produit** : `p_patch` n'accepte que huit colonnes (`label`, `unite` en texte sans caractère de contrôle ; les
+  valeurs pour 100 g et `unite_g` en nombres) ; toute autre clé (`household_id`, `version`, `code_barres`) ou un autre type est refusé
+  avant le verrou. Les bornes sont les `CHECK` de 0124 ; un nom déjà pris dans le foyer rend `aliment_existe`.
+- **Version** : `If-Match` porte sur `household_kitchen.version` (0 sans cuisine) ou `aliment.version`. Un déclencheur la monte d'un
+  pas à chaque changement, y compris par l'ancienne appli qui écrit `aliment` en direct, sans suivre la valeur écrite : une écriture
+  directe `version = 1` ne rouvre pas une précondition déjà passée, `version = 2147483647` ne bloque pas les corrections suivantes,
+  et un produit inséré en direct naît à la version 1. La cuisine rend le nom et les protéines de son complément : les changer, en
+  direct ou par `corrige_un_produit`, monte aussi sa version (déclencheur `definer`, après le produit), sans quoi son `ETag` rendrait
+  un `304` périmé ; choisir le complément prend le produit en `for share` et attend donc un renommage en cours.
+- **Verrous** : le foyer (`verrou_du_foyer`, relu sous le verrou : un départ concurrent rend `aucun_foyer`, un foyer changé `40001`),
+  puis le produit, puis la cuisine, puis ses appareils. Le produit passe avant la cuisine, à rebours de l'ordre du plan : l'ancienne
+  appli supprime un produit sans le verrou du foyer, tient sa ligne, puis la clé étrangère `on delete set null` écrit la cuisine ;
+  l'ordre inverse s'interbloquerait avec elle quand on choisit ce produit comme complément. Les courses sont prouvées dans les deux
+  ordres, et l'ordre lui-même par un test qui tient le produit et trouve la cuisine libre (`tests/integration/test_cuisine_du_foyer.py`).
+- **Le complément** : `produit_complement` est rendu avant toute suppression par `retire_un_produit` ; l'ancienne appli, elle, peut
+  encore supprimer ce produit : la cuisine perd son complément et change de version. Elle peut aussi mettre ses protéines à zéro en
+  direct : `corrige_un_produit` le refuse (`complement_sans_proteines`), pas l'écriture directe, qui disparaît avec l'ancienne appli.
+- **Rien d'autre ne bouge** : éteindre un appareil n'écrit pas `session_appliance` (l'équipement d'une session déjà planifiée) ;
+  retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
+- **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
