@@ -3,13 +3,17 @@
 Les fonctions appelées (`0191`) ne sont exécutables que par `popote_api` nu : d'où `base.connexion()`.
 """
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Final, Literal
 from uuid import UUID
 
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, BaseIndisponibleError
+
+# Deux relevés (avant, après) et la passe (15 s) tiennent ensemble sous les 25 s de la route.
+RELEVE_S: Final = 3.0
 
 # Ce que la passe dit d'une ligne ; `retry` la remet en file, ou l'abandonne si l'échéance est trop proche.
 type EtatVoulu = Literal["sent", "retry", "abandoned", "dropped"]
@@ -108,7 +112,11 @@ class FilePush:
         return bool(resultat["efface"])
 
     async def retard(self) -> Retard:
-        ligne = await self._une_ligne("select * from public.push_en_retard()", ())
+        try:
+            async with asyncio.timeout(RELEVE_S):
+                ligne = await self._une_ligne("select * from public.push_en_retard()", ())
+        except TimeoutError as erreur:
+            raise BaseIndisponibleError from erreur
         return Retard(
             due=ligne["due"],
             overdue=ligne["overdue"],
