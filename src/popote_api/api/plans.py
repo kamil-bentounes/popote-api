@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
-from popote_api.domain.plan.computation import MissingDurations, check_before_queueing
+from popote_api.domain.plan.computation import MissingDurations, MissingRecipes, check_before_queueing
 from popote_api.domain.plan.scaling import (
     ApplianceTooSmall,
     DependencyCycle,
@@ -237,7 +237,8 @@ async def _set_crew(member: MembreDuFoyer, parameters: tuple[Any, ...]) -> dict[
         "`409 session_etat_incompatible` (avec `state`) hors des courses et de la session prête ; "
         "`409 entrees_perimees` si le menu ou l'équipage change pendant la demande ; `409 identifiant_pris` "
         "pour un `job_id` qui désigne un autre travail. Un menu qu'aucun calcul ne planifierait est refusé "
-        "sans travail, dans cet ordre : `422 plan_trop_gros` (avec `max_steps`), `409 appareil_manquant` "
+        "sans travail, dans cet ordre : `409 recette_introuvable` (avec les `recipe_ids` qui n'existent "
+        "plus), `422 plan_trop_gros` (avec `max_steps`), `409 appareil_manquant` "
         "(avec `appliance` et `recipe_ids`), `422 appareil_trop_petit` (avec `appliance`, `needed`, "
         "`places`), `422 dependance_en_boucle` (avec `recipe_id` et les `steps` du plan en boucle), puis "
         "`422 durees_manquantes` (avec `steps`, `{recipe_id, rank}` des étapes sans durée)."
@@ -330,6 +331,13 @@ async def _check_inputs(curseur: Curseur, session_id: UUID) -> None:
 
 def _unplannable(refusal: PlanRefusal) -> Exception:
     match refusal:
+        case MissingRecipes():
+            return Probleme(
+                409,
+                "recette_introuvable",
+                "Une recette du menu n'existe plus : retire-la du menu.",
+                extensions={"recipe_ids": list(refusal.recipe_ids)},
+            )
         case PlanTooBig():
             return Probleme(
                 422,

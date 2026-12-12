@@ -378,6 +378,22 @@ class TestRefusal:
         assert jobs_of(fabrique, session) == []
         assert started.jobs == []
 
+    async def test_a_recipe_gone_from_the_base_is_named(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
+    ) -> None:
+        session = kitchen(fabrique)
+        gone = menu_recipe(fabrique, session)
+        roast_on_the_menu(fabrique, session, servings=6)
+        fabrique.admin.execute("delete from public.recipe where id = %s", (gone,))
+
+        response = await request_plan(application, member_of(fabrique, session), session, uuid4())
+
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "recette_introuvable"
+        assert response.json()["recipe_ids"] == [str(gone)]
+        assert jobs_of(fabrique, session) == []
+        assert started.jobs == []
+
     async def test_a_menu_too_big_is_refused_with_its_limit(
         self, application: httpx.AsyncClient, fabrique: Fabrique, started: StartedJobs
     ) -> None:

@@ -55,6 +55,12 @@ class JobFailure(Exception):
         self.code = code
 
 
+class MissingRecipes(PlanRefusal):
+    def __init__(self, recipe_ids: tuple[str, ...]) -> None:
+        super().__init__(recipe_ids)
+        self.recipe_ids = recipe_ids  # dans l'ordre du menu
+
+
 class MissingDurations(PlanRefusal):
     def __init__(self, steps: tuple[tuple[str, int], ...]) -> None:
         super().__init__(steps)
@@ -98,10 +104,13 @@ def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
 
 
 def check_before_queueing(inputs: Mapping[str, Any]) -> None:
-    """Le refus d'un menu qu'aucun calcul ne planifierait : celui de `check_size`, puis `MissingDurations`.
-    La taille, les appareils et les boucles ne lisent aucune durée : une durée manquante y vaut une minute.
-    Des entrées que le calcul ne lirait pas pour une autre raison passent : leur travail échoue en
-    `entree_invalide`."""
+    """Le refus d'un menu qu'aucun calcul ne planifierait : `MissingRecipes`, celui de `check_size`, puis
+    `MissingDurations`. La taille, les appareils et les boucles ne lisent aucune durée : une durée manquante y
+    vaut une minute. Des entrées que le calcul ne lirait pas pour une autre raison passent : leur travail
+    échoue en `entree_invalide`."""
+    gone = tuple(item["recipe_id"] for item in inputs["menu"] if item["recipe"] is None)
+    if gone:
+        raise MissingRecipes(gone)
     try:
         menu = [_retained(item, minutes_if_missing=Decimal(1)) for item in inputs["menu"]]
     except JobFailure:

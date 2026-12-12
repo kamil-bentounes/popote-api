@@ -16,6 +16,7 @@ from popote_api.domain.plan.computation import (
     ErrorCode,
     JobFailure,
     MissingDurations,
+    MissingRecipes,
     check_before_queueing,
     compute,
     compute_within,
@@ -266,6 +267,17 @@ class TestCheckBeforeQueueing:
         last = [(recipe.id, recipe.steps[-1].rank) for recipe in (curry(), gratin())]
         assert refusal.value.steps == tuple(last)
 
+    def test_recipes_gone_from_the_base_are_named_before_any_other_refusal(self) -> None:
+        long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
+        inputs = without_minutes(inputs_of([(curry(), 4), (long, 2), (gratin(), 2)]), 1)
+        inputs["menu"][0]["recipe"] = None
+        inputs["menu"][2]["recipe"] = None
+
+        with pytest.raises(MissingRecipes) as refusal:
+            check_before_queueing(inputs)
+
+        assert refusal.value.recipe_ids == (curry().id, gratin().id)
+
     def test_a_menu_too_big_is_refused_before_its_missing_minutes(self) -> None:
         long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
         with pytest.raises(PlanTooBig):
@@ -292,7 +304,6 @@ class TestCheckBeforeQueueing:
     @pytest.mark.parametrize(
         ("path", "value"),
         [
-            pytest.param(("recipe",), None, id="recette disparue"),
             pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
             pytest.param(("recipe", "steps", 0, "load_type"), None, id="nature manquante"),
         ],
