@@ -1810,3 +1810,22 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   seconde attend et rend `element_introuvable`.
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
+
+### 4.40 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
+
+- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings` et
+  `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y compris pour qui vient de le quitter) et
+  n'appellent que les fonctions de 0294 (§ 4.39) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
+  un champ de plus est un `422`. La matrice d'autorisation couvre les quatre routes : l'autre foyer lit un résumé vide, `404` pour
+  ma chose et pour mon oubli.
+- **Le genre est une liste fermée côté API** : un genre que l'API ne décrit pas est `404 genre_inconnu` avant la base, et n'apparaît
+  pas dans le résumé même si une migration l'a déclaré : il n'est montré qu'avec le code qui sait le décrire. Le motif
+  `[a-z][a-z_]{0,39}` refuse en `422` tout autre texte.
+- **Le curseur** est celui des autres listes (`pagination.py`) : lié à son genre (un curseur d'un autre genre rend
+  `400 curseur_invalide`), sa clé bornée à 200 caractères par la base ; la base ne fait que comparer la clé, jamais l'exécuter.
+- **Oublier** exige `Idempotency-Key` (`RouteIdempotente`) : le double appui n'oublie qu'une fois, et le rejeu tardif est reconnu
+  au-delà des 15 s de l'instantané (§ 4.39). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
+- **Annuler** n'a pas de clé : l'effet est idempotent (un oubli déjà annulé rend encore `204` tant que son instantané vit).
+  L'oubli d'une autre personne, même du foyer, est `404 oubli_introuvable`, comme un oubli inconnu.
+- **Ce qui est rendu tel quel** : les noms de produits et de magasins sont du texte du foyer, jamais interprété ; le front les
+  affiche en texte.
