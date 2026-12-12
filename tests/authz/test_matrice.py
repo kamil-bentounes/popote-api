@@ -505,6 +505,12 @@ def _ligne_remise_a_chaque_fois(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["outcome"] == "set"
 
 
+def _ligne_deja_sortie_du_placard(monde: Monde, reponse: httpx.Response) -> None:
+    # Le placard du monde n'a rien de la ligne : le geste l'atteint et n'a rien à en sortir.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done", "line_key": monde.ligne, "version": 1}
+
+
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
     assert reponse.status_code == 409
@@ -1076,6 +1082,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_changee_chez_un_autre_foyer,
         lambda _: {"recurring": True},
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/at-home-outs"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home-outs",
+        _ligne_deja_sortie_du_placard,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
 }
 

@@ -248,3 +248,11 @@ class RecurringLine(Sortie):
         description="`already_done` : la ligne l'était déjà, ou ne l'était pas ; rien n'a changé."
     )
     shopping_list: ShoppingList
+
+
+class AtHomeOut(Sortie):
+    outcome: Literal["taken_out", "already_done"] = Field(
+        description="`already_done` : le placard n'avait déjà plus l'article ; rien n'a changé."
+    )
+    line_key: str
+    version: int = Field(description="La version de la ligne, que le geste n'écrit pas.")
