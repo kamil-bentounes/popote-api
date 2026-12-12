@@ -20,9 +20,12 @@ from popote_api.domain.plan.computation import (
     check_before_queueing,
     compute,
     compute_within,
+    plan_version,
 )
 from popote_api.domain.plan.exact import NoPlanReason
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
+from popote_api.domain.plan.fusion import merged_from
+from popote_api.domain.plan.model import precedences
 from popote_api.domain.plan.scaling import (
     MAX_PLAN_STEPS,
     ApplianceTooSmall,
@@ -143,6 +146,10 @@ def test_the_plan_is_the_search_on_the_menu_the_session_retained() -> None:
             "cook": placement.cook,
             "start": placement.start,
             "duration": placement.end - placement.start,
+            "depends_on": sorted(
+                {before for before, after in precedences(result.plan.instance) if after == placement.step}
+            ),
+            "origin_step_ids": list(merged_from(placement.step)),
         }
         for placement in sorted(
             result.plan.placements, key=lambda p: (p.start, p.cook is None, p.cook or 0, p.step)
@@ -250,6 +257,58 @@ def without_minutes(inputs: dict[str, Any], *ranks: int) -> dict[str, Any]:
         if read["rank"] in ranks:
             read["minutes"] = None
     return inputs
+
+
+def test_a_posed_step_names_the_steps_it_waits_for() -> None:
+    """Le lancement du four, une dépendance, puis la sortie d'une cuisson : ce que la cuisine attend."""
+    steps = {posed["id"]: posed for posed in compute(inputs_of([(lasagna(), 4)]))["steps"]}
+    assert steps["oven:180:heat"]["depends_on"] == ["oven:180:light"]
+    assert steps["lasagna:5"]["depends_on"] == ["lasagna:4", "oven:180:heat"]
+    assert steps["lasagna:5:exit"]["depends_on"] == ["lasagna:5"]
+    assert steps["lasagna:6"]["depends_on"] == ["lasagna:5:exit"]
+    assert steps["lasagna:1"]["depends_on"] == []
+
+
+def test_a_merged_step_keeps_the_steps_it_merged_and_the_next_ones_wait_for_it() -> None:
+    """Un seul cuisinier émince en une fois les oignons des trois recettes (12 minutes au lieu de 16)."""
+    onion = step(1, HANDS, 4, food="onion", gesture="slice", cut="thin")
+    menu = [(Recipe(name, 2, (onion, step(2, HANDS, 3))), 2) for name in ("a", "b", "c")]
+
+    steps = {posed["id"]: posed for posed in compute(inputs_of(menu, cooks=(1,)))["steps"]}
+
+    merged = "fusion:a:1+b:1+c:1"
+    assert steps[merged]["recipe_ids"] == ["a", "b", "c"]
+    assert steps[merged]["origin_step_ids"] == ["a:1", "b:1", "c:1"]
+    assert [steps[f"{name}:2"]["depends_on"] for name in ("a", "b", "c")] == [[merged]] * 3
+    assert steps["a:2"]["origin_step_ids"] == ["a:2"]
+
+
+class TestPlanVersion:
+    def test_it_is_the_version_the_computation_poses(self) -> None:
+        inputs = inputs_of([(lasagna(), 4), (curry(), 2)])
+        assert plan_version(inputs) == compute(inputs)["version"]
+
+    def test_it_changes_with_a_recipe_corrected_since(self) -> None:
+        inputs = inputs_of([(curry(), 4)])
+        corrected = json.loads(json.dumps(inputs))
+        corrected["menu"][0]["recipe"]["steps"][1]["minutes"] = 12
+        assert plan_version(corrected) != plan_version(inputs)
+
+    @pytest.mark.parametrize(
+        ("path", "value"),
+        [
+            pytest.param(("recipe",), None, id="recette disparue"),
+            pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
+            pytest.param(("recipe", "steps", 0, "minutes"), None, id="durée manquante"),
+        ],
+    )
+    def test_inputs_no_computation_reads_have_none(self, path: tuple[str | int, ...], value: None) -> None:
+        inputs = inputs_of([(curry(), 4)])
+        target: Any = inputs["menu"][0]
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        assert plan_version(inputs) is None
 
 
 class TestCheckBeforeQueueing:
