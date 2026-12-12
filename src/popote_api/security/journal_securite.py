@@ -47,6 +47,10 @@ class Evenement(StrEnum):
     banque_debranchee = "banque_debranchee"
     mail_abandonne = "mail_abandonne"
     role_transfere = "role_transfere"
+    foyer_quitte = "foyer_quitte"
+    membre_retire = "membre_retire"
+    depart_efface = "depart_efface"
+    rappel_depart_envoye = "rappel_depart_envoye"
 
 
 async def journalise(
