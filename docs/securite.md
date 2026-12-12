@@ -1536,6 +1536,20 @@ l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la déb
 dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
 gérer (le joint se reprend, `take_over`).
 
+### La banque : les lectures planifiées et la file de fermeture (voie Banque K6, route `POST /internal/budget/readings`, migration 0204)
+
+Le réveil (`private.budget_reveille_la_lecture`, `pg_cron`) ne porte aucun identifiant : il signe un appel interne avec le secret du coffre et
+ne part que s'il y a du travail, jamais deux fois en 55 s ; ses passes se gardent 30 jours sans connexion ni personne. Les cinq fonctions
+publiques sont à `service_role` seul, les aides `private.*` et la table des passes à personne. La route est signée (`404` sinon), hors du
+relais et hors du contrat ; elle n'ouvre que des transactions de service courtes (`security/lectures.py`, liste fermée de `Base.service()`)
+et n'appelle jamais la banque dans l'une d'elles. Chaque lecture passe par la réservation de K5b2 (`budget_reserve_une_lecture_de_service`),
+qui reste seule juge du créneau, du quota D7 et du blocage : la liste des lectures dues n'est qu'un tri, et un refus ne lit rien. Une passe
+rejouée ou concurrente ne lit donc rien de plus. Sans la personne, aucun en-tête `Psu-*` ne part, jamais, et la lecture s'arrête au coût
+réservé (le solde et une page) en gardant ce qu'elle a lu. La session et les `uid` ne sont déchiffrés qu'en mémoire ; un secret illisible
+fait échouer la lecture ou la fermeture, jamais la passe ; le journal ne porte que des nombres et le nom d'une exception. Une session à
+fermer se prend pour 2 minutes, se ferme sous 5 s, se reprend à 1 h, 6 h, 24 h, et s'efface à `purge_at` même si la banque l'a refusée :
+le consentement expire de lui-même. Le bilan ne rend que des nombres et `cron_alive`.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
@@ -2018,6 +2032,31 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
 - **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
   avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
+### 4.45 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
+
+- **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
+  du foyer (`household_id = current_household()`, forcée). Les quatre écritures sont `security definer`, tiennent le foyer de
+  `current_household()` et jamais d'un paramètre : un produit d'un autre foyer est `produit_introuvable`, comme un produit inconnu.
+- **Correction d'un produit** : `p_patch` n'accepte que huit colonnes (`label`, `unite` en texte sans caractère de contrôle ; les
+  valeurs pour 100 g et `unite_g` en nombres) ; toute autre clé (`household_id`, `version`, `code_barres`) ou un autre type est refusé
+  avant le verrou. Les bornes sont les `CHECK` de 0124 ; un nom déjà pris dans le foyer rend `aliment_existe`.
+- **Version** : `If-Match` porte sur `household_kitchen.version` (0 sans cuisine) ou `aliment.version`. Un déclencheur la monte d'un
+  pas à chaque changement, y compris par l'ancienne appli qui écrit `aliment` en direct, sans suivre la valeur écrite : une écriture
+  directe `version = 1` ne rouvre pas une précondition déjà passée, `version = 2147483647` ne bloque pas les corrections suivantes,
+  et un produit inséré en direct naît à la version 1. La cuisine rend le nom et les protéines de son complément : les changer, en
+  direct ou par `corrige_un_produit`, monte aussi sa version (déclencheur `definer`, après le produit), sans quoi son `ETag` rendrait
+  un `304` périmé ; choisir le complément prend le produit en `for share` et attend donc un renommage en cours.
+- **Verrous** : le foyer (`verrou_du_foyer`, relu sous le verrou : un départ concurrent rend `aucun_foyer`, un foyer changé `40001`),
+  puis le produit, puis la cuisine, puis ses appareils. Le produit passe avant la cuisine, à rebours de l'ordre du plan : l'ancienne
+  appli supprime un produit sans le verrou du foyer, tient sa ligne, puis la clé étrangère `on delete set null` écrit la cuisine ;
+  l'ordre inverse s'interbloquerait avec elle quand on choisit ce produit comme complément. Les courses sont prouvées dans les deux
+  ordres, et l'ordre lui-même par un test qui tient le produit et trouve la cuisine libre (`tests/integration/test_cuisine_du_foyer.py`).
+- **Le complément** : `produit_complement` est rendu avant toute suppression par `retire_un_produit` ; l'ancienne appli, elle, peut
+  encore supprimer ce produit : la cuisine perd son complément et change de version. Elle peut aussi mettre ses protéines à zéro en
+  direct : `corrige_un_produit` le refuse (`complement_sans_proteines`), pas l'écriture directe, qui disparaît avec l'ancienne appli.
+- **Rien d'autre ne bouge** : éteindre un appareil n'écrit pas `session_appliance` (l'équipement d'une session déjà planifiée) ;
+  retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
+- **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 

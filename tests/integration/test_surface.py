@@ -37,6 +37,9 @@ TABLES = [
     "public.chore_resolution",
     "public.chore_resolution_portion",
     "private.push_passe",
+    # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
+    "public.portion_gesture",
+    "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
     "public.goal_change",
@@ -343,6 +346,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_mon_compte(uuid, date)": {"authenticated"},
+    "private.budget_theme_de_pastille(text)": set(),
+    "private.budget_code_d_enseigne(text)": set(),
+    "private.budget_classe_pour_le_foyer(uuid, text, bigint)": set(),
+    "private.budget_classe_pour_soi(uuid, uuid, text, bigint)": set(),
+    "public.budget_propose_une_charge_perso(uuid, uuid)": {"authenticated"},
+    "public.budget_valide_une_suggestion(uuid, text, bigint, text, smallint, smallint)": {"authenticated"},
+    "public.budget_ecarte_une_suggestion(uuid)": {"authenticated"},
+    "public.budget_repond_pour_le_foyer(uuid, text)": {"authenticated"},
+    "public.budget_note_une_avance(uuid, uuid, date, jsonb, text, uuid)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -466,6 +478,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mes_preferences(uuid)": {"authenticated"},
     "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
     "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
+    "private.tg_monte_la_version()": set(),
+    "private.tg_complement_change()": set(),
+    "private.appareils_du_foyer(uuid)": set(),
+    "private.verrouille_mon_foyer()": set(),
+    "private.cree_la_cuisine(uuid)": set(),
+    "public.ma_cuisine()": {"authenticated"},
+    "public.regle_un_appareil(text, boolean, integer, integer)": {"authenticated"},
+    "public.regle_le_complement(uuid, integer)": {"authenticated"},
+    "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
+    "public.retire_un_produit(uuid, integer)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
@@ -499,6 +521,62 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
+    "private.etat_du_frigo(uuid, timestamptz)": set(),
+    "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
+    "private.chose_a_faire_du_foyer(uuid, timestamptz)": set(),
+    # 0276 (Semaine et Frigo, MS4b2) : le frigo, la fiche d'un plat, les parts choisies.
+    "private.parts_du_plat(uuid, uuid, timestamptz)": set(),
+    "public.frigo_etat(text)": {"authenticated"},
+    "public.plat_detail(uuid)": {"authenticated"},
+    "public.selection_de_parts(uuid, text, integer)": {"authenticated"},
+    # 0277 (Semaine et Frigo, W11a) : les repas qu'une personne remplit.
+    "public.regle_mes_repas_a_remplir(boolean, boolean)": {"authenticated"},
+    # 0278 (Semaine et Frigo, W11b) : les faits du placement.
+    "private.donnees_de_placement(uuid, timestamptz, uuid)": set(),
+    "public.placement_etat(uuid)": {"authenticated"},
+    # 0279 (Semaine et Frigo, W11c) : poser un placement, répondre à la bulle.
+    "private.empreinte_d_envoi(jsonb)": set(),
+    "private.affectations(jsonb)": set(),
+    "private.repond_aux_parts_neuves(uuid, timestamptz, timestamptz)": set(),
+    "public.pose_un_placement(uuid, jsonb, timestamptz)": {"authenticated"},
+    "public.repond_au_placement(uuid, text, timestamptz)": {"authenticated"},
+    # 0280 (Semaine et Frigo, W12a) : les plats qu'on peut poser sur un repas.
+    "private.plats_pour_un_repas(uuid, uuid, date, text, timestamptz)": set(),
+    "public.plats_pour_un_repas(date, text, uuid)": {"authenticated"},
+    # 0281 (Semaine et Frigo, W12b) : changer un repas.
+    "private.convives_du_repas(jsonb)": set(),
+    "public.change_un_repas(uuid, date, text, jsonb)": {"authenticated"},
+    # 0282 (Semaine et Frigo, W12c) : déplacer un repas.
+    "private.convives_du_deplacement(jsonb, jsonb)": set(),
+    "public.deplace_un_repas(uuid, jsonb, jsonb)": {"authenticated"},
+    # 0283 (Semaine et Frigo, W15a) : jeter des parts choisies, annuler un geste.
+    "private.fenetre_annuler_un_geste()": set(),
+    "private.parts_du_geste(jsonb)": set(),
+    "private.identifiants_du_geste(jsonb)": set(),
+    "private.ouvre_un_geste(uuid, uuid, uuid, text, bytea, timestamptz)": set(),
+    "private.verrouille_les_parts(uuid, uuid[])": set(),
+    "private.avant_des_parts(uuid[])": set(),
+    "private.note_les_parts(uuid, uuid[], jsonb)": set(),
+    "private.lache_les_cases(uuid, uuid[])": set(),
+    "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
+    "private.purge_des_gestes(timestamptz)": set(),
+    "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.annule_un_geste(uuid)": {"authenticated"},
+    # 0284 (Semaine et Frigo, W15b) : sortir et congeler des parts choisies.
+    "private.parts_ont_change(uuid, uuid, jsonb)": set(),
+    "private.refus_de_sortir(text, text, date, date)": set(),
+    "private.offres_de_repas(uuid, uuid, uuid[], timestamptz)": set(),
+    "private.sort_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.congele_les_parts(uuid, uuid, uuid, uuid, jsonb, boolean, timestamptz)": set(),
+    "public.sort_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.congele_des_parts(uuid, uuid, jsonb, boolean)": {"authenticated"},
+    # 0285 (Semaine et Frigo, W15c) : corriger et retirer des parts choisies.
+    "private.corrige_les_parts(uuid, uuid, jsonb, jsonb, timestamptz)": set(),
+    "private.retire_les_parts(uuid, uuid, jsonb, text, timestamptz)": set(),
+    "public.corrige_des_parts(uuid, jsonb, jsonb)": {"authenticated"},
+    "public.retire_des_parts(uuid, jsonb, text)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
@@ -581,6 +659,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
 }
+# Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
+TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
 # `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
@@ -626,6 +706,33 @@ def test_une_table_neuve_ne_donne_rien_a_public_et_force_la_rls_sans_politique(
         "select count(*) from pg_policy where polrelid = %s::regclass", (table,)
     ).fetchone()
     assert politiques == (0,)
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+@pytest.mark.parametrize("role", ROLES)
+def test_une_table_lue_par_le_foyer_ne_donne_que_la_lecture_a_authenticated(
+    table: str, role: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    for privilege in PRIVILEGES_DE_TABLE:
+        attendu = role == "authenticated" and privilege == "select"
+        assert (
+            vrai(admin, "select has_table_privilege(%s, %s::regclass, %s)", role, table, privilege) == attendu
+        ), f"{role} et {privilege} sur {table}"
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+def test_une_table_lue_par_le_foyer_force_la_rls_et_ne_lit_que_le_foyer(
+    table: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    assert vrai(
+        admin, "select relrowsecurity and relforcerowsecurity from pg_class where oid = %s::regclass", table
+    )
+    politiques = admin.execute(
+        "select polcmd, polroles::regrole[]::text[], pg_get_expr(polqual, polrelid) from pg_policy"
+        " where polrelid = %s::regclass",
+        (table,),
+    ).fetchall()
+    assert politiques == [("r", ["authenticated"], "(household_id = current_household())")]
 
 
 @pytest.mark.parametrize("fonction", sorted(EXECUTABLES_PAR))

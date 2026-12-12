@@ -13,6 +13,7 @@ import logging
 import os
 import socket
 import ssl
+import time
 import tracemalloc
 import zlib
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -650,19 +651,20 @@ async def test_des_regles_hostiles_ne_bloquent_pas_la_boucle(site: LocalSite) ->
     site.replies[target] = Reply()
     gaps: list[float] = []
 
+    # Le temps de calcul du fil de la boucle entre deux tours, non le temps écoulé : un runner chargé
+    # retarde la boucle sans qu'elle calcule, et ce retard ne dit rien du code.
     async def tick() -> None:
-        loop = asyncio.get_running_loop()
         while True:
-            before = loop.time()
+            before = time.thread_time()
             await asyncio.sleep(0)
-            gaps.append(loop.time() - before)
+            gaps.append(time.thread_time() - before)
 
     ticker = asyncio.create_task(tick())
     try:
         assert (await read(site, f"https://{SITE}{target}")).html == HTML
     finally:
         ticker.cancel()
-    assert max(gaps) < 0.1
+    assert max(gaps) < 0.01
 
 
 @pytest.fixture
