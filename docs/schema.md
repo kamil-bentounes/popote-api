@@ -708,3 +708,22 @@ un nom déjà pris (`aliment_label_unique`) rend l'existant au même contenu, si
 comparable, valeurs pour 100 g, unité et poids (pas la source). Rend `{status, created, food}` ; refus `aucun_foyer`,
 `donnees_invalides`. `security definer` (voir l'`id` d'un autre foyer), exécutable par `authenticated` seul. Retour
 arrière : en tête de la migration.
+
+## Les habitudes de la personne (migration 0241, parcours « Aujourd'hui » A10b)
+
+| Objet | Ce qu'il porte |
+|---|---|
+| `habit` | Une habitude : `id` créé par le client, `household_id`, `person_id` (cascade avec le profil), `name` (1 à 80 caractères, sans espace autour ni caractère de contrôle), `times_used`, `last_used_at`, `created_at`. Index unique `habit_nom_unique` : **un nom par personne** (`nom_comparable`). |
+| `habit_item` | De 1 à 6 lignes (`position` de 0 à 5, dans la clé), chacune un instantané de l'aliment à l'enregistrement : `food_id` (`set null` quand l'aliment est retiré), `name`, `mode` (`gram` si l'unité est « g », casse et espaces ignorés, `unit` sinon), `unit_label`, `unit_g`, et `usual_quantity` dans le domaine du dosage : multiple de 5 de 5 à 200 g, ou 1 à 20 pièces d'au plus 5 000 g en tout (`23514` sinon, quel que soit le rôle). |
+
+**RLS par personne**, comme la saisie : la personne lit ses habitudes et leurs lignes, l'autre membre du foyer rien ;
+`authenticated` n'a que `select`. `public.enregistre_une_habitude(p_id, p_name, p_food_ids, p_quantities)` écrit seule :
+aliments de mon foyer, gardés `for key share` jusqu'à leur copie ; total habituel d'au plus 10 000 kcal (arrondi par
+ligne). Rend `{status: 'ok', created, habit_id}` ; le même `id` à moi au même contenu (nom comparable, lignes dans l'ordre)
+la rend, sinon `identifiant_deja_utilise` (le même statut pour l'`id` d'un autre) ; un nom déjà pris la rend au même
+contenu, sinon `habitude_existe` avec son `habit_id`. Refus : `aliment_inconnu` et `quantite_hors_domaine` avec l'`index`
+de la première ligne fautive, `energie_hors_domaine`, `donnees_invalides`, `aucun_foyer`. `note_un_repas` accepte une
+habitude à moi seulement, la garde dans `meal_entry.habit_id` (sans clé étrangère : la garde la fige) et, pour un repas
+noté, compte un usage (`times_used + 1`, `last_used_at`). `export_my_data()` rend les habitudes de la personne avec leurs
+lignes (`habits`). Retour arrière : en tête de la migration. **0244** greffe la même section sur la copie de départ
+(`private.export_de_la_personne`, section `habit`) : les habitudes partent avec le profil.
