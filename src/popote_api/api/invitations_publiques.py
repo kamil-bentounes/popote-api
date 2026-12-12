@@ -1,4 +1,5 @@
-"""`POST /api/v1/invitations/inspections` et `/acceptances` : lire et accepter un lien d'invitation.
+"""`POST /api/v1/invitations/inspections`, `/codes`, `/acceptances` et `/renewal-requests` : lire et accepter
+un lien d'invitation, ou en redemander un à l'hôte.
 
 Publiques (`ROUTES_PUBLIQUES`) : la personne invitée n'a pas encore de compte. Sans `Idempotency-Key` :
 exemption écrite (`docs/normes-api.md`), car sans personne il n'y a pas de clé d'idempotence, et rejouer une
@@ -12,8 +13,9 @@ from typing import Final
 from fastapi import APIRouter, BackgroundTasks, Request, Response
 
 from popote_api.errors import CODE_COMPTE_EXISTANT, Probleme, reponses_erreur
+from popote_api.infra.file_d_envoi import vide_la_file_apres_la_reponse
 from popote_api.relais import ip_de
-from popote_api.routes_publiques import ACCEPTATION, CODES_D_INVITATION, INSPECTION
+from popote_api.routes_publiques import ACCEPTATION, CODES_D_INVITATION, INSPECTION, RENOUVELLEMENT
 from popote_api.schemas.connexion import SessionOuverte
 from popote_api.schemas.invitations import (
     AcceptationDemandee,
@@ -21,6 +23,8 @@ from popote_api.schemas.invitations import (
     CodeDInvitationDemande,
     InspectionDemandee,
     InvitationInspectee,
+    RenouvellementDemande,
+    RenouvellementRecu,
 )
 from popote_api.security.acceptation_invitation import (
     Bloquee,
@@ -44,6 +48,7 @@ from popote_api.security.codes import VIE_DU_CODE_S
 from popote_api.security.connexion import Ouverte
 from popote_api.security.cookie import pose_le_cookie_de_session
 from popote_api.security.empreintes import PoivreAbsentError
+from popote_api.security.renouvellement_de_lien import demande_un_nouveau_lien
 
 journal = logging.getLogger(__name__)
 router = APIRouter(tags=["invitations"])
@@ -52,6 +57,7 @@ INCONNUE: Final = "Ce lien d'invitation n'existe pas."
 TROP_D_ESSAIS: Final = "Trop d'essais. Réessaie plus tard."
 INDISPONIBLE: Final = "L'invitation est momentanément indisponible."
 CODE_INCORRECT: Final = "Code incorrect ou expiré."
+RENOUVELLEMENT_RECU: Final = "Si ce lien existe, la personne qui t'a invité le sait."
 REESSAYER_APRES_S: Final = 2
 MOTS: Final = {
     EtatDuLien.expiree: ("invitation_expiree", "Ce lien d'invitation a expiré."),
@@ -220,3 +226,38 @@ async def accepte_le_lien(
             )
         case _:
             raise _refus_du_lien(resultat)
+
+
+@router.post(
+    RENOUVELLEMENT,
+    operation_id="request_invitation_renewal",
+    summary="Redemander un lien d'invitation",
+    description=(
+        "L'invité dont le lien ne marche plus prévient l'hôte. Un lien connu, ni accepté ni annulé, dont "
+        "l'hôte est encore là et l'adresse gardée, échu depuis moins de sept jours ou encore valable, note "
+        "la demande (l'hôte la lit dans sa liste d'invitations) et met en file au plus un mail à l'hôte par "
+        "24 heures glissantes, envoyé APRÈS la réponse. Tout autre jeton, même mal formé, rend la même "
+        "réponse `202`. Limitée par IP et par jeton : `429`. Sans `Idempotency-Key` (route publique)."
+    ),
+    status_code=202,
+    response_model=RenouvellementRecu,
+    responses={
+        429: {**reponses_erreur(429)[429], **ENTETE_RETRY_AFTER},
+        **reponses_erreur(400, 403, 422, 500, 503),
+    },
+)
+async def redemande_un_lien(
+    corps: RenouvellementDemande, request: Request, taches: BackgroundTasks
+) -> RenouvellementRecu:
+    app = request.app
+    try:
+        resultat = await demande_un_nouveau_lien(
+            app.state.base, app.state.empreintes, app.state.settings, jeton=corps.token, ip=ip_de(request)
+        )
+    except PoivreAbsentError as erreur:
+        raise Probleme(503, "service_indisponible", INDISPONIBLE) from erreur
+    if isinstance(resultat, Bloquee):
+        raise _refus_du_lien(resultat)
+    if resultat.mail is not None:
+        taches.add_task(vide_la_file_apres_la_reponse, app.state.base, app.state.mails, [resultat.mail])
+    return RenouvellementRecu(message=RENOUVELLEMENT_RECU)

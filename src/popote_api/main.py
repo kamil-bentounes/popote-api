@@ -1,5 +1,6 @@
 """La fabrique de l'application. Lancement : `uvicorn --factory popote_api.main:create_app`."""
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Callable
@@ -17,10 +18,13 @@ from popote_api.api import (
     connexion,
     health,
     internes,
+    internes_push,
     invitations_publiques,
     v1,
 )
 from popote_api.config import Env, Settings
+from popote_api.domain.news import NEWS_FILE, latest_news
+from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
 from popote_api.infra.banque_fabrique import construit_la_banque
@@ -28,6 +32,7 @@ from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.mails import cree_envoi_mail
+from popote_api.push.envoi import nouveau_client
 from popote_api.routes_publiques import ROUTES_PUBLIQUES
 from popote_api.security import retour_banque
 from popote_api.security.debit import Debit, LimiteParAdresse
@@ -47,6 +52,7 @@ def _secret(valeur: SecretStr | None) -> str | None:
 def create_app(settings: Settings | None = None, *, horloge: Callable[[], float] = time.monotonic) -> FastAPI:
     # POPOTE_ENV et les autres réglages viennent de l'environnement du processus.
     settings = settings or Settings()  # type: ignore[call-arg]
+    cut_telemetry()
     if settings.json_logs:
         journal.configure()
     base = Base.depuis_dsn(
@@ -58,6 +64,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     empreintes = Empreintes.depuis(settings)
     auth_admin = cree_auth_admin(settings)
     mails = cree_envoi_mail(settings)
+    client_push = nouveau_client()
 
     @asynccontextmanager
     async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
@@ -92,11 +99,18 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             avertissements.warning(
                 "POPOTE_INTERNAL_SECRET absente : toute route /internal/* répond 404 (fermée par défaut)."
             )
+        if not settings.ai.assistant_available:
+            avertissements.warning("Assistant indisponible : aucune clé de modèle.")
+        elif settings.ai.absent_tiers:
+            avertissements.warning(
+                "Clé de modèle absente, palier écarté : %s.", ", ".join(settings.ai.absent_tiers)
+            )
         try:
             await base.ouvre()  # sans attendre de connexion : le démarrage ne dépend pas de la base
             yield
         finally:
             await retour_banque.laisse_finir_les_echanges()
+            await client_push.aclose()
             await base.ferme()
 
     # Le contrat n'est publié ni en prod, ni sous une forme interactive. Pas de redirection de
@@ -128,6 +142,9 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
+    app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
+    app.state.client_push = client_push  # les tests le remplacent par un faux service de push
+    app.state.passe_push = asyncio.Lock()
 
     # Le dernier middleware ajouté est le plus extérieur. De l'extérieur vers l'intérieur : `Identifiant`,
     # `Trace`, `Acces`, `Garde`, `LimiteParAdresse` (un refus de débit ne lit pas le corps), puis les
@@ -148,6 +165,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
 
     app.include_router(health.router)
     app.include_router(internes.router)
+    app.include_router(internes_push.router)
     app.include_router(codes.router)
     app.include_router(cles_publiques.router)
     app.include_router(connexion.router)
