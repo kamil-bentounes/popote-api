@@ -65,7 +65,8 @@ def test_no_route_of_the_settings_world_carries_a_weight() -> None:
 
 def test_the_withdrawn_goal_proposal_route_does_not_come_back() -> None:
     contract = json.loads(OPENAPI_JSON.read_text(encoding="utf-8"))
-    assert [path for path in contract["paths"] if WITHDRAWN_ROUTE.search(path)] == []
+    # Le monde « Foyer et réglages » seul : les suggestions de charge perso du Budget (C15b) restent permises.
+    assert [path for path in settings_world_operations(contract) if WITHDRAWN_ROUTE.search(path)] == []
 
 
 def test_a_weight_hidden_behind_a_reference_or_in_a_query_is_found() -> None:
