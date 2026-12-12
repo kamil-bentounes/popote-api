@@ -13,9 +13,10 @@ from fastapi.responses import JSONResponse
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.placement import FillMeals, PlacementSettings, PlacementSettingsChoice
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
-router = APIRouter(prefix="/me", tags=["placement"])
+router = APIRouter(prefix="/me", tags=["placement"], route_class=RouteIdempotente)
 
 READ_SETTINGS: Final[LiteralString] = (
     "select lunch, dinner from public.meal_fill_setting where person_id = auth.uid()"

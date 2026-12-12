@@ -381,8 +381,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
-  pour la personne connectée seule (`public.regle_mes_repas_a_remplir`, 0277) et le rend en `200`. Un `PUT` : sans
-  `Idempotency-Key`, le rejouer ne change rien.
+  pour la personne connectée seule (`public.regle_mes_repas_a_remplir`, 0277) et le rend en `200`. `Idempotency-Key`
+  obligatoire, comme tout `PUT` d'un `RouteIdempotente` (§ 3.5) ; rejouer le même réglage ne change rien.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
