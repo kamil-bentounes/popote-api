@@ -1,7 +1,7 @@
 """La recherche exacte : une recherche en profondeur sur la grille des minutes, pour les petits menus."""
 
 import pytest
-from _plan_recipes import ALONE, HANDS, curry, step, two_pots
+from _plan_recipes import ALONE, HANDS, curry, rice, slaw, step, two_pots
 
 from popote_api.domain.plan import exact as exact_module
 from popote_api.domain.plan.exact import NoPlanReason, exact_plan
@@ -18,13 +18,7 @@ def nested() -> Instance:
     """Un seul cuisinier ; les deux gestes enchaînés de « slaw » tiennent autour de la sortie du riz si
     elle attend une minute de plus que le plus tôt : 13 minutes, quand des blocs posés au plus tôt en
     prennent 15."""
-    slaw = Recipe("slaw", 2, (step(1, HANDS, 3), step(2, HANDS, 3, chained=True)))
-    rice = Recipe(
-        "rice",
-        2,
-        (step(1, HANDS, 4), step(2, HANDS, 2, chained=True), step(3, ALONE, 2, appliance="plaques")),
-    )
-    return retain([(slaw, 2), (rice, 2)], cooks=(0,), appliances=KITCHEN)
+    return retain([(slaw(), 2), (rice(), 2)], cooks=(0,), appliances=KITCHEN)
 
 
 def drained_together() -> Instance:

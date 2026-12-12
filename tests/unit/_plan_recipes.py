@@ -95,6 +95,18 @@ def two_pots() -> Recipe:
     )
 
 
+def slaw() -> Recipe:
+    return Recipe("slaw", 2, (step(1, HANDS, 3), step(2, HANDS, 3, chained=True)))
+
+
+def rice() -> Recipe:
+    return Recipe(
+        "rice",
+        2,
+        (step(1, HANDS, 4), step(2, HANDS, 2, chained=True), step(3, ALONE, 2, appliance="plaques")),
+    )
+
+
 def bake(name: str, temperature: int | None, servings: int = 2) -> tuple[Recipe, int]:
     """Une préparation de 2 minutes, puis 10 minutes au four ; pour 2, une place."""
     recipe = Recipe(

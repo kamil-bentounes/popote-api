@@ -78,7 +78,24 @@ Sans plan, la réponse dit pourquoi :
 |---|---|
 | `MAX_BLOCKS` | 6 |
 | `HORIZON` | 120 minutes |
-| `UNITS` | 100 000 (environ 0,6 s) |
+| `UNITS` | 250 000 (environ 1,3 s) |
+
+## Les cas de référence
+
+Quarante menus mesurent la recherche (`tests/unit/test_plan_reference.py`) : six écrits à la main (l'exemple
+de la spec avec lasagnes, curry et gratin ; le plan emboîté ; un changement de four ; une fusion ; deux
+cuisiniers ; un appareil goulot) et 34 fabriqués à graine fixe. Une empreinte fige les cas fabriqués ; un cas
+qui fait échouer la recherche reste dans la liste. Deux oracles, propres aux tests, donnent la référence :
+
+- l'oracle de la grille, pour les petits menus (au plus 5 blocs, une dizaine d'étapes de 6 minutes au plus,
+  24 minutes en tout) : il avance minute après minute et essaie de lancer ou non chaque étape prête. Il donne
+  le plus petit `leave` de tous les plans, et la recherche doit l'atteindre ;
+- l'oracle des ordres, pour les menus de 6 à 8 blocs et l'exemple de la spec : il essaie le générateur sur
+  chaque ordre des blocs et chaque choix de fusions. La recherche doit finir à 5 % au plus de son meilleur
+  `leave`, arrondi à la minute du dessus.
+
+`UNITS` vient de ces cas : sur l'un d'eux, les essais du générateur restent à 56 minutes quand 52 sont
+possibles, et seule la recherche exacte, avec 133 000 unités, trouve les 52.
 
 ## Les bornes basses
 
