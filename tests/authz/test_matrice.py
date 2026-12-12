@@ -1001,6 +1001,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_rien_a_accepter,
         _point_sans_place,
         lambda _: {"choice": "pay_more"},
+        avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("POST", "/api/v1/budget/reviews/{month}/validations"): Cas(
