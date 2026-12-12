@@ -32,6 +32,7 @@ CONTROLES = [
         "/api/v1/me/week",
         "/api/v1/me/fridge",
         "/api/v1/me/placement-settings",
+        "/api/v1/me/placement-proposal",
     ],
 )
 async def test_une_lecture_avec_une_session_respecte_son_contrat_en_200_puis_en_304(

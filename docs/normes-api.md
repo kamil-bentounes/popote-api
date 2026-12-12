@@ -372,6 +372,14 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
   pour la personne connectée seule (`public.regle_mes_repas_a_remplir`, 0277) et le rend en `200`. Un `PUT` : sans
   `Idempotency-Key`, le rejouer ne change rien.
+- **La proposition de placement** (plan « Semaine et Frigo » W11b, `api/placement.py`) :
+  `GET /api/v1/me/placement-proposal?dish_id=` (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`, `422` sur un `dish_id`
+  qui n'est pas un UUID) n'écrit rien. Une requête (`public.placement_etat`, 0278) rend les faits du foyer à l'heure de la
+  base ; `domain.placement.place` les place. `state` : `needs_meals` (la personne connectée n'a pas de réglage : rien n'est
+  placé), `ready` ou `nothing_to_place`. `defaults_for` : les autres membres sans réglage (leurs soirs sont remplis sans
+  rien écrire). `assignments` porte les versions à rendre à l'écriture (`slot_version`, `portion_version`) ; `left_free`
+  et `wont_last` (avec `freezable`) comptent par plat ; `horizon` = aujourd'hui + 6 ; `fresh_cursor` est opaque, nul avec
+  `dish_id`. Un plat inconnu ou d'un autre foyer n'a rien à placer, sans dire s'il existe.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
