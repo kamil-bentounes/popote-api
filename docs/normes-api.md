@@ -389,6 +389,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   qui pointe son champ. `public.apprend_un_aliment` (0240) : `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris au
   même contenu (l'existant) ; `409 aliment_existe` qui porte l'existant (`food`) ; `409 identifiant_deja_utilise`, le même
   pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui.
+- **Les habitudes de la personne** (parcours « Aujourd'hui » A10, `api/habitudes.py`) : `GET /api/v1/me/habits?limit&cursor`,
+  liste paginée (§ 3.4), la plus récemment reprise (ou enregistrée) d'abord ; l'autre membre du foyer n'en lit aucune. Une ligne
+  `{food_id, name, unit, step, usual_quantity, available}` est l'instantané de l'enregistrement (`unit` `g` au pas de 5, ou
+  l'unité de l'aliment au pas de 1) ; `available` est faux si l'aliment a été retiré (`food_id` nul) ou a changé d'unité ou de
+  poids, jamais relu « 2 g » au lieu de « 2 pots ». `POST /api/v1/me/habits`, `Idempotency-Key` obligatoire, corps
+  `{id, name, items: [{food_id, usual_quantity}]}` (1 à 6 lignes) : `public.enregistre_une_habitude` (0241) juge chaque ligne
+  selon son aliment, et la route en fait un `422` qui la pointe (`/items/<rang>/food_id`, `/items/<rang>/usual_quantity`, ou
+  `/items` au-delà de 10 000 kcal). `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris aux mêmes lignes (l'existante) ;
+  `409 habitude_existe` qui porte l'existante (`habit`) ; `409 identifiant_deja_utilise`, le même pour l'`id` d'une autre
+  personne. **Écart écrit** : pas de `Location`, une habitude se relit dans la liste.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
