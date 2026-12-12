@@ -821,7 +821,7 @@ code, profil, session, événements. `429` + `Retry-After`.
   écrits après l'effacement (reconnexion avant la suppression d'`auth.users`) gardent leurs clés. Les objets de Storage ne
   sont pas touchés ici.
 - **`DELETE /api/v1/me`** (T14b) : session + réauthentification de moins de 5 minutes (`403 reauthentification_requise`
-  sinon, rien n'est touché). Deux transactions, dans cet ordre : (1) `efface_mes_donnees()` sous la RLS de la personne, dans
+  sinon, rien n'est touché). Deux transactions, dans cet ordre : (1) `efface_mes_donnees()` (depuis 0.4ter F6 : `efface_mes_donnees_avec_bilan()`, § 4.35) sous la RLS de la personne, dans
   SA transaction, validée AVANT (2) `supprime_compte` (client d'administration d'Auth) ; `204` + cookie vidé (`Max-Age=0`,
   mêmes attributs que la pose). Pourquoi deux : Auth supprime `auth.users`, que le profil référence ; tant que l'effacement
   n'est pas validé, cette suppression l'attendrait, et lui attendrait Auth. Écart assumé à B4 (une transaction par
@@ -1728,7 +1728,66 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   personne (rien ne s'y écrit) : fermée juste après, elle l'est après le retrait qu'elle a autorisé.
 - Tests : `test_retirer_un_membre_sql.py`, `test_course_retrait.py`, `test_retrait_http.py`, `test_parite_des_departs.py`, la matrice.
 
-### 4.35 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
+### 4.35 Supprimer son compte : la personne qui reste garde le foyer et est prévenue (0.4ter F6, R6, migration 0251)
+
+- **`public.efface_mes_donnees_avec_bilan()`** (`security definer`, `execute` à `authenticated` seul) : les verrous et les effets de
+  `efface_mes_donnees()` (§ 4.11, S14 : foyer, invitation du foyer, personne ; liens révoqués, `sort_du_foyer`, `efface_le_compte`). La
+  personne restée se lit **sous les verrous**, dans l'ordre de `quitte_le_foyer` (§ 4.30). Le rôle passe à elle par le déclencheur de 0182
+  (§ 4.24), quel que soit le rôle de la personne qui part ; les charges communes encore à régler passent à elle (`sort_du_foyer`, test de
+  parité des trois chemins). Bilan rendu, **sans adresse** : `restant_id`, `partant_first_name`, `seule` (nul sans foyer).
+  `efface_mes_donnees()` garde sa signature et ses droits (`delete_my_account` de l'appli en ligne) : elle appelle la nouvelle et jette le
+  bilan ; l'appli en ligne met donc aussi l'avis en file, la tâche quotidienne l'envoie.
+- **Les mails de la personne effacée partent avec ses données** (`private.efface_les_mails_de`, ceux qui lui sont adressés et ceux qui la
+  citent), sans attendre la suppression du compte Auth qu'une panne peut retarder (`503 suppression_incomplete`) : l'avis de son propre
+  départ du foyer, s'il attend encore, ne garde plus son prénom ; de deux suppressions simultanées, la seconde emporte l'avis que la
+  première lui avait laissé.
+- **L'avis « départ de l'autre »** est mis en file dans la même transaction (annulé avec elle), pour la personne restée, avec le prénom de
+  la personne effacée et une échéance de 7 jours. **`concerned_persons` vide, seule exception de la file** : la personne citée n'a plus de
+  compte, et la cascade de `auth.users` ne doit pas emporter l'avis. Son prénom reste au plus 7 jours dans `params` : effacé à la remise,
+  ou à l'échéance (`dropped`, § 4.25). La clé de dédoublonnage est tirée au hasard : aucun identifiant de la personne
+  effacée ne reste dans la file. Rejouer ne trouve plus de profil : rien de plus en file. Seule dans le foyer, ou déjà sans foyer : pas
+  d'avis.
+- **`DELETE /api/v1/me`** appelle la fonction avec bilan et vide la file **après la réponse** s'il reste quelqu'un. Sur `503
+  suppression_incomplete`, la réponse est une erreur et ses tâches ne tournent pas : l'avis, déjà validé en file, part à la tâche
+  quotidienne. Le contrat ne change pas (la description seule).
+- Tests : `test_suppression_foyer.py`, `test_suppression_route.py` (classe `TestLAvisDeDepart`), `test_suppression_differentielle.py`
+  (l'avis est la seule différence avec l'ancienne `delete_my_account`).
+
+### 4.36 Télécharger ses données (0.4ter F10a et amendement E-A1, migration 0253 ; code : `api/export.py`, `pagination.py`)
+
+- **Ce qui sort** : ce que la base garde de la personne, ni plus ni moins. Ses données (avec un profil,
+  `export_de_la_personne` de § 4.29 ; sans profil, la copie faite au départ, jamais relue des tables : elle doublerait
+  les lignes qui survivent au profil), sa ligne de départ (la personne restée et le responsable par leur identifiant
+  seul), ses sessions, son journal de sécurité, ses clés d'accès, les mails qui lui sont adressés et son adresse.
+  **Jamais un secret ni la donnée d'une autre** : ni l'empreinte d'un jeton, ni la date de la preuve, ni les empreintes
+  HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
+  d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
+  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les données du foyer (GM8) et les photos (F10b)
+  n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
+  rien de l'autre, la matrice d'autorisation.
+- **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
+  d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
+  rendre une liste vide. **L'API seule** : la preuve récente se vérifie dans la route, et PostgREST (`authenticator`)
+  emprunte aussi `authenticated` avec un jeton GoTrue, sans session ni preuve. `private.qui_exporte()` exige donc
+  `session_user = 'popote_api'` (le rôle de connexion, que ni `set role` ni `security definer` ne changent, comme
+  `is_service_role`, 0131) : tout autre rôle de connexion reçoit `42501` (test sur chaque fonction).
+- **Preuve récente (E-A1)** : chaque page exige une preuve de moins de 5 minutes ; au-delà, `403
+  reauthentification_requise`, le front la refait et reprend **au même curseur** (une page est lue seule, sans effet).
+- **Pagination par clé native, pas d'instantané** : une transaction par page. Le curseur porte la clé de la dernière
+  ligne (table et empreinte SHA-256 de la clé primaire, qui tient en 64 caractères quelle que soit la clé ;
+  `(created_at, id)` ; `id`) : une ligne écrite entre deux pages ne décale pas les
+  suivantes, aucune n'est sautée ni répétée. Les sessions se trient par `created_at`, pas par `last_seen_at`, qui avance
+  à chaque requête d'un appareil (test : une session vue entre deux pages). Une ligne écrite pendant le téléchargement
+  peut manquer ou figurer : la description de la route le dit.
+- **Curseur validé, pas signé** (écart au plan, qui prévoyait un HMAC et `422`) : la norme du dépôt (`docs/normes-api.md`
+  § 3.4) s'applique, `400 curseur_invalide`. Le périmètre vient de `auth.uid()`, pas du curseur : un curseur forgé ne
+  déplace la lecture que parmi ses propres lignes. Le nom du tri est par section (`export.<section>`) : le curseur d'une
+  section, ou d'une autre liste, est refusé ; un curseur sur `sortie` ou `compte` aussi.
+- **Lecture sans écriture** : aucun événement, aucune ligne écrite ; le journal de l'appli ne porte aucun contenu.
+- **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
+  en pages de moins de 5 s chacune (test borné).
+
+### 4.37 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
 
 - **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
   chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
@@ -1741,7 +1800,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
 
-### 4.36 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+### 4.38 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
 
 - **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
   davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
@@ -1754,11 +1813,11 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
   écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
   `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
-- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.35) quand Auth est en panne ; « Mains libres »
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.37) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
 
-### 4.37 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
+### 4.39 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
 
 - **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
   du foyer (`household_id = current_household()`, forcée). Les quatre écritures sont `security definer`, tiennent le foyer de
@@ -1784,7 +1843,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
-### 4.38 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
+### 4.40 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
 
 - **Foyer exigé** : les trois routes prennent `PersonneDuFoyer` (`403 aucun_foyer`) ; un départ pendant l'écriture, que la fonction
   voit sous le verrou du foyer, rend aussi `403 aucun_foyer` et n'écrit rien. Le foyer n'est jamais un paramètre : l'autre foyer lit
