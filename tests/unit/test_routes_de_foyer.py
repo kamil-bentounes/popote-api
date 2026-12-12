@@ -15,6 +15,7 @@ DE_COMPTE = "route de compte : une personne sans foyer ouvre des sessions, se r�
 DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mêmes (Budget, invitations)"
 DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
 DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
+DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
 
 # Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
 # Chaque entrée dit pourquoi elle s'en passe.
@@ -31,6 +32,8 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("PATCH", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
     ("GET", "/api/v1/me/passkeys"): DE_COMPTE,
     ("DELETE", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
+    ("GET", "/api/v1/me/export"): DE_SES_DONNEES,
+    ("GET", "/api/v1/me/export/{section}"): DE_SES_DONNEES,
     ("GET", "/api/v1/push-config"): DE_L_APPAREIL,
     ("POST", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
