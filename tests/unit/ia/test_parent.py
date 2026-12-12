@@ -87,7 +87,14 @@ class FakeBranch:
         self.contexts.append(state.get("household_context"))
         if self.error is not None:
             raise self.error
-        return {"answer": Answer(segments=[{"t": "txt", "v": f"réponse de {self.name}"}], action=None)}
+        return {
+            "answer": Answer(
+                segments=[{"t": "txt", "v": f"réponse de {self.name}"}],
+                action=None,
+                mode="normal",
+                back_at=None,
+            )
+        }
 
 
 @dataclass

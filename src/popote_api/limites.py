@@ -26,9 +26,11 @@ PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
 # Le relais coupe l'amont à 30 s (`DELAI_AMONT_MS`) : l'API répond avant, avec sa propre 503, au lieu de
 # laisser le relais rendre la sienne pendant que le travail continue ici.
 DELAI_SECONDES = 25.0
-# Une lecture ou une invention de recette attend le modèle en une seule requête ; le relais l'attend 90 s.
+# Une lecture ou une invention de recette attend le modèle en une seule requête, un tour de l'assistant le
+# diffuse ; le relais les attend 90 s.
 LONG_READING_PATHS = re.compile(
-    r"/api/v1/(recipe-readings|receipt-readings|recipe-inventions|recipe-drafts/[^/]+/adjustments)"
+    r"/api/v1/(recipe-readings|receipt-readings|recipe-inventions|recipe-drafts/[^/]+/adjustments"
+    r"|threads/[^/]+/messages)"
 )
 LONG_READING_SECONDS = 75.0
 ATTENTE_APRES_DELAI = 10  # secondes proposées dans `Retry-After`

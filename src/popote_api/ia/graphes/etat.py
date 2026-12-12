@@ -40,9 +40,17 @@ class ThreadMessage(TypedDict):
     block_ref: BlockRef | None
 
 
+# Ce que la personne voit du service (`trace.Mode`) : complet, réduit, ou au repos faute de maillon.
+AnswerMode = Literal["normal", "reduced", "rest"]
+
+
 class Answer(TypedDict):
+    """`mode` : celui du dernier appel au modèle ; `back_at` (ISO 8601) : le retour d'un maillon, au repos."""
+
     segments: list[Segment]
     action: Go | Ask | None
+    mode: AnswerMode
+    back_at: str | None
 
 
 def keep_latest(current: list[ThreadMessage], new: list[ThreadMessage]) -> list[ThreadMessage]:

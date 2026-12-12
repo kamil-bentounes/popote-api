@@ -472,6 +472,33 @@ fait son temps.
 - **Les écrans** (`GET /assistant/ecrans?q=`) : la recherche du catalogue (`ecrans.yaml`) sans modèle, pour
   la palette ; une personne sans foyer y a les écrans de son compte. L'autre membre remplit `$id`.
 
+## Le flux des messages
+
+`POST /threads/{id}/messages` (I9b, `api/threads.py`, `ia/sse.py`, `ia/assistant.py`) : un tour de
+l'assistant, rendu en `text/event-stream`.
+
+- **Avant le flux** : 8 tours par minute et par personne (`TOURS`, `429`, par dépendance) ; un message de plus
+  de 2000 caractères, `422 message_trop_long` ; l'interrupteur coupé ou aucune clé de modèle,
+  `503 assistant_indisponible`. Le contexte (prénoms, rôle, jour) se lit sous la RLS de la personne, dont la
+  transaction se valide avant le premier octet. `fil.open_turn` prend ensuite le bail : un tour en cours,
+  `409 fil_occupe` ; le même `turn_id` avec un autre corps (l'empreinte couvre `text`, `screen`, `target`),
+  `422 cle_idempotence_reutilisee` ; avec le même corps après la fin, la réponse gardée en JSON, sans modèle.
+- **Les événements** : `fil` (`turn_id`), `etat` `pense`, `etat` `outil` (les noms des outils lus), `texte`
+  (les segments de la réponse), `limite` (`back_at`) quand l'assistant passe au repos, puis `fin` (le
+  `TurnReply` gardé). `erreur` clôt un tour sans réponse, une seule fois, avec un code seulement (`panne`,
+  `delai`, `fil_perdu`) : ni le texte d'un fournisseur ni le message d'une exception, dont seul le
+  type va au journal. Le message d'un tour coupé est repris par le tour suivant.
+- **Les délais** : un commentaire `: battement` toutes les 15 s tient la connexion ; le tour a 70 s
+  (`delai`), sous le délai de 75 s de cette route (`limites.py`), lui-même sous le relais de 90 s du front.
+- **La coupure** : le graphe tourne dans une tâche à part, que le flux lit par une file. Un client qui part
+  (ou le délai de la route) annule cette tâche ; la réponse l'attend à l'abri de l'annulation, et le tour se
+  ferme `coupure`. Si la fermeture échoue, le bail expire seul en 90 s.
+- **Le miroir publié au démarrage** : sans `ia_chaine_maillon` ni `ia_maillon_limite`, les limites des
+  maillons ne se comptent pas. Le cycle de vie publie donc `llm-config.yaml` en tâche de fond (30 s au plus) ;
+  un échec se dit au journal sans empêcher l'API de démarrer.
+- **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
+  encore au graphe ; le pré-contrôle `429 limite_assistant` et `remaining_today` viennent avec I4b.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,

@@ -7,8 +7,10 @@ courte. La réservation de maillon et celle de dépense (`quota.py`) ne sont jam
 dépense refuse, l'appelant rend la réservation de maillon en la réglant à zéro.
 """
 
+import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -33,6 +35,11 @@ select maillon, etat, jusqu_a, depuis, motif, marge, fin_du_jour, maintenant, co
   from private.ia_route_etat(%s, %s)
 """
 RESTORE = "select private.ia_maillon_retablit(%s) as restored"
+
+# Le démarrage n'attend pas la publication : elle a ce délai pour aboutir, en tâche de fond.
+PUBLISH_SECONDS = 30.0
+
+logger = logging.getLogger(__name__)
 
 
 class PublishOutcome(StrEnum):
@@ -167,6 +174,16 @@ async def publish(base: Base, config: LlmConfig) -> PublishOutcome:
         (config.config_version, fingerprint(config), Jsonb(_chain_rows(config)), Jsonb(_limit_rows(config))),
     )
     return PublishOutcome(row["outcome"])
+
+
+async def publish_at_startup(base: Base, config: LlmConfig) -> None:
+    """Le démarrage ne dépend pas de la base : un échec se dit au journal, et le miroir publié par le
+    processus précédent reste en place jusqu'au démarrage suivant."""
+    try:
+        async with asyncio.timeout(PUBLISH_SECONDS):
+            await publish(base, config)
+    except Exception:
+        logger.warning("Le miroir des chaînes de l'assistant n'est pas publié.", exc_info=True)
 
 
 async def reserve(base: Base, link: str, units: Mapping[LimitUnit, int]) -> Granted | Refused:

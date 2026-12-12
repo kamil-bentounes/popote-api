@@ -149,7 +149,8 @@ def navigation_branch(
                 segments = _text(question)
             case _:
                 segments = _text(_NOT_FOUND)
-        return {"answer": Answer(segments=segments, action=action)}
+        # Le bouton vient du catalogue, sans modèle pour le dire : la réponse est complète.
+        return {"answer": Answer(segments=segments, action=action, mode="normal", back_at=None)}
 
     return navigate
 

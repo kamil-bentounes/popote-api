@@ -34,7 +34,7 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
-from popote_api.ia.graphes.etat import Answer, Difficulty, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
 from popote_api.ia.outils.outil import Destination, ToolContext
@@ -121,6 +121,9 @@ class AnswerState(TypedDict, total=False):
     withdrawn: int
     correcting: bool
     destination: Destination | None
+    # Le mode du dernier appel au modèle ; `back_at` : le retour d'un maillon quand la chaîne est au repos.
+    mode: AnswerMode
+    back_at: str | None
     issue: AnswerIssue | None
 
 
@@ -199,6 +202,7 @@ def build_answer_branch(
     branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel."""
     system = PROMPT_PATH.read_text(encoding="utf-8")
     tools = registry.tools_for(GRAPH)
+    tool_names = frozenset(tool.name for tool in tools)
 
     def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
         message = result.as_message()
@@ -269,8 +273,15 @@ def build_answer_branch(
         )
         model_calls += 1
         match outcome:
-            case Served(value=result, link=link):
-                return served(state, turn, result, link) | {"model_calls": model_calls}
+            case Served(value=result, link=link, mode=mode):
+                return served(state, turn, result, link) | {"model_calls": model_calls, "mode": mode.value}
+            case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
+                rest: AnswerState = {
+                    "model_calls": model_calls,
+                    "mode": "rest",
+                    "back_at": None if back_at is None else back_at.isoformat(),
+                }
+                return rest | {"issue": "ok" if correcting else "quota"}
             case _ if correcting:
                 return {"model_calls": model_calls, "issue": "ok"}
             case Restart():
@@ -285,8 +296,6 @@ def build_answer_branch(
                 }
             case Declined():
                 return {"model_calls": model_calls, "issue": "refus_modele"}
-            case Unavailable(reason=UnavailableReason.LIMIT):
-                return {"model_calls": model_calls, "issue": "quota"}
             case Unavailable():
                 return {"model_calls": model_calls, "issue": "panne"}
 
@@ -296,6 +305,14 @@ def build_answer_branch(
         if tool_calls > MAX_TOOL_CALLS:
             return {"issue": "limite_du_tour"}
         turn = runtime.context
+        # Le nom d'un outil du registre, jamais un texte du modèle : le front en fait son libellé.
+        runtime.stream_writer(
+            {
+                "event": "etat",
+                "etat": "outil",
+                "outils": [call.name for call in requested if call.name in tool_names],
+            }
+        )
         outcomes = await registry.run_all(GRAPH, requested, turn.tools)
         results = Message(
             Role.USER,
@@ -376,6 +393,13 @@ def build_answer_branch(
             )
         )
         said = pseudonyms.unmask(result.get("said", ""))
-        return {"answer": Answer(segments=_segments(said, issue, destination), action=action)}
+        return {
+            "answer": Answer(
+                segments=_segments(said, issue, destination),
+                action=action,
+                mode=result.get("mode", "normal"),
+                back_at=result.get("back_at"),
+            )
+        }
 
     return answer

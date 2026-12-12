@@ -56,7 +56,11 @@ class Recorder:
 
     async def __call__(self, state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         self.contexts.append(state["household_context"])
-        return {"answer": Answer(segments=[{"t": "txt", "v": "c'est noté"}], action=None)}
+        return {
+            "answer": Answer(
+                segments=[{"t": "txt", "v": "c'est noté"}], action=None, mode="normal", back_at=None
+            )
+        }
 
 
 @dataclass

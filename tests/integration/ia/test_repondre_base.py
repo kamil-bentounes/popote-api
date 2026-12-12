@@ -151,6 +151,8 @@ async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer
     assert answer == {
         "segments": [{"t": "txt", "v": "Je regarde tout. Ton frigo a de la farine."}],
         "action": None,
+        "mode": "normal",
+        "back_at": None,
     }
 
 

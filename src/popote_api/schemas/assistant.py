@@ -1,13 +1,14 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), et un tour de l'assistant (I9b). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
 from pydantic import Field
 
+from popote_api.domain.moment import Repas
 from popote_api.formats import Montant
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
@@ -153,3 +154,54 @@ class Thread(Sortie):
     )
     pending_block: PendingBlock | None
     last_turn: LastTurn | None = Field(description="`null` tant qu'aucun tour n'a commencé.")
+
+
+MAX_MESSAGE_LENGTH: Final = 2000
+
+
+class TurnTarget(Entree):
+    """Le moment que l'écran d'accueil affiche quand la personne parle."""
+
+    day: date
+    meal: Repas
+    portion_id: UUID | None = Field(description="`null` quand aucun plat n'est prévu.")
+
+
+class TurnRequest(Entree):
+    turn_id: UUID = Field(
+        description="Créé par l'écran pour ce tour. Le renvoyer avec le même corps reprend le même tour : "
+        "fini, sa réponse gardée revient en JSON ; coupé, il reprend sans doubler le message."
+    )
+    text: str = Field(
+        min_length=1, description=f"{MAX_MESSAGE_LENGTH} caractères au plus : `422 message_trop_long`."
+    )
+    screen: ScreenId = Field(description="L'écran d'où la personne parle.")
+    target: TurnTarget | None = Field(default=None, description="Absente hors de l'écran d'accueil.")
+
+
+class GoAction(Sortie):
+    type: Literal["go"]
+    screen: str = Field(description="Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.")
+    title: str
+    params: dict[str, str | int]
+
+
+class AskAction(Sortie):
+    type: Literal["ask"]
+    question: str
+    choices: list[GoAction] = Field(description="Deux écrans au plus, le plus probable d'abord.")
+
+
+class TurnReply(Sortie):
+    """La réponse d'un tour : l'événement `fin` du flux, et le corps d'un rejeu du même `turn_id`."""
+
+    turn_id: UUID
+    segments: list[Segment]
+    action: Annotated[GoAction | AskAction, Field(discriminator="type")] | None = Field(
+        description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
+    )
+    mode: Literal["normal", "reduced", "rest"] = Field(
+        description="`reduced` : servi par un modèle plus léger ; `rest` : l'assistant se repose jusqu'à "
+        "`back_at`. Jamais une erreur."
+    )
+    back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")

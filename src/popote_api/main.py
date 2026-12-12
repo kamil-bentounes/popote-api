@@ -24,6 +24,8 @@ from popote_api.api import (
 )
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
+from popote_api.ia import maillons
+from popote_api.ia.assistant import build_assistant
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.telemetrie import cut_telemetry
@@ -69,6 +71,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     auth_admin = cree_auth_admin(settings)
     mails = cree_envoi_mail(settings)
     client_push = nouveau_client()
+    catalogue = load_catalogue()
+    assistant = build_assistant(settings.ai, llm_config, catalogue)
 
     @asynccontextmanager
     async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
@@ -109,10 +113,19 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             avertissements.warning(
                 "Clé de modèle absente, palier écarté : %s.", ", ".join(settings.ai.absent_tiers)
             )
+        publication = None
         try:
             await base.ouvre()  # sans attendre de connexion : le démarrage ne dépend pas de la base
+            if assistant is not None and settings.database_url is not None:
+                # Les limites des maillons ne se comptent en base qu'une fois le miroir publié.
+                publication = asyncio.create_task(maillons.publish_at_startup(base, llm_config))
             yield
         finally:
+            if publication is not None:
+                publication.cancel()
+                await asyncio.wait([publication])
+            if assistant is not None:
+                await assistant.aclose()
             await retour_banque.laisse_finir_les_echanges()
             await client_push.aclose()
             await base.ferme()
@@ -132,7 +145,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     )
     app.state.settings = settings
     app.state.llm_config = llm_config
-    app.state.catalogue = load_catalogue()
+    app.state.catalogue = catalogue
+    app.state.assistant = assistant  # `None` sans clé de modèle ; les tests y posent un modèle simulé
     app.state.base = base
     app.state.empreintes = empreintes
     app.state.debit = Debit(horloge)

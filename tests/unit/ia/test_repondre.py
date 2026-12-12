@@ -76,6 +76,7 @@ class Router:
 
     steps: list[Step]
     clock: "Clock | None" = None
+    mode: Mode = Mode.NORMAL
     requests: list[Request] = field(default_factory=list)
 
     async def complete(self, request: Request) -> Any:
@@ -90,7 +91,7 @@ class Router:
         events = [event async for event in GuardedClient(model, request.member_names).stream(call)]
         result = events[-1]
         assert isinstance(result, Result)
-        return Served(result, LINK, Mode.NORMAL, attempts=1)
+        return Served(result, LINK, self.mode, attempts=1)
 
 
 @dataclass
@@ -350,6 +351,35 @@ async def test_un_modele_indisponible_ou_qui_refuse_a_sa_phrase(
 
     assert text_of(answer) == expected
     assert answer["action"] is None
+
+
+@pytest.mark.parametrize("mode", [Mode.NORMAL, Mode.REDUCED])
+async def test_la_reponse_dit_le_mode_du_modele_qui_l_a_servie(mode: Mode) -> None:
+    answer = await Turn(Router([calls("lire_ma_journee"), reply("Voilà.")], mode=mode)).play("ma journée ?")
+
+    assert (answer["mode"], answer["back_at"]) == (mode, None)
+
+
+async def test_une_limite_qui_tombe_en_route_met_la_reponse_au_repos_jusqu_a_son_retour() -> None:
+    back_at = datetime(2026, 11, 21, 5, tzinfo=UTC)
+    router = Router(
+        [calls("lire_ma_journee"), Unavailable("repondre_outils", UnavailableReason.LIMIT, back_at)]
+    )
+
+    answer = await Turn(router).play("ma journée ?")
+
+    assert (answer["mode"], answer["back_at"]) == (Mode.REST, back_at.isoformat())
+
+
+async def test_une_panne_sans_limite_laisse_le_mode_du_dernier_modele_servi() -> None:
+    router = Router(
+        [calls("lire_ma_journee"), Unavailable("repondre_outils", UnavailableReason.OUTAGE, None)],
+        mode=Mode.REDUCED,
+    )
+
+    answer = await Turn(router).play("ma journée ?")
+
+    assert (answer["mode"], answer["back_at"]) == (Mode.REDUCED, None)
 
 
 async def test_ce_qui_est_deja_dit_reste_quand_la_limite_tombe_en_route() -> None:
