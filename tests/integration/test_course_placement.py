@@ -59,9 +59,8 @@ class Foyer:
 
     async def regle(self, personne: UUID, *, dinner: bool) -> None:
         corps = {"fill_meals": {"lunch": False, "dinner": dinner}}
-        reponse = await self.client.put(
-            SETTINGS, json=corps, headers=cookie(self.fabrique.session(personne)) | ECRITURE
-        )
+        entetes = cookie(self.fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'}
+        reponse = await self.client.put(SETTINGS, json=corps, headers=entetes)
         assert reponse.status_code == 200, reponse.text
 
     async def propose(self, personne: UUID) -> dict[str, Any]:
