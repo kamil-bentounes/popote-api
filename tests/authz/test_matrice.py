@@ -152,6 +152,14 @@ def _suppression_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert str(monde.moi.id) not in reponse.text
 
 
+def _depart_d_une_personne_seule(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : chacun vise son propre foyer, où il est seul ; le départ chez deux est éprouvé par
+    # `tests/integration/test_depart_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "seule_dans_le_foyer"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _reauth_refusee(monde: Monde, reponse: httpx.Response) -> None:
     # Route « de soi » : une demande de code inconnue n'est celle de personne, chez moi comme chez l'autre.
     assert reponse.status_code == 403
@@ -628,6 +636,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/household-departure"): Cas(
+        lambda _: "/api/v1/me/household-departure", _depart_d_une_personne_seule, _depart_d_une_personne_seule
     ),
     ("GET", "/api/v1/me/sessions"): Cas(
         lambda _: "/api/v1/me/sessions", _sessions_chez_moi, _sessions_chez_un_autre_foyer
