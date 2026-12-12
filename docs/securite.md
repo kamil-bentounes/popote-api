@@ -1824,3 +1824,12 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   un jeton qu'on détient déjà est éligible.
 - **Rien du jeton n'est gardé.** Il voyage dans le corps (`repr=False`), jamais dans l'adresse ; ni lui ni son empreinte
   n'entrent dans un journal, dans `mail_outbox`, `security_event` ou `login_throttle` (seul le HMAC du poivre y est).
+
+### 4.38 La passe d'envoi push et sa route interne (notifications N5a et N5b ; code : `push/passe.py`, `infra/push_file.py`, `api/internes_push.py`)
+
+- **Hors transaction.** Chaque ligne est prise par une transaction courte, validée avant l'appel au service de push ; l'envoi ne tient ni verrou ni connexion. La file n'est lisible que par des fonctions `security definer` réservées à `popote_api` nu (`base.connexion()`, liste fermée de `test_architecture.py`).
+- **Au moins une fois, jamais en boucle.** Une ligne coupée avant son envoi est rendue ; coupée pendant, elle est classée `retry` (l'essai est consommé) ; un processus tué la laisse reprendre après `claimed_until` (2 minutes). La prise abandonne une ligne dont l'échéance est passée, ou prise douze fois.
+- **Bornes.** Cinq envois simultanés, 50 lignes et 15 s par passe, nettoyage compris ; une passe à la fois par conteneur (un appel concurrent ne fait que relever la file) ; les relevés de la file sont bornés à 3 s : la route rend la main sous ses 25 s (`503 base_indisponible` si la base ne répond pas).
+- **Ce qui sort.** La route est signée (`404` sinon, § 3.10 des normes) et hors contrat ; sa réponse ne contient que des nombres. Ni l'adresse, ni les clés de l'abonné, ni la clé VAPID n'entrent dans un journal (`repr=False` sur la ligne, la passe ne journalise que le nom d'un type d'erreur).
+- **Un rejeu.** Une requête signée rejouée dans la fenêtre de 300 s ne renvoie rien : l'état de chaque ligne est relu en base sous `skip locked`.
+- **L'interrupteur.** `POPOTE_PUSH_ACTIF=false` coupe l'envoi : la route rend `503 push_indisponible` sans rien prendre.
