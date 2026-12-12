@@ -342,6 +342,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_annule_une_avance(uuid)": {"authenticated"},
     "public.budget_rembourse_une_avance(uuid)": {"authenticated"},
     "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
+    "private.budget_reconnait_un_double_paiement(uuid, uuid[])": set(),
+    "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
@@ -427,12 +429,27 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
+    "private.jour_de_paris(timestamptz)": set(),
+    "private.durees_de_garde()": set(),
+    "private.jour_limite(text, text, date, date, date)": set(),
+    "private.plat_par_defaut(uuid, uuid, uuid, text, date)": set(),
+    "private.cuisson_acceptable(date)": set(),
+    "private.recette_se_congele(uuid)": set(),
+    "private.congelabilite_du_plat(uuid, date, date)": set(),
+    "private.tg_portion_a_avant_le_donnee()": set(),
+    "private.tg_portion_z_avant_le()": set(),
+    "private.tg_portion_zz_version()": set(),
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
+    # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
+    "private.journee_de(uuid, date)": set(),
+    "private.serie_de(uuid, date)": set(),
+    "private.moment_du_repas(date, text)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
