@@ -42,6 +42,7 @@ TABLES = [
     "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
+    "public.goal_change",
 ]
 
 I7 = ", integer" * 7
@@ -363,6 +364,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_virement_lu(uuid, uuid, uuid, timestamptz)": set(),
     "public.budget_annonce_le_virement(uuid, integer)": {"authenticated"},
     "public.budget_retire_l_annonce(uuid, integer)": {"authenticated"},
+    "private.budget_marque_annonce(uuid, text)": set(),
+    "private.budget_rend_au_classement(uuid, uuid, uuid[])": set(),
+    "private.budget_mois_du_virement_perso(date)": set(),
+    "private.budget_rapprochement_par_libelle()": set(),
+    "private.budget_rapproche_un_virement_perso(uuid, uuid, uuid[])": set(),
+    "public.budget_attend_le_credit(text, date)": {"authenticated"},
+    "public.budget_repond_au_lien(uuid, text)": {"authenticated"},
     "public.budget_rappelle_le_virement(uuid)": {"authenticated"},
     "public.budget_demarre()": {"authenticated"},
     "public.budget_pose_une_place(uuid, text)": {"authenticated"},
@@ -387,6 +395,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
     "private.budget_reconnait_un_double_paiement(uuid, uuid[])": set(),
     "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
+    "private.budget_le_joint(uuid, timestamp with time zone)": set(),
+    "private.budget_point_du(uuid, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_reste(uuid, date, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_point(uuid, date, timestamp with time zone)": set(),
+    "private.budget_parts_du_manque(public.budget_month, bigint, uuid)": set(),
+    "public.budget_lit_le_point(date)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
@@ -632,6 +646,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    # Les objectifs datés (0301) : la personne règle et lit les siens par deux fonctions, rien d'autre.
+    "private.bornes_des_objectifs()": set(),
+    "private.jour_d_effet(timestamptz, boolean)": set(),
+    "private.objectif_de(uuid, date)": set(),
+    "public.mes_objectifs()": {"authenticated"},
+    "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
