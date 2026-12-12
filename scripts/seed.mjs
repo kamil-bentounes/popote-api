@@ -13,6 +13,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { readFileSync } from 'node:fs'
 import { config } from 'dotenv'
+import { allergensOf, readCiqualFoods, readRules } from './allergens.mjs'
 
 const prod = process.argv.includes('--prod')
 // `override: true` est indispensable : vite-node charge `.env` de lui-même
@@ -102,5 +103,20 @@ if (poids.length < c.unit_weight.length) {
   const manquants = c.unit_weight.filter(u => !parCode[u.ciqual_code]).map(u => u.label)
   console.warn(`  ⚠️  ${manquants.length} poids sans aliment : ${manquants.join(', ')}`)
 }
+
+// Les allergènes déduits des noms (scripts/allergens.mjs). Tous les aliments CIQUAL sont relus : PostgREST
+// rend au plus 1000 lignes par requête, d'où la pagination.
+const foodIdByCode = {}
+for (let start = 0; ; start += 1000) {
+  const { data, error } = await db.from('food').select('id, source_code').eq('source', 'ciqual')
+    .order('id').range(start, start + 999)
+  if (error) throw error
+  for (const food of data) foodIdByCode[food.source_code] = food.id
+  if (data.length < 1000) break
+}
+const allergenRules = readRules()
+await charger('food_allergen',
+  readCiqualFoods().map(food => ({ food_id: foodIdByCode[food.code], ...allergensOf(food, allergenRules) })),
+  'food_id')
 
 console.log('\nTerminé.\n')

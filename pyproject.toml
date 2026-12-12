@@ -32,7 +32,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13", "pip-audit>=2.7", "schemathesis==4.32.7", "hypothesis==6.170.13", "types-pyyaml==6.0.12.20260906"]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13", "pip-audit>=2.7", "schemathesis==4.32.7", "hypothesis==6.170.13", "types-pyyaml==6.0.12.20260906", "pytest-xdist>=3.6"]
 
 [build-system]
 requires = ["hatchling"]
@@ -66,6 +66,7 @@ strict_config = true
 markers = [
   "integration: demande la base Supabase locale",
   "oasdiff: demande le binaire oasdiff (variable OASDIFF) ; tourne dans le job contrat de la CI",
+  "perf: mesure une durée sur un gros volume ; toujours avec `integration` (`-m perf` la joue seule)",
 ]
 
 [tool.ruff]
