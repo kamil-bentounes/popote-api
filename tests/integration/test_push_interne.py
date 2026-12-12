@@ -3,13 +3,15 @@
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 
 import httpx
+import psycopg
 import pytest
 from _abonne import Abonne
 from _client import application_de_test, client_de
+from _connexions import DSN_ADMIN
 from _fabrique import Fabrique, Personne
 from _vapid import paire_vapid
 from fastapi import FastAPI
@@ -116,6 +118,13 @@ async def appel(app: FastAPI, en_tetes: dict[str, str], corps: bytes = b"") -> h
         return await client.post(ROUTE, headers=en_tetes, content=corps)
 
 
+def nombres(reponse: httpx.Response) -> dict[str, int]:
+    """La réponse sans `cron_alive`, que `TestLeReveil` éprouve à part."""
+    corps: dict[str, int] = reponse.json()
+    del corps["cron_alive"]
+    return corps
+
+
 class TestLaSignature:
     @pytest.mark.parametrize(
         "en_tetes",
@@ -151,12 +160,12 @@ class TestLaSignature:
 
         reponse = await appel(application(), en_tetes, b"{}")
 
-        assert reponse.json() == RIEN | {"sent": 1}
+        assert nombres(reponse) == RIEN | {"sent": 1}
         assert len(service.recues) == 1
 
 
 class TestLaPasse:
-    async def test_elle_envoie_et_ne_rend_que_des_nombres(
+    async def test_elle_envoie_et_ne_rend_que_des_nombres_et_l_etat_du_reveil(
         self,
         application: Callable[..., FastAPI],
         service: ServiceDePush,
@@ -172,7 +181,8 @@ class TestLaPasse:
         reponse = await appel(application(), signee())
 
         assert reponse.status_code == 200
-        assert reponse.json() == RIEN | {"sent": 1, "expired": 1}
+        assert type(reponse.json()["cron_alive"]) is bool
+        assert nombres(reponse) == RIEN | {"sent": 1, "expired": 1}
         identifiants = (abonnement_de_sam, abonnement_de_lea, pour_sam, pour_lea, sam.id, lea.id)
         assert not [secret for secret in (*map(str, identifiants), adresse_de_sam) if secret in reponse.text]
 
@@ -186,9 +196,9 @@ class TestLaPasse:
         premiere = await appel(app, en_tetes)
         rejeu = await appel(app, en_tetes)
 
-        assert premiere.json() == RIEN | {"sent": 1}
+        assert nombres(premiere) == RIEN | {"sent": 1}
         assert rejeu.status_code == 200
-        assert rejeu.json() == RIEN
+        assert nombres(rejeu) == RIEN
         assert len(service.recues) == 1
         assert ligne_de_la_file(fabrique, identifiant) == {
             "state": "sent",
@@ -207,8 +217,8 @@ class TestLaPasse:
         premiere = await appel(app, signee())
         seconde = await appel(app, signee())
 
-        assert premiere.json() == RIEN | {"sent": passe.LIGNES_MAX, "remaining": 10}
-        assert seconde.json() == RIEN | {"sent": 10}
+        assert nombres(premiere) == RIEN | {"sent": passe.LIGNES_MAX, "remaining": 10}
+        assert nombres(seconde) == RIEN | {"sent": 10}
         assert len(service.recues) == passe.LIGNES_MAX + 10
 
     async def test_overdue_est_lu_avant_la_passe_qui_vide_la_file(
@@ -223,7 +233,7 @@ class TestLaPasse:
 
         reponse = await appel(application(), signee())
 
-        assert reponse.json() == RIEN | {"sent": 1, "overdue": 1}
+        assert nombres(reponse) == RIEN | {"sent": 1, "overdue": 1}
 
     async def test_abandoned_compte_aussi_les_abandons_de_la_passe(
         self, application: Callable[..., FastAPI], service: ServiceDePush, fabrique: Fabrique, sam: Personne
@@ -240,7 +250,7 @@ class TestLaPasse:
 
         reponse = await appel(application(), signee())
 
-        assert reponse.json() == RIEN | {"abandoned": 1}
+        assert nombres(reponse) == RIEN | {"abandoned": 1}
         assert service.recues == []
 
     async def test_un_appel_pendant_une_passe_releve_la_file_sans_attendre(
@@ -258,8 +268,8 @@ class TestLaPasse:
             seconde = await appel(app, signee())
         service.ouvert.set()
 
-        assert seconde.json() == RIEN | {"remaining": 20 - passe.TRAVAILLEURS}
-        assert (await premiere).json() == RIEN | {"sent": 20}
+        assert nombres(seconde) == RIEN | {"remaining": 20 - passe.TRAVAILLEURS}
+        assert nombres(await premiere) == RIEN | {"sent": 20}
         assert service.simultanees_max == passe.TRAVAILLEURS
         assert len(service.recues) == 20
 
@@ -342,3 +352,65 @@ class TestLaConfiguration:
         assert reponse.json()["code"] == "base_indisponible"
         assert time.monotonic() - debut < push_file.RELEVE_S + 1
         assert service.recues == []
+
+
+class TestLeReveil:
+    """`cron_alive` : l'état du réveil par `pg_cron` (0192), relevé avant la passe."""
+
+    @pytest.fixture(autouse=True)
+    def sans_passes_du_reveil(self) -> Iterator[psycopg.Connection[tuple[object, ...]]]:
+        """Les passes du réveil de la pile locale, retirées avant et après : chaque test pose les siennes."""
+        with psycopg.connect(DSN_ADMIN, autocommit=True) as admin:
+            admin.execute("delete from private.push_passe")
+            try:
+                yield admin
+            finally:
+                admin.execute("delete from net._http_response where id < 0")
+                admin.execute("delete from private.push_passe")
+
+    async def test_rien_d_echu_le_reveil_est_sain(self, application: Callable[..., FastAPI]) -> None:
+        reponse = await appel(application(), signee())
+
+        assert reponse.json()["cron_alive"] is True
+
+    async def test_une_panne_du_reveil_survit_a_la_passe_qui_vide_la_file(
+        self,
+        application: Callable[..., FastAPI],
+        fabrique: Fabrique,
+        sam: Personne,
+        sans_passes_du_reveil: psycopg.Connection[tuple[object, ...]],
+    ) -> None:
+        abonne(fabrique, sam, Abonne())
+        identifiant = met_en_file(fabrique, sam)
+        fabrique.admin.execute(
+            "update public.push_outbox set next_attempt_at = now() - interval '4 minutes' where id = %s",
+            (identifiant,),
+        )
+        sans_passes_du_reveil.execute("insert into private.push_passe (statut) values ('sans_secret')")
+        app = application()
+
+        premiere = await appel(app, signee())
+        seconde = await appel(app, signee())
+
+        assert nombres(premiere) == RIEN | {"sent": 1}
+        assert premiere.json()["cron_alive"] is False
+        assert seconde.json()["cron_alive"] is True
+
+    async def test_un_reveil_dont_l_appel_a_abouti_est_sain(
+        self,
+        application: Callable[..., FastAPI],
+        fabrique: Fabrique,
+        sam: Personne,
+        sans_passes_du_reveil: psycopg.Connection[tuple[object, ...]],
+    ) -> None:
+        abonne(fabrique, sam, Abonne())
+        met_en_file(fabrique, sam)
+        sans_passes_du_reveil.execute("insert into net._http_response (id, status_code) values (-1, 200)")
+        sans_passes_du_reveil.execute(
+            "insert into private.push_passe (statut, requete_id) values ('appelee', -1)"
+        )
+
+        reponse = await appel(application(), signee())
+
+        assert nombres(reponse) == RIEN | {"sent": 1}
+        assert reponse.json()["cron_alive"] is True
