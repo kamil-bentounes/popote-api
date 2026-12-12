@@ -368,6 +368,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   renvoyée sous une autre clé (un autre appareil) rend `200` et la même réponse, sans effet. `patch` est le morceau du repas
   **courant**, sans `outcome`. Refus : `403 aucun_foyer` ; `404 saisie_introuvable` (inconnue ou d'une autre personne : le même corps) ;
   `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
+- **Régler une chose, annuler un « Jeté »** (parcours « Aujourd'hui » A9, `api/choses.py`) : `POST /api/v1/me/chore-resolutions`,
+  `Idempotency-Key` obligatoire, corps `{kind, portion_ids}` (`discard_thawed` ou `take_out`, 1 à 50 identifiants sans doublon,
+  sinon `422` avec `errors`). `public.regle_une_chose` (0239) relit chaque part sous verrou : celle qui n'est plus à régler, d'un
+  autre foyer ou inconnue compte dans `skipped`, sans erreur ni rien d'elle dans la réponse. `200 {resolved, skipped,
+  resolution_id, undo_until, patch}` : `resolution_id` et `undo_until` (l'heure de la base) seulement pour un « Jeté » qui a jeté ;
+  `patch` est `chore` et `worlds.fridge` du repas courant, avec `outcome` (`done`, `partly_done`, `already_done`).
+  `POST /api/v1/me/chore-resolutions/{resolution_id}/cancellations`, sans corps, `Idempotency-Key` obligatoire :
+  `public.annule_un_jete` remet en `decongelee` les parts encore jetées, si l'horloge de la base est avant `undo_until` (30 s).
+  `200 {restored, patch}` ; renvoyée d'un autre appareil, `200 already_done` et le même `restored`. Refus : `403 aucun_foyer` ;
+  `404 reglement_introuvable` (inconnu ou d'un autre foyer : le même corps) ; `409 annulation_trop_tard`, qui porte `today`.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou

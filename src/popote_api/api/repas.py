@@ -6,7 +6,6 @@ La route lit l'horloge une fois : le moment courant dit à la base quel morceau 
 jamais rejoué comme un succès.
 """
 
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Final, LiteralString
 from uuid import UUID
@@ -15,7 +14,14 @@ from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.domain.moment import REPAS_BASE, moment_de
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, ProblemDetails, Probleme, reponses_erreur
+from popote_api.errors import (
+    AUCUN_FOYER,
+    CODE_AUCUN_FOYER,
+    ProblemDetails,
+    Refus,
+    refus_de_la_base,
+    reponses_erreur,
+)
 from popote_api.schemas.repas import (
     EntryCancellation,
     MealEntryCancelled,
@@ -33,7 +39,6 @@ NOTE_UN_REPAS: Final[LiteralString] = "select public.note_un_repas(%s, %s, %s, %
 ANNULE_UNE_SAISIE: Final[LiteralString] = "select public.annule_une_saisie(%s, %s, %s, %s) as resultat"
 
 # Le statut rendu par la base : le statut HTTP, le code, le texte. Un `409` porte l'état à jour (`today`).
-Refus = Mapping[str, tuple[int, str, str]]
 REFUS: Final[Refus] = {
     "aucun_foyer": (403, CODE_AUCUN_FOYER, AUCUN_FOYER),
     "donnees_invalides": (422, "donnees_invalides", "Certaines données ne sont pas valides."),
@@ -125,7 +130,7 @@ async def note_un_repas(
     resultat: dict[str, Any] = ligne["resultat"]
     server_now = instant.astimezone(UTC)
     if resultat["status"] != "ok":
-        raise _refus(REFUS, resultat, server_now)
+        raise refus_de_la_base(REFUS, resultat, MealPatch, server_now)
     noted = MealEntryNoted.model_validate(
         {
             "entry": resultat["entry"],
@@ -180,7 +185,7 @@ async def annule_une_saisie(
     resultat: dict[str, Any] = ligne["resultat"]
     server_now = instant.astimezone(UTC)
     if resultat["status"] != "ok":
-        raise _refus(REFUS_D_ANNULATION, resultat, server_now)
+        raise refus_de_la_base(REFUS_D_ANNULATION, resultat, MealPatch, server_now)
     return MealEntryCancelled.model_validate(
         {
             "entry": resultat["entry"],
@@ -188,15 +193,3 @@ async def annule_une_saisie(
             "patch": resultat["today"] | {"server_now": server_now},
         }
     )
-
-
-def _refus(refus: Refus, resultat: Mapping[str, Any], server_now: datetime) -> Probleme:
-    statut = resultat["status"]
-    if statut not in refus:
-        msg = f"Statut inattendu de la base : {statut}."
-        raise RuntimeError(msg)
-    http, code, detail = refus[statut]
-    if http != 409:
-        return Probleme(http, code, detail)
-    today = MealPatch.model_validate(resultat["today"] | {"server_now": server_now})
-    return Probleme(http, code, detail, extensions={"today": today.model_dump(mode="json", by_alias=True)})

@@ -74,6 +74,8 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     aliment: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
+    a_jeter: UUID  # une part décongelée échue du foyer de `moi`
+    jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
 
 
 @dataclass(frozen=True)
@@ -331,6 +333,30 @@ def _saisie_annulee(monde: Monde, reponse: httpx.Response) -> None:
 def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une saisie désignée par son identifiant : introuvable, sans dire qu'elle existe ni rien du foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (404, "saisie_introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jete_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["resolved"], reponse.json()["skipped"]) == (1, 0)
+
+
+def _rien_a_jeter_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # La part d'un autre foyer : passée comme une part inconnue, rien d'elle ni de son foyer dans la réponse.
+    corps = reponse.json()
+    assert reponse.status_code == 200
+    assert (corps["resolved"], corps["skipped"], corps["resolution_id"]) == (0, 1, None)
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jete_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["restored"] == 1
+
+
+def _jete_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
     assert "today" not in reponse.json()
     assert str(monde.moi.foyer_id) not in reponse.text
 
@@ -742,6 +768,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"entry_version": 1},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/me/chore-resolutions"): Cas(
+        lambda _: "/api/v1/me/chore-resolutions",
+        _jete_chez_moi,
+        _rien_a_jeter_chez_un_autre_foyer,
+        lambda monde: {"kind": "discard_thawed", "portion_ids": [str(monde.a_jeter)]},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/chore-resolutions/{resolution_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/me/chore-resolutions/{monde.jete}/cancellations",
+        _jete_annule_chez_moi,
+        _jete_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
     ),
@@ -1087,6 +1126,26 @@ def monde(fabrique: Fabrique) -> Monde:
         " values (%s, %s, %s, %s, 'dejeuner', 'addition', true, %s)",
         (saisie, moi.foyer_id, moi.id, datetime.now(PARIS).date(), bytes(32)),
     )
+    a_jeter, jetee = (
+        fabrique.admin.execute(
+            "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
+            " location, state, expires_at) values (%s, 'Lasagnes', 340, 480, 31, 5, 40, 15, 'frigo', %s,"
+            " now() - interval '1 hour') returning id",
+            (moi.foyer_id, etat),
+        ).fetchone()
+        for etat in ("decongelee", "jetee")
+    )
+    assert a_jeter is not None and jetee is not None
+    jete = fabrique.admin.execute(
+        "insert into public.chore_resolution (household_id, created_at, undo_until)"
+        " values (%s, now(), now() + interval '1 hour') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert jete is not None
+    fabrique.admin.execute(
+        "insert into public.chore_resolution_portion (portion_id, resolution_id) values (%s, %s)",
+        (jetee[0], jete[0]),
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1102,6 +1161,8 @@ def monde(fabrique: Fabrique) -> Monde:
         abonnement=abonnement[0],
         aliment=aliment[0],
         saisie=saisie,
+        a_jeter=a_jeter[0],
+        jete=jete[0],
     )
 
 

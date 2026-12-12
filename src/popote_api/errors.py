@@ -9,6 +9,7 @@ compter aussi les routes inconnues ; son middleware rend `reponse(...)` et ne l�
 
 import logging
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Final
 from uuid import uuid4
 
@@ -190,6 +191,28 @@ class Probleme(Exception):
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
         self.extensions = extensions
+
+
+# Le statut que rend une fonction de la base : le statut HTTP, le code, le texte.
+Refus = Mapping[str, tuple[int, str, str]]
+
+
+def refus_de_la_base(
+    refus: Refus, resultat: Mapping[str, Any], morceau: type[BaseModel], server_now: datetime
+) -> Probleme:
+    """Le refus que désigne `resultat["status"]` ; un `409` porte l'état à jour (`today`) à `server_now`.
+
+    À lever avant que `RouteIdempotente` garde la réponse : un refus n'est jamais rejoué comme un succès.
+    """
+    statut = resultat["status"]
+    if statut not in refus:
+        msg = f"Statut inattendu de la base : {statut}."
+        raise RuntimeError(msg)
+    http, code, detail = refus[statut]
+    if http != 409:
+        return Probleme(http, code, detail)
+    today = morceau.model_validate(resultat["today"] | {"server_now": server_now})
+    return Probleme(http, code, detail, extensions={"today": today.model_dump(mode="json", by_alias=True)})
 
 
 def _identifiant(request: Request) -> str:
