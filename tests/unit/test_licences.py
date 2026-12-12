@@ -13,7 +13,7 @@ from typing import Protocol
 
 import pytest
 
-ADMISES = frozenset({"MIT", "BSD", "Apache-2.0", "PSF", "ISC", "MPL-2.0"})
+ADMISES = frozenset({"MIT", "MIT-CMU", "BSD", "Apache-2.0", "PSF", "ISC", "MPL-2.0"})
 # La LGPL n'est admise que pour psycopg, déjà là avant l'IA : une bibliothèque liée, jamais modifiée.
 LGPL = "LGPL-3.0"
 ADMIS_SOUS_LGPL = frozenset({"psycopg", "psycopg-binary", "psycopg-pool"})
@@ -24,6 +24,7 @@ FAMILLES = {
     "mit": "MIT",
     "mit-0": "MIT",
     "mit license": "MIT",
+    "mit-cmu": "MIT-CMU",
     "bsd": "BSD",
     "bsd-2-clause": "BSD",
     "bsd-3-clause": "BSD",
