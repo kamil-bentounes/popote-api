@@ -1,5 +1,6 @@
 """`Base` sans serveur : ce qui dépend seulement de la configuration."""
 
+import base64
 import importlib
 import logging
 import time
@@ -12,6 +13,8 @@ from psycopg_pool import PoolClosed
 
 from popote_api.infra.db import FILTRE_DU_POOL, Base, BaseIndisponibleError, ServiceIndisponibleError
 from popote_api.main import create_app
+
+CLE_DE_SYNCHRO = base64.b64encode(bytes(32)).decode()
 
 
 async def test_sans_pool_api_la_personne_n_a_pas_de_base() -> None:
@@ -63,6 +66,7 @@ async def test_avec_l_adresse_interne_le_demarrage_n_avertit_pas(caplog: pytest.
             supabase_url="https://p.supabase.co",
             supabase_secret_key="sb_secret_" + "k" * 30,
             public_base_url="https://essai.notre-popote.fr",
+            sync_token_key=CLE_DE_SYNCHRO,
         )
     )
     with caplog.at_level(logging.WARNING, logger="popote_api.main"):
@@ -138,6 +142,7 @@ async def test_avec_le_poivre_le_demarrage_n_avertit_pas_et_ne_le_journalise_pas
             supabase_url="https://p.supabase.co",
             supabase_secret_key="sb_secret_" + "k" * 30,
             public_base_url="https://essai.notre-popote.fr",
+            sync_token_key=CLE_DE_SYNCHRO,
         )
     )
     with caplog.at_level(logging.WARNING, logger="popote_api.main"):

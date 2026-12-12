@@ -3,12 +3,13 @@
 Tout est calculé par le serveur ; l'écran n'en dérive rien. Des codes et le texte des recettes tel quel.
 """
 
-from datetime import datetime
-from typing import Annotated, Literal
+from datetime import datetime, timedelta
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
 
@@ -139,12 +140,44 @@ class Kitchen(Sortie):
         )
     )
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
+    sync_token: str | None = Field(
+        description=(
+            "Le jeton de synchro : il signe `server_now` pour cette personne et cette session. Un geste fait "
+            "sans réseau le renvoie avec le temps écoulé depuis (`elapsed_ms`). Nul si le serveur n'a pas de "
+            "clé de synchro : les gestes hors ligne sont alors refusés."
+        )
+    )
 
 
-class StepGesture(Entree):
+class _Gesture(Entree):
     key: UUID = Field(
         description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
     )
+    sync_token: str | None = Field(
+        default=None,
+        max_length=300,
+        description=(
+            "Hors ligne : le `sync_token` de la dernière cuisine lue. Avec `elapsed_ms`, ou aucun des deux."
+        ),
+    )
+    elapsed_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_OFFLINE // timedelta(milliseconds=1),
+        description=(
+            "Hors ligne : les millisecondes écoulées entre la lecture du jeton et l'appui, mesurées par "
+            "l'horloge monotone de l'appareil, jamais par son heure. Avec `sync_token`, ou aucun des deux."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _offline_goes_whole(self) -> Self:
+        if (self.sync_token is None) != (self.elapsed_ms is None):
+            raise ValueError("sync_token et elapsed_ms vont ensemble.")
+        return self
+
+
+class StepGesture(_Gesture):
     kind: Literal["done", "skip"] = Field(
         description="« Fait » sur la carte en cours ; « Passer » remet à plus tard une étape du cuisinier."
     )
@@ -154,20 +187,14 @@ class StepGesture(Entree):
     )
 
 
-class TimerGesture(Entree):
-    key: UUID = Field(
-        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
-    )
+class TimerGesture(_Gesture):
     kind: Literal["out", "plus5"] = Field(
         description="« Sorti » arrête le minuteur et finit son étape ; « + 5 min » le rallonge."
     )
     target_id: UUID = Field(description="Le minuteur, de `timers`.")
 
 
-class PauseGesture(Entree):
-    key: UUID = Field(
-        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
-    )
+class PauseGesture(_Gesture):
     kind: Literal["pause"] = Field(description="« Pause » : la session s'arrête pour tout le monde.")
 
 
@@ -177,7 +204,9 @@ Gesture = Annotated[StepGesture | TimerGesture | PauseGesture, Field(discriminat
 class StepDone(Sortie):
     kind: Literal["done"]
     step_id: str
-    done_at: datetime = Field(description="L'heure du serveur au geste.")
+    done_at: datetime = Field(
+        description="L'heure du serveur au geste ; hors ligne, l'heure de l'appui recalculée du jeton."
+    )
     finished: CookingEnd | None = Field(
         default=None, description="Le bilan, si ce « Fait » a fini la dernière étape (« C'est cuit ! »)."
     )
@@ -191,8 +220,8 @@ class TimerOut(Sortie):
     )
     step_id: str | None = Field(description="L'étape finie avec lui ; nulle pour un minuteur à la demande.")
     done_at: datetime | None = Field(
-        description="La fin de l'étape : l'heure du serveur au geste, ou la fin du minuteur d'une étape "
-        "qui se fait seule et qu'il a déjà finie."
+        description="La fin de l'étape : l'heure du serveur au geste (hors ligne, celle de l'appui), ou la "
+        "fin du minuteur d'une étape qui se fait seule et qu'il a déjà finie."
     )
     finished: CookingEnd | None = Field(
         description="Le bilan, si ce « Sorti » a fini la dernière étape (« C'est cuit ! »)."

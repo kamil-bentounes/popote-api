@@ -90,6 +90,11 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
                 "POPOTE_PUBLIC_BASE_URL n'est pas l'une des origines du front de l'environnement : "
                 "les liens d'invitation seront refusés à l'envoi."
             )
+        if not settings.sync_token_keys:
+            avertissements.warning(
+                "POPOTE_SYNC_TOKEN_KEY absente : la cuisine ne signe aucun jeton de synchro, et tout geste "
+                "hors ligne est refusé (422)."
+            )
         if not settings.secrets_internes:
             avertissements.warning(
                 "POPOTE_INTERNAL_SECRET absente : toute route /internal/* répond 404 (fermée par défaut)."

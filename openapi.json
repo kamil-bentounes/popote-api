@@ -4208,6 +4208,18 @@
             "title": "Session State",
             "type": "string"
           },
+          "sync_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le jeton de synchro : il signe `server_now` pour cette personne et cette session. Un geste fait sans réseau le renvoie avec le temps écoulé depuis (`elapsed_ms`). Nul si le serveur n'a pas de clé de synchro : les gestes hors ligne sont alors refusés.",
+            "title": "Sync Token"
+          },
           "timers": {
             "description": "Les minuteurs en cours, le premier à finir d'abord.",
             "items": {
@@ -4237,7 +4249,8 @@
           "timers",
           "finished",
           "forced_finish",
-          "server_now"
+          "server_now",
+          "sync_token"
         ],
         "title": "Kitchen",
         "type": "object"
@@ -5893,6 +5906,20 @@
       "PauseGesture": {
         "additionalProperties": false,
         "properties": {
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "maximum": 43200000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hors ligne : les millisecondes écoulées entre la lecture du jeton et l'appui, mesurées par l'horloge monotone de l'appareil, jamais par son heure. Avec `sync_token`, ou aucun des deux.",
+            "title": "Elapsed Ms"
+          },
           "key": {
             "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
             "format": "uuid",
@@ -5904,6 +5931,19 @@
             "description": "« Pause » : la session s'arrête pour tout le monde.",
             "title": "Kind",
             "type": "string"
+          },
+          "sync_token": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hors ligne : le `sync_token` de la dernière cuisine lue. Avec `elapsed_ms`, ou aucun des deux.",
+            "title": "Sync Token"
           }
         },
         "required": [
@@ -8768,7 +8808,7 @@
       "StepDone": {
         "properties": {
           "done_at": {
-            "description": "L'heure du serveur au geste.",
+            "description": "L'heure du serveur au geste ; hors ligne, l'heure de l'appui recalculée du jeton.",
             "format": "date-time",
             "title": "Done At",
             "type": "string"
@@ -8818,6 +8858,20 @@
             "description": "Un cuisinier sans compte ajouté par la personne ; nul pour elle-même.",
             "title": "Cook Id"
           },
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "maximum": 43200000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hors ligne : les millisecondes écoulées entre la lecture du jeton et l'appui, mesurées par l'horloge monotone de l'appareil, jamais par son heure. Avec `sync_token`, ou aucun des deux.",
+            "title": "Elapsed Ms"
+          },
           "key": {
             "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
             "format": "uuid",
@@ -8832,6 +8886,19 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "sync_token": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hors ligne : le `sync_token` de la dernière cuisine lue. Avec `elapsed_ms`, ou aucun des deux.",
+            "title": "Sync Token"
           },
           "target_id": {
             "description": "L'étape.",
@@ -9012,6 +9079,20 @@
       "TimerGesture": {
         "additionalProperties": false,
         "properties": {
+          "elapsed_ms": {
+            "anyOf": [
+              {
+                "maximum": 43200000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hors ligne : les millisecondes écoulées entre la lecture du jeton et l'appui, mesurées par l'horloge monotone de l'appareil, jamais par son heure. Avec `sync_token`, ou aucun des deux.",
+            "title": "Elapsed Ms"
+          },
           "key": {
             "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
             "format": "uuid",
@@ -9026,6 +9107,19 @@
             ],
             "title": "Kind",
             "type": "string"
+          },
+          "sync_token": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Hors ligne : le `sync_token` de la dernière cuisine lue. Avec `elapsed_ms`, ou aucun des deux.",
+            "title": "Sync Token"
           },
           "target_id": {
             "description": "Le minuteur, de `timers`.",
@@ -9054,7 +9148,7 @@
                 "type": "null"
               }
             ],
-            "description": "La fin de l'étape : l'heure du serveur au geste, ou la fin du minuteur d'une étape qui se fait seule et qu'il a déjà finie.",
+            "description": "La fin de l'étape : l'heure du serveur au geste (hors ligne, celle de l'appui), ou la fin du minuteur d'une étape qui se fait seule et qu'il a déjà finie.",
             "title": "Done At"
           },
           "finished": {
@@ -20382,7 +20476,7 @@
     },
     "/api/v1/cooking-sessions/{id}/gestures": {
       "post": {
-        "description": "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. `skip` (« Passer ») remet à plus tard une étape à faire du cuisinier, si aucune étape à faire ne l'attend (`passable` de la carte) : elle ne revient plus comme carte, et « Terminer quand même » la nomme. `pause` met la session en pause pour tout le monde, les minuteurs continuent ; une session déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, ou un repos que son minuteur a fini, rend `outcome: already_done`, sans effet : un autre téléphone l'a devancé. Tout membre du foyer peut dire « Sorti », « + 5 min » ou « Pause ». « Fait » et « Sorti » démarrent les minuteurs des étapes qui se font seules qu'ils libèrent ; si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_non_passable` (avec les étapes qui l'attendent, `needed_by`), `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours (ou, pour `skip`, plus à faire), avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson, ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de la session ; `404 session_introuvable` hors du foyer.",
+        "description": "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. `skip` (« Passer ») remet à plus tard une étape à faire du cuisinier, si aucune étape à faire ne l'attend (`passable` de la carte) : elle ne revient plus comme carte, et « Terminer quand même » la nomme. `pause` met la session en pause pour tout le monde, les minuteurs continuent ; une session déjà en pause rend `outcome: already_done`. `out` (« Sorti ») arrête le minuteur `target_id` et, pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, ou un repos que son minuteur a fini, rend `outcome: already_done`, sans effet : un autre téléphone l'a devancé. Tout membre du foyer peut dire « Sorti », « + 5 min » ou « Pause ». « Fait » et « Sorti » démarrent les minuteurs des étapes qui se font seules qu'ils libèrent ; si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_non_passable` (avec les étapes qui l'attendent, `needed_by`), `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours (ou, pour `skip`, plus à faire), avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson, ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de la session ; `404 session_introuvable` hors du foyer. Hors ligne : le geste porte `sync_token` (celui de la dernière cuisine lue) et `elapsed_ms` (le temps écoulé depuis, mesuré par l'appareil), et s'applique à l'heure de l'appui, avec les mêmes règles ; `422 jeton_de_synchro_invalide` pour un jeton qui n'est pas le sien pour cette session, `422 geste_hors_bornes` pour une heure dans le futur, de plus de 12 h, ou avant le départ, l'étape précédente du cuisinier, sa carte, le minuteur ou la dernière pause.",
         "operationId": "post_cooking_gesture",
         "parameters": [
           {

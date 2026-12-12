@@ -55,6 +55,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",
+    # Un geste hors ligne prend l'heure de l'appui, qu'aucun rôle de personne ne peut donner : la fonction
+    # est réservée à `popote_api`, et la personne qu'on lui passe est celle de la session (S10b).
+    "api/kitchen.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

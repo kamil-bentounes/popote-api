@@ -612,6 +612,11 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 - Clé des routes internes : `POPOTE_INTERNAL_SECRET` (et `POPOTE_INTERNAL_SECRET_PRECEDENT` pendant une
   rotation), propre à chaque environnement, 32 caractères ASCII au moins, posée comme variable secrète du
   conteneur. Sans elle, `/internal/*` répond `404` à tout. Format et règles : `normes-api.md` § 3.10.
+- Clé du jeton de synchro des gestes hors ligne : `POPOTE_SYNC_TOKEN_KEY` (et `POPOTE_SYNC_TOKEN_KEY_PREVIOUS`
+  pendant une rotation), 32 octets en base64, propre à chaque environnement, `SecretStr`. Elle signe (HMAC-SHA256)
+  l'heure du serveur rendue à une personne pour une session ; le geste hors ligne en tire son heure, que seule
+  l'API, sous `popote_api`, peut donner à la base. Sans elle, aucun geste hors ligne n'est accepté. Procédure :
+  `exploitation.md`, « La clé du jeton de synchro ».
 - Dans le gestionnaire de secrets de l'hébergeur, jamais dans un dépôt ; `gitleaks` à chaque envoi.
 - Déploiement par identité fédérée (OIDC) quand l'hébergeur le permet ; sinon une clé limitée au projet, à
   durée courte, renouvelée. Procédure écrite pour changer chaque secret.
