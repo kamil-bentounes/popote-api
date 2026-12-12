@@ -203,7 +203,11 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   jamais lever) : corps 1 Mio au plus (`413 corps_trop_gros`), que `Content-Length` l'annonce ou non, les octets
   reçus en flux étant comptés ; une écriture (`POST`, `PUT`, `PATCH`) qui porte un corps est en
   `application/json` (`charset=utf-8` toléré ; `application/merge-patch+json` aussi, pour `PATCH`), sinon
-  `415 type_non_supporte` ; photos à part (§ 6.1) ; délai serveur 25 s (le relais coupe à 30 s : l'API répond avant lui), au-delà `503 delai_depasse` avec
+  `415 type_non_supporte` ; photos à part : `…/recipe-readings` et `…/receipt-readings` acceptent aussi
+  `multipart/form-data` et 8 Mio (`securite.md` § 6.1) ; délai serveur 25 s (le relais coupe à 30 s : l'API
+  répond avant lui), 75 s pour les lectures longues, qui attendent le modèle en une seule requête (`…/recipe-readings`,
+  `…/receipt-readings`, `…/recipe-inventions`, `…/recipe-drafts/{id}/adjustments` ; le relais les attend 90 s),
+  au-delà `503 delai_depasse` avec
   `Retry-After: 10` (une requête qui a déjà commencé sa réponse ne peut plus changer de statut : sa
   connexion est coupée et l'événement journalisé), sauf les appels au modèle traités en travail asynchrone
   (§ 3.7). Un client qui retente un `POST` après un `503` le fait avec son `Idempotency-Key` (§ 3.5).
