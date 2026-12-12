@@ -20,6 +20,17 @@ COURRIER = {
     "scaleway_tem_project_id": PROJET,
 }
 RELAIS = {"X-Popote-Relais": SECRET}
+# Une clé par palier de modèle, construites à l'exécution : une pile recopie le code, pas les valeurs.
+CLE_DE_MODELE = "-".join(["cle", "de", "modele"])
+CLE_PAYANTE = "-".join(["cle", "payante"])
+CLES_DES_MODELES = {
+    "gemini_api_key": CLE_DE_MODELE,
+    "gemini_api_key_payant": CLE_PAYANTE,
+    "groq_api_key": CLE_DE_MODELE,
+    "cloudflare_account_id": "0123456789abcdef0123456789abcdef",
+    "cloudflare_ai_token": CLE_DE_MODELE,
+    "anthropic_api_key": CLE_DE_MODELE,
+}
 # Ce qu'envoie le front dans une écriture : l'origine de l'environnement et l'en-tête propre à l'appli.
 ECRITURE_LOCALE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 ECRITURE_ESSAI = {"Origin": "https://essai.notre-popote.fr", "X-Popote-Client": "web"}
