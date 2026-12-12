@@ -463,6 +463,16 @@ def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> No
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _plus_de_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "plus_de_menu"
+
+
+def _menu_perime(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "menu_perime"
+
+
 def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "session_etat_incompatible"
@@ -1043,6 +1053,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_de_cuisine_introuvable,
         lambda _: {"cooks": [{"name": "Max"}], "appliances": []},
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    # Après le dixième menu, il n'y en a plus, que le catalogue soit vide ou non.
+    ("POST", "/api/v1/cooking-sessions/{id}/menu-proposals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-proposals",
+        _plus_de_menu,
+        _session_de_cuisine_introuvable,
+        lambda _: {"mode": "another", "rank": 9},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/menu-confirmations"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-confirmations",
+        _menu_perime,
+        _session_de_cuisine_introuvable,
+        lambda _: {"key": str(uuid4()), "menu_hash": "0" * 64},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/plans"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans",
