@@ -1928,3 +1928,20 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`) ; `private.efface_les_donnees_reglages(p_person)` supprime ses lignes
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
+
+### 4.42 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+
+- **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
+  davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
+  session d'une autre personne ne se lit pas (`hands_free` vaut faux) et ne se règle pas (`session_inconnue`, `401` côté HTTP).
+- **Clés fermées** : un `case` dans chaque fonction ; toute autre clé (« Montrer le prénom », « Par mail », une clé d'appareil envoyée à la
+  personne ou l'inverse) rend `preference_inconnue` sans rien écrire, `404 preference_introuvable` côté HTTP. Une clé hors de
+  `[a-z0-9_]{1,64}` est refusée en `422` avant la base (un octet nul ferait échouer psycopg en `500`). Le corps est `{enabled}`
+  strict : ni `"true"` ni `1`, aucun autre champ.
+- **Concurrence avec l'effacement** : les écritures prennent le verrou de la personne (`private.verrouille_la_personne`), puis la session
+  vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
+  écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
+  `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
+  part avec la session.
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.

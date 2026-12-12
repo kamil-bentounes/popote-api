@@ -33,6 +33,7 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    "public.person_setting",
     "private.push_passe",
 ]
 
@@ -431,6 +432,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_mail_outbox()": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
+    "public.mes_preferences(uuid)": {"authenticated"},
+    "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
+    "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.

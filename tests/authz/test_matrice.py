@@ -681,6 +681,27 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _preferences_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": True}, "device": {"hands_free": False}}
+
+
+def _preferences_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre lit les siennes, jamais celles de `moi` (qui a allumé « Popote parle »).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": False}, "device": {"hands_free": False}}
+
+
+def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
+    # Route « de soi » : chacun règle la sienne ; la réponse ne nomme personne.
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == 200
+        assert (reponse.json()["key"], reponse.json()["enabled"]) == (cle, False)
+        assert str(monde.moi.id) not in reponse.text
+
+    return verifie
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -1043,6 +1064,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_abonnement_retire,
         _push_abonnement_introuvable,
     ),
+    ("GET", "/api/v1/me/preferences"): Cas(
+        lambda _: "/api/v1/me/preferences", _preferences_chez_moi, _preferences_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/preferences/speak_replies",
+        _preference_reglee("speak_replies"),
+        _preference_reglee("speak_replies"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/device-preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/device-preferences/hands_free",
+        _preference_reglee("hands_free"),
+        _preference_reglee("hands_free"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -1198,6 +1236,9 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    fabrique.admin.execute(
+        "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
