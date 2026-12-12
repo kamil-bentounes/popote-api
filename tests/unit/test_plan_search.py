@@ -1,0 +1,272 @@
+"""La recherche du plan : candidats obligatoires, essais semés, escalade, stabilité (spec Cuisiner § 10.3)."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, menus, step
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from popote_api.domain.plan import search as search_module
+from popote_api.domain.plan.generator import generate
+from popote_api.domain.plan.model import Instance, Placement, Plan
+from popote_api.domain.plan.scaling import PlanRefusal, Recipe, check_size, retain
+from popote_api.domain.plan.search import InvalidPlan, Score, score, search
+from popote_api.domain.plan.validation import validate
+
+KITCHEN = {"four": 2, "plaques": 4}
+
+
+def example(cooks: tuple[int, ...] = (0, 1)) -> Instance:
+    return retain([(lasagna(), 4), (curry(), 4), (gratin(), 2)], cooks=cooks, appliances=KITCHEN)
+
+
+def gestures(*minutes: int, cooks: tuple[int, ...] = (0, 1)) -> Instance:
+    """Une recette d'un seul geste par durée : `g0`, `g1`…"""
+    menu = [
+        (Recipe(f"g{index}", 2, (step(1, HANDS, duration),)), 2) for index, duration in enumerate(minutes)
+    ]
+    return retain(menu, cooks=cooks, appliances=KITCHEN)
+
+
+def sliced_twice() -> Instance:
+    """Deux recettes qui émincent chacune un oignon : la fusion fait gagner du temps à qui cuisine seul."""
+    soup = Recipe("soup", 2, (step(1, HANDS, 8, food="onion", gesture="slice", cut="thin"),))
+    tart = Recipe(
+        "tart", 2, (step(1, HANDS, 8, food="onion", gesture="slice", cut="thin"), step(2, HANDS, 4))
+    )
+    return retain([(soup, 2), (tart, 2)], cooks=(0,), appliances=KITCHEN)
+
+
+def test_criterion_13_the_example_gets_a_valid_plan_shorter_than_one_cook_alone() -> None:
+    result = search(example(), seed=7)
+    assert result.plan is not None and result.sequential is not None
+    assert validate(result.plan) == [] and validate(result.sequential) == []
+    assert {placement.cook for placement in result.sequential.placements} == {0, None}
+    assert score(result.plan).leave < score(result.sequential).leave
+
+
+def test_one_cook_alone_wins_when_sharing_the_work_ends_later() -> None:
+    watched = Recipe(
+        "watched",
+        2,
+        (
+            step(1, WATCH, 9),
+            step(2, ALONE, 6, appliance="four", temperature=220, chained=True, depends_on=(1,)),
+        ),
+    )
+    baked = Recipe("baked", 2, (step(1, ALONE, 4, appliance="four", temperature=220),))
+    instance = retain([(watched, 2), (baked, 2)], cooks=(0, 1), appliances={"four": 1, "plaques": 1})
+    shared = generate(instance, [s.id for s in instance.steps])
+    assert shared is not None
+
+    result = search(instance, seed=1, trials=0)
+
+    assert result.evaluations == 2
+    assert result.plan == result.sequential
+    assert score(result.plan).leave < score(shared).leave
+
+
+def test_the_one_cook_plan_goes_to_the_first_cook_present() -> None:
+    result = search(gestures(3, 4, cooks=(2, 3)), seed=1, trials=0)
+    assert result.sequential is not None
+    assert {placement.cook for placement in result.sequential.placements} == {2}
+
+
+def test_no_plan_and_no_one_cook_plan_without_the_appliance_a_step_needs() -> None:
+    result = search(retain([(curry(), 4)], cooks=(0,), appliances={}), seed=1)
+    assert (result.plan, result.sequential) == (None, None)
+
+
+def test_an_empty_menu_gives_an_empty_plan() -> None:
+    result = search(retain([], cooks=(0,), appliances=KITCHEN), seed=1)
+    assert result.plan is not None and result.plan.placements == ()
+
+
+def test_the_same_inputs_and_seed_give_the_same_plan() -> None:
+    first, second = search(example(), seed=11), search(example(), seed=11)
+    assert first == second
+
+
+def test_the_plan_does_not_depend_on_the_hash_seed_of_the_process() -> None:
+    code = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from _plan_recipes import curry, gratin, lasagna
+from popote_api.domain.plan.scaling import retain
+from popote_api.domain.plan.search import search
+menu = [(lasagna(), 4), (curry(), 4), (gratin(), 2)]
+print(search(retain(menu, cooks=(0, 1), appliances={"four": 2, "plaques": 4}), seed=11).plan)
+"""
+    outputs = {
+        subprocess.run(  # noqa: S603  # arguments écrits ici
+            [sys.executable, "-c", code, str(Path(__file__).parent)],
+            env={**os.environ, "PYTHONHASHSEED": hash_seed},
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for hash_seed in ("1", "2")
+    }
+    assert len(outputs) == 1
+
+
+@pytest.mark.parametrize(
+    ("minutes", "cooks", "trials"),
+    [((3, 4), (0,), 40), ((3, 4), (0, 1), 80), ((3, 4, 5), (0, 1), 120)],
+)
+def test_the_trials_grow_with_steps_and_cooks(
+    minutes: tuple[int, ...], cooks: tuple[int, ...], trials: int
+) -> None:
+    assert search(gestures(*minutes, cooks=cooks), seed=1).evaluations == 2 + trials
+
+
+def test_the_trials_stop_at_six_hundred() -> None:
+    assert search(example(), seed=1).evaluations == 2 + 600
+
+
+def test_the_previous_plan_is_one_more_candidate() -> None:
+    previous = search(example(), seed=1).plan
+    assert search(example(), seed=1, previous=previous, trials=0).evaluations == 3
+
+
+def test_the_search_merges_the_same_gesture_of_two_recipes_when_it_ends_sooner() -> None:
+    result = search(sliced_twice(), seed=5)
+    assert result.plan is not None and result.sequential is not None
+    assert any(len(step.recipes) == 2 for step in result.plan.instance.steps)
+    assert score(result.plan).leave < score(result.sequential).leave
+
+
+def test_the_previous_plan_keeps_its_merges() -> None:
+    previous = search(sliced_twice(), seed=5).plan
+    assert previous is not None
+    result = search(sliced_twice(), seed=5, previous=previous, trials=0)
+    assert result.plan == previous
+
+
+def test_at_equal_end_the_plan_keeps_the_cards_of_the_previous_one() -> None:
+    instance = gestures(5, 5)
+    previous = Plan(instance, (Placement("g0:1", 1, 0, 5), Placement("g1:1", 0, 0, 5)))
+    fresh = search(instance, seed=3).plan
+    assert fresh is not None and set(fresh.placements) != set(previous.placements)
+
+    kept = search(instance, seed=3, previous=previous).plan
+
+    assert kept is not None and set(kept.placements) == set(previous.placements)
+
+
+def test_a_step_lengthened_at_the_end_moves_no_other_card() -> None:
+    previous = search(example(), seed=11).plan
+    assert previous is not None
+    longer = lasagna()
+    longer = Recipe(longer.id, longer.servings, (*longer.steps[:-1], step(6, ALONE, 25)))
+    instance = retain([(longer, 4), (curry(), 4), (gratin(), 2)], cooks=(0, 1), appliances=KITCHEN)
+    fresh = search(instance, seed=11).plan
+    assert fresh is not None and len(set(fresh.placements) - set(previous.placements)) > 1
+
+    plan = search(instance, seed=11, previous=previous).plan
+
+    assert plan is not None
+    assert {placement.step for placement in set(plan.placements) - set(previous.placements)} == {"lasagna:6"}
+
+
+def test_a_shorter_plan_wins_over_keeping_the_cards() -> None:
+    instance = gestures(5, 5)
+    previous = Plan(instance, (Placement("g0:1", 0, 0, 5), Placement("g1:1", 0, 5, 10)))
+    plan = search(instance, seed=3, previous=previous).plan
+    assert plan is not None
+    assert score(plan, previous).leave == 5
+    assert score(plan, previous).changed > 0
+
+
+def test_the_score_of_a_plan() -> None:
+    menu = [
+        (Recipe(f"g{index}", 2, (step(1, HANDS, minutes),)), 2) for index, minutes in enumerate((2, 3, 4, 1))
+    ]
+    instance = retain(
+        [*menu, (Recipe("rest", 2, (step(1, ALONE, 20),)), 2)], cooks=(0, 1, 2), appliances=KITCHEN
+    )
+    plan = Plan(
+        instance,
+        (
+            Placement("g0:1", 0, 0, 2),
+            Placement("g1:1", 0, 5, 8),
+            Placement("g2:1", 1, 1, 5),
+            Placement("g3:1", 1, 5, 6),
+            Placement("rest:1", None, 0, 20),
+        ),
+    )
+    previous = Plan(
+        instance,
+        (
+            Placement("g2:1", 0, 0, 4),
+            Placement("g0:1", 0, 4, 6),
+            Placement("g1:1", 0, 6, 9),
+            Placement("g3:1", 0, 9, 10),
+            Placement("gone:1", 1, 0, 3),
+        ),
+    )
+    # 0 : 2 + 3 minutes de 0 à 8, un trou de 3 ; 1 : 4 + 1 de 1 à 6, sans trou ; 2 : rien.
+    # Changés : g2 et g3 de cuisinier, et une paire d'étapes dans l'autre ordre, g0 et g2.
+    assert score(plan, previous) == Score(leave=8, finish=20, changed=3, idle=3, imbalance=5)
+    assert score(plan).changed == 0
+
+
+def test_the_local_search_always_starts_from_the_best_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[list[str], Plan | None]] = []
+
+    def recorded(
+        instance: Instance, priority: list[str], *, restricted_to: frozenset[int] | None = None
+    ) -> Plan | None:
+        plan = generate(instance, priority, restricted_to=restricted_to)
+        calls.append((list(priority), plan))
+        return plan
+
+    monkeypatch.setattr(search_module, "generate", recorded)
+    trials = 30
+    search(example(), seed=2, trials=trials)
+
+    local_start = 2 + int(trials * search_module.RANDOM_SHARE)
+    best: Plan | None = None
+    swaps = 0
+    for index, (priority, plan) in enumerate(calls):
+        if index >= local_start:
+            assert best is not None
+            order = [placement.step for placement in best.placements]
+            differences = [
+                position for position, (a, b) in enumerate(zip(order, priority, strict=True)) if a != b
+            ]
+            assert len(differences) == 2 and differences[1] == differences[0] + 1
+            swaps += 1
+        if plan is not None and (best is None or score(plan) < score(best)):
+            best = plan
+    assert swaps == trials - int(trials * search_module.RANDOM_SHARE)
+
+
+def test_a_plan_the_checker_refuses_is_an_error_not_a_plan(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance = gestures(5, 5, cooks=(0,))
+    clash = Plan(instance, (Placement("g0:1", 0, 0, 5), Placement("g1:1", 0, 0, 5)))
+    monkeypatch.setattr(search_module, "generate", lambda *args, **kwargs: clash)
+    with pytest.raises(InvalidPlan):
+        search(instance, seed=1, trials=0)
+
+
+@given(menus(), st.sampled_from([(0,), (0, 1), (0, 1, 2)]), st.integers(0, 2**32))
+@settings(max_examples=40, deadline=None)
+def test_the_plan_is_valid_and_never_longer_than_one_cook_alone(
+    menu: list[tuple[Recipe, int]], cooks: tuple[int, ...], seed: int
+) -> None:
+    instance = retain(menu, cooks=cooks, appliances=KITCHEN)
+    try:
+        check_size(instance)
+    except PlanRefusal:
+        return
+    result = search(instance, seed=seed, trials=10)
+    if result.plan is not None:
+        assert validate(result.plan) == []
+    if result.sequential is not None:
+        assert result.plan is not None
+        assert score(result.plan).leave <= score(result.sequential).leave
