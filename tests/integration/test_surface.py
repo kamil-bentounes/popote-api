@@ -36,6 +36,7 @@ TABLES = [
     "public.chore_resolution",
     "public.chore_resolution_portion",
     "private.push_passe",
+    "private.push_registre_sql",
 ]
 
 I7 = ", integer" * 7
@@ -90,6 +91,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.rend_le_push(uuid, smallint)": {"popote_api"},
     "public.differe_le_push(uuid, smallint, timestamptz)": {"popote_api"},
     "public.efface_l_abonnement_push(uuid)": {"popote_api"},
+    "private.fonction_de_push_inscrite(text, regtype)": set(),
+    "private.tg_push_registre_valide()": set(),
+    "public.push_condition_vraie(uuid)": {"popote_api"},
+    "private.borne_les_parametres_push(jsonb)": set(),
+    "public.push_parametres(uuid)": {"popote_api"},
+    "private.tg_arrivee_dans_le_foyer()": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
@@ -463,6 +470,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
+    "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
+    "private.cuisiner_purge_les_brouillons()": set(),
     "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
     "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
     "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
