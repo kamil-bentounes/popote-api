@@ -1,4 +1,4 @@
-"""Le placement des parts (plan « Semaine et Frigo », W11, S2) : le réglage de chacun, la proposition.
+"""Le placement des parts (plan « Semaine et Frigo », W11, S2) : le réglage, la proposition, l'écriture.
 
 Le réglage est à la personne connectée, et à elle seule : la lecture passe par la RLS de `meal_fill_setting`
 (0271), l'écriture par `public.regle_mes_repas_a_remplir` (0277). `PUT` est idempotent par nature : il
@@ -6,39 +6,76 @@ n'exige pas d'`Idempotency-Key` (`tests/unit/test_posts_idempotents.py`).
 
 La proposition n'écrit rien : `public.placement_etat` (0278) rend les faits du foyer à l'heure de la base,
 et `domain.placement.place` les place.
+
+« Ça me va » renvoie la proposition telle quelle : `public.pose_un_placement` (0279) l'écrit entière ou la
+refuse entière si la semaine a changé depuis (B1), et la route rend alors la proposition refaite sur l'état
+relu. « Je change » et « Je le fais » ne posent rien : `public.repond_au_placement` (0279) répond seulement
+aux parts neuves. Un refus lève `Probleme` avant que `RouteIdempotente` garde la réponse.
 """
 
+from collections.abc import Mapping
 from datetime import date
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
+from psycopg.types.json import Jsonb
 
+from popote_api.api.semaine import week_of, week_patch_of
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.curseur_des_neuves import opaque_fresh_cursor
+from popote_api.domain.moment import REPAS_BASE
 from popote_api.domain.placement import MealToFill, Portion, place
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.infra.db import Curseur
 from popote_api.schemas.placement import (
     DefaultMember,
     FillMeals,
     FreePortions,
+    NewPlacement,
+    PlacementAnswer,
     PlacementProposal,
     PlacementSettings,
     PlacementSettingsChoice,
+    PlacementWritten,
     PortionsThatWontLast,
+    ProblemeDuPlacement,
     ProposedAssignment,
     ProposedDish,
 )
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
-router = APIRouter(prefix="/me", tags=["placement"])
+router = APIRouter(prefix="/me", tags=["placement"], route_class=RouteIdempotente)
 
 READ_SETTINGS: Final[LiteralString] = (
     "select lunch, dinner from public.meal_fill_setting where person_id = auth.uid()"
 )
 WRITE_SETTINGS: Final[LiteralString] = "select public.regle_mes_repas_a_remplir(%s, %s) as result"
 READ_FACTS: Final[LiteralString] = "select public.placement_etat(%s) as facts"
+WRITE_PLACEMENT: Final[LiteralString] = "select public.pose_un_placement(%s, %s, %s) as result"
+WRITE_ANSWER: Final[LiteralString] = "select public.repond_au_placement(%s, %s, %s) as result"
+WEEK_CHANGED: Final = "semaine_changee"
+# Le statut rendu par la base : le statut HTTP, le code, le texte.
+REFUSALS: Final[Mapping[str, tuple[int, str, str]]] = {
+    "aucun_foyer": (403, CODE_AUCUN_FOYER, AUCUN_FOYER),
+    "donnees_invalides": (422, "donnees_invalides", "Certaines données ne sont pas valides."),
+    "identifiant_deja_utilise": (409, "identifiant_deja_utilise", "Cet identifiant est déjà pris."),
+    WEEK_CHANGED: (409, WEEK_CHANGED, "La semaine a changé. Je refais ma proposition."),
+}
+WRITE_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
+    200: {"model": PlacementWritten, "description": "Déjà fait : rien n'a changé (`outcome: already_done`)."},
+    409: {
+        "model": ProblemeDuPlacement,
+        "description": (
+            "La semaine a changé depuis la proposition (`semaine_changee`, avec `week_patch`, `fresh` et "
+            "`proposal`), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours "
+            "(`requete_en_cours`)."
+        ),
+    },
+    **reponses_erreur(403, 422),
+}
 ETAG_200: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
     304: REPONSE_304,
@@ -120,6 +157,85 @@ async def read_placement_proposal(
         raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
     body = propose(row["facts"]).model_dump(mode="json")
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+
+
+@router.post(
+    "/placements",
+    operation_id="create_placement",
+    summary="« Ça me va » : poser les parts de la proposition",
+    description=(
+        "Pose chaque part de la proposition sur sa case, telle quelle, et répond aux parts neuves jusqu'à "
+        "`fresh_cursor`. Tout ou rien : si un repas ou une part a changé depuis (case remplie, repas passé, "
+        "part mangée, sortie ou trop vieille), rien n'est écrit et le `409 semaine_changee` porte la "
+        "semaine relue et la proposition refaite. Le même `id` renvoyé ne pose rien de plus (`200`, "
+        "`already_done`). `403 aucun_foyer` sans foyer."
+    ),
+    status_code=201,
+    response_model=PlacementWritten,
+    responses={201: {"description": "Les parts sont posées."}, **WRITE_RESPONSES},
+)
+async def create_placement(
+    body: NewPlacement, response: Response, member: PersonneDuFoyer
+) -> PlacementWritten:
+    assignments = [
+        assignment.model_dump(mode="json") | {"meal": REPAS_BASE[assignment.meal]}
+        for assignment in body.assignments
+    ]
+    cursor = member.personne.curseur
+    await cursor.execute(WRITE_PLACEMENT, (body.id, Jsonb(assignments), body.fresh_cursor))
+    written = await _written(cursor)
+    if written.outcome == "already_done":
+        response.status_code = 200
+    return written
+
+
+@router.post(
+    "/placement-answers",
+    operation_id="answer_placement",
+    summary="« Je change » ou « Je le fais » : répondre à la bulle sans rien poser",
+    description=(
+        "Les parts neuves jusqu'à `fresh_cursor` ont leur réponse : la bulle ne les propose plus. Rien "
+        "n'est posé. Le même `id` renvoyé ne répond pas deux fois (`already_done`). `403 aucun_foyer` sans "
+        "foyer."
+    ),
+    response_model=PlacementWritten,
+    responses=WRITE_RESPONSES,
+)
+async def answer_placement(body: PlacementAnswer, member: PersonneDuFoyer) -> PlacementWritten:
+    cursor = member.personne.curseur
+    await cursor.execute(WRITE_ANSWER, (body.id, body.choice, body.fresh_cursor))
+    return await _written(cursor)
+
+
+async def _written(cursor: Curseur) -> PlacementWritten:
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    if result["status"] != "ok":
+        raise _refusal(result)
+    week = week_of(result["week"])
+    return PlacementWritten(outcome=result["outcome"], week_patch=week_patch_of(week), fresh=week.fresh)
+
+
+def _refusal(result: Mapping[str, Any]) -> Probleme:
+    status = result["status"]
+    if status not in REFUSALS:
+        msg = f"Statut inattendu de la base : {status}."
+        raise RuntimeError(msg)
+    http, code, detail = REFUSALS[status]
+    if status != WEEK_CHANGED:
+        return Probleme(http, code, detail)
+    week = week_of(result["week"])
+    return Probleme(
+        http,
+        code,
+        detail,
+        extensions={
+            "week_patch": week_patch_of(week).model_dump(mode="json"),
+            "fresh": week.fresh.model_dump(mode="json"),
+            "proposal": propose(result["facts"]).model_dump(mode="json"),
+        },
+    )
 
 
 def propose(facts: dict[str, Any]) -> PlacementProposal:

@@ -386,6 +386,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   rien écrire). `assignments` porte les versions à rendre à l'écriture (`slot_version`, `portion_version`) ; `left_free`
   et `wont_last` (avec `freezable`) comptent par plat ; `horizon` = aujourd'hui + 6 ; `fresh_cursor` est opaque, nul avec
   `dish_id`. Un plat inconnu ou d'un autre foyer n'a rien à placer, sans dire s'il existe.
+- **Poser un placement, répondre à la bulle** (plan « Semaine et Frigo » W11c, `api/placement.py`), `Idempotency-Key`
+  obligatoire. `POST /api/v1/me/placements` `{id, assignments, fresh_cursor}` (« Ça me va » : les affectations de la
+  proposition telles quelles, 28 au plus, et son curseur opaque) rend `201` `{outcome, week_patch, fresh}`, sans
+  `Location` (aucune ressource à relire) ; le même `id` sous une autre clé, `200 already_done`. `week_patch` : `today`,
+  `server_now`, `valid_until`, `people`, les 7 jours d'aujourd'hui à aujourd'hui + 6 et `bubble` de `GET /me/week`. Tout
+  ou rien (`public.pose_un_placement`, 0279) : `409 semaine_changee` « La semaine a changé. Je refais ma proposition. »
+  porte `week_patch`, `fresh` et `proposal` (refaite sur l'état relu), rien n'est écrit ; `409 identifiant_deja_utilise`
+  sans extension, que l'`id` soit d'un autre foyer ou d'un autre contenu. `POST /api/v1/me/placement-answers`
+  `{id, choice: adjust|manual, fresh_cursor}` ne pose rien et rend `200` avec le même corps. Un curseur qui n'a pas été
+  rendu par une lecture : `422`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de

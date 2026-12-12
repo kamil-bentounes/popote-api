@@ -188,3 +188,16 @@ class Week(Sortie):
     days: list[WeekDay] = Field(min_length=14, max_length=14, description="De 7 jours avant à 6 jours après.")
     bubble: Bubble = Field(description="La première des six situations qui s'applique.")
     fresh: WeekFresh
+
+
+class WeekPatch(Sortie):
+    """Ce qu'une écriture de la semaine a pu changer, à fusionner dans `Week` sans relire."""
+
+    today: date
+    server_now: datetime
+    valid_until: datetime
+    people: list[Member] = Field(min_length=1)
+    days: list[WeekDay] = Field(
+        min_length=7, max_length=7, description="D'aujourd'hui à aujourd'hui + 6 : les jours qu'on remplit."
+    )
+    bubble: Bubble

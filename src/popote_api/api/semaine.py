@@ -6,7 +6,7 @@ et l'application diraient deux semaines différentes), et rend opaque le curseur
 """
 
 from datetime import datetime
-from typing import Final, LiteralString
+from typing import Any, Final, LiteralString
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
@@ -15,7 +15,7 @@ from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de
 from popote_api.curseur_des_neuves import opaque_fresh_cursor
 from popote_api.domain.meal_schedule import next_change
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
-from popote_api.schemas.semaine import Week
+from popote_api.schemas.semaine import Week, WeekPatch
 from popote_api.security.session import PersonneDuFoyer
 
 router = APIRouter(prefix="/me", tags=["semaine"])
@@ -51,12 +51,30 @@ async def read_week(request: Request, member: PersonneDuFoyer) -> Response:
     if row["week"] is None:
         # Le profil a disparu entre sa lecture et celle de la semaine (un effacement en cours).
         raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-    week = row["week"]
-    week |= {
-        "valid_until": next_change(datetime.fromisoformat(week["server_now"])),
-        "fresh": week["fresh"] | {"cursor": opaque_fresh_cursor(week["fresh"]["cursor"])},
-    }
-    body = Week.model_validate(week).model_dump(mode="json", by_alias=True)
+    body = week_of(row["week"]).model_dump(mode="json", by_alias=True)
     # Sans l'heure, qui change à chaque lecture : la même semaine garde la même étiquette.
     content = {key: value for key, value in body.items() if key != "server_now"}
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(content).body)), body)
+
+
+def week_of(state: dict[str, Any]) -> Week:
+    """La semaine que `public.semaine_etat` a rendue, datée de son heure, le curseur rendu opaque."""
+    return Week.model_validate(
+        state
+        | {
+            "valid_until": next_change(datetime.fromisoformat(state["server_now"])),
+            "fresh": state["fresh"] | {"cursor": opaque_fresh_cursor(state["fresh"]["cursor"])},
+        }
+    )
+
+
+def week_patch_of(week: Week) -> WeekPatch:
+    """Le morceau de la semaine qu'une écriture change : d'aujourd'hui à aujourd'hui + 6, la bulle."""
+    return WeekPatch(
+        today=week.today,
+        server_now=week.server_now,
+        valid_until=week.valid_until,
+        people=week.people,
+        days=[day for day in week.days if day.day >= week.today],
+        bubble=week.bubble,
+    )
