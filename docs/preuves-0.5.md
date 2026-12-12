@@ -49,17 +49,46 @@ Hypothèses, à confirmer au premier appel réel :
 
 ### Cloudflare 5.9.0
 
-Vérifié dans le paquet installé (la tâche ne s'arrête pas : le SDK porte les outils et la vision) :
+Vérifié dans le paquet installé, sur un transport simulé, et dans la documentation du modèle (12/12/2026). Le
+SDK porte les outils et la vision ; la tâche ne s'arrête donc pas, mais **`ai.run` ne sert pas** :
 
-- `client.ai.run(model_name, account_id=…, messages=…, tools=…, response_format=…, max_tokens=…)` ;
-  `response_format` prend `json_object` ou `json_schema`.
-- La vision : une variante prend `image` (base64) et des `messages` dont le contenu mêle des parties `text`
-  et `image_url` (`{"url": "data:image/jpeg;base64,…"}`).
-- `AIRunResponse` est une union ; la forme texte rend `response`, `tool_calls` (`name`, `arguments` déjà en
-  objet) et `usage` (`prompt_tokens`, `completion_tokens`, `total_tokens`). La dictée (Whisper) prend
-  `audio` en liste d'octets et rend `text`, `word_count`, `words`, `vtt`. Aucun neurone n'est rendu : le
-  compteur est à nous (40 909 et 290 909 neurones par million de jetons, 46,63 par minute d'audio).
-- Le client lit `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`,
-  `CLOUDFLARE_API_USER_SERVICE_KEY`, `CLOUDFLARE_BASE_URL` et `CLOUDFLARE_CUSTOM_HEADERS` ; ses en-têtes
-  d'authentification préfèrent **l'e-mail et la clé globale au jeton** : un `CLOUDFLARE_EMAIL` ou un
-  `CLOUDFLARE_API_KEY` posé sur l'hôte passerait avant le jeton de l'IA. L'adaptateur doit les écarter.
+- **`ai.run` encode les `/` du modèle** : `path_template` fait de `@cf/qwen/qwen3.8-27b` un
+  `@cf%2Fqwen%2Fqwen3.8-27b`, et Cloudflare répond `400` « No route for that URI » (code 7000). Le défaut est
+  connu et ouvert depuis le 10/05/2026 : <https://github.com/cloudflare/cloudflare-python/issues/2718>.
+  L'adaptateur appelle donc `client.post` **du même client** (même jeton, mêmes erreurs typées, même
+  `max_retries=0`) sur `/accounts/{compte}/ai/run/@cf/…`, barres gardées ; un test vérifie le chemin brut.
+- `ai.run` ne transmet que ses paramètres nommés (`max_tokens`, pas `max_completion_tokens` ni
+  `reasoning_effort`) et lit toute réponse en JSON, `stream=True` compris : **pas de flux**, le texte arrive
+  d'un bloc. `parse()` rend un `dict` : l'union `AIRunResponse` ne type rien ; l'adaptateur valide le
+  `result` par ses propres modèles Pydantic.
+- **`@cf/qwen/qwen3.8-27b` rend la forme de chat d'OpenAI** (`choices[].message`, `finish_reason`, `usage`
+  avec `prompt_tokens_details.cached_tokens` et `completion_tokens_details.reasoning_tokens`), pas
+  l'ancienne forme `response` de Workers AI ; il prend `messages` (parties `text` et
+  `image_url` en `data:<type>;base64,…`), `tools` au format `function`, `response_format` en
+  `json_schema` (`strict` admis) et une réflexion `low`, `medium` ou `xhigh` (**`xhigh` par défaut**).
+- **`@cf/openai/whisper-large-v3-turbo`** prend `audio` en base64 (le SDK le type en liste de nombres) et
+  `language` ; il rend `text` et `transcription_info.duration`, en secondes.
+- **Aucun neurone n'est rendu** : le compteur est à nous (`prix.neurons_used` : 40 909 et 290 909 neurones par
+  million de jetons, l'entrée lue du cache comptée pleine ; 46,63 par minute d'audio), arrondi au supérieur.
+- Le client lit `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`, `CLOUDFLARE_API_USER_SERVICE_KEY`,
+  `CLOUDFLARE_BASE_URL`, `CLOUDFLARE_CUSTOM_HEADERS` et le jeton de l'API de l'hôte ; ses en-têtes
+  préfèrent **l'e-mail et la clé globale au jeton**, et `X-Auth-Key` part à côté du jeton. L'adaptateur passe
+  son jeton et l'adresse explicitement, et refuse de se construire si l'hôte pose l'une des quatre autres.
+- **Les erreurs** (<https://developers.cloudflare.com/workers-ai/platform/errors/>) : enveloppe
+  `{"errors": [{"code", "message"}], "success": false}` ; `3036` (`429`, « daily free allocation ») est le
+  quota du jour ; `4006`, non documenté, dit la même chose et arrive aussi en `400`
+  (<https://github.com/cloudflare/developer-platform/issues/90>) ; `3040` (`429`) est la capacité pleine ;
+  `401`, `403` (`5035`, `3023`, `5018`, `3041`) un accès refusé ; `408` (`3007`, `3008`) un délai ; `400`,
+  `404` (`3042`), `410` (`5028`) et `413` (`3006`) une requête invalide.
+- **La remise à zéro de 00:00 UTC n'est pas fiable** : des comptes gratuits ont reçu `4006` jusqu'à 24 h
+  après l'épuisement, et un passage a dépassé le pool de 3 000 neurones sans échec
+  (<https://github.com/cloudflare/cloudflare-docs/issues/34137>). Le routeur (I17b) et les compteurs de
+  maillon (I4c) ne doivent pas tenir le maillon pour revenu à minuit sur la seule foi de l'heure.
+
+Le niveau de réflexion part donc toujours écrit (`reasoning_effort`), et une réponse arrêtée au plafond
+(`finish_reason: "length"`) est écartée comme `transitoire`.
+
+Non vérifié sans appel réel, à confirmer au premier jeu d'évaluation : que `reasoning_effort: low` laisse de la
+place à la réponse dans `max_tokens` (qui compte la réflexion) et que la réflexion n'arrive pas dans `content` ; que `arguments` d'un
+appel d'outil est une chaîne JSON (la forme d'OpenAI) ; que `usage` est toujours rendu (sans lui, la réponse
+est refusée : les neurones ne se compteraient plus).
