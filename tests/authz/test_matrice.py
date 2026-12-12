@@ -101,6 +101,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _prenom_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.id)
+    assert reponse.json()["display_name"] == "Renommée"
+
+
+def _prenom_change_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer change SON prénom ; rien de `moi` n'est nommé (resté intact : gardé
+    # en base par `test_moi.py`).
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _foyer_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["id"] == str(monde.moi.foyer_id)
@@ -673,6 +688,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _retrait_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
+    ("PATCH", "/api/v1/me"): Cas(
+        lambda _: "/api/v1/me",
+        _prenom_change_chez_moi,
+        _prenom_change_chez_un_autre_foyer,
+        lambda _: {"display_name": "Renommée"},
+        avec_cle_d_idempotence=True,
+    ),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
     ),
