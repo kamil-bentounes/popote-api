@@ -45,6 +45,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/me/preferences"): DES_PREFERENCES,
     ("PUT", "/api/v1/me/preferences/{key}"): DES_PREFERENCES,
     ("PUT", "/api/v1/me/device-preferences/{key}"): DES_PREFERENCES,
+    ("POST", "/api/v1/me/push-subscriptions/{id}/test-notifications"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
     ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
     ("POST", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,

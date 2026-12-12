@@ -1,7 +1,7 @@
 """Le pare-feu de charge : projections, alias, délimitation, prénoms et vérification (plan 0.5 IA, I3b)."""
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
@@ -462,6 +462,17 @@ def test_l_appel_entier_est_masque() -> None:
 
     check_payload(masque, MEMBRES)
     assert masque.link == demande.link and masque.max_output_tokens == demande.max_output_tokens
+
+
+def test_le_masque_garde_les_signatures_du_modele() -> None:
+    demande = replace(
+        appel(Text("Léa a faim")),
+        messages=(Message(Role.MODEL, (Text("Léa a faim"), ToolCall("lire", {})), (b"s1", None)),),
+    )
+
+    masque = Pseudonyms(MEMBRES).mask_call(demande)
+
+    assert masque.messages[0].signatures == (b"s1", None)
 
 
 # --- le client gardé --------------------------------------------------------------------------------------
