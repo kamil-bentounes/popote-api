@@ -1826,8 +1826,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Panne du plan IA.** `private.popote_disponible` est la seule porte vers `disponibilite_de_popote`. Une erreur y vaut
   « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Le dosage, lui, refuse quand
   Popote se repose (`409 popote_au_repos`).
-- **Départ et export.** Saisies et habitudes partent avec le profil (cascade) ; `export_my_data()` les rend, et la copie de départ
-  aussi (0243, 0244).
+- **Départ et export.** Saisies et habitudes partent avec le profil (cascade). `export_my_data()` et `GET /me/export/donnees`
+  (§ 4.36, sections `meal_entry` et `habit`, clées par leur `id`) les rendent, et la copie de départ aussi (0243, 0244).
 - Tests : `tests/e2e_api/test_aujourdhui.py` (le scénario de bout en bout sur la pile locale) ; dans `tests/integration/`,
   `test_saisie_sql.py`, `test_today.py`, `test_note_un_repas.py`, `test_course_derniere_part.py`, `test_annuler_une_saisie.py`,
-  `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py` ; `tests/authz/test_matrice.py`.
+  `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py`, `test_export_http.py` ; `tests/authz/test_matrice.py`.
