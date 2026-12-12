@@ -1,4 +1,4 @@
-"""`GET /api/v1/me` : la personne connectée, son adresse et son foyer."""
+"""`/api/v1/me` : la personne connectée (son adresse, son foyer ou sa sortie) ; son compte supprimé."""
 
 import logging
 from typing import Any, Final, LiteralString
@@ -19,13 +19,17 @@ journal = logging.getLogger(__name__)
 router = APIRouter(prefix="/me", tags=["moi"])
 
 # Sous la RLS de la personne : `user_profile` et `household` ne rendent que son foyer. L'adresse n'est pas
-# dans `user_profile`, et `authenticated` ne lit pas `auth.users` : elle vient de `mon_email()` (0134).
+# dans `user_profile`, et `authenticated` ne lit pas `auth.users` : elle vient de `mon_email()` (0134). La
+# sortie du foyer vient de `ma_sortie()` (0185) : aucune ligne tant qu'on est dans un foyer.
 # Sans profil, la jointure rend le foyer et le prénom absents ; la ligne existe toujours.
 LIT_MOI: Final[LiteralString] = """
-    select public.mon_email() as email, p.display_name, p.role, h.id as household_id, h.name as household_name
+    select public.mon_email() as email, p.display_name, p.role,
+           h.id as household_id, h.name as household_name, s.left_at, s.scheduled_deletion_at, s.left_reason,
+           nullif(btrim(s.other_first_name), '') as other_first_name
       from (select 1) as moi
       left join public.user_profile p on p.id = auth.uid()
       left join public.household h on h.id = p.household_id
+      left join public.ma_sortie() s on true
 """
 
 
@@ -38,6 +42,10 @@ def _corps(personne: PersonneDeLaSession, ligne: dict[str, Any]) -> dict[str, An
             "display_name": ligne["display_name"],
             "household": foyer,
             "role": ligne["role"],
+            "scheduled_deletion_at": ligne["scheduled_deletion_at"],
+            "left_household_at": ligne["left_at"],
+            "left_reason": ligne["left_reason"],
+            "other_member_first_name": ligne["other_first_name"],
         }
     )
     return moi.model_dump(mode="json")
@@ -47,7 +55,7 @@ def _corps(personne: PersonneDeLaSession, ligne: dict[str, Any]) -> dict[str, An
     "",
     operation_id="get_me",
     summary="La personne connectée",
-    response_description="La personne, son adresse et son foyer.",
+    response_description="La personne, son adresse, son foyer, et sa sortie du foyer si elle en est partie.",
     response_model=Moi,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={
