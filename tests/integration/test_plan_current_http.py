@@ -247,6 +247,24 @@ class TestComputedPlan:
             "plan": {**first["plan"], "finish_at": None},
         }
 
+    async def test_an_oven_at_a_temperature_reads_with_its_lighting_and_preheat(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique)
+        fabrique.admin.execute(
+            "update public.recipe_step set appliance_type = 'four', temperature_c = 180"
+            " where ordinal = 2"
+            " and recipe_id in (select recipe_id from public.cook_session_recipe where session_id = %s)",
+            (session,),
+        )
+        pose(fabrique, session)
+
+        response = await read_plan(application, member_of(fabrique, session), session)
+
+        assert response.status_code == 200, response.text
+        label_codes = {step["label_code"] for step in response.json()["plan"]["steps"]}
+        assert {"light_oven", "preheat"} <= label_codes
+
     async def test_phrases_and_bottleneck_are_codes_and_numbers(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:

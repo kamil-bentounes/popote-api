@@ -1,0 +1,101 @@
+"""La cuisine d'un cuisinier (spec § 11.1, § 11.2, K11) : sa carte, la suite, les autres, les minuteurs.
+
+Tout est calculé par le serveur ; l'écran n'en dérive rien. Des codes et le texte des recettes tel quel.
+"""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from popote_api.schemas.base import Sortie
+from popote_api.schemas.plans import StepLabelCode
+
+
+class Card(Sortie):
+    step_id: str
+    nature: Literal["hands", "watch", "alone"]
+    label_code: StepLabelCode | None = Field(
+        description="Une étape que le plan ajoute ; nul pour une étape de recette."
+    )
+    text: str | None = Field(
+        description="Le texte de la recette copié à « C'est parti ! », brut : à afficher, jamais interprété."
+    )
+    duration_min: int
+    appliance: str | None
+    temperature: int | None = Field(description="En degrés Celsius.")
+    recipe_ids: list[UUID] = Field(description="Ses recettes : plusieurs pour une étape fusionnée.")
+    passable: bool = Field(description="« Passer » est permis : aucune étape à faire ne l'attend.")
+
+
+class CurrentCard(Card):
+    given_at: datetime = Field(
+        description="L'heure où elle a été donnée : la fin de la dernière étape du cuisinier ou de ce "
+        "qu'elle attend."
+    )
+
+
+class CardAhead(Card):
+    not_before: datetime | None = Field(
+        description="La fin du dernier minuteur en cours dont elle dépend ; nul sans minuteur."
+    )
+
+
+class Awaited(Sortie):
+    step_id: str
+    ready_in_min: int | None = Field(
+        description="Les minutes avant la fin de son minuteur, 0 s'il sonne ; nul sans minuteur en cours."
+    )
+
+
+class Progress(Sortie):
+    done: int = Field(description="Les étapes faites ou passées.")
+    total: int = Field(description="Les étapes du plan, sans celles d'une recette retirée.")
+
+
+class OtherCard(Sortie):
+    step_id: str
+    label_code: StepLabelCode | None
+    text: str | None
+
+
+class OtherCook(Sortie):
+    cook_id: UUID
+    person_id: UUID | None = Field(description="Le membre ; nul pour un cuisinier sans compte.")
+    display_name: str | None = Field(
+        description="Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon."
+    )
+    current: OtherCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
+
+
+class KitchenTimer(Sortie):
+    id: UUID
+    step_id: str | None = Field(description="Son étape ; nul pour un minuteur à la demande.")
+    ends_at: datetime
+    label_code: str | None
+    appliance: str | None
+    recipe_ids: list[UUID]
+    state: Literal["running", "ringing"] = Field(
+        description="`ringing` dès `ends_at` passé, jusqu'à « Sorti »."
+    )
+
+
+class Kitchen(Sortie):
+    session_state: Literal[
+        "menu", "shopping", "ready", "cooking", "paused", "to_store", "stored", "stopped", "cancelled"
+    ]
+    current: CurrentCard | None = Field(
+        description="La carte en cours ; nulle quand rien n'est prêt pour lui."
+    )
+    waiting_for: list[Awaited] = Field(
+        description="Sans carte en cours : ce que sa prochaine étape attend encore, dans l'ordre du plan."
+    )
+    ahead: list[CardAhead] = Field(description="Ses six étapes suivantes au plus, dans l'ordre du plan.")
+    progress: Progress
+    finish_at: datetime | None = Field(
+        description="La fin prévue, décalée des pauses ; nulle avant « C'est parti ! »."
+    )
+    others: list[OtherCook] = Field(description="Les autres cuisiniers présents, dans l'ordre de l'équipage.")
+    timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
+    server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")

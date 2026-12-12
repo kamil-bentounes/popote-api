@@ -1,0 +1,214 @@
+"""`GET /api/v1/cooking-sessions/{id}/kitchen` de bout en bout (spec § 11.1, § 11.2, K11, A14).
+
+L'écran relit sa cuisine toutes les 3 s : le cuisinier lu est celui de la personne, ou un cuisinier sans
+compte qu'elle a ajouté. Données inventées ; chaque cas a son foyer neuf.
+"""
+
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from _client import application_de_test, client_de, cookie
+from _fabrique import Fabrique
+from _plan import ready_session
+from test_kitchen_cards import NOW, cook_ids, launched, step
+from test_plan_current_http import household_of
+
+from popote_api.infra.db import Base
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
+    return client_de(application_de_test(base, monkeypatch))
+
+
+async def read_kitchen(
+    application: httpx.AsyncClient, headers: dict[str, str], session: UUID, **parameters: Any
+) -> httpx.Response:
+    return await application.get(
+        f"/api/v1/cooking-sessions/{session}/kitchen", headers=headers, params=parameters
+    )
+
+
+def crew(fabrique: Fabrique) -> tuple[UUID, UUID, dict[str, str], UUID]:
+    """Une session lancée : le cuisinier 1 est un membre ; le 2, un cuisinier sans compte qu'il a ajouté."""
+    session = launched(fabrique)
+    member = fabrique.personne(household_of(fabrique, session)).id
+    fabrique.admin.execute(
+        "update public.cook_session_cook set person_id = %s, display_name = null"
+        " where session_id = %s and rank = 1",
+        (member, session),
+    )
+    fabrique.admin.execute(
+        "update public.cook_session_cook set added_by = %s where session_id = %s and rank = 2",
+        (member, session),
+    )
+    step(fabrique, session, "mine", 1, 1)
+    step(fabrique, session, "guest", 2, 2)
+    return session, member, cookie(fabrique.session(member)), UUID(cook_ids(fabrique, session)[2])
+
+
+def earlier_session_cook(fabrique: Fabrique, session: UUID, **columns: UUID) -> UUID:
+    """Le cuisinier 2 d'une autre session du même foyer, que rien ne lance."""
+    other = ready_session(fabrique, household_of(fabrique, session))
+    cook_id = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_session_cook"
+        " (id, session_id, person_id, display_name, added_by, rank, present)"
+        " values (%s, %s, %s, %s, %s, 2, true)",
+        (
+            cook_id,
+            other,
+            columns.get("person_id"),
+            None if "person_id" in columns else "Invité d'avant",
+            columns.get("added_by"),
+        ),
+    )
+    return cook_id
+
+
+class TestReading:
+    async def test_a_cook_reads_his_card_and_the_others_at_the_server_time(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "no-store"
+        kitchen = response.json()
+        assert kitchen["session_state"] == "cooking"
+        assert (kitchen["current"]["step_id"], kitchen["current"]["given_at"]) == (
+            "mine",
+            "2026-11-12T18:00:00Z",
+        )
+        assert kitchen["others"] == [
+            {
+                "cook_id": str(guest),
+                "person_id": None,
+                "display_name": "Invité 2",
+                "current": {"step_id": "guest", "label_code": None, "text": "Étape guest"},
+            }
+        ]
+        assert kitchen["server_now"] > kitchen["current"]["given_at"]
+
+    async def test_the_screen_shared_with_a_guest_reads_the_guest_s_card(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member, headers, guest = crew(fabrique)
+
+        response = await read_kitchen(application, headers, session, cook_id=guest)
+
+        assert response.status_code == 200, response.text
+        kitchen = response.json()
+        assert kitchen["current"]["step_id"] == "guest"
+        assert [(other["person_id"], other["current"]["step_id"]) for other in kitchen["others"]] == [
+            (str(member), "mine")
+        ]
+
+    async def test_a_member_outside_the_crew_reads_the_session_without_a_card(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, _, _ = crew(fabrique)
+        outsider = fabrique.personne(household_of(fabrique, session)).id
+        earlier_session_cook(fabrique, session, person_id=outsider)
+
+        response = await read_kitchen(application, cookie(fabrique.session(outsider)), session)
+
+        assert response.status_code == 200, response.text
+        kitchen = response.json()
+        assert (kitchen["current"], kitchen["ahead"]) == (None, [])
+        assert [other["display_name"] for other in kitchen["others"]] == [None, None]
+
+
+class TestRefusals:
+    async def test_a_guest_another_member_added_is_not_his_to_read(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, _, guest = crew(fabrique)
+        other = cookie(fabrique.session(fabrique.personne(household_of(fabrique, session)).id))
+
+        response = await read_kitchen(application, other, session, cook_id=guest)
+
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "geste_d_un_autre_compte"
+
+    @pytest.mark.parametrize("cook", ["member", "unknown"])
+    async def test_a_member_s_cook_or_an_unknown_one_is_refused_alike(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, cook: str
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        other = fabrique.personne(household_of(fabrique, session)).id
+        fabrique.admin.execute(
+            "update public.cook_session_cook set person_id = %s, display_name = null where session_id = %s"
+            " and rank = 2",
+            (other, session),
+        )
+        cook_id = UUID(cook_ids(fabrique, session)[2]) if cook == "member" else uuid4()
+
+        response = await read_kitchen(application, headers, session, cook_id=cook_id)
+
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "geste_d_un_autre_compte"
+
+    async def test_a_guest_he_added_to_another_session_is_not_read_in_this_one(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, member, headers, _ = crew(fabrique)
+        guest = earlier_session_cook(fabrique, session, added_by=member)
+
+        response = await read_kitchen(application, headers, session, cook_id=guest)
+
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "geste_d_un_autre_compte"
+
+    async def test_a_session_of_another_household_is_not_found(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, _, guest = crew(fabrique)
+        stranger = fabrique.foyer()
+        headers = cookie(fabrique.session(fabrique.personne(stranger).id))
+
+        for parameters in ({}, {"cook_id": guest}):
+            response = await read_kitchen(application, headers, session, **parameters)
+            assert response.status_code == 404, response.text
+            assert response.json()["code"] == "session_introuvable"
+
+
+class TestRereading:
+    async def test_an_unchanged_kitchen_answers_304_although_the_server_time_moved(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        first = await read_kitchen(application, headers, session)
+        second = await read_kitchen(application, headers, session)
+        etag = first.headers["ETag"]
+        assert second.headers["ETag"] == etag
+        assert second.json()["server_now"] != first.json()["server_now"]
+
+        again = await read_kitchen(application, headers | {"If-None-Match": etag}, session)
+
+        assert again.status_code == 304, again.text
+        assert (again.headers["ETag"], again.headers["Cache-Control"]) == (etag, "no-store")
+
+    async def test_a_step_done_changes_the_etag(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        etag = (await read_kitchen(application, headers, session)).headers["ETag"]
+        fabrique.admin.execute(
+            "update public.cook_step_state set state = 'done', done_at = %s"
+            " where session_id = %s and step_id = 'mine'",
+            (NOW, session),
+        )
+
+        response = await read_kitchen(application, headers | {"If-None-Match": etag}, session)
+
+        assert response.status_code == 200, response.text
+        assert response.headers["ETag"] != etag
+        assert response.json()["current"] is None
+        assert response.json()["progress"] == {"done": 1, "total": 2}
