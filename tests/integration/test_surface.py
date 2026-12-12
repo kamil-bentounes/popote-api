@@ -444,6 +444,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_portion_a_avant_le_donnee()": set(),
     "private.tg_portion_z_avant_le()": set(),
     "private.tg_portion_zz_version()": set(),
+    # 0271 (Semaine et Frigo, MS3) : la case, ses versions, la réservation d'une part, sous leur propriétaire.
+    "private.tg_meal_slot_garde_neuf()": set(),
+    "private.tg_meal_slot_reservation()": set(),
+    "private.tg_meal_extra_version_de_la_case()": set(),
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
@@ -452,6 +456,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
+    "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
+    "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
+    "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
+    "private.poids_de_piece(uuid, uuid)": set(),
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
