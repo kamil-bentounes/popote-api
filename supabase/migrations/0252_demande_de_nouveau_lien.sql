@@ -39,38 +39,57 @@ set local statement_timeout = '30s';
 -- ── 1. Deux scopes, un type d'événement ─────────────────────────────────────
 do $migration$
 declare
-  v_cible record;
   v_definition text;
-  v_valeurs text[];
-  v_manquantes text[];
+  v_types text[];
+  v_manquants text[];
 begin
-  for v_cible in
-    select * from (values
-      ('public.login_throttle'::regclass, 'login_throttle_scope_check', 'scope',
-       array['renouvellement_ip', 'renouvellement_lien']),
-      ('public.security_event'::regclass, 'security_event_kind_check', 'kind', array['renouvellement_demande'])
-    ) as t (tableau, contrainte, colonne, ajouts)
-  loop
-    select pg_catalog.pg_get_constraintdef(c.oid) into strict v_definition
-      from pg_catalog.pg_constraint c
-     where c.conrelid = v_cible.tableau and c.conname = v_cible.contrainte;
-    select pg_catalog.array_agg(t.m[1] order by t.n) into v_valeurs
-      from pg_catalog.regexp_matches(v_definition, '''([a-z_]+)''::text', 'g') with ordinality as t (m, n);
-    -- Une valeur que le motif ne lirait pas serait retirée de la contrainte en silence : on s'arrête plutôt.
-    if pg_catalog.cardinality(v_valeurs) is distinct from
-       (select pg_catalog.count(*) from pg_catalog.regexp_matches(v_definition, '''::text', 'g'))::int then
-      raise exception '% : une valeur n''a pas été lue', v_cible.contrainte;
-    end if;
-    v_manquantes := array(select t from pg_catalog.unnest(v_cible.ajouts) as t where not t = any (v_valeurs));
-    if pg_catalog.cardinality(v_manquantes) > 0 then
-      execute pg_catalog.format(
-        'alter table %s drop constraint %I, add constraint %I check (%I in (%s)) not valid',
-        v_cible.tableau, v_cible.contrainte, v_cible.contrainte, v_cible.colonne,
-        (select pg_catalog.string_agg(pg_catalog.quote_literal(t), ', ')
-           from pg_catalog.unnest(v_valeurs || v_manquantes) as t));
-      execute pg_catalog.format('alter table %s validate constraint %I', v_cible.tableau, v_cible.contrainte);
-    end if;
-  end loop;
+  select pg_catalog.pg_get_constraintdef(c.oid) into strict v_definition
+    from pg_catalog.pg_constraint c
+   where c.conrelid = 'public.security_event'::regclass and c.conname = 'security_event_kind_check';
+  select pg_catalog.array_agg(t.m[1] order by t.n) into v_types
+    from pg_catalog.regexp_matches(v_definition, '''([a-z_]+)''::text', 'g') with ordinality as t (m, n);
+  -- Un type que le motif ne lirait pas serait retiré de la contrainte en silence : on s'arrête plutôt.
+  if pg_catalog.cardinality(v_types) is distinct from
+     (select pg_catalog.count(*) from pg_catalog.regexp_matches(v_definition, '''::text', 'g'))::int then
+    raise exception 'security_event_kind_check : un type n''a pas été lu';
+  end if;
+  v_manquants := array(select t from pg_catalog.unnest(array['renouvellement_demande']) as t
+                        where not t = any (v_types));
+  if pg_catalog.cardinality(v_manquants) > 0 then
+    execute pg_catalog.format(
+      'alter table public.security_event drop constraint security_event_kind_check,'
+      ' add constraint security_event_kind_check check (kind in (%s)) not valid',
+      (select pg_catalog.string_agg(pg_catalog.quote_literal(t), ', ')
+         from pg_catalog.unnest(v_types || v_manquants) as t));
+  end if;
+end $migration$;
+
+do $migration$
+declare
+  v_definition text;
+  v_scopes text[];
+  v_manquants text[];
+begin
+  select pg_catalog.pg_get_constraintdef(c.oid) into strict v_definition
+    from pg_catalog.pg_constraint c
+   where c.conrelid = 'public.login_throttle'::regclass and c.conname = 'login_throttle_scope_check';
+  select pg_catalog.array_agg(t.m[1] order by t.n) into v_scopes
+    from pg_catalog.regexp_matches(v_definition, '''([a-z_]+)''::text', 'g') with ordinality as t (m, n);
+  -- Un scope que le motif ne lirait pas serait retiré de la contrainte en silence : on s'arrête plutôt.
+  if pg_catalog.cardinality(v_scopes) is distinct from
+     (select pg_catalog.count(*) from pg_catalog.regexp_matches(v_definition, '''::text', 'g'))::int then
+    raise exception 'login_throttle_scope_check : un scope n''a pas été lu';
+  end if;
+  v_manquants := array(select t from pg_catalog.unnest(array['renouvellement_ip', 'renouvellement_lien']) as t
+                        where not t = any (v_scopes));
+  if pg_catalog.cardinality(v_manquants) > 0 then
+    execute pg_catalog.format(
+      'alter table public.login_throttle drop constraint login_throttle_scope_check,'
+      ' add constraint login_throttle_scope_check check (scope in (%s)) not valid',
+      (select pg_catalog.string_agg(pg_catalog.quote_literal(t), ', ')
+         from pg_catalog.unnest(v_scopes || v_manquants) as t));
+    alter table public.login_throttle validate constraint login_throttle_scope_check;
+  end if;
 end $migration$;
 
 -- ── 2. La demande ───────────────────────────────────────────────────────────
