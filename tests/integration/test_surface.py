@@ -472,6 +472,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

@@ -1,4 +1,4 @@
-"""Les modèles de `POST /me/meal-entries` : noter un repas, ou y ajouter (plan API « Aujourd'hui », P3, P4).
+"""Les modèles de `/me/meal-entries` : noter un repas, y ajouter, annuler une saisie (plan « Aujourd'hui »).
 
 Les bornes sont celles de `private.ligne_de_repas` (0236), qui les vérifie de nouveau : la route refuse
 d'abord, pour qu'un corps hors contrat soit un `422` lisible, et qu'un caractère que la base refuse dans du
@@ -10,7 +10,7 @@ from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, Field, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, model_validator
 
 from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
@@ -183,6 +183,29 @@ class MealEntryNoted(Sortie):
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
     patch: MealPatchWithOutcome
+
+
+class EntryCancellation(Entree):
+    # `p_version` est un `integer` de la base : au-delà, l'appel ne trouverait plus la fonction.
+    entry_version: Annotated[StrictInt, Field(ge=1, le=2**31 - 1)] = Field(
+        description="La version lue : `entry.version`, ou `meal_row.last_entry.version` de `GET /me/today`."
+    )
+
+
+class CancelledMealEntry(MealEntry):
+    version: int = Field(ge=2, description="La version de la saisie annulée.")
+    cancelled: Literal[True]
+
+
+class MealEntryCancelled(Sortie):
+    entry: CancelledMealEntry
+    restored_planned: bool = Field(
+        description=(
+            "Vrai si le repas porte de nouveau un plat prévu (toujours pour un ajout) ; faux si le plat "
+            "d'avant n'est plus disponible ou s'il n'y en avait pas : le repas revient sans plat."
+        )
+    )
+    patch: MealPatch
 
 
 class ProblemeDuRepas(ProblemDetails, Sortie):
