@@ -460,6 +460,7 @@ def test_l_enumeration_voit_les_routes_internes_de_l_application() -> None:
     assert sorted(chemins) == [
         "/internal/accounts/deletions",
         "/internal/charge",
+        "/internal/departures/processing",
         "/internal/echo",
         "/internal/lecture",
         "/internal/push/dispatch",
