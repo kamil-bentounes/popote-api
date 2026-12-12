@@ -348,9 +348,10 @@ class TestRanking:
         candidates = random_candidates(3, 120)
         durations = []
         for _ in range(3):
-            start = time.perf_counter()
+            # Le temps de calcul du processus : les autres workers de la CI ne le gonflent pas.
+            start = time.process_time()
             assert rank_menus(candidates, GOALS, target)
-            durations.append(time.perf_counter() - start)
+            durations.append(time.process_time() - start)
         assert min(durations) < 0.050
 
     @pytest.mark.parametrize(
