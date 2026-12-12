@@ -31,7 +31,7 @@ class Bounds:
 
 
 def bounds(instance: Instance) -> Bounds:
-    ends = _earliest_ends(instance)
+    ends = earliest_ends(instance)
     held = [step for step in instance.steps if step.nature in _HELD]
     load: dict[str, int] = defaultdict(int)
     for step in instance.steps:
@@ -45,7 +45,7 @@ def bounds(instance: Instance) -> Bounds:
     )
 
 
-def _earliest_ends(instance: Instance) -> dict[str, int]:
+def earliest_ends(instance: Instance) -> dict[str, int]:
     """Pour chaque étape, la fin la plus tôt possible : sa durée et celle du plus long chemin qui y mène."""
     preceding: dict[str, list[str]] = defaultdict(list)
     sorter: graphlib.TopologicalSorter[str] = graphlib.TopologicalSorter()
