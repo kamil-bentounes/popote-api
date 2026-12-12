@@ -1,0 +1,309 @@
+"""Ce que le routeur sait d'un modèle : l'appel, le résultat, les erreurs typées et le modèle simulé de la CI.
+
+Aucun SDK ici. Chaque adaptateur traduit son fournisseur vers ces types, une seule fois : l'état du graphe ne
+porte que du texte et des blocs neutres, si bien qu'un nœud se rejoue chez un autre fournisseur. Les erreurs
+gardent leur cause (`raise … from`), jamais son texte : celui du fournisseur peut recopier la charge.
+"""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import dataclass, field, replace
+from enum import StrEnum
+from typing import Any, ClassVar, Protocol
+
+from pydantic import BaseModel, ValidationError
+
+from popote_api.ia.llm_config import ThinkingLevel
+
+journal = logging.getLogger("popote_api.ia")
+
+
+class Role(StrEnum):
+    USER = "user"
+    MODEL = "model"
+
+
+@dataclass(frozen=True)
+class Text:
+    text: str
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    name: str
+    content: str
+
+
+type Block = Text | ToolCall | ToolResult
+
+
+@dataclass(frozen=True)
+class Message:
+    role: Role
+    blocks: tuple[Block, ...]
+
+
+@dataclass(frozen=True)
+class Tool:
+    name: str
+    description: str
+    parameters: Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class Call:
+    link: str
+    system: str
+    messages: tuple[Message, ...]
+    # Réflexion comprise : c'est sur elle que se réserve le pire cas.
+    max_output_tokens: int
+    timeout_seconds: float
+    thinking: ThinkingLevel | None = None
+    tools: tuple[Tool, ...] = ()
+
+
+@dataclass(frozen=True)
+class TranscriptionCall:
+    link: str
+    audio: bytes
+    mime_type: str
+    timeout_seconds: float
+
+
+@dataclass(frozen=True)
+class Usage:
+    # Hors cache : les jetons lus du cache se paient à leur prix.
+    input_tokens: int = 0
+    cached_input_tokens: int = 0
+    output_tokens: int = 0
+    thinking_tokens: int = 0
+    audio_seconds: float = 0
+
+
+@dataclass(frozen=True)
+class Result:
+    link: str
+    blocks: tuple[Block, ...]
+    usage: Usage
+
+    @property
+    def text(self) -> str:
+        return "".join(block.text for block in self.blocks if isinstance(block, Text))
+
+
+@dataclass(frozen=True)
+class TextDelta:
+    text: str
+
+
+@dataclass(frozen=True)
+class Structured[T: BaseModel]:
+    value: T
+    result: Result
+
+
+class ModelError(Exception):
+    """Une erreur de modèle traduite pour le routeur ; `code` la nomme dans le journal et la trace."""
+
+    code: ClassVar[str]
+    message: ClassVar[str]
+
+    def __str__(self) -> str:
+        return self.message
+
+
+class TransientError(ModelError):
+    """Minute dépassée, `429` non classé, `5xx`, délai, coupure : le maillon se repose, l'appel continue."""
+
+    code = "transitoire"
+    message = "Le modèle n'a pas répondu à temps."
+
+    def __init__(self, retry_after: float | None = None) -> None:
+        super().__init__()
+        self.retry_after = retry_after
+
+
+class DailyQuotaError(ModelError):
+    code = "quota_jour"
+    message = "Le quota du jour du modèle est épuisé."
+
+
+class NoBalanceError(ModelError):
+    code = "solde_nul"
+    message = "Le solde prépayé est nul."
+
+
+class AccessDeniedError(ModelError):
+    code = "acces_refuse"
+    message = "La clé du modèle est refusée."
+
+
+class RefusalError(ModelError):
+    """Le modèle refuse : aucun autre ne rejoue ce qu'il a refusé."""
+
+    code = "refus"
+    message = "Le modèle a refusé de répondre."
+
+
+class RequestError(ModelError):
+    """Une requête invalide : la rejouer ailleurs ne la rendrait pas valide."""
+
+    code = "requete"
+    message = "La requête au modèle est invalide."
+
+
+class InvalidOutputError(ModelError):
+    code = "sortie_invalide"
+    message = "La sortie du modèle ne suit pas son schéma."
+
+    def __init__(self, feedback: str) -> None:
+        super().__init__()
+        # Ce qui n'allait pas, sans les valeurs : c'est ce qu'on renvoie au modèle pour la reprise.
+        self.feedback = feedback
+
+
+class InputTooLongError(ModelError):
+    code = "entree_trop_longue"
+    message = "L'entrée dépasse le plafond de la tâche."
+
+
+def parse_output[T: BaseModel](schema: type[T], raw: str) -> T:
+    try:
+        return schema.model_validate_json(raw)
+    except ValidationError as error:
+        problems = error.errors(include_input=False, include_url=False, include_context=False)
+        feedback = "; ".join(
+            f"{'.'.join(map(str, problem['loc'])) or 'racine'} : {problem['msg']}" for problem in problems
+        )
+        raise InvalidOutputError(feedback) from error
+
+
+class ModelClient(Protocol):
+    def stream(self, call: Call) -> AsyncIterator[TextDelta | Result]:
+        """Le texte au fil de l'eau, puis un seul `Result`, en dernier."""
+        ...
+
+    async def structure[T: BaseModel](self, call: Call, schema: type[T]) -> Structured[T]: ...
+
+    async def transcribe(self, call: TranscriptionCall) -> Result: ...
+
+
+async def structure_with_one_retry[T: BaseModel](
+    client: ModelClient, call: Call, schema: type[T], *, before_attempt: Callable[[], Awaitable[None]]
+) -> Structured[T]:
+    """Deux essais au plus sur le même maillon, puis `InvalidOutputError` : jamais une valeur devinée.
+
+    Le second essai dit au modèle ce qui n'allait pas, sans les valeurs. `before_attempt` précède chaque
+    essai : la reprise est un appel de plus, réservé à nouveau au pire cas.
+    """
+    try:
+        await before_attempt()
+        return await client.structure(call, schema)
+    except InvalidOutputError as error:
+        correction = Message(Role.USER, (Text(f"Ta réponse ne suivait pas le schéma : {error.feedback}."),))
+        await before_attempt()
+        return await client.structure(replace(call, messages=(*call.messages, correction)), schema)
+
+
+NO_USAGE = Usage()
+
+
+@dataclass(frozen=True)
+class Reply:
+    blocks: tuple[Block, ...]
+    usage: Usage = NO_USAGE
+
+
+@dataclass(frozen=True)
+class Slow:
+    seconds: float
+    then: "Step"
+
+
+type Step = Reply | Slow | ModelError
+
+
+def reply(text: str, usage: Usage = NO_USAGE) -> Reply:
+    return Reply((Text(text),), usage)
+
+
+_CHUNK = 8
+
+
+@dataclass
+class SimulatedModel:
+    """Rejoue, maillon par maillon, des réponses écrites d'avance, et garde chaque appel tel qu'il est parti.
+
+    La CI n'a ni clé ni réseau : elle exerce les chaînes, les reprises et les erreurs par ce modèle.
+    """
+
+    scripts: dict[str, list[Step]]
+    sent: list[Call | TranscriptionCall] = field(default_factory=list)
+
+    async def _play(self, call: Call | TranscriptionCall) -> Result:
+        self.sent.append(call)
+        steps = self.scripts.get(call.link)
+        if not steps:
+            raise LookupError(f"{call.link} n'a plus de réponse écrite")
+        step = steps.pop(0)
+        try:
+            async with asyncio.timeout(call.timeout_seconds):
+                while isinstance(step, Slow):
+                    await asyncio.sleep(step.seconds)
+                    step = step.then
+        except TimeoutError as error:
+            raise TransientError() from error
+        if isinstance(step, ModelError):
+            raise step
+        return Result(call.link, step.blocks, step.usage)
+
+    async def stream(self, call: Call) -> AsyncIterator[TextDelta | Result]:
+        result = await self._play(call)
+        for start in range(0, len(result.text), _CHUNK):
+            yield TextDelta(result.text[start : start + _CHUNK])
+        yield result
+
+    async def structure[T: BaseModel](self, call: Call, schema: type[T]) -> Structured[T]:
+        result = await self._play(call)
+        return Structured(parse_output(schema, result.text), result)
+
+    async def transcribe(self, call: TranscriptionCall) -> Result:
+        return await self._play(call)
+
+
+def log_call(
+    *,
+    task: str,
+    requested_link: str,
+    duration_ms: float,
+    result: Result | None = None,
+    cost_microusd: int = 0,
+    error: ModelError | None = None,
+) -> None:
+    """Une ligne par appel, sans contenu : ni la charge, ni la réponse, ni le texte du fournisseur."""
+    fields: dict[str, Any] = {
+        "ia_task": task,
+        "ia_requested_link": requested_link,
+        "ia_outcome": error.code if error else "ok",
+        "ia_cost_microusd": cost_microusd,
+        "ia_duration_ms": duration_ms,
+    }
+    if result is not None:
+        fields |= {
+            "ia_served_link": result.link,
+            "ia_input_tokens": result.usage.input_tokens,
+            "ia_cached_input_tokens": result.usage.cached_input_tokens,
+            "ia_output_tokens": result.usage.output_tokens,
+            "ia_thinking_tokens": result.usage.thinking_tokens,
+        }
+    if error is None:
+        journal.info("Appel au modèle", extra=fields)
+    else:
+        journal.warning("Appel au modèle en échec", extra=fields, exc_info=error)
