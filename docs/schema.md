@@ -625,3 +625,24 @@ foyer, ou une pierre tombale), `cible_impossible` (plus de 7 jours), ou, avec `t
 (la part consommée n'est plus « mangée » par ma seule case). Verrous : la personne et le repas (la clé de
 `note_un_repas`), les parts consommée et d'avant triées, ma case, la saisie, puis les extras. `security definer`,
 exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
+
+| Table | Rôle |
+|---|---|
+| `chore_resolution` | Un « Jeté » qui a jeté au moins une part : `household_id` (cascade), `created_at`, `undo_until` (30 s plus tard, à `public.maintenant()`), `cancelled_at` et `restored` (posés ensemble par l'annulation, le nombre de parts rendues). |
+| `chore_resolution_portion` | Les parts qu'un « Jeté » peut encore rendre : `portion_id` (clé, cascade), `resolution_id` (cascade). Le déclencheur `portion_quitte_jetee` (`private.oublie_le_jete`) efface le lien dès qu'une part quitte `jetee`, par quelque chemin que ce soit (l'ancienne appli comprise). |
+
+Les deux tables sont fermées (RLS forcée, aucune politique, aucun droit) : seules les deux fonctions les lisent et les
+écrivent. `public.regle_une_chose(p_kind, p_portions, p_today_day, p_today_meal)` règle la chose proposée par
+`private.chose_a_faire` sur 1 à 50 parts sans doublon et rend `{status: 'ok', resolved, skipped, outcome, resolution_id,
+undo_until, today}` : `discard_thawed` jette les parts décongelées et échues (les cases `prevu` du foyer les lâchent
+d'abord), `take_out` sort les parts `au_frais` du congélateur (décongelées, 24 h posées par `tg_portion_peremption`). Une
+part déjà réglée, pas encore à régler, d'un autre foyer ou inconnue compte dans `skipped`, sans oracle d'existence ;
+`outcome` vaut `done`, `partly_done` ou `already_done`. `public.annule_un_jete(p_resolution, p_today_day, p_today_meal)`
+rend décongelées, échéance inchangée, les parts encore liées et rend `{status: 'ok', replay, restored, outcome, today}` ;
+refus `reglement_introuvable` (inconnu ou d'un autre foyer) et, avec `today`, `annulation_trop_tard`. Les cases libérées
+ne reprennent pas la part. `tg_portion_journal` note désormais `remise` quand une part jetée revient (comme une part
+mangée) : le jour de décongélation affiché reste le bon. Verrous : les parts par identifiant, puis les cases par
+identifiant (l'ordre de `choisir_un_repas`) ; l'annulation prend les parts, puis le « Jeté ». `security definer`,
+exécutables par `authenticated` seul. Retour arrière : en tête de la migration.
