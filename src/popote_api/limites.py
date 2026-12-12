@@ -8,6 +8,7 @@ d'arriver est borné lui aussi.
 
 import asyncio
 import logging
+import re
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.requests import Request
@@ -17,17 +18,25 @@ from popote_api.errors import reponse
 
 journal = logging.getLogger(__name__)
 
-TAILLE_MAX_OCTETS = 1024 * 1024  # 1 Mio ; les photos auront leur propre limite (spec § 6.1)
+MEBIBYTE = 1024 * 1024
+TAILLE_MAX_OCTETS = MEBIBYTE
+# Les lectures de photos (spec § 6.1) : jusqu'à 3 photos, chacune bornée à son tour par `infra.photos`.
+PHOTO_PATHS = re.compile(r"/api/v1/(recipe|receipt)-readings")
+PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
 # Le relais coupe l'amont à 30 s (`DELAI_AMONT_MS`) : l'API répond avant, avec sa propre 503, au lieu de
 # laisser le relais rendre la sienne pendant que le travail continue ici.
 DELAI_SECONDES = 25.0
+# Une lecture ou une invention de recette attend le modèle en une seule requête ; le relais l'attend 90 s.
+LONG_READING_PATHS = re.compile(
+    r"/api/v1/(recipe-readings|receipt-readings|recipe-inventions|recipe-drafts/[^/]+/adjustments)"
+)
+LONG_READING_SECONDS = 75.0
 ATTENTE_APRES_DELAI = 10  # secondes proposées dans `Retry-After`
 METHODES_AVEC_CORPS = frozenset({"POST", "PUT", "PATCH"})
 TYPE_JSON = "application/json"
 TYPE_MERGE_PATCH = "application/merge-patch+json"  # RFC 7396, `PATCH` seulement
-# Préfixes de chemin dont le corps n'est pas du JSON. Vide ici : les photos y entreront (spec § 6.1).
-PREFIXES_HORS_JSON: tuple[str, ...] = ()
-LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon 1 Mio
+FORM_TYPE = "multipart/form-data"  # sur `PHOTO_PATHS` seulement ; la frontière est lue par `infra.photos`
+LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon toute limite
 
 
 async def _refuse(
@@ -61,17 +70,27 @@ class SansCache:
 
 
 class Delai:
-    """Au-delà de `secondes`, la requête est annulée et rend `503 delai_depasse` avec `Retry-After`."""
+    """Au-delà de son délai, la requête est annulée et rend `503 delai_depasse` avec `Retry-After`.
 
-    def __init__(self, app: ASGIApp, secondes: float = DELAI_SECONDES) -> None:
+    Le délai est `secondes`, ou `long_reading_seconds` sur `LONG_READING_PATHS`.
+    """
+
+    def __init__(
+        self,
+        app: ASGIApp,
+        secondes: float = DELAI_SECONDES,
+        long_reading_seconds: float = LONG_READING_SECONDS,
+    ) -> None:
         self.app = app
         self.secondes = secondes
+        self.long_reading_seconds = long_reading_seconds
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         reponse_commencee = False
+        secondes = self.long_reading_seconds if LONG_READING_PATHS.fullmatch(scope["path"]) else self.secondes
 
         async def envoie_et_note(message: Message) -> None:
             nonlocal reponse_commencee
@@ -80,16 +99,16 @@ class Delai:
             await send(message)
 
         try:
-            async with asyncio.timeout(self.secondes) as echeance:
+            async with asyncio.timeout(secondes) as echeance:
                 await self.app(scope, receive, envoie_et_note)
         except TimeoutError:
             if not echeance.expired():
                 raise  # un délai levé par le gestionnaire lui-même n'est pas le nôtre
             if reponse_commencee:
                 # Les en-têtes sont partis : on ne peut plus changer le statut. La connexion est coupée.
-                journal.warning("Délai de %s s dépassé après le début de la réponse.", self.secondes)
+                journal.warning("Délai de %s s dépassé après le début de la réponse.", secondes)
                 return
-            journal.warning("Délai de %s s dépassé.", self.secondes)
+            journal.warning("Délai de %s s dépassé.", secondes)
             await _refuse(
                 scope,
                 receive,
@@ -101,11 +120,16 @@ class Delai:
             )
 
 
-def _type_json_accepte(valeurs: list[str], methode: str) -> bool:
-    """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré."""
+def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
+    """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré.
+
+    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS`.
+    """
     if len(valeurs) != 1:
         return False
     type_media, *parametres = (morceau.strip() for morceau in valeurs[0].split(";"))
+    if type_media.lower() == FORM_TYPE and PHOTO_PATHS.fullmatch(path):
+        return True
     acceptes = {TYPE_JSON} | ({TYPE_MERGE_PATCH} if methode == "PATCH" else set())
     if type_media.lower() not in acceptes:
         return False
@@ -117,7 +141,7 @@ def _type_json_accepte(valeurs: list[str], methode: str) -> bool:
 
 
 class TypeJson:
-    """`415` si une écriture qui porte un corps n'est pas en JSON."""
+    """`415` si une écriture qui porte un corps n'est pas en JSON (ni un formulaire de photos)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -138,27 +162,29 @@ class TypeJson:
 
     @staticmethod
     def _refuse(scope: Scope) -> bool:
-        if scope["method"] not in METHODES_AVEC_CORPS or scope["path"].startswith(PREFIXES_HORS_JSON):
+        if scope["method"] not in METHODES_AVEC_CORPS:
             return False
         en_tetes = Headers(scope=scope)
         longueur = en_tetes.get("content-length")
         a_un_corps = "transfer-encoding" in en_tetes or (longueur is not None and longueur.strip() != "0")
-        return a_un_corps and not _type_json_accepte(en_tetes.getlist("content-type"), scope["method"])
+        return a_un_corps and not _type_json_accepte(
+            en_tetes.getlist("content-type"), scope["method"], scope["path"]
+        )
 
 
-def _depasse_la_taille_declaree(longueur: str) -> bool:
+def _depasse_la_taille_declaree(longueur: str, limite: int) -> bool:
     chiffres = longueur.strip()
     if len(chiffres) > LONGUEUR_MAX_DU_CHIFFRE:
         return True
-    return int(chiffres) > TAILLE_MAX_OCTETS
+    return int(chiffres) > limite
 
 
 class TailleMax:
-    """`413` au-delà de 1 Mio, que `Content-Length` l'annonce ou non.
+    """`413` au-delà de 1 Mio (8 Mio sur `PHOTO_PATHS`), que `Content-Length` l'annonce ou non.
 
     Le corps est lu ici, octet compté par octet, avant que l'application ne le voie : une application
     qui lirait le flux elle-même ne pourrait pas rendre une 413 propre (son gestionnaire d'exceptions la
-    transformerait en 500). 1 Mio en mémoire au plus par requête : c'est la limite elle-même.
+    transformerait en 500). La limite elle-même est en mémoire au plus par requête.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -168,17 +194,18 @@ class TailleMax:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        limite = PHOTO_BODY_MAX_BYTES if PHOTO_PATHS.fullmatch(scope["path"]) else TAILLE_MAX_OCTETS
         declaree = Headers(scope=scope).get("content-length")
         if declaree is not None:
             if not (declaree.strip().isascii() and declaree.strip().isdigit()):
                 await _refuse(scope, receive, send, 400, "requete_mal_formee", "Content-Length invalide.", {})
                 return
-            if _depasse_la_taille_declaree(declaree):
-                await self._trop_gros(scope, receive, send)
+            if _depasse_la_taille_declaree(declaree, limite):
+                await self._trop_gros(scope, receive, send, limite)
                 return
-        recus = await self._lit_le_corps(receive)
+        recus = await self._lit_le_corps(receive, limite)
         if recus is None:
-            await self._trop_gros(scope, receive, send)
+            await self._trop_gros(scope, receive, send, limite)
             return
         a_rejouer = iter(recus)
 
@@ -188,7 +215,7 @@ class TailleMax:
         await self.app(scope, receive_rejoue, send)
 
     @staticmethod
-    async def _lit_le_corps(receive: Receive) -> list[Message] | None:
+    async def _lit_le_corps(receive: Receive, limite: int) -> list[Message] | None:
         """Les messages reçus, ou `None` si le corps dépasse la limite."""
         messages: list[Message] = []
         total = 0
@@ -198,19 +225,19 @@ class TailleMax:
             if message["type"] != "http.request":
                 return messages  # déconnexion : on rejoue ce qu'on a, l'application verra la coupure
             total += len(message.get("body", b""))
-            if total > TAILLE_MAX_OCTETS:
+            if total > limite:
                 return None
             if not message.get("more_body", False):
                 return messages
 
     @staticmethod
-    async def _trop_gros(scope: Scope, receive: Receive, send: Send) -> None:
+    async def _trop_gros(scope: Scope, receive: Receive, send: Send, limite: int) -> None:
         await _refuse(
             scope,
             receive,
             send,
             413,
             "corps_trop_gros",
-            "Le corps dépasse 1 Mio.",
+            f"Le corps dépasse {limite // MEBIBYTE} Mio.",
             {"Connection": "close"},  # le reste du corps n'est pas lu : la connexion ne sert plus
         )
