@@ -89,6 +89,7 @@ class Monde:
     a_jeter: UUID  # une part décongelée échue du foyer de `moi`
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
+    prise: UUID  # un avis non lu à `moi` : on a mangé sa part du chili
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
 
 
@@ -671,6 +672,44 @@ def _rien_pour_hier_soir(monde: Monde) -> dict[str, Any]:
         "slot_version": 0,
         "answer": "nothing",
     }
+
+
+def _hier() -> date:
+    return datetime.now(PARIS).date() - timedelta(days=1)
+
+
+def _jour_marque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["outcome"], reponse.json()["day"]) == ("done", _hier().isoformat())
+
+
+def _jour_marque_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer marque SON jour ; rien de `moi` ni de son foyer dans la semaine rendue.
+    assert reponse.status_code == 200
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jour_demarque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Rien n'était marqué : « Je le note finalement » ne change rien.
+    assert reponse.status_code == 200
+    assert (reponse.json()["outcome"], reponse.json()["marked"]) == ("already_done", False)
+
+
+def _ma_prise(monde: Monde) -> dict[str, Any]:
+    return {"ids": [str(monde.prise)]}
+
+
+def _prise_lue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+
+
+def _prise_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # L'avis d'une personne d'un autre foyer se lit comme un inconnu : rien de lui ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "week_patch" not in reponse.json()
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _cartes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1490,6 +1529,24 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _rien_pour_hier_soir,
         avec_cle_d_idempotence=True,
     ),
+    ("PUT", "/api/v1/me/day-marks/{day}"): Cas(
+        lambda _: f"/api/v1/me/day-marks/{_hier().isoformat()}",
+        _jour_marque_chez_moi,
+        _jour_marque_chez_un_autre_foyer,
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/me/day-marks/{day}"): Cas(
+        lambda _: f"/api/v1/me/day-marks/{_hier().isoformat()}",
+        _jour_demarque_chez_moi,
+        _jour_marque_chez_un_autre_foyer,
+    ),
+    ("POST", "/api/v1/me/taken-notices/reads"): Cas(
+        lambda _: "/api/v1/me/taken-notices/reads",
+        _prise_lue_chez_moi,
+        _prise_introuvable,
+        corps=_ma_prise,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(
         lambda _: "/api/v1/me/chore-resolutions",
         _jete_chez_moi,
@@ -2073,6 +2130,12 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         "select version from public.meal_slot where id = %s", (case[0],)
     ).fetchone()
     assert version_du_dejeuner is not None
+    prise = uuid4()
+    fabrique.admin.execute(
+        "insert into public.portion_taken_notice (id, household_id, owner_id, dish_id, day, meal, created_at)"
+        " values (%s, %s, %s, %s, %s, 'diner', public.maintenant())",
+        (prise, moi.foyer_id, moi.id, part[0], datetime.now(PARIS).date()),
+    )
     geste = uuid4()
     fabrique.admin.execute(
         "insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)"
@@ -2118,6 +2181,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         a_jeter=a_jeter[0],
         jete=jete[0],
         habitude=habitude,
+        prise=prise,
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 

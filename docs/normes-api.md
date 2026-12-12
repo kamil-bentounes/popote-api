@@ -467,6 +467,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `{id, version, fate}` : la réponse plus tard. `201 {outcome, offer, week_patch}`, rejeu `200` `already_done` ; les `409`
   `parts_changees` (la part a changé ou n'attend plus) et `part_non_eligible` portent `dish` ; une part d'un autre foyer :
   `404`. Au rattrapage, aucun `replacement_offers` : une part rattrapée n'est jamais réservée ailleurs.
+- **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
+  `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
+  jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,
+  week_patch}`, `already_done` quand rien ne change ; `422 cible_impossible` pour un jour de plus de 7 jours ou à venir.
+  `POST /api/v1/me/taken-notices/reads` (`Idempotency-Key` obligatoire), corps `{ids}` (les `bubble.ids` de `part_taken`, 1
+  à 50, sans doublon) : `200 {outcome, week_patch}` ; un avis d'un autre membre, d'un autre foyer ou inconnu : `404`, et
+  aucun n'est lu.
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
