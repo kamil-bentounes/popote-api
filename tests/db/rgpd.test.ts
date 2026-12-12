@@ -87,6 +87,9 @@ describe('RGPD', () => {
       // Liens d'invitation (0142) : une empreinte de jeton et des dates, aucun contenu de la personne ; ils
       // n'ont aucun droit et ne se lisent que par fonction. Leur place dans l'export se décide en 0.5.
       .filter(t => t !== 'invite_link')
+      // Le quota de l'assistant (0310) : des montants sans contenu, que la section `assistant_usage` de
+      // `GET /me/export`, servie par l'API, exportera (plan 0.5 IA, I11b) ; `export_my_data` ne les porte pas.
+      .filter(t => !['ia_quota', 'ia_reservation'].includes(t))
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])

@@ -159,6 +159,40 @@ chemin et les hypothèses non vérifiées sont dans [preuves-0.5.md](preuves-0.5
   `5xx`, délai, coupure, réponse illisible, coupée ou sans raison d'arrêt → `transitoire` ; autre `4xx` →
   `requete` ; `content_filter` → `refus`.
 
+## Le quota de dépense
+
+Migration 0310, `ia/quota.py` (`reserve`, `settle`, par `base.connexion()`). Un seul
+compteur, en micro-dollars (µ$) ; avant un appel payant, l'API réserve le pire cas, après, elle règle le coût
+réel. Un appel gratuit réserve 0 : il ne passe que le kill switch et le garde-fou par personne, rien n'est écrit.
+
+- **Quatre lignes d'agrégat** (`ia_quota`) par appel, verrouillées toujours dans le même ordre, après le foyer
+  et la personne (`for key share`, l'ordre d'une suppression) : global du mois, foyer du mois, foyer du jour,
+  personne du jour, puis le solde. Le jour court de 6 h à 6 h (Paris ; 23 ou 25 h aux changements
+  d'heure), le mois du 1er à 6 h. Le premier appel du jour crée ses lignes puis les vérifie comme les autres.
+- **Les plafonds, vérifiés dans cet ordre** (la cause du refus est la plus durable) : `assistant_actif` (absent :
+  coupé) → `off` ; `ia_solde_prepaye_microusd` moins ce que les appels en vol tiennent → `balance` ;
+  `llm_global_monthly_cap_eur` (absent : 0) → `global` ; `least(household.llm_monthly_cap_eur,
+  ia_plafond_foyer_max_eur)` → `month` ; `ia_plafond_jour_microusd` → `day` ; 60 % du jour par personne →
+  `person`. Le plafond se remplit jusqu'au dernier µ$. `retour_a` dit quand la limite se lève (`null` pour `off`
+  et `balance`).
+- **Le taux** : `ia_taux_change`, ajout seulement (un déclencheur refuse `update`, `delete`, `truncate`) ; le plus
+  récent déjà valable convertit les plafonds en euros, et sa version est gardée sur la réservation. Aucun taux
+  valable : un appel payant lève, il ne passe jamais à un taux deviné.
+- **Régler** compte le coût réel, même au-delà de la réserve (c'est la facture), et décompte le solde prépayé
+  (jamais sous 0). Une réservation ne se règle qu'une fois. Celle que personne ne règle en 5 minutes est imputée
+  en entier par `private.ia_reserve_expirees()` (pg_cron, toutes les 5 minutes) ; les réservations réglées et les
+  lignes par personne partent après 90 jours.
+- **Personne ne lit ces tables** : RLS forcée, aucun droit ; `popote_api` exécute `ia_reserve` et `ia_regle`, rien
+  d'autre du schéma `private` ; l'expiration n'est qu'à pg_cron. Les membres lisent `instance_setting`, sauf le
+  solde : il baisse à chaque appel réglé et dirait quand les autres foyers se servent de l'assistant.
+- **Le départ** : `private.efface_ia_quota(p_person)` efface les lignes de la personne et la détache de ses
+  réservations, qui se règlent encore sur les lignes du foyer. Le répartiteur `private.efface_l_ia_de` (0.4ter
+  F3, corps en I2b) l'appellera ; la suppression du compte fait de même par les clés étrangères.
+
+**Avant d'ouvrir le payant** : poser `llm_global_monthly_cap_eur` (sinon tout appel payant est refusé en
+`global`) et déclarer la recharge dans `ia_solde_prepaye_microusd` (0 à la migration). Le plafond du mois d'un
+foyer est celui qu'il a choisi (5 € par défaut), borné par `ia_plafond_foyer_max_eur` (15 €).
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
