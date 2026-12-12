@@ -127,9 +127,11 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     construction). Le `PUT` est idempotent par nature, mais un rejeu derrière `If-Match` se heurterait à la version
     qu'il vient d'écrire : la clé lui rend la même réponse (migration 0291). `tests/unit/test_posts_idempotents.py`
     garde que tout `POST`, `PATCH` ou `PUT` de `/api/v1` en vient, sauf ceux de sa liste blanche écrite.
-  - **Les `PUT` du Budget publiés sans clé** : `PUT /budget/seats/{seat_id}/income`, `PUT /budget/share` et
+  - **Les `PUT` publiés sans clé** : `PUT /budget/seats/{seat_id}/income`, `PUT /budget/share` et
     `PUT /budget/bank-connections/{id}/accounts` sont sur `RouteIdempotenteSaufPut` (le front les envoie sans
-    `Idempotency-Key`) ; leurs `POST` et `PATCH` gardent la clé. La liste `PUT_SANS_CLE` du garde est fermée.
+    `Idempotency-Key`) ; leurs `POST` et `PATCH` gardent la clé. `PUT /me/push-settings/{world}` (N7a) aussi :
+    le front l'envoie sans clé, et sans `If-Match` poser deux fois la même valeur rend la même réponse. La liste
+    `PUT_SANS_CLE` du garde est fermée.
   - **Un secret rendu une fois (`champs_secrets`, 0.4 T12a)** : `route_class=RouteIdempotente.avec(champs_secrets=("token",))`. Les champs nommés sont remis à `null` dans le corps AVANT l'écriture dans `idempotency_key` ; le client les reçoit à la première réponse, un rejeu rend le même statut et le même corps avec `null`. Une réponse qui n'est pas un objet JSON portant ces champs est une faute de programmation (`500`, effet annulé).
   - **Hors champ** : les `POST` sans session (connexion, acceptation d'invitation) n'ont pas de personne à qui
     rattacher une clé ; leur jeton à usage unique les protège du double envoi. Les effets longs (appel au modèle)
