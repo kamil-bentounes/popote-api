@@ -633,6 +633,18 @@ def _une_charge(_: Monde) -> dict[str, Any]:
     }
 
 
+def _registre_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"]
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
+def _a_propos_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"api_version", "news"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
 def _push_config_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"enabled": True, "public_key": VAPID["vapid_public_key"]}
@@ -1004,6 +1016,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_charge_retiree,
         _budget_charge_introuvable,
         entetes=_version_de_la_charge,
+    ),
+    ("GET", "/api/v1/me/data-retention"): Cas(
+        lambda _: "/api/v1/me/data-retention", _registre_le_meme_pour_tous, _registre_le_meme_pour_tous
+    ),
+    ("GET", "/api/v1/about"): Cas(
+        lambda _: "/api/v1/about", _a_propos_le_meme_pour_tous, _a_propos_le_meme_pour_tous
     ),
     ("GET", "/api/v1/push-config"): Cas(
         lambda _: "/api/v1/push-config", _push_config_chez_moi, _push_config_chez_moi

@@ -1856,3 +1856,19 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Ce qui sort.** La route est signée (`404` sinon, § 3.10 des normes) et hors contrat ; sa réponse ne contient que des nombres. Ni l'adresse, ni les clés de l'abonné, ni la clé VAPID n'entrent dans un journal (`repr=False` sur la ligne, la passe ne journalise que le nom d'un type d'erreur).
 - **Un rejeu.** Une requête signée rejouée dans la fenêtre de 300 s ne renvoie rien : l'état de chaque ligne est relu en base sous `skip locked`.
 - **L'interrupteur.** `POPOTE_PUSH_ACTIF=false` coupe l'envoi : la route rend `503 push_indisponible` sans rien prendre.
+
+### 4.39 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
+
+- **Une seule source** : `GET /api/v1/me/data-retention` rend `RETENTIONS` tel quel, en codes. Chaque ligne cite le
+  test de ce dépôt qui borne sa durée (`tests/unit/test_retention.py` vérifie qu'il existe) ou le plan qui l'annonce
+  tant que la purge n'y est pas. Que le test borne la même valeur que la ligne, c'est la relecture qui le garde :
+  changer une durée, c'est changer la ligne et sa purge ensemble. Une purge qui arrive remplace son `announced_by` par
+  sa preuve. `stays_with_household` veut dire : reste à l'autre membre ; le dernier membre emporte le foyer.
+- **Sauvegardes** : « effacé tout de suite » veut dire de la base tout de suite, puis des sauvegardes chiffrées sous
+  30 jours. `in_backups_days` vaut `null` pour les fichiers de Storage (images, photos), que les sauvegardes de la
+  base n'emportent pas.
+- **Rien de la personne** : le registre et À propos sont les mêmes pour tous, lus avec une session, avec ou sans foyer
+  (une personne partie les lit). Aucune requête en base, aucune écriture ; `ETag` fort et `304`.
+- **À propos** : `api_version` est `POPOTE_VERSION`, l'empreinte de la construction (déjà publique par `/api/healthz`) ;
+  « Quoi de neuf » vient de `news.json`, validé au démarrage (champs fermés, identifiants uniques, du plus récent au
+  plus ancien) : un fichier invalide arrête l'application au lieu de rendre une liste vide.
