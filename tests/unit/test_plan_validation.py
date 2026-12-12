@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 import pytest
-from _plan_recipes import ALONE, HANDS, WATCH, curry, step
+from _plan_recipes import ALONE, HANDS, WATCH, bake, curry, step
 
 from popote_api.domain.plan.model import Instance, Placement, Plan
 from popote_api.domain.plan.scaling import Recipe, retain
@@ -103,13 +103,6 @@ def test_a_gesture_needs_a_present_cook_and_a_cooking_needs_none() -> None:
     placements[3] = replace(placements[3], cook=None)
     placements[0] = replace(placements[0], cook=None)
     assert validate(Plan(curry_alone(), tuple(placements))) == [Violation(Rule.COOK, ("curry:1",))]
-
-
-def bake(name: str, temperature: int | None, servings: int = 2) -> tuple[Recipe, int]:
-    recipe = Recipe(
-        name, 2, (step(1, HANDS, 2), step(2, ALONE, 10, appliance="four", temperature=temperature))
-    )
-    return recipe, servings
 
 
 def oven_plan(
