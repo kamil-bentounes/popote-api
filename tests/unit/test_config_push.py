@@ -38,7 +38,12 @@ def test_la_publique_doit_etre_celle_de_la_privee() -> None:
         reglages("local", vapid_private_key=PRIVEE, vapid_public_key=AUTRE_PUBLIQUE, vapid_subject=SUJET)
 
 
-@pytest.mark.parametrize("privee", ["pas-une-cle", "A" * 43, "é" * 43, "A" * 44, "+" * 43, PRIVEE + "A"])
+# Identifiants fixes : la clé engendrée change à chaque collecte ; pytest-xdist veut la même liste partout.
+@pytest.mark.parametrize(
+    "privee",
+    ["pas-une-cle", "A" * 43, "é" * 43, "A" * 44, "+" * 43, PRIVEE + "A"],
+    ids=["pas-une-cle", "43-A", "43-e-accent", "44-A", "43-plus", "cle-allongee"],
+)
 def test_une_privee_qui_n_est_pas_une_cle_est_refusee(privee: str) -> None:
     with pytest.raises(ValidationError, match="vapid_private_key"):
         reglages("local", vapid_private_key=privee, vapid_public_key=PUBLIQUE, vapid_subject=SUJET)
