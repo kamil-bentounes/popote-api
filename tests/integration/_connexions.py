@@ -27,16 +27,6 @@ DSN_API = DSN_API_DISTANT or dsn_local("popote_api")
 DSN_INTERNAL = DSN_INTERNAL_DISTANT or dsn_local("popote_internal")
 
 
-def pose_les_mots_de_passe_locaux() -> None:
-    """Donne à `popote_api` et `popote_internal` le mot de passe local, sur la base locale."""
-    with psycopg.connect(ADMIN_LOCAL, autocommit=True) as cx, cx.transaction():
-        # Chaque processus de pytest-xdist le fait en démarrant : deux `alter role` simultanés du même rôle
-        # échouent (« tuple concurrently updated »). Le verrou les fait passer l'un après l'autre.
-        cx.execute("select pg_advisory_xact_lock(hashtext('tests.mots_de_passe_locaux'))")
-        cx.execute(f"alter role popote_api password '{MOT_DE_PASSE_LOCAL}'")
-        cx.execute(f"alter role popote_internal password '{MOT_DE_PASSE_LOCAL}'")
-
-
 def connecte(dsn: str) -> psycopg.Connection[tuple[object, ...]]:
     # Pas d'instruction préparée : le pooler (mode transaction) change de serveur d'une transaction à l'autre.
     return psycopg.connect(dsn, prepare_threshold=None, connect_timeout=15)

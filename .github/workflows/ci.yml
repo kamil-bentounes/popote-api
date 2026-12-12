@@ -162,7 +162,9 @@ jobs:
           # Même version que `required-version` du pyproject et que l'image.
           version: 0.10.7
           enable-cache: true
-      - run: uv sync --frozen && uv run pytest -m integration -q -n 4 --dist worksteal
+      # En série : des tests comptent des lignes de toute la base (départs, mails, plafonds de défis) ; en
+      # parallèle, ils voient celles des autres processus (essai du 12/12, docs/ci.md).
+      - run: uv sync --frozen && uv run pytest -m integration -q
       - name: Journal des fonctions
         if: failure()
         run: cat "$RUNNER_TEMP/functions.log" || true

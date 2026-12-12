@@ -5,12 +5,12 @@ from collections.abc import AsyncIterator, Iterator
 import psycopg
 import pytest
 from _connexions import (
+    ADMIN_LOCAL,
     DSN_ADMIN,
     DSN_API,
     DSN_API_DISTANT,
     DSN_INTERNAL,
     DSN_INTERNAL_DISTANT,
-    pose_les_mots_de_passe_locaux,
 )
 from _fabrique import Fabrique
 
@@ -24,7 +24,9 @@ def mots_de_passe_locaux() -> None:
         if not (DSN_API_DISTANT and DSN_INTERNAL_DISTANT):
             pytest.fail("POPOTE_TEST_DSN_API et POPOTE_TEST_DSN_INTERNAL vont ensemble")
         return
-    pose_les_mots_de_passe_locaux()
+    with psycopg.connect(ADMIN_LOCAL, autocommit=True) as cx:
+        cx.execute("alter role popote_api password 'essai-local'")
+        cx.execute("alter role popote_internal password 'essai-local'")
 
 
 @pytest.fixture

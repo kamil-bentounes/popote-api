@@ -16,7 +16,6 @@ from zoneinfo import ZoneInfo
 
 import psycopg
 import pytest
-from _connexions import pose_les_mots_de_passe_locaux
 from psycopg import sql
 
 ADMIN_LOCAL = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
@@ -85,7 +84,9 @@ def mots_de_passe_locaux() -> None:
         if not (DSN_API_DISTANT and DSN_INTERNAL_DISTANT):
             pytest.fail("POPOTE_TEST_DSN_API et POPOTE_TEST_DSN_INTERNAL vont ensemble")
         return
-    pose_les_mots_de_passe_locaux()
+    with psycopg.connect(ADMIN_LOCAL, autocommit=True) as cx:
+        cx.execute(f"alter role popote_api password '{MOT_DE_PASSE_LOCAL}'")
+        cx.execute(f"alter role popote_internal password '{MOT_DE_PASSE_LOCAL}'")
 
 
 @pytest.fixture
