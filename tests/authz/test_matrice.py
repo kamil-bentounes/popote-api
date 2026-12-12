@@ -70,6 +70,8 @@ class Monde:
     place: UUID  # la place de `moi` dans le budget de son foyer
     charge: UUID  # une charge du budget de son foyer
     regle: UUID  # une règle retenue de son foyer
+    operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
+    connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
 
@@ -95,6 +97,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["id"] == str(monde.autre.id)
     assert reponse.json()["household"]["id"] == str(monde.autre.foyer_id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _foyer_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.foyer_id)
+    assert [m["id"] for m in reponse.json()["members"]] == [str(monde.moi.id)]
+    assert reponse.json()["members"][0]["is_me"] is True
+
+
+def _foyer_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer lit le sien, jamais le mien ni mes membres.
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.foyer_id)
     assert str(monde.moi.id) not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
@@ -136,6 +153,27 @@ def _suppression_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     # Route « de soi » : l'autre foyer supprime SON compte ; rien de `moi` n'est nommé ni touché.
     assert reponse.status_code == 204
     assert str(monde.moi.id) not in reponse.text
+
+
+def _depart_d_une_personne_seule(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : chacun vise son propre foyer, où il est seul ; le départ chez deux est éprouvé par
+    # `tests/integration/test_depart_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "seule_dans_le_foyer"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _retrait_de_soi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` est seul dans son foyer : il ne peut viser que lui-même ; le retrait chez deux est éprouvé par
+    # `tests/integration/test_retrait_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "retrait_de_soi"
+
+
+def _retrait_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "membre_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _reauth_refusee(monde: Monde, reponse: httpx.Response) -> None:
@@ -220,6 +258,31 @@ def _cle_refusee_pour_les_deux(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.id) not in reponse.text
 
 
+def _index_d_export_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 1
+
+
+def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Export « de soi » : l'autre personne compte ses lignes (aucune clé), jamais les miennes.
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 0
+
+
+def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
+
+
+def _sessions_exportees_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'exporte que ses sessions, jamais celles de `moi`.
+    assert reponse.status_code == 200
+    assert len(reponse.json()["items"]) == 1
+    assert str(monde.a_viser) not in reponse.text
+
+
 def _cles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["items"]] == [str(monde.cle)]
@@ -278,6 +341,93 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.regle) not in reponse.text
+
+
+def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.operation)]
+
+
+def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.operation) not in reponse.text
+
+
+def _choix_d_etiquettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.charge) in [c["charge_id"] for c in reponse.json()["choices"]]
+
+
+def _operation_rangee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["operation"]["id"], reponse.json()["operation"]["version"]) == (
+        str(monde.operation),
+        2,
+    )
+
+
+def _operation_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une opération désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "operation_introuvable"
+
+
+def _operation_validee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["results"] == [{"id": str(monde.operation), "result": "validated", "version": 2}]
+
+
+def _operation_a_valider_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une validation en lot rend une ligne par opération : hors du foyer, la même que pour une inconnue.
+    assert reponse.status_code == 200
+    assert reponse.json()["results"] == [{"id": str(monde.operation), "result": "not_found", "version": None}]
+
+
+def _lecture_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
+    # Aucune banque n'est configurée ici : le refus précède toute réservation. Le périmètre est éprouvé
+    # de bout en bout dans `tests/integration/test_budget_lecture_http.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "banque_indisponible"
+
+
+def _banque_absente(monde: Monde, reponse: httpx.Response) -> None:
+    # Aucune banque n'est configurée ici : la liste et le départ s'arrêtent avant toute lecture du foyer.
+    # Le périmètre est éprouvé de bout en bout dans `tests/integration/test_budget_banque_http.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "banque_indisponible"
+
+
+def _connexions_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    [connexion] = reponse.json()["items"]
+    assert (connexion["id"], connexion["can_manage"]) == (str(monde.connexion), True)
+
+
+def _connexions_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+
+
+def _choix_sans_banque(monde: Monde, reponse: httpx.Response) -> None:
+    # Aucune banque n'est configurée ici : le donneur s'arrête avant le choix. Le choix est éprouvé de bout
+    # en bout dans `tests/integration/test_budget_banque_choix_http.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "banque_indisponible"
+
+
+def _connexion_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un consentement désigné par son identifiant : introuvable, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "connexion_introuvable"
+
+
+def _connexion_debranchee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _lecture_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
 
 
 def _budget_regle_oubliee(monde: Monde, reponse: httpx.Response) -> None:
@@ -411,7 +561,15 @@ def _budget_proposition_introuvable(monde: Monde, reponse: httpx.Response) -> No
     assert str(monde.place) not in reponse.text
 
 
+def _budget_virement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le virement d'un autre foyer ou d'une autre place : introuvable, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "virement_introuvable"
+    assert str(monde.place) not in reponse.text
+
+
 UNE_PROPOSITION = "00000000-0000-4000-8000-0000000000aa"
+UN_VIREMENT = "00000000-0000-4000-8000-0000000000bb"
 
 
 def _version_du_plan(monde: Monde) -> dict[str, str]:
@@ -517,9 +675,20 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
 
 
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/household"): Cas(
+        lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
+    ),
+    ("DELETE", "/api/v1/household/members/{member_id}"): Cas(
+        lambda monde: f"/api/v1/household/members/{monde.moi.id}",
+        _retrait_de_soi,
+        _retrait_chez_un_autre_foyer,
+    ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/household-departure"): Cas(
+        lambda _: "/api/v1/me/household-departure", _depart_d_une_personne_seule, _depart_d_une_personne_seule
     ),
     ("GET", "/api/v1/me/sessions"): Cas(
         lambda _: "/api/v1/me/sessions", _sessions_chez_moi, _sessions_chez_un_autre_foyer
@@ -579,6 +748,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/passkeys"): Cas(
         lambda _: "/api/v1/me/passkeys", _cles_chez_moi, _cles_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/me/export"): Cas(
+        lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/{section}"): Cas(
+        lambda _: "/api/v1/me/export/sessions",
+        _sessions_exportees_chez_moi,
+        _sessions_exportees_chez_un_autre_foyer,
+    ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_renommee_chez_moi,
@@ -601,6 +778,68 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/budget/label-rules/{monde.regle}",
         _budget_regle_oubliee,
         _budget_regle_introuvable,
+    ),
+    ("GET", "/api/v1/budget/operations"): Cas(
+        lambda _: "/api/v1/budget/operations", _operations_chez_moi, _operations_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/budget/label-choices"): Cas(
+        lambda monde: f"/api/v1/budget/label-choices?operation_id={monde.operation}",
+        _choix_d_etiquettes_chez_moi,
+        _operation_introuvable,
+    ),
+    ("PATCH", "/api/v1/budget/operations/{id}"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.operation}",
+        _operation_rangee,
+        _operation_introuvable,
+        lambda _: {"label": {"kind": "other"}, "remember_rule": False},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/operation-validations"): Cas(
+        lambda _: "/api/v1/budget/operation-validations",
+        _operation_validee,
+        _operation_a_valider_introuvable,
+        lambda monde: {"operations": [{"id": str(monde.operation), "version": 1}]},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/banks"): Cas(lambda _: "/api/v1/budget/banks", _banque_absente, _banque_absente),
+    ("POST", "/api/v1/budget/bank-authorizations"): Cas(
+        lambda _: "/api/v1/budget/bank-authorizations",
+        _banque_absente,
+        _banque_absente,
+        lambda _: {
+            "id": str(uuid4()),
+            "purpose": "new",
+            "account_use": "joint",
+            "aspsp": {"name": "Banque d'exemple", "country": "FR"},
+        },
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/bank-readings"): Cas(
+        lambda _: "/api/v1/budget/bank-readings",
+        _lecture_sans_banque,
+        _lecture_sans_banque,
+        lambda _: {"id": str(uuid4()), "connection_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/bank-connections"): Cas(
+        lambda _: "/api/v1/budget/bank-connections", _connexions_chez_moi, _connexions_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): Cas(
+        lambda m: f"/api/v1/budget/bank-connections/{m.connexion}/accounts",
+        _choix_sans_banque,
+        _connexion_introuvable,
+        lambda _: {"account_ids": [str(uuid4())], "confirmation": "confirm_joint"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/budget/bank-connections/{id}"): Cas(
+        lambda m: f"/api/v1/budget/bank-connections/{m.connexion}",
+        _connexion_debranchee,
+        _connexion_introuvable,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/budget/bank-readings/{reading_id}"): Cas(
+        lambda _: f"/api/v1/budget/bank-readings/{uuid4()}", _lecture_introuvable, _lecture_introuvable
     ),
     ("GET", "/api/v1/budget/catalog"): Cas(
         lambda _: "/api/v1/budget/catalog", _budget_catalogue, _budget_catalogue
@@ -663,6 +902,26 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: f"/api/v1/budget/proposals/{UNE_PROPOSITION}/withdrawals",
         _budget_proposition_introuvable,
         _budget_proposition_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/transfers/{virement_id}/declarations"): Cas(
+        lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/declarations",
+        _budget_virement_introuvable,
+        _budget_virement_introuvable,
+        lambda _: {"transfer_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/transfers/{virement_id}/retractions"): Cas(
+        lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/retractions",
+        _budget_virement_introuvable,
+        _budget_virement_introuvable,
+        lambda _: {"transfer_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/transfers/{virement_id}/reminders"): Cas(
+        lambda _: f"/api/v1/budget/transfers/{UN_VIREMENT}/reminders",
+        _budget_virement_introuvable,
+        _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
@@ -807,6 +1066,35 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
     return place[0], charge[0], version[0], regle[0]
 
 
+def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
+    """Une opération du joint du foyer de `moi`, proposée sur sa charge : à ranger, en version 1."""
+    operation = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, op_date, amount_cents, label, dedupe_key,"
+        " state, label_kind, charge_id, counted_month) values (%s, 'household', '2026-12-01', -6500,"
+        " 'PRLV EDF', %s, 'proposed', 'fixed', %s, '2026-12-01') returning id",
+        (moi.foyer_id, uuid4().bytes * 2, charge),
+    ).fetchone()
+    assert operation is not None
+    return operation[0]
+
+
+def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """La banque jointe du foyer de `moi`, lue, avec son compte choisi."""
+    connexion = uuid4()
+    fabrique.admin.execute(
+        "insert into public.budget_bank_connection (id, household_id, granted_by, account_use, aspsp_name,"
+        " aspsp_country, state, valid_until) values (%s, %s, %s, 'joint', 'Banque', 'FR', 'reading',"
+        " now() + interval '90 days')",
+        (connexion, moi.foyer_id, moi.id),
+    )
+    fabrique.admin.execute(
+        "insert into public.budget_bank_account (id, connection_id, account_use, ordinal, last4,"
+        " identity_hmac, kind, chosen) values (gen_random_uuid(), %s, 'joint', 0, '0189', %s, 'CACC', true)",
+        (connexion, uuid4().bytes * 2),
+    )
+    return connexion
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -840,6 +1128,8 @@ def monde(fabrique: Fabrique) -> Monde:
         place=place,
         charge=charge,
         regle=regle,
+        operation=_operation_de(fabrique, moi, charge),
+        connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
     )
@@ -937,3 +1227,28 @@ async def test_la_connexion_publique_ne_change_rien_pour_qui_a_deja_une_session(
     assert "set-cookie" not in refus.headers
     assert str(monde.moi.id) not in refus.text
     assert (await client.get("/api/v1/me", headers=ouverte)).status_code == 200  # l'échec ne l'a pas fermée
+
+
+async def test_le_retour_de_la_banque_ne_depend_d_aucune_session(
+    client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde
+) -> None:
+    """Route publique : chaque acteur, avec ou sans session, reçoit la même réponse, jamais un `401`.
+
+    Aucune banque n'est configurée ici : le refus précède toute lecture. Le périmètre (autre personne,
+    autre foyer, demande inconnue) est éprouvé de bout en bout dans
+    `tests/integration/test_budget_banque_retour_http.py`.
+    """
+    sessions = {
+        "mon foyer": cookie(fabrique.session(monde.moi.id)),
+        "un autre foyer": cookie(fabrique.session(monde.autre.id)),
+        "session illisible": {"Cookie": "__Host-popote_session=illisible"},
+        "sans session": {},
+    }
+    corps = {"state": f"{uuid4()}.{'A' * 43}", "code": "code"}
+    for acteur, entetes in sessions.items():
+        reponse = await client.post(
+            "/api/v1/budget/bank-authorizations/returns", json=corps, headers=entetes | ECRITURE
+        )
+        assert (reponse.status_code, reponse.json()["code"]) == (503, "banque_indisponible"), acteur
+        assert "set-cookie" not in reponse.headers, acteur
+    assert (await client.get("/api/v1/me", headers=sessions["mon foyer"])).status_code == 200

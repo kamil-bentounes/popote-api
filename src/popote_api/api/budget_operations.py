@@ -1,0 +1,291 @@
+"""`/api/v1/budget/operations` et ses voisines : ranger les opérations du compte joint (B7, B14).
+
+Tout le foyer lit et range tout. Une opération se lit d'abord « à ranger » (proposée ou « À toi de
+dire ») ; la personne accepte ou corrige son étiquette, dans la liste fermée de son sens (un débit n'est
+jamais un virement reçu), puis la valide, seule ou avec les autres. L'historique d'avant le suivi ne se
+montre jamais. Les opérations perso viennent avec C15a. Un libellé de banque est une donnée : rendu tel
+quel, jamais journalisé.
+"""
+
+from datetime import date
+from typing import Annotated, Any, Final, Literal, LiteralString
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from psycopg import sql
+from psycopg.types.json import Jsonb
+
+from popote_api.api.budget_mise_en_place import REFUS, PersonneDuBudget, _appelle
+from popote_api.api.budget_regles import lit_une_regle
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
+from popote_api.errors import Probleme, reponses_erreur
+from popote_api.formats import Montant
+from popote_api.infra.db import Curseur
+from popote_api.pagination import (
+    Page,
+    Parametres,
+    Position,
+    Tri,
+    clause_apres,
+    construit_page,
+    lire_curseur,
+    ordre,
+    parametres_de_page,
+)
+from popote_api.schemas.budget_etat import PersonneNommee
+from popote_api.schemas.budget_operations import (
+    GENRES_A_CHARGE,
+    ChangementDEtiquette,
+    ChoixDEtiquettes,
+    Etiquette,
+    EtiquettePosee,
+    Operation,
+    OperationsAValider,
+    OperationsValidees,
+    ProblemeOperationPerimee,
+    ResultatDUneLigne,
+)
+from popote_api.security.idempotence import RouteIdempotente
+
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+
+TRI_DES_OPERATIONS: Final = Tri(nom="budget-operations", cle="op_date", type_cle="jour", descendant=True)
+ETATS: Final[dict[str, list[str]]] = {
+    "to_sort": ["proposed", "to_tell"],
+    "validated": ["validated"],
+    "all": ["proposed", "to_tell", "validated"],
+}
+MOIS: Final = r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
+# La base dit `introuvable` d'une ligne d'un autre foyer comme d'une ligne qui n'existe pas.
+RESULTATS_DE_LA_BASE: Final = {"introuvable": "not_found"}
+REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
+    "aucun_foyer": REFUS["aucun_foyer"],
+    "introuvable": (404, "operation_introuvable", "Cette opération n'existe pas."),
+    "etiquette_hors_liste": (
+        422,
+        "etiquette_hors_liste",
+        "Cette étiquette n'est pas dans la liste de cette opération.",
+    ),
+    "mois_valide": (409, "mois_valide", "Le point de ce mois est validé : l'opération ne se corrige plus."),
+    "trop_de_regles": (
+        409,
+        "trop_de_regles",
+        "Popote retient 500 libellés au plus : oublie une règle avant d'en retenir une autre.",
+    ),
+}
+
+LIT_LES_OPERATIONS: Final[LiteralString] = """
+    select o.id, o.version, o.op_date, o.counted_month, o.amount_cents, o.label, o.state, o.label_kind,
+           o.charge_id, c.label as charge_label, o.transfer_seat_id,
+           coalesce(u.display_name, s.display_name) as seat_name, o.estimated, o.household_question,
+           o.validated_at, o.validated_by, v.display_name as validator_name,
+           o.validated_by = auth.uid() as validated_by_me
+      from public.budget_operation o
+      left join public.budget_charge c on c.id = o.charge_id
+      left join public.budget_seat s on s.id = o.transfer_seat_id
+      left join public.user_profile u on u.id = s.person_id
+      left join public.user_profile v on v.id = o.validated_by
+     where o.household_id = (select public.current_household()) and o.scope = 'household'
+       and o.state <> 'history'
+"""
+LIT_UNE_OPERATION: Final[LiteralString] = LIT_LES_OPERATIONS + " and o.id = %s"
+CHOIX: Final[LiteralString] = "select public.budget_choix_d_etiquette(%s::uuid) as resultat"
+ETIQUETTE: Final[LiteralString] = (
+    "select public.budget_etiquette_une_operation(%s::uuid, %s::text, %s::uuid, %s::boolean, %s::integer)"
+    " as resultat"
+)
+VALIDE: Final[LiteralString] = "select public.budget_valide_les_operations(%s::jsonb) as resultat"
+
+
+def _refus(resultat: dict[str, Any]) -> Probleme:
+    statut = resultat["status"]
+    if statut not in REFUS_DU_RANGEMENT:
+        msg = f"Statut inattendu de la base : {statut}."
+        raise RuntimeError(msg)
+    return Probleme(*REFUS_DU_RANGEMENT[statut])
+
+
+def _operation(ligne: dict[str, Any]) -> Operation:
+    genre = ligne["label_kind"]
+    return Operation(
+        id=ligne["id"],
+        version=ligne["version"],
+        date=ligne["op_date"],
+        counted_month=ligne["counted_month"].strftime("%Y-%m") if ligne["counted_month"] else None,
+        direction="debit" if ligne["amount_cents"] < 0 else "credit",
+        amount=Montant(amount_cents=ligne["amount_cents"], currency="EUR"),
+        bank_label=ligne["label"],
+        label=Etiquette(
+            kind=genre,
+            charge_id=ligne["charge_id"],
+            charge_label=ligne["charge_label"],
+            seat_id=ligne["transfer_seat_id"],
+            seat_name=ligne["seat_name"],
+        )
+        if genre
+        else None,
+        status="validated" if ligne["state"] == "validated" else "to_sort",
+        estimated=ligne["estimated"],
+        question=ligne["household_question"],
+        validated_at=ligne["validated_at"],
+        validated_by=PersonneNommee(first_name=ligne["validator_name"], is_me=ligne["validated_by_me"])
+        if ligne["validated_by"]
+        else None,
+    )
+
+
+async def _lit_une_operation(curseur: Curseur, operation_id: UUID) -> Operation:
+    await curseur.execute(LIT_UNE_OPERATION, (operation_id,))
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # la base vient de la trouver, sous le verrou du foyer
+    return _operation(ligne)
+
+
+def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
+    a_charge, virement = choix["kind"] in GENRES_A_CHARGE, choix["kind"] == "transfer"
+    return Etiquette(
+        kind=choix["kind"],
+        charge_id=choix["ref"] if a_charge else None,
+        charge_label=choix["name"] if a_charge else None,
+        seat_id=choix["ref"] if virement else None,
+        seat_name=choix["name"] if virement else None,
+    )
+
+
+@router.get(
+    "/operations",
+    operation_id="list_budget_operations",
+    summary="Les opérations du compte joint",
+    description=(
+        "La plus récente d'abord (jour, puis identifiant). `status=to_sort` : à ranger (proposées ou « À toi "
+        "de dire ») ; `validated` : rangées ; `all` (par défaut) : les deux. `month` : le mois où elles "
+        "comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. L'historique d'avant le suivi n'y "
+        "est jamais."
+    ),
+    response_model=Page[Operation],
+    responses=reponses_erreur(400, 403, 422),
+)
+async def liste_les_operations(
+    personne: PersonneDuBudget,
+    page: Annotated[Parametres, Depends(parametres_de_page)],
+    status: Literal["to_sort", "validated", "all"] = "all",
+    month: Annotated[str | None, Query(pattern=MOIS, description="Un mois civil, `YYYY-MM`.")] = None,
+    charge_id: Annotated[UUID | None, Query(description="Un poste ou une charge fixe du foyer.")] = None,
+) -> Page[Operation]:
+    mois = date(int(month[:4]), int(month[5:]), 1) if month else None
+    apres, parametres = clause_apres(TRI_DES_OPERATIONS, lire_curseur(TRI_DES_OPERATIONS, page.cursor))
+    requete = sql.SQL(
+        "select * from ({lecture}) as operations"
+        " where state = any(%s) and (%s::date is null or counted_month = %s::date)"
+        " and (%s::uuid is null or charge_id = %s::uuid) and {apres}"
+        " order by {ordre} limit %s"
+    ).format(lecture=sql.SQL(LIT_LES_OPERATIONS), apres=apres, ordre=ordre(TRI_DES_OPERATIONS))
+    await personne.curseur.execute(
+        requete, (ETATS[status], mois, mois, charge_id, charge_id, *parametres, page.limit + 1)
+    )
+    lignes = await personne.curseur.fetchall()
+    positions = {ligne["id"]: Position(ligne["op_date"], ligne["id"]) for ligne in lignes}
+    return construit_page(
+        [_operation(ligne) for ligne in lignes],
+        page.limit,
+        TRI_DES_OPERATIONS,
+        lambda operation: positions[operation.id],
+    )
+
+
+@router.get(
+    "/label-choices",
+    operation_id="list_budget_label_choices",
+    summary="Les étiquettes possibles d'une opération",
+    description=(
+        "La liste fermée du foyer, dans l'ordre de l'écran et selon le sens : un débit se range sur un "
+        "poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; "
+        "les deux, « Pas pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer."
+    ),
+    response_model=ChoixDEtiquettes,
+    responses=reponses_erreur(403, 404, 422),
+)
+async def liste_les_choix(
+    personne: PersonneDuBudget, operation_id: Annotated[UUID, Query(description="L'opération à ranger.")]
+) -> ChoixDEtiquettes:
+    resultat = await _appelle(personne, CHOIX, (operation_id,))
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    return ChoixDEtiquettes(choices=[_etiquette_permise(choix) for choix in resultat["choices"]])
+
+
+@router.patch(
+    "/operations/{id}",
+    operation_id="update_budget_operation",
+    summary="Poser l'étiquette d'une opération",
+    description=(
+        "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération "
+        "validée tant que le point de son mois ne l'est pas (`409 mois_valide`). L'étiquette doit être "
+        "dans la liste de l'opération (`422 etiquette_hors_liste`). `remember_rule` retient le libellé : "
+        "la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). "
+        '`If-Match: "v<version>"` ; version périmée : `412` avec l\'opération à jour.'
+    ),
+    response_model=EtiquettePosee,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": {"ETag": {"description": "La nouvelle version.", "schema": {"type": "string"}}}},
+        412: {"model": ProblemeOperationPerimee, "description": "L'opération a changé (`current`)."},
+        **reponses_erreur(400, 403, 404, 409, 422, 428),
+    },
+)
+async def etiquette_une_operation(
+    id: UUID, corps: ChangementDEtiquette, request: Request, response: Response, personne: PersonneDuBudget
+) -> EtiquettePosee:
+    version = exige_une_version(request)
+    etiquette = corps.label
+    resultat = await _appelle(
+        personne, ETIQUETTE, (id, etiquette.kind, etiquette.ref, corps.remember_rule, version)
+    )
+    if resultat["status"] == "version_perimee":
+        courante = await _lit_une_operation(personne.curseur, id)
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "Cette opération a changé depuis que tu l'as lue : relis-la avant de réessayer.",
+            headers={"ETag": etag_de_version(courante.version)},
+            extensions={"current": courante.model_dump(mode="json")},
+        )
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    operation = await _lit_une_operation(personne.curseur, id)
+    regle = resultat["retained_rule"]
+    response.headers["ETag"] = etag_de_version(operation.version)
+    return EtiquettePosee(
+        operation=operation,
+        retained_rule=await lit_une_regle(personne.curseur, regle) if regle else None,
+    )
+
+
+@router.post(
+    "/operation-validations",
+    operation_id="validate_budget_operations",
+    summary="Valider des opérations rangées",
+    description=(
+        "« Tout valider » ou une seule ligne : les lignes montrées, avec la version lue (500 au plus). Un "
+        "résultat par ligne, dans l'ordre : `validated` ; `already_validated` (l'autre l'a déjà fait) ; "
+        "`stale_version` (elle a changé : rien n'est fait) ; `needs_label` (« À toi de dire ») ; `not_found`."
+    ),
+    response_model=OperationsValidees,
+    status_code=200,
+    responses=reponses_erreur(400, 403, 409, 422),
+)
+async def valide_des_operations(corps: OperationsAValider, personne: PersonneDuBudget) -> OperationsValidees:
+    lues = Jsonb([{"id": str(ligne.id), "version": ligne.version} for ligne in corps.operations])
+    resultat = await _appelle(personne, VALIDE, (lues,))
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    return OperationsValidees(
+        results=[
+            ResultatDUneLigne(
+                id=ligne["id"],
+                result=RESULTATS_DE_LA_BASE.get(ligne["result"], ligne["result"]),
+                version=ligne["version"],
+            )
+            for ligne in resultat["results"]
+        ]
+    )

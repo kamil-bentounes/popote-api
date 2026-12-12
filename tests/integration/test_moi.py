@@ -58,13 +58,28 @@ async def test_me_rend_sa_personne_son_adresse_et_son_foyer(
         "email": adresse_de(fabrique, personne.id),
         "display_name": prenom,
         "household": {"id": str(personne.foyer_id), "name": foyer},
+        "role": "owner",
+        "scheduled_deletion_at": None,
+        "left_household_at": None,
+        "left_reason": None,
+        "other_member_first_name": None,
     }
 
 
 async def test_me_ne_rend_que_les_champs_listes(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
     personne = fabrique.personne(fabrique.foyer())
     corps = (await application.get(URL, headers=cookie(fabrique.session(personne.id)))).json()
-    assert set(corps) == {"id", "email", "display_name", "household"}
+    assert set(corps) == {
+        "id",
+        "email",
+        "display_name",
+        "household",
+        "role",
+        "scheduled_deletion_at",
+        "left_household_at",
+        "left_reason",
+        "other_member_first_name",
+    }
     assert set(corps["household"]) == {"id", "name"}
 
 
@@ -96,6 +111,16 @@ async def test_deux_personnes_du_meme_foyer_ont_chacune_leur_adresse(
     assert corps[0]["household"] == corps[1]["household"]
 
 
+async def test_la_seconde_personne_du_foyer_est_membre(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    foyer = fabrique.foyer()
+    fabrique.personne(foyer)
+    seconde = fabrique.personne(foyer)
+    corps = (await application.get(URL, headers=cookie(fabrique.session(seconde.id)))).json()
+    assert corps["role"] == "member"
+
+
 async def test_une_personne_sans_profil_n_a_ni_foyer_ni_prenom(
     application: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:
@@ -108,6 +133,11 @@ async def test_une_personne_sans_profil_n_a_ni_foyer_ni_prenom(
         "email": adresse_de(fabrique, personne.id),
         "display_name": None,
         "household": None,
+        "role": None,
+        "scheduled_deletion_at": None,
+        "left_household_at": None,
+        "left_reason": None,
+        "other_member_first_name": None,
     }
 
 
