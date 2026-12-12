@@ -5,6 +5,7 @@ pendant la lecture, avant tout décodage ; le type annoncé d'une partie est ign
 """
 
 import asyncio
+import hashlib
 import math
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -74,6 +75,11 @@ class PreparedPhoto:
     """Un JPEG neuf issu de `prepare` : le seul type qu'on transmet au modèle."""
 
     jpeg: bytes
+
+    @property
+    def fingerprint(self) -> str:
+        """La clé du cache de résultats : prise sur le JPEG neuf, elle ignore les métadonnées retirées."""
+        return hashlib.sha256(self.jpeg).hexdigest()
 
 
 @dataclass(frozen=True)
