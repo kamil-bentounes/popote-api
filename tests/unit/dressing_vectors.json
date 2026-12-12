@@ -1,0 +1,205 @@
+{
+  "_format": {
+    "members": "[nom, rang, énergie du jour en kcal ou null, protéines du jour en g ou null]",
+    "recipes": "{id, containers, estimated_g, weighed_g?, totals?: [kcal, protein_g, fiber_g, carb_g, fat_g], split?: {nom: nombre}}",
+    "containers": "[nom, grammes, [kcal, protein_g, fiber_g, carb_g, fat_g] ou null], par rang puis par barquette",
+    "diagnoses": "[nom, recette, light | heavy, nombre proposé]",
+    "complements": "[nom, recette, grammes de skyr]"
+  },
+  "cases": [
+    {
+      "name": "sam-et-lea-lasagnes-pesees",
+      "source": "§ 12.1 : 324 g et 266 g pour 1 180 g ; critère 19",
+      "members": [["sam", 0, 2430, 120], ["lea", 1, 1995, 85]],
+      "recipes": [{"id": "lasagnes", "containers": 4, "estimated_g": "1100", "weighed_g": 1180, "totals": ["2900", "124", "18", "220", "80"]}],
+      "expected": {
+        "recipes": {
+          "lasagnes": {
+            "weighed": true,
+            "containers": [
+              ["sam", 324, ["796", "34.0", "4.9", "60.4", "22.0"]],
+              ["sam", 324, ["796", "34.0", "4.9", "60.4", "22.0"]],
+              ["lea", 266, ["654", "28.0", "4.1", "49.6", "18.0"]],
+              ["lea", 266, ["654", "28.0", "4.1", "49.6", "18.0"]]
+            ]
+          }
+        },
+        "diagnoses": [],
+        "complements": [["sam", "lasagnes", 100]]
+      }
+    },
+    {
+      "name": "sam-et-lea-lasagnes-estimees",
+      "source": "§ 12.1 : poids estimé ; critère 19",
+      "members": [["sam", 0, 2430, 120], ["lea", 1, 1995, 85]],
+      "recipes": [{"id": "lasagnes", "containers": 4, "estimated_g": "1100", "totals": ["2900", "124", "18", "220", "80"]}],
+      "expected": {
+        "recipes": {
+          "lasagnes": {
+            "weighed": false,
+            "containers": [
+              ["sam", 302, ["796", "34.0", "4.9", "60.4", "22.0"]],
+              ["sam", 302, ["796", "34.0", "4.9", "60.4", "22.0"]],
+              ["lea", 248, ["654", "28.0", "4.1", "49.6", "18.0"]],
+              ["lea", 248, ["654", "28.0", "4.1", "49.6", "18.0"]]
+            ]
+          }
+        },
+        "diagnoses": [],
+        "complements": [["sam", "lasagnes", 100]]
+      }
+    },
+    {
+      "name": "personne-sans-objectifs-poids-egaux-barquette-de-reste",
+      "source": "§ 12.1 : sans objectifs chez personne, poids égaux ; la barquette de reste va au premier rang",
+      "members": [["sam", 0, null, null], ["lea", 1, null, null]],
+      "recipes": [{"id": "chili", "containers": 3, "estimated_g": "901.6", "totals": ["1500", "60", "9", "150", "45"]}],
+      "expected": {
+        "recipes": {
+          "chili": {
+            "weighed": false,
+            "containers": [
+              ["sam", 301, ["501", "20.0", "3.0", "50.1", "15.0"]],
+              ["sam", 301, ["500", "20.0", "3.0", "50.0", "15.0"]],
+              ["lea", 300, ["499", "20.0", "3.0", "49.9", "15.0"]]
+            ]
+          }
+        },
+        "diagnoses": [],
+        "complements": []
+      }
+    },
+    {
+      "name": "trois-personnes-la-barquette-de-reste-tourne",
+      "source": "§ 12.1 : s'il en reste une, elle va à l'un puis à l'autre, d'une recette à la suivante",
+      "members": [["sam", 0, null, null], ["lea", 1, null, null], ["noe", 2, null, null]],
+      "recipes": [
+        {"id": "curry", "containers": 4, "estimated_g": "1000"},
+        {"id": "soupe", "containers": 2, "estimated_g": "600"},
+        {"id": "gratin", "containers": 3, "estimated_g": "900"}
+      ],
+      "expected": {
+        "recipes": {
+          "curry": {
+            "weighed": false,
+            "containers": [["sam", 250, null], ["sam", 250, null], ["lea", 250, null], ["noe", 250, null]]
+          },
+          "soupe": {"weighed": false, "containers": [["lea", 300, null], ["noe", 300, null]]},
+          "gratin": {"weighed": false, "containers": [["sam", 300, null], ["lea", 300, null], ["noe", 300, null]]}
+        },
+        "diagnoses": [],
+        "complements": []
+      }
+    },
+    {
+      "name": "sans-objectifs-chez-l-un-la-moyenne-des-autres",
+      "source": "§ 12.1 : sans objectifs chez l'un, il prend la moyenne des autres",
+      "members": [["sam", 0, 2400, 100], ["lea", 1, 1800, 80], ["noe", 2, null, null]],
+      "recipes": [{"id": "dahl", "containers": 3, "estimated_g": "1050", "totals": ["2205", "90", "0", "0", "0"]}],
+      "expected": {
+        "recipes": {
+          "dahl": {
+            "weighed": false,
+            "containers": [
+              ["sam", 400, ["840", "34.3", "0.0", "0.0", "0.0"]],
+              ["lea", 300, ["630", "25.7", "0.0", "0.0", "0.0"]],
+              ["noe", 350, ["735", "30.0", "0.0", "0.0", "0.0"]]
+            ]
+          }
+        },
+        "diagnoses": [],
+        "complements": []
+      }
+    },
+    {
+      "name": "repartition-choisie-3-pour-moi-1-pour-lea",
+      "source": "§ 12.1 : « 3 pour moi, 1 pour Léa » prime sur le partage égal",
+      "members": [["sam", 0, 2000, 100], ["lea", 1, 1600, 80]],
+      "recipes": [{"id": "hachis", "containers": 4, "estimated_g": "1200", "totals": ["2660", "140", "0", "0", "0"], "split": {"sam": 3, "lea": 1}}],
+      "expected": {
+        "recipes": {
+          "hachis": {
+            "weighed": false,
+            "containers": [
+              ["sam", 316, ["701", "36.9", "0.0", "0.0", "0.0"]],
+              ["sam", 316, ["700", "36.9", "0.0", "0.0", "0.0"]],
+              ["sam", 316, ["700", "36.8", "0.0", "0.0", "0.0"]],
+              ["lea", 252, ["559", "29.4", "0.0", "0.0", "0.0"]]
+            ]
+          }
+        },
+        "diagnoses": [],
+        "complements": []
+      }
+    },
+    {
+      "name": "foyer-d-une-personne-leger-et-complement",
+      "source": "§ 12.1 : tout pour elle ; sous 80 % du repas visé, « C'est léger » ; sous 90 % des protéines, le complément",
+      "members": [["sam", 0, 2000, 100]],
+      "recipes": [{"id": "salade", "containers": 4, "estimated_g": "800", "totals": ["2000", "80", "0", "0", "0"]}],
+      "expected": {
+        "recipes": {
+          "salade": {
+            "weighed": false,
+            "containers": [
+              ["sam", 200, ["500", "20.0", "0.0", "0.0", "0.0"]],
+              ["sam", 200, ["500", "20.0", "0.0", "0.0", "0.0"]],
+              ["sam", 200, ["500", "20.0", "0.0", "0.0", "0.0"]],
+              ["sam", 200, ["500", "20.0", "0.0", "0.0", "0.0"]]
+            ]
+          }
+        },
+        "diagnoses": [["sam", "salade", "light", 3]],
+        "complements": [["sam", "salade", 150]]
+      }
+    },
+    {
+      "name": "copieux",
+      "source": "§ 12.1 : au-dessus de 120 % du repas visé, « C'est copieux »",
+      "members": [["sam", 0, 2000, 100]],
+      "recipes": [{"id": "tartiflette", "containers": 2, "estimated_g": "900", "totals": ["1800", "100", "0", "0", "0"]}],
+      "expected": {
+        "recipes": {
+          "tartiflette": {
+            "weighed": false,
+            "containers": [
+              ["sam", 450, ["900", "50.0", "0.0", "0.0", "0.0"]],
+              ["sam", 450, ["900", "50.0", "0.0", "0.0", "0.0"]]
+            ]
+          }
+        },
+        "diagnoses": [["sam", "tartiflette", "heavy", 3]],
+        "complements": []
+      }
+    },
+    {
+      "name": "une-seule-barquette-legere-ne-propose-pas-zero",
+      "source": "§ 12.1 : « J'en fais 3 au lieu de 4 ? » n'a pas de sens sous une barquette",
+      "members": [["sam", 0, 2000, 0]],
+      "recipes": [{"id": "omelette", "containers": 1, "estimated_g": "150", "totals": ["300", "18", "0", "0", "0"]}],
+      "expected": {
+        "recipes": {
+          "omelette": {"weighed": false, "containers": [["sam", 150, ["300", "18.0", "0.0", "0.0", "0.0"]]]}
+        },
+        "diagnoses": [],
+        "complements": []
+      }
+    },
+    {
+      "name": "valeurs-inconnues-parts-egales",
+      "source": "§ 12.1 : « Valeurs inconnues : parts égales. »",
+      "members": [["sam", 0, 2430, 120], ["lea", 1, 1995, 85]],
+      "recipes": [{"id": "pot-au-feu", "containers": 4, "estimated_g": "1001"}],
+      "expected": {
+        "recipes": {
+          "pot-au-feu": {
+            "weighed": false,
+            "containers": [["sam", 251, null], ["sam", 250, null], ["lea", 250, null], ["lea", 250, null]]
+          }
+        },
+        "diagnoses": [],
+        "complements": []
+      }
+    }
+  ]
+}
