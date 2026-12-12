@@ -17,6 +17,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { admin, makeActor, type Actor } from './helpers/db'
 import { ajustementEnAdmin } from './helpers/budget'
+import { anneeDeParis, jourDeParis, moisCourantDeParis, numeroDuMoisDeParis } from './helpers/jour-de-paris'
 
 let moi: Actor
 let elle: string
@@ -24,12 +25,6 @@ let voisin: Actor
 let compteCommun: string
 
 /** Le total des parts d'une dépense, en centimes. */
-/** Le premier du mois courant, en heure locale. */
-function moisCourant(): string {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`
-}
-
 async function sommeDesParts(depenseId: string): Promise<number> {
   const { data } = await admin().from('depense_part')
     .select('part_cents').eq('depense_id', depenseId)
@@ -578,16 +573,16 @@ describe('la régularisation annuelle (D62)', () => {
        ⚠️ Il était écrit en dur, « 2026-09-01 », alors que l'assertion compte
           les mois restants depuis la date du jour : le 1er octobre, octobre
           n'était pas ouvert et comptait comme « à venir ». */
-    await moi.client.rpc('ouvre_le_mois', { le_mois: moisCourant() })
+    await moi.client.rpc('ouvre_le_mois', { le_mois: moisCourantDeParis() })
 
     const { data: aVenir } = await moi.client.rpc('provisions_a_venir',
-      { la_charge: id, annee: new Date().getFullYear() })
+      { la_charge: id, annee: anneeDeParis() })
     /* Ce qui reste à provisionner, ce sont les mois À VENIR de l'année — pas
        les huit mois révolus que personne n'ouvrira jamais. */
     /* ⚠️ Une ÉGALITÉ, pas un « au plus » : une fonction qui rendrait zéro
        passait l'ancienne assertion. Il reste exactement les mois d'octobre à
        décembre — le mois courant est déjà ouvert. */
-    const moisRestants = 12 - (new Date().getMonth() + 1)
+    const moisRestants = 12 - numeroDuMoisDeParis()
     expect(Number(aVenir),
       'les mois révolus jamais ouverts sont comptés comme à venir')
       .toBe(moisRestants * 10_000)
@@ -1503,16 +1498,16 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        enveloppe, et la garde n'avait rien à voir. */
     const { data: ch } = await admin().from('charge').insert({
       household_id: moi.householdId, libelle: 'Dans l’enveloppe',
-      montant_cents: 4_000, periodicite: 'mensuel', debut: moisCourant(),
+      montant_cents: 4_000, periodicite: 'mensuel', debut: moisCourantDeParis(),
       compte_id: compteCommun, enveloppe_id: env!.id,
     }).select().single()
     await admin().from('charge_participant').insert({
       charge_id: ch!.id, user_profile_id: moi.userId, household_id: moi.householdId,
     })
-    await moi.client.rpc('ouvre_le_mois', { le_mois: moisCourant() })
+    await moi.client.rpc('ouvre_le_mois', { le_mois: moisCourantDeParis() })
 
     const { data: dans } = await admin().from('depense').select('id')
-      .eq('enveloppe_id', env!.id).eq('mois', moisCourant())
+      .eq('enveloppe_id', env!.id).eq('mois', moisCourantDeParis())
     expect(dans ?? [], 'aucune dépense dans l’enveloppe : la garde ne verra rien')
       .toHaveLength(1)
 
@@ -1547,7 +1542,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        doit donc ouvrir janvier→aujourd'hui pour LUI, et rien pour la taxe. Une
        première version déplaçait la date vers 2031 : `generate_series` partait
        du futur vers le passé et n'ouvrait rien du tout. */
-    const moisCi = moisCourant()
+    const moisCi = moisCourantDeParis()
     await moi.client.rpc('ouvre_le_mois', { le_mois: moisCi })
     const combien = async (c: string) => {
       const { data } = await admin().from('depense').select('id')
@@ -1581,8 +1576,8 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
      * profil « qui lui demande la vraie date ». Reculer cette date est normal.
      */
     const seul = await makeActor('garde-releve')
-    const juin = `${new Date().getFullYear()}-06-01`
-    const janvier = `${new Date().getFullYear()}-01-01`
+    const juin = `${anneeDeParis()}-06-01`
+    const janvier = `${anneeDeParis()}-01-01`
     await admin().from('user_profile').update({ entre_le: juin }).eq('id', seul.userId)
 
     const { data: c } = await admin().from('charge').insert({
@@ -1594,7 +1589,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
     })
     /* Les mois d'abord : une fois l'année soldée, plus aucun n'y naît. Depuis
        sa date d'arrivée, juin : ceux d'avant n'ont personne pour les porter. */
-    await ouvreLAnnee(c!.id, new Date().getFullYear(), seul)
+    await ouvreLAnnee(c!.id, anneeDeParis(), seul)
 
     /* ⚠️ L'ARGENT RÉELLEMENT POSÉ, sans y ajouter `provisions_a_venir`.
        La première version de ce test additionnait la promesse à la somme : il
@@ -1609,7 +1604,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
 
     const avantReleve = await pose()
     expect(avantReleve, 'la préparation n’a ouvert aucun mois').toBeGreaterThan(0)
-    await soldeAdmin(c!.id, new Date().getFullYear(), 145_000, seul)
+    await soldeAdmin(c!.id, anneeDeParis(), 145_000, seul)
     const apresReleve = await pose()
     expect(apresReleve, 'le relevé a posé une ligne : le solde ne vit plus ici')
       .toBe(avantReleve)
@@ -1628,8 +1623,8 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        sans la garde, donc elle ne mesurait RIEN — c'est le titre même de cette
        migration qui n'était couvert par aucun test. Il faut creuser un trou
        dans l'avenir, puis tenter de le combler. */
-    const an = new Date().getFullYear()
-    const prochain = new Date().getMonth() + 2
+    const an = anneeDeParis()
+    const prochain = numeroDuMoisDeParis() + 1
     if (prochain <= 12) {
       const futur = `${an}-${String(prochain).padStart(2, '0')}-01`
       const { data: efface } = await admin().from('depense')
@@ -1666,7 +1661,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
      * du mois prochain, et renvoie la personne vers son profil pour la vraie.
      */
     const seul = await makeActor('naissance')
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     await admin().from('user_profile')
       .update({ entre_le: `${an}-08-01` }).eq('id', seul.userId)
 
@@ -1701,7 +1696,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
      * avait coûté 724,98 € quand elle manquait ailleurs.
      */
     const seul = await makeActor('jumelles')
-    const janvier = `${new Date().getFullYear()}-01-01`
+    const janvier = `${anneeDeParis()}-01-01`
     await admin().from('user_profile').update({ entre_le: janvier }).eq('id', seul.userId)
 
     /* Un membre qui n'arrive que PLUS TARD : aucun mois ne doit naître pour sa
@@ -1711,7 +1706,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
     })).data.user!.id
     await admin().from('user_profile').insert({
       id: tard, household_id: seul.householdId, display_name: 'Plus tard',
-      entre_le: `${new Date().getFullYear() + 1}-01-01`,
+      entre_le: `${anneeDeParis() + 1}-01-01`,
     })
     const { data: sienne } = await admin().from('charge').insert({
       household_id: seul.householdId, libelle: 'Pour lui seul',
@@ -1774,7 +1769,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
      * Mesuré : 960 € évaporés, année verrouillée à 18 000 centimes pour
      * toujours.
      */
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     const id = await poseCharge({ libelle: 'Année close', cents: 144_000,
                                   periodicite: 'annuel', participants: [moi.userId] })
     /* Les douze mois, puis l'année soldée : une fois soldée, plus aucun n'y naît. */
@@ -1803,7 +1798,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        « la charge ne court plus sur ces mois-là » — est déclenchée par le champ
        « elle court depuis », affiché pour toute charge non mensuelle, donc pour
        toute taxe foncière. Mesuré : 720 € perdus et l'année figée. */
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     const id = await poseCharge({ libelle: 'Date et année close', cents: 144_000,
                                   periodicite: 'annuel', participants: [moi.userId] })
     /* Les douze mois, puis l'année soldée : une fois soldée, plus aucun n'y naît. */
@@ -1839,7 +1834,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        soldée a ses douze mois, et la garde les fige : la correction passe sans
        rien lui prendre. Avant 0113, le refus d'alors rendait la charge
        incorrigible ; il n'a plus lieu d'être. */
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     const id = await poseCharge({ libelle: 'Montant verrouillé', cents: 144_000,
                                   periodicite: 'annuel', participants: [moi.userId] })
     /* Les douze mois, puis l'année soldée : une fois soldée, plus aucun n'y naît. */
@@ -1883,7 +1878,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        porteur n'était observable, et la garde des parts n'était mesurée par
        rien. C'est la somme qui reste juste pendant que les porteurs changent. */
     const seul = await makeActor('entree-close')
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     await admin().from('user_profile')
       .update({ entre_le: `${an}-01-01` }).eq('id', seul.userId)
 
@@ -1966,7 +1961,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        `refige_pour`, qui efface les orphelines — et qu'on tente de le
        recréer. Rare, mais la fonction est accordée à `authenticated` : sa
        garde doit tenir seule. */
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     const id = await poseCharge({ libelle: 'Close et trouée', cents: 120_000,
                                   periodicite: 'annuel', participants: [moi.userId] })
     await ouvreLAnnee(id, an)
@@ -1995,7 +1990,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
        n'a aucun accès. */
     const { data: sienne } = await admin().from('charge').insert({
       household_id: voisin.householdId, libelle: 'Chez eux', montant_cents: 99_900,
-      periodicite: 'mensuel', debut: moisCourant(),
+      periodicite: 'mensuel', debut: moisCourantDeParis(),
     }).select().single()
     await admin().from('charge_participant').insert({
       charge_id: sienne!.id, user_profile_id: voisin.userId,
@@ -2003,7 +1998,7 @@ describe('ranger un compte, une enveloppe, et corriger la date', () => {
     })
 
     await moi.client.rpc('ouvre_la_charge', {
-      la_charge: sienne!.id, foyer: voisin.householdId, le_mois: moisCourant(),
+      la_charge: sienne!.id, foyer: voisin.householdId, le_mois: moisCourantDeParis(),
     })
 
     const { data: chez_eux } = await admin().from('depense').select('id')
@@ -2064,7 +2059,7 @@ describe('rattraper les mois manquants', () => {
        charge : les deux moitiés se contredisaient. Mesuré : 845,81 € jamais
        provisionnés selon l'ORDRE des gestes. */
     const seul = await makeActor('rattrape')
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     await admin().from('user_profile')
       .update({ entre_le: `${an}-01-01` }).eq('id', seul.userId)
 
@@ -2081,7 +2076,7 @@ describe('rattraper les mois manquants', () => {
     }
 
     /* On ouvre les mois pour UNE seule charge — ce que fait `corrige_la_charge`. */
-    for (let m = 1; m <= new Date().getMonth() + 1; m++) {
+    for (let m = 1; m <= numeroDuMoisDeParis(); m++) {
       await seul.client.rpc('ouvre_la_charge', {
         la_charge: ids[0], foyer: seul.householdId,
         le_mois: `${an}-${String(m).padStart(2, '0')}-01`,
@@ -2102,7 +2097,7 @@ describe('rattraper les mois manquants', () => {
 
   it('ne rouvre pas une année dont le relevé est saisi', async () => {
     const seul = await makeActor('rattrape-close')
-    const an = new Date().getFullYear()
+    const an = anneeDeParis()
     await admin().from('user_profile')
       .update({ entre_le: `${an}-01-01` }).eq('id', seul.userId)
     const { data: c } = await admin().from('charge').insert({
@@ -2148,7 +2143,7 @@ describe('le prédicat de participant, le même partout', () => {
      * et EFFACE la dépense. Le membre invité était protégé, le fondateur non.
      */
     const seul = await makeActor('predicat-milieu')
-    const aujourdhui = new Date().toISOString().slice(0, 10)
+    const aujourdhui = jourDeParis()
     await admin().from('user_profile')
       .update({ entre_le: aujourdhui }).eq('id', seul.userId)
 
