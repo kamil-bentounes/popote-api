@@ -35,9 +35,14 @@ async def course[T](
     ouvre_a: Callable[[psycopg.Connection[Ligne]], object],
     b: Callable[[], Awaitable[T]],
     motif_de_b: str,
+    *,
+    dsn_de_a: str = DSN_API,
 ) -> T:
-    """A (`popote_api`) joue `ouvre_a` sans valider ; B attend sans avoir écrit ; A valide ; rend B."""
-    with connecte(DSN_API) as a:
+    """A joue `ouvre_a` sans valider ; B attend sans avoir écrit ; A valide ; rend B.
+
+    A se connecte en `popote_api`, sauf si `dsn_de_a` en désigne un autre.
+    """
+    with connecte(dsn_de_a) as a:
         ouvre_a(a)
         tache = asyncio.create_task(b())
         try:
