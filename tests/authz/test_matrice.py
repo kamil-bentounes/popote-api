@@ -459,6 +459,22 @@ def _liste_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert monde.ligne not in reponse.text
 
 
+def _article_deja_sur_ma_liste(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_on_list", "line_key": monde.ligne, "version": 1}
+
+
+def _article_ajoute_a_la_liste_de_l_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Le même nom donne la même clé, mais l'autre foyer ne voit pas ma ligne : il ajoute la sienne.
+    assert reponse.status_code == 201
+    assert reponse.json() == {"outcome": "added", "line_key": monde.ligne, "version": 1}
+
+
+def _ligne_deplacee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "moved"
+
+
 def _ligne_cochee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["outcome"] == "checked"
@@ -1007,6 +1023,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_cochee,
         _ligne_changee_chez_un_autre_foyer,
         lambda _: {"taken": [{"amount": 1, "unit": "piece"}]},
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/shopping-lines"): Cas(
+        lambda _: "/api/v1/shopping-lines",
+        _article_deja_sur_ma_liste,
+        _article_ajoute_a_la_liste_de_l_autre_foyer,
+        lambda _: {"id": str(uuid4()), "name": "Matrice"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/aisle"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/aisle",
+        _ligne_deplacee,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"aisle": "drinks"},
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("DELETE", "/api/v1/shopping-lines/{line_key}/taken"): Cas(
