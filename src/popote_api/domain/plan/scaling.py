@@ -13,7 +13,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Final
 
-from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Step
+from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Step, steps_in_cycles
 from popote_api.domain.recipes.durations import ScaleRule, StepNature, scaled_duration
 
 # Recettes et gestes ajoutés compris. Valeur de départ (décision D1), remplacée par la mesure du pire cas.
@@ -138,7 +138,7 @@ def check_size(instance: Instance) -> None:
     for step in instance.steps:
         if step.appliance is not None and step.places > instance.appliances[step.appliance]:
             raise ApplianceTooSmall(step.appliance, step.places, instance.appliances[step.appliance])
-    looping = _steps_in_cycles(instance)
+    looping = steps_in_cycles(instance)
     if looping:
         recipe = looping[0].recipes[0]
         raise DependencyCycle(recipe, tuple(step.id for step in looping if step.recipes[0] == recipe))
@@ -237,28 +237,3 @@ def _add_preheats(steps: list[Step], links: list[Link], dependencies: list[Depen
 
 def _is_cooking(recipe_step: RecipeStep) -> bool:
     return recipe_step.nature is StepNature.ALONE and recipe_step.appliance is not None
-
-
-def _steps_in_cycles(instance: Instance) -> list[Step]:
-    """Les étapes prises dans une boucle, dans l'ordre de l'instance : ce qui reste quand on retire de
-    proche en proche les étapes sans prédécesseur, puis celles sans successeur (Kahn dans les deux sens)."""
-    edges = [(link.before, link.after) for link in instance.links]
-    edges += [(dependency.before, dependency.after) for dependency in instance.dependencies]
-    remaining = {step.id for step in instance.steps}
-    for forward in (True, False):
-        pending = {step: 0 for step in remaining}
-        following: dict[str, list[str]] = defaultdict(list)
-        for before, after in edges:
-            source, target = (before, after) if forward else (after, before)
-            if source in remaining and target in remaining:
-                pending[target] += 1
-                following[source].append(target)
-        free = [step for step, count in pending.items() if count == 0]
-        while free:
-            step = free.pop()
-            remaining.discard(step)
-            for target in following[step]:
-                pending[target] -= 1
-                if pending[target] == 0:
-                    free.append(target)
-    return [step for step in instance.steps if step.id in remaining]
