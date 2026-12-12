@@ -469,6 +469,16 @@ def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["state"] == "menu"
 
 
+def _cuisinier_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "cuisinier_introuvable"
+
+
+def _appareil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "appareil_introuvable"
+
+
 def _geste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "geste_introuvable"
@@ -1090,6 +1100,25 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/resumptions",
         _session_au_menu_refusee,
         _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cooks/{cook_id}/departures"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cooks/{uuid4()}/departures",
+        _cuisinier_introuvable,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cooks/{cook_id}/arrivals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cooks/{uuid4()}/arrivals",
+        _cuisinier_introuvable,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
+        _appareil_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"appliance": "four"},
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/starts"): Cas(
