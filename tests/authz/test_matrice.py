@@ -1495,6 +1495,8 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cancellations",
         _session_de_cuisine_annulee,
         _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
     ("PUT", "/api/v1/household/container-weights/{food_id}/{container}"): Cas(
         lambda monde: f"/api/v1/household/container-weights/{monde.aliment}/pot",
         _appris_pour_soi,
