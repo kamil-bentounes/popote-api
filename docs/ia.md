@@ -371,12 +371,40 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   l'aiguillage est tombé.
 - **Les messages** : `conclure_tour` ajoute le texte repris d'un tour mort, la demande et la réponse, datés du
   début du tour, au format que relit `GET /threads/{id}` ; l'état n'en garde que les 12 derniers.
-- **Les sous-graphes** (`naviguer`, plus tard `repondre`) sont compilés avec `checkpointer=False` : ils
+- **Les sous-graphes** (`naviguer`, `repondre`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
   filtré.
 - **Les segments** (`ia/segments.py`) : un texte en flux devient des segments `txt` et `gras` ; `**` ouvre et
   ferme le gras, même coupé entre deux morceaux.
+
+## Le graphe `repondre`
+
+`ia/graphes/repondre.py` (I8) répond sur les données de la personne : `appeler_modele` (tâche
+`repondre_directe`), `executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur
+un écran proposé. La retenue des chiffres, l'aiguillage à deux niveaux et le préchargement viennent avec I18.
+
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v1.md`) et les outils d'abord ; puis le contexte du
+  foyer, le fil (les 12 derniers messages) et, dans le dernier message, le message repris, la demande et la
+  date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages de suite du même rôle
+  sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est délimité, jamais
+  placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un par tour) et
+  reviennent en clair dans la réponse.
+- **Les outils** : ceux que le registre donne à `repondre`, des lectures et `proposer_navigation`, aucun
+  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Semaphore(2)`), chacun dans sa
+  transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
+  résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
+  listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
+  s'il lâche (`Restart`), le tour repart de son début sur toute la chaîne.
+- **Les plafonds** : 4 appels au modèle, 6 outils, et aucun appel qui ne tiendrait pas, avec son échéance de
+  23 s, dans les 60 s de la branche (au-delà, le fil la couperait en panne). Un plafond atteint garde ce qui
+  est déjà dit et ajoute « Je n'ai pas fini de chercher : demande-moi de continuer. » ; un outil de trop
+  n'est pas lancé.
+- **Les issues** : `ok`, `limite_du_tour`, `quota` (le routeur dit `limite`), `refus_modele`, `panne` (aucun
+  maillon) ; chacune a sa phrase, ajoutée à ce qui est déjà dit.
+- **Les prompts** (`prompts/<graphe>/<nom>.v<N>.md`) ne changent jamais une fois fusionnés : `prompts.lock`
+  garde l'empreinte SHA-256 de chacun, et `tests/unit/ia/test_prompts.py` échoue sur un fichier modifié ou
+  absent du verrou. Un changement est un nouveau fichier `v<N+1>`.
 
 ## L'effacement et la purge
 

@@ -8,7 +8,8 @@
 # valider), `ecran_seul` (G : l'assistant n'y emmène qu'à l'écran, jamais par un outil).
 #
 # `tools` : ce que le modèle voit. `graphs` : les graphes qui le lui donnent ; `rows` : les lignes qu'une liste
-# garde au plus ; `tokens` : ce que tient tout le résultat (au-delà, les listes raccourcissent).
+# garde au plus ; `tokens` : ce que tient tout le résultat, 1 500 au plus (au-delà, les listes
+# raccourcissent).
 #
 # Pas encore servies, faute de lecture en base : T11 (la fiche), T12 et T13 (le budget, après C12), T19 (les
 # quotas) ; T26 (les feuilles ne sont pas au catalogue des écrans). T4 se lit avec le congélateur et la semaine.
@@ -29,7 +30,7 @@ tools:
     level: L
     graphs: [repondre]
     rows: 5
-    tokens: 2500
+    tokens: 1500
   lire_le_frigo:
     description: >-
       Lit ce que le foyer a au frigo, au congélateur et au placard : les plats (parts, sortis du congélateur,
@@ -37,13 +38,13 @@ tools:
     level: L
     graphs: [repondre]
     rows: 20
-    tokens: 2000
+    tokens: 1500
   lire_les_courses:
     description: Lit la liste de courses ouverte du foyer, ce qui reste à prendre, et combien d'articles sont cochés.
     level: L
     graphs: [repondre]
     rows: 50
-    tokens: 2000
+    tokens: 1500
   chercher_recettes:
     description: >-
       Cherche des recettes du foyer par des mots de leur titre. Chaque recette a une référence (`ref`) valable

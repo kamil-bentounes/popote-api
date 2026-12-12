@@ -136,6 +136,7 @@ def test_une_action_grave_ne_se_fait_qu_a_l_ecran(registry: Registry) -> None:
         (lambda data: data["tools"]["lire_le_frigo"].update(level="R"), "level"),
         (lambda data: data["tools"]["lire_le_frigo"].update(graphs=["ecrire"]), "graphs"),
         (lambda data: action(data, "T1").update(couvre="useSemaine"), "couvre"),
+        (lambda data: data["tools"]["lire_la_semaine"].update(tokens=1501), "tokens"),
     ],
     ids=[
         "action-absente",
@@ -151,6 +152,7 @@ def test_une_action_grave_ne_se_fait_qu_a_l_ecran(registry: Registry) -> None:
         "outil-qui-ecrit",
         "graphe-inconnu",
         "cle-inconnue",
+        "resultat-trop-long",
     ],
 )
 def test_un_registre_faux_empeche_de_demarrer(change: Any, message: str) -> None:

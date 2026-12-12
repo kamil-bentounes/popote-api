@@ -40,6 +40,9 @@ GRAPHS: Final[tuple[Graph, ...]] = get_args(Graph.__value__)
 INVENTORY: Final = range(1, 92)
 # Les actions à deux niveaux, chacune en deux entrées `a` et `b` (inventaire transverse, § 8).
 SPLIT: Final = frozenset({61, 65})
+# Les jetons d'un résultat d'outil au plus, dans le budget de contexte d'un appel (`entree_max` de 20 000) :
+# au-delà, les listes raccourcissent et disent combien elles en laissent.
+RESULT_TOKENS: Final = 1500
 
 ToolName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z_]*[a-z]$")]
 ActionId = Annotated[str, StringConstraints(pattern=r"^T[1-9][0-9]?[ab]?$")]
@@ -55,7 +58,7 @@ class ToolEntry(_Closed):
     level: Literal["L", "N"]
     graphs: tuple[Graph, ...] = Field(min_length=1)
     rows: PositiveInt
-    tokens: PositiveInt
+    tokens: Annotated[PositiveInt, Field(le=RESULT_TOKENS)]
 
 
 class Action(_Closed):
