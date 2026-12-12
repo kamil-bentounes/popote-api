@@ -95,7 +95,8 @@ def kitchen_step(
 def current_plan(
     fabrique: Fabrique, session: UUID, starts: dict[str, int], *, version: str = VERSION
 ) -> UUID:
-    """Pose en direct le plan du départ, ses étapes commençant à `starts` ; les autres champs sont neutres."""
+    """Pose en direct le plan du départ, ses étapes commençant à `starts` ; les autres champs sont neutres. Il
+    remplace le plan posé : un seul est ancré au départ."""
     plan = uuid4()
     fabrique.admin.execute(
         "insert into public.cook_plan (id, session_id, household_id, version, inputs_epoch, chain_gap,"
@@ -107,6 +108,9 @@ def current_plan(
     fabrique.admin.execute(
         "update public.cook_session set current_plan_id = %s, plan_version = %s where id = %s",
         (plan, version, session),
+    )
+    fabrique.admin.execute(
+        "update public.cook_plan set origin_at = null where session_id = %s and id <> %s", (session, plan)
     )
     return plan
 
