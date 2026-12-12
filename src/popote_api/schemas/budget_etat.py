@@ -5,7 +5,7 @@ banque, un jour ou un mois. L'écran compose ses phrases ; la base choisit la si
 """
 
 from datetime import date, datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -106,6 +106,22 @@ class CarteDAvances(Sortie):
         description="Le mois du virement dont elles se retirent ; nul si toutes se font rembourser."
     )
     next_transfer: Montant | None = Field(description="Ce virement, avances retirées ; nul sans mois.")
+
+
+class DoublePaiement(Sortie):
+    """« Payée deux fois ? » : une charge fixe avancée est aussi passée sur le joint le même mois."""
+
+    operation_id: UUID
+    operation_version: int = Field(description="La version de l'opération, pour trancher.")
+    op_date: Jour
+    paid: Montant = Field(description="Ce que le joint a payé.")
+    advance_id: UUID
+    incurred_on: Jour = Field(description="Le jour de l'avance.")
+    advanced: Montant = Field(description="Ce que la ligne de l'avance a payé.")
+    charge_id: UUID | None = Field(description="Nul si la charge a été retirée depuis : son nom reste.")
+    label: str = Field(description="Le nom de la charge quand l'avance a été dite.")
+    payer: PersonneNommee = Field(description="La personne de la place qui a avancé.")
+    can_answer: bool = Field(description="Vrai pour le payeur et pour celui qui a dit l'avance.")
 
 
 class AFaireParMoi(Sortie):
@@ -367,8 +383,8 @@ class EtatDuBudget(Sortie):
     partner: Partenaire
     my_share: MaPart | None = Field(description="Nul tant que le budget n'est pas posé.")
     pending_for_me: AFaireParMoi
-    double_payments: list[dict[str, Any]] = Field(
-        description="Les doubles paiements à trancher (forme de C8)."
+    double_payments: list[DoublePaiement] = Field(
+        description="Les doubles paiements à trancher, du plus ancien au plus récent."
     )
     bubble: Bulle | None = Field(description="La chose à faire ; nulle tant que le budget n'est pas posé.")
     to_finish: AFinir | None = Field(description="Le bloc du haut ; nul tant que le budget n'est pas posé.")
