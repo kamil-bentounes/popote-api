@@ -30,6 +30,7 @@ from popote_api.infra.mails import (
     MessageAvis,
     MessageCode,
     MessageInvitation,
+    MessageRetrait,
     TypeDeMail,
     cree_envoi_mail,
     envoie_sans_remonter,
@@ -1157,3 +1158,31 @@ def test_la_fabrique_refuse_un_autre_fournisseur() -> None:
 def test_le_chemin_est_celui_de_la_region_de_paris_et_ne_se_regle_pas() -> None:
     assert mail_scaleway.URL_DES_MAILS == URL
     assert "scaleway_tem_url" not in Settings.model_fields
+
+
+# --- L'identifiant que TEM donne au mail (la file d'envoi le garde) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("identifiant", "attendu"),
+    [
+        ("e1", "e1"),
+        ("5a3e-90bc", "5a3e-90bc"),
+        ("a b", None),
+        ("x" * 65, None),
+        ("", None),
+        (7, None),
+        (None, None),
+    ],
+)
+async def test_l_envoi_rend_l_identifiant_du_mail_quand_il_a_la_forme_d_un_identifiant(
+    identifiant: object, attendu: str | None
+) -> None:
+    reponse = httpx.Response(200, json={"emails": [{"id": identifiant, "status": "new"}]})
+    boite, _ = envoi(lambda _: reponse)
+    assert await boite.envoie_le_retrait(MessageRetrait(ADRESSE, "Sam")) == attendu
+
+
+async def test_un_corps_sans_identifiant_ne_fait_pas_echouer_un_envoi_accepte() -> None:
+    boite, _ = envoi(lambda _: httpx.Response(200, json={"emails": [{"status": "sending"}]}))
+    assert await boite.envoie_le_retrait(MessageRetrait(ADRESSE, "Sam")) is None

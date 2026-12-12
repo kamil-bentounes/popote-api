@@ -4,7 +4,7 @@ import base64
 import json
 import random
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -21,16 +21,21 @@ from popote_api.pagination import (
     LIMITE_MAX,
     LIMITE_PAR_DEFAUT,
     LONGUEUR_MAX_CURSEUR,
+    CleDeTri,
     CurseurInvalide,
     Page,
     Parametres,
     Position,
     Tri,
+    TriCompose,
     clause_apres,
     construit_page,
     decode_curseur,
+    decode_curseur_compose,
     encode_curseur,
+    encode_curseur_compose,
     lire_curseur,
+    lire_curseur_compose,
     ordre,
     parametres_de_page,
 )
@@ -42,6 +47,7 @@ TRI_ENTIER = Tri(nom="mois.rang", cle="rang", type_cle="entier", descendant=True
 TRI_INSTANT = Tri(
     nom="depenses.date", cle="d.cree_le", type_cle="instant", descendant=True, identifiant="d.id"
 )
+TRI_JOUR = Tri(nom="operations.jour", cle="op_date", type_cle="jour", descendant=True)
 
 
 def fabrique(charge: object, *, brut: bytes | None = None) -> str:
@@ -140,6 +146,9 @@ async def test_un_curseur_altere_rend_400_et_non_422(client: httpx.AsyncClient, 
         (TRI_INSTANT, datetime(2026, 11, 12, 10, 0, 0, 123456, tzinfo=UTC)),
         (TRI_INSTANT, datetime(2026, 3, 29, 3, 30, tzinfo=PARIS_ETE)),
         (TRI_INSTANT, datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=-5, minutes=-30)))),
+        (TRI_JOUR, date(2026, 11, 1)),
+        (TRI_JOUR, date(1, 1, 1)),
+        (TRI_JOUR, date(9999, 12, 31)),
     ],
 )
 def test_un_curseur_se_decode_en_la_position_qui_l_a_produit(tri: Tri, cle: object) -> None:
@@ -258,6 +267,25 @@ def test_un_curseur_instant_n_accepte_que_l_ecriture_canonique(cle: object) -> N
         decode_curseur(TRI_INSTANT, fabrique({"v": 1, "t": TRI_INSTANT.nom, "k": cle, "i": str(IDENTIFIANT)}))
 
 
+@pytest.mark.parametrize(
+    "cle",
+    [
+        20261112,
+        None,
+        "20261112",  # lisible par `date.fromisoformat`, mais pas l'écriture canonique
+        "2026-W46-4",
+        "2026-11-12T00:00:00",
+        "2026-11-12T00:00:00.000000+00:00",
+        "2026-1-2",
+        "2026-02-30",
+        "n'importe quoi",
+    ],
+)
+def test_un_curseur_jour_n_accepte_que_l_ecriture_canonique(cle: object) -> None:
+    with pytest.raises(CurseurInvalide):
+        decode_curseur(TRI_JOUR, fabrique({"v": 1, "t": TRI_JOUR.nom, "k": cle, "i": str(IDENTIFIANT)}))
+
+
 def test_un_curseur_d_une_autre_liste_est_refuse_meme_au_bon_type() -> None:
     autre = Tri(nom="aliments.nom", cle="nom", type_cle="texte")
     curseur = encode_curseur(autre, Position("tarte", IDENTIFIANT))
@@ -329,6 +357,8 @@ def test_des_cles_au_hasard_font_l_aller_retour() -> None:
         (TRI_TEXTE, 5),
         (TRI_TEXTE, "a" * 201),
         (TRI_INSTANT, datetime(2026, 1, 1)),
+        (TRI_JOUR, datetime(2026, 1, 1, tzinfo=UTC)),
+        (TRI_JOUR, "2026-01-01"),
     ],
 )
 def test_encoder_une_cle_que_postgres_refuserait_est_une_erreur_de_programmation(
@@ -372,10 +402,16 @@ def test_sans_position_la_clause_ne_filtre_rien() -> None:
         (TRI_TEXTE, '("titre", "id") > (%s, %s)'),
         (TRI_ENTIER, '("rang", "id") < (%s, %s)'),
         (TRI_INSTANT, '("d"."cree_le", "d"."id") < (%s, %s)'),
+        (TRI_JOUR, '("op_date", "id") < (%s, %s)'),
     ],
 )
 def test_la_clause_compare_la_paire_cle_identifiant_dans_le_sens_du_tri(tri: Tri, attendu: str) -> None:
-    cle: object = {"texte": "x", "entier": 3, "instant": datetime(2026, 1, 1, tzinfo=UTC)}[tri.type_cle]
+    cle: object = {
+        "texte": "x",
+        "entier": 3,
+        "instant": datetime(2026, 1, 1, tzinfo=UTC),
+        "jour": date(2026, 1, 1),
+    }[tri.type_cle]
     clause, parametres = clause_apres(tri, Position(cle, IDENTIFIANT))  # type: ignore[arg-type]
     assert clause.as_string() == attendu
     assert parametres == (cle, IDENTIFIANT)
@@ -476,3 +512,154 @@ async def test_la_page_generique_type_le_contrat_et_la_reponse() -> None:
     assert sorted(schema["required"]) == ["items", "next_cursor"]
     assert schema["properties"]["items"]["items"] == {"$ref": "#/components/schemas/Recette"}
     assert {"type": "null"} in schema["properties"]["next_cursor"]["anyOf"]
+
+
+# --- Le curseur à clé composée (l'export : une fonction SQL par section, sa clé native) -------------------
+
+TRI_DE_LIGNES = TriCompose(nom="export.donnees", types=("texte", "texte"))
+TRI_DE_SESSIONS = TriCompose(nom="export.sessions", types=("instant", "uuid"))
+TRI_D_EVENEMENTS = TriCompose(nom="export.evenements", types=("entier",))
+CLE_DE_SESSION = (datetime(2026, 11, 12, 10, 0, 0, 123456, tzinfo=UTC), IDENTIFIANT)
+INSTANT_ECRIT = "2026-11-12T10:00:00.123456+00:00"
+
+
+@pytest.mark.parametrize(
+    ("tri", "cle"),
+    [
+        (TRI_DE_LIGNES, ("nutrition_target", str(IDENTIFIANT))),
+        (TRI_DE_LIGNES, ("rappel_envoye", '["cloturer_le_mois", "2026-10"]')),
+        (TRI_DE_LIGNES, ("user_profile", "")),
+        (TRI_DE_SESSIONS, CLE_DE_SESSION),
+        (TRI_D_EVENEMENTS, (ENTIER_MAX,)),
+        (TRI_D_EVENEMENTS, (1,)),
+    ],
+)
+def test_un_curseur_compose_se_decode_en_la_cle_qui_l_a_produit(
+    tri: TriCompose, cle: tuple[CleDeTri, ...]
+) -> None:
+    assert decode_curseur_compose(tri, encode_curseur_compose(tri, cle)) == cle
+
+
+def test_un_curseur_compose_porte_le_nom_de_sa_liste_et_sa_cle_en_liste() -> None:
+    curseur = encode_curseur_compose(TRI_DE_SESSIONS, CLE_DE_SESSION)
+    charge = json.loads(base64.urlsafe_b64decode(curseur + "=" * (-len(curseur) % 4)))
+    assert charge == {
+        "v": 1,
+        "t": "export.sessions",
+        "k": [INSTANT_ECRIT, str(IDENTIFIANT)],
+    }
+
+
+def charge_composee(**modifs: object) -> dict[str, object]:
+    return {
+        "v": 1,
+        "t": TRI_DE_SESSIONS.nom,
+        "k": [INSTANT_ECRIT, str(IDENTIFIANT)],
+    } | modifs
+
+
+def curseurs_composes_refuses() -> list[tuple[str, str]]:
+    canonique = json.dumps(charge_composee(), separators=(",", ":"), sort_keys=True)
+    return [
+        ("vide", ""),
+        ("hors alphabet", "abc!"),
+        ("trop long", "A" * (LONGUEUR_MAX_CURSEUR + 1)),
+        ("pas un objet", fabrique([1, 2])),
+        ("clé en trop", fabrique(charge_composee(i=str(IDENTIFIANT)))),
+        ("clé manquante", fabrique({"v": 1, "t": TRI_DE_SESSIONS.nom})),
+        ("version inconnue", fabrique(charge_composee(v=2))),
+        ("version en texte", fabrique(charge_composee(v="1"))),
+        ("autre liste", fabrique(charge_composee(t="export.cles"))),
+        ("clé qui n'est pas une liste", fabrique(charge_composee(k=INSTANT_ECRIT))),
+        ("clé trop courte", fabrique(charge_composee(k=[INSTANT_ECRIT]))),
+        ("clé trop longue", fabrique(charge_composee(k=[INSTANT_ECRIT, str(IDENTIFIANT), "x"]))),
+        ("instant sans décalage", fabrique(charge_composee(k=["2026-11-12T10:00:00", str(IDENTIFIANT)]))),
+        (
+            "UUID en majuscules",
+            fabrique(charge_composee(k=[INSTANT_ECRIT, str(IDENTIFIANT).upper()])),
+        ),
+        (
+            "UUID sans tirets",
+            fabrique(charge_composee(k=[INSTANT_ECRIT, IDENTIFIANT.hex])),
+        ),
+        ("UUID entier", fabrique(charge_composee(k=[INSTANT_ECRIT, IDENTIFIANT.int]))),
+        ("UUID illisible", fabrique(charge_composee(k=[INSTANT_ECRIT, "pas-un-uuid"]))),
+        ("JSON non canonique : espaces", fabrique(None, brut=canonique.replace(",", ", ").encode())),
+        ("curseur d'une liste simple", encode_curseur(TRI_INSTANT, Position(CLE_DE_SESSION[0], IDENTIFIANT))),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("nom", "curseur"), curseurs_composes_refuses(), ids=[nom for nom, _ in curseurs_composes_refuses()]
+)
+def test_un_curseur_compose_altere_est_refuse(nom: str, curseur: str) -> None:
+    with pytest.raises(CurseurInvalide):
+        decode_curseur_compose(TRI_DE_SESSIONS, curseur)
+
+
+def test_un_curseur_compose_n_est_pas_un_curseur_de_liste_simple() -> None:
+    with pytest.raises(CurseurInvalide):
+        decode_curseur(TRI_INSTANT, encode_curseur_compose(TRI_DE_SESSIONS, CLE_DE_SESSION))
+
+
+def test_un_curseur_compose_d_une_autre_liste_aux_memes_types_est_refuse() -> None:
+    cles = TriCompose(nom="export.cles", types=("instant", "uuid"))
+    with pytest.raises(CurseurInvalide):
+        decode_curseur_compose(cles, encode_curseur_compose(TRI_DE_SESSIONS, CLE_DE_SESSION))
+
+
+def test_un_curseur_compose_altere_au_hasard_ne_leve_jamais_autre_chose_que_curseur_invalide() -> None:
+    rng = random.Random(20261211)
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_=+/ !\x00é"
+    tris_et_cles: list[tuple[TriCompose, tuple[CleDeTri, ...]]] = [
+        (TRI_DE_LIGNES, ("meal_slot", str(IDENTIFIANT))),
+        (TRI_DE_SESSIONS, CLE_DE_SESSION),
+        (TRI_D_EVENEMENTS, (42,)),
+    ]
+    valides = [encode_curseur_compose(tri, cle) for tri, cle in tris_et_cles]
+    for _ in range(3000):
+        base = rng.choice(valides)
+        position = rng.randrange(len(base))
+        curseur = base[:position] + rng.choice(alphabet) + base[position + 1 :]
+        for tri, _cle in tris_et_cles:
+            try:
+                cle_lue = decode_curseur_compose(tri, curseur)
+            except CurseurInvalide:
+                continue
+            assert encode_curseur_compose(tri, cle_lue) == curseur
+
+
+@pytest.mark.parametrize(
+    ("tri", "cle"),
+    [
+        (TRI_DE_SESSIONS, (CLE_DE_SESSION[0],)),
+        (TRI_DE_SESSIONS, (*CLE_DE_SESSION, 1)),
+        (TRI_DE_SESSIONS, (datetime(2026, 1, 1), IDENTIFIANT)),
+        (TRI_DE_SESSIONS, (CLE_DE_SESSION[0], str(IDENTIFIANT))),
+        (TRI_DE_LIGNES, ("meal_slot", "a\x00")),
+        (TRI_D_EVENEMENTS, (True,)),
+    ],
+)
+def test_encoder_une_cle_composee_mal_formee_est_une_erreur_de_programmation(
+    tri: TriCompose, cle: tuple[object, ...]
+) -> None:
+    with pytest.raises(CurseurInvalide):
+        encode_curseur_compose(tri, cle)  # type: ignore[arg-type]  # une clé fausse, exprès
+
+
+def test_lire_curseur_compose_sans_curseur_rend_none_et_altere_leve_un_400() -> None:
+    assert lire_curseur_compose(TRI_DE_SESSIONS, None) is None
+    assert lire_curseur_compose(TRI_DE_SESSIONS, encode_curseur_compose(TRI_DE_SESSIONS, CLE_DE_SESSION)) == (
+        CLE_DE_SESSION
+    )
+    with pytest.raises(Probleme) as erreur:
+        lire_curseur_compose(TRI_DE_SESSIONS, "n'importe quoi")
+    assert (erreur.value.status, erreur.value.code) == (400, "curseur_invalide")
+    assert isinstance(erreur.value.__cause__, CurseurInvalide)
+
+
+def test_un_tri_compose_a_au_moins_une_cle_et_un_nom_au_format() -> None:
+    with pytest.raises(ValueError, match="au moins"):
+        TriCompose(nom="export.vide", types=())
+    with pytest.raises(ValueError, match="Nom de tri"):
+        TriCompose(nom="Export Sessions", types=("uuid",))

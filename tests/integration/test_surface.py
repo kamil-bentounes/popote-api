@@ -28,7 +28,11 @@ TABLES = [
     "public.webauthn_user",
     "public.webauthn_credential",
     "public.webauthn_challenge",
+    "public.mail_outbox",
     "public.compte_a_supprimer",
+    "public.account_departure",
+    "public.account_departure_archive",
+    "public.depart_passe",
     "private.push_passe",
 ]
 
@@ -124,11 +128,46 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
+    "public.efface_mes_donnees_avec_bilan()": {"authenticated"},
+    "public.quitte_le_foyer()": {"authenticated"},
+    "public.ma_sortie()": {"authenticated"},
+    "public.retire_un_membre(bytea, uuid)": {"authenticated"},
+    "public.arc_corrigible(uuid, uuid)": {"authenticated"},
+    "public.tg_recipe_proprietaire()": set(),
+    "public.places_du_foyer()": {"authenticated"},
     "private.revoque_les_liens_de(uuid)": set(),
+    "private.ferme_toutes_les_sessions_de(uuid)": set(),
     "private.sort_du_foyer(uuid)": set(),
     "private.efface_le_compte(uuid, boolean)": set(),
-    "private.refuse_un_profil_en_suppression()": set(),
+    "private.export_de_la_personne(uuid)": set(),
+    "private.qui_exporte()": set(),
+    "private.limite_d_export(integer)": set(),
+    "private.cle_d_export(text, jsonb)": set(),
+    "private.mes_donnees(uuid)": set(),
+    "public.mon_export_donnees(text, text, integer)": {"authenticated"},
+    "public.mon_export_sessions(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_evenements(bigint, integer)": {"authenticated"},
+    "public.mon_export_cles(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_mails(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_sortie()": {"authenticated"},
+    "public.mon_export_compte()": {"authenticated"},
+    "public.mon_export_index()": {"authenticated"},
+    "private.tg_profil_avant_deplacement()": set(),
+    "private.tg_profil_avant_insertion()": set(),
+    "private.tg_profil_avant_suppression()": set(),
+    "private.tg_profil_garde_le_role()": set(),
+    "private.tg_profil_promeut_le_suivant()": set(),
+    "private.tg_profil_controle_un_owner()": set(),
     "public.comptes_a_supprimer(integer)": {"service_role"},
+    "public.departs_a_traiter(integer)": {"service_role"},
+    "public.met_en_file_le_rappel_de_depart(uuid)": {"service_role"},
+    "public.efface_un_compte_expire(uuid)": {"service_role"},
+    "public.etat_des_departs()": {"service_role"},
+    "public.etat_de_la_file()": {"service_role"},
+    "public.appelle_les_departs()": set(),
+    "private.efface_les_departs_arme()": set(),
+    "private.signe_interne(text, text, bytea, text, bigint)": set(),
+    "private.releve_les_departs()": set(),
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),
     "public.demande_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
@@ -227,12 +266,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_la_tuile(jsonb)": set(),
     "private.budget_lignes_lues(uuid, date, uuid[])": set(),
     "private.budget_oublie_les_comptes_laisses()": set(),
+    "private.budget_cree_la_lecture(uuid, uuid, uuid, uuid, text, boolean, timestamptz)": set(),
     "private.budget_apres_une_lecture(uuid, uuid, uuid[])": set(),
     "private.budget_garde_l_operation()": set(),
     "private.budget_garde_le_rattachement()": set(),
     "private.budget_garde_le_solde()": set(),
     "private.budget_debranche_la_connexion(uuid, boolean)": set(),
     "private.budget_efface_les_donnees_lues(uuid, boolean)": set(),
+    "private.budget_coupe_l_acces_de(uuid)": set(),
+    "private.budget_apres_un_depart(uuid)": set(),
     "private.budget_egaux_en_temps_constant(bytea, bytea)": set(),
     "private.budget_expire_les_demandes(uuid, timestamptz)": set(),
     "private.budget_ferme_la_session(uuid)": set(),
@@ -251,6 +293,28 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_la_regle()": set(),
     "private.budget_retient_une_regle(uuid, text, text, uuid, uuid, text, uuid)": set(),
     "public.budget_oublie_une_regle(uuid)": {"authenticated"},
+    "private.budget_ops_du_foyer(uuid)": set(),
+    "private.budget_normalise(text)": set(),
+    "private.budget_motif(text)": set(),
+    "private.budget_motif_valide(text)": set(),
+    "private.budget_mots_utiles(text)": set(),
+    "private.budget_contient(text, text)": set(),
+    "private.budget_enseignes()": set(),
+    "private.budget_classe(text, bigint, jsonb, jsonb, jsonb)": set(),
+    "private.budget_point_valide(uuid, date)": set(),
+    "private.budget_reconnait_un_virement(uuid, uuid[])": set(),
+    "private.budget_apres_classement(uuid, uuid, text, timestamptz)": set(),
+    "private.budget_mois_compte(uuid, date)": set(),
+    "private.budget_classe_les_operations(uuid, uuid[])": set(),
+    "private.budget_etiquettes_permises(uuid, bigint)": set(),
+    "public.budget_choix_d_etiquette(uuid)": {"authenticated"},
+    "public.budget_etiquette_une_operation(uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_valide_les_operations(jsonb)": {"authenticated"},
+    "private.budget_garde_le_rappel()": set(),
+    "private.budget_virement_lu(uuid, uuid, uuid, timestamptz)": set(),
+    "public.budget_annonce_le_virement(uuid, integer)": {"authenticated"},
+    "public.budget_retire_l_annonce(uuid, integer)": {"authenticated"},
+    "public.budget_rappelle_le_virement(uuid)": {"authenticated"},
     "public.budget_demarre()": {"authenticated"},
     "public.budget_pose_une_place(uuid, text)": {"authenticated"},
     "public.budget_lie_mon_siege()": {"authenticated"},
@@ -258,6 +322,20 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_avance_le_brouillon(integer, jsonb)": {"authenticated"},
     "public.budget_accepte(integer)": {"authenticated"},
     "private.budget_charge_en_json(public.budget_charge)": set(),
+    "private.budget_prochain_virement_de(uuid, uuid, date)": set(),
+    "private.budget_recalcule_un_virement(uuid, uuid, date)": set(),
+    "private.budget_rattache_l_avance(uuid, timestamp with time zone)": set(),
+    "private.budget_rend_l_avance(public.budget_advance)": set(),
+    "private.budget_lignes_valides(jsonb)": set(),
+    "private.budget_lignes_d_avance(jsonb)": set(),
+    "private.budget_avance_en_json(public.budget_advance)": set(),
+    "private.budget_repete_les_avances(uuid, date, timestamp with time zone)": set(),
+    "public.budget_note_une_avance(uuid, uuid, date, jsonb, text)": {"authenticated"},
+    "public.budget_note_une_depense(uuid, uuid, date, uuid, bigint)": {"authenticated"},
+    "public.budget_confirme_une_avance(uuid)": {"authenticated"},
+    "public.budget_annule_une_avance(uuid)": {"authenticated"},
+    "public.budget_rembourse_une_avance(uuid)": {"authenticated"},
+    "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
@@ -325,6 +403,20 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     (
         "private.marque_la_reauth_par_cle(bytea, uuid, bigint, bigint, boolean, boolean, timestamptz, text)"
     ): set(),
+    "public.prend_les_mails(integer, uuid[])": {"popote_api"},
+    "public.confirme_l_envoi(uuid, uuid, text)": {"popote_api"},
+    "public.echec_d_envoi(uuid, uuid)": {"popote_api"},
+    "public.remet_en_file(uuid)": {"popote_api"},
+    "public.remet_en_file_les_abandonnes(timestamptz)": {"popote_api"},
+    "private.met_en_file(text, uuid, uuid[], jsonb, text, timestamptz)": set(),
+    "private.prend_les_mails(integer, uuid[], timestamptz)": set(),
+    "private.echec_d_envoi(uuid, uuid, timestamptz)": set(),
+    "private.remet_en_file(uuid, timestamptz)": set(),
+    "private.remet_en_file_les_abandonnes(timestamptz, timestamptz, integer)": set(),
+    "private.efface_les_mails_de(uuid)": set(),
+    "private.tg_efface_les_mails()": set(),
+    "private.purge_mail_outbox(timestamptz, integer)": set(),
+    "private.purge_mail_outbox()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
@@ -437,6 +529,44 @@ def test_le_schema_prive_ne_donne_rien_a_public(admin: psycopg.Connection[Ligne]
         "select a.grantee from pg_namespace n, aclexplode(n.nspacl) a where n.nspname = 'private'"
     ).fetchall()
     assert (0,) not in grantees
+
+
+def test_aucune_table_de_public_ne_donne_trigger_truncate_ni_references_aux_roles_de_l_api(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    """`trigger` laisse un membre créer un déclencheur qui tourne en propriétaire (écriture par une fonction
+    `security definer`) ; `truncate` vide sans RLS ; `references` pose des clés étrangères (0183). Les droits
+    effectifs sont lus (`PUBLIC`, héritage et droits de colonne compris), pas seulement les listes nommées."""
+    fautives = admin.execute(
+        """
+        select c.oid::regclass::text, r.rolname, p.droit
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          cross join (values ('anon'), ('authenticated')) as r (rolname)
+          cross join (values ('trigger'), ('truncate'), ('references')) as p (droit)
+         where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+           and (has_table_privilege(r.rolname, c.oid, p.droit)
+                or (p.droit = 'references' and exists (
+                        select 1 from pg_attribute t
+                         where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
+                           and has_column_privilege(r.rolname, c.oid, t.attnum, 'references'))))
+         order by 1, 2, 3
+        """
+    ).fetchall()
+    assert fautives == []
+
+
+def test_une_table_creee_plus_tard_naitra_sans_ces_trois_droits(admin: psycopg.Connection[Ligne]) -> None:
+    with admin.transaction(force_rollback=True):
+        admin.execute("create table public.zz_table_neuve (id int)")
+        droits = admin.execute(
+            """
+            select r.rolname, p.droit, has_table_privilege(r.rolname, 'public.zz_table_neuve', p.droit)
+              from (values ('anon'), ('authenticated')) as r (rolname),
+                   (values ('trigger'), ('truncate'), ('references')) as p (droit)
+            """
+        ).fetchall()
+        assert [ligne for ligne in droits if ligne[2]] == []
 
 
 def test_aucune_table_du_schema_prive_n_est_ouverte(admin: psycopg.Connection[Ligne]) -> None:
