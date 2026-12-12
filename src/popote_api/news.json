@@ -1,0 +1,22 @@
+[
+  {
+    "id": "telecharger-ses-donnees",
+    "date": "2026-12-12",
+    "text": "Tu peux télécharger toutes tes données, depuis Réglages."
+  },
+  {
+    "id": "suppression-annoncee",
+    "date": "2026-12-12",
+    "text": "Quand quelqu'un supprime son compte, l'autre personne du foyer est prévenue."
+  },
+  {
+    "id": "retirer-l-autre",
+    "date": "2026-12-12",
+    "text": "Tu peux retirer l'autre personne du foyer."
+  },
+  {
+    "id": "quitter-le-foyer",
+    "date": "2026-12-12",
+    "text": "Tu peux quitter ton foyer : ton compte t'attend 30 jours."
+  }
+]
