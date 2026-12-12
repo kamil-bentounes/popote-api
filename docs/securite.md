@@ -1544,6 +1544,22 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
 - Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
 
+### La reprise de l'ancien budget (voie Cœur C13, migration 0224 ; code : `ops/reprend_l_ancien_budget.py`)
+
+- `public.budget_reprend_l_ancien()` est `security definer`, à `authenticated` seul ; ses trois aides de `private` ne s'exécutent par
+  aucun rôle. Le foyer vient de `current_household()`, l'auteur d'un brouillon créé de `auth.uid()` ; aucun argument. La date est celle de
+  la base (`public.aujourdhui()`, B19) : personne ne choisit quel revenu « daté au plus tard aujourd'hui » est repris.
+- Les anciennes tables (`revenu`, `regle_partage`, `charge`, `charge_participant`) sont lues par le propriétaire de la fonction, donc sans
+  leur RLS : chaque lecture est bornée explicitement à `household_id = current_household()`, et un participant ne compte que s'il a une
+  place dans **ce** brouillon. Écart au plan, qui disait « par la RLS ». Aucune ancienne table n'est écrite (un test compare leurs lignes).
+- Sous le verrou du foyer, comme toute écriture du brouillon (§ 4.14) ; chaque charge passe par la même validation que la pose
+  (`private.budget_refus_de_charge`) : un montant ou un libellé hors bornes est écarté (`skipped`), jamais écrit. Un budget posé ou en
+  pause n'est pas touché (`plan_non_modifiable`).
+- La réponse et le bilan du script ne portent que des nombres. Le script lit sa chaîne de connexion dans l'environnement seul, ne l'affiche
+  jamais, et pose `lock_timeout` et `statement_timeout` dans chaque transaction de foyer.
+- Une charge sans échéance ne vit qu'au brouillon (deux déclencheurs) : les calculs d'un mois posé ne la rencontrent jamais.
+- Tests : `test_budget_reprise_ancien.py`, `test_budget_partage_http.py`, `test_surface.py`.
+
 ### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
 
 - **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
@@ -1786,3 +1802,49 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Lecture sans écriture** : aucun événement, aucune ligne écrite ; le journal de l'appli ne porte aucun contenu.
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
+
+### 4.37 Redemander un lien d'invitation : `POST /api/v1/invitations/renewal-requests` (0.4ter F9, R1 et R8, migration 0252 ; code : `security/renouvellement_de_lien.py`)
+
+L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route est publique (`ROUTES_PUBLIQUES`) et sans
+`Idempotency-Key` (exemption écrite : sans personne il n'y a pas de clé, et rejouer ne met aucun mail de plus).
+
+- **Une seule réponse.** `202 {"message": "Si ce lien existe, la personne qui t'a invité le sait."}` pour tout jeton :
+  éligible, inconnu, mal formé, accepté, annulé, sans adresse, dont l'hôte est parti, échu depuis plus de sept jours.
+  Mêmes en-têtes, même corps ; seuls `422` (corps invalide, jeton de plus de 256 caractères), `403` (origine), `429` et
+  `503` (sans poivre) diffèrent, et aucun ne dépend du lien.
+- **Les limites avant toute lecture.** `demande_un_renouvellement` (`popote_api` seul, un seul appel) prend d'abord le
+  créneau `renouvellement_ip` (10 par 15 minutes, IPv6 par /64), puis `renouvellement_lien` (3 par 15 minutes). La clé de
+  la seconde est un HMAC du jeton **envoyé**, tel quel (`popote/renouvellement/v1`), jamais de l'identifiant du lien : un
+  jeton inconnu compte comme un vrai, et la ligne de limite ne dit pas si le lien existe. Sans escalade : le créneau de trop
+  attend la fin de la fenêtre.
+- **Éligible.** Relu sous le verrou d'invitation du foyer (celui du renvoi et du retrait, § 4.21) puis de la ligne : la même
+  empreinte (un renvoi passé entre-temps a tué l'ancien jeton), ni accepté ni annulé, `created_by` présent (quelqu'un à
+  prévenir), adresse gardée (sans elle rien ne se renvoie : la purge l'efface sept jours après l'échéance), échéance plus
+  sept jours dans le futur. Un lien encore valable est éligible : l'invité peut l'avoir perdu. Un lien de plus de 49 jours
+  ou aux trois renvois faits est éligible aussi, sans être renvoyable (§ 4.21) : l'hôte donne un lien de secours, ou
+  retire l'invitation et en crée une autre.
+- **Au plus un mail par lien et par 24 heures glissantes.** `renewal_requested_at` est posé à chaque demande (l'hôte le lit
+  dans `GET /me/invitations`, tant que l'invitation n'est pas acceptée). Le mail `demande_de_lien` part par la file
+  (§ 4.25), mis en file **dans la transaction** de la demande, seulement si `renewal_mail_queued_at` date de 24 heures ou
+  plus ; la date se lit et s'écrit sous le verrou de la ligne : dix demandes simultanées ne mettent qu'un mail. Clé `<invitation>:<instant>`, échéance utile 24 heures.
+  Le mail ne porte que le prénom saisi par l'hôte et un bouton vers `/foyer` : ni lien, ni jeton, ni adresse. Le renvoi,
+  le lien de secours et le retrait effacent `renewal_requested_at` ; aucun ne remet `renewal_mail_queued_at` à zéro (un
+  renvoi ne rouvre pas la fenêtre des mails). La file est prise après la réponse, la ligne écrite en tête ; un processus
+  qui meurt avant laisse la ligne en file, reprise par la tâche quotidienne (F8).
+- **Le journal.** Un événement `renouvellement_demande` (l'hôte, l'invitation, la clé d'IP) par demande éligible ; aucun
+  pour un autre jeton : une IP ne remplit pas le journal. Au plus trois par jeton et par 15 minutes.
+- **La durée.** Un jeton non éligible fait une écriture de même forme (la ligne de limite du jeton) : les deux chemins
+  écrivent et valident une transaction. L'écart qui reste (la ligne du lien, l'événement, le mail en file) ne se
+  mesure qu'en répétant, et le créneau par jeton le borne à trois mesures par 15 minutes ; il ne dit d'ailleurs que si
+  un jeton qu'on détient déjà est éligible.
+- **Rien du jeton n'est gardé.** Il voyage dans le corps (`repr=False`), jamais dans l'adresse ; ni lui ni son empreinte
+  n'entrent dans un journal, dans `mail_outbox`, `security_event` ou `login_throttle` (seul le HMAC du poivre y est).
+
+### 4.38 La passe d'envoi push et sa route interne (notifications N5a et N5b ; code : `push/passe.py`, `infra/push_file.py`, `api/internes_push.py`)
+
+- **Hors transaction.** Chaque ligne est prise par une transaction courte, validée avant l'appel au service de push ; l'envoi ne tient ni verrou ni connexion. La file n'est lisible que par des fonctions `security definer` réservées à `popote_api` nu (`base.connexion()`, liste fermée de `test_architecture.py`).
+- **Au moins une fois, jamais en boucle.** Une ligne coupée avant son envoi est rendue ; coupée pendant, elle est classée `retry` (l'essai est consommé) ; un processus tué la laisse reprendre après `claimed_until` (2 minutes). La prise abandonne une ligne dont l'échéance est passée, ou prise douze fois.
+- **Bornes.** Cinq envois simultanés, 50 lignes et 15 s par passe, nettoyage compris ; une passe à la fois par conteneur (un appel concurrent ne fait que relever la file) ; les relevés de la file sont bornés à 3 s : la route rend la main sous ses 25 s (`503 base_indisponible` si la base ne répond pas).
+- **Ce qui sort.** La route est signée (`404` sinon, § 3.10 des normes) et hors contrat ; sa réponse ne contient que des nombres. Ni l'adresse, ni les clés de l'abonné, ni la clé VAPID n'entrent dans un journal (`repr=False` sur la ligne, la passe ne journalise que le nom d'un type d'erreur).
+- **Un rejeu.** Une requête signée rejouée dans la fenêtre de 300 s ne renvoie rien : l'état de chaque ligne est relu en base sous `skip locked`.
+- **L'interrupteur.** `POPOTE_PUSH_ACTIF=false` coupe l'envoi : la route rend `503 push_indisponible` sans rien prendre.

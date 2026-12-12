@@ -33,14 +33,18 @@ APPELANTS_DU_SERVICE: set[str] = {
     # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
     "security/departs.py",
 }
-# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
+# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
+# la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
+    "infra/push_file.py",
     "security/connexion.py",
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # La demande de nouveau lien est publique : `demande_un_renouvellement` est réservée à `popote_api`.
+    "security/renouvellement_de_lien.py",
     # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
     "infra/file_d_envoi.py",
     # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
