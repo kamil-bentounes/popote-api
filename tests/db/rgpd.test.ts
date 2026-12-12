@@ -82,6 +82,10 @@ describe('RGPD', () => {
       budget_advance: 'budget_advances',
       // Les points du mois (0214)
       budget_review: 'budget_reviews',
+      // La cuisine du foyer (0293)
+      household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
+      // Les suggestions de charge perso (0218) : on n'exporte que les siennes.
+      budget_personal_charge_suggestion: 'budget_personal_charge_suggestions',
       // Ce que le foyer garde de ses recettes (0261)
       recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
       household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',

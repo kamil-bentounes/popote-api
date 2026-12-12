@@ -38,6 +38,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/suppressions.py",
     # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
     "security/departs.py",
+    # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
+    "security/lectures.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.

@@ -342,6 +342,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_mon_compte(uuid, date)": {"authenticated"},
+    "private.budget_theme_de_pastille(text)": set(),
+    "private.budget_code_d_enseigne(text)": set(),
+    "private.budget_classe_pour_le_foyer(uuid, text, bigint)": set(),
+    "private.budget_classe_pour_soi(uuid, uuid, text, bigint)": set(),
+    "public.budget_propose_une_charge_perso(uuid, uuid)": {"authenticated"},
+    "public.budget_valide_une_suggestion(uuid, text, bigint, text, smallint, smallint)": {"authenticated"},
+    "public.budget_ecarte_une_suggestion(uuid)": {"authenticated"},
+    "public.budget_repond_pour_le_foyer(uuid, text)": {"authenticated"},
+    "public.budget_note_une_avance(uuid, uuid, date, jsonb, text, uuid)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -471,6 +480,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mes_preferences(uuid)": {"authenticated"},
     "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
     "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
+    "private.tg_monte_la_version()": set(),
+    "private.tg_complement_change()": set(),
+    "private.appareils_du_foyer(uuid)": set(),
+    "private.verrouille_mon_foyer()": set(),
+    "private.cree_la_cuisine(uuid)": set(),
+    "public.ma_cuisine()": {"authenticated"},
+    "public.regle_un_appareil(text, boolean, integer, integer)": {"authenticated"},
+    "public.regle_le_complement(uuid, integer)": {"authenticated"},
+    "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
+    "public.retire_un_produit(uuid, integer)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
@@ -502,6 +521,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_effectifs(uuid, date, date, timestamptz)": set(),
     "private.repas_a_rattraper(uuid, timestamptz)": set(),
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
+    # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
+    "public.semaine_etat()": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
@@ -578,6 +599,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
 }
+# Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
+TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
 # `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
@@ -623,6 +646,33 @@ def test_une_table_neuve_ne_donne_rien_a_public_et_force_la_rls_sans_politique(
         "select count(*) from pg_policy where polrelid = %s::regclass", (table,)
     ).fetchone()
     assert politiques == (0,)
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+@pytest.mark.parametrize("role", ROLES)
+def test_une_table_lue_par_le_foyer_ne_donne_que_la_lecture_a_authenticated(
+    table: str, role: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    for privilege in PRIVILEGES_DE_TABLE:
+        attendu = role == "authenticated" and privilege == "select"
+        assert (
+            vrai(admin, "select has_table_privilege(%s, %s::regclass, %s)", role, table, privilege) == attendu
+        ), f"{role} et {privilege} sur {table}"
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+def test_une_table_lue_par_le_foyer_force_la_rls_et_ne_lit_que_le_foyer(
+    table: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    assert vrai(
+        admin, "select relrowsecurity and relforcerowsecurity from pg_class where oid = %s::regclass", table
+    )
+    politiques = admin.execute(
+        "select polcmd, polroles::regrole[]::text[], pg_get_expr(polqual, polrelid) from pg_policy"
+        " where polrelid = %s::regclass",
+        (table,),
+    ).fetchall()
+    assert politiques == [("r", ["authenticated"], "(household_id = current_household())")]
 
 
 @pytest.mark.parametrize("fonction", sorted(EXECUTABLES_PAR))
