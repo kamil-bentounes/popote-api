@@ -366,6 +366,30 @@ fait son temps.
   jours (sa réponse reste avec le fil) et le journal à 35 jours. 200 lignes au plus par objet et par nuit, en
   sautant ce qu'un tour tient. Une échéance n'est pas journalisée : rien à effacer de nouveau.
 
+## Les routes des fils
+
+`api/threads.py` (I9a, migration 0319) : `POST`, `GET /threads`, `GET` et `DELETE /threads/{id}`.
+
+- **Créer** : l'interrupteur `assistant_actif` coupé (ou absent), `503 assistant_indisponible` et aucun fil.
+  Une personne a 50 fils non échus au plus (`409 trop_de_fils`) : `private.ia_cree_le_fil` prend le foyer puis
+  la personne (`verrouille_la_personne`) avant de compter, deux créations simultanées comptent l'une après
+  l'autre. La clé d'idempotence se garde dans la transaction de la personne, le fil dans celle de la fonction :
+  une panne entre les deux laisse un fil vide, qui échoit à 30 jours.
+- **Lire** : sous la RLS de la personne (ses fils), filtré sur son foyer et les fils non échus. Les messages
+  viennent du dernier point complet (`dernier_point_complet`, `Memory.values_at`) : un tour en cours ou coupé
+  n'y laisse rien, `last_turn` dit son état. Un point élagué entre la lecture du fil et celle du point (un tour
+  vient de finir) fait relire le fil une fois. Seuls les champs du contrat sortent de l'état : un message y
+  est `{role, at, segments, block_ref}`, ce que le graphe y garde d'autre (la sortie brute d'un fournisseur)
+  reste en base. Le bloc en attente non échu sort avec sa charge.
+- **Lister** : le dernier actif d'abord, par curseur (`limit`, `cursor`), avec un `ETag`.
+- **Effacer** : `private.ia_efface_le_fil`, par `ia_fil_du_membre` (le foyer, la personne, puis le fil), entre
+  au journal `ia_effacement` et efface le fil avec ses tours, ses blocs et les points de toutes ses générations.
+  Un tour qui tournait encore perd son bail : `finish_turn` rend `LeaseLostError` (sa génération n'a plus de
+  point et son jeton ne renouvelle plus rien) ; ce qu'il écrit encore dans le checkpointer est orphelin, la
+  purge de la nuit l'efface.
+- **Les écrans** (`GET /assistant/ecrans?q=`) : la recherche du catalogue (`ecrans.yaml`) sans modèle, pour
+  la palette ; une personne sans foyer y a les écrans de son compte. L'autre membre remplit `$id`.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,

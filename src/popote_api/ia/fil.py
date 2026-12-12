@@ -25,6 +25,7 @@ from popote_api.ia.memoire import Generation, Memory
 from popote_api.infra.db import Base
 
 CREATE = "select private.ia_cree_le_fil(%s, %s) as thread"
+DELETE = "select private.ia_efface_le_fil(%s, %s, %s) as deleted"
 OPEN = (
     "select issue, jeton, generation, dernier_point_complet, dernier_point_generation, texte_repris, reponse"
     " from private.ia_ouvre_tour(%s, %s, %s, %s, %s, %s)"
@@ -77,9 +78,25 @@ async def _call(base: Base, query: LiteralString, parameters: tuple[object, ...]
 
 
 async def create_thread(base: Base, *, household: UUID, person: UUID) -> UUID:
+    """`409 trop_de_fils` quand la personne a déjà 50 fils non échus (migration 0319)."""
     row = await _call(base, CREATE, (household, person))
-    thread: UUID = row["thread"]
+    thread: UUID | None = row["thread"]
+    if thread is None:
+        raise Probleme(409, "trop_de_fils", "50 fils sont ouverts : effacer un fil pour en commencer un.")
     return thread
+
+
+async def delete_thread(base: Base, *, household: UUID, person: UUID, thread: UUID) -> None:
+    """Efface le fil, ses tours, ses blocs et ses points de contrôle ; `404` s'il n'est pas à la personne."""
+    row = await _call(base, DELETE, (household, person, thread))
+    if not row["deleted"]:
+        raise thread_not_found()
+
+
+def thread_not_found() -> Probleme:
+    """Le refus d'un fil absent, d'un autre, d'un autre foyer ou échu : tous se ressemblent."""
+    status, detail = _REFUSALS["fil_introuvable"]
+    return Probleme(status, "fil_introuvable", detail)
 
 
 async def open_turn(
@@ -181,7 +198,14 @@ async def holding_the_lease(
 
 async def finish_turn(base: Base, memory: Memory, turn: Turn, *, issue: str, response: Any) -> None:
     """Ferme le tour avec sa réponse et le point de sa fin ; `LeaseLostError` si le jeton a changé."""
-    point = await memory.last_point(turn.generation)
+    try:
+        point = await memory.last_point(turn.generation)
+    except LookupError:
+        # Un fil effacé pendant le tour emporte ses points de contrôle : c'est le bail qui est perdu. Un tour
+        # qui tient encore le fil sans aucun point est une faute du graphe, qui remonte telle quelle.
+        if not await renew_lease(base, turn):
+            raise LeaseLostError from None
+        raise
     if not await _close(base, turn, "fini", issue, Jsonb(response), point):
         raise LeaseLostError
 

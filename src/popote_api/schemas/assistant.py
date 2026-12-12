@@ -1,12 +1,16 @@
-"""`/api/v1/assistant` : le réglage de modèle du foyer et les services où ses données peuvent partir (plan
-socle 0.5 IA, § 11 et § 13). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+"""`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
+peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
+(I9a). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
-from typing import Literal
+from datetime import date, datetime
+from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import Field
 
 from popote_api.formats import Montant
 from popote_api.ia.llm_config import PresetName
+from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.schemas.base import Entree, Sortie
 
 LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrogen`)."
@@ -82,3 +86,70 @@ class DataService(Sortie):
 
 class DataServices(Sortie):
     services: list[DataService]
+
+
+class ScreenOffer(Sortie):
+    id: ScreenId = Field(description="Le chemin de l'écran dans le front ; `$nom` : rempli par `params`.")
+    title: str
+    params: dict[str, str | int] = Field(
+        description="Les paramètres déjà connus : l'autre membre pour un segment `$id`."
+    )
+
+
+class Screens(Sortie):
+    screens: list[ScreenOffer] = Field(description="Dans l'ordre du catalogue.")
+
+
+class CreatedThread(Sortie):
+    id: UUID
+
+
+class ThreadSummary(Sortie):
+    id: UUID
+    last_activity_at: datetime
+    expires_at: datetime = Field(description="Un fil s'efface 30 jours après son dernier tour.")
+    has_pending_block: bool = Field(description="Un bloc attend une validation de la personne.")
+
+
+class Segment(Sortie):
+    t: Literal["txt", "gras"]
+    v: str = Field(description="Du texte inerte : jamais du HTML, un lien ou une image.")
+
+
+class BlockRef(Sortie):
+    id: UUID
+    version: int
+
+
+class ThreadMessage(Sortie):
+    role: Literal["person", "assistant"]
+    at: datetime
+    segments: list[Segment]
+    block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
+
+
+class PendingBlock(Sortie):
+    id: UUID
+    version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
+    kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
+    day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
+    expires_at: datetime
+    can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
+    content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
+
+
+TurnState = Literal["running", "finished", "interrupted"]
+
+
+class LastTurn(Sortie):
+    state: TurnState
+    issue: str | None = Field(description="Comment le tour a fini ; `null` tant qu'il tourne.")
+
+
+class Thread(Sortie):
+    id: UUID
+    messages: list[ThreadMessage] = Field(
+        description="Ceux du dernier tour complet : un tour en cours ou coupé n'y paraît pas."
+    )
+    pending_block: PendingBlock | None
+    last_turn: LastTurn | None = Field(description="`null` tant qu'aucun tour n'a commencé.")

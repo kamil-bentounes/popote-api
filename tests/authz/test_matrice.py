@@ -70,6 +70,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    fil: UUID  # un fil de l'assistant de `moi`
 
 
 @dataclass(frozen=True)
@@ -672,6 +673,43 @@ def _services_des_donnees(_: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["services"]
 
 
+def _fil_cree(monde: Monde, reponse: httpx.Response) -> None:
+    # Un fil neuf, à la personne qui l'a demandé : jamais celui de `moi`.
+    assert reponse.status_code == 201
+    assert reponse.json()["id"] != str(monde.fil)
+
+
+def _fils_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [fil["id"] for fil in reponse.json()["items"]] == [str(monde.fil)]
+
+
+def _fils_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+
+
+def _fil_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.fil)
+
+
+def _fil_efface_chez_moi(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "fil_introuvable"
+    assert str(monde.fil) not in reponse.text
+
+
+def _ecrans(_: Monde, reponse: httpx.Response) -> None:
+    # Le catalogue, filtré par ce que la personne peut ouvrir : rien d'un autre foyer n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json()["screens"]
+
+
 MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
@@ -1003,6 +1041,17 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/assistant/services"): Cas(
         lambda _: "/api/v1/assistant/services", _services_des_donnees, _services_des_donnees
     ),
+    ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("POST", "/api/v1/threads"): Cas(
+        lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
+    ),
+    ("GET", "/api/v1/threads"): Cas(lambda _: "/api/v1/threads", _fils_chez_moi, _fils_chez_un_autre_foyer),
+    ("GET", "/api/v1/threads/{id}"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}", _fil_chez_moi, _fil_introuvable
+    ),
+    ("DELETE", "/api/v1/threads/{id}"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}", _fil_efface_chez_moi, _fil_introuvable
+    ),
 }
 
 
@@ -1124,6 +1173,8 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    fil = fabrique.admin.execute("select private.ia_cree_le_fil(%s, %s)", (moi.foyer_id, moi.id)).fetchone()
+    assert fil is not None
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1137,6 +1188,7 @@ def monde(fabrique: Fabrique) -> Monde:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        fil=fil[0],
     )
 
 

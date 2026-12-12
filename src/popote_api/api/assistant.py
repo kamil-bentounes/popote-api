@@ -1,5 +1,5 @@
-"""`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11) et les services où ses
-données peuvent partir (§ 13).
+"""`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
+données peuvent partir (§ 13) et les écrans que la palette propose sans modèle (I9a).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -7,15 +7,18 @@ données de tout le foyer. Les `PUT` posent un état : les rejouer ne change rie
 `Idempotency-Key`.
 """
 
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Request
+from fastapi import APIRouter, Path, Query, Request
 
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.formats import Montant
+from popote_api.formats import Montant, jour_a_paris
 from popote_api.ia import reglage
 from popote_api.ia.llm_config import LlmConfig, PresetName
+from popote_api.ia.outils.ecrans import Catalogue, Viewer
+from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.infra.db import Curseur
 from popote_api.schemas.assistant import (
     ChosenFirst,
@@ -25,10 +28,12 @@ from popote_api.schemas.assistant import (
     ModelOption,
     ModelSettings,
     PresetOffer,
+    ScreenOffer,
+    Screens,
     TaskSetting,
 )
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import PersonneDeLaSession, PersonneDuFoyer
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
@@ -177,5 +182,48 @@ async def read_data_services(request: Request) -> DataServices:
                 used_for=list(service.used_for),
             )
             for service in reglage.services(request.app.state.llm_config)
+        ]
+    )
+
+
+async def _viewer(cursor: Curseur) -> Viewer:
+    """Ce que la personne peut ouvrir : son foyer, son rôle, l'autre membre (un foyer en a deux au plus)."""
+    await cursor.execute(
+        "select p.household_id, p.role = 'owner' as is_owner,"
+        " (select o.id from public.user_profile o where o.household_id = p.household_id and o.id <> p.id)"
+        " as other_member"
+        " from public.user_profile p where p.id = auth.uid()"
+    )
+    row = await cursor.fetchone()
+    if row is None:
+        return Viewer(household=None, is_owner=False, other_member=None)
+    return Viewer(household=row["household_id"], is_owner=row["is_owner"], other_member=row["other_member"])
+
+
+@router.get(
+    "/ecrans",
+    operation_id="get_assistant_screens",
+    summary="Les écrans que la personne peut ouvrir",
+    description=(
+        "Sans modèle : les écrans ouverts à la personne dont un nom contient la demande ou commence par ce "
+        "qu'elle a tapé, tous sans `q`, dans l'ordre du catalogue. Une personne sans foyer a les siens."
+    ),
+    response_model=Screens,
+    responses=reponses_erreur(422),
+)
+async def search_screens(
+    request: Request,
+    person: PersonneDeLaSession,
+    q: Annotated[str, Query(max_length=200, description="Ce que la personne a tapé.")] = "",
+) -> Screens:
+    catalogue: Catalogue = request.app.state.catalogue
+    viewer = await _viewer(person.curseur)
+    today = jour_a_paris(datetime.now(UTC))
+    return Screens(
+        screens=[
+            ScreenOffer(
+                id=ScreenId(screen.id), title=screen.title, params=screen.settle_params({}, viewer, today)
+            )
+            for screen in catalogue.search(q, viewer)
         ]
     )

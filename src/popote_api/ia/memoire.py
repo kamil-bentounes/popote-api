@@ -84,6 +84,14 @@ class Memory:
             raise LookupError(f"la génération {generation.thread_id} n'a aucun point de contrôle")
         return UUID(found.checkpoint["id"])
 
+    async def values_at(self, generation: Generation, point: UUID) -> dict[str, Any]:
+        """L'état du graphe à ce point ; `LookupError` si l'élagage d'un tour suivant l'a effacé."""
+        found = await self.saver.aget_tuple({"configurable": _configurable(generation, point)})
+        if found is None:
+            raise LookupError(f"le point {point} de {generation.thread_id} a disparu")
+        values: dict[str, Any] = found.checkpoint["channel_values"]
+        return values
+
     async def seed(self, generation: Generation, source: Generation, point: UUID) -> None:
         """La génération ouverte après une mort repart du dernier point complet, recopié tel quel."""
         found = await self.saver.aget_tuple({"configurable": _configurable(source, point)})

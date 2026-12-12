@@ -20,6 +20,7 @@ const ETAT = ['ia_fil', 'ia_bloc', 'ia_tour']
 const FERMEES_A_LA_PERSONNE: Record<string, string[]> = { ia_fil: ['jeton', 'bail_jusqu_a'], ia_bloc: [], ia_tour: [] }
 const OUVERTES_A_L_API = [
   'private.ia_cree_le_fil(uuid, uuid)',
+  'private.ia_efface_le_fil(uuid, uuid, uuid)',
   'private.ia_ouvre_tour(uuid, uuid, uuid, uuid, text, text)',
   'private.ia_renouvelle_le_bail(uuid, uuid, uuid, uuid)',
   'private.ia_cree_le_bloc(uuid, uuid, uuid, uuid, text, jsonb, boolean)',
