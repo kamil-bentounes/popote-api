@@ -1,4 +1,5 @@
-"""Les appels du travailleur des plans et leurs préparations, communs aux tests des travaux et de la pose."""
+"""Les appels du travailleur des plans et leurs préparations, communs aux tests des travaux, de la pose
+et du travailleur."""
 
 import time
 from typing import Any
@@ -48,3 +49,65 @@ def wait_until_blocked(fabrique: Fabrique, function: str) -> None:
             return
         time.sleep(0.05)
     raise AssertionError(f"aucune connexion n'attend dans {function}")
+
+
+def running_job(fabrique: Fabrique, session: UUID, *, epoch: int = 0, attempts: int = 1) -> UUID:
+    job = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_job"
+        " (id, session_id, household_id, kind, inputs_epoch, state, attempts, locked_until)"
+        " select %s, s.id, s.household_id, 'plan', %s, 'running', %s, now() + interval '90 seconds'"
+        " from public.cook_session s where s.id = %s",
+        (job, epoch, attempts, session),
+    )
+    return job
+
+
+def one(fabrique: Fabrique, sql: str, *parameters: object) -> dict[str, Any]:
+    cursor = fabrique.admin.execute(sql, parameters)
+    names = [column.name for column in cursor.description or []]
+    row = cursor.fetchone()
+    assert row is not None
+    return dict(zip(names, row, strict=True))
+
+
+def job_state(fabrique: Fabrique, job: UUID) -> dict[str, Any]:
+    return one(
+        fabrique,
+        "select state, result_plan_id, locked_until is null as released, finished_at is not null as finished"
+        " from public.cook_job where id = %s",
+        job,
+    )
+
+
+def session_plan(fabrique: Fabrique, session: UUID) -> dict[str, Any]:
+    return one(
+        fabrique, "select plan_version, current_plan_id from public.cook_session where id = %s", session
+    )
+
+
+def plans_of(fabrique: Fabrique, session: UUID) -> list[UUID]:
+    rows = fabrique.admin.execute(
+        "select id from public.cook_plan where session_id = %s", (session,)
+    ).fetchall()
+    return [row[0] for row in rows]  # type: ignore[misc]
+
+
+def add_step(fabrique: Fabrique, recipe: UUID, rank: int, **columns: object) -> UUID:
+    values = {"recipe_id": recipe, "ordinal": rank, "text": f"étape {rank}"} | columns
+    row = fabrique.admin.execute(
+        f"insert into public.recipe_step ({', '.join(values)}) values ({', '.join(['%s'] * len(values))})"  # noqa: S608
+        " returning id",
+        tuple(values.values()),
+    ).fetchone()
+    assert row is not None
+    assert isinstance(row[0], UUID)
+    return row[0]
+
+
+def add_to_menu(fabrique: Fabrique, session: UUID, recipe: UUID, *, servings: int, position: int) -> None:
+    fabrique.admin.execute(
+        "insert into public.cook_session_recipe (session_id, recipe_id, servings, position)"
+        " values (%s, %s, %s, %s)",
+        (session, recipe, servings, position),
+    )

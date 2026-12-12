@@ -207,3 +207,26 @@ Les gestes ajoutés par le plan (sortir, allumer le four) et le préchauffage ne
   moment de place pour leur plus petit plat, le plus chargé (`appliance_load`), et rejoue la recherche avec la
   même graine et une place de plus. Une carte n'est rendue que si le gain atteint `BOTTLENECK_MIN_GAIN` (5)
   minutes, et jamais pour un appareil qui a déjà `MAX_APPLIANCE_PLACES` (8) places.
+
+## Le calcul d'un travail
+
+Une demande de plan est un travail (`cook_job`, migrations 0337 et 0338). `infra/plan_worker.py` le mène au
+bout :
+
+1. `cuisiner_prend_un_travail` le prend sous un bail de `LEASE_S` (90 s), seulement quand un processus de
+   calcul est libre (`min(2, cœurs)`) : un travail qui attend sa place n'use ni bail ni essai, et son foyer
+   n'a aucun travail en cours.
+2. `cuisiner_lit_les_entrees` rend le menu, les cuisiniers présents et les appareils, en une transaction.
+3. `computation.compute_within(inputs, JOB_MAX_S)` tourne dans un processus à part (`spawn`) : la boucle
+   d'événements continue de répondre. `compute` lit les entrées, met à l'échelle, contrôle la taille, puis
+   cherche avec la graine de la session ; il rend les dix clés que la pose attend. Le bail est renouvelé
+   toutes les `RENEW_EVERY_S` (30 s) pendant le calcul.
+4. `cuisiner_pose_le_plan` pose le plan ; si les entrées ont changé pendant le calcul, le travail est
+   `superseded` et rien n'est posé.
+
+Un échec connu abandonne le travail avec son code (`cuisiner_abandonne_le_travail`) : `trop_gros` au-delà de
+`MAX_PLAN_STEPS`, `entree_invalide` pour une recette disparue, une durée ou une nature manquante, un appareil
+absent ou trop petit, une boucle, aucun cuisinier ; `calcul_trop_long` au-delà de `JOB_MAX_S` (60 s), une
+garde qui ne sert qu'à ne jamais pendre. Si le processus du calcul meurt, le pool est recréé et le travail
+reste en cours jusqu'à l'échéance de son bail ; repris, il donne le même plan. Une autre erreur remonte :
+le travail est repris à l'échéance, puis abandonné (`calcul_abandonne`) après trois essais.
