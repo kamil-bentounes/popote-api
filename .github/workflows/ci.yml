@@ -118,6 +118,17 @@ jobs:
           uv run python scripts/ruptures_admises.py controle --oasdiff "$RUNNER_TEMP/oasdiff" \
             --base "$RUNNER_TEMP/openapi-main.json" --revision openapi.json --reference "$main_compare" \
             --autorisees "$RUPTURES_ADMISES_AUTORISEES"
+      - name: Refuser un llm-config.yaml changé sans version plus haute que celle de main
+        run: |
+          set -euo pipefail
+          fichier=src/popote_api/ia/llm-config.yaml
+          git rev-parse --verify --quiet origin/main > /dev/null || { echo "::error::origin/main est absent du dépôt"; exit 1; }
+          if ! git cat-file -e "origin/main:$fichier" 2> /dev/null; then
+            echo "::notice::origin/main n'a pas encore de $fichier : rien à comparer."
+            exit 0
+          fi
+          git show "origin/main:$fichier" > "$RUNNER_TEMP/llm-config-main.yaml"
+          uv run python scripts/version_des_modeles.py --base "$RUNNER_TEMP/llm-config-main.yaml" --revision "$fichier"
   base:
     name: ${{ github.event.pull_request.draft && 'base (au passage en prêt)' || 'base' }}
     # Pas de `needs: python` : un job qui attend un autre n'entre dans la file qu'à sa fin, et la file dure plus

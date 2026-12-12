@@ -1,0 +1,406 @@
+"""Le schéma fermé de `llm-config.yaml` : fournisseurs-paliers, modèles, maillons, tâches, chaînes.
+
+Chargé au démarrage en échec fermé : une clé inconnue, un alias mobile ou une chaîne qui enverrait une donnée
+à un palier qui ne l'admet pas empêchent l'API de démarrer, avec toutes les erreurs dites ensemble. Une clé de
+fournisseur absente n'est jamais une erreur ici : son palier est « absent » à l'exécution.
+"""
+
+import hashlib
+from datetime import date
+from enum import StrEnum
+from pathlib import Path
+from typing import Annotated, Any, Self
+
+import yaml
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    NonNegativeInt,
+    PositiveInt,
+    StringConstraints,
+    model_validator,
+)
+
+from popote_api.ia.config import ProviderTier
+
+CONFIG_PATH = Path(__file__).with_name("llm-config.yaml")
+
+# Les modèles qu'Anthropic classe « Covered » : leurs conditions excluent notre usage.
+COVERED_MODEL_MARKERS = ("fable", "mythos")
+FREE_GEMINI_CLASSES = frozenset({"D0", "D1"})
+
+
+class DataClass(StrEnum):
+    """D2 image, D3 son, D4 libellés bancaires, D5 santé (allergies, régime médical)."""
+
+    D0 = "D0"
+    D1 = "D1"
+    D2 = "D2"
+    D3 = "D3"
+    D4 = "D4"
+    D5 = "D5"
+
+
+class DatedSetting(StrEnum):
+    """Les lignes datées de `instance_setting` qui, une fois posées, ouvrent une classe à un palier."""
+
+    BANK_IMPACT_ASSESSMENT = "ia_aipd_banque_le"
+    GROQ_ZERO_RETENTION = "ia_groq_zdr_confirme_le"
+    CLOUDFLARE_PROCESSING_AGREEMENT = "ia_cloudflare_dpa_lu_le"
+
+
+class Capability(StrEnum):
+    VISION = "vision"
+    AUDIO = "audio"
+    TOOLS = "tools"
+    JSON = "json"
+
+
+class ReleaseStatus(StrEnum):
+    GA = "ga"
+    PREVIEW = "apercu"
+
+
+class AdmissionLevel(StrEnum):
+    EQUIVALENT = "equivalent"
+    REDUCED = "reduit"
+
+
+class ThinkingLevel(StrEnum):
+    MINIMAL = "minimal"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    XHIGH = "xhigh"
+
+
+class LimitUnit(StrEnum):
+    REQUESTS = "requests"
+    TOKENS = "tokens"
+    AUDIO_SECONDS = "audio_seconds"
+    NEURONS = "neurons"
+
+
+class LimitWindow(StrEnum):
+    MINUTE = "minute"
+    HOUR = "hour"
+    DAY = "day"
+
+
+class PresetName(StrEnum):
+    THRIFTY = "econome"
+    BALANCED = "equilibre"
+    QUALITY = "qualite"
+
+
+ModelId = Annotated[str, StringConstraints(pattern=r"^@?[a-z0-9][a-z0-9./_-]*$")]
+# `palier/modèle` ; l'identifiant du modèle peut lui-même contenir des `/`.
+LinkId = Annotated[str, StringConstraints(pattern=r"^[a-z_]+/@?[a-z0-9][a-z0-9./_-]*$")]
+Name = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]
+
+
+class _Closed(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class Provider(_Closed):
+    location: str
+    keeps: str
+    trains: bool
+    human_review: bool
+    active: bool
+    data_classes: frozenset[DataClass]
+    dated_classes: dict[DataClass, DatedSetting] = Field(default_factory=dict)
+
+
+class Model(_Closed):
+    capabilities: frozenset[Capability]
+    status: ReleaseStatus
+    # Vide : le modèle ne prend pas de niveau de réflexion.
+    thinking_levels: tuple[ThinkingLevel, ...] = ()
+    not_retired_before: date | None = None
+
+
+class Prices(_Closed):
+    """En micro-dollars par million de jetons."""
+
+    input: NonNegativeInt
+    cached_input: NonNegativeInt
+    output: NonNegativeInt
+
+
+class Limit(_Closed):
+    unit: LimitUnit
+    window: LimitWindow
+    maximum: PositiveInt
+
+
+class Link(_Closed):
+    prices: Prices
+    limits: tuple[Limit, ...] = ()
+
+
+class Variant(_Closed):
+    max_input_tokens: PositiveInt
+    max_output_tokens: PositiveInt
+    required_capabilities: frozenset[Capability]
+
+
+class Task(_Closed):
+    data_class: DataClass
+    # Une tâche d'exactitude ne se sert jamais en mode réduit.
+    exactness: bool
+    required_capabilities: frozenset[Capability]
+    max_input_tokens: PositiveInt
+    max_output_tokens: PositiveInt
+    thinking: ThinkingLevel | None = None
+    # Sous les 25 s de la requête qui l'attend.
+    timeout_seconds: float = Field(gt=0, lt=25)
+    target_cost_microusd: NonNegativeInt
+    result_cache: bool
+    variants: dict[Name, Variant] = Field(default_factory=dict)
+
+
+class Admission(_Closed):
+    # L'empreinte SHA-256 du rapport d'évaluation qui a admis le maillon.
+    report: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    level: AdmissionLevel
+    date: date
+
+
+class ChainEntry(_Closed):
+    link: LinkId
+    variant: Name | None = None
+    thinking: ThinkingLevel | None = None
+    group: Name | None = None
+    admission: Admission | None = None
+
+
+class PresetChoice(_Closed):
+    first: LinkId
+    thinking: ThinkingLevel | None = None
+
+
+class Preset(_Closed):
+    tasks: dict[Name, PresetChoice]
+
+
+def model_id_of(link: str) -> str:
+    return link.split("/", 1)[1]
+
+
+def tier_of(link: str) -> str:
+    return link.split("/", 1)[0]
+
+
+class LlmConfig(_Closed):
+    config_version: Annotated[str, StringConstraints(pattern=r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")]
+    providers: dict[ProviderTier, Provider]
+    models: dict[ModelId, Model]
+    links: dict[LinkId, Link]
+    tasks: dict[Name, Task]
+    chains: dict[Name, tuple[ChainEntry, ...]]
+    nodes: dict[Name, Name]
+    presets: dict[PresetName, Preset] = Field(default_factory=dict)
+
+    def admitted_chain(self, task: str) -> tuple[ChainEntry, ...]:
+        """Les maillons admis par un rapport, dans l'ordre ; un maillon pas encore admis est écarté."""
+        return tuple(entry for entry in self.chains.get(task, ()) if entry.admission is not None)
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        errors = [
+            *self._model_errors(),
+            *self._provider_errors(),
+            *self._link_errors(),
+            *self._chain_errors(),
+            *self._node_and_preset_errors(),
+        ]
+        if errors:
+            raise ValueError("\n".join(errors))
+        return self
+
+    def _model_errors(self) -> list[str]:
+        errors = []
+        for model_id, model in self.models.items():
+            if "latest" in model_id:
+                errors.append(f"{model_id} : alias mobile, un identifiant épinglé est exigé")
+            if any(marker in model_id for marker in COVERED_MODEL_MARKERS):
+                errors.append(f"{model_id} : modèle « Covered » d'Anthropic, refusé")
+            if model_id.startswith("gemini-4-") and ThinkingLevel.MINIMAL in model.thinking_levels:
+                errors.append(f"{model_id} : la réflexion minimal n'existe pas sur Gemini 4")
+        return errors
+
+    def _provider_errors(self) -> list[str]:
+        errors = []
+        for tier, provider in self.providers.items():
+            admitted = provider.data_classes | provider.dated_classes.keys()
+            errors += [
+                f"{tier} : {data_class} à la fois admise et sur ligne datée"
+                for data_class in sorted(provider.data_classes & provider.dated_classes.keys())
+            ]
+            if DataClass.D4 in provider.data_classes or (
+                DataClass.D4 in provider.dated_classes
+                and (
+                    tier != ProviderTier.GEMINI_PAID
+                    or provider.dated_classes[DataClass.D4] != DatedSetting.BANK_IMPACT_ASSESSMENT
+                )
+            ):
+                errors.append(
+                    f"{tier} : D4 n'est admise que sur la ligne datée {DatedSetting.BANK_IMPACT_ASSESSMENT}"
+                )
+            if DataClass.D5 in admitted and provider.trains:
+                errors.append(f"{tier} : D5 refusée, ce palier entraîne sur les données")
+            if tier == ProviderTier.GEMINI_FREE:
+                errors += [
+                    f"{tier} : {data_class} refusée, ce palier n'admet que D0 et D1"
+                    for data_class in sorted(admitted - FREE_GEMINI_CLASSES)
+                ]
+        return errors
+
+    def _link_errors(self) -> list[str]:
+        errors = []
+        for link in self.links:
+            if tier_of(link) not in self.providers:
+                errors.append(f"{link} : palier inconnu")
+            if model_id_of(link) not in self.models:
+                errors.append(f"{link} : modèle inconnu")
+        return errors
+
+    def _chain_errors(self) -> list[str]:
+        errors = []
+        for task_name, chain in self.chains.items():
+            task = self.tasks.get(task_name)
+            if task is None:
+                errors.append(f"chaîne {task_name} : tâche inconnue")
+                continue
+            for entry in chain:
+                errors += [f"{task_name} : {message}" for message in self._entry_errors(task, entry)]
+            errors += [f"{task_name} : {message}" for message in self._group_errors(chain)]
+            errors += [f"{task_name} : {message}" for message in self._preview_head_errors(task_name)]
+        return errors
+
+    def _entry_errors(self, task: Task, entry: ChainEntry) -> list[str]:
+        link = entry.link
+        if (
+            link not in self.links
+            or tier_of(link) not in self.providers
+            or model_id_of(link) not in self.models
+        ):
+            return [f"maillon inconnu {link}"]
+        errors = []
+        provider = self.providers[ProviderTier(tier_of(link))]
+        model = self.models[model_id_of(link)]
+        required = task.required_capabilities
+        if entry.variant is not None:
+            variant = task.variants.get(entry.variant)
+            if variant is None:
+                errors.append(f"{link} demande la variante inconnue {entry.variant}")
+            else:
+                required = variant.required_capabilities
+        errors += [
+            f"{link} n'a pas la capacité {capability}" for capability in sorted(required - model.capabilities)
+        ]
+        if task.data_class not in provider.data_classes | provider.dated_classes.keys():
+            errors.append(f"{link} n'admet pas {task.data_class}")
+        thinking = entry.thinking or task.thinking
+        if model.thinking_levels:
+            # Jamais le défaut du fournisseur : il change d'un modèle à l'autre et coûte cher.
+            if thinking is None:
+                errors.append(f"{link} exige un niveau de réflexion écrit")
+            elif thinking not in model.thinking_levels:
+                errors.append(f"{link} n'a pas la réflexion {thinking}")
+        if task.exactness and entry.admission is not None and entry.admission.level == AdmissionLevel.REDUCED:
+            errors.append(f"tâche d'exactitude, {link} est admis en {AdmissionLevel.REDUCED}")
+        return errors
+
+    @staticmethod
+    def _group_errors(chain: tuple[ChainEntry, ...]) -> list[str]:
+        seen: set[str] = set()
+        cut: set[str] = set()
+        levels: dict[str, set[AdmissionLevel]] = {}
+        previous = None
+        for entry in chain:
+            if entry.group is not None:
+                if entry.group != previous and entry.group in seen:
+                    cut.add(entry.group)
+                seen.add(entry.group)
+                if entry.admission is not None:
+                    levels.setdefault(entry.group, set()).add(entry.admission.level)
+            previous = entry.group
+        return [f"le groupe {group} est coupé" for group in sorted(cut)] + [
+            f"le groupe {group} mêle deux niveaux"
+            for group, found in sorted(levels.items())
+            if len(found) > 1
+        ]
+
+    def _preview_head_errors(self, task_name: str) -> list[str]:
+        admitted = self.admitted_chain(task_name)
+        if not admitted:
+            return []
+        head = model_id_of(admitted[0].link)
+        if self.models[head].status != ReleaseStatus.PREVIEW:
+            return []
+        if len(admitted) > 1 and self.models[model_id_of(admitted[1].link)].status != ReleaseStatus.PREVIEW:
+            return []
+        return [f"la tête {head} est en aperçu sans maillon admis hors aperçu juste après"]
+
+    def _node_and_preset_errors(self) -> list[str]:
+        errors = [
+            f"nœud {node} : tâche inconnue {task}"
+            for node, task in self.nodes.items()
+            if task not in self.tasks
+        ]
+        for name, preset in self.presets.items():
+            for task_name, choice in preset.tasks.items():
+                if task_name not in self.tasks:
+                    errors.append(f"préréglage {name} : tâche inconnue {task_name}")
+                elif choice.first not in {entry.link for entry in self.chains.get(task_name, ())}:
+                    errors.append(f"préréglage {name} : {task_name} n'a pas {choice.first} dans sa chaîne")
+                elif (
+                    choice.thinking is not None
+                    and choice.thinking not in self.models[model_id_of(choice.first)].thinking_levels
+                ):
+                    errors.append(
+                        f"préréglage {name} : {choice.first} n'a pas la réflexion {choice.thinking}"
+                    )
+        return errors
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Le chargeur sûr, qui refuse une clé écrite deux fois au lieu de garder la dernière en silence."""
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                raise ValueError(f"llm-config.yaml : clé en double : {key}")
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def load_llm_config(path: Path | None = None) -> LlmConfig:
+    with (path or CONFIG_PATH).open(encoding="utf-8") as file:
+        content = yaml.load(file, Loader=_UniqueKeyLoader)  # noqa: S506 : un SafeLoader
+    return LlmConfig.model_validate(content)
+
+
+def missing_reports(config: LlmConfig, directory: Path) -> list[str]:
+    """Les empreintes de rapport citées par une admission et qu'aucun fichier du répertoire ne porte.
+
+    L'image ne livre pas les rapports : la vérification tourne en test, sur le dépôt.
+    """
+    present = (
+        {hashlib.sha256(file.read_bytes()).hexdigest() for file in directory.iterdir() if file.is_file()}
+        if directory.is_dir()
+        else set()
+    )
+    cited = {
+        entry.admission.report
+        for chain in config.chains.values()
+        for entry in chain
+        if entry.admission is not None
+    }
+    return sorted(cited - present)
