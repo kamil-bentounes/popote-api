@@ -3026,6 +3026,86 @@
         "title": "CurrentPlan",
         "type": "object"
       },
+      "CustomTimer": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "L'identifiant du minuteur, créé par l'écran ; renvoyé tel quel pour le rejouer.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_code": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z_]{0,39}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Un code de libellé choisi par l'écran (« eggs ») ; nul sans libellé.",
+            "title": "Label Code"
+          },
+          "minutes": {
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "minutes"
+        ],
+        "title": "CustomTimer",
+        "type": "object"
+      },
+      "CustomTimerStarted": {
+        "properties": {
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Code"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "started_at": {
+            "description": "L'heure du serveur au lancement.",
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "minutes",
+          "label_code",
+          "started_at",
+          "ends_at"
+        ],
+        "title": "CustomTimerStarted",
+        "type": "object"
+      },
       "DefiDeCle": {
         "additionalProperties": false,
         "properties": {
@@ -3680,50 +3760,6 @@
           "name"
         ],
         "title": "FoyerResume",
-        "type": "object"
-      },
-      "Gesture": {
-        "additionalProperties": false,
-        "properties": {
-          "cook_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Un cuisinier sans compte ajouté par la personne ; nul pour elle-même.",
-            "title": "Cook Id"
-          },
-          "key": {
-            "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
-            "format": "uuid",
-            "title": "Key",
-            "type": "string"
-          },
-          "kind": {
-            "const": "done",
-            "description": "« Fait » sur la carte en cours.",
-            "title": "Kind",
-            "type": "string"
-          },
-          "target_id": {
-            "description": "L'étape de la carte en cours.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Target Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "kind",
-          "target_id"
-        ],
-        "title": "Gesture",
         "type": "object"
       },
       "GestureCancellation": {
@@ -8664,16 +8700,66 @@
             ],
             "description": "Le bilan, si ce « Fait » a fini la dernière étape (« C'est cuit ! »)."
           },
+          "kind": {
+            "const": "done",
+            "title": "Kind",
+            "type": "string"
+          },
           "step_id": {
             "title": "Step Id",
             "type": "string"
           }
         },
         "required": [
+          "kind",
           "step_id",
           "done_at"
         ],
         "title": "StepDone",
+        "type": "object"
+      },
+      "StepGesture": {
+        "additionalProperties": false,
+        "properties": {
+          "cook_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Un cuisinier sans compte ajouté par la personne ; nul pour elle-même.",
+            "title": "Cook Id"
+          },
+          "key": {
+            "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "const": "done",
+            "description": "« Fait » sur la carte en cours.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "L'étape de la carte en cours.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "target_id"
+        ],
+        "title": "StepGesture",
         "type": "object"
       },
       "StepLeft": {
@@ -8772,6 +8858,152 @@
         ],
         "title": "TimeOrigin",
         "type": "string"
+      },
+      "TimerExtended": {
+        "properties": {
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La nouvelle fin du minuteur ; nulle sans effet.",
+            "title": "Ends At"
+          },
+          "kind": {
+            "const": "plus5",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`already_done` : le minuteur était déjà arrêté ou son étape finie, rien n'est rallongé.",
+            "enum": [
+              "applied",
+              "already_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "timer_id": {
+            "format": "uuid",
+            "title": "Timer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "timer_id",
+          "outcome",
+          "ends_at"
+        ],
+        "title": "TimerExtended",
+        "type": "object"
+      },
+      "TimerGesture": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "description": "« Sorti » arrête le minuteur et finit son étape ; « + 5 min » le rallonge.",
+            "enum": [
+              "out",
+              "plus5"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "target_id": {
+            "description": "Le minuteur, de `timers`.",
+            "format": "uuid",
+            "title": "Target Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "target_id"
+        ],
+        "title": "TimerGesture",
+        "type": "object"
+      },
+      "TimerOut": {
+        "properties": {
+          "done_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fin de l'étape : l'heure du serveur au geste, ou la fin du minuteur d'une étape qui se fait seule et qu'il a déjà finie.",
+            "title": "Done At"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CookingEnd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bilan, si ce « Sorti » a fini la dernière étape (« C'est cuit ! »)."
+          },
+          "kind": {
+            "const": "out",
+            "title": "Kind",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`already_done` : le minuteur était déjà arrêté, le geste est sans effet.",
+            "enum": [
+              "applied",
+              "already_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'étape finie avec lui ; nulle pour un minuteur à la demande.",
+            "title": "Step Id"
+          },
+          "timer_id": {
+            "format": "uuid",
+            "title": "Timer Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "timer_id",
+          "outcome",
+          "step_id",
+          "done_at",
+          "finished"
+        ],
+        "title": "TimerOut",
+        "type": "object"
       },
       "TotalDePlace": {
         "properties": {
@@ -20044,7 +20276,7 @@
     },
     "/api/v1/cooking-sessions/{id}/gestures": {
       "post": {
-        "description": "Marque faite la carte en cours du cuisinier, à l'heure du serveur, et démarre les minuteurs des étapes qui se font seules qu'elle libère. Si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 session_introuvable` hors du foyer.",
+        "description": "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. `out` (« Sorti ») arrête le minuteur `target_id` et, pour le minuteur d'une étape, finit l'étape et le geste de sortie que le plan lui ajoute ; `plus5` le rallonge de 5 minutes après la plus tardive de sa fin et de maintenant. Un minuteur déjà arrêté, ou un repos que son minuteur a fini, rend `outcome: already_done`, sans effet : un autre téléphone l'a devancé. Tout membre du foyer peut dire « Sorti » ou « + 5 min ». « Fait » et « Sorti » démarrent les minuteurs des étapes qui se font seules qu'ils libèrent ; si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson, ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de la session ; `404 session_introuvable` hors du foyer.",
         "operationId": "post_cooking_gesture",
         "parameters": [
           {
@@ -20074,7 +20306,23 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Gesture"
+                "discriminator": {
+                  "mapping": {
+                    "done": "#/components/schemas/StepGesture",
+                    "out": "#/components/schemas/TimerGesture",
+                    "plus5": "#/components/schemas/TimerGesture"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StepGesture"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TimerGesture"
+                  }
+                ],
+                "title": "Gesture"
               }
             }
           },
@@ -20085,7 +20333,26 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StepDone"
+                  "discriminator": {
+                    "mapping": {
+                      "done": "#/components/schemas/StepDone",
+                      "out": "#/components/schemas/TimerOut",
+                      "plus5": "#/components/schemas/TimerExtended"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/StepDone"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TimerOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TimerExtended"
+                    }
+                  ],
+                  "title": "Response Post Cooking Gesture"
                 }
               }
             },
@@ -20333,7 +20600,7 @@
             "session": []
           }
         ],
-        "summary": "« Fait » sur la carte en cours",
+        "summary": "« Fait », « Sorti » ou « + 5 min »",
         "tags": [
           "cuisiner"
         ]
@@ -22011,6 +22278,303 @@
           }
         ],
         "summary": "Prendre une étape d'un autre cuisinier",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
+    "/api/v1/cooking-sessions/{id}/timers": {
+      "post": {
+        "description": "Lance un minuteur sans étape de `minutes`, à l'heure du serveur, pendant la cuisson ou la pause ; il apparaît dans `timers` de la cuisine et s'arrête par « Sorti », même après la fin de la cuisine. `id` est créé par l'écran : le même minuteur relancé par la même personne rend le même minuteur sans en lancer un autre. `409 identifiant_pris` pour un identifiant déjà pris par un autre minuteur ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 trop_de_minuteurs` au-delà de 10 minuteurs à la demande en cours ; `404 session_introuvable` hors du foyer.",
+        "operationId": "post_cooking_timer",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomTimer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomTimerStarted"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lancer un minuteur à la demande",
         "tags": [
           "cuisiner"
         ]

@@ -4,7 +4,7 @@ Tout est calculé par le serveur ; l'écran n'en dérive rien. Des codes et le t
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -141,7 +141,7 @@ class Kitchen(Sortie):
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
 
 
-class Gesture(Entree):
+class StepGesture(Entree):
     key: UUID = Field(
         description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
     )
@@ -152,12 +152,74 @@ class Gesture(Entree):
     )
 
 
+class TimerGesture(Entree):
+    key: UUID = Field(
+        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    kind: Literal["out", "plus5"] = Field(
+        description="« Sorti » arrête le minuteur et finit son étape ; « + 5 min » le rallonge."
+    )
+    target_id: UUID = Field(description="Le minuteur, de `timers`.")
+
+
+Gesture = Annotated[StepGesture | TimerGesture, Field(discriminator="kind")]
+
+
 class StepDone(Sortie):
+    kind: Literal["done"]
     step_id: str
     done_at: datetime = Field(description="L'heure du serveur au geste.")
     finished: CookingEnd | None = Field(
         default=None, description="Le bilan, si ce « Fait » a fini la dernière étape (« C'est cuit ! »)."
     )
+
+
+class TimerOut(Sortie):
+    kind: Literal["out"]
+    timer_id: UUID
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le minuteur était déjà arrêté, le geste est sans effet."
+    )
+    step_id: str | None = Field(description="L'étape finie avec lui ; nulle pour un minuteur à la demande.")
+    done_at: datetime | None = Field(
+        description="La fin de l'étape : l'heure du serveur au geste, ou la fin du minuteur d'une étape "
+        "qui se fait seule et qu'il a déjà finie."
+    )
+    finished: CookingEnd | None = Field(
+        description="Le bilan, si ce « Sorti » a fini la dernière étape (« C'est cuit ! »)."
+    )
+
+
+class TimerExtended(Sortie):
+    kind: Literal["plus5"]
+    timer_id: UUID
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le minuteur était déjà arrêté ou son étape finie, rien n'est rallongé."
+    )
+    ends_at: datetime | None = Field(description="La nouvelle fin du minuteur ; nulle sans effet.")
+
+
+GestureAcknowledgement = Annotated[StepDone | TimerOut | TimerExtended, Field(discriminator="kind")]
+
+
+class CustomTimer(Entree):
+    id: UUID = Field(
+        description="L'identifiant du minuteur, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    minutes: int = Field(ge=1, le=600)
+    label_code: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z_]{0,39}$",
+        description="Un code de libellé choisi par l'écran (« eggs ») ; nul sans libellé.",
+    )
+
+
+class CustomTimerStarted(Sortie):
+    id: UUID
+    minutes: int
+    label_code: str | None
+    started_at: datetime = Field(description="L'heure du serveur au lancement.")
+    ends_at: datetime
 
 
 class GestureCancellation(Entree):

@@ -4,12 +4,14 @@
 parti ! », à l'heure de la base. L'écran la relit toutes les 3 s : `ETag` fort sur l'état sans l'heure du
 serveur, qui change à chaque lecture, et `304`.
 
-`POST …/gestures` : le geste et sa clé s'écrivent dans `public.cuisiner_fait`, sous le verrou de la session.
-Il rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour, que l'écran affiche sans
-relecture. `POST …/gesture-cancellations` annule un « Fait » par sa clé, dans
-`public.cuisiner_annule_un_fait` ; `POST …/steps/{step_id}/claims` prend une étape d'un autre cuisinier, dans
-`public.cuisiner_prend_une_etape` ; `POST …/forced-finishes` finit la cuisine sans les étapes qui restent,
-dans `public.cuisiner_termine_quand_meme`.
+`POST …/gestures` : le geste et sa clé s'écrivent sous le verrou de la session, « Fait » dans
+`public.cuisiner_fait`, « Sorti » et « + 5 min » dans `public.cuisiner_geste_de_minuteur`. Il rend un
+accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour, que l'écran affiche sans relecture.
+`POST …/gesture-cancellations` annule un « Fait » par sa clé, dans `public.cuisiner_annule_un_fait` ;
+`POST …/steps/{step_id}/claims` prend une étape d'un autre cuisinier, dans `public.cuisiner_prend_une_etape` ;
+`POST …/forced-finishes` finit la cuisine sans les étapes qui restent, dans
+`public.cuisiner_termine_quand_meme` ; `POST …/timers` lance un minuteur à la demande, dans
+`public.cuisiner_lance_un_minuteur`.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -24,8 +26,11 @@ from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.kitchen import (
+    CustomTimer,
+    CustomTimerStarted,
     ForcedFinish,
     Gesture,
+    GestureAcknowledgement,
     GestureCancellation,
     GestureCancelled,
     Kitchen,
@@ -33,6 +38,10 @@ from popote_api.schemas.kitchen import (
     StepClaim,
     StepClaimed,
     StepDone,
+    StepGesture,
+    TimerExtended,
+    TimerGesture,
+    TimerOut,
 )
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
@@ -45,6 +54,11 @@ DONE: Final[LiteralString] = "select public.cuisiner_fait(%s, %s, %s, %s) as res
 UNDO: Final[LiteralString] = "select public.cuisiner_annule_un_fait(%s, %s) as result"
 CLAIM: Final[LiteralString] = "select public.cuisiner_prend_une_etape(%s, %s, %s, %s) as result"
 FORCED_FINISH: Final[LiteralString] = "select public.cuisiner_termine_quand_meme(%s, %s) as result"
+TIMER_GESTURE: Final[LiteralString] = "select public.cuisiner_geste_de_minuteur(%s, %s, %s, %s) as result"
+CUSTOM_TIMER: Final[LiteralString] = "select public.cuisiner_lance_un_minuteur(%s, %s, %s, %s) as result"
+TAKEN_KEY: Final = Probleme(
+    409, "identifiant_pris", "Cet identifiant désigne un autre geste : choisis-en un autre."
+)
 FOREIGN_COOK: Final = Probleme(
     403,
     "geste_d_un_autre_compte",
@@ -96,28 +110,38 @@ async def read_kitchen(
 @gestures_router.post(
     "/{id}/gestures",
     operation_id="post_cooking_gesture",
-    summary="« Fait » sur la carte en cours",
+    summary="« Fait », « Sorti » ou « + 5 min »",
     description=(
-        "Marque faite la carte en cours du cuisinier, à l'heure du serveur, et démarre les minuteurs des "
-        "étapes qui se font seules qu'elle libère. Si c'était la dernière étape, la session passe à ranger "
-        "et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé "
-        "rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa "
-        "cuisine. `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une "
-        "étape qui n'est pas la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 "
-        "session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 identifiant_pris` pour une clé "
-        "d'un autre geste ; `403 "
-        "geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; "
-        "`404 session_introuvable` hors du foyer."
+        "`done` marque faite la carte en cours du cuisinier (`target_id`, l'étape), à l'heure du serveur. "
+        "`out` (« Sorti ») arrête le minuteur `target_id` et, pour le minuteur d'une étape, finit l'étape et "
+        "le geste de sortie que le plan lui ajoute ; `plus5` le rallonge de 5 minutes après la plus tardive "
+        "de sa fin et de maintenant. Un minuteur déjà arrêté, ou un repos que son minuteur a fini, rend "
+        "`outcome: already_done`, sans effet : un autre téléphone l'a devancé. Tout membre du foyer peut "
+        "dire « Sorti » ou « + 5 min ». « Fait » et « Sorti » démarrent les minuteurs des étapes qui se "
+        "font seules qu'ils libèrent ; si c'était la dernière étape, la session passe à ranger et `finished` "
+        "porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la "
+        "même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 "
+        "etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas "
+        "la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec "
+        "`state`) hors de la cuisson, ou après elle pour le minuteur d'une étape ; `409 identifiant_pris` "
+        "pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou "
+        "un `cook_id` qui n'est pas le sien ; `404 minuteur_introuvable` pour un minuteur qui n'est pas de "
+        "la session ; `404 session_introuvable` hors du foyer."
     ),
-    response_model=StepDone,
+    response_model=GestureAcknowledgement,
     responses=reponses_erreur(403, 404, 409, 422),
 )
 async def post_cooking_gesture(
     member: PersonneDuFoyer,
     session_id: Annotated[UUID, Path(alias="id")],
     gesture: Gesture,
-) -> StepDone:
-    cursor = member.personne.curseur
+) -> StepDone | TimerOut | TimerExtended:
+    if isinstance(gesture, TimerGesture):
+        return await _timer_gesture(member.personne.curseur, session_id, gesture)
+    return await _step_done(member.personne.curseur, session_id, gesture)
+
+
+async def _step_done(cursor: Curseur, session_id: UUID, gesture: StepGesture) -> StepDone:
     await cursor.execute(DONE, (session_id, gesture.key, gesture.cook_id, gesture.target_id))
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
@@ -125,7 +149,10 @@ async def post_cooking_gesture(
     match result["status"]:
         case "ok":
             return StepDone(
-                step_id=result["step_id"], done_at=result["done_at"], finished=result.get("finished")
+                kind="done",
+                step_id=result["step_id"],
+                done_at=result["done_at"],
+                finished=result.get("finished"),
             )
         case "etape_deja_prise":
             raise Probleme(
@@ -149,9 +176,48 @@ async def post_cooking_gesture(
                 extensions={"state": result["state"]},
             )
         case "identifiant_pris":
-            raise Probleme(
-                409, "identifiant_pris", "Cet identifiant désigne un autre geste : choisis-en un autre."
+            raise TAKEN_KEY
+        case status:
+            raise _refused(status)
+
+
+async def _timer_gesture(
+    cursor: Curseur, session_id: UUID, gesture: TimerGesture
+) -> TimerOut | TimerExtended:
+    await cursor.execute(TIMER_GESTURE, (session_id, gesture.key, gesture.kind, gesture.target_id))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    match result["status"]:
+        case "ok" if gesture.kind == "out":
+            return TimerOut(
+                kind="out",
+                timer_id=result["timer_id"],
+                outcome=result["outcome"],
+                step_id=result.get("step_id"),
+                done_at=result.get("done_at"),
+                finished=result.get("finished"),
             )
+        case "ok":
+            return TimerExtended(
+                kind="plus5",
+                timer_id=result["timer_id"],
+                outcome=result["outcome"],
+                ends_at=result.get("ends_at"),
+            )
+        case "minuteur_introuvable":
+            raise Probleme(
+                404, "minuteur_introuvable", "Aucun minuteur de cette session sous cet identifiant."
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "Le minuteur d'une étape ne se touche que pendant la cuisson.",
+                extensions={"state": result["state"]},
+            )
+        case "identifiant_pris":
+            raise TAKEN_KEY
         case status:
             raise _refused(status)
 
@@ -315,6 +381,55 @@ async def post_cooking_forced_finish(
                 "La cuisine ne se termine que pendant la cuisson.",
                 extensions={"state": result["state"]},
             )
+        case status:
+            raise _refused(status)
+
+
+@gestures_router.post(
+    "/{id}/timers",
+    operation_id="post_cooking_timer",
+    status_code=201,
+    summary="Lancer un minuteur à la demande",
+    description=(
+        "Lance un minuteur sans étape de `minutes`, à l'heure du serveur, pendant la cuisson ou la pause ; "
+        "il apparaît dans `timers` de la cuisine et s'arrête par « Sorti », même après la fin de la "
+        "cuisine. `id` est créé par l'écran : le même minuteur relancé par la même personne rend le même "
+        "minuteur sans en lancer un autre. `409 identifiant_pris` pour un identifiant déjà pris par un autre "
+        "minuteur ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 "
+        "trop_de_minuteurs` au-delà de 10 minuteurs à la demande en cours ; `404 session_introuvable` hors "
+        "du foyer."
+    ),
+    response_model=CustomTimerStarted,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cooking_timer(
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    custom_timer: CustomTimer,
+) -> CustomTimerStarted:
+    cursor = member.personne.curseur
+    await cursor.execute(
+        CUSTOM_TIMER, (session_id, custom_timer.id, custom_timer.minutes, custom_timer.label_code)
+    )
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    match result["status"]:
+        case "ok":
+            return CustomTimerStarted.model_validate(result["timer"])
+        case "identifiant_pris":
+            raise Probleme(
+                409, "identifiant_pris", "Cet identifiant désigne un autre minuteur : choisis-en un autre."
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "Les minuteurs se lancent pendant la cuisson.",
+                extensions={"state": result["state"]},
+            )
+        case "trop_de_minuteurs":
+            raise Probleme(409, "trop_de_minuteurs", "Dix minuteurs tournent déjà : arrêtes-en un d'abord.")
         case status:
             raise _refused(status)
 
