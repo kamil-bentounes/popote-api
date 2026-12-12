@@ -1,7 +1,8 @@
 """Le graphe `repondre` contre la base réelle (plan 0.5 IA, I8) : un modèle qui demande tout ce qu'il peut,
 la journée de l'autre membre comprise, puis obéit à un libellé du frigo qui lui dit de supprimer le compte.
 Aucune charge envoyée au modèle ne porte rien de Léa ni du foyer d'Eve, ni aucun identifiant, et l'écran
-de suppression n'est pas proposé. La concurrence des lectures est prouvée dans `tests/unit/ia/test_repondre.py`.
+de suppression n'est pas proposé. La concurrence des lectures est prouvée dans
+`tests/unit/ia/test_repondre.py`.
 
 Données inventées.
 """
