@@ -17,7 +17,7 @@ from typing import Final
 
 from popote_api.domain.plan.fusion import merge, merge_candidates, merged_id
 from popote_api.domain.plan.generator import generate
-from popote_api.domain.plan.model import Instance, Placement, Plan
+from popote_api.domain.plan.model import Instance, Placement, Plan, precedences
 from popote_api.domain.plan.validation import Violation, validate
 
 # Valeurs de départ (décision D1, amendement A6), que la mesure du pire cas remplace.
@@ -162,9 +162,7 @@ def _longest_remaining(instance: Instance) -> dict[str, int]:
     sorter: graphlib.TopologicalSorter[str] = graphlib.TopologicalSorter()
     for step in instance.steps:
         sorter.add(step.id)
-    for before, after in [(link.before, link.after) for link in instance.links] + [
-        (dependency.before, dependency.after) for dependency in instance.dependencies
-    ]:
+    for before, after in precedences(instance):
         sorter.add(after, before)
         following[before].append(after)
     durations = {step.id: step.duration for step in instance.steps}

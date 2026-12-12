@@ -41,8 +41,8 @@ par cuisinier, au plus `MAX_TRIALS`. Les premiers (`RANDOM_SHARE`) tirent les fu
 long chemin restant d'abord, plus un bruit d'au plus `NOISE_SHARE` du plus long chemin. Les autres échangent
 deux étapes voisines du meilleur plan trouvé, toujours depuis le meilleur.
 
-L'appelant donne la graine : les mêmes entrées et la même graine rendent le même plan, quel que soit le
-processus.
+L'appelant donne la graine (voir « La version et la graine ») : les mêmes entrées et la même graine rendent
+le même plan, quel que soit le processus.
 
 | Constante | Valeur |
 |---|---|
@@ -52,3 +52,31 @@ processus.
 | `NOISE_SHARE` | 0,5 |
 
 Ce sont des valeurs de départ : la mesure du pire cas les fixe.
+
+## Les bornes basses
+
+À taille réelle, on ne prouve pas que le plan est le meilleur. `bounds.bounds` donne des bornes sous
+lesquelles aucun plan ne passe ; un test par propriétés le vérifie sur des menus tirés au hasard.
+
+| Borne | Ce qu'elle mesure | Sous |
+|---|---|---|
+| `critical_path` | Le plus long chemin d'étapes qui s'attendent, liens, dépendances et sorties compris | `finish` |
+| `held_path` | Le plus long de ces chemins qui finit par un geste ou une surveillance | `leave` |
+| `hands_per_cook` | Les minutes de gestes et de surveillance divisées par le nombre de cuisiniers, arrondies au-dessus | `leave` |
+| `appliance_load` | Par appareil, la somme durée × places de ses plats divisée par ses places, arrondie au-dessus | `finish` |
+
+Les bornes se calculent sur l'instance du plan rendu, fusions comprises : une fusion raccourcit les gestes,
+et la borne de l'instance sans fusion peut dépasser le plan.
+
+## La version et la graine
+
+- `fingerprint.fingerprint(instance)` est la version du plan : les 16 premiers octets, en hexadécimal, du
+  SHA-256 du JSON canonique (clés triées, séparateurs fixes) de `PLAN_ALGO_VERSION` et de toute l'instance :
+  étapes à l'échelle, liens, dépendances, rangs des cuisiniers, appareils et places, écart d'enchaînement.
+  Un cuisinier y est un rang : aucun prénom, aucun identifiant de personne.
+- `PLAN_ALGO_VERSION` augmente quand la recherche change : les mêmes entrées ne rendent plus le même plan.
+  Un test épingle la version d'une instance : la changer est une décision.
+- `fingerprint.inputs_hash(version, base_version)` sont les entrées d'un calcul : la version voulue et celle
+  du plan d'où part un recalcul (nulle pour un premier plan). Mêmes entrées et même plan de départ, même plan.
+- `fingerprint.plan_seed(session_id, inputs_hash)` est la graine de la recherche : les 8 premiers octets du
+  SHA-256 de la session et des entrées. Jamais `hash()`, qui change d'un processus à l'autre.
