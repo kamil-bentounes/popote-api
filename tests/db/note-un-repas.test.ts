@@ -152,6 +152,21 @@ async function etatDe(portionId: string) {
   return rows[0].state as string
 }
 
+/** Une habitude du membre, écrite telle quelle : sa saisie par la fonction est éprouvée dans `habitudes.test.ts`. */
+async function habitudeDe(membre: Actor) {
+  const id = randomUUID()
+  await proprietaire.query(
+    `insert into public.habit (id, household_id, person_id, name) values ($1, $2, $3, $4)`,
+    [id, membre.householdId, membre.userId, `Habitude ${id}`])
+  return id
+}
+
+async function usageDe(habitId: string) {
+  const { rows } = await proprietaire.query(
+    'select times_used, last_used_at from public.habit where id = $1', [habitId])
+  return rows[0]
+}
+
 describe('« Mangé » : le plat prévu de ma case', () => {
   it('pose ma case mangée, consomme la part, écrit une saisie finie et rend le morceau de l’écran', async () => {
     const { sam } = await foyer('mange')
@@ -342,11 +357,17 @@ describe('les refus : un statut, l’écriture annulée, le morceau relu sur l�
     expect(await saisies(sam)).toEqual([])
   })
 
-  it('une habitude : donnees_invalides tant que les habitudes n’existent pas (A10)', async () => {
-    const { sam } = await foyer('habitude')
-    const lasagnes = await part(sam)
-    await repas(sam, AUJOURDHUI, 'diner', 'prevu', lasagnes)
-    expect(await note(sam, { habit: randomUUID(), items: mange(lasagnes) })).toEqual({ status: 'donnees_invalides' })
+  it.each([
+    ['inconnue', async () => randomUUID()],
+    ['de Léa', async (f: Foyer) => habitudeDe(f.lea)],
+  ])('une habitude %s : donnees_invalides, rien d’écrit', async (_cas, fabrique) => {
+    const f = await foyer('habitude-d-un-autre')
+    const lasagnes = await part(f.sam)
+    await repas(f.sam, AUJOURDHUI, 'diner', 'prevu', lasagnes)
+    const habit = await fabrique(f)
+
+    expect(await note(f.sam, { habit, items: mange(lasagnes) })).toEqual({ status: 'donnees_invalides' })
+    expect(await saisies(f.sam)).toEqual([])
     expect(await etatDe(lasagnes)).toBe('au_frais')
   })
 
@@ -433,6 +454,8 @@ describe('le rejeu : l’identifiant du client, puis la clé naturelle du repas'
       id, kind: 'addition', version: 2, finalisee: true, annulee: true, portion_id: null, prev_portion_id: null,
       prev_state: null, slot_created: false, habit_id: null,
     }])
+    const { rows } = await proprietaire.query('select tombstone from public.meal_entry where id = $1', [id])
+    expect(rows).toEqual([{ tombstone: true }])
 
     // L'ancienne appli annule le repas : le même identifiant, rejoué, ne consomme jamais la part.
     await proprietaire.query(`update public.meal_slot set state = 'prevu', eaten_at = null where id = $1`, [soir])
@@ -998,6 +1021,27 @@ describe('des aliments et des lignes libres (0236) : des extras aux valeurs de l
     expect(await saisies(sam)).toEqual([])
   })
 
+  it('un ajout annulé se rejoue avec sa saisie, bien que ses lignes soient parties avec ses extras', async () => {
+    const { sam } = await foyer('ajout-annule')
+    const lasagnes = await part(sam)
+    await repas(sam, AUJOURDHUI, 'diner', 'prevu', lasagnes)
+    const yaourt = await aliment(sam, YAOURT)
+    await note(sam, { items: mange(lasagnes) })
+    const id = randomUUID()
+    const items = [dose(yaourt, 2, 'pot')]
+    await note(sam, { id, items })
+    // Ce que fera l'annulation (A8) : les extras de l'ajout retirés, ses lignes avec eux, puis la version suivante.
+    await proprietaire.query(
+      'delete from public.meal_extra x using public.meal_entry_line l where l.extra_id = x.id and l.entry_id = $1', [id])
+    await proprietaire.query('update public.meal_entry set cancelled_at = now(), version = 2 where id = $1', [id])
+
+    expect(await note(sam, { id, items })).toMatchObject({
+      status: 'ok', replay: true, outcome: 'already_done', entry: { id, version: 2, kind: 'addition' },
+    })
+    const { rows } = await proprietaire.query('select tombstone from public.meal_entry where id = $1', [id])
+    expect(rows).toEqual([{ tombstone: false }])
+  })
+
   it('le rejeu rend les valeurs écrites la première fois, puis plus rien pour un extra retiré depuis', async () => {
     const { sam } = await foyer('aliments-rejeu')
     const yaourt = await aliment(sam, YAOURT)
@@ -1031,5 +1075,51 @@ describe('des aliments et des lignes libres (0236) : des extras aux valeurs de l
       .toBe('identifiant_deja_utilise')
     expect(await note(sam, { id, items: [dose(yaourt, 2, 'pot'), libre({ label: ' Kebab-frites ' })] }))
       .toMatchObject({ status: 'ok', replay: true })
+  })
+})
+
+describe('une habitude reprise (A10) : la saisie la retient, l’habitude compte ses usages', () => {
+  it('un repas noté par mon habitude : la saisie la porte, l’habitude compte un usage de plus, à l’horloge de la base',
+    async () => {
+      const { sam } = await foyer('habitude-usage')
+      const yaourt = await aliment(sam, YAOURT)
+      const habit = await habitudeDe(sam)
+      const id = randomUUID()
+
+      expect(await note(sam, { id, habit, items: [dose(yaourt, 2, 'pot')] }))
+        .toMatchObject({ status: 'ok', replay: false, outcome: 'done' })
+
+      expect(await saisies(sam)).toMatchObject([{ id, habit_id: habit }])
+      expect(await usageDe(habit)).toEqual({ times_used: 1, last_used_at: new Date(SOIR) })
+      expect(await note(sam, { habit, items: [dose(yaourt, 1, 'pot')], meal: 'dejeuner' }))
+        .toMatchObject({ status: 'ok', replay: false })
+      expect(await usageDe(habit)).toMatchObject({ times_used: 2 })
+    })
+
+  it('le rejeu ne compte pas deux fois ; le même identifiant sans l’habitude est un autre envoi', async () => {
+    const { sam } = await foyer('habitude-rejeu')
+    const yaourt = await aliment(sam, YAOURT)
+    const habit = await habitudeDe(sam)
+    const id = randomUUID()
+    await note(sam, { id, habit, items: [dose(yaourt, 2, 'pot')] })
+
+    expect(await note(sam, { id, habit, items: [dose(yaourt, 2, 'pot')] })).toMatchObject({ replay: true })
+    expect(await note(sam, { id, items: [dose(yaourt, 2, 'pot')] })).toMatchObject({ status: 'identifiant_deja_utilise' })
+    expect(await usageDe(habit)).toMatchObject({ times_used: 1 })
+  })
+
+  it('le repas déjà noté (une pierre tombale) ou un refus : aucun usage compté', async () => {
+    const { sam } = await foyer('habitude-sans-effet')
+    const lasagnes = await part(sam)
+    const prevue = await part(sam)
+    const autre = await part(sam)
+    await repas(sam, AUJOURDHUI, 'diner', 'mange', lasagnes)
+    await repas(sam, HIER, 'diner', 'prevu', prevue)
+    const habit = await habitudeDe(sam)
+
+    expect(await note(sam, { habit, items: mange(lasagnes) })).toMatchObject({ outcome: 'already_done', entry: null })
+    expect(await note(sam, { habit, jour: HIER, items: mange(autre) })).toMatchObject({ status: 'repas_change' })
+
+    expect(await usageDe(habit)).toEqual({ times_used: 0, last_used_at: null })
   })
 })

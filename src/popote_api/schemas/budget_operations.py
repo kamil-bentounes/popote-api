@@ -1,5 +1,5 @@
-"""Les corps du rangement des opérations du joint : la liste, les choix, l'étiquette, « C'est le tien ? »,
-« Tout valider ».
+"""Les corps du rangement des opérations du joint et du perso : la liste, les choix, l'étiquette,
+« C'est le tien ? », « Tout valider ».
 """
 
 from datetime import datetime
@@ -12,13 +12,15 @@ from popote_api.errors import ProblemDetails
 from popote_api.formats import Jour, Montant
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.budget_etat import Mois, PersonneNommee
-from popote_api.schemas.budget_regles import RegleRetenue
+from popote_api.schemas.budget_regles import Perimetre, RegleRetenue
 
 GenreDEtiquette = Literal[
-    "post", "fixed", "transfer", "advance_refund", "not_shared", "other", "leftover_take"
+    "post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other", "leftover_take"
 ]
 StatutDOperation = Literal["to_sort", "validated"]
-ResultatDeValidation = Literal["validated", "already_validated", "needs_label", "stale_version", "not_found"]
+ResultatDeValidation = Literal[
+    "validated", "already_validated", "needs_label", "stale_version", "not_found", "forbidden"
+]
 MAX_A_VALIDER = 500
 
 GENRES_A_CHARGE = frozenset({"post", "fixed"})
@@ -61,11 +63,18 @@ class Operation(Sortie):
     estimated: bool = Field(
         description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
     )
-    question: Literal["whose_transfer"] | None = Field(
-        description="Deux virements attendus du même montant : la personne dit de qui il est."
+    question: Literal["whose_transfer", "for_household"] | None = Field(
+        description=(
+            "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; "
+            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette posée."
+        )
     )
     validated_at: datetime | None
     validated_by: PersonneNommee | None
+    scope: Perimetre = Field(description="`household` : le compte joint ; `personal` : un compte perso.")
+    owner: PersonneNommee | None = Field(
+        description="Le titulaire d'une opération perso ; seul lui la range. Nul pour le joint."
+    )
     transfer_answers: list[ReponseDeVirement] = Field(
         description="Pour un crédit : les réponses à « C'est le tien ? » et les corrections de son virement."
     )
@@ -124,7 +133,9 @@ class VirementAttribue(Sortie):
 
 
 class ChoixDEtiquettes(Sortie):
-    choices: list[Etiquette] = Field(description="La liste fermée du foyer pour le sens de l'opération.")
+    choices: list[Etiquette] = Field(
+        description="La liste fermée de l'opération (du joint ou de ton perso), pour son sens."
+    )
 
 
 class OperationLue(Entree):
