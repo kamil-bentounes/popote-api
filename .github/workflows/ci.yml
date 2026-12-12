@@ -89,45 +89,46 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" oasdiff
       - name: Tester le contrôle de rupture (avec oasdiff)
         run: OASDIFF="$RUNNER_TEMP/oasdiff" uv run pytest -m oasdiff -q tests/unit/test_ruptures_admises.py
+      - name: Fixer le main de comparaison
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet origin/main > /dev/null || { echo "::error::origin/main est absent du dépôt"; exit 1; }
+          # Sur une demande de fusion, le commit vérifié est sa fusion avec sa base, calculée à l'envoi. `origin/main`,
+          # relu quand le job tourne, a pu avancer pendant l'attente dans la file : les routes ou le llm-config.yaml
+          # fusionnés entre-temps se liraient comme changés par la demande. On compare donc à l'ancêtre commun avec
+          # main : pour une demande de base main, c'est le premier parent de la fusion (main à l'envoi) ; pour une
+          # demande empilée, c'est le point où la pile a quitté main, et la pile entière est jugée.
+          main_compare=origin/main
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            main_compare=$(git merge-base HEAD origin/main) || { echo "::error::le commit vérifié n'a aucun ancêtre commun avec main"; exit 1; }
+          fi
+          echo "MAIN_COMPARE=$main_compare" >> "$GITHUB_ENV"
       - name: Refuser une rupture du contrat par rapport à main, sauf celles que cette demande annonce
         env:
           # Passée par l'environnement, jamais interpolée dans le script.
           RUPTURES_ADMISES_AUTORISEES: ${{ vars.CONTRAT_RUPTURES_ADMISES }}
         run: |
           set -euo pipefail
-          git rev-parse --verify --quiet origin/main > /dev/null || { echo "::error::origin/main est absent du dépôt"; exit 1; }
-          # Sur une demande de fusion, le commit vérifié est sa fusion avec main, calculée à l'envoi : la base est
-          # son premier parent. `origin/main`, relu quand le job tourne, a pu avancer pendant l'attente dans la
-          # file, et les routes fusionnées entre-temps se liraient comme retirées.
-          main_compare=origin/main
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if ! git merge-base --is-ancestor HEAD^1 origin/main 2> /dev/null; then
-              echo "::error::le commit vérifié n'est pas la fusion de la demande avec main"
-              exit 1
-            fi
-            main_compare=HEAD^1
-          fi
           # Tant que `main` n'a pas de contrat (la demande de fusion qui l'ajoute), il n'y a rien à comparer.
-          if ! git cat-file -e "$main_compare:openapi.json" 2> /dev/null; then
+          if ! git cat-file -e "$MAIN_COMPARE:openapi.json" 2> /dev/null; then
             echo "::notice::main n'a pas encore d'openapi.json : rien à comparer, le contrôle de rupture passe."
             exit 0
           fi
-          git show "$main_compare:openapi.json" > "$RUNNER_TEMP/openapi-main.json"
+          git show "$MAIN_COMPARE:openapi.json" > "$RUNNER_TEMP/openapi-main.json"
           # `oasdiff breaking --fail-on ERR` reste la garde ; seuls les fichiers de docs/ruptures-admises AJOUTÉS
           # par cette demande y font exception (docs/ruptures-admises/LISEZMOI.md).
           uv run python scripts/ruptures_admises.py controle --oasdiff "$RUNNER_TEMP/oasdiff" \
-            --base "$RUNNER_TEMP/openapi-main.json" --revision openapi.json --reference "$main_compare" \
+            --base "$RUNNER_TEMP/openapi-main.json" --revision openapi.json --reference "$MAIN_COMPARE" \
             --autorisees "$RUPTURES_ADMISES_AUTORISEES"
       - name: Refuser un llm-config.yaml changé sans version plus haute que celle de main
         run: |
           set -euo pipefail
           fichier=src/popote_api/ia/llm-config.yaml
-          git rev-parse --verify --quiet origin/main > /dev/null || { echo "::error::origin/main est absent du dépôt"; exit 1; }
-          if ! git cat-file -e "origin/main:$fichier" 2> /dev/null; then
-            echo "::notice::origin/main n'a pas encore de $fichier : rien à comparer."
+          if ! git cat-file -e "$MAIN_COMPARE:$fichier" 2> /dev/null; then
+            echo "::notice::main n'a pas encore de $fichier : rien à comparer."
             exit 0
           fi
-          git show "origin/main:$fichier" > "$RUNNER_TEMP/llm-config-main.yaml"
+          git show "$MAIN_COMPARE:$fichier" > "$RUNNER_TEMP/llm-config-main.yaml"
           uv run python scripts/version_des_modeles.py --base "$RUNNER_TEMP/llm-config-main.yaml" --revision "$fichier"
   base:
     name: ${{ github.event.pull_request.draft && 'base (au passage en prêt)' || 'base' }}

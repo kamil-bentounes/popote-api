@@ -89,6 +89,18 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("account_departure_archive", "person_id"): "la copie elle-même",
     ("budget_label_rule", "created_by"): TRACE_DU_FOYER,
     ("recipe_preference", "set_by"): TRACE_DU_FOYER,
+    ("cook_session", "created_by"): TRACE_DU_FOYER,
+    ("cook_session_cook", "added_by"): TRACE_DU_FOYER,
+    (
+        "cook_session_cook",
+        "person_id",
+    ): "cuisinier d'une session du foyer : la ligne est à la session (exportée avec le foyer, F10) ; quand le"
+    " profil part, la clé étrangère la coupe (nul) et le déclencheur pose le départ",
+    (
+        "recipe_draft",
+        "person_id",
+    ): "brouillon d'une lecture, purgé au bout de sept jours : l'archiver au départ le garderait plus"
+    " longtemps ; effacé avec le profil, et la recette gardée est dans `recipe` (`created_by`)",
     (
         "budget_label_rule",
         "seat_id",
@@ -152,6 +164,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
     ("budget_review", "decided_by_seat_id"): POINT_DU_FOYER,
     ("budget_review", "validated_by_seat_id"): POINT_DU_FOYER,
+    (
+        "budget_label_rule",
+        "owner_person_id",
+    ): "règle perso qui range les opérations de son compte perso : effacée au départ (D44), jamais copiée",
     (
         "budget_advance",
         "payer_seat_id",
