@@ -15,7 +15,7 @@ import base64
 import hashlib
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -30,9 +30,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
-from popote_api.api import v1
+from popote_api.api import push_reglages, v1
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.push.types import DEFINITIONS, TypeDePush
+from popote_api.push.types import Monde as MondeDePush
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -42,6 +44,8 @@ VAPID = {
     "vapid_subject": "mailto:essai@notre-popote.test",
 }
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+# Le registre livré n'a aucun monde réglable : la matrice en pose un, pour que les réglages aient un objet.
+REGISTRE_AVEC_LE_BUDGET = {TypeDePush.ESSAI: replace(DEFINITIONS[TypeDePush.ESSAI], monde=MondeDePush.BUDGET)}
 
 
 def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = None) -> dict[str, str]:
@@ -66,7 +70,9 @@ class Monde:
     place: UUID  # la place de `moi` dans le budget de son foyer
     charge: UUID  # une charge du budget de son foyer
     regle: UUID  # une règle retenue de son foyer
+    avance: UUID  # une avance confirmée de `moi`, à se faire rembourser (version 1)
     operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
+    virement: UUID  # un crédit du joint de son foyer, plus récent, à départager (« C'est le tien ? »)
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
@@ -93,6 +99,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["id"] == str(monde.autre.id)
     assert reponse.json()["household"]["id"] == str(monde.autre.foyer_id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _prenom_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.id)
+    assert reponse.json()["display_name"] == "Renommée"
+
+
+def _prenom_change_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer change SON prénom ; rien de `moi` n'est nommé (resté intact : gardé
+    # en base par `test_moi.py`).
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.id)
     assert str(monde.moi.id) not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
@@ -254,6 +275,31 @@ def _cle_refusee_pour_les_deux(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.id) not in reponse.text
 
 
+def _index_d_export_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 1
+
+
+def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Export « de soi » : l'autre personne compte ses lignes (aucune clé), jamais les miennes.
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 0
+
+
+def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
+
+
+def _sessions_exportees_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'exporte que ses sessions, jamais celles de `moi`.
+    assert reponse.status_code == 200
+    assert len(reponse.json()["items"]) == 1
+    assert str(monde.a_viser) not in reponse.text
+
+
 def _cles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["items"]] == [str(monde.cle)]
@@ -284,6 +330,13 @@ def _cle_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _aliments_trouves(monde: Monde, reponse: httpx.Response) -> None:
+    # Un référentiel : les deux foyers lisent la même liste.
+    assert reponse.status_code == 200
+    aliments = reponse.json()["items"]
+    assert aliments and all("lait" in aliment["name"].lower() for aliment in aliments)
+
+
 def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert len(reponse.json()["themes"]) == 7
@@ -303,6 +356,20 @@ def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _aujourdhui_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.moi.id.hex[:6]}"
+
+
+def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre écran, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.autre.id.hex[:6]}"
+    assert f"personne-{monde.moi.id.hex[:6]}" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [r["id"] for r in reponse.json()["items"]] == [str(monde.regle)]
@@ -314,15 +381,35 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert str(monde.regle) not in reponse.text
 
 
+def _avance_reglee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["version"]) == (str(monde.avance), 1)
+
+
+def _geste_sur_l_avance(statut: int, issue: str) -> Callable[[Monde, httpx.Response], None]:
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == statut
+        assert (reponse.json()["outcome"], reponse.json()["advance"]["id"]) == (issue, str(monde.avance))
+
+    return verifie
+
+
+def _avance_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une avance désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "avance_introuvable"
+
+
 def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.operation)]
+    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.virement), str(monde.operation)]
 
 
 def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.operation) not in reponse.text
+    assert str(monde.virement) not in reponse.text
 
 
 def _choix_d_etiquettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -342,6 +429,13 @@ def _operation_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une opération désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "operation_introuvable"
+
+
+def _virement_attribue(monde: Monde, reponse: httpx.Response) -> None:
+    # Seule personne du foyer, `moi` dit « le mien » : les réponses s'accordent.
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "attributed"
+    assert reponse.json()["operation"]["label"]["seat_id"] == str(monde.place)
 
 
 def _operation_validee(monde: Monde, reponse: httpx.Response) -> None:
@@ -564,6 +658,18 @@ def _une_charge(_: Monde) -> dict[str, Any]:
     }
 
 
+def _registre_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"]
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
+def _a_propos_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"api_version", "news"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
 def _push_config_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"enabled": True, "public_key": VAPID["vapid_public_key"]}
@@ -600,6 +706,25 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` a coupé le Budget (fixture `monde`).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": False}]}
+
+
+def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Réglages « de soi » : l'autre lit la valeur par défaut, jamais le choix de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": True}]}
+
+
+def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
+    # Chacun règle le sien : la réponse ne dit que la valeur posée, jamais une personne.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"world": "budget", "enabled": True}
+    assert str(monde.moi.id) not in reponse.text
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -616,6 +741,9 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
 
 
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/food-references"): Cas(
+        lambda _: "/api/v1/food-references?q=lait", _aliments_trouves, _aliments_trouves
+    ),
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
     ),
@@ -625,6 +753,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _retrait_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
+    ("PATCH", "/api/v1/me"): Cas(
+        lambda _: "/api/v1/me",
+        _prenom_change_chez_moi,
+        _prenom_change_chez_un_autre_foyer,
+        lambda _: {"display_name": "Renommée"},
+        avec_cle_d_idempotence=True,
+    ),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
     ),
@@ -689,6 +824,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/passkeys"): Cas(
         lambda _: "/api/v1/me/passkeys", _cles_chez_moi, _cles_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/me/export"): Cas(
+        lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/{section}"): Cas(
+        lambda _: "/api/v1/me/export/sessions",
+        _sessions_exportees_chez_moi,
+        _sessions_exportees_chez_un_autre_foyer,
+    ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_renommee_chez_moi,
@@ -700,6 +843,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/today"): Cas(
+        lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
     ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
@@ -727,6 +873,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"label": {"kind": "other"}, "remember_rule": False},
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/transfer-attributions"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.virement}/transfer-attributions",
+        _virement_attribue,
+        _operation_introuvable,
+        lambda monde: {"seat_id": str(monde.place)},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/operation-validations"): Cas(
         lambda _: "/api/v1/budget/operation-validations",
@@ -857,6 +1010,32 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("PATCH", "/api/v1/budget/advances/{avance_id}"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}",
+        _avance_reglee,
+        _avance_introuvable,
+        lambda _: {"recurring": False},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/confirmations"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/confirmations",
+        _geste_sur_l_avance(200, "already_done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/cancellations",
+        _geste_sur_l_avance(201, "done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/reimbursements"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/reimbursements",
+        _geste_sur_l_avance(200, "already_done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",
         _budget_rien_a_accepter,
@@ -888,6 +1067,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_charge_introuvable,
         entetes=_version_de_la_charge,
     ),
+    ("GET", "/api/v1/me/data-retention"): Cas(
+        lambda _: "/api/v1/me/data-retention", _registre_le_meme_pour_tous, _registre_le_meme_pour_tous
+    ),
+    ("GET", "/api/v1/about"): Cas(
+        lambda _: "/api/v1/about", _a_propos_le_meme_pour_tous, _a_propos_le_meme_pour_tous
+    ),
     ("GET", "/api/v1/push-config"): Cas(
         lambda _: "/api/v1/push-config", _push_config_chez_moi, _push_config_chez_moi
     ),
@@ -907,6 +1092,15 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/push-subscriptions/{monde.abonnement}",
         _push_abonnement_retire,
         _push_abonnement_introuvable,
+    ),
+    ("GET", "/api/v1/me/push-settings"): Cas(
+        lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/push-settings/{world}"): Cas(
+        lambda _: "/api/v1/me/push-settings/budget",
+        _push_reglage_pose,
+        _push_reglage_pose,
+        lambda _: {"enabled": True},
     ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
@@ -984,6 +1178,23 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
     return place[0], charge[0], version[0], regle[0]
 
 
+def _avance_de(fabrique: Fabrique, moi: Personne, place: UUID, charge: UUID) -> UUID:
+    """Une avance de `moi` sur la charge, confirmée et à se faire rembourser : aucun virement n'en dépend."""
+    avance = fabrique.admin.execute(
+        "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
+        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s, current_date,"
+        " date_trunc('month', current_date), 'reimburse', 'confirmed', %s, 6500) returning id",
+        (moi.foyer_id, place, moi.id),
+    ).fetchone()
+    assert avance is not None
+    fabrique.admin.execute(
+        "insert into public.budget_advance_line (advance_id, position, kind, charge_id, label, amount_cents)"
+        " values (%s, 1, 'fixed', %s, 'Électricité', 6500)",
+        (avance[0], charge),
+    )
+    return avance[0]
+
+
 def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     """Une opération du joint du foyer de `moi`, proposée sur sa charge : à ranger, en version 1."""
     operation = fabrique.admin.execute(
@@ -994,6 +1205,18 @@ def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     ).fetchone()
     assert operation is not None
     return operation[0]
+
+
+def _virement_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un crédit du joint du foyer de `moi` que rien ne départage : « C'est le tien ? »."""
+    virement = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, op_date, amount_cents, label, dedupe_key,"
+        " state, household_question, counted_month) values (%s, 'household', '2026-12-02', 37200,"
+        " 'VIREMENT RECU', %s, 'to_tell', 'whose_transfer', '2026-12-01') returning id",
+        (moi.foyer_id, uuid4().bytes * 2),
+    ).fetchone()
+    assert virement is not None
+    return virement[0]
 
 
 def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
@@ -1034,6 +1257,9 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    fabrique.admin.execute(
+        "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1043,7 +1269,9 @@ def monde(fabrique: Fabrique) -> Monde:
         place=place,
         charge=charge,
         regle=regle,
+        avance=_avance_de(fabrique, moi, place, charge),
         operation=_operation_de(fabrique, moi, charge),
+        virement=_virement_de(fabrique, moi),
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
@@ -1070,6 +1298,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     )
     # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    monkeypatch.setattr(push_reglages, "DEFINITIONS", REGISTRE_AVEC_LE_BUDGET)
     return client_de(app)
 
 
