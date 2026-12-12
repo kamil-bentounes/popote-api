@@ -77,6 +77,7 @@ class Monde:
     perso: UUID  # un débit « Pas prévu » du compte perso de `moi`
     suggestion: UUID  # une suggestion de charge ouverte sur `perso`
     virement: UUID  # un crédit du joint de son foyer, plus récent, à départager (« C'est le tien ? »)
+    lien: UUID  # un débit du perso de `moi` : « C'est ton virement vers le joint ? »
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
@@ -798,6 +799,7 @@ def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
         str(monde.perso),
         str(monde.virement),
         str(monde.operation),
+        str(monde.lien),
     ]
 
 
@@ -816,6 +818,7 @@ def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> No
     assert reponse.json()["items"] == []
     assert str(monde.operation) not in reponse.text
     assert str(monde.virement) not in reponse.text
+    assert str(monde.lien) not in reponse.text
 
 
 def _choix_d_etiquettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1028,6 +1031,11 @@ def _suggestion_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 def _reponse_pour_le_foyer_rendue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["operation"]["id"] == str(monde.perso)
+
+
+def _reponse_au_lien_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["label"]["kind"]) == (str(monde.lien), "transfer_to_joint")
 
 
 def _budget_place_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1604,6 +1612,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"answer": "no"},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/budget/operations/{id}/transfer-link-answers"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.lien}/transfer-link-answers",
+        _reponse_au_lien_rendue,
+        _operation_introuvable,
+        lambda _: {"answer": "yes"},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/budget/operations/{id}/transfer-attributions"): Cas(
         lambda monde: f"/api/v1/budget/operations/{monde.virement}/transfer-attributions",
         _virement_attribue,
@@ -2063,6 +2078,19 @@ def _virement_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return virement[0]
 
 
+def _lien_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un débit du perso de `moi` du montant de son virement, sans crédit qui le confirme."""
+    lien = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
+        " label, dedupe_key, state, household_question, counted_month) values (%s, 'personal', %s,"
+        " '2026-11-30', -69100, 'VIREMENT PERMANENT 0423', %s, 'to_tell', 'transfer_to_joint', '2026-11-01')"
+        " returning id",
+        (moi.foyer_id, moi.id, uuid4().bytes * 2),
+    ).fetchone()
+    assert lien is not None
+    return lien[0]  # type: ignore[no-any-return]
+
+
 def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     """La banque jointe du foyer de `moi`, lue, avec son compte choisi."""
     connexion = uuid4()
@@ -2211,6 +2239,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         perso=perso,
         suggestion=suggestion,
         virement=_virement_de(fabrique, moi),
+        lien=_lien_de(fabrique, moi),
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
