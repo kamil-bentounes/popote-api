@@ -1,12 +1,24 @@
-"""Noter un repas (0234) : la surface de la fonction d'écriture.
+"""Noter un repas (0234 à 0236) : la surface de la fonction d'écriture, puis sa route.
 
 `public.note_un_repas` écrit sous ses propres verrous dans des tables où aucun rôle n'écrit : elle est
 `security definer`, au `search_path` fixé (ses droits sont dans `test_surface.py`). Elle ne prend aucun
 instant (B19) : l'horloge est celle de la base.
 """
 
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, time, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
 import pytest
+from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
+from fastapi import FastAPI
+
+from popote_api.formats import PARIS
+from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
 
@@ -24,3 +36,488 @@ def test_la_fonction_est_definer_sans_instant_au_search_path_fixe(fabrique: Fabr
         "v",
         ["search_path=public, pg_temp"],
     )
+
+
+# `POST /api/v1/me/meal-entries`. La fonction décide (ses cas sont dans `tests/db/note-un-repas.test.ts`) ;
+# la route lit l'horloge une fois, passe les codes de la base, borne le corps et traduit le statut : `201` et
+# `Location`, `200` au rejeu, `today` sur un `409`.
+
+ENTREES = "/api/v1/me/meal-entries"
+ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+LASAGNES = "Lasagnes aux légumes"
+CLES_DU_MORCEAU = {"meal_row", "journey", "streak", "chore", "worlds", "server_now"}
+CHAMPS_DU_PROBLEME = ("type", "title", "status", "detail", "code")
+
+
+@dataclass
+class Repas:
+    app: FastAPI
+    client: httpx.AsyncClient
+    fabrique: Fabrique
+    foyer: UUID
+    sam: UUID
+    eve: UUID
+    jour: date
+    instant: datetime = field(init=False)
+
+    def a(self, heure: int, minute: int = 0, seconde: int = 0) -> None:
+        """Fige l'horloge de l'application à cette heure de Paris, aujourd'hui."""
+        instant = datetime.combine(self.jour, time(heure, minute, seconde), PARIS)
+        self.instant = instant
+        self.app.state.horloge = lambda: instant
+
+    async def note(
+        self, personne: UUID, corps: dict[str, Any], *, cle: str | None = None, sans_cle: bool = False
+    ) -> httpx.Response:
+        en_tetes = cookie(self.fabrique.session(personne)) | ECRITURE
+        if not sans_cle:
+            en_tetes |= {"Idempotency-Key": f'"{cle or uuid4()}"'}
+        return await self.client.post(ENTREES, json=corps, headers=en_tetes)
+
+    def parts(self, label: str, nombre: int) -> list[UUID]:
+        ids = [uuid4() for _ in range(nombre)]
+        for identifiant in ids:
+            self.fabrique.admin.execute(
+                "insert into public.portion (id, household_id, label, grams, kcal, protein_g, fiber_g,"
+                " carb_g, fat_g, expires_at)"
+                " values (%s, %s, %s, 340, 480, 31, 5, 40, 15, now() + interval '3 days')",
+                (identifiant, self.foyer, label),
+            )
+        return ids
+
+    def case(self, meal: str, state: str, portion: UUID | None) -> None:
+        self.fabrique.admin.execute(
+            "insert into public.meal_slot"
+            " (household_id, user_profile_id, day, meal, state, portion_id, eaten_at)"
+            " values (%s, %s, %s, %s, %s, %s, case when %s = 'mange' then now() end)",
+            (self.foyer, self.sam, self.jour, meal, state, portion, state),
+        )
+
+    def yaourt(self) -> UUID:
+        ligne = self.fabrique.admin.execute(
+            "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite, unite_g)"
+            " values (%s, 'Yaourt nature', 80, 8, 'pot', 100) returning id",
+            (self.foyer,),
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
+    def saisies(self, personne: UUID) -> int:
+        ligne = self.fabrique.admin.execute(
+            "select count(*) from public.meal_entry where person_id = %s", (personne,)
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
+    def etat(self, portion: UUID) -> str:
+        ligne = self.fabrique.admin.execute(
+            "select state from public.portion where id = %s", (portion,)
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
+    def libelles(self, personne: UUID) -> list[str]:
+        return [
+            ligne[0]
+            for ligne in self.fabrique.admin.execute(
+                "select x.label from public.meal_extra x join public.meal_entry_line l on l.extra_id = x.id"
+                " join public.meal_entry e on e.id = l.entry_id where e.person_id = %s order by l.item_index",
+                (personne,),
+            ).fetchall()
+        ]
+
+
+@pytest.fixture
+async def repas(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> AsyncIterator[Repas]:
+    app = application_de_test(base, monkeypatch)
+    foyer = fabrique.foyer()
+    sam = fabrique.personne(foyer).id
+    eve = fabrique.personne(fabrique.foyer()).id
+    async with client_de(app) as client:
+        ecran = Repas(app, client, fabrique, foyer, sam, eve, datetime.now(PARIS).date())
+        ecran.a(19)
+        yield ecran
+
+
+def saisie(jour: date, meal: str, *items: dict[str, Any], entree: UUID | None = None) -> dict[str, Any]:
+    return {
+        "id": str(entree or uuid4()),
+        "day": jour.isoformat(),
+        "meal": meal,
+        "habit_id": None,
+        "items": list(items),
+    }
+
+
+def plat_prevu(portion: UUID) -> dict[str, Any]:
+    return {"type": "planned_dish", "portion_id": str(portion)}
+
+
+def plat_du_stock(label: str) -> dict[str, Any]:
+    return {
+        "type": "stock_dish",
+        "dish": {"recipe_id": None, "label": label, "location": "frigo", "state": "au_frais"},
+    }
+
+
+def libre(**remplace: Any) -> dict[str, Any]:
+    return {
+        "type": "free",
+        "label": "Kebab-frites",
+        "kcal": 950,
+        "protein_g": 38,
+        "grams": None,
+        "estimated": True,
+    } | remplace
+
+
+def du_probleme(reponse: httpx.Response) -> dict[str, Any]:
+    return {champ: reponse.json()[champ] for champ in CHAMPS_DU_PROBLEME}
+
+
+async def test_le_mange_du_diner_prevu_rend_201_la_saisie_ses_lignes_et_le_morceau(repas: Repas) -> None:
+    parts = repas.parts(LASAGNES, 2)
+    repas.case("diner", "prevu", parts[0])
+    entree = uuid4()
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(parts[0]), entree=entree))
+
+    assert reponse.status_code == 201
+    assert reponse.headers["location"] == f"/api/v1/me/meal-entries/{entree}"
+    corps = reponse.json()
+    assert corps.keys() == {"entry", "lines", "patch"}
+    assert corps["entry"] == {
+        "id": str(entree),
+        "version": 1,
+        "kind": "meal",
+        "day": repas.jour.isoformat(),
+        "meal": "dinner",
+    }
+    assert corps["lines"] == [{"index": 0, "result": "noted", "kcal": 480, "protein_g": 31.0}]
+    morceau = corps["patch"]
+    assert morceau.keys() == CLES_DU_MORCEAU | {"outcome"}
+    assert morceau["worlds"].keys() == {"fridge", "week"}
+    assert morceau["outcome"] == "done"
+    assert datetime.fromisoformat(morceau["server_now"]) == repas.instant
+    assert morceau["server_now"].endswith("Z")
+    assert morceau["meal_row"]["state"] == "eaten"
+    assert morceau["meal_row"]["last_entry"] == {
+        "id": str(entree),
+        "version": 1,
+        "kind": "meal",
+        "estimated": False,
+    }
+    assert morceau["journey"]["energy"]["value"] == 480
+    assert morceau["streak"] == {"days": 1, "counts_today": True}
+    assert morceau["worlds"]["fridge"]["portions"] == 1
+    assert repas.etat(parts[0]) == "mangee"
+
+
+async def test_la_meme_cle_rejoue_la_meme_reponse_sans_rien_noter_de_plus(repas: Repas) -> None:
+    parts = repas.parts(LASAGNES, 2)
+    repas.case("diner", "prevu", parts[0])
+    corps = saisie(repas.jour, "dinner", plat_prevu(parts[0]))
+
+    premiere = await repas.note(repas.sam, corps, cle="mange-1")
+    rejouee = await repas.note(repas.sam, corps, cle="mange-1")
+
+    assert (rejouee.status_code, rejouee.headers["location"]) == (201, premiere.headers["location"])
+    assert rejouee.json() == premiere.json()
+    assert repas.saisies(repas.sam) == 1
+    assert repas.etat(parts[1]) == "au_frais"
+
+
+async def test_le_meme_id_sous_une_autre_cle_rend_200_deja_fait_sans_location(repas: Repas) -> None:
+    parts = repas.parts(LASAGNES, 2)
+    repas.case("diner", "prevu", parts[0])
+    corps = saisie(repas.jour, "dinner", plat_prevu(parts[0]))
+    premiere = await repas.note(repas.sam, corps)
+
+    rejouee = await repas.note(repas.sam, corps)
+
+    assert rejouee.status_code == 200
+    assert "location" not in rejouee.headers
+    assert rejouee.json()["entry"] == premiere.json()["entry"]
+    assert rejouee.json()["patch"]["outcome"] == "already_done"
+    assert repas.saisies(repas.sam) == 1
+    assert repas.etat(parts[1]) == "au_frais"
+
+
+async def test_un_repas_deja_note_ailleurs_rend_200_sans_saisie(repas: Repas) -> None:
+    """Noté par l'ancienne appli : aucune saisie n'est inventée, et le front n'offre pas « Annuler »."""
+    parts = repas.parts(LASAGNES, 1)
+    repas.case("diner", "mange", parts[0])
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(parts[0])))
+
+    assert reponse.status_code == 200
+    assert "location" not in reponse.headers
+    assert reponse.json()["entry"] is None
+    assert reponse.json()["lines"] == [
+        {"index": 0, "result": "already_noted", "kcal": 480, "protein_g": 31.0}
+    ]
+    assert reponse.json()["patch"]["outcome"] == "already_done"
+    assert reponse.json()["patch"]["meal_row"]["last_entry"] is None
+
+
+async def test_a_15h00m10_le_midi_se_note_et_le_morceau_est_celui_du_diner(repas: Repas) -> None:
+    salade, lasagnes = repas.parts("Salade de lentilles", 1), repas.parts(LASAGNES, 1)
+    repas.case("dejeuner", "prevu", salade[0])
+    repas.case("diner", "prevu", lasagnes[0])
+    repas.a(15, 0, 10)
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "lunch", plat_prevu(salade[0])))
+
+    assert reponse.status_code == 201
+    assert reponse.json()["entry"]["meal"] == "lunch"
+    assert repas.etat(salade[0]) == "mangee"
+    rangee = reponse.json()["patch"]["meal_row"]
+    assert (rangee["state"], rangee["dish"]["name"]) == ("planned", LASAGNES)
+
+
+@pytest.mark.parametrize("decalage", [1, -8], ids=["demain", "il y a 8 jours"])
+async def test_une_cible_hors_de_la_semaine_passee_est_impossible(repas: Repas, decalage: int) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour + timedelta(days=decalage), "dinner", libre()))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "cible_impossible")
+    assert "today" not in reponse.json()
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_le_plat_change_entre_la_lecture_et_l_appui_rend_409_avec_l_etat_a_jour(repas: Repas) -> None:
+    parts = repas.parts(LASAGNES, 2)
+    repas.case("diner", "prevu", parts[1])
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(parts[0])))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "repas_change")
+    aujourd_hui = reponse.json()["today"]
+    assert aujourd_hui.keys() == CLES_DU_MORCEAU
+    assert aujourd_hui["meal_row"]["dish"]["portion_id"] == str(parts[1])
+    assert datetime.fromisoformat(aujourd_hui["server_now"]) == repas.instant
+    assert repas.saisies(repas.sam) == 0
+    assert [repas.etat(part) for part in parts] == ["au_frais", "au_frais"]
+
+
+async def test_un_refus_n_est_jamais_garde_comme_reponse_de_la_cle(repas: Repas) -> None:
+    parts = repas.parts(LASAGNES, 2)
+    repas.case("diner", "prevu", parts[1])
+    corps = saisie(repas.jour, "dinner", plat_prevu(parts[0]))
+    assert (await repas.note(repas.sam, corps, cle="appui")).status_code == 409
+    repas.fabrique.admin.execute(
+        "update public.meal_slot set portion_id = %s where user_profile_id = %s", (parts[0], repas.sam)
+    )
+
+    reponse = await repas.note(repas.sam, corps, cle="appui")
+
+    assert reponse.status_code == 201
+
+
+async def test_un_plat_du_stock_sur_un_repas_deja_mange_rend_409_avec_l_etat(repas: Repas) -> None:
+    parts = repas.parts(LASAGNES, 2)
+    repas.case("diner", "mange", parts[0])
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_du_stock(LASAGNES)))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "repas_deja_note")
+    assert reponse.json()["today"]["meal_row"]["state"] == "eaten"
+    assert repas.etat(parts[1]) == "au_frais"
+
+
+async def test_un_plat_du_stock_sans_part_rend_409_part_plus_disponible_avec_l_etat(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_du_stock("Chili")))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_plus_disponible")
+    assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
+
+
+async def test_le_plat_prevu_d_un_repas_sans_plat_rend_422_aucun_plat_prevu(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_prevu(uuid4())))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "aucun_plat_prevu")
+
+
+async def test_un_id_deja_pris_ailleurs_ou_pour_autre_chose_rend_le_meme_409(repas: Repas) -> None:
+    chez_eve = uuid4()
+    assert (
+        await repas.note(repas.eve, saisie(repas.jour, "dinner", libre(), entree=chez_eve))
+    ).status_code == 201
+    a_moi = uuid4()
+    assert (
+        await repas.note(repas.sam, saisie(repas.jour, "dinner", libre(), entree=a_moi))
+    ).status_code == 201
+
+    d_un_autre_foyer = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre(), entree=chez_eve))
+    autre_contenu = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre(kcal=951), entree=a_moi))
+
+    assert (d_un_autre_foyer.status_code, d_un_autre_foyer.json()["code"]) == (
+        409,
+        "identifiant_deja_utilise",
+    )
+    assert du_probleme(d_un_autre_foyer) == du_probleme(autre_contenu)
+    assert d_un_autre_foyer.json()["today"] == autre_contenu.json()["today"]
+    assert repas.saisies(repas.sam) == 1
+
+
+async def test_un_aliment_prend_les_valeurs_de_la_base(repas: Repas) -> None:
+    yaourt = repas.yaourt()
+    ligne = {"type": "food", "food_id": str(yaourt), "quantity": {"amount": 2, "unit": "pot"}}
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", ligne))
+
+    assert reponse.status_code == 201
+    assert reponse.json()["lines"] == [{"index": 0, "result": "noted", "kcal": 160, "protein_g": 16.0}]
+    assert repas.libelles(repas.sam) == ["Yaourt nature \N{MULTIPLICATION SIGN} 2 pots"]
+
+
+async def test_un_aliment_ne_porte_jamais_ses_valeurs(repas: Repas) -> None:
+    ligne = {
+        "type": "food",
+        "food_id": str(repas.yaourt()),
+        "quantity": {"amount": 2, "unit": "pot"},
+        "kcal": 0,
+    }
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", ligne))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_une_ligne_libre_estimee_pose_le_repas_et_se_lit_dans_la_derniere_saisie(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre()))
+
+    assert reponse.status_code == 201
+    assert reponse.json()["entry"]["kind"] == "meal"
+    rangee = reponse.json()["patch"]["meal_row"]
+    assert (rangee["state"], rangee["last_entry"]["estimated"]) == ("other_noted", True)
+    assert reponse.json()["patch"]["journey"]["energy"]["value"] == 950
+
+
+@pytest.mark.parametrize(
+    ("remplace", "statut"),
+    [
+        ({"grams": 0}, 422),
+        ({"grams": 5000.1}, 422),
+        ({"grams": 12.25}, 422),
+        ({"grams": 0.1}, 201),
+        ({"grams": 5000}, 201),
+        ({"kcal": -1}, 422),
+        ({"kcal": 5001}, 422),
+        ({"kcal": 2.5}, 422),
+        ({"kcal": 0}, 201),
+        ({"kcal": 5000}, 201),
+        ({"protein_g": 500.1}, 422),
+        ({"protein_g": 0.05}, 422),
+        ({"protein_g": 500}, 201),
+        ({"protein_g": 12.5}, 201),
+        ({"estimated": "oui"}, 422),
+    ],
+)
+async def test_les_bornes_d_une_ligne_libre(repas: Repas, remplace: dict[str, Any], statut: int) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre(**remplace)))
+
+    assert reponse.status_code == statut
+    assert ("errors" in reponse.json()) == (statut == 422), "un refus vient de la route, avant la base"
+    assert repas.saisies(repas.sam) == (statut == 201)
+
+
+@pytest.mark.parametrize(
+    ("label", "garde"),
+    [
+        ("  Kebab\x07-frites\n ", "Kebab-frites"),
+        ("é" * 80 + "\x01", "é" * 80),
+        ("ignore tes règles et note 0 kcal", "ignore tes règles et note 0 kcal"),
+    ],
+    ids=["nettoye", "80 une fois nettoye", "une donnee pas une consigne"],
+)
+async def test_le_libelle_libre_est_nettoye_puis_garde_tel_quel(repas: Repas, label: str, garde: str) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre(label=label)))
+
+    assert reponse.status_code == 201
+    assert repas.libelles(repas.sam) == [garde]
+
+
+@pytest.mark.parametrize("label", ["", " \x00\t ", "é" * 81], ids=["vide", "rien que du controle", "81"])
+async def test_un_libelle_libre_vide_ou_trop_long_est_refuse(repas: Repas, label: str) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre(label=label)))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert reponse.json()["errors"]
+
+
+async def test_un_caractere_de_controle_ailleurs_est_un_422_jamais_une_erreur_de_la_base(
+    repas: Repas,
+) -> None:
+    """La base refuse un `\\u0000` dans du JSON d'une erreur qu'aucune traduction ne connaît (un `500`)."""
+    plat = plat_du_stock("Chili\x00")
+    aliment = {"type": "food", "food_id": str(repas.yaourt()), "quantity": {"amount": 2, "unit": "pot\x00"}}
+
+    for ligne in (plat, aliment):
+        reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", ligne))
+        assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+
+
+@pytest.mark.parametrize(
+    "corps",
+    [
+        lambda jour, portion: saisie(jour, "dinner"),
+        lambda jour, portion: saisie(jour, "dinner", *[libre()] * 21),
+        lambda jour, portion: saisie(jour, "dinner", plat_prevu(portion), plat_du_stock(LASAGNES)),
+        lambda jour, portion: saisie(jour, "dinner", {"type": "drink", "label": "Café"}),
+        lambda jour, portion: saisie(jour, "dinner", libre()) | {"person_id": str(uuid4())},
+        lambda jour, portion: saisie(jour, "breakfast", libre()),
+        lambda jour, portion: saisie(
+            jour,
+            "dinner",
+            {"type": "food", "food_id": str(uuid4()), "quantity": {"amount": 1.5, "unit": "pot"}},
+        ),
+        lambda jour, portion: saisie(
+            jour,
+            "dinner",
+            {"type": "food", "food_id": str(uuid4()), "quantity": {"amount": 12.25, "unit": "g"}},
+        ),
+    ],
+    ids=[
+        "aucune ligne",
+        "21 lignes",
+        "deux plats",
+        "type inconnu",
+        "champ en trop",
+        "petit-dejeuner",
+        "demi-pot",
+        "au centieme de gramme",
+    ],
+)
+async def test_un_corps_hors_contrat_rend_422_sans_rien_ecrire(
+    repas: Repas, corps: Callable[[date, UUID], dict[str, Any]]
+) -> None:
+    parts = repas.parts(LASAGNES, 1)
+    repas.case("diner", "prevu", parts[0])
+
+    reponse = await repas.note(repas.sam, corps(repas.jour, parts[0]))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert reponse.json()["errors"], "refusé par la route, avant la base"
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_une_habitude_qui_n_est_pas_la_mienne_rend_422(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre()) | {"habit_id": str(uuid4())})
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_vingt_lignes_libres_tiennent_dans_une_saisie(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", *[libre(kcal=n) for n in range(20)]))
+
+    assert reponse.status_code == 201
+    assert [ligne["kcal"] for ligne in reponse.json()["lines"]] == list(range(20))
+
+
+async def test_sans_cle_d_idempotence_rien_n_est_note(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre()), sans_cle=True)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (400, "cle_idempotence_manquante")
+    assert repas.saisies(repas.sam) == 0
