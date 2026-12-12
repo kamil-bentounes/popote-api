@@ -1,19 +1,31 @@
-"""Les modèles du placement des parts (spec § 5.1 ; plan « Semaine et Frigo », S2) : réglage et proposition.
+"""Le placement des parts (spec § 5.1 ; plan « Semaine et Frigo », S2) : réglage, proposition, écriture.
 
 Le réglage est par personne (critère 56). Ses booléens sont stricts : un `1` ou un `"true"` n'est pas une
 réponse à « Je remplis quels repas ? ». La proposition ne porte aucun texte rédigé : des codes, des nombres,
 des jours, le prénom d'un membre et le nom court d'un plat ; le front compose les phrases.
 """
 
-from datetime import date
-from typing import Literal
+from datetime import date, datetime
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
-from pydantic import Field, StrictBool
+from pydantic import Field, PlainValidator, StrictBool, WithJsonSchema
 
+from popote_api.curseur_des_neuves import read_fresh_cursor
 from popote_api.domain.moment import Repas
 from popote_api.domain.placement import Freezability, Kind, PortionState
+from popote_api.errors import ProblemDetails
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.semaine import WeekFresh, WeekPatch
+
+# Deux membres au plus par foyer, deux repas par jour, sept jours.
+ASSIGNMENTS_MAX: Final = 28
+
+FreshCursor = Annotated[
+    datetime,
+    PlainValidator(read_fresh_cursor),
+    WithJsonSchema({"type": "string", "description": "Le `fresh_cursor` rendu par la lecture, tel quel."}),
+]
 
 
 class FillMealsChoice(Entree):
@@ -104,3 +116,45 @@ class PlacementProposal(Sortie):
             "plat est placé (sa réponse ne vaut pas pour les autres parts neuves)."
         )
     )
+
+
+class NewAssignment(Entree):
+    day: date
+    meal: Repas
+    person_id: UUID
+    portion_id: UUID
+    portion_version: int = Field(ge=1)
+    slot_version: int = Field(ge=0, description="0 si la case n'existait pas.")
+
+
+class NewPlacement(Entree):
+    id: UUID = Field(description="Créé par le client : le même `id` renvoyé ne pose rien de plus.")
+    assignments: list[NewAssignment] = Field(
+        max_length=ASSIGNMENTS_MAX,
+        description="Celles de la proposition, telles quelles : un repas, une part, une fois au plus.",
+    )
+    fresh_cursor: FreshCursor | None = Field(
+        description="Le curseur de la proposition : les parts neuves jusqu'à lui ont leur réponse."
+    )
+
+
+class PlacementAnswer(Entree):
+    id: UUID = Field(description="Créé par le client : le même `id` renvoyé ne répond pas deux fois.")
+    choice: Literal["adjust", "manual"] = Field(description="« Je change » ou « Je le fais ».")
+    fresh_cursor: FreshCursor | None = Field(
+        description="Le curseur de la proposition : les parts neuves jusqu'à lui ont leur réponse."
+    )
+
+
+class PlacementWritten(Sortie):
+    outcome: Literal["done", "already_done"] = Field(description="`already_done` : le même `id` renvoyé.")
+    week_patch: WeekPatch
+    fresh: WeekFresh
+
+
+class ProblemeDuPlacement(ProblemDetails, Sortie):
+    """Un `409 semaine_changee` porte la semaine relue et la proposition refaite, à montrer sans relire."""
+
+    week_patch: WeekPatch | None = Field(None, description="Seulement pour `semaine_changee`.")
+    fresh: WeekFresh | None = Field(None, description="Seulement pour `semaine_changee`.")
+    proposal: PlacementProposal | None = Field(None, description="Seulement pour `semaine_changee`.")

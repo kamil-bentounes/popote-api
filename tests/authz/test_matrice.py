@@ -16,7 +16,7 @@ import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -74,6 +74,7 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     aliment: UUID  # un aliment du foyer de `moi`
     plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
+    part: UUID  # cette part, version 1
 
 
 @dataclass(frozen=True)
@@ -411,6 +412,49 @@ def _repas_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> 
     assert str(monde.aliment) not in reponse.text
     assert "Yaourt" not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _demain_soir_pour_moi(monde: Monde) -> dict[str, Any]:
+    """Ma part sur mon soir de demain : posée chez moi, la semaine d'un autre foyer ne la prend pas."""
+    demain = datetime.now(PARIS).date() + timedelta(days=1)
+    assignment = {
+        "day": demain.isoformat(),
+        "meal": "dinner",
+        "person_id": str(monde.moi.id),
+        "portion_id": str(monde.part),
+        "portion_version": 1,
+        "slot_version": 0,
+    }
+    return {"id": str(uuid4()), "assignments": [assignment], "fresh_cursor": None}
+
+
+def _placement_pose_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    soirs = [jour["meals"][1]["slots"][0] for jour in reponse.json()["week_patch"]["days"]]
+    assert [case["plan"]["portion_id"] for case in soirs if case["plan"]] == [str(monde.part)]
+
+
+def _placement_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Un convive et une part d'un autre foyer : la semaine a changé, rien des miens dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "semaine_changee")
+    for trace in (monde.part, monde.plat, monde.moi.id, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _je_le_fais(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "choice": "manual", "fresh_cursor": None}
+
+
+def _reponse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+    assert [p["person_id"] for p in reponse.json()["week_patch"]["people"]] == [str(monde.moi.id)]
+
+
+def _reponse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre répond pour son foyer, et lit sa semaine, jamais la mienne.
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+    assert [p["person_id"] for p in reponse.json()["week_patch"]["people"]] == [str(monde.autre.id)]
+    assert str(monde.moi.id) not in reponse.text
 
 
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -829,6 +873,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/placement-proposal"): Cas(
         lambda _: "/api/v1/me/placement-proposal", _proposition_chez_moi, _proposition_chez_un_autre_foyer
     ),
+    ("POST", "/api/v1/me/placements"): Cas(
+        lambda _: "/api/v1/me/placements",
+        _placement_pose_chez_moi,
+        _placement_refuse_chez_un_autre_foyer,
+        corps=_demain_soir_pour_moi,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/placement-answers"): Cas(
+        lambda _: "/api/v1/me/placement-answers",
+        _reponse_chez_moi,
+        _reponse_chez_un_autre_foyer,
+        corps=_je_le_fais,
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/fridge"): Cas(
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer
     ),
@@ -1189,7 +1247,7 @@ def monde(fabrique: Fabrique) -> Monde:
     part = fabrique.admin.execute(
         "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
         " expires_at) values (%s, 'Chili', 340, 480, 31, 5, 40, 15, now() + interval '3 days')"
-        " returning dish_id",
+        " returning dish_id, id",
         (moi.foyer_id,),
     ).fetchone()
     assert part is not None
@@ -1208,6 +1266,7 @@ def monde(fabrique: Fabrique) -> Monde:
         abonnement=abonnement[0],
         aliment=aliment[0],
         plat=part[0],
+        part=part[1],
     )
 
 

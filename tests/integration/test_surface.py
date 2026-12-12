@@ -471,6 +471,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0278 (Semaine et Frigo, W11b) : les faits du placement.
     "private.donnees_de_placement(uuid, timestamptz, uuid)": set(),
     "public.placement_etat(uuid)": {"authenticated"},
+    # 0279 (Semaine et Frigo, W11c) : poser un placement, répondre à la bulle.
+    "private.empreinte_d_envoi(jsonb)": set(),
+    "private.affectations(jsonb)": set(),
+    "private.repond_aux_parts_neuves(uuid, timestamptz, timestamptz)": set(),
+    "public.pose_un_placement(uuid, jsonb, timestamptz)": {"authenticated"},
+    "public.repond_au_placement(uuid, text, timestamptz)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

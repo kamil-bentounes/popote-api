@@ -653,6 +653,24 @@ congélation au congélateur, sinon de cuisson) et `freezable` (`private.congela
 gardes de `semaine_etat` (`authenticated` **seul**, bornée à `auth.uid()` et à son foyer, nulle sans l'un ou l'autre,
 l'instant de `public.maintenant()`) ; elle ajoute `me`. Retour arrière : en tête de la migration.
 
+## Poser un placement, répondre à la bulle (migration 0279, Semaine et Frigo W11c)
+
+`public.pose_un_placement(p_op, p_assignments, p_fresh_cursor)` pose chaque part de la proposition sur sa case, ou rien
+(B1). Statut rendu : `ok` (`outcome` `done` ou `already_done`, `week` = `semaine_etat()`), `aucun_foyer`,
+`donnees_invalides`, `identifiant_deja_utilise`, `semaine_changee` (avec `week` et `facts` = `placement_etat(null)`, relus
+sur l'état propre). L'opération (`week_operation`, sorte `placement`, contenu = SHA-256 du `jsonb` envoyé) s'écrit
+d'abord : même personne, même sorte et même contenu rejouent `already_done` ; tout autre cas rend
+`identifiant_deja_utilise`. Verrous : les repas visés (`private.verrouille_le_repas`), puis les parts, puis les cases,
+chaque fois triés. Un repas qui n'est plus « rien de prévu » à la version lue, passé, hors d'aujourd'hui + 6 ou d'un
+convive hors du foyer, ou une part changée, morte, réservée, trop vieille pour ce jour ou congelée sur un repas du jour
+refuse l'envoi entier, l'opération comprise. La case est créée (`on conflict do nothing` : une case née entre-temps rend
+`semaine_changee`, jamais `23505`) ou remplie à sa version, `set_by` = la personne connectée.
+`public.repond_au_placement(p_op, p_choice, p_fresh_cursor)` (`adjust`, `manual`) n'écrit que l'opération (sorte
+`placement_answer`) et la réponse aux parts neuves. Celle-ci (`private.repond_aux_parts_neuves`) avance
+`placement_state.answered_at` jusqu'au curseur, borné par la plus récente part du foyer et par l'heure de la base, sans
+jamais reculer. Les deux fonctions publiques : `security definer`, `authenticated` **seul** ; les trois privées, fermées.
+Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
