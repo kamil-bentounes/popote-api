@@ -245,6 +245,27 @@ def test_la_page_suit_son_curseur_sans_doublon_ni_trou(
     assert len(set(vus)) == 5
 
 
+def test_le_curseur_reste_court_quel_que_soit_le_nom(
+    fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
+) -> None:
+    # Le curseur de l'API garde 200 caractères de clé : un nom ou une unité sans borne ne doit pas l'allonger.
+    commun = "Pâte à tartiner " * 20
+    for fin in ("aux noisettes", "au cacao"):
+        pese(fabrique.admin, sam.foyer_id, aliment(commun + fin), "pot " * 100, 400)
+        magasin(fabrique.admin, sam.foyer_id, commun + fin, "Frais")
+    for genre, nom in (("unit_weight", "food_name"), ("aisle_order", "store_name")):
+        vus: list[str] = []
+        apres: str | None = None
+        while True:
+            etat, items, apres = page(sam.id, genre, apres, 1)
+            assert etat == "ok"
+            vus += [i[nom] for i in items]
+            if apres is None:
+                break
+            assert len(apres) <= 200
+        assert sorted(vus) == [commun + "au cacao", commun + "aux noisettes"]
+
+
 @pytest.mark.parametrize("limite", [0, 101])
 def test_une_limite_hors_bornes_est_refusee(sam: Personne, limite: int) -> None:
     with pytest.raises(errors.InvalidParameterValue):

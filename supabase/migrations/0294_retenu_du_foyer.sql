@@ -5,7 +5,8 @@
 -- Popote n'a aucune mémoire cachée : chaque chose apprise du foyer se lit, et une croix l'oublie. Un genre est une
 -- ligne de `private.retenu_genre` et trois fonctions de `private` :
 --   - `retenu_lit_<genre>(p_person, p_household, p_after, p_limit)` rend `(id, sort_key, item)`, triées par `sort_key`
---     (unique), après `p_after`, au plus `p_limit` (null : toutes) ;
+--     (unique, 200 caractères au plus : le curseur de l'API la porte), après `p_after`, au plus `p_limit` (null :
+--     toutes) ;
 --   - `retenu_oublie_<genre>(p_person, p_household, p_item)` supprime la chose `p_item` (null : toutes) et rend le
 --     tableau de ses instantanés, un élément par chose ; null quand il n'y avait rien ;
 --   - `retenu_restaure_<genre>(p_person, p_household, p_payload)` remet ce tableau, tout ou rien, et rend `ok`,
@@ -138,14 +139,17 @@ returns table (id uuid, sort_key text, item jsonb)
 language sql stable set search_path = '' as $$
   select l.id, l.sort_key, l.item
   from (
-    select pg_catalog.md5(u.household_id::text || '/' || u.food_id::text || '/' || u.unit_label)::uuid as id,
-           pg_catalog.lower(f.name) || '/' || u.unit_label || '/' || u.food_id::text as sort_key,
+    select k.id,
+           pg_catalog.left(pg_catalog.lower(f.name), 100) || '/' || pg_catalog.left(u.unit_label, 40) || '/' || k.id::text
+             as sort_key,
            pg_catalog.jsonb_build_object(
              'food_id', u.food_id, 'food_name', f.name, 'unit', u.unit_label, 'grams', u.grams,
              'kind', case when private.unite_est_un_contenant(u.unit_label) then 'container' else 'piece' end,
              'in_use', u.actif) as item
     from public.household_unit_weight u
     join public.food f on f.id = u.food_id
+    cross join lateral (
+      select pg_catalog.md5(u.household_id::text || '/' || u.food_id::text || '/' || u.unit_label)::uuid as id) k
     where u.household_id = p_household
   ) l
   where p_after is null or l.sort_key > p_after
@@ -285,7 +289,7 @@ language sql stable set search_path = '' as $$
   select l.id, l.sort_key, l.item
   from (
     select s.id,
-           pg_catalog.lower(s.name) || '/' || s.id::text as sort_key,
+           pg_catalog.left(pg_catalog.lower(s.name), 120) || '/' || s.id::text as sort_key,
            pg_catalog.jsonb_build_object(
              'store_name', s.name,
              'aisles', pg_catalog.jsonb_agg(a.aisle order by a.position, a.aisle)) as item
