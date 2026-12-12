@@ -697,6 +697,20 @@ en deviennent les enveloppes, sans devenir. `public.annule_une_saisie` efface au
 rejeu par `week_operation` (sorte `part_fate`) ; verrous : le repas qui attendait, puis la part ; l'attente relue sous verrou
 (sinon `parts_changees`) ; une part d'un autre foyer ou inconnue : `introuvable`. Retour arrière : en tête de la migration.
 
+## Le jour qu'on ne note pas, les parts prises (migration 0289, plan Semaine et Frigo W13c2, W13c3, D21, D22)
+
+`public.marque_un_jour(p_day, p_marked)` (`security definer`, `authenticated` seul) écrit ou efface la ligne
+`day_not_noted` de la personne connectée, et d'elle seule, d'aujourd'hui à 7 jours en arrière (sinon `cible_impossible`) :
+le jour sort des cartes de rattrapage, de la bulle 4 et des relances, sans devenir complet (`private.jour_complet` l'ignore).
+Rejouer ne change rien (`already_done`). `private.jours_a_renseigner(p_person, p_now)` (fermée à tout rôle) rend les jours
+des 7 derniers, aujourd'hui exclu, où un repas reste à noter, pas avant l'arrivée au foyer ni la création du profil : la
+condition de la relance « Jour à renseigner » du plan Foyer. `private.prend_la_part_des_autres` (fermée), appelée par
+`private.ecrit_un_repas` sur la part qu'il mange, la retire des autres repas prévus qui la portaient encore, passés compris ;
+un repas perdu d'un autre membre reçoit une `portion_taken_notice` (bulle `part_taken`), sans notification. La part est déjà
+verrouillée quand les cases la lâchent : l'ordre de 0272. `public.lit_les_parts_prises(p_ids)` (`authenticated` seul, 1 à
+50 avis sans doublon) les marque lus ; un avis qui n'est pas à la personne : `introuvable`, et rien n'est lu. Retour
+arrière : en tête de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :

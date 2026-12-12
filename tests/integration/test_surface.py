@@ -628,6 +628,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb, text)": {"authenticated"},
     "public.rattrape_un_repas(uuid, uuid, date, text, integer, text, text)": {"authenticated"},
     "public.repond_a_une_part(uuid, uuid, integer, text)": {"authenticated"},
+    # « Je ne note pas ce jour » (D22) et les parts prises (D21) (0289).
+    "public.marque_un_jour(date, boolean)": {"authenticated"},
+    "private.jours_a_renseigner(uuid, timestamptz)": set(),
+    "private.prend_la_part_des_autres(uuid, uuid, uuid, timestamptz)": set(),
+    "public.lit_les_parts_prises(uuid[])": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
