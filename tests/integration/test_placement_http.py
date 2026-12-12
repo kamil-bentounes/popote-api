@@ -50,7 +50,8 @@ class Foyer:
 
     async def regle(self, personne: UUID, corps: Any) -> httpx.Response:
         session = self.fabrique.session(personne)
-        return await self.client.put(SETTINGS, json=corps, headers=cookie(session) | ECRITURE)
+        entetes = cookie(session) | ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'}
+        return await self.client.put(SETTINGS, json=corps, headers=entetes)
 
     def midis_a_remplir(self, personne: UUID) -> object:
         """Les midis vides de demain à après-après-demain que le placement remplirait."""
@@ -227,7 +228,8 @@ async def test_sans_foyer_le_reglage_est_refuse(foyer: Foyer) -> None:
 
 async def test_sans_session_rien_ne_se_lit_ni_ne_s_ecrit(foyer: Foyer) -> None:
     lu = await foyer.client.get(SETTINGS)
-    ecrit = await foyer.client.put(SETTINGS, json=reglage(lunch=True, dinner=True), headers=ECRITURE)
+    entetes = ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'}
+    ecrit = await foyer.client.put(SETTINGS, json=reglage(lunch=True, dinner=True), headers=entetes)
     assert [lu.status_code, ecrit.status_code] == [401, 401]
 
 

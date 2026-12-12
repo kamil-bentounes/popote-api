@@ -982,6 +982,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _reglage_ecrit,
         _reglage_ecrit,
         lambda _: {"fill_meals": {"lunch": True, "dinner": False}},
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/me/placement-proposal"): Cas(
         lambda _: "/api/v1/me/placement-proposal", _proposition_chez_moi, _proposition_chez_un_autre_foyer
