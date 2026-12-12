@@ -1512,6 +1512,19 @@ coussin, et la cible de « Le déduire » est le premier virement pas encore pr�
 verrou). Un reste décidé ou appliqué ne se rouvre pas (déclencheur de 0221) ; une part ne change que sa reprise (`part_figee`).
 `budget_leftover_share` se lit par le foyer seul (RLS) et ne s'écrit que par ces fonctions.
 
+### La reprise du reste et sa règle (voie Cœur C16c, migration 0223)
+
+Une part se reprend par l'étiquette `leftover_take` d'un débit du joint : `private.budget_reprise_du_reste` (déclencheur, sans
+`security definer`, dans la transaction de l'étiquette) verrouille la part (`for update`), ne prend qu'une part pas encore reprise d'un
+reste décidé du foyer de l'opération, du montant exact, et la lie à ce seul débit (unique) ; sinon `part_deja_reprise`, rendu `422 donnees_invalides` à la frontière. Changer
+l'étiquette libère la part ; si le point suivant l'a déjà versée au coussin, la libération l'y verse à son tour (jamais deux fois : la
+part n'est reprise qu'une fois). La liste des étiquettes permises ne propose `leftover_take` qu'avec une telle part, et une règle de
+libellé ne peut jamais viser cette étiquette (0170 ; `remember_rule` refusé en `422`). Limite connue : tant que le débit qui tient
+une part n'est pas validé, un second débit du même montant voit aussi l'étiquette et se la voit refuser (`422 donnees_invalides`). Ce que personne n'a repris
+avant le point suivant va au coussin dans `private.budget_ouvre_le_reste`, sous le verrou du foyer, une ligne par part (`ref` = la
+part). `public.budget_propose_la_regle_du_reste` (`authenticated` seul) prend le verrou du foyer, refuse une règle inchangée et toute
+autre proposition de reste ou de règle ouverte ; l'accord passe par `private.budget_reponse_du_point`, sous le même verrou.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.

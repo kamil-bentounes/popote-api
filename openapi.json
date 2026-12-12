@@ -1263,7 +1263,7 @@
             "$ref": "#/components/schemas/EtiquetteChoisie"
           },
           "remember_rule": {
-            "description": "Retenir le libellé : les opérations au même libellé prendront cette étiquette.",
+            "description": "Retenir le libellé : les opérations au même libellé prendront cette étiquette. Jamais pour `leftover_take` : une reprise du reste vaut pour une part, pas pour un libellé.",
             "title": "Remember Rule",
             "type": "boolean"
           }
@@ -1382,6 +1382,27 @@
           }
         },
         "title": "ChangementDeCle",
+        "type": "object"
+      },
+      "ChangementDeRegle": {
+        "additionalProperties": false,
+        "properties": {
+          "rule": {
+            "description": "`ask` : on demande à chaque fois ; `take`, `cushion`, `deduct` : la réponse donnée seule au point suivant.",
+            "enum": [
+              "ask",
+              "take",
+              "cushion",
+              "deduct"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "ChangementDeRegle",
         "type": "object"
       },
       "ChangementDuBrouillon": {
@@ -5060,6 +5081,39 @@
           "slot": {
             "title": "Slot",
             "type": "integer"
+          },
+          "taken": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "« Le reprendre » décidé : ce qu'un débit étiqueté « Reprise du reste » a repris, la part entière ou rien ; zéro sinon."
+          }
+        },
+        "required": [
+          "seat_id",
+          "slot",
+          "person",
+          "amount",
+          "taken"
+        ],
+        "title": "PartDuResteCourant",
+        "type": "object"
+      },
+      "PartVerseeAuCoussin": {
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que la place n'a pas repris, versé au coussin."
+          },
+          "person": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "seat_id": {
+            "format": "uuid",
+            "title": "Seat Id",
+            "type": "string"
+          },
+          "slot": {
+            "title": "Slot",
+            "type": "integer"
           }
         },
         "required": [
@@ -5068,7 +5122,7 @@
           "person",
           "amount"
         ],
-        "title": "PartDuResteCourant",
+        "title": "PartVerseeAuCoussin",
         "type": "object"
       },
       "PartageChoisi": {
@@ -5171,6 +5225,30 @@
           "first_name"
         ],
         "title": "Partenaire",
+        "type": "object"
+      },
+      "PartsNonReprises": {
+        "properties": {
+          "month": {
+            "description": "Le mois du point qui les a versées au coussin.",
+            "pattern": "^\\d{4}-\\d{2}$",
+            "title": "Month",
+            "type": "string"
+          },
+          "shares": {
+            "description": "Une ligne par place qui n'a pas tout repris.",
+            "items": {
+              "$ref": "#/components/schemas/PartVerseeAuCoussin"
+            },
+            "title": "Shares",
+            "type": "array"
+          }
+        },
+        "required": [
+          "month",
+          "shares"
+        ],
+        "title": "PartsNonReprises",
         "type": "object"
       },
       "PastilleDuCatalogue": {
@@ -6868,6 +6946,37 @@
         "title": "RegleDePartage",
         "type": "object"
       },
+      "RegleProposee": {
+        "properties": {
+          "id": {
+            "description": "La proposition, que l'autre accepte ou refuse.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "proposer": {
+            "$ref": "#/components/schemas/PersonneNommee"
+          },
+          "rule": {
+            "description": "La règle proposée.",
+            "enum": [
+              "ask",
+              "take",
+              "cushion",
+              "deduct"
+            ],
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rule",
+          "proposer"
+        ],
+        "title": "RegleProposee",
+        "type": "object"
+      },
       "RegleRetenue": {
         "properties": {
           "created_at": {
@@ -7170,7 +7279,7 @@
             "description": "Nul sans question ouverte."
           },
           "rule": {
-            "description": "La règle « Le reste du mois » du foyer ; `ask` : on demande.",
+            "description": "La règle « Le reste du mois » du foyer ; `ask` : on demande. Elle vaut au point suivant.",
             "enum": [
               "ask",
               "take",
@@ -7179,11 +7288,35 @@
             ],
             "title": "Rule",
             "type": "string"
+          },
+          "rule_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegleProposee"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le changement de règle qui attend la réponse de l'autre ; nul sinon."
+          },
+          "untaken_to_cushion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PartsNonReprises"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "« Le reprendre » : les parts que personne n'a reprises avant le dernier point validé, versées au coussin ; lisible jusqu'au point suivant, nul sinon."
           }
         },
         "required": [
           "leftover",
-          "rule"
+          "rule",
+          "rule_proposal",
+          "untaken_to_cushion"
         ],
         "title": "ResteCourant",
         "type": "object"
@@ -13446,7 +13579,7 @@
     },
     "/api/v1/budget/label-choices": {
       "get": {
-        "description": "La liste fermée du foyer, dans l'ordre de l'écran et selon le sens : un débit se range sur un poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; les deux, « Pas pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer.",
+        "description": "La liste fermée du foyer, dans l'ordre de l'écran et selon le sens : un débit se range sur un poste, une charge fixe, le remboursement d'une avance ou la reprise d'une part du reste (au montant exact d'une part pas encore reprise) ; un crédit, sur le virement d'une place ; les deux, « Pas pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer.",
         "operationId": "list_budget_label_choices",
         "parameters": [
           {
@@ -18912,6 +19045,317 @@
           }
         ],
         "summary": "Dire le revenu d'une place",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/settings/leftover-rule-proposals": {
+      "post": {
+        "description": "« Le reste du mois » : `ask` (on demande à chaque fois), ou la réponse donnée seule au point suivant, `take`, `cushion` ou `deduct`. L'autre accepte ou refuse par `/budget/proposals/{id}/answers` ; acceptée, elle vaut dès le prochain point validé, sans toucher au reste déjà en question. L'auteur qui change d'avis remplace sa proposition. `409 regle_inchangee` (c'est déjà la règle), `409 proposition_en_cours` (une proposition sur le reste ou sur sa règle attend l'autre), `409 plan_non_pose`. Rend le reste à jour (`rule_proposal`). Rejouée : `200`.",
+        "operationId": "create_budget_leftover_rule_proposal",
+        "parameters": [
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangementDeRegle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResteCourant"
+                }
+              }
+            },
+            "description": "La même règle attendait déjà : rien n'a changé.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResteCourant"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Proposer une règle pour le reste",
         "tags": [
           "budget"
         ]

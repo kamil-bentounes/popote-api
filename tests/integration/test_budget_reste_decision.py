@@ -374,7 +374,8 @@ def test_la_regle_le_reprendre_met_les_parts_de_cote_sans_question(duo: Foyers) 
     decembre_avec_un_reste(duo, 6000)
     assert ligne(duo) == ("decided", "take", None, True, True)
     assert parts_mises_de_cote(duo) == [(1, 3900, 0), (1, 3900, 0), (2, 2100, 0), (2, 2100, 0)]
-    assert etat(duo, duo.lea, LE_2_JANVIER)["set_aside"]["to_take"] == euros(12000)
+    assert au_coussin(duo) == [("2026-12", 3900), ("2026-12", 2100)]
+    assert etat(duo, duo.lea, LE_2_JANVIER)["set_aside"]["to_take"] == euros(6000)
 
 
 def test_un_refus_ne_change_pas_la_regle(duo: Foyers) -> None:

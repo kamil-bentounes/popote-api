@@ -72,7 +72,9 @@ def parts(lu: dict[str, Any]) -> list[tuple[bool, int]]:
 def test_un_reste_de_60_euros_devient_une_question_quand_le_point_est_valide(duo: Foyers) -> None:
     commence_avec_les_courses(duo)
     un_mois_avec_un_reste(duo, 6000)
-    assert reste(duo, instant=LE_1ER_DECEMBRE_A_12_H) == {"status": "ok", "leftover": None, "rule": "ask"}
+    assert reste(duo, instant=LE_1ER_DECEMBRE_A_12_H) == {
+        "status": "ok", "leftover": None, "rule": "ask",
+        "rule_proposal": None, "untaken_to_cushion": None}  # fmt: skip
 
     assert valide(duo)["status"] == "ok"
     assert lignes(duo) == [("to_decide", ["2026-11"], 6000, None)]

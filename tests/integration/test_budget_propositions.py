@@ -424,18 +424,6 @@ def test_le_contenu_d_une_proposition_et_sa_reponse_ne_se_reecrivent_pas(duo: Fo
         curseur.execute("update public.budget_proposal set state = 'accepted' where id = %s", (proposition,))
 
 
-def test_la_regle_du_reste_est_pour_une_tache_suivante(duo: Foyers) -> None:
-    pose_et_accepte(duo)
-    with comme(duo.admin, None, garde=True) as curseur:
-        ligne = curseur.execute(
-            "insert into public.budget_proposal (household_id, kind, author_seat_id, base_version, changes)"
-            " values (%s, 'leftover_rule', %s, 1, '[]') returning id",
-            (duo.a, duo.place_lea),
-        ).fetchone()
-    assert ligne is not None
-    assert appelle(duo.sam, REPOND, ligne[0], "accept") == {"status": "genre_non_pris_en_charge"}
-
-
 def test_l_export_de_la_personne_rend_les_propositions_de_son_foyer(duo: Foyers) -> None:
     pose_et_accepte(duo)
     lea_passe_a_zero(duo)

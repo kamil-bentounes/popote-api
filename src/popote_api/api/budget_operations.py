@@ -199,8 +199,9 @@ async def liste_les_operations(
     summary="Les étiquettes possibles d'une opération",
     description=(
         "La liste fermée du foyer, dans l'ordre de l'écran et selon le sens : un débit se range sur un "
-        "poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; "
-        "les deux, « Pas pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer."
+        "poste, une charge fixe, le remboursement d'une avance ou la reprise d'une part du reste (au montant "
+        "exact d'une part pas encore reprise) ; un crédit, sur le virement d'une place ; les deux, « Pas "
+        "pour le foyer » ou « Autre ». `404 operation_introuvable` hors du foyer."
     ),
     response_model=ChoixDEtiquettes,
     responses=reponses_erreur(403, 404, 422),

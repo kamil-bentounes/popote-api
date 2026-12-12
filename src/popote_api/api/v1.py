@@ -57,6 +57,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     budget_avances.router,
     budget_point.router,
     budget_reste.router,
+    budget_reste.routeur_de_la_regle,
     budget_regles.router,
     cles.routeur_des_defis,
     cles.routeur_des_cles,
