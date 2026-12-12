@@ -1762,8 +1762,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   **Jamais un secret ni la donnée d'une autre** : ni l'empreinte d'un jeton, ni la date de la preuve, ni les empreintes
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
-  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les données du foyer (GM8) et les photos (F10b)
-  n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
+  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.45 ;
+  les photos (F10b) n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
   rien de l'autre, la matrice d'autorisation.
 - **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
   d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
@@ -1939,10 +1939,44 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   décrit l'export sans en donner une ligne), `ETag` et `304`.
 - **Au foyer, ce que la personne lit dans l'appli** : un test exige de chaque table rangée au foyer sa RLS et au moins une
   colonne lisible par `authenticated` (un secret rangé là par erreur le fait échouer).
-- **Ce que le registre annonce, l'export ne le sert pas encore** : les sections du foyer et les photos (GM8, F10b) viennent
-  ensuite ; d'ici là, `GET /me/export` reste celui de § 4.36. La preuve récente (E-A1) y est déjà exigée sur chaque page.
-  Le registre range des tables, pas des colonnes : la fonction du foyer (GM8) ne servira d'une table que les colonnes et
-  les lignes que `authenticated` y lit, comme 0253 écarte déjà les secrets des sections de la personne. Par exemple, elle
-  ne servira ni les comptes proposés par l'autre et non choisis (`budget_bank_account`), ni l'historique d'avant la mise
-  en place (`budget_operation`, `history`), ni le jeton d'une invitation d'ami (`foyer_ami.jeton`), ni les recettes
-  publiques ou des amis.
+- **Ce que le registre annonce, l'export le sert** : les sections du foyer, une par table rangée au foyer (§ 4.45) ; les
+  photos (F10b) viennent ensuite. Le registre range des tables, pas des colonnes : la section d'une table ne sert que les
+  colonnes et les lignes que `authenticated` y lit.
+
+### 4.45 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migration 0295 ; code : `api/export.py`)
+
+- **Ce qui sort** : après les sections de § 4.36, `reglages` (`person_setting`, `push_setting` de la personne, qu'aucune
+  section ne servait ; ils survivent au départ) puis une section `foyer.<table>` par table rangée au foyer dans le
+  registre de § 4.44 : tout ce que la personne lit du foyer dans l'appli, l'autre membre compris (ses repas, ses
+  objectifs et leur date d'effet `effective_on`, jour à Paris, ses questions d'aide, ses revenus, sa place au Budget et
+  la banque qu'il a branchée : le foyer les lit dans l'appli, l'amendement E-A2 les range au foyer). Rien de ce qui
+  n'est qu'à l'autre : son adresse, ses réglages, ses sessions et ses clés restent dans ses sections « de soi ». Sans
+  foyer, aucune section du foyer : ni dans l'index, ni en lecture (`404 section_introuvable`).
+- **Sous la RLS de la personne** : `public.mon_export_table` est `security invoker`. Une section sort exactement les
+  lignes et les colonnes que `authenticated` lit, moins ce que la condition de la table écarte : les recettes publiques
+  ou des amis, que la RLS laisse lire, ne sortent pas ; ni les comptes proposés par l'autre et non choisis, ni
+  l'historique bancaire d'avant la mise en place (`history`), que la RLS cache ; ni `foyer_ami.jeton`, masqué par la
+  liste. Test, pour chacun des deux membres et chaque table : les clés exportées égalent celles que la personne lit
+  elle-même, moins celles que lit aussi un foyer étranger ou ami (sauf les liens entre les deux), et les champs égalent
+  ses colonnes lisibles. Le monde sème, sous chaque condition qui passe par un parent, des lignes qu'un autre foyer lit
+  (enfants d'une recette publique ou partagée, tâches d'une session rejointe) : le test échoue si l'une de ces
+  conditions devient `true`, ou si la fonction passe en `definer`.
+- **Liste blanche, aucun texte de la route dans le SQL** : `private.export_tables` (aucun rôle) porte chaque table, sa
+  condition, ses colonnes masquées et ses champs ajoutés ; une table n'y entre que par `private.inscrit_a_export`
+  (migrations seules), qui exige une table avec clé primaire, RLS, et une clé lisible par `authenticated` faite d'uuid,
+  de texte ou d'entiers (le texte d'un instant suit le fuseau de la session et déplacerait le curseur), et compile la
+  condition. `private.requete_d_export` (definer, pour lire la liste) écrit la requête à partir du catalogue et de la
+  liste seuls : le nom de section se compare à la liste (`22023` sinon), le curseur passe en paramètre. Un test compare
+  la liste au registre de l'API dans les deux sens. Les deux fonctions qui écrivent la requête passent par
+  `qui_exporte()` : l'API seule, comme § 4.36.
+- **Curseur** : l'empreinte SHA-256 de la clé primaire (64 caractères quelle que soit la clé), comparée en texte
+  (`collate "C"`). Validé, pas signé (écart au plan, qui prévoyait un HMAC) : le périmètre vient de `auth.uid()` et de la
+  condition, pas du curseur ; un curseur forgé ne déplace la lecture que parmi les lignes du foyer (test). Une ligne
+  écrite entre deux pages ne décale pas les suivantes ; le tri par empreinte ne suit pas l'ordre d'écriture.
+- **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
+  sections de § 4.36. Les sentinelles du plan sur les signalements d'aide de l'autre, ses faits « moi », ses habitudes
+  et le fil attendent les plans Aide et IA (leurs tables n'existent pas encore) ; `aide_signalement` sort comme la RLS le
+  lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
+  nulle part : question posée.
+- **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
+  mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.

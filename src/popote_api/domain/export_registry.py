@@ -191,6 +191,13 @@ _USED: Final = frozenset(EXPORT_REGISTRY.values())
 PERSONAL_CONTENTS: Final = tuple(content for content in PersonalContent if content in _USED)
 HOUSEHOLD_CONTENTS: Final = tuple(content for content in HouseholdContent if content in _USED)
 
+# Les tables que l'export sert en sections `foyer.<table>`, sans le schéma, dans l'ordre du registre.
+HOUSEHOLD_TABLES: Final = tuple(
+    table.removeprefix("public.")
+    for table, source in EXPORT_REGISTRY.items()
+    if isinstance(source, HouseholdContent)
+)
+
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
 _SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE})
 

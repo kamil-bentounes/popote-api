@@ -4368,7 +4368,7 @@
         "description": "Une page d'une section : un JSON complet, lu seul, qui se redemande avec le même curseur.",
         "properties": {
           "items": {
-            "description": "Les éléments, dans l'ordre de la section. `donnees` : `{table, data}`, `data` étant la ligne de la table telle que la personne la possède ; les autres sections : leurs champs, sans aucun secret.",
+            "description": "Les éléments, dans l'ordre de la section. `donnees` : `{table, data}`, `data` étant la ligne de la table telle que la personne la possède ; `reglages` : `{table, data}`, un réglage par ligne ; `foyer.<table>` : la ligne telle que la personne la lit dans l'appli ; les autres sections : leurs champs, sans aucun secret.",
             "items": {
               "additionalProperties": true,
               "type": "object"
@@ -20328,7 +20328,7 @@
     },
     "/api/v1/me/export": {
       "get": {
-        "description": "Le droit d'accès complet : ce que la base garde de la personne, ni plus (rien d'une autre personne, ni les données du foyer, qui ne sont pas les siennes) ni moins. L'index compte chaque section ; le client lit ensuite chacune, page après page, et assemble le fichier. Il n'y a pas d'instantané entre les pages : une ligne écrite pendant le téléchargement peut manquer ou figurer. Exige une preuve de moins de 5 minutes.",
+        "description": "Le droit d'accès complet : ce que la base garde de la personne, ni plus (rien de personnel à une autre personne) ni moins, puis une section `foyer.<table>` par table du foyer : ce que la personne en lit dans l'appli, l'autre membre compris (aucune sans foyer). L'index compte chaque section ; le client lit ensuite chacune, page après page, et assemble le fichier. Il n'y a pas d'instantané entre les pages : une ligne écrite pendant le téléchargement peut manquer ou figurer. Exige une preuve de moins de 5 minutes.",
         "operationId": "get_my_export_index",
         "responses": {
           "200": {
@@ -20507,16 +20507,16 @@
     },
     "/api/v1/me/export/{section}": {
       "get": {
-        "description": "Une page complète, lue seule : en cas d'erreur, se redemande avec le même `cursor`, sans effet. `sortie` et `compte` tiennent en une page. Un curseur altéré, ou d'une autre section, est un `400`.",
+        "description": "Une page complète, lue seule : en cas d'erreur, se redemande avec le même `cursor`, sans effet. `sortie`, `compte` et `reglages` tiennent en une page. Une section du foyer n'existe pas sans foyer. Un curseur altéré, ou d'une autre section, est un `400`.",
         "operationId": "get_my_export_section",
         "parameters": [
           {
-            "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte.",
+            "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, reglages, ou `foyer.<table>` pour une table du foyer.",
             "in": "path",
             "name": "section",
             "required": true,
             "schema": {
-              "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte.",
+              "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, reglages, ou `foyer.<table>` pour une table du foyer.",
               "title": "Section",
               "type": "string"
             }

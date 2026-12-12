@@ -29,8 +29,9 @@ class PageDExport(Sortie):
     items: list[dict[str, Any]] = Field(
         description=(
             "Les éléments, dans l'ordre de la section. `donnees` : `{table, data}`, `data` étant la ligne "
-            "de la table telle que la personne la possède ; les autres sections : leurs champs, sans aucun "
-            "secret."
+            "de la table telle que la personne la possède ; `reglages` : `{table, data}`, un réglage par "
+            "ligne ; `foyer.<table>` : la ligne telle que la personne la lit dans l'appli ; les autres "
+            "sections : leurs champs, sans aucun secret."
         )
     )
     next_cursor: str | None = Field(description="Curseur de la page suivante ; `null` à la dernière.")

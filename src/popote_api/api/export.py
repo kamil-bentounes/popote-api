@@ -1,10 +1,12 @@
 """`/api/v1/me/export` : télécharger ses données, le droit d'accès complet (0.4ter F10a, amendement E-A1).
 
 L'index compte chaque section ; une section se lit par pages complètes et indépendantes, chacune par une
-fonction SQL cadrée sur `auth.uid()` (migration 0253) : la route ne passe jamais l'identifiant de la personne.
-Le curseur porte la clé native de la dernière ligne lue (`TriCompose`) : une page en erreur se redemande avec
-le même curseur, et une ligne écrite entre deux pages ne décale pas les suivantes. Il n'est pas signé : il ne
-déplace la lecture que parmi les lignes de la personne (`docs/securite.md` § 4.36).
+fonction SQL cadrée sur `auth.uid()` (migrations 0253 et 0295) : la route ne passe jamais l'identifiant de la
+personne. Les sections personnelles, puis `reglages`, puis une section `foyer.<table>` par table rangée au
+foyer dans le registre (G20b) : tout ce que la personne lit du foyer dans l'appli, sous sa RLS.
+Le curseur porte la clé de la dernière ligne lue (`TriCompose`) : une page en erreur se redemande avec le même
+curseur, et une ligne écrite entre deux pages ne décale pas les suivantes. Il n'est pas signé : il ne déplace
+la lecture que parmi les lignes de la personne ou de son foyer (`docs/securite.md` § 4.36 et § 4.45).
 
 Aucune page ne se lit sans une preuve de moins de 5 minutes (E-A1) : le front la refait et reprend au même
 curseur. Une lecture n'écrit aucun événement (spec § 3.6). Ouvert sans foyer : une personne partie y lit la
@@ -16,6 +18,7 @@ from typing import Annotated, Final, LiteralString
 
 from fastapi import APIRouter, Path, Query, Request, Response
 
+from popote_api.domain.export_registry import HOUSEHOLD_TABLES
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import jour_a_paris
 from popote_api.pagination import (
@@ -39,17 +42,34 @@ VERSION_DU_FORMAT: Final = 1
 class Section:
     """Comment lire une section : sa requête et, si elle se pagine, son tri et les colonnes de sa clé.
 
-    La requête d'une section paginée prend la clé de la dernière ligne lue puis la taille de page.
+    La requête d'une section paginée prend ses `parametres`, la clé de la dernière ligne lue puis la taille de
+    page. Une section du foyer n'existe pas pour une personne sans foyer.
     """
 
     requete: LiteralString
     tri: TriCompose | None = None
     colonnes_de_la_cle: tuple[str, ...] = ()
+    parametres: tuple[str, ...] = ()
+    du_foyer: bool = False
 
 
 def _paginee(nom: str, requete: LiteralString, **cle: TypeCle) -> Section:
     """Une section paginée sur `cle` : ses colonnes, dans l'ordre, et le type de chacune."""
     return Section(requete, TriCompose(nom=f"export.{nom}", types=tuple(cle.values())), tuple(cle))
+
+
+def _du_foyer(table: str) -> Section:
+    """Une table du foyer, paginée sur l'empreinte de sa clé primaire (migration 0295)."""
+    return Section(
+        "select cle, item from public.mon_export_table(%s, %s, %s)",
+        TriCompose(nom=f"export.foyer.{table}", types=("texte",)),
+        ("cle",),
+        parametres=(table,),
+        du_foyer=True,
+    )
+
+
+PREFIXE_DU_FOYER: Final = "foyer."
 
 
 # L'ordre de l'index et du fichier assemblé par le front.
@@ -83,8 +103,16 @@ SECTIONS: Final = {
         id="uuid",
     ),
     "compte": Section("select item from public.mon_export_compte()"),
+    "reglages": Section("select item from public.mon_export_reglages()"),
+    **{f"{PREFIXE_DU_FOYER}{table}": _du_foyer(table) for table in HOUSEHOLD_TABLES},
 }
-INDEX: Final[LiteralString] = "select * from public.mon_export_index()"
+PERSONNELLES: Final = [nom for nom, section in SECTIONS.items() if not section.du_foyer]
+INDEX: Final[LiteralString] = (
+    "select i.*, (select count(*) from public.mon_export_reglages()) as reglages"
+    " from public.mon_export_index() i"
+)
+INDEX_DU_FOYER: Final[LiteralString] = "select section, total from public.mon_export_index_du_foyer()"
+A_UN_FOYER: Final[LiteralString] = "select public.current_household() is not null as a_un_foyer"
 
 
 @router.get(
@@ -92,8 +120,9 @@ INDEX: Final[LiteralString] = "select * from public.mon_export_index()"
     operation_id="get_my_export_index",
     summary="L'index de mes données",
     description=(
-        "Le droit d'accès complet : ce que la base garde de la personne, ni plus (rien d'une autre "
-        "personne, ni les données du foyer, qui ne sont pas les siennes) ni moins. L'index compte chaque "
+        "Le droit d'accès complet : ce que la base garde de la personne, ni plus (rien de personnel à une "
+        "autre personne) ni moins, puis une section `foyer.<table>` par table du foyer : ce que la personne "
+        "en lit dans l'appli, l'autre membre compris (aucune sans foyer). L'index compte chaque "
         "section ; le client lit ensuite chacune, page après page, et assemble le fichier. Il n'y a pas "
         "d'instantané entre les pages : une ligne écrite pendant le téléchargement peut manquer ou figurer. "
         "Exige une preuve de moins de 5 minutes."
@@ -119,16 +148,19 @@ async def index_de_l_export(
     await personne.curseur.execute(INDEX)
     comptes = await personne.curseur.fetchone()
     assert comptes is not None  # noqa: S101  # un `select` de fonction qui rend une ligne
+    await personne.curseur.execute(INDEX_DU_FOYER)
+    du_foyer = {ligne["section"]: ligne["total"] for ligne in await personne.curseur.fetchall()}
+    totaux = {nom: comptes[nom] for nom in PERSONNELLES}
+    if du_foyer:
+        totaux |= {f"{PREFIXE_DU_FOYER}{table}": du_foyer[table] for table in HOUSEHOLD_TABLES}
     exporte_le = request.app.state.horloge()
     response.headers["Content-Disposition"] = (
         f'attachment; filename="popote-mes-donnees-{jour_a_paris(exporte_le).isoformat()}.json"'
     )
     return IndexDExport(
         sections=[
-            SectionDExport(
-                name=nom, count=comptes[nom], href=request.url_for("lit_une_section", section=nom).path
-            )
-            for nom in SECTIONS
+            SectionDExport(name=nom, count=total, href=request.url_for("lit_une_section", section=nom).path)
+            for nom, total in totaux.items()
         ],
         exported_at=exporte_le,
         format_version=VERSION_DU_FORMAT,
@@ -141,20 +173,34 @@ async def index_de_l_export(
     summary="Une page d'une section de mes données",
     description=(
         "Une page complète, lue seule : en cas d'erreur, se redemande avec le même `cursor`, sans effet. "
-        "`sortie` et `compte` tiennent en une page. Un curseur altéré, ou d'une autre section, est un `400`."
+        "`sortie`, `compte` et `reglages` tiennent en une page. Une section du foyer n'existe pas sans "
+        "foyer. Un curseur altéré, ou d'une autre section, est un `400`."
     ),
     response_model=PageDExport,
     responses=reponses_erreur(400, 403, 404, 422),
 )
 async def lit_une_section(
     personne: PersonneDeLaSession,
-    section: Annotated[str, Path(description=f"Une section de l'index : {', '.join(SECTIONS)}.")],
+    section: Annotated[
+        str,
+        Path(
+            description=(
+                f"Une section de l'index : {', '.join(PERSONNELLES)}, "
+                "ou `foyer.<table>` pour une table du foyer."
+            )
+        ),
+    ],
     limit: Annotated[
         int, Query(ge=1, le=LIMITE_MAX, description="Éléments par page (500 par défaut et au plus).")
     ] = LIMITE_MAX,
     cursor: Annotated[str | None, Query(description="Curseur opaque rendu par la page précédente.")] = None,
 ) -> PageDExport:
     lecture = SECTIONS.get(section)
+    if lecture is not None and lecture.du_foyer:
+        await personne.curseur.execute(A_UN_FOYER)
+        ligne = await personne.curseur.fetchone()
+        if ligne is None or not ligne["a_un_foyer"]:
+            lecture = None
     if lecture is None:
         raise Probleme(404, "section_introuvable", "Cette section de l'export n'existe pas.")
     if lecture.tri is None:
@@ -168,7 +214,7 @@ async def lit_une_section(
         )
 
     apres = lire_curseur_compose(lecture.tri, cursor) or (None,) * len(lecture.colonnes_de_la_cle)
-    await personne.curseur.execute(lecture.requete, (*apres, limit + 1))
+    await personne.curseur.execute(lecture.requete, (*lecture.parametres, *apres, limit + 1))
     lignes = await personne.curseur.fetchall()
     suite = None
     if len(lignes) > limit:
