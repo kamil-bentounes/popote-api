@@ -341,3 +341,35 @@ class ApplianceDown(Sortie):
     outcome: Literal["applied", "already_done"] = Field(
         description="`already_done` : l'appareil était déjà indisponible ; rien n'a changé."
     )
+
+
+class FailedStep(Entree):
+    key: UUID = Field(
+        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    kind: Literal["failed"] = Field(description="« Raté » : l'étape est à refaire, ou son plat à laisser.")
+    step_id: str = Field(min_length=1, max_length=200, description="L'étape ratée, commencée.")
+    choice: Literal["redo", "drop"] = Field(
+        description="`redo` : la refaire ; `drop` : laisser tomber ses recettes, qui ne seront pas dressées."
+    )
+
+
+class StepFailed(Sortie):
+    step_id: str
+    choice: Literal["redo", "drop"]
+    redo: list[StepLeft] = Field(
+        description=(
+            "`redo` : l'étape ratée, puis celles qui en dépendent et étaient finies, en main ou au minuteur, "
+            "toutes à refaire, dans l'ordre du plan. Vide pour `drop`."
+        )
+    )
+    dropped_recipe_ids: list[UUID] = Field(
+        description="`drop` : les recettes retirées du menu, dans l'ordre du menu. Vide pour `redo`."
+    )
+    state: Literal["cooking", "to_store", "stopped"] = Field(
+        description=(
+            "`to_store` si plus rien ne reste à faire pour les recettes gardées ; `stopped` si aucune "
+            "ne reste."
+        )
+    )
+    finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
