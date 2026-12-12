@@ -39,7 +39,15 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
 - un maillon `reduit` dans la chaîne d'une tâche d'exactitude (`exactness`, obligatoire) ;
 - une tête de chaîne en aperçu sans maillon admis hors aperçu juste après ; un groupe d'équivalence coupé
   ou qui mêle deux niveaux ;
-- un délai de tâche de 25 s ou plus (le délai de la requête).
+- un délai de tâche de 25 s ou plus (le délai de la requête) ;
+- un maillon vers un modèle écarté (`candidate: false`, avec `excluded_because`) : il reste au catalogue
+  pour dire pourquoi il n'est pas choisi ;
+- un maillon dont le pire cas (entrée et sortie maximales de la tâche, ou de la variante qu'il déclare)
+  dépasse une de ses limites de jetons : le routeur le sauterait toujours ;
+- une entrée en lot (`batch`) sans prix en lot ; un maillon compté à la minute d'audio pour une tâche sans
+  `max_audio_seconds` ; un maillon d'un palier qui compte des neurones (Cloudflare, `limits` du
+  fournisseur) sans ses taux (`neurons`) ;
+- un plafond du jour (`caps`, par foyer) au-dessus de celui du mois.
 
 Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé
 dans `evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que
@@ -50,11 +58,68 @@ Une clé absente n'est jamais une erreur de chargement : son palier est « absen
 palier (une clé ne peut pas partir chez un autre fournisseur) ; les prix (micro-dollars par million de
 jetons) et les limites sont portés par le maillon, puisque le même modèle coûte 0 au palier gratuit.
 
+**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur
+maillon au moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`,
+les plafonds de 1 $ par jour et 15 $ par mois. **Aucun maillon n'est admis** : les admissions arrivent avec
+les rapports d'évaluation. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux
+jetons de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la
+minute, l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à
+l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour
+`repondre` au petit et au fort.
+
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
-(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier de `main`).
+(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
+comme la rupture du contrat).
+
+## Le protocole des modèles et le prix
+
+`ia/adaptateurs/base.py` est ce que le routeur sait d'un modèle, sans aucun SDK : l'appel (`Call`, en blocs
+neutres : texte, appel et résultat d'outil), le résultat (maillon servi, blocs, usage normalisé : entrée hors
+cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` (`stream`, `structure`,
+`transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
+message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
+`refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
+sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
+refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
+les seuls champs `ia_*` du journal, sans contenu.
+
+`ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
+le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
+pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
+estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
+
+## Le protocole des modèles et le prix
+
+`ia/adaptateurs/base.py` est ce que le routeur sait d'un modèle, sans aucun SDK : l'appel (`Call`, en blocs
+neutres : texte, appel et résultat d'outil), le résultat (maillon servi, blocs, usage normalisé : entrée hors
+cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` (`stream`, `structure`,
+`transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
+message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
+`refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
+sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
+refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
+les seuls champs `ia_*` du journal, sans contenu.
+
+`ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
+le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
+pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
+estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
 
 ## Ce qui ne sort pas
 
+- **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
+  (valeurs simples, énumérations de textes ou d'entiers, projections de même provenance) sous leur provenance
+  (`moi`, `foyer`, `autre`, `systeme`) ; une projection ouverte, dont un sérialiseur réécrit les valeurs, ou
+  qui déclare un UUID, un `dict` ou un modèle libre ne se définit pas. Les identifiants partent sous un alias
+  de tour (`r1`, `r2`…), le contenu d'autrui dans un bloc `<donnee origine="…">` où chaque chevron devient `‹`
+  (après NFKC, tronqué à 2000 caractères), les prénoms des membres sous un marqueur `⟦n1⟧` que le serveur
+  remet dans la réponse (un marqueur déjà écrit devient `[n1]`). Puis `GuardedClient`, le seul client que
+  tient le routeur, relit tout l'appel (consignes, messages, outils, leurs résultats et le schéma de réponse)
+  et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y trouve un UUID, même collé ou autrement
+  séparé, une adresse e-mail, un prénom de membre (accents, casse, tirets et invisibles ôtés ; un prénom d'une
+  lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son de la dictée n'a pas de texte à relire.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.

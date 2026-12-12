@@ -16,6 +16,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    NonNegativeFloat,
     NonNegativeInt,
     PositiveInt,
     StringConstraints,
@@ -55,6 +56,8 @@ class Capability(StrEnum):
     AUDIO = "audio"
     TOOLS = "tools"
     JSON = "json"
+    VOICE = "voice"
+    EMBEDDING = "embedding"
 
 
 class ReleaseStatus(StrEnum):
@@ -104,6 +107,12 @@ class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class Limit(_Closed):
+    unit: LimitUnit
+    window: LimitWindow
+    maximum: PositiveInt
+
+
 class Provider(_Closed):
     location: str
     keeps: str
@@ -112,6 +121,8 @@ class Provider(_Closed):
     active: bool
     data_classes: frozenset[DataClass]
     dated_classes: dict[DataClass, DatedSetting] = Field(default_factory=dict)
+    # Les limites partagées par tous les maillons du palier (le pool de neurones de Cloudflare).
+    limits: tuple[Limit, ...] = ()
 
 
 class Model(_Closed):
@@ -120,25 +131,40 @@ class Model(_Closed):
     # Vide : le modèle ne prend pas de niveau de réflexion.
     thinking_levels: tuple[ThinkingLevel, ...] = ()
     not_retired_before: date | None = None
+    # Au catalogue pour mémoire, sans maillon : `excluded_because` dit pourquoi.
+    candidate: bool = True
+    excluded_because: str | None = None
 
 
 class Prices(_Closed):
-    """En micro-dollars par million de jetons."""
+    """En micro-dollars par million de jetons, ou par minute d'audio."""
 
     input: NonNegativeInt
     cached_input: NonNegativeInt
     output: NonNegativeInt
+    batch_input: NonNegativeInt | None = None
+    batch_output: NonNegativeInt | None = None
+    audio_minute: NonNegativeInt | None = None
 
 
-class Limit(_Closed):
-    unit: LimitUnit
-    window: LimitWindow
-    maximum: PositiveInt
+class NeuronRates(_Closed):
+    """Les neurones de Cloudflare comptés par million de jetons, ou par minute d'audio."""
+
+    input: NonNegativeFloat | None = None
+    output: NonNegativeFloat | None = None
+    audio_minute: NonNegativeFloat | None = None
 
 
 class Link(_Closed):
     prices: Prices
     limits: tuple[Limit, ...] = ()
+    neurons: NeuronRates | None = None
+
+    @property
+    def per_minute(self) -> bool:
+        return self.prices.audio_minute is not None or (
+            self.neurons is not None and self.neurons.audio_minute is not None
+        )
 
 
 class Variant(_Closed):
@@ -154,6 +180,7 @@ class Task(_Closed):
     required_capabilities: frozenset[Capability]
     max_input_tokens: PositiveInt
     max_output_tokens: PositiveInt
+    max_audio_seconds: PositiveInt | None = None
     thinking: ThinkingLevel | None = None
     # Sous les 25 s de la requête qui l'attend.
     timeout_seconds: float = Field(gt=0, lt=25)
@@ -174,6 +201,8 @@ class ChainEntry(_Closed):
     variant: Name | None = None
     thinking: ThinkingLevel | None = None
     group: Name | None = None
+    # Appelé en lot (API Batch) : personne n'attend la réponse, le prix est moitié moindre.
+    batch: bool = False
     admission: Admission | None = None
 
 
@@ -184,6 +213,11 @@ class PresetChoice(_Closed):
 
 class Preset(_Closed):
     tasks: dict[Name, PresetChoice]
+
+
+class Caps(_Closed):
+    household_day_microusd: PositiveInt
+    household_month_microusd: PositiveInt
 
 
 def model_id_of(link: str) -> str:
@@ -203,6 +237,7 @@ class LlmConfig(_Closed):
     chains: dict[Name, tuple[ChainEntry, ...]]
     nodes: dict[Name, Name]
     presets: dict[PresetName, Preset] = Field(default_factory=dict)
+    caps: Caps
 
     def admitted_chain(self, task: str) -> tuple[ChainEntry, ...]:
         """Les maillons admis par un rapport, dans l'ordre ; un maillon pas encore admis est écarté."""
@@ -217,6 +252,8 @@ class LlmConfig(_Closed):
             *self._chain_errors(),
             *self._node_and_preset_errors(),
         ]
+        if self.caps.household_day_microusd > self.caps.household_month_microusd:
+            errors.append("plafonds : celui du jour dépasse celui du mois")
         if errors:
             raise ValueError("\n".join(errors))
         return self
@@ -230,6 +267,10 @@ class LlmConfig(_Closed):
                 errors.append(f"{model_id} : modèle « Covered » d'Anthropic, refusé")
             if model_id.startswith("gemini-4-") and ThinkingLevel.MINIMAL in model.thinking_levels:
                 errors.append(f"{model_id} : la réflexion minimal n'existe pas sur Gemini 4")
+            if not model.candidate and not model.excluded_because:
+                errors.append(f"{model_id} : un modèle écarté dit pourquoi")
+            if model.candidate and model.excluded_because is not None:
+                errors.append(f"{model_id} : une raison d'écart sans écart")
         return errors
 
     def _provider_errors(self) -> list[str]:
@@ -261,11 +302,19 @@ class LlmConfig(_Closed):
 
     def _link_errors(self) -> list[str]:
         errors = []
-        for link in self.links:
-            if tier_of(link) not in self.providers:
-                errors.append(f"{link} : palier inconnu")
-            if model_id_of(link) not in self.models:
-                errors.append(f"{link} : modèle inconnu")
+        for link_id, link in self.links.items():
+            tier = tier_of(link_id)
+            model = self.models.get(model_id_of(link_id))
+            if tier not in self.providers:
+                errors.append(f"{link_id} : palier inconnu")
+            elif link.neurons is None and any(
+                limit.unit == LimitUnit.NEURONS for limit in self.providers[ProviderTier(tier)].limits
+            ):
+                errors.append(f"{link_id} : son palier compte des neurones, le maillon n'en a pas les taux")
+            if model is None:
+                errors.append(f"{link_id} : modèle inconnu")
+            elif not model.candidate:
+                errors.append(f"{link_id} : le modèle {model_id_of(link_id)} est écarté")
         return errors
 
     def _chain_errors(self) -> list[str]:
@@ -293,14 +342,23 @@ class LlmConfig(_Closed):
         provider = self.providers[ProviderTier(tier_of(link))]
         model = self.models[model_id_of(link)]
         required = task.required_capabilities
+        worst_case = task.max_input_tokens + task.max_output_tokens
         if entry.variant is not None:
             variant = task.variants.get(entry.variant)
             if variant is None:
                 errors.append(f"{link} demande la variante inconnue {entry.variant}")
             else:
                 required = variant.required_capabilities
+                worst_case = variant.max_input_tokens + variant.max_output_tokens
         errors += [
             f"{link} n'a pas la capacité {capability}" for capability in sorted(required - model.capabilities)
+        ]
+        # Le routeur saute sans appel un maillon dont le reste est sous le pire cas : il ne servirait jamais.
+        errors += [
+            f"{link}, le pire cas de {worst_case} jetons dépasse sa limite "
+            f"de {limit.maximum} ({limit.window})"
+            for limit in self.links[link].limits
+            if limit.unit == LimitUnit.TOKENS and worst_case > limit.maximum
         ]
         if task.data_class not in provider.data_classes | provider.dated_classes.keys():
             errors.append(f"{link} n'admet pas {task.data_class}")
@@ -311,6 +369,11 @@ class LlmConfig(_Closed):
                 errors.append(f"{link} exige un niveau de réflexion écrit")
             elif thinking not in model.thinking_levels:
                 errors.append(f"{link} n'a pas la réflexion {thinking}")
+        prices = self.links[link].prices
+        if entry.batch and (prices.batch_input is None or prices.batch_output is None):
+            errors.append(f"{link} n'a pas de prix en lot")
+        if self.links[link].per_minute and task.max_audio_seconds is None:
+            errors.append(f"{link} se compte à la minute, la tâche n'a pas de durée maximale")
         if task.exactness and entry.admission is not None and entry.admission.level == AdmissionLevel.REDUCED:
             errors.append(f"tâche d'exactitude, {link} est admis en {AdmissionLevel.REDUCED}")
         return errors

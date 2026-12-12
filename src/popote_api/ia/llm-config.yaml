@@ -1,6 +1,6 @@
 # Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
 # Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
-config_version: 0.1.0
+config_version: 0.2.0
 
 # D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
 # dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
@@ -38,6 +38,9 @@ providers:
     human_review: false
     active: true
     data_classes: [D0, D1, D3]
+    # Gratuit jusqu'à 10 000 neurones par jour, partagés par toutes les tâches ; remis à zéro à 00:00 UTC.
+    limits:
+      - {unit: neurons, window: day, maximum: 10000}
     # L'avenant de traitement (lieu, transferts) n'est pas encore lu.
     dated_classes:
       D2: ia_cloudflare_dpa_lu_le
@@ -51,8 +54,451 @@ providers:
     active: false
     data_classes: [D0, D1, D2, D3, D5]
 
-models: {}
-links: {}
-tasks: {}
-chains: {}
-nodes: {}
+# Relevés du 14/11/2026 (plan, § 2 du routeur). Identifiants épinglés, jamais d'alias.
+models:
+  gemini-3.5-flash-lite:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    thinking_levels: [minimal, low, medium, high]
+  gemini-4-hydrogen:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    thinking_levels: [low, medium, high, xhigh]
+  # Bornes hautes de la qualité, mesurées sur 20 cas : hors chaînes.
+  gemini-4-argon:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    thinking_levels: [low, medium, high]
+  gemini-4-carbon:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    thinking_levels: [low, medium, high]
+  # Niveaux de réflexion non lus : aucun n'est envoyé.
+  gemini-3.1-flash-lite:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+  gemini-3.5-transcribe:
+    capabilities: [audio]
+    status: ga
+  gemini-3.8-flash-lite-tts:
+    capabilities: [voice]
+    status: ga
+  gemini-3.8-flash-tts:
+    capabilities: [voice]
+    status: ga
+  gemini-embedding-2:
+    capabilities: [embedding]
+    status: ga
+  gemini-3.8-flash:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    candidate: false
+    excluded_because: moins bon que gemini-3.5-flash-lite au banc d'outils et plus cher (C24)
+  gemini-3.7-flash:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    candidate: false
+    excluded_because: moins bon que gemini-3.5-flash-lite au banc d'outils et plus cher (C24)
+  gemini-3.6-flash:
+    capabilities: [vision, audio, tools, json]
+    status: ga
+    candidate: false
+    excluded_because: moins bon que gemini-3.5-flash-lite au banc d'outils et plus cher (C24)
+  gemini-3.1-pro-preview:
+    capabilities: [vision, audio, tools, json]
+    status: apercu
+    candidate: false
+    excluded_because: en aperçu, et moins bon que gemini-3.5-flash-lite au banc d'outils pour plus cher (C24)
+  # JSON strict, mais pas avec des outils ni en flux.
+  qwen/qwen3.8-27b:
+    capabilities: [tools, json]
+    status: apercu
+  openai/gpt-oss-120b:
+    capabilities: [tools, json]
+    status: ga
+  openai/gpt-oss-20b:
+    capabilities: [tools, json]
+    status: ga
+    candidate: false
+    excluded_because: ne tenait pas le schéma strict
+  whisper-large-v3:
+    capabilities: [audio]
+    status: ga
+  whisper-large-v3-turbo:
+    capabilities: [audio]
+    status: ga
+  "@cf/qwen/qwen3.8-27b":
+    capabilities: [vision, tools, json]
+    status: ga
+  "@cf/openai/whisper-large-v3-turbo":
+    capabilities: [audio]
+    status: ga
+
+# Prix en micro-dollars par million de jetons (ou par minute d'audio), au plus haut annoncé pour le 01/01/2027.
+# Un prix de cache non lu est compté plein.
+# Palier gratuit de Gemini : limites non publiées, 20 requêtes par jour et par modèle mesurées, plafond à 60 %.
+links:
+  gemini_gratuit/gemini-3.5-flash-lite:
+    prices: {input: 0, cached_input: 0, output: 0}
+    limits:
+      - {unit: requests, window: day, maximum: 12}
+  gemini_gratuit/gemini-3.1-flash-lite:
+    prices: {input: 0, cached_input: 0, output: 0}
+    limits:
+      - {unit: requests, window: day, maximum: 12}
+  gemini_payant/gemini-3.5-flash-lite:
+    prices: {input: 300000, cached_input: 30000, output: 2500000}
+  gemini_payant/gemini-4-hydrogen:
+    prices: {input: 1500000, cached_input: 75000, output: 7500000, batch_input: 750000, batch_output: 3750000}
+  gemini_payant/gemini-4-argon:
+    prices: {input: 4000000, cached_input: 4000000, output: 20000000}
+  gemini_payant/gemini-4-carbon:
+    prices: {input: 4000000, cached_input: 4000000, output: 20000000}
+  gemini_payant/gemini-3.5-transcribe:
+    prices: {input: 0, cached_input: 0, output: 0, audio_minute: 5000}
+  gemini_payant/gemini-3.8-flash-lite-tts:
+    prices: {input: 1000000, cached_input: 1000000, output: 12000000}
+  gemini_payant/gemini-3.8-flash-tts:
+    prices: {input: 1000000, cached_input: 1000000, output: 18000000}
+  gemini_payant/gemini-embedding-2:
+    prices: {input: 200000, cached_input: 200000, output: 0}
+  groq/qwen/qwen3.8-27b:
+    prices: {input: 0, cached_input: 0, output: 0}
+    limits: &groq_texte
+      - {unit: requests, window: minute, maximum: 30}
+      - {unit: requests, window: day, maximum: 1000}
+      - {unit: tokens, window: minute, maximum: 8000}
+      - {unit: tokens, window: day, maximum: 200000}
+  groq/openai/gpt-oss-120b:
+    prices: {input: 0, cached_input: 0, output: 0}
+    limits: *groq_texte
+  groq/whisper-large-v3:
+    prices: {input: 0, cached_input: 0, output: 0}
+    limits: &groq_audio
+      - {unit: requests, window: minute, maximum: 20}
+      - {unit: requests, window: day, maximum: 2000}
+      - {unit: audio_seconds, window: hour, maximum: 7200}
+      - {unit: audio_seconds, window: day, maximum: 28800}
+  groq/whisper-large-v3-turbo:
+    prices: {input: 0, cached_input: 0, output: 0}
+    limits: *groq_audio
+  cloudflare/@cf/qwen/qwen3.8-27b:
+    prices: {input: 0, cached_input: 0, output: 0}
+    neurons: {input: 40909, output: 290909}
+  cloudflare/@cf/openai/whisper-large-v3-turbo:
+    prices: {input: 0, cached_input: 0, output: 0}
+    neurons: {audio_minute: 46.63}
+
+# max_output_tokens compte la réflexion ; target_cost_microusd : le coût d'un appel au premier maillon payant, à froid
+# (preuves-ia/budget-ia.py). Délais sous les 25 s de la requête.
+tasks:
+  aiguillage:
+    data_class: D0
+    exactness: false
+    required_capabilities: [json]
+    max_input_tokens: 3000
+    max_output_tokens: 200
+    thinking: minimal
+    timeout_seconds: 5
+    target_cost_microusd: 830
+    result_cache: false
+  repas_dit:
+    data_class: D1
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 6000
+    max_output_tokens: 1000
+    thinking: low
+    timeout_seconds: 10
+    target_cost_microusd: 2927
+    result_cache: false
+  estimer:
+    data_class: D1
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 4000
+    max_output_tokens: 1200
+    thinking: low
+    timeout_seconds: 15
+    target_cost_microusd: 11250
+    result_cache: false
+  repondre_directe:
+    data_class: D1
+    exactness: false
+    required_capabilities: [tools]
+    max_input_tokens: 20000
+    max_output_tokens: 2500
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 3345
+    result_cache: false
+    variants:
+      # Groq ne tient pas le JSON strict avec des outils : le mode réduit répond sans.
+      sans_outil: {max_input_tokens: 5000, max_output_tokens: 600, required_capabilities: []}
+  repondre_outils:
+    data_class: D1
+    exactness: false
+    required_capabilities: [tools]
+    max_input_tokens: 20000
+    max_output_tokens: 2500
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 15975
+    result_cache: false
+  resumer:
+    data_class: D1
+    exactness: false
+    required_capabilities: []
+    max_input_tokens: 4000
+    max_output_tokens: 800
+    thinking: low
+    timeout_seconds: 15
+    target_cost_microusd: 2037
+    result_cache: false
+  aider:
+    data_class: D1
+    exactness: false
+    required_capabilities: []
+    max_input_tokens: 8000
+    max_output_tokens: 1000
+    thinking: low
+    timeout_seconds: 15
+    target_cost_microusd: 3550
+    result_cache: false
+  declarer_charges:
+    data_class: D1
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 8000
+    max_output_tokens: 1500
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 13725
+    result_cache: false
+  lire_recette_texte:
+    data_class: D1
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 8000
+    max_output_tokens: 2500
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 21000
+    result_cache: true
+    variants:
+      # Sous les 8 000 jetons par minute de Groq.
+      court: {max_input_tokens: 5000, max_output_tokens: 2500, required_capabilities: [json]}
+  lire_recette_photo:
+    data_class: D2
+    exactness: true
+    required_capabilities: [vision, json]
+    max_input_tokens: 4000
+    max_output_tokens: 3000
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 21600
+    result_cache: true
+  lire_ticket:
+    data_class: D2
+    exactness: true
+    required_capabilities: [vision, json]
+    max_input_tokens: 5000
+    max_output_tokens: 1600
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 14250
+    result_cache: true
+  lire_etiquette:
+    data_class: D2
+    exactness: true
+    required_capabilities: [vision, json]
+    max_input_tokens: 3000
+    max_output_tokens: 1000
+    thinking: low
+    timeout_seconds: 15
+    target_cost_microusd: 8550
+    result_cache: true
+  lire_frigo:
+    data_class: D2
+    exactness: true
+    required_capabilities: [vision, json]
+    max_input_tokens: 4000
+    max_output_tokens: 1500
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 12000
+    result_cache: true
+  inventer:
+    data_class: D1
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 3000
+    max_output_tokens: 4000
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 25950
+    result_cache: false
+  remplacer:
+    data_class: D1
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 2000
+    max_output_tokens: 1000
+    thinking: low
+    timeout_seconds: 10
+    target_cost_microusd: 6750
+    result_cache: false
+  extraire_filtres:
+    data_class: D1
+    exactness: false
+    required_capabilities: [json]
+    max_input_tokens: 2000
+    max_output_tokens: 300
+    thinking: minimal
+    timeout_seconds: 5
+    target_cost_microusd: 735
+    result_cache: false
+  classer_operations:
+    data_class: D4
+    exactness: true
+    required_capabilities: [json]
+    max_input_tokens: 4000
+    max_output_tokens: 1000
+    thinking: low
+    timeout_seconds: 20
+    target_cost_microusd: 4200
+    result_cache: false
+  transcrire:
+    data_class: D3
+    exactness: true
+    required_capabilities: [audio]
+    max_input_tokens: 2000
+    max_output_tokens: 500
+    max_audio_seconds: 60
+    timeout_seconds: 15
+    target_cost_microusd: 2083
+    result_cache: false
+  parler:
+    data_class: D1
+    exactness: false
+    required_capabilities: [voice]
+    max_input_tokens: 500
+    max_output_tokens: 1500
+    timeout_seconds: 10
+    target_cost_microusd: 6075
+    result_cache: false
+
+# Du meilleur au moins bon (§ 4 du routeur). Aucun maillon n'est admis : les admissions arrivent avec les rapports
+# d'évaluation, et une chaîne sans maillon admis rend la phrase d'impossibilité de sa tâche.
+chains:
+  aiguillage:
+    - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
+    - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: cloudflare/@cf/qwen/qwen3.8-27b}
+  repas_dit:
+    - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
+    - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-4-hydrogen}
+  estimer:
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  repondre_directe:
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: cloudflare/@cf/qwen/qwen3.8-27b}
+    - {link: groq/qwen/qwen3.8-27b, variant: sans_outil, group: groq_petits_textes}
+    - {link: groq/openai/gpt-oss-120b, variant: sans_outil, group: groq_petits_textes}
+    - {link: gemini_gratuit/gemini-3.1-flash-lite}
+  repondre_outils:
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: cloudflare/@cf/qwen/qwen3.8-27b}
+  resumer:
+    - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
+    - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  aider:
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-4-hydrogen}
+  declarer_charges:
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  lire_recette_texte:
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: groq/qwen/qwen3.8-27b, variant: court, group: groq_petits_textes}
+    - {link: groq/openai/gpt-oss-120b, variant: court, group: groq_petits_textes}
+    - {link: cloudflare/@cf/qwen/qwen3.8-27b}
+  # Photos : jamais Groq ni le palier gratuit (classe D2).
+  lire_recette_photo: &photo
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+    - {link: cloudflare/@cf/qwen/qwen3.8-27b}
+  lire_ticket: *photo
+  lire_etiquette: *photo
+  lire_frigo: *photo
+  inventer:
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  remplacer:
+    - {link: gemini_payant/gemini-4-hydrogen}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  extraire_filtres:
+    - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
+    - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
+    - {link: gemini_gratuit/gemini-3.5-flash-lite}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  # Libellés bancaires (D4) : Google payant seul, en lot le soir.
+  classer_operations:
+    - {link: gemini_payant/gemini-4-hydrogen, batch: true}
+    - {link: gemini_payant/gemini-3.5-flash-lite}
+  transcrire:
+    - {link: groq/whisper-large-v3, group: whisper}
+    - {link: groq/whisper-large-v3-turbo, group: whisper}
+    - {link: gemini_payant/gemini-3.5-transcribe}
+    - {link: cloudflare/@cf/openai/whisper-large-v3-turbo}
+  # La voix de l'appareil prend le relais : elle ne tombe jamais.
+  parler:
+    - {link: gemini_payant/gemini-3.8-flash-lite-tts}
+    - {link: gemini_payant/gemini-3.8-flash-tts}
+
+# Les noms de nœuds des plans d'API voisins ne changent pas.
+nodes:
+  cuisiner_lire: lire_recette_texte
+  cuisiner_inventer: inventer
+  cuisiner_filtres: extraire_filtres
+  cuisiner_ticket: lire_ticket
+
+# Le premier maillon d'une tâche selon le réglage du foyer ; la chaîne de repli ne change pas (§ 11).
+presets:
+  # Le payant en dernier : le mode réduit devient permanent pour répondre avec des données.
+  econome:
+    tasks:
+      repondre_outils: {first: gemini_gratuit/gemini-3.5-flash-lite}
+  # Les chaînes telles qu'écrites.
+  equilibre:
+    tasks: {}
+  # Le fort en tête, réflexion medium ; au-delà du plafond de 15 $ par mois, il ne se choisit pas.
+  qualite:
+    tasks:
+      repondre_directe: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      repondre_outils: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      inventer: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      lire_recette_texte: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      lire_recette_photo: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      lire_ticket: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      lire_etiquette: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+      lire_frigo: {first: gemini_payant/gemini-4-hydrogen, thinking: medium}
+
+# Par foyer : 1,00 $ par jour (de 6 h à 6 h, Paris), 15 $ par mois.
+caps:
+  household_day_microusd: 1000000
+  household_month_microusd: 15000000
