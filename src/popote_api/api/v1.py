@@ -7,6 +7,7 @@ routeur, et s'écrivent dans la liste blanche de `tests/unit/test_routes_fermees
 from fastapi import APIRouter
 
 from popote_api.api import (
+    aliments,
     appareils,
     aujourdhui,
     budget_banque,
@@ -36,6 +37,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     aujourdhui.router,
     repas.router,
     choses.router,
+    aliments.router,
+    aliments.routeur_de_l_apprentissage,
     foyer.router,
     appareils.router,
     push_abonnements.routeur_de_la_configuration,

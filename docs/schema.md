@@ -646,3 +646,16 @@ ne reprennent pas la part. `tg_portion_journal` note désormais `remise` quand u
 mangée) : le jour de décongélation affiché reste le bon. Verrous : les parts par identifiant, puis les cases par
 identifiant (l'ordre de `choisir_un_repas`) ; l'annulation prend les parts, puis le « Jeté ». `security definer`,
 exécutables par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Apprendre un aliment (migration 0240, parcours « Aujourd'hui » A10a)
+
+Aucune table neuve : `public.apprend_un_aliment(p_id, p_name, p_basis, p_kcal, p_protein_g, p_carb_g, p_fat_g, p_fiber_g,
+p_portion_g, p_unit, p_source)` écrit dans `aliment` (0124). `per_portion` ramène chaque valeur à 100 g
+(`round(valeur * 100 / portion, 1)`) ; sans `p_portion_g`, l'aliment se compte au gramme (`unite = 'g'`, `unite_g = 1`),
+avec, à l'unité `p_unit` (`portion` par défaut, jamais `g`) qui pèse `p_portion_g`. `kcal` et protéines obligatoires, les
+autres valeurs à 0 si absentes ; `source` `main` ou `etiquette`. `insert … on conflict do nothing` : le même `id` rend
+l'aliment s'il est du foyer au même contenu, sinon `identifiant_deja_utilise` (le même statut pour un `id` d'un autre foyer) ;
+un nom déjà pris (`aliment_label_unique`) rend l'existant au même contenu, sinon `aliment_existe` avec lui. Le contenu : nom
+comparable, valeurs pour 100 g, unité et poids (pas la source). Rend `{status, created, food}` ; refus `aucun_foyer`,
+`donnees_invalides`. `security definer` (voir l'`id` d'un autre foyer), exécutable par `authenticated` seul. Retour
+arrière : en tête de la migration.

@@ -361,6 +361,44 @@ def _jete_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _aliments_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [a["id"] for a in reponse.json()["items"]] == [str(monde.aliment)]
+
+
+def _aliments_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.aliment) not in reponse.text
+
+
+def _le_yaourt_rejoue(monde: Monde) -> dict[str, Any]:
+    """L'aliment de mon foyer, renvoyé sous son `id` et avec son contenu : un rejeu."""
+    return {
+        "id": str(monde.aliment),
+        "name": "Yaourt nature",
+        "basis": "per_100g",
+        "kcal": 80,
+        "protein_g": 8,
+        "portion_g": 100,
+        "unit": "pot",
+        "source": "manual",
+    }
+
+
+def _yaourt_rejoue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.aliment)
+
+
+def _identifiant_pris_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'`id` d'un aliment d'un autre foyer : le même refus qu'un `id` pris chez soi, rien de l'aliment.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "identifiant_deja_utilise")
+    assert "food" not in reponse.json()
+    assert "Yaourt" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [r["id"] for r in reponse.json()["items"]] == [str(monde.regle)]
@@ -779,6 +817,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/chore-resolutions/{monde.jete}/cancellations",
         _jete_annule_chez_moi,
         _jete_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/foods"): Cas(
+        lambda _: "/api/v1/foods", _aliments_chez_moi, _aliments_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/foods"): Cas(
+        lambda _: "/api/v1/foods",
+        _yaourt_rejoue_chez_moi,
+        _identifiant_pris_chez_un_autre_foyer,
+        _le_yaourt_rejoue,
         avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/me/budget"): Cas(
