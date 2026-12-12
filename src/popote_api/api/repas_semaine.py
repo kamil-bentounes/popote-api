@@ -82,7 +82,7 @@ MOVE_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "repas_note": (409, "L'un des repas est noté, ou « pas là »."),
 }
 # Ce que la base rend avec le refus, tel quel dans le problème.
-REFUSAL_FIELDS: Final = ("person_ids", "dish_id", "due_on")
+REFUSAL_FIELDS: Final = ("person_ids", "dish_id", "due_on", "parts")
 
 
 @router.get(

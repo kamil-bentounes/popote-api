@@ -5,14 +5,15 @@ libellé d'« Autre chose ». Le front compose les phrases (« Tu as mangé les 
 """
 
 from datetime import date
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from popote_api.domain.moment import Repas
-from popote_api.errors import ProblemDetails
+from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.plats import FATE_DESCRIPTION, IneligiblePortion, MealOffer, PortionFate
 from popote_api.schemas.semaine import SlotDish, WeekPatch
 
 
@@ -58,6 +59,17 @@ class CatchUpAnswer(Entree):
         description="« Oui, mangé » (le plat prévu), « Rien », « Je ne sais plus ». « Autre chose » se note "
         "par `POST /me/meal-entries` ou `POST /members/{person_id}/meal-entries`."
     )
+    part_fate: PortionFate | None = Field(
+        None,
+        description=f"Pour « Rien » seulement. {FATE_DESCRIPTION} Nul : la part prévue attend sa réponse "
+        "(`POST /parts/{portion_id}/fates`).",
+    )
+
+    @model_validator(mode="after")
+    def _fate_with_nothing(self) -> Self:
+        if self.part_fate is not None and self.answer != "nothing":
+            raise ValeurRefusee("Le devenir de la part ne se dit qu'avec « Rien ».")
+        return self
 
 
 class CatchUpAnswered(Sortie):
@@ -66,6 +78,10 @@ class CatchUpAnswered(Sortie):
         description="Les deux repas du jour sont notés : mangé, autre chose ou rien ; jamais après "
         "« je ne sais plus »."
     )
+    release_offer: MealOffer | None = Field(
+        description="Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa "
+        "date ; nulle sinon, et pour `already_done`."
+    )
     week_patch: WeekPatch
 
 
@@ -73,6 +89,9 @@ class ProblemeDuRattrapage(ProblemDetails, Sortie):
     """Un `409` porte la semaine relue, à montrer sans relire."""
 
     week_patch: WeekPatch | None = Field(
-        None, description="Pour `semaine_changee`, `repas_note` et `plus_de_part`."
+        None, description="Pour `semaine_changee`, `repas_note`, `plus_de_part` et `part_non_eligible`."
     )
     dish_id: UUID | None = Field(None, description="Pour `plus_de_part` : le plat qui n'a plus de part.")
+    parts: list[IneligiblePortion] | None = Field(
+        None, description="Pour `part_non_eligible` : la part prévue, et pourquoi elle refuse `part_fate`."
+    )

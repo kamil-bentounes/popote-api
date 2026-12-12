@@ -15,6 +15,7 @@ from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Chore, Fridge, Journey, MealRow, Streak, Week
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.plats import FATE_DESCRIPTION, IneligiblePortion, MealOffer, PortionFate
 from popote_api.schemas.valeurs import SANS_CONTROLE, au_dixieme, sans_controle
 
 LIGNES_MAX: Final = 20
@@ -107,6 +108,11 @@ class NewMealEntry(Entree):
         max_length=LIGNES_MAX,
         description="Au plus une ligne `planned_dish` ou `stock_dish`.",
     )
+    part_fate: PortionFate | None = Field(
+        None,
+        description=f"{FATE_DESCRIPTION} Pris seulement quand la saisie note le repas sans manger sa part "
+        "prévue, ignoré sinon ; nul : la part attend sa réponse (`POST /parts/{portion_id}/fates`).",
+    )
 
     @model_validator(mode="after")
     def _un_plat_au_plus(self) -> Self:
@@ -167,6 +173,10 @@ class MealEntryNoted(Sortie):
         description="Nulle quand toutes les lignes sont `already_noted` : aucune saisie, rien à annuler."
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
+    release_offer: MealOffer | None = Field(
+        description="Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa "
+        "date ; nulle sinon, et au rejeu."
+    )
     patch: MealPatchWithOutcome
 
 
@@ -197,3 +207,6 @@ class ProblemeDuRepas(ProblemDetails, Sortie):
     """Un `409` du repas rend l'état à jour : le front le fusionne et propose de nouveau, sans relecture."""
 
     today: MealPatch | None = Field(None, description="Absent pour `requete_en_cours`.")
+    parts: list[IneligiblePortion] | None = Field(
+        None, description="Pour `part_non_eligible` dû à `part_fate` : la part prévue, et pourquoi."
+    )

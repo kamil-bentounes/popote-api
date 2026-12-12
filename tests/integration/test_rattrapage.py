@@ -291,6 +291,42 @@ async def test_le_plat_parti_est_un_409_plus_de_part_avec_le_plat(foyer: Foyer) 
     assert "week_patch" in reponse.json()
 
 
+async def test_rien_avec_la_part_au_frigo_offre_le_prochain_repas_vide_sans_devenir_elle_attend(
+    foyer: Foyer,
+) -> None:
+    hier, avant_hier = foyer.il_y_a(1), foyer.il_y_a(2)
+    lasagnes, gratin = foyer.part("Lasagnes aux légumes", dans=3), foyer.part("Gratin dauphinois", dans=3)
+    au_frigo = reponse_a(foyer, hier, foyer.case(foyer.sam, hier, lasagnes), "nothing", part_fate="fridge")
+    sans_devenir = reponse_a(foyer, avant_hier, foyer.case(foyer.sam, avant_hier, gratin), "nothing")
+
+    offerte = await foyer.repond(foyer.sam, au_frigo)
+    attend = await foyer.repond(foyer.sam, sans_devenir)
+
+    assert offerte.status_code == 201, offerte.text
+    assert offerte.json()["release_offer"]["portion_id"] == str(lasagnes)
+    assert offerte.json()["release_offer"]["person_id"] == str(foyer.sam)
+    assert attend.json()["release_offer"] is None
+    assert foyer.etat_de_la_case(foyer.sam, hier) == ("saute", None, False)
+    assert foyer.fabrique.admin.execute(
+        "select portion_id from public.part_fate_pending where household_id = %s", (foyer.foyer,)
+    ).fetchall() == [(gratin,)]
+
+
+async def test_rien_avec_une_part_sortie_au_congelateur_est_un_409_part_non_eligible(foyer: Foyer) -> None:
+    hier = foyer.il_y_a(1)
+    curry = foyer.part("Curry de pois chiches", dans=1, etat="decongelee")
+    foyer.fabrique.admin.execute("update public.portion set taken_out_on = %s where id = %s", (hier, curry))
+    version = foyer.case(foyer.sam, hier, curry)
+
+    reponse = await foyer.repond(foyer.sam, reponse_a(foyer, hier, version, "nothing", part_fate="freezer"))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["parts"] == [{"portion_id": str(curry), "reason": "taken_out"}]
+    assert "week_patch" in reponse.json()
+    assert foyer.etat_de_la_case(foyer.sam, hier) == ("prevu", curry, False)
+    assert foyer.saisies(foyer.sam) == []
+
+
 async def test_un_repas_a_venir_ou_de_plus_de_sept_jours_est_un_422_cible_impossible(foyer: Foyer) -> None:
     demain = foyer.aujourdhui() + timedelta(days=1)
 
@@ -303,7 +339,13 @@ async def test_un_repas_a_venir_ou_de_plus_de_sept_jours_est_un_422_cible_imposs
 
 @pytest.mark.parametrize(
     "ecart",
-    [{"answer": "something_else"}, {"slot_version": -1}, {"meal": "rest"}, {"part_fate": "keep"}],
+    [
+        {"answer": "something_else"},
+        {"slot_version": -1},
+        {"meal": "rest"},
+        {"part_fate": "keep"},
+        {"part_fate": "trash"},
+    ],
 )
 async def test_un_corps_hors_contrat_est_un_422(foyer: Foyer, ecart: dict[str, Any]) -> None:
     reponse = await foyer.repond(foyer.sam, reponse_a(foyer, foyer.il_y_a(1), 0, "skip") | ecart)

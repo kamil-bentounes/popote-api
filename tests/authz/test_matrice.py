@@ -491,6 +491,16 @@ def _part_pas_sortie_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
 
 
+def _ma_part_a_la_poubelle(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "version": 1, "fate": "trash"}
+
+
+def _part_sans_question_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma part n'attend aucune réponse : la route l'a lue, et rend la fiche de mon plat.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
+
+
 def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
     assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
@@ -1431,6 +1441,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _part_retiree_chez_moi,
         _part_d_un_autre_foyer_introuvable,
         corps=_ma_part_en_moins,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/parts/{portion_id}/fates"): Cas(
+        lambda monde: f"/api/v1/parts/{monde.part}/fates",
+        _part_sans_question_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_a_la_poubelle,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/gestures/{gesture_id}/cancellations"): Cas(

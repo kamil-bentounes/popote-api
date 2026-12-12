@@ -615,7 +615,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
-    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb)": set(),
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)": set(),
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
@@ -623,6 +623,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.jour_complet(uuid, uuid, date, timestamptz)": set(),
     "public.repas_a_rattraper_de(uuid)": {"authenticated"},
     "public.rattrape_un_repas(uuid, uuid, date, text, integer, text)": {"authenticated"},
+    # Le devenir d'une part prévue qu'on ne mange pas (0288, D20).
+    "private.decide_du_devenir(uuid, uuid, date, text, text, timestamptz)": set(),
+    "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb, text)": {"authenticated"},
+    "public.rattrape_un_repas(uuid, uuid, date, text, integer, text, text)": {"authenticated"},
+    "public.repond_a_une_part(uuid, uuid, integer, text)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

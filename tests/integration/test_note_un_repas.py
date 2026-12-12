@@ -94,12 +94,12 @@ class Repas:
             )
         return ids
 
-    def case(self, meal: str, state: str, portion: UUID | None) -> None:
+    def case(self, meal: str, state: str, portion: UUID | None, *, jour: date | None = None) -> None:
         self.fabrique.admin.execute(
             "insert into public.meal_slot"
             " (household_id, user_profile_id, day, meal, state, portion_id, eaten_at)"
             " values (%s, %s, %s, %s, %s, %s, case when %s = 'mange' then now() end)",
-            (self.foyer, self.sam, self.jour, meal, state, portion, state),
+            (self.foyer, self.sam, jour or self.jour, meal, state, portion, state),
         )
 
     def yaourt(self) -> UUID:
@@ -194,7 +194,8 @@ async def test_le_mange_du_diner_prevu_rend_201_la_saisie_ses_lignes_et_le_morce
     assert reponse.status_code == 201
     assert reponse.headers["location"] == f"/api/v1/me/meal-entries/{entree}"
     corps = reponse.json()
-    assert corps.keys() == {"entry", "lines", "patch"}
+    assert corps.keys() == {"entry", "lines", "patch", "release_offer"}
+    assert corps["release_offer"] is None
     assert corps["entry"] == {
         "id": str(entree),
         "version": 1,
@@ -352,6 +353,45 @@ async def test_un_plat_du_stock_qui_n_a_plus_que_des_parts_a_jeter_rend_409_part
     reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_du_stock("Chili")))
 
     assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_autre_chose_avec_la_part_prevue_au_frigo_offre_un_repas_vide_a_la_poubelle_la_jette(
+    repas: Repas,
+) -> None:
+    hier, avant_hier = repas.jour - timedelta(days=1), repas.jour - timedelta(days=2)
+    lasagnes, gratin = repas.parts(LASAGNES, 2)
+    repas.case("diner", "prevu", lasagnes, jour=hier)
+    repas.case("diner", "prevu", gratin, jour=avant_hier)
+
+    au_frigo = await repas.note(repas.sam, saisie(hier, "dinner", libre()) | {"part_fate": "fridge"})
+    a_la_poubelle = await repas.note(
+        repas.sam, saisie(avant_hier, "dinner", libre()) | {"part_fate": "trash"}
+    )
+
+    assert au_frigo.status_code == 201, au_frigo.text
+    assert au_frigo.json()["release_offer"]["portion_id"] == str(lasagnes)
+    assert au_frigo.json()["release_offer"]["person_id"] == str(repas.sam)
+    assert repas.etat(lasagnes) == "au_frais"
+    assert a_la_poubelle.json()["release_offer"] is None
+    assert repas.etat(gratin) == "jetee"
+
+
+async def test_autre_chose_avec_une_part_sortie_au_congelateur_rend_409_part_non_eligible(
+    repas: Repas,
+) -> None:
+    hier = repas.jour - timedelta(days=1)
+    (curry,) = repas.parts("Curry de pois chiches", 1)
+    repas.fabrique.admin.execute(
+        "update public.portion set state = 'decongelee', taken_out_on = %s where id = %s", (hier, curry)
+    )
+    repas.case("diner", "prevu", curry, jour=hier)
+
+    reponse = await repas.note(repas.sam, saisie(hier, "dinner", libre()) | {"part_fate": "freezer"})
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["parts"] == [{"portion_id": str(curry), "reason": "taken_out"}]
     assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
     assert repas.saisies(repas.sam) == 0
 
@@ -523,6 +563,7 @@ async def test_un_caractere_de_controle_ailleurs_est_un_422_jamais_une_erreur_de
             "dinner",
             {"type": "food", "food_id": str(uuid4()), "quantity": {"amount": 12.25, "unit": "g"}},
         ),
+        lambda jour, portion: saisie(jour, "dinner", libre()) | {"part_fate": "keep"},
     ],
     ids=[
         "aucune ligne",
@@ -533,6 +574,7 @@ async def test_un_caractere_de_controle_ailleurs_est_un_422_jamais_une_erreur_de
         "petit-dejeuner",
         "demi-pot",
         "au centieme de gramme",
+        "devenir inconnu",
     ],
 )
 async def test_un_corps_hors_contrat_rend_422_sans_rien_ecrire(
