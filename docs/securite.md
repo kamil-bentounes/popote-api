@@ -705,6 +705,19 @@ Une application par environnement chez Enable Banking (bac à sable, essai, prod
 lit rien de la prod. Le jeton dure 300 s, gardé 240 s, `iat` reculé de 10 s ; la clé, le jeton et l'identifiant
 d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un journal.
 
+#### La clé des notifications push (`src/popote_api/push/`, plan push N8)
+
+Posée sur l'essai par `ops/pose-les-cles-push.sh` (jamais affichée, jamais écrite sur le disque ; de la publique,
+le script ne montre que 8 caractères). Il éprouve d'abord, sur un conteneur jetable, que le `PATCH` des secrets
+complète la collection au lieu de la remplacer. Ensuite il relit les empreintes des autres secrets, et il refuse un
+conteneur dont `POPOTE_ENV` n'est pas `essai`.
+
+| Secret | Propriétaire | Objet | Échéance | Rotation |
+|---|---|---|---|---|
+| `POPOTE_VAPID_PRIVATE_KEY` (avec `POPOTE_VAPID_PUBLIC_KEY`, non secrète) | le propriétaire | signe les envois de push de l'essai (VAPID, RFC 8292) | 12 mois | `pose-les-cles-push.sh --tourne` : nouvelle paire ; les abonnements pris avec l'ancienne sont refusés par le service de push jusqu'au réabonnement du front à l'ouverture (N11) ; aucune donnée ne dépend d'elle |
+
+Une paire par environnement : celle de la prod est posée au jour J, avec ses propres variables.
+
 ### 7.5 Chaîne d'approvisionnement
 
 - Versions figées (`uv.lock`, `package-lock.json`), mises à jour hebdomadaires automatiques et relues ;
@@ -1974,6 +1987,23 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - Tests : `tests/e2e_api/test_aujourdhui.py` (le scénario de bout en bout sur la pile locale) ; dans `tests/integration/`,
   `test_saisie_sql.py`, `test_today.py`, `test_note_un_repas.py`, `test_course_derniere_part.py`, `test_annuler_une_saisie.py`,
   `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py`, `test_export_http.py` ; `tests/authz/test_matrice.py`.
+
+### 4.43 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+
+- **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
+  davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
+  session d'une autre personne ne se lit pas (`hands_free` vaut faux) et ne se règle pas (`session_inconnue`, `401` côté HTTP).
+- **Clés fermées** : un `case` dans chaque fonction ; toute autre clé (« Montrer le prénom », « Par mail », une clé d'appareil envoyée à la
+  personne ou l'inverse) rend `preference_inconnue` sans rien écrire, `404 preference_introuvable` côté HTTP. Une clé hors de
+  `[a-z0-9_]{1,64}` est refusée en `422` avant la base (un octet nul ferait échouer psycopg en `500`). Le corps est `{enabled}`
+  strict : ni `"true"` ni `1`, aucun autre champ.
+- **Concurrence avec l'effacement** : les écritures prennent le verrou de la personne (`private.verrouille_la_personne`), puis la session
+  vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
+  écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
+  `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
+  part avec la session.
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
 
 ### 4.44 Les fonctions d'un type de notification, exécutées par nom (Foyer et réglages G12, migration 0297)
 
