@@ -422,6 +422,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_regle(uuid, bigint)": {"popote_api"},
     "private.ia_reserve_expirees()": set(),
     "private.efface_ia_quota(uuid)": set(),
+    # La trace des appels (0311, I4d) : écrire à `popote_api` seul ; le départ et la purge, à personne.
+    "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
+    " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
+    "private.efface_ia_appel(uuid)": set(),
+    "private.ia_appel_purge()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.

@@ -61,6 +61,8 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Réserver et régler le quota de l'assistant : des fonctions réservées à `popote_api`, qui ne
     # rendent aucune donnée d'un membre (I4a).
     "ia/quota.py",
+    # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
+    "ia/trace.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
