@@ -310,3 +310,27 @@ class SubstitutedLine(Sortie):
     ready_sessions: list[UUID] = Field(
         description="Les sessions que le remplaçant, déjà au placard, a rendues prêtes."
     )
+
+
+class AtHomeLine(Sortie):
+    outcome: Literal["at_home", "already_done"] = Field(
+        description="`already_done` : la ligne était déjà dans « Déjà chez toi » ; rien n'a changé."
+    )
+    ready_sessions: list[UUID] = Field(description="Les sessions que ce geste a rendues prêtes.")
+    shopping_list: ShoppingList
+
+
+class ShoppingCompletion(Entree):
+    mode: Literal["have_them", "keep_them", "remove"] = Field(
+        description="Pour les articles qui restent à la session : `have_them` « Je les ai déjà », "
+        "`keep_them` « Je repasserai », `remove` « Enlève-les »."
+    )
+
+
+class FinishedShopping(Sortie):
+    state: Literal["menu", "shopping", "ready"] = Field(description="L'état de la session après le choix.")
+    blocking: list[str] = Field(
+        description="Les lignes qui retiennent encore la session : un ingrédient qui compte (ou, pour "
+        "`keep_them`, une ligne déjà prise en partie). L'écran pose pour chacune la question de « Pas "
+        "trouvé »."
+    )

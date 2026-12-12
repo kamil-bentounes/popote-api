@@ -424,6 +424,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_sort_du_placard(text, integer)": {"authenticated"},
     "public.cuisiner_pas_trouve(text, text, integer)": {"authenticated"},
     "public.cuisiner_remplace(text, uuid, integer)": {"authenticated"},
+    "public.cuisiner_finit_les_courses(uuid, text)": {"authenticated"},
+    "public.cuisiner_en_ai(text, integer)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),

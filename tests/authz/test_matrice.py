@@ -72,6 +72,7 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     recette: UUID  # une recette privée du foyer de `moi`
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
+    cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
 
 
 @dataclass(frozen=True)
@@ -521,6 +522,24 @@ def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "remplacant_refuse"
     assert monde.ligne in reponse.text
+
+
+def _ligne_pas_une_recette_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : ajoutée à la main, aucune recette ne la demande.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "pas_une_recette"
+    assert monde.ligne in reponse.text
+
+
+def _courses_finies(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["blocking"] == []
+
+
+def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "session_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -1118,6 +1137,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/at-home"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home",
+        _ligne_pas_une_recette_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/shopping-completions"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/shopping-completions",
+        _courses_finies,
+        _session_de_cuisine_introuvable,
+        lambda _: {"mode": "have_them"},
+        avec_cle_d_idempotence=True,
+    ),
 }
 
 
@@ -1218,6 +1250,17 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Une session de cuisine du foyer de `moi`, au menu, sans équipage."""
+    session = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_session (id, household_id, target_servings, created_on)"
+        " values (%s, %s, 4, current_date)",
+        (session, moi.foyer_id),
+    )
+    return session
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -1260,6 +1303,7 @@ def monde(fabrique: Fabrique) -> Monde:
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
         ligne=ligne,
+        cuisine=_session_de_cuisine(fabrique, moi),
     )
 
 

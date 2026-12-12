@@ -8,8 +8,9 @@ clé d'idempotence : le rejouer rend `already_done`. La réponse porte la liste,
 relire.
 
 `DELETE /api/v1/shopping-lines/{line_key}` retire la ligne (`public.cuisiner_retire_une_ligne`, 0377) ; un
-article qu'une recette demande ne se retire pas, la réponse nomme ces recettes. `PUT …/recurring` pose ou
-enlève « Le remettre à chaque fois » (`public.cuisiner_remet_a_chaque_fois`, 0377).
+article qu'une recette demande ne se retire pas, la réponse nomme ces recettes, et l'écran demande de les
+retirer du menu ou, sinon, dit « Non, j'en ai » par `PUT …/at-home` (`public.cuisiner_en_ai`, 0380).
+`PUT …/recurring` pose ou enlève « Le remettre à chaque fois » (`public.cuisiner_remet_a_chaque_fois`, 0377).
 
 `POST /api/v1/shopping-lines` ajoute un article (`public.cuisiner_ajoute_un_article`, 0376) et
 `POST …/at-home-outs` dit « Je n'en ai plus » d'une ligne de « Déjà chez toi »
@@ -32,6 +33,7 @@ from popote_api.schemas.shopping_list import (
     LINE_KEY_PATTERN,
     AddedLine,
     AisleChange,
+    AtHomeLine,
     AtHomeOut,
     CheckedLine,
     MovedLine,
@@ -60,6 +62,7 @@ CHECK: Final[LiteralString] = "select public.cuisiner_coche(%s, %s, %s) as resul
 UNCHECK: Final[LiteralString] = "select public.cuisiner_decoche(%s, %s) as result"
 MOVE: Final[LiteralString] = "select public.cuisiner_change_le_rayon(%s, %s, %s) as result"
 REMOVE: Final[LiteralString] = "select public.cuisiner_retire_une_ligne(%s, %s) as result"
+HAVE_IT: Final[LiteralString] = "select public.cuisiner_en_ai(%s, %s) as result"
 MARK_RECURRING: Final[LiteralString] = "select public.cuisiner_remet_a_chaque_fois(%s, %s, %s) as result"
 TAKE_OUT: Final[LiteralString] = "select public.cuisiner_sort_du_placard(%s, %s) as result"
 NOT_FOUND: Final[LiteralString] = "select public.cuisiner_pas_trouve(%s, %s, %s) as result"
@@ -81,6 +84,7 @@ REFUSALS: Final = {
     "ligne_changee": "Cette ligne a changé depuis que tu as lu la liste : voici la liste à jour.",
     "pas_a_la_main": "Seul un article ajouté à la main revient à chaque fois : voici la liste à jour.",
     "remplacant_refuse": "Ce remplaçant ne convient plus : voici la liste à jour.",
+    "pas_une_recette": "Aucune recette ne demande cet article : voici la liste à jour.",
 }
 VERSION_HEADER: Final = {"ETag": {"description": "La version de la ligne.", "schema": {"type": "string"}}}
 
@@ -245,6 +249,42 @@ async def remove_shopping_line(request: Request, member: PersonneDuFoyer, line_k
 
 
 @router.put(
+    "/{line_key}/at-home",
+    operation_id="have_shopping_line_at_home",
+    summary="Dire « Non, j'en ai » d'un article qu'une recette demande",
+    description=(
+        "Au lieu de retirer les recettes qui le demandent : l'article passe dans « Déjà chez toi » pour "
+        "les sessions que la ligne ne couvre pas encore, sans rien ajouter au placard. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "Une ligne déjà dans « Déjà chez toi » rend `200` `already_done` quelle que soit la version ; un "
+        "article qu'aucune recette ne demande : `409 pas_une_recette` ; une version périmée ou une ligne "
+        "qui n'est plus à acheter : `409 ligne_changee` ; les deux avec la liste à jour."
+    ),
+    response_model=AtHomeLine,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": VERSION_HEADER},
+        409: {
+            "model": StaleLine,
+            "description": "La ligne a changé (`ligne_changee`) ou aucune recette ne la demande "
+            "(`pas_une_recette`) ; la liste à jour dans `shopping_list`.",
+        },
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def have_shopping_line_at_home(
+    request: Request, response: Response, member: PersonneDuFoyer, line_key: LineKey
+) -> AtHomeLine:
+    result = await _gesture(member, HAVE_IT, (line_key, exige_une_version(request)))
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return AtHomeLine(
+        outcome="at_home" if result["status"] == "ok" else "already_done",
+        ready_sessions=result.get("ready", []),
+        shopping_list=await read_shopping_list(member),
+    )
+
+
+@router.put(
     "/{line_key}/recurring",
     operation_id="mark_shopping_line_recurring",
     summary="Remettre un article à chaque fois",
@@ -394,7 +434,7 @@ async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[ob
     match result["status"]:
         case "ok" | "replay" | "already_done" | "remove_recipe":
             return result
-        case "ligne_changee" | "pas_a_la_main" | "remplacant_refuse" as refusal:
+        case "ligne_changee" | "pas_a_la_main" | "remplacant_refuse" | "pas_une_recette" as refusal:
             shopping_list = await read_shopping_list(member)
             raise Probleme(
                 409,
