@@ -437,6 +437,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    "private.allergies_du_foyer(uuid)": set(),
+    "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),
