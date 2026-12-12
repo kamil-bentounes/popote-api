@@ -10,7 +10,8 @@
 --    à part (« Courgettes 300 g + 2 ») ; un placard sans quantité comparable (« un pot ») ne couvre rien et se dit.
 --    « Je les ai » et « Garde-les » couvrent la session sans le placard ; « On fait sans » retire le besoin.
 --  - `private.cuisiner_liste(foyer)` : une ligne par article, avec son rayon, son état (`to_buy`, `to_resume`,
---    `partly`, `checked`, `at_home`), ce que chaque session en demande et les sessions qu'elle couvre.
+--    `partly`, `checked`, `at_home`), le poids d'une pièce retenu, ce que chaque session en demande et les sessions
+--    qu'elle couvre.
 --  - `private.cuisiner_rayon(nom, groupe, sous-groupe)` : le rayon d'un aliment, deviné de sa famille CIQUAL ; celui
 --    gardé sur la ligne prime.
 --  - `private.cuisiner_besoins_couverts(session)` remplace le corps provisoire de 0335 : une session est couverte
@@ -178,7 +179,7 @@ $$;
 
 create function private.cuisiner_liste(p_household uuid)
 returns table (line_key text, food_id uuid, label text, aisle text, state text, to_buy jsonb, at_home jsonb,
-               at_home_unknown boolean, taken jsonb, checked_by uuid, checked_at timestamptz, needs jsonb,
+               at_home_unknown boolean, piece_grams numeric, taken jsonb, checked_by uuid, checked_at timestamptz, needs jsonb,
                recipe_ids uuid[], manual boolean, recurring boolean, version int, sessions uuid[], covered uuid[])
 language sql stable set search_path = '' as $$
   with clock as materialized (
@@ -258,6 +259,7 @@ language sql stable set search_path = '' as $$
          c.to_buy,
          c.at_home,
          c.at_home_unknown,
+         w.grams,
          case when l.alive then l.taken end,
          case when l.alive then l.checked_by end,
          case when l.alive then l.checked_at end,
@@ -272,6 +274,7 @@ language sql stable set search_path = '' as $$
     left join saved l on l.line_key = c.line_key
     left join line_need n on n.line_key = c.line_key
     left join public.food f on f.id = coalesce(l.food_id, n.food_id)
+    left join weight w on w.food_id = f.id
 $$;
 
 create or replace function private.cuisiner_besoins_couverts(p_session uuid) returns boolean

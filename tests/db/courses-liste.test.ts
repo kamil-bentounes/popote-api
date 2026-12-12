@@ -12,7 +12,8 @@ import { connexion } from './helpers/pg'
 type Quantities = Record<string, number>
 type Line = {
   line_key: string; food_id: string | null; label: string; aisle: string; state: string; to_buy: Quantities;
-  at_home: Quantities; at_home_unknown: boolean; taken: { amount: number; unit: string }[] | null;
+  at_home: Quantities; at_home_unknown: boolean; piece_grams: number | null;
+  taken: { amount: number; unit: string }[] | null;
   checked_by: string | null; needs: { session_id: string; amount: number; unit: string }[]; recipe_ids: string[];
   manual: boolean; recurring: boolean; version: number; sessions: string[]; covered: string[]
 }
@@ -28,8 +29,8 @@ let owner: pg.Client
 
 async function list(household = sam.householdId): Promise<Line[]> {
   const { rows } = await owner.query(
-    `select line_key, food_id, label, aisle, state, to_buy, at_home, at_home_unknown, taken, checked_by, needs,
-            recipe_ids, manual, recurring, version, sessions, covered
+    `select line_key, food_id, label, aisle, state, to_buy, at_home, at_home_unknown, piece_grams::float, taken,
+            checked_by, needs, recipe_ids, manual, recurring, version, sessions, covered
        from private.cuisiner_liste($1) order by line_key`, [household])
   return rows
 }
@@ -108,8 +109,9 @@ describe('la liste du foyer (critère 8)', () => {
     expect(await list()).toEqual(expect.arrayContaining([
       expect.objectContaining({
         line_key: `food:${rice}`, food_id: rice, label: 'Riz', state: 'to_buy', to_buy: { g: 300 }, at_home: {},
-        at_home_unknown: false, taken: null, needs: [{ session_id: session, amount: 300, unit: 'g' }],
-        recipe_ids: [recipe], manual: false, version: 0, sessions: [session], covered: [],
+        at_home_unknown: false, piece_grams: null, taken: null,
+        needs: [{ session_id: session, amount: 300, unit: 'g' }], recipe_ids: [recipe], manual: false, version: 0,
+        sessions: [session], covered: [],
       }),
       expect.objectContaining({
         line_key: `food:${onion}`, state: 'at_home', to_buy: {}, at_home: { piece: 5 }, covered: [session],
@@ -200,7 +202,7 @@ describe('les unités', () => {
        values ($1, $2, 'pièce', 150, 3, 3, true), ($1, $2, 'grosse', 999, 9, 3, false)`, [sam.householdId, zucchini])
     await sessionNeeding(zucchini, 300, 'g', 'menu', hoursAgo(2))
     await sessionNeeding(zucchini, 2, null, 'menu', hoursAgo(1))
-    expect(await lineOf(zucchini)).toMatchObject({ to_buy: { g: 600 } })
+    expect(await lineOf(zucchini)).toMatchObject({ to_buy: { g: 600 }, piece_grams: 150 })
   }))
 
   it.each<[string, number, string | null, number, string | null, Quantities, Quantities]>([
