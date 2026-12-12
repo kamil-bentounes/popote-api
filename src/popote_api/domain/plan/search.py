@@ -5,7 +5,8 @@ Trois candidats sont toujours essayés : le plan d'un seul cuisinier, l'ordre du
 l'ordre du plan précédent avec ses fusions. Le plan rendu n'est donc jamais plus long que celui d'un seul
 cuisinier. Puis viennent des essais en nombre fixé, jamais bornés par l'horloge : des fusions et des ordres
 tirés au hasard, puis l'échange de deux étapes voisines du meilleur plan. L'appelant sème le hasard : les
-mêmes entrées et la même graine rendent le même plan.
+mêmes entrées et la même graine rendent le même plan. Un petit menu passe enfin par la recherche exacte, qui
+cherche un plan plus court que le meilleur ou, faute de plan, dit si elle a prouvé qu'il n'y en a pas.
 """
 
 import bisect
@@ -15,6 +16,7 @@ from dataclasses import dataclass
 from random import Random
 from typing import Final
 
+from popote_api.domain.plan.exact import HORIZON, MAX_BLOCKS, NoPlanReason, exact_plan
 from popote_api.domain.plan.fusion import merge, merge_candidates, merged_id
 from popote_api.domain.plan.generator import generate
 from popote_api.domain.plan.model import Instance, Placement, Plan, precedences
@@ -46,6 +48,7 @@ class SearchResult:
     plan: Plan | None  # nul : aucun plan trouvé
     sequential: Plan | None  # le plan d'un seul cuisinier, celui de « au lieu de »
     evaluations: int
+    no_plan_reason: NoPlanReason | None = None  # nul quand il y a un plan
 
 
 class InvalidPlan(Exception):
@@ -89,7 +92,15 @@ def search(
     for plan in (best.plan, sequential):
         if plan is not None and (violations := validate(plan)):
             raise InvalidPlan(violations)
-    return SearchResult(best.plan, sequential, evaluations + trials)
+    proved_impossible = False
+    if len(instance.steps) - len(instance.links) <= MAX_BLOCKS:
+        exact = exact_plan(instance, leave_limit=HORIZON if best.plan is None else score(best.plan).leave - 1)
+        best.offer(exact.plan)
+        proved_impossible = exact.exhausted
+    if best.plan is not None:
+        return SearchResult(best.plan, sequential, evaluations + trials)
+    reason = NoPlanReason.PROVED_IMPOSSIBLE if proved_impossible else NoPlanReason.NOT_FOUND
+    return SearchResult(None, sequential, evaluations + trials, reason)
 
 
 def score(plan: Plan, previous: Plan | None = None) -> Score:
