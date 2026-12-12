@@ -157,7 +157,7 @@ class TestDepart:
     async def test_le_depart_a_vingt_secondes_et_non_les_huit_d_une_route(
         self, client: httpx.AsyncClient, fabrique: Fabrique, duo: tuple[Personne, Personne]
     ) -> None:
-        # La copie d'un foyer de plusieurs années dépasse les 8 s des autres transactions (§ 4.28) : le délai
+        # La copie d'un foyer de plusieurs années dépasse les 8 s des autres transactions (§ 4.30) : le délai
         # en vigueur pendant l'appel est relevé dans la ligne de départ par un déclencheur de test.
         membre = duo[1]
         admin = fabrique.admin

@@ -1629,7 +1629,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 
 - **Gardes, dans cet ordre** : session et origine (`401`, `403`), puis un foyer (`403 aucun_foyer`, avant la preuve : une personne déjà partie
   n'a rien à prouver), puis une réauthentification de moins de 5 minutes (`403 reauthentification_requise`, § 4.17). La preuve n'est pas consommée.
-- **Une transaction, celle de la session.** `quitte_le_foyer()` (§ 4.28) s'exécute dans la transaction de la personne ouverte par la session
+- **Une transaction, celle de la session.** `quitte_le_foyer()` (§ 4.30) s'exécute dans la transaction de la personne ouverte par la session
   (même rôle `authenticated`, mêmes revendications que `base.personne`), après `set local statement_timeout = '20s'` : plus que les 8 s d'une
   transaction de personne, moins que les 25 s de la requête. Écart au plan, qui disait « une transaction `base.personne()` » : une seconde
   transaction laisserait la première inactive pendant le départ, au-delà des 15 s de `idle_in_transaction_session_timeout`, et son commit
@@ -1640,7 +1640,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `scheduled_deletion_at`, `left_reason`, `other_member_first_name`, lu par `ma_sortie()`, `null` si vide ou si la personne restée est partie) ;
   `GET /api/v1/household` rend `403 aucun_foyer`.
 - **Sans `Idempotency-Key`** (exemption écrite) : le départ efface les réponses gardées de la personne, et le rejouer rend `403 aucun_foyer`.
-- **Risque accepté, comme pour `efface_mes_donnees`** : `quitte_le_foyer()` reste ouverte à `authenticated` (§ 4.28) ; un jeton Auth peut
+- **Risque accepté, comme pour `efface_mes_donnees`** : `quitte_le_foyer()` reste ouverte à `authenticated` (§ 4.30) ; un jeton Auth peut
   l'appeler par `/rest/v1/rpc/` sans la preuve récente. Le geste reste celui de la personne elle-même, sur son seul compte.
 - **Le mail** (`depart_de_l_autre`) est mis en file par la fonction, dans la transaction ; la file est vidée après la réponse
   (`vide_la_file_apres_la_reponse`). Un envoi en panne ou une base tombée ne change pas la réponse : la ligne reste `queued`, la tâche
