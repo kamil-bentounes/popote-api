@@ -71,6 +71,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     recette: UUID  # une recette privée du foyer de `moi`
+    cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
 
 
 @dataclass(frozen=True)
@@ -420,6 +421,40 @@ def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _session_de_cuisine_rejouee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.cuisine)
+
+
+def _identifiant_de_session_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # L'identifiant est celui d'une session de `moi` : l'autre foyer apprend qu'il est pris, rien d'autre.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+    assert "target_servings" not in reponse.text
+
+
+def _session_de_cuisine_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["state"]) == (str(monde.cuisine), "menu")
+
+
+def _session_de_cuisine_reglee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["target_servings"], reponse.json()["version"]) == (6, 2)
+
+
+def _session_de_cuisine_annulee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["state"] == "cancelled"
+
+
+def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "session_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -936,6 +971,32 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("POST", "/api/v1/cooking-sessions"): Cas(
+        lambda _: "/api/v1/cooking-sessions",
+        _session_de_cuisine_rejouee,
+        _identifiant_de_session_pris,
+        lambda monde: {"id": str(monde.cuisine), "target_servings": 4},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}",
+        _session_de_cuisine_chez_moi,
+        _session_de_cuisine_introuvable,
+    ),
+    ("PATCH", "/api/v1/cooking-sessions/{id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}",
+        _session_de_cuisine_reglee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"target_servings": 6},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cancellations",
+        _session_de_cuisine_annulee,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
 }
 
 
@@ -1036,6 +1097,17 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Une session de cuisine du foyer de `moi`, au menu, sans équipage."""
+    session = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_session (id, household_id, target_servings, created_on)"
+        " values (%s, %s, 4, current_date)",
+        (session, moi.foyer_id),
+    )
+    return session
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -1071,6 +1143,7 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
+        cuisine=_session_de_cuisine(fabrique, moi),
     )
 
 
