@@ -28,7 +28,7 @@ jobs:
       - run: uv run ruff check
       - run: uv run mypy
       # Les tests `oasdiff` tournent dans le job `contrat`, qui installe le binaire figé.
-      - run: uv run pytest -m "not integration and not oasdiff" -q
+      - run: uv run pytest -m "not integration and not oasdiff and not perf" -q
       # On audite le verrou (`uv.lock`), pas l'environnement : le projet lui-même, installé en
       # mode éditable, n'existe pas sur PyPI et ferait échouer `--strict`.
       - name: Auditer les dépendances

@@ -1,0 +1,183 @@
+"""Le calcul d'un plan depuis les entrées d'une session (spec Cuisiner § 10.3), tel que le travailleur le fait
+tourner dans un processus à part : sans base, sans réseau, et le même résultat pour les mêmes entrées.
+
+Les entrées sont celles que rend `cuisiner_lit_les_entrees` ; le résultat est le plan que prend
+`cuisiner_pose_le_plan`, instantané complet, ou l'échec du travail.
+"""
+
+import signal
+from collections.abc import Mapping
+from dataclasses import asdict
+from decimal import Decimal
+from enum import StrEnum
+from types import FrameType
+from typing import Any, Final
+from uuid import UUID
+
+from popote_api.domain.plan.bounds import bounds
+from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
+from popote_api.domain.plan.model import Instance, Placement, Plan, Step
+from popote_api.domain.plan.scaling import PlanRefusal, PlanTooBig, Recipe, RecipeStep, check_size, retain
+from popote_api.domain.plan.search import SearchResult, score, search
+from popote_api.domain.plan.sentences import (
+    DuringCooking,
+    LongestFirst,
+    Merged,
+    OvenChain,
+    SharedWork,
+    bottleneck,
+    instead_of,
+    sentences,
+)
+from popote_api.domain.recipes.durations import ScaleRule, default_scale_rule, nature_from_load_type
+
+_PHRASE_CODES: Final = {
+    Merged: "merged",
+    OvenChain: "oven_chain",
+    DuringCooking: "during_cooking",
+    SharedWork: "shared_work",
+    LongestFirst: "longest_first",
+}
+
+
+class ErrorCode(StrEnum):
+    """Les échecs que le travailleur écrit sur le travail ; `calcul_abandonne` est celui de la base."""
+
+    TOO_BIG = "trop_gros"
+    TOO_LONG = "calcul_trop_long"
+    INVALID_INPUT = "entree_invalide"
+
+
+class JobFailure(Exception):
+    def __init__(self, code: ErrorCode) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def compute(inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """Le plan des entrées, ou `JobFailure` : trop gros, ou des entrées qu'aucun plan ne peut lire. La route
+    refuse ces menus avant la file ; un travail qui en lit un échoue, il n'est jamais repris."""
+    cooks = tuple(inputs["cooks"])
+    menu = [_retained(item) for item in inputs["menu"]]
+    instance = retain(menu, cooks=cooks, appliances=inputs["appliances"])
+    if not cooks or not instance.steps:
+        raise JobFailure(ErrorCode.INVALID_INPUT)
+    try:
+        check_size(instance)
+    except PlanTooBig as refusal:
+        raise JobFailure(ErrorCode.TOO_BIG) from refusal
+    except PlanRefusal as refusal:
+        raise JobFailure(ErrorCode.INVALID_INPUT) from refusal
+    version = fingerprint(instance)
+    seed = plan_seed(UUID(inputs["session_id"]), inputs_hash(version, None))
+    return _posed(instance, version, seed, search(instance, seed=seed))
+
+
+def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
+    """`compute`, arrêté en `calcul_trop_long` au-delà de `seconds`. La recherche est bornée en essais, pas
+    en temps : la garde ne sert qu'à ne jamais pendre. Elle tient dans le processus du calcul, qui reste
+    utilisable ; elle prend le signal d'alarme, et ne s'appelle donc que du fil principal."""
+
+    def stop(_signal: int, _frame: FrameType | None) -> None:
+        raise JobFailure(ErrorCode.TOO_LONG)
+
+    previous = signal.signal(signal.SIGALRM, stop)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        return compute(inputs)
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def _retained(item: Mapping[str, Any]) -> tuple[Recipe, int]:
+    recipe = item["recipe"]
+    if recipe is None or recipe["yield_servings"] is None:
+        raise JobFailure(ErrorCode.INVALID_INPUT)
+    steps = tuple(_recipe_step(step) for step in recipe["steps"])
+    return Recipe(item["recipe_id"], recipe["yield_servings"], steps), item["servings"]
+
+
+def _recipe_step(step: Mapping[str, Any]) -> RecipeStep:
+    nature = nature_from_load_type(step["load_type"])
+    if nature is None or step["minutes"] is None:
+        raise JobFailure(ErrorCode.INVALID_INPUT)
+    scale_rule = default_scale_rule(nature) if step["scale_rule"] is None else ScaleRule(step["scale_rule"])
+    return RecipeStep(
+        rank=step["rank"],
+        nature=nature,
+        # Le JSON lu rend un `numeric` en flottant : sa forme courte est le décimal écrit en base.
+        minutes=Decimal(str(step["minutes"])),
+        scale_rule=scale_rule,
+        appliance=step["appliance"],
+        temperature=step["temperature"],
+        chained=step["chained"],
+        depends_on=tuple(step["depends_on"]),
+        food=step["food"],
+        gesture=step["gesture"],
+        cut=step["cut"],
+    )
+
+
+def _posed(instance: Instance, version: str, seed: int, result: SearchResult) -> dict[str, Any]:
+    posed: dict[str, Any] = {
+        "version": version,
+        "chain_gap": instance.chain_gap,
+        "sequential_min": instead_of(result),
+    }
+    if result.plan is None:
+        return posed | {
+            "leave_min": None,
+            "finish_min": None,
+            "steps": [],
+            "phrases": [],
+            "bottleneck": None,
+            "bounds": None,
+            "no_plan_reason": result.no_plan_reason,
+        }
+    plan_score = score(result.plan)
+    found = bottleneck(instance, result.plan, seed=seed)
+    return posed | {
+        "leave_min": plan_score.leave,
+        "finish_min": plan_score.finish,
+        "steps": _steps(result.plan),
+        "phrases": [
+            {"code": _PHRASE_CODES[type(phrase)]} | _fields(phrase)
+            for phrase in sentences(instance, result.plan)
+        ],
+        "bottleneck": None if found is None else _fields(found),
+        # Sur l'instance du plan rendu, fusions comprises : une fusion raccourcit les gestes.
+        "bounds": _fields(bounds(result.plan.instance)),
+        "no_plan_reason": None,
+    }
+
+
+def _steps(plan: Plan) -> list[dict[str, Any]]:
+    steps = {step.id: step for step in plan.instance.steps}
+    placements = sorted(
+        plan.placements,
+        key=lambda placement: (placement.start, placement.cook is None, placement.cook or 0, placement.step),
+    )
+    return [_step(steps[placement.step], placement) for placement in placements]
+
+
+def _step(step: Step, placement: Placement) -> dict[str, Any]:
+    return {
+        "id": step.id,
+        "recipe_ids": list(step.recipes),
+        "label_code": step.label_code,
+        "nature": step.nature,
+        "appliance": step.appliance,
+        "temperature": step.temperature,
+        "food": step.food,
+        "gesture": step.gesture,
+        "cut": step.cut,
+        "cook": placement.cook,
+        "start": placement.start,
+        "duration": placement.end - placement.start,
+    }
+
+
+def _fields(value: Any) -> dict[str, Any]:
+    """Les champs d'un résultat, ses n-uplets en listes : le plan rendu est celui que la base relit."""
+    return {key: list(field) if isinstance(field, tuple) else field for key, field in asdict(value).items()}

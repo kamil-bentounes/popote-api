@@ -27,7 +27,12 @@ import pytest
 SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
 # À venir : les routes internes (T10), l'acceptation d'une invitation et les purges.
-APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py", "security/suppressions.py"}
+APPELANTS_DU_SERVICE: set[str] = {
+    "security/acceptation_invitation.py",
+    "security/suppressions.py",
+    # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
+    "security/departs.py",
+}
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
     "security/connexion.py",
@@ -47,6 +52,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
+    # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
+    "infra/plan_worker.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -741,3 +749,35 @@ def test_le_controle_attrape_un_client_de_banque_qui_suit_lit_ou_paie(source: st
 
 def test_le_controle_laisse_passer_un_client_de_banque_sobre() -> None:
     assert fautes_du_client_banque("httpx.AsyncClient(follow_redirects=False, trust_env=False)") == []
+
+
+# ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
+
+# Chaque pile ajoute ses types au journal. Sur l'essai et en prod, une migration de numéro plus petit peut
+# passer APRÈS une autre : en réécrivant la liste, elle retirerait les types de celle-ci. Elle la lit donc et
+# la complète (0185, 0203). Jusqu'à 0182, on la réécrivait ; ces migrations, fusionnées, ne changent plus.
+DERNIERE_REECRITURE_DU_JOURNAL = 182
+REECRIT_LE_JOURNAL = re.compile(
+    r"add\s+constraint\s+security_event_kind_check\s+check\s*\(\s*kind\s+in\s*\(\s*'", re.IGNORECASE
+)
+
+
+def reecrivent_le_journal(sources: dict[str, str]) -> list[str]:
+    return sorted(
+        nom
+        for nom, source in sources.items()
+        if int(nom[:4]) > DERNIERE_REECRITURE_DU_JOURNAL and REECRIT_LE_JOURNAL.search(nettoie(source))
+    )
+
+
+def test_aucune_migration_recente_ne_reecrit_la_liste_des_types_du_journal() -> None:
+    assert (
+        reecrivent_le_journal({chemin.name: chemin.read_text() for chemin in MIGRATIONS.glob("*.sql")}) == []
+    )
+
+
+def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
+    reecriture = (
+        "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
+    )
+    assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
