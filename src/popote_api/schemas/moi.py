@@ -6,7 +6,7 @@ from pydantic import Field, field_validator
 from popote_api.errors import ValeurRefusee
 from popote_api.infra.mails_textes import prenom_valide
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.foyer import RoleDuFoyer
+from popote_api.schemas.foyer import RaisonDuDepart, RoleDuFoyer
 
 
 class FoyerResume(Sortie):
@@ -23,20 +23,22 @@ class Moi(Sortie):
     household: FoyerResume | None = Field(description="Le foyer de la personne ; absent sans profil.")
     role: RoleDuFoyer | None = Field(description="Le rôle dans le foyer ; absent sans profil.")
     scheduled_deletion_at: datetime | None = Field(
-        default=None,
-        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+        description="Après un départ du foyer : l'effacement prévu du compte ; absent dans un foyer."
     )
     left_household_at: datetime | None = Field(
-        default=None,
-        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+        description="Après un départ du foyer : son instant ; absent dans un foyer."
     )
-    left_reason: str | None = Field(
-        default=None,
-        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+    left_reason: RaisonDuDepart | None = Field(
+        description=(
+            "Après un départ du foyer : `left` (partie d'elle-même) ou `removed` (retirée) ; "
+            "absent dans un foyer."
+        )
     )
     other_member_first_name: str | None = Field(
-        default=None,
-        description="Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+        description=(
+            "Après un départ du foyer : le prénom de la personne restée, lu à la volée ; absent dans un "
+            "foyer, si elle a quitté Popote depuis, ou si son prénom est vide."
+        )
     )
 
 
