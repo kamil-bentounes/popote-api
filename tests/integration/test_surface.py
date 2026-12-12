@@ -413,6 +413,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    "private.tg_recette_nouvelle_version()": set(),
+    "private.tg_recette_version_par_ses_lignes()": set(),
+    "private.tg_recette_version_par_ses_arcs()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
