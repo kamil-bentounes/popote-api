@@ -58,6 +58,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Réserver et régler le quota de l'assistant : des fonctions réservées à `popote_api`, qui ne
+    # rendent aucune donnée d'un membre (I4a).
+    "ia/quota.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

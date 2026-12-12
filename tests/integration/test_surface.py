@@ -413,9 +413,19 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    # Le quota de l'assistant (0310, I4a) : réserver et régler à `popote_api` seul ; l'expiration à pg_cron.
+    "private.ia_taux_change_ajout_seulement()": set(),
+    "private.ia_taux_courant(timestamptz)": set(),
+    "private.ia_fenetres(timestamptz)": set(),
+    "private.ia_reserve(uuid, uuid, bigint)": {"popote_api"},
+    "private.ia_impute(ia_reservation, bigint, text)": set(),
+    "private.ia_regle(uuid, bigint)": {"popote_api"},
+    "private.ia_reserve_expirees()": set(),
+    "private.efface_ia_quota(uuid)": set(),
 }
-# Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
-USAGE_DE_PRIVATE: set[str] = set()
+# Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
+# exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
+USAGE_DE_PRIVATE: set[str] = {"popote_api"}
 
 
 @pytest.fixture

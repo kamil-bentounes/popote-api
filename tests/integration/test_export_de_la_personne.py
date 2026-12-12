@@ -158,6 +158,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "notification en attente d'envoi : file technique, effacée avec le compte Auth",
     ("push_essai", "person_id"): "quota des essais de notification : un compteur, effacé avec le compte Auth",
     (
+        "ia_quota",
+        "person_id",
+    ): "dépense du jour de l'assistant : un compteur sans contenu, effacé au départ et avec le compte ; la"
+    " section `assistant_usage` (I11b) l'exportera",
+    (
+        "ia_reservation",
+        "person_id",
+    ): "réservation d'un appel de l'assistant : un montant sans contenu, détachée de la personne au départ et"
+    " avec le compte",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
