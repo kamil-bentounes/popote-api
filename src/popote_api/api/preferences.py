@@ -32,7 +32,7 @@ SET_DEVICE: Final[LiteralString] = (
     "select etat, enabled from public.regle_la_preference_de_l_appareil(%s, %s, %s)"
 )
 
-Key = Annotated[str, Path(description="La préférence à régler.")]
+Key = Annotated[str, Path(pattern=r"^[a-z0-9_]{1,64}$", description="La préférence à régler.")]
 
 
 @router.get(
