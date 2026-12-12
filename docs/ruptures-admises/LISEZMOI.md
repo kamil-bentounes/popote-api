@@ -18,8 +18,9 @@ Une ligne peut être suivie d'un commentaire, après deux espaces et un dièse. 
 
 ## Ce que la CI vérifie
 
-- Seuls les fichiers **ajoutés par la demande** (`git diff --no-renames --diff-filter=A origin/main...HEAD`) comptent :
-  un fichier déjà sur `main` documente, il ne s'applique plus jamais. Un fichier renommé compte comme ajouté.
+- Seuls les fichiers **ajoutés par la demande** comptent (`git diff --no-renames --diff-filter=A <main>...HEAD`, où
+  `<main>` est le main contre lequel la demande est fusionnée) : un fichier déjà sur `main` documente, il ne s'applique
+  plus jamais. Un fichier renommé compte comme ajouté.
 - La raison est en tête du fichier (`# Raison : …`) ; les liens symboliques et les sous-dossiers sont refusés ou ignorés.
 - Chaque rupture réelle (`oasdiff breaking`, niveau ERR) a sa ligne ; chaque ligne correspond à une rupture réelle
   (une acceptation périmée échoue) ; `oasdiff --fail-on ERR` rend le dernier mot.
