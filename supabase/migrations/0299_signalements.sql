@@ -28,6 +28,9 @@
 -- RETOUR ARRIÈRE :
 --   drop function public.un_signalement(uuid), public.mes_signalements(integer, timestamptz, uuid),
 --     public.cree_un_signalement(uuid, text, text, text, text[], uuid), private.nettoie_le_texte(text);
+--   retirer les clés 'bug_reports' et 'bug_report_messages' de `export_my_data`, les sections 'bug_report' et
+--     'bug_report_message' de `private.export_de_la_personne` et leurs cas de `private.cle_d_export` (redéfinir
+--     les trois sans) ;
 --   delete from private.efface_registre
 --     where tab in ('public.bug_report'::regclass, 'public.bug_report_message'::regclass);
 --   drop table public.bug_report_message, public.bug_report;
@@ -95,6 +98,78 @@ create policy bug_report_message_de_la_personne on public.bug_report_message
 -- Auth en panne, `auth.users` reste : l'effacement du compte passe par le registre (E-A6).
 select private.inscrit_a_efface('public.bug_report', 'person_id');
 select private.inscrit_a_efface('public.bug_report_message', 'person_id');
+
+-- Ses signalements et leurs mots, réponses du propriétaire comprises, sont dans ses deux exports (`export_my_data`,
+-- `security definer`, et la copie du départ) : ce qu'elle a écrit et ce qu'on lui a répondu relève de son droit
+-- d'accès. Le compteur `version` n'apprend rien : il n'y est pas.
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('public.export_my_data()'::regprocedure);
+  v_fin constant text := E'  )\n$function$';
+  v_ajout constant text := $ajout$    ,
+    'bug_reports', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'text', r.text, 'screen', r.screen,
+                              'app_version', r.app_version, 'error_refs', r.error_refs, 'device_os', r.device_os,
+                              'device_browser', r.device_browser, 'state', r.state, 'state_at', r.state_at,
+                              'fixed_seen_at', r.fixed_seen_at, 'created_at', r.created_at)
+                              order by r.created_at, r.id), '[]'::jsonb)
+                            from public.bug_report r where r.person_id = auth.uid()),
+    'bug_report_messages', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'report_id', m.report_id,
+                              'author', m.author, 'body', m.body, 'created_at', m.created_at)
+                              order by m.created_at, m.id), '[]'::jsonb)
+                            from public.bug_report_message m where m.person_id = auth.uid())
+$ajout$;
+begin
+  if v_corps not like '%bug_reports%' then
+    v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
+    if v_corps not like '%bug_reports%' then
+      raise exception 'export_my_data : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
+
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('private.export_de_la_personne(uuid)'::regprocedure);
+  v_fin constant text := E'\n  )\n  select l.section, l.seq, l.payload from lignes l order by l.section, l.seq;';
+  v_ajout constant text := $ajout$
+    union all
+    select 'bug_report', row_number() over (order by r.created_at, r.id),
+           jsonb_build_object('id', r.id, 'text', r.text, 'screen', r.screen, 'app_version', r.app_version,
+                              'error_refs', r.error_refs, 'device_os', r.device_os, 'device_browser', r.device_browser,
+                              'state', r.state, 'state_at', r.state_at, 'fixed_seen_at', r.fixed_seen_at,
+                              'created_at', r.created_at)
+      from public.bug_report r where r.person_id = p_person
+    union all
+    select 'bug_report_message', row_number() over (order by m.created_at, m.id),
+           jsonb_build_object('id', m.id, 'report_id', m.report_id, 'author', m.author, 'body', m.body,
+                              'created_at', m.created_at)
+      from public.bug_report_message m where m.person_id = p_person$ajout$;
+begin
+  if v_corps not like '%''bug_report''%' then
+    v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
+    if v_corps not like '%''bug_report''%' then
+      raise exception 'export_de_la_personne : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
+
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('private.cle_d_export(text, jsonb)'::regprocedure);
+  v_avant constant text := E'    when ''rappel_reglage'' then';
+  v_ajout constant text :=
+    E'    when ''bug_report'' then p_payload ->> ''id''\n    when ''bug_report_message'' then p_payload ->> ''id''\n';
+begin
+  if v_corps not like '%''bug_report''%' then
+    v_corps := replace(v_corps, v_avant, v_ajout || v_avant);
+    if v_corps not like '%''bug_report''%' then
+      raise exception 'cle_d_export : le cas des rappels n''a pas été reconnu';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
 
 -- ── 2. Le nettoyage à l'entrée ──────────────────────────────────────────────
 -- Dans l'ordre : les séquences ANSI entières (CSI, puis OSC terminée par BEL ou ST, puis les autres échappements

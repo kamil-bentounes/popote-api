@@ -608,6 +608,32 @@ def test_l_effacement_du_compte_emporte_signalements_et_mots_meme_si_auth_reste(
         assert rapports(admin, lea.id) == 1
 
 
+# ── L'export de la personne ─────────────────────────────────────────────────
+
+
+def test_l_export_rend_ses_signalements_et_leurs_mots_et_seulement_les_siens(
+    fabrique: Fabrique, sam: Personne, lea: Personne, session: UUID
+) -> None:
+    identifiant = uuid4()
+    signale(sam.id, session, identifiant=identifiant, references=[REFERENCE])
+    signale(lea.id, fabrique.session(lea.id).id, texte="Le bouton de Léa ne répond pas.")
+    ecrit_un_mot(fabrique.admin, identifiant, sam.id, "person", "Toujours là.", timedelta(minutes=1))
+    ecrit_un_mot(fabrique.admin, identifiant, sam.id, "owner", "Réparé.")
+
+    ((export,),) = comme(sam.id, "select public.export_my_data()")
+
+    assert [
+        (r["id"], r["text"], r["screen"], r["app_version"], r["error_refs"], r["state"])
+        for r in export["bug_reports"]
+    ] == [
+        (str(identifiant), "Le minuteur n'a pas sonné.", "cuisine/minuteur", "1.4.2", [REFERENCE], "received")
+    ]
+    assert [(m["report_id"], m["author"], m["body"]) for m in export["bug_report_messages"]] == [
+        (str(identifiant), "person", "Toujours là."),
+        (str(identifiant), "owner", "Réparé."),
+    ]
+
+
 # ── Jamais au modèle (I-A8) ─────────────────────────────────────────────────
 
 

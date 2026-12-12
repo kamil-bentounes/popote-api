@@ -2077,3 +2077,5 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
   `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
 - **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+- **Export** : ses signalements et leurs mots, réponses du propriétaire comprises, sont dans `export_my_data` (`bug_reports`,
+  `bug_report_messages`) et dans la copie du départ : ce qu'elle a écrit relève de son droit d'accès. Seul le compteur `version` n'y est pas.
