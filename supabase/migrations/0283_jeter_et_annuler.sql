@@ -43,7 +43,10 @@
 --   select cron.unschedule('gestes-purge');
 --   drop function public.annule_un_geste(uuid), public.jette_des_parts(uuid, uuid, jsonb),
 --     private.annule_un_geste_core(uuid, uuid, timestamptz), private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz),
---     private.parts_du_geste(jsonb), private.fenetre_annuler_un_geste(), private.purge_des_gestes(timestamptz);
+--     private.lache_les_cases(uuid, uuid[]), private.note_les_parts(uuid, uuid[], jsonb), private.avant_des_parts(uuid[]),
+--     private.verrouille_les_parts(uuid, uuid[]), private.ouvre_un_geste(uuid, uuid, uuid, text, bytea, timestamptz),
+--     private.identifiants_du_geste(jsonb), private.parts_du_geste(jsonb), private.fenetre_annuler_un_geste(),
+--     private.purge_des_gestes(timestamptz);
 --   `create or replace public.export_my_data()` avec la définition d'avant (sans la clé `portion_gestures`) ;
 --   `create or replace private.tg_portion_z_avant_le()` avec la définition de 0270 ;
 --   drop table public.portion_gesture_item, public.portion_gesture;
@@ -147,52 +150,128 @@ language sql immutable set search_path = pg_catalog as $$
   select c.portion_id, c.version from jsonb_to_recordset(p_parts) as c (portion_id uuid, version int)
 $$;
 
+-- Les identifiants triés de 1 à 50 parts, chacune une fois avec sa version ; null pour toute autre liste.
+create function private.identifiants_du_geste(p_parts jsonb) returns uuid[]
+language plpgsql immutable set search_path = pg_catalog as $$
+declare
+  v_valid boolean;
+  v_ids uuid[];
+begin
+  if jsonb_typeof(p_parts) is distinct from 'array' then
+    return null;
+  end if;
+  -- `count(distinct)` ne compte pas un identifiant nul : un doublon ou un nul rend le compte plus court.
+  select count(*) between 1 and 50 and count(*) = count(distinct c.portion_id) and bool_and(coalesce(c.version >= 0, false)),
+         array_agg(c.portion_id order by c.portion_id)
+    into v_valid, v_ids
+    from private.parts_du_geste(p_parts) c;
+  return case when v_valid then v_ids end;
+exception when data_exception then
+  return null;
+end $$;
+
+-- Pose le geste. Neuf : null. Déjà là, de la même personne, de la même sorte et du même contenu : la réponse
+-- `already_done`, sans rien relire ni écrire. Sinon `identifiant_deja_utilise`.
+create function private.ouvre_un_geste(p_person uuid, p_household uuid, p_gesture uuid, p_kind text, p_contenu bytea,
+                                       p_now timestamptz) returns jsonb
+language plpgsql volatile set search_path = public, pg_temp as $$
+declare
+  v_existing public.portion_gesture;
+begin
+  insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)
+  values (p_gesture, p_household, p_person, p_kind, p_contenu, p_now)
+  on conflict (id) do nothing;
+  if found then
+    return null;
+  end if;
+  select * into v_existing from public.portion_gesture g where g.id = p_gesture;
+  if v_existing.person_id is distinct from p_person or v_existing.kind <> p_kind or v_existing.contenu <> p_contenu then
+    return jsonb_build_object('status', 'identifiant_deja_utilise');
+  end if;
+  return jsonb_build_object('status', 'ok', 'outcome', 'already_done', 'gesture_id', p_gesture,
+                            'undo_until', v_existing.created_at + private.fenetre_annuler_un_geste());
+end $$;
+
+-- L'ordre de 0272 : les repas des cases qui portent les parts (lues sans verrou), triés ; les parts triées ; ces cases
+-- triées. Une case qui prend une de ces parts entre la lecture et les verrous attend la part, qu'on tient déjà.
+create function private.verrouille_les_parts(p_household uuid, p_ids uuid[]) returns void
+language plpgsql volatile set search_path = public, pg_temp as $$
+declare
+  v_meal record;
+begin
+  for v_meal in
+    select distinct s.user_profile_id as person_id, s.day, s.meal
+      from public.meal_slot s
+     where s.household_id = p_household and s.portion_id = any(p_ids)
+     order by 1, 2, 3
+  loop
+    perform private.verrouille_le_repas(v_meal.person_id, v_meal.day, v_meal.meal);
+  end loop;
+  perform 1 from public.portion p
+   where p.household_id = p_household and p.id = any(p_ids)
+   order by p.id
+     for update;
+  perform 1 from public.meal_slot s
+   where s.household_id = p_household and s.portion_id = any(p_ids)
+   order by s.id
+     for update;
+end $$;
+
+-- Ce que l'annulation rend, lu avant d'écrire.
+create function private.avant_des_parts(p_ids uuid[]) returns jsonb
+language sql stable set search_path = public, pg_temp as $$
+  select jsonb_object_agg(p.id, jsonb_build_object(
+           'location', p.location, 'state', p.state, 'frozen_at', p.frozen_at, 'taken_out_on', p.taken_out_on,
+           'due_on', p.due_on, 'expires_at', p.expires_at))
+    from public.portion p
+   where p.id = any(p_ids)
+$$;
+
+-- Une ligne par part changée : son avant, et la version lue APRÈS l'écriture du geste.
+create function private.note_les_parts(p_gesture uuid, p_ids uuid[], p_before jsonb) returns void
+language sql volatile set search_path = public, pg_temp as $$
+  insert into public.portion_gesture_item (gesture_id, portion_id, before, version_after)
+  select p_gesture, p.id, p_before -> p.id::text, p.version
+    from public.portion p
+   where p.id = any(p_ids)
+$$;
+
+-- Les cases `prevu` qui portaient les parts les lâchent ; rend les repas de l'API lâchés (un petit-déjeuner ou une
+-- collation de l'ancienne appli lâche aussi la part, sans être un repas de l'API).
+create function private.lache_les_cases(p_household uuid, p_ids uuid[]) returns jsonb
+language sql volatile set search_path = public, pg_temp as $$
+  with lachees as (
+    update public.meal_slot s set portion_id = null
+     where s.household_id = p_household and s.portion_id = any(p_ids) and s.state = 'prevu'
+    returning s.user_profile_id, s.day, s.meal
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('day', l.day, 'meal', private.repas_de_l_api(l.meal),
+                                               'person_id', l.user_profile_id)
+                            order by l.day, l.meal = 'diner', l.user_profile_id), '[]')
+    from lachees l
+   where l.meal in ('dejeuner', 'diner')
+$$;
+
 -- ── 4. Jeter ────────────────────────────────────────────────────────────────────────────────────────────────
 create function private.jette_les_parts(p_person uuid, p_household uuid, p_gesture uuid, p_dish uuid, p_parts jsonb,
                                         p_now timestamptz) returns jsonb
 language plpgsql volatile set search_path = public, pg_temp as $$
 declare
-  v_valid boolean;
-  v_ids uuid[];
-  v_contenu bytea;
-  v_existing public.portion_gesture;
-  v_meal record;
+  v_ids constant uuid[] := private.identifiants_du_geste(p_parts);
+  v_replay jsonb;
   v_before jsonb;
   v_released jsonb;
   v_refusal jsonb;
 begin
-  if p_gesture is null or p_dish is null or jsonb_typeof(p_parts) is distinct from 'array' then
+  if p_gesture is null or p_dish is null or v_ids is null then
     return jsonb_build_object('status', 'donnees_invalides');
   end if;
-  begin
-    -- `count(distinct)` ne compte pas un identifiant nul : un doublon ou un nul rend le compte plus court.
-    select count(*) between 1 and 50 and count(*) = count(distinct c.portion_id)
-           and bool_and(coalesce(c.version >= 0, false)),
-           array_agg(c.portion_id order by c.portion_id)
-      into v_valid, v_ids
-      from private.parts_du_geste(p_parts) c;
-  exception when data_exception then
-    v_valid := false;
-  end;
-  if not coalesce(v_valid, false) then
-    return jsonb_build_object('status', 'donnees_invalides');
-  end if;
-  v_contenu := private.empreinte_d_envoi(jsonb_build_object('dish', p_dish, 'parts', p_parts));
 
   begin
-    insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)
-    values (p_gesture, p_household, p_person, 'discard', v_contenu, p_now)
-    on conflict (id) do nothing;
-    if not found then
-      select * into v_existing from public.portion_gesture g where g.id = p_gesture;
-      if v_existing.person_id is distinct from p_person or v_existing.kind <> 'discard'
-         or v_existing.contenu <> v_contenu then
-        v_refusal := jsonb_build_object('status', 'identifiant_deja_utilise');
-        raise exception 'identifiant_deja_utilise' using errcode = 'PR001';
-      end if;
-      return jsonb_build_object('status', 'ok', 'outcome', 'already_done', 'gesture_id', p_gesture,
-                                'undo_until', v_existing.created_at + private.fenetre_annuler_un_geste(),
-                                'released_meals', '[]'::jsonb);
+    v_replay := private.ouvre_un_geste(p_person, p_household, p_gesture, 'discard',
+                                       private.empreinte_d_envoi(jsonb_build_object('dish', p_dish, 'parts', p_parts)), p_now);
+    if v_replay is not null then
+      return v_replay || case when v_replay ->> 'status' = 'ok' then '{"released_meals": []}'::jsonb else '{}' end;
     end if;
 
     if not exists (select 1 from public.portion p where p.household_id = p_household and p.dish_id = p_dish) then
@@ -200,23 +279,7 @@ begin
       raise exception 'introuvable' using errcode = 'PR001';
     end if;
 
-    for v_meal in
-      select distinct s.user_profile_id as person_id, s.day, s.meal
-        from public.meal_slot s
-       where s.household_id = p_household and s.portion_id = any(v_ids)
-       order by 1, 2, 3
-    loop
-      perform private.verrouille_le_repas(v_meal.person_id, v_meal.day, v_meal.meal);
-    end loop;
-    perform 1 from public.portion p
-     where p.household_id = p_household and p.id = any(v_ids)
-     order by p.id
-       for update;
-    perform 1 from public.meal_slot s
-     where s.household_id = p_household and s.portion_id = any(v_ids)
-     order by s.id
-       for update;
-
+    perform private.verrouille_les_parts(p_household, v_ids);
     if exists (select 1
                  from private.parts_du_geste(p_parts) c
                  left join public.portion p
@@ -226,30 +289,11 @@ begin
       raise exception 'parts_changees' using errcode = 'PR001';
     end if;
 
-    select jsonb_object_agg(p.id, jsonb_build_object(
-             'location', p.location, 'state', p.state, 'frozen_at', p.frozen_at, 'taken_out_on', p.taken_out_on,
-             'due_on', p.due_on, 'expires_at', p.expires_at))
-      into v_before
-      from public.portion p
-     where p.id = any(v_ids);
-    with lachees as (
-      update public.meal_slot s set portion_id = null
-       where s.household_id = p_household and s.portion_id = any(v_ids) and s.state = 'prevu'
-      returning s.user_profile_id, s.day, s.meal
-    )
-    select coalesce(jsonb_agg(jsonb_build_object('day', l.day, 'meal', private.repas_de_l_api(l.meal),
-                                                 'person_id', l.user_profile_id)
-                              order by l.day, l.meal = 'diner', l.user_profile_id), '[]')
-      into v_released
-      from lachees l
-     -- Un petit-déjeuner ou une collation de l'ancienne appli lâche aussi la part, sans être un repas de l'API.
-     where l.meal in ('dejeuner', 'diner');
+    v_before := private.avant_des_parts(v_ids);
+    v_released := private.lache_les_cases(p_household, v_ids);
     delete from public.part_fate_pending f where f.portion_id = any(v_ids);
     update public.portion p set state = 'jetee' where p.id = any(v_ids);
-    insert into public.portion_gesture_item (gesture_id, portion_id, before, version_after)
-    select p_gesture, p.id, v_before -> p.id::text, p.version
-      from public.portion p
-     where p.id = any(v_ids);
+    perform private.note_les_parts(p_gesture, v_ids, v_before);
 
     return jsonb_build_object('status', 'ok', 'outcome', 'done', 'gesture_id', p_gesture,
                               'undo_until', p_now + private.fenetre_annuler_un_geste(), 'released_meals', v_released);
@@ -396,6 +440,9 @@ begin
 end $migration$;
 
 revoke all on function private.fenetre_annuler_un_geste(), private.parts_du_geste(jsonb),
+  private.identifiants_du_geste(jsonb), private.ouvre_un_geste(uuid, uuid, uuid, text, bytea, timestamptz),
+  private.verrouille_les_parts(uuid, uuid[]), private.avant_des_parts(uuid[]), private.note_les_parts(uuid, uuid[], jsonb),
+  private.lache_les_cases(uuid, uuid[]),
   private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz), private.annule_un_geste_core(uuid, uuid, timestamptz),
   private.purge_des_gestes(timestamptz)
   from public, anon, authenticated, service_role, popote_api, popote_internal;

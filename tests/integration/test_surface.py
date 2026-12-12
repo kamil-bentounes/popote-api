@@ -506,6 +506,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0283 (Semaine et Frigo, W15a) : jeter des parts choisies, annuler un geste.
     "private.fenetre_annuler_un_geste()": set(),
     "private.parts_du_geste(jsonb)": set(),
+    "private.identifiants_du_geste(jsonb)": set(),
+    "private.ouvre_un_geste(uuid, uuid, uuid, text, bytea, timestamptz)": set(),
+    "private.verrouille_les_parts(uuid, uuid[])": set(),
+    "private.avant_des_parts(uuid[])": set(),
+    "private.note_les_parts(uuid, uuid[], jsonb)": set(),
+    "private.lache_les_cases(uuid, uuid[])": set(),
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),
