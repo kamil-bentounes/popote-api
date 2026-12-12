@@ -1915,3 +1915,16 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien de secret hors du coffre.** L'adresse du conteneur et le secret sont dans Vault (`popote_internal_base_url`, `popote_internal_secret`) ; la migration n'en écrit aucun ; `private.push_passe` ne garde que l'instant, un statut et l'identifiant de la requête `pg_net`. La table n'est lisible par aucun rôle d'application.
 - **Pas d'appel inutile ni d'avalanche.** Le réveil n'appelle que s'il y a du travail échu, jamais deux fois en 55 s, et attend 5 minutes après un appel refusé ou sans réponse ; la route, elle, ne fait qu'une passe à la fois (§ 4.38).
 - **Une panne se voit.** Un secret absent, une extension absente ou un appel refusé laissent une trace (`push_passe`) ; `public.etat_du_reveil_push()` (pour `popote_api` seul) en tire l'état, et la route le rend dans `cron_alive`, relevé avant sa passe : une passe à la main qui vide la file ne masque pas un réveil en panne.
+
+### 4.41 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
+
+- **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
+  chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
+  ses rôles ; aucune table, colonne ni séquence de `private` ne donne de droit effectif à un rôle applicatif). Une fonction créée sans
+  `revoke` naîtrait exécutable par `public` (défaut de PostgreSQL, qu'un privilège par défaut propre au schéma ne peut pas retirer) : ce test
+  la refuse.
+- **Effacement avec Auth en panne (E-A6)** : `efface_mes_donnees` supprime le profil, pas `auth.users`, donc la cascade depuis `auth.users` ne
+  suffit pas. Chaque table des réglages inscrit sa colonne de personne dans `private.efface_registre` par `private.inscrit_a_efface`
+  (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`) ; `private.efface_les_donnees_reglages(p_person)` supprime ses lignes
+  colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
+  désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.

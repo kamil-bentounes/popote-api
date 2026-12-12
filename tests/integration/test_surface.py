@@ -429,6 +429,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    "private.inscrit_a_efface(regclass, name)": set(),
+    "private.efface_les_donnees_reglages(uuid)": set(),
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
@@ -464,8 +466,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
 }
-# Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
-USAGE_DE_PRIVATE: set[str] = set()
+# Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
+# fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
+# `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
+USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_internal"}
 
 
 @pytest.fixture
@@ -616,10 +620,25 @@ def test_une_table_creee_plus_tard_naitra_sans_ces_trois_droits(admin: psycopg.C
 
 
 def test_aucune_table_du_schema_prive_n_est_ouverte(admin: psycopg.Connection[Ligne]) -> None:
+    """Depuis 0290, `authenticated` et `popote_internal` ont `usage` sur `private` : un droit oublié sur une
+    table, une colonne ou une séquence y serait atteignable. Les droits effectifs sont lus (`PUBLIC`, héritage
+    et droits de colonne compris), pas seulement les listes nommées."""
     ouvertes = admin.execute(
-        "select c.oid::regclass::text, a.grantee"
-        " from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a"
-        " where n.nspname = 'private' and a.grantee in (0, 'anon'::regrole, 'authenticated'::regrole)"
+        """
+        select c.oid::regclass::text, r.rolname
+          from pg_class c
+          join pg_namespace n on n.oid = c.relnamespace
+          cross join unnest(%s::text[]) as r (rolname)
+         where n.nspname = 'private' and c.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+           and case when c.relkind = 'S'
+                    then has_sequence_privilege(r.rolname, c.oid, 'usage, select, update')
+                    else has_table_privilege(r.rolname, c.oid,
+                                             'select, insert, update, delete, truncate, references, trigger')
+                         or has_any_column_privilege(r.rolname, c.oid, 'select, insert, update, references')
+               end
+         order by 1, 2
+        """,
+        (ROLES,),
     ).fetchall()
     assert ouvertes == []
 
