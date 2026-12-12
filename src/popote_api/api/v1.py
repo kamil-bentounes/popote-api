@@ -27,6 +27,7 @@ from popote_api.api import (
     moi,
     preferences,
     push_abonnements,
+    push_reglages,
     reauthentification,
     retention,
 )
@@ -47,6 +48,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     push_abonnements.routeur_de_la_configuration,
     push_abonnements.routeur_de_l_abonnement,
     push_abonnements.router,
+    push_reglages.router,
     reauthentification.routeur_des_codes,
     reauthentification.routeur_de_la_preuve,
     invitations_hote.routeur_de_creation,
