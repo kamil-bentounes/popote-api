@@ -319,6 +319,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_classe_le_perso(uuid, uuid, uuid[])": set(),
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_mon_compte(uuid, date)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),

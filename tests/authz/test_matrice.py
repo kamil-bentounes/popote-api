@@ -380,6 +380,11 @@ def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert [o["id"] for o in reponse.json()["items"]] == [str(monde.virement), str(monde.operation)]
 
 
+def _mon_compte_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["owner"]["is_me"], reponse.json()["can_manage"]) == (True, True)
+
+
 def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
@@ -810,6 +815,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/budget/operations"): Cas(
         lambda _: "/api/v1/budget/operations", _operations_chez_moi, _operations_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/budget/personal-accounts/{seat_id}/overview"): Cas(
+        lambda monde: f"/api/v1/budget/personal-accounts/{monde.place}/overview",
+        _mon_compte_chez_moi,
+        _budget_place_introuvable,
     ),
     ("GET", "/api/v1/budget/label-choices"): Cas(
         lambda monde: f"/api/v1/budget/label-choices?operation_id={monde.operation}",
