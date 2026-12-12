@@ -400,9 +400,9 @@ describe('0341 · les entrées d’une session', () => {
           yield_servings: 2,
           steps: [
             { rank: 1, load_type: 'actif', minutes: 5, scale_rule: null, appliance: null, temperature: null,
-              chained: false, depends_on: [], food: null, gesture: null, cut: null },
+              chained: false, depends_on: [], food: null, gesture: null, cut: null, household_minutes: null },
             { rank: 2, load_type: 'passif', minutes: null, scale_rule: null, appliance: 'four', temperature: null,
-              chained: false, depends_on: [], food: null, gesture: null, cut: null },
+              chained: false, depends_on: [], food: null, gesture: null, cut: null, household_minutes: null },
           ],
         },
       }],
