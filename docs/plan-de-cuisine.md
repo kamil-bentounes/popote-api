@@ -80,3 +80,25 @@ et la borne de l'instance sans fusion peut dépasser le plan.
   du plan d'où part un recalcul (nulle pour un premier plan). Mêmes entrées et même plan de départ, même plan.
 - `fingerprint.plan_seed(session_id, inputs_hash)` est la graine de la recherche : les 8 premiers octets du
   SHA-256 de la session et des entrées. Jamais `hash()`, qui change d'un processus à l'autre.
+
+## Ce que le plan dit
+
+`sentences.sentences(instance, plan)` rend ce que le plan a gagné : des phrases d'une liste fermée, remplies de
+codes et de nombres, trois au plus, dans cet ordre. L'écran compose le texte ; un cuisinier y est un rang.
+
+| Phrase | Dite quand | Exemple à l'écran |
+|---|---|---|
+| `Merged(recipes, gesture, food)` | Le plan a gardé une fusion ; celle qui sert le plus de recettes | J'émince les oignons des 3 recettes en une fois. |
+| `OvenChain(recipes)` | Deux plats de recettes différentes passent l'un après l'autre au four ; les plus tôt | Le four enchaîne : lasagnes, puis gratin. |
+| `DuringCooking(cooking_recipe, working_recipe)` | Le plus long geste d'une recette tient tout entier dans la cuisson d'une autre | Pendant que le curry mijote, vous montez les lasagnes. |
+| `SharedWork(cooks, minutes)` | Deux cuisiniers au moins ont des minutes de gestes | 52 min de gestes pour toi, 49 pour l'autre. |
+| `LongestFirst(recipe)` | La recette la plus longue commence la première alors que le menu la met plus loin | On commence par le curry : c'est lui le plus long. |
+
+Les gestes ajoutés par le plan (sortir, allumer le four) et le préchauffage ne font pas de phrase.
+
+- **Au lieu de** : `sentences.instead_of(result)` rend le `leave` du plan d'un seul cuisinier quand il y en a
+  un et que le plan rendu gagne au moins `INSTEAD_OF_MIN_GAIN` (10) minutes sur lui ; sinon rien.
+- **Le goulot** : `sentences.bottleneck(instance, plan, seed=…)` prend, parmi les appareils qui manquent à un
+  moment de place pour leur plus petit plat, le plus chargé (`appliance_load`), et rejoue la recherche avec la
+  même graine et une place de plus. Une carte n'est rendue que si le gain atteint `BOTTLENECK_MIN_GAIN` (5)
+  minutes, et jamais pour un appareil qui a déjà `MAX_APPLIANCE_PLACES` (8) places.
