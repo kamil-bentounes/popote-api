@@ -1,0 +1,363 @@
+"""Le classement des menus (spec Cuisiner § 6.2, plan S6a) : pur, déterministe, borné."""
+
+import random
+import time
+from dataclasses import replace
+from datetime import date, timedelta
+from uuid import UUID
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from popote_api.domain import menu as menu_module
+from popote_api.domain.allergens import Allergen, AllergenContent, Ingredient
+from popote_api.domain.menu import (
+    SERVING_SIZES,
+    Candidate,
+    FreezesWell,
+    Liked,
+    Menu,
+    MenuContext,
+    NeverTried,
+    Protein,
+    Quick,
+    StockFood,
+    WithStock,
+    rank_menus,
+)
+
+TODAY = date(2026, 11, 20)
+CONTEXT = MenuContext(
+    today=TODAY,
+    cooks=2,
+    daily_servings=2,
+    protein_target=None,
+    energy_target=None,
+    allergies=None,
+    appliances=None,
+)
+LONG_AGO = date(2026, 1, 1)
+SPINACH = UUID(int=1001)
+RICE = UUID(int=1002)
+CHICKPEA = UUID(int=1003)
+
+
+def recipe(number: int, **changes: object) -> Candidate:
+    """Une recette quelconque, déjà cuisinée il y a longtemps : seul ce que le cas change la distingue."""
+    base = Candidate(
+        recipe_id=UUID(int=number),
+        servings=4,
+        never_again=False,
+        plannable=True,
+        appliances=frozenset(),
+        ingredients=(),
+        main_food=None,
+        stock=(),
+        minutes=30,
+        protein_grams=None,
+        energy_kcal=None,
+        liked=False,
+        last_cooked=LONG_AGO,
+        freezable=None,
+    )
+    return replace(base, **changes)  # type: ignore[arg-type]
+
+
+def first_choices(candidates: list[Candidate], context: MenuContext = CONTEXT) -> list[int]:
+    """Les recettes des menus d'une seule recette (cible de 2 parts), dans l'ordre du classement."""
+    return [menu.recipes[0].recipe_id.int for menu in rank_menus(candidates, context, 2)]
+
+
+def recipe_numbers(menu: Menu) -> set[int]:
+    return {line.recipe_id.int for line in menu.recipes}
+
+
+def allergic_to(allergen: Allergen, *, unverifiable: bool = False) -> Ingredient:
+    content = frozenset({allergen})
+    if unverifiable:
+        return Ingredient(UUID(int=77), AllergenContent(contains=frozenset(), unverifiable=content))
+    return Ingredient(UUID(int=77), AllergenContent(contains=content, unverifiable=frozenset()))
+
+
+class TestExcluded:
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"never_again": True},
+            {"servings": None},
+            {"plannable": False},
+            {"appliances": frozenset({"oven", "wok"})},
+            {"ingredients": (allergic_to(Allergen.PEANUT),)},
+            {"ingredients": (allergic_to(Allergen.PEANUT, unverifiable=True),)},
+            {"ingredients": (Ingredient(None, None),)},
+        ],
+        ids=["never again", "no servings", "not plannable", "missing appliance", "allergen", "unverifiable",
+             "unknown food"],
+    )  # fmt: skip
+    def test_a_recipe_that_cannot_be_offered_never_is(self, changes: dict[str, object]) -> None:
+        context = replace(CONTEXT, allergies=frozenset({Allergen.PEANUT}), appliances=frozenset({"oven"}))
+        assert first_choices([recipe(1, **changes), recipe(2)], context) == [2]
+
+    def test_without_known_allergies_nothing_is_filtered(self) -> None:
+        unknown = recipe(1, ingredients=(Ingredient(None, None), allergic_to(Allergen.PEANUT)))
+        assert first_choices([unknown], CONTEXT) == [1]
+
+    def test_a_household_without_allergy_filters_nothing(self) -> None:
+        context = replace(CONTEXT, allergies=frozenset())
+        assert first_choices([recipe(1, ingredients=(Ingredient(None, None),))], context) == [1]
+
+    def test_without_known_appliances_nothing_is_filtered(self) -> None:
+        assert first_choices([recipe(1, appliances=frozenset({"oven"}))], CONTEXT) == [1]
+
+    def test_a_recipe_needing_only_present_appliances_stays(self) -> None:
+        context = replace(CONTEXT, appliances=frozenset({"oven", "hob"}))
+        assert first_choices([recipe(1, appliances=frozenset({"oven", "hob"}))], context) == [1]
+
+    def test_recipes_without_servings_take_no_place_from_the_others(self) -> None:
+        empty = [recipe(n, servings=0, liked=True) for n in range(1, 41)]
+        assert first_choices([*empty, recipe(41)]) == [41]
+
+    def test_nothing_to_offer_gives_no_menu(self) -> None:
+        assert rank_menus([recipe(1, never_again=True)], CONTEXT, 10) == []
+        assert rank_menus([], CONTEXT, 10) == []
+
+    def test_one_recipe_is_not_a_menu_of_four_servings_or_more(self) -> None:
+        assert rank_menus([recipe(1, servings=12)], CONTEXT, 4) == []
+
+
+class TestServings:
+    @pytest.mark.parametrize("target", [1, 2, 3])
+    def test_under_four_servings_a_menu_is_one_recipe(self, target: int) -> None:
+        menus = rank_menus([recipe(n) for n in range(1, 6)], CONTEXT, target)
+        assert menus
+        assert all(len(menu.recipes) == 1 and menu.servings == target for menu in menus)
+
+    def test_two_recipes_share_the_target_as_evenly_as_the_sizes_allow(self) -> None:
+        [menu] = rank_menus([recipe(1), recipe(2)], CONTEXT, 10)
+        assert [(line.recipe_id.int, line.servings) for line in menu.recipes] == [(1, 6), (2, 4)]
+
+    def test_a_recipe_is_never_made_more_than_three_times(self) -> None:
+        [menu] = rank_menus([recipe(1, servings=1), recipe(2, servings=1)], CONTEXT, 6)
+        assert [line.servings for line in menu.recipes] == [3, 3]
+
+    def test_an_unreachable_target_stops_at_the_largest_reachable_total(self) -> None:
+        menus = rank_menus([recipe(1, servings=1), recipe(2, servings=1)], CONTEXT, 7)
+        assert [menu.servings for menu in menus] == [6]
+
+    def test_up_to_thirty_servings_a_menu_has_at_most_five_recipes(self) -> None:
+        menus = rank_menus([recipe(n, servings=1) for n in range(1, 11)], CONTEXT, 30)
+        assert menus
+        assert all(menu.servings == 15 and len(menu.recipes) == 5 for menu in menus)
+
+    def test_beyond_thirty_servings_a_menu_may_have_eight_recipes(self) -> None:
+        menus = rank_menus([recipe(n, servings=1) for n in range(1, 11)], CONTEXT, 31)
+        assert menus
+        assert all(menu.servings == 24 and len(menu.recipes) == 8 for menu in menus)
+
+    def test_at_most_ten_menus_all_different(self) -> None:
+        menus = rank_menus([recipe(n) for n in range(1, 13)], CONTEXT, 10)
+        assert len(menus) == 10
+        assert len({frozenset(recipe_numbers(menu)) for menu in menus}) == 10
+
+
+class TestScore:
+    def test_the_pantry_counts_and_what_expires_first_counts_more(self) -> None:
+        soon = recipe(3, stock=(StockFood(SPINACH, TODAY + timedelta(days=1)),))
+        later = recipe(2, stock=(StockFood(RICE, TODAY + timedelta(days=10)),))
+        assert first_choices([recipe(1), later, soon]) == [3, 2, 1]
+
+    def test_a_pantry_food_without_date_counts_less_than_one_that_expires(self) -> None:
+        dated = recipe(2, stock=(StockFood(RICE, TODAY + timedelta(days=30)),))
+        undated = recipe(1, stock=(StockFood(SPINACH, None),))
+        assert first_choices([undated, dated]) == [2, 1]
+
+    def test_a_pantry_food_counts_once_per_menu(self) -> None:
+        both_spinach = [
+            recipe(1, stock=(StockFood(SPINACH, None),)),
+            recipe(2, stock=(StockFood(SPINACH, None),)),
+        ]
+        rice = recipe(3, stock=(StockFood(RICE, None),))
+        assert recipe_numbers(rank_menus([*both_spinach, rice], CONTEXT, 8)[0]) == {1, 3}
+
+    def test_the_closest_to_the_goals_comes_first(self) -> None:
+        context = replace(CONTEXT, protein_target=30.0, energy_target=600.0)
+        far = recipe(1, protein_grams=10.0, energy_kcal=300.0)
+        close = recipe(2, protein_grams=28.0, energy_kcal=650.0)
+        unknown = recipe(3)
+        assert first_choices([far, close, unknown], context) == [2, 1, 3]
+
+    def test_the_goals_are_an_average_that_more_recipes_do_not_raise(self) -> None:
+        context = replace(CONTEXT, protein_target=30.0)
+        on_target = [recipe(n, protein_grams=30.0) for n in range(1, 4)]
+        assert len(rank_menus(on_target, context, 8)[0].recipes) == 2
+
+    def test_without_goals_nutrition_does_not_count(self) -> None:
+        assert first_choices([recipe(2, protein_grams=40.0, energy_kcal=600.0), recipe(1)]) == [1, 2]
+
+    def test_the_quickest_comes_first(self) -> None:
+        assert first_choices([recipe(1, minutes=60), recipe(2, minutes=20)]) == [2, 1]
+
+    def test_what_the_household_liked_comes_first(self) -> None:
+        assert first_choices([recipe(1), recipe(2, liked=True)]) == [2, 1]
+
+    def test_a_recipe_cooked_in_the_last_three_weeks_comes_last(self) -> None:
+        recent = recipe(1, last_cooked=TODAY - timedelta(days=20))
+        older = recipe(2, last_cooked=TODAY - timedelta(days=21))
+        assert first_choices([recent, older]) == [2, 1]
+
+    def test_a_liked_recipe_cooked_recently_is_not_set_back(self) -> None:
+        recent = recipe(1, liked=True, last_cooked=TODAY - timedelta(days=2))
+        assert first_choices([recent, recipe(2, liked=True)]) == [1, 2]
+
+    def test_two_recipes_on_the_same_main_food_are_set_back(self) -> None:
+        both_rice = [recipe(1, main_food=RICE), recipe(2, main_food=RICE)]
+        chickpea = recipe(3, main_food=CHICKPEA)
+        assert recipe_numbers(rank_menus([*both_rice, chickpea], CONTEXT, 8)[0]) == {1, 3}
+
+    def test_beyond_four_days_of_eating_recipes_that_freeze_come_first(self) -> None:
+        candidates = [recipe(1), recipe(2), recipe(3, freezable=True), recipe(4, freezable=True)]
+        assert recipe_numbers(rank_menus(candidates, CONTEXT, 10)[0]) == {3, 4}
+
+    def test_within_four_days_of_eating_freezing_does_not_count(self) -> None:
+        candidates = [recipe(1), recipe(2), recipe(3, freezable=True), recipe(4, freezable=True)]
+        assert recipe_numbers(rank_menus(candidates, CONTEXT, 8)[0]) == {1, 2}
+
+    def test_a_tie_goes_to_the_smallest_recipe_ids(self) -> None:
+        assert first_choices([recipe(3), recipe(1), recipe(2)]) == [1, 2, 3]
+        assert recipe_numbers(rank_menus([recipe(3), recipe(1), recipe(2)], CONTEXT, 8)[0]) == {1, 2}
+
+
+class TestReasons:
+    def reason(self, candidate: Candidate, context: MenuContext = CONTEXT) -> object:
+        return rank_menus([candidate], context, 2)[0].recipes[0].reason
+
+    def test_the_pantry_food_that_expires_first(self) -> None:
+        stock = (
+            StockFood(RICE, None),
+            StockFood(CHICKPEA, TODAY + timedelta(days=5)),
+            StockFood(SPINACH, TODAY + timedelta(days=2)),
+        )
+        assert self.reason(recipe(1, stock=stock, liked=True)) == WithStock(SPINACH)
+
+    def test_between_pantry_foods_expiring_together_the_smallest_id(self) -> None:
+        stock = (StockFood(RICE, TODAY), StockFood(SPINACH, TODAY))
+        assert self.reason(recipe(1, stock=stock)) == WithStock(SPINACH)
+
+    def test_liked(self) -> None:
+        assert self.reason(recipe(1, liked=True, last_cooked=None)) == Liked()
+
+    def test_never_tried_with_the_minutes_of_each_cook(self) -> None:
+        assert self.reason(recipe(1, last_cooked=None, minutes=25, freezable=True)) == NeverTried(13)
+
+    def test_protein_when_a_serving_reaches_the_goal(self) -> None:
+        context = replace(CONTEXT, protein_target=30.0)
+        assert self.reason(recipe(1, protein_grams=40.4, freezable=True), context) == Protein(40)
+        assert self.reason(recipe(1, protein_grams=30.0), context) == Protein(30)
+        assert self.reason(recipe(1, protein_grams=29.0), context) == Quick(30)
+
+    def test_protein_needs_a_goal(self) -> None:
+        assert self.reason(recipe(1, protein_grams=40.0)) == Quick(30)
+
+    def test_freezes_well(self) -> None:
+        assert self.reason(recipe(1, freezable=True)) == FreezesWell()
+
+    def test_otherwise_its_minutes(self) -> None:
+        assert self.reason(recipe(1, minutes=45, freezable=False)) == Quick(45)
+
+
+class TestAllFreeze:
+    def test_only_when_every_recipe_freezes(self) -> None:
+        [frozen] = rank_menus([recipe(1, freezable=True), recipe(2, freezable=True)], CONTEXT, 8)
+        assert frozen.all_freeze
+
+    @pytest.mark.parametrize("other", [None, False])
+    def test_unknown_is_never_yes(self, other: bool | None) -> None:
+        [mixed] = rank_menus([recipe(1, freezable=True), recipe(2, freezable=other)], CONTEXT, 8)
+        assert not mixed.all_freeze
+
+
+def random_candidates(seed: int, count: int) -> list[Candidate]:
+    draw = random.Random(seed)
+    foods = [UUID(int=2000 + n) for n in range(15)]
+    return [
+        recipe(
+            n,
+            servings=draw.choice([1, 2, 4, 6]),
+            main_food=draw.choice([None, *foods]),
+            stock=tuple(
+                StockFood(food, TODAY + timedelta(days=draw.randint(0, 9))) for food in draw.sample(foods, 2)
+            ),
+            minutes=draw.randint(5, 120),
+            protein_grams=draw.uniform(5, 50),
+            energy_kcal=draw.uniform(200, 900),
+            liked=draw.random() < 0.2,
+            last_cooked=draw.choice([None, TODAY - timedelta(days=draw.randint(1, 90))]),
+            freezable=draw.choice([None, True, False]),
+        )
+        for n in range(1, count + 1)
+    ]
+
+
+GOALS = replace(CONTEXT, protein_target=30.0, energy_target=650.0)
+
+
+class TestRanking:
+    @settings(max_examples=80, derandomize=True, deadline=None)
+    @given(seed=st.integers(0, 10_000), count=st.integers(1, 14), target=st.integers(1, 40))
+    def test_every_menu_keeps_the_rules(self, seed: int, count: int, target: int) -> None:
+        candidates = random_candidates(seed, count)
+        bases = {candidate.recipe_id: candidate.servings for candidate in candidates}
+        menus = rank_menus(candidates, GOALS, target)
+        fewest, most = (1, 1) if target < 4 else (2, 8 if target > 30 else 5)
+        assert len(menus) <= 10
+        assert len({frozenset(recipe_numbers(menu)) for menu in menus}) == len(menus)
+        assert len({menu.servings for menu in menus}) <= 1
+        for menu in menus:
+            assert fewest <= len(menu.recipes) <= most
+            assert len(recipe_numbers(menu)) == len(menu.recipes)
+            assert menu.servings == sum(line.servings for line in menu.recipes) <= target
+            for line in menu.recipes:
+                base = bases[line.recipe_id]
+                assert base is not None
+                assert line.servings in SERVING_SIZES
+                assert line.servings <= 3 * base
+
+    @settings(max_examples=30, derandomize=True, deadline=None)
+    @given(seed=st.integers(0, 10_000), target=st.integers(1, 40), order=st.randoms(use_true_random=False))
+    def test_the_same_inputs_give_the_same_menus_in_any_order(
+        self, seed: int, target: int, order: random.Random
+    ) -> None:
+        candidates = random_candidates(seed, 12)
+        shuffled = list(candidates)
+        order.shuffle(shuffled)
+        assert rank_menus(shuffled, GOALS, target) == rank_menus(candidates, GOALS, target)
+
+    @settings(max_examples=30, derandomize=True, deadline=None)
+    @given(seed=st.integers(0, 10_000), target=st.integers(4, 40))
+    def test_with_nine_recipes_the_beam_misses_no_menu(self, seed: int, target: int) -> None:
+        """Neuf recettes font au plus 126 menus d'une même taille : le faisceau les garde tous."""
+        candidates = random_candidates(seed, 9)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(menu_module, "BEAM_WIDTH", 10**6)
+            everything = rank_menus(candidates, GOALS, target)
+        assert rank_menus(candidates, GOALS, target) == everything
+
+    @pytest.mark.parametrize("target", [10, 40])
+    def test_ranking_takes_at_most_fifty_milliseconds(self, target: int) -> None:
+        candidates = random_candidates(3, 120)
+        durations = []
+        for _ in range(3):
+            start = time.perf_counter()
+            assert rank_menus(candidates, GOALS, target)
+            durations.append(time.perf_counter() - start)
+        assert min(durations) < 0.050
+
+    @pytest.mark.parametrize(
+        "field, value", [("target", 0), ("cooks", 0), ("daily_servings", 0)], ids=["target", "cooks", "daily"]
+    )
+    def test_a_count_below_one_is_refused(self, field: str, value: int) -> None:
+        target = value if field == "target" else 10
+        context = CONTEXT if field == "target" else replace(CONTEXT, **{field: value})  # type: ignore[arg-type]
+        with pytest.raises(ValueError, match=field):
+            rank_menus([recipe(1), recipe(2)], context, target)
