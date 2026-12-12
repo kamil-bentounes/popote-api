@@ -4,9 +4,8 @@ from decimal import Decimal
 from fractions import Fraction
 
 import pytest
-from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, step
+from _plan_recipes import ALONE, HANDS, curry, gratin, lasagna, menus, step
 from hypothesis import given, settings
-from hypothesis import strategies as st
 
 from popote_api.domain.plan.model import Dependency, Link, LinkKind
 from popote_api.domain.plan.scaling import (
@@ -172,28 +171,6 @@ def test_synthetic_steps_count_toward_the_limit() -> None:
     with pytest.raises(PlanTooBig) as refusal:
         check_size(retain([(cooking, 2)], cooks=(0,), appliances=KITCHEN))
     assert refusal.value.max_steps == MAX_PLAN_STEPS
-
-
-@st.composite
-def menus(draw: st.DrawFn) -> list[tuple[Recipe, int]]:
-    recipes = []
-    for index in range(draw(st.integers(1, 4))):
-        steps = []
-        for rank in range(1, draw(st.integers(1, 8)) + 1):
-            nature = draw(st.sampled_from([HANDS, WATCH, ALONE]))
-            appliance = draw(st.sampled_from([None, "four", "plaques"]))
-            steps.append(
-                step(
-                    rank,
-                    nature,
-                    draw(st.integers(1, 90)),
-                    appliance=appliance,
-                    temperature=draw(st.sampled_from([150, 180, 220])) if appliance == "four" else None,
-                    chained=rank > 1 and draw(st.booleans()),
-                )
-            )
-        recipes.append((Recipe(f"r{index}", draw(st.integers(1, 8)), tuple(steps)), draw(st.integers(1, 20))))
-    return recipes
 
 
 @settings(max_examples=300, derandomize=True)
