@@ -49,7 +49,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # `origin/main` doit être présent pour la comparaison.
+          # L'historique de main doit être présent pour la comparaison.
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -83,16 +83,27 @@ jobs:
         run: |
           set -euo pipefail
           git rev-parse --verify --quiet origin/main > /dev/null || { echo "::error::origin/main est absent du dépôt"; exit 1; }
+          # Sur une demande de fusion, le commit vérifié est sa fusion avec main, calculée à l'envoi : la base est
+          # son premier parent. `origin/main`, relu quand le job tourne, a pu avancer pendant l'attente dans la
+          # file, et les routes fusionnées entre-temps se liraient comme retirées.
+          main_compare=origin/main
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            if ! git merge-base --is-ancestor HEAD^1 origin/main 2> /dev/null; then
+              echo "::error::le commit vérifié n'est pas la fusion de la demande avec main"
+              exit 1
+            fi
+            main_compare=HEAD^1
+          fi
           # Tant que `main` n'a pas de contrat (la demande de fusion qui l'ajoute), il n'y a rien à comparer.
-          if ! git cat-file -e origin/main:openapi.json 2> /dev/null; then
-            echo "::notice::origin/main n'a pas encore d'openapi.json : rien à comparer, le contrôle de rupture passe."
+          if ! git cat-file -e "$main_compare:openapi.json" 2> /dev/null; then
+            echo "::notice::main n'a pas encore d'openapi.json : rien à comparer, le contrôle de rupture passe."
             exit 0
           fi
-          git show origin/main:openapi.json > "$RUNNER_TEMP/openapi-main.json"
+          git show "$main_compare:openapi.json" > "$RUNNER_TEMP/openapi-main.json"
           # `oasdiff breaking --fail-on ERR` reste la garde ; seuls les fichiers de docs/ruptures-admises AJOUTÉS
           # par cette demande y font exception (docs/ruptures-admises/LISEZMOI.md).
           uv run python scripts/ruptures_admises.py controle --oasdiff "$RUNNER_TEMP/oasdiff" \
-            --base "$RUNNER_TEMP/openapi-main.json" --revision openapi.json \
+            --base "$RUNNER_TEMP/openapi-main.json" --revision openapi.json --reference "$main_compare" \
             --autorisees "$RUPTURES_ADMISES_AUTORISEES"
   base:
     runs-on: ubuntu-24.04
@@ -312,15 +323,17 @@ jobs:
           # Refuse la prod avant tout envoi, avec la liste noire de l'outil de droits.
           python3 -I -c 'import sys; sys.path.insert(0, "ops"); import aligne_droits; aligne_droits.check_target_dsn(open(sys.argv[1]).read())' "$RUNNER_TEMP/essai.url"
           echo "connexion préparée"
+      # `--include-all` : sans lui, la CLI refuse toute migration plus ancienne que la dernière appliquée sur
+      # l'essai. Les tranches de numéros (docs/exploitation.md) font de ce cas la règle, pas l'accident.
       - name: Lister les migrations à appliquer (à blanc)
         run: |
           set -euo pipefail
-          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --dry-run --skip-vault
+          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --dry-run --include-all --skip-vault
       - name: Appliquer les migrations sur l'essai
         run: |
           set -euo pipefail
           # `--yes` : la confirmation ne dépend pas de ce que l'entrée standard d'un job renvoie.
-          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --skip-vault --yes
+          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --include-all --skip-vault --yes
       # Après l'envoi, même quand il n'y avait rien à appliquer : un projet hébergé neuf ne pose pas les
       # privilèges par défaut de la pile locale, et une migration sans grant explicite y naît sans droits.
       # À blanc, en lecture seule ; le journal nomme les objets divergents, jamais une donnée.
