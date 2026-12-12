@@ -488,10 +488,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_regle(uuid, bigint)": {"popote_api"},
     "private.ia_reserve_expirees()": set(),
     "private.efface_ia_quota(uuid)": set(),
-}
-# Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
-# exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
-USAGE_DE_PRIVATE: set[str] = {"popote_api"}
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
@@ -676,8 +672,9 @@ USAGE_DE_PRIVATE: set[str] = {"popote_api"}
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
-# `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
-USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_internal"}
+# `popote_internal` ; `popote_api` depuis 0310 (le quota de l'assistant). L'usage n'ouvre rien seul : chaque
+# fonction de `private` est listée ci-dessus.
+USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_internal", "popote_api"}
 
 
 @pytest.fixture
