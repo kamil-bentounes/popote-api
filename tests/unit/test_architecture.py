@@ -19,6 +19,8 @@
    `langchain*` (plan 0.5 IA) : le reste du code ne voit que le protocole `Modele`.
 9. Le jeton de déploiement Cloudflare n'est jamais lu à l'exécution : ni le code, ni l'image, ni les
    workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
+10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
+   (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
 """
 
 import ast
@@ -878,6 +880,51 @@ def fichiers_qui_nomment_le_jeton_de_deploiement() -> list[str]:
 
 def test_le_jeton_de_deploiement_cloudflare_n_est_jamais_nomme_a_l_execution() -> None:
     assert fichiers_qui_nomment_le_jeton_de_deploiement() == []
+
+
+# ── 10. L'horloge de Semaine et Frigo (plan Semaine et Frigo, règles d'exécution) ──
+
+# Les migrations du plan : leurs fonctions lisent `public.maintenant()` (ou `p_now` pour un helper), que
+# les tests règlent ; jamais l'heure du début de la transaction (la fenêtre d'annulation de 30 s en
+# dépend), ni une autre horloge que les tests ne règlent pas.
+TRANCHE_SEMAINE_ET_FRIGO = range(270, 290)
+UNE_AUTRE_HORLOGE = re.compile(
+    r"\b(?:now|transaction_timestamp|statement_timestamp|clock_timestamp)\s*\("
+    r"|\b(?:current_date|current_time|current_timestamp|localtime|localtimestamp)\b",
+    re.IGNORECASE,
+)
+
+
+def migrations_semaine_et_frigo() -> list[Path]:
+    return [c for c in sorted(MIGRATIONS.glob("*.sql")) if int(c.name[:4]) in TRANCHE_SEMAINE_ET_FRIGO]
+
+
+def lit_une_autre_horloge(source: str) -> bool:
+    return any(UNE_AUTRE_HORLOGE.search(texte) for texte in fonctions_sql([source]).values())
+
+
+def test_les_fonctions_de_semaine_et_frigo_ne_lisent_que_l_horloge_de_popote() -> None:
+    chemins = migrations_semaine_et_frigo()
+    assert chemins, "aucune migration de la tranche : le contrôle passerait à vide"
+    assert [c.name for c in chemins if lit_une_autre_horloge(c.read_text())] == []
+
+
+@pytest.mark.parametrize(
+    "horloge", ["now()", "pg_catalog.now ()", "current_date", "CURRENT_TIMESTAMP", "clock_timestamp()"]
+)
+def test_le_controle_attrape_une_autre_horloge(horloge: str) -> None:
+    assert lit_une_autre_horloge(
+        f"create function private.f() returns date language sql as $$ select {horloge} $$;"
+    )
+
+
+def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
+    source = (
+        "create function private.f(p_now timestamptz) returns date language sql as $$\n"
+        "  select public.aujourdhui(), public.maintenant(), p_now, private.jour_de_paris(p_now)\n"
+        "$$;"
+    )
+    assert not lit_une_autre_horloge(source)
 
 
 # ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────

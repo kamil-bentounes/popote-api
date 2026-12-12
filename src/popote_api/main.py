@@ -23,6 +23,7 @@ from popote_api.api import (
     v1,
 )
 from popote_api.config import Env, Settings
+from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -141,6 +142,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
+    app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()
 
