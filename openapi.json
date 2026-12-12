@@ -4916,6 +4916,104 @@
         "title": "ManqueDEcheance",
         "type": "object"
       },
+      "MealChange": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "id": {
+            "description": "Créé par le client : le même `id` renvoyé n'écrit rien de plus.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "persons": {
+            "description": "Chaque convive dont la feuille change, une fois.",
+            "items": {
+              "$ref": "#/components/schemas/MealGuest"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Persons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "day",
+          "meal",
+          "persons"
+        ],
+        "title": "MealChange",
+        "type": "object"
+      },
+      "MealChanged": {
+        "properties": {
+          "consequences": {
+            "description": "Ce que le changement a fait aux parts ; vide pour `already_done` (dit au premier envoi).",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "part_released": "#/components/schemas/PortionFate",
+                  "part_stays_in_freezer": "#/components/schemas/PortionFate",
+                  "part_stays_in_fridge": "#/components/schemas/PortionFate",
+                  "take_out_needed": "#/components/schemas/TakeOutNeeded"
+                },
+                "propertyName": "code"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PortionFate"
+                },
+                {
+                  "$ref": "#/components/schemas/TakeOutNeeded"
+                }
+              ]
+            },
+            "title": "Consequences",
+            "type": "array"
+          },
+          "meals": {
+            "description": "Les repas réécrits.",
+            "items": {
+              "$ref": "#/components/schemas/MealMoment"
+            },
+            "title": "Meals",
+            "type": "array"
+          },
+          "outcome": {
+            "description": "`already_done` : le même `id` renvoyé.",
+            "enum": [
+              "done",
+              "already_done"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "week_patch": {
+            "$ref": "#/components/schemas/WeekPatch"
+          }
+        },
+        "required": [
+          "outcome",
+          "meals",
+          "consequences",
+          "week_patch"
+        ],
+        "title": "MealChanged",
+        "type": "object"
+      },
       "MealChoice": {
         "properties": {
           "dish": {
@@ -5106,6 +5204,56 @@
           "patch"
         ],
         "title": "MealEntryNoted",
+        "type": "object"
+      },
+      "MealGuest": {
+        "additionalProperties": false,
+        "properties": {
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "plan": {
+            "description": "`portion` : « Un autre plat » ; `other` : « Autre chose » ; `away` : « Je ne mange pas là » ; `empty` : « Vider », ou retirer ce convive de la carte.",
+            "discriminator": {
+              "mapping": {
+                "away": "#/components/schemas/NewAwayPlan",
+                "empty": "#/components/schemas/NewEmptyPlan",
+                "other": "#/components/schemas/NewOtherPlan",
+                "portion": "#/components/schemas/NewPortionPlan"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NewPortionPlan"
+              },
+              {
+                "$ref": "#/components/schemas/NewOtherPlan"
+              },
+              {
+                "$ref": "#/components/schemas/NewAwayPlan"
+              },
+              {
+                "$ref": "#/components/schemas/NewEmptyPlan"
+              }
+            ],
+            "title": "Plan"
+          },
+          "slot_version": {
+            "description": "Celle de la case lue ; 0 si elle n'existe pas.",
+            "minimum": 0.0,
+            "title": "Slot Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person_id",
+          "slot_version",
+          "plan"
+        ],
+        "title": "MealGuest",
         "type": "object"
       },
       "MealMoment": {
@@ -5809,6 +5957,36 @@
         "title": "NewAssignment",
         "type": "object"
       },
+      "NewAwayPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "away",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NewAwayPlan",
+        "type": "object"
+      },
+      "NewEmptyPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "empty",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "NewEmptyPlan",
+        "type": "object"
+      },
       "NewMealEntry": {
         "additionalProperties": false,
         "properties": {
@@ -5887,6 +6065,29 @@
         "title": "NewMealEntry",
         "type": "object"
       },
+      "NewOtherPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "other",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "title": "NewOtherPlan",
+        "type": "object"
+      },
       "NewPlacement": {
         "additionalProperties": false,
         "properties": {
@@ -5925,6 +6126,40 @@
           "fresh_cursor"
         ],
         "title": "NewPlacement",
+        "type": "object"
+      },
+      "NewPortionPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "portion",
+            "title": "Kind",
+            "type": "string"
+          },
+          "portion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La part de `GET /meal-choices`, pour un seul convive ; sans elle, le serveur choisit.",
+            "title": "Portion Id"
+          }
+        },
+        "required": [
+          "kind",
+          "dish_id"
+        ],
+        "title": "NewPortionPlan",
         "type": "object"
       },
       "NextMeal": {
@@ -7561,6 +7796,37 @@
         "title": "PortionCard",
         "type": "object"
       },
+      "PortionFate": {
+        "properties": {
+          "code": {
+            "description": "La part qu'avait ce convive n'est plus prévue : libre (`part_released`), ou, pour « Je ne mange pas là », restée au frigo ou au congélateur.",
+            "enum": [
+              "part_released",
+              "part_stays_in_fridge",
+              "part_stays_in_freezer"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "person_id",
+          "dish_id"
+        ],
+        "title": "PortionFate",
+        "type": "object"
+      },
       "PortionPlan": {
         "properties": {
           "dish": {
@@ -8093,6 +8359,116 @@
           "code"
         ],
         "title": "ProblemeDeValidation",
+        "type": "object"
+      },
+      "ProblemeDuChangement": {
+        "description": "Un `409` porte la semaine relue, à montrer sans relire ; `422 trop_tard`, la date de la part.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "dish_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `plus_de_part` et `trop_tard`.",
+            "title": "Dish Id"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `trop_tard` : la plus tardive des dates des parts libres de ce plat.",
+            "title": "Due On"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "person_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `repas_note` (les convives notés) et `plus_de_part` (ceux sans part).",
+            "title": "Person Ids"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          },
+          "week_patch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeekPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `semaine_changee`, `repas_note` et `plus_de_part`."
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDuChangement",
         "type": "object"
       },
       "ProblemeDuPlacement": {
@@ -9781,6 +10157,48 @@
           "day"
         ],
         "title": "TakeOutLabel",
+        "type": "object"
+      },
+      "TakeOutNeeded": {
+        "properties": {
+          "code": {
+            "const": "take_out_needed",
+            "description": "Une part congelée posée sur un repas d'après aujourd'hui : à sortir la veille.",
+            "title": "Code",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "take_out_on": {
+            "format": "date",
+            "title": "Take Out On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "dish_id",
+          "day",
+          "meal",
+          "take_out_on"
+        ],
+        "title": "TakeOutNeeded",
         "type": "object"
       },
       "ThemeDuCatalogue": {
@@ -31004,6 +31422,311 @@
           }
         ],
         "summary": "L'écran « Semaine » : les 14 jours du foyer, leurs cartes et la bulle",
+        "tags": [
+          "semaine"
+        ]
+      }
+    },
+    "/api/v1/meal-changes": {
+      "post": {
+        "description": "Pour chaque convive envoyé, à la version lue de sa case : un plat (`portion`, le serveur choisit la part sans `portion_id`), « Autre chose » (`other`), « Je ne mange pas là » (`away`) ou « Vider » (`empty`). Tout ou rien. `consequences` dit ce que le changement fait aux parts. Le même `id` renvoyé n'écrit rien de plus (`200`, `already_done`). Les `409` portent la semaine relue (`week_patch`) : `semaine_changee` (une case a changé depuis la lecture), `repas_note` (`person_ids`), `plus_de_part` (`person_ids`, `dish_id`). `422` : `trop_tard` (`dish_id`, `due_on`), `repas_passe`, `cible_impossible` (au-delà d'aujourd'hui + 6, ou vider un repas vide). Un convive d'un autre foyer : `404`.",
+        "operationId": "change_meal",
+        "parameters": [
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MealChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealChanged"
+                }
+              }
+            },
+            "description": "Déjà fait : rien n'a changé (`outcome: already_done`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MealChanged"
+                }
+              }
+            },
+            "description": "La feuille est écrite.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDuChangement"
+                }
+              }
+            },
+            "description": "La semaine a changé, un repas est noté, plus de part (avec `week_patch`) ; identifiant pris (`identifiant_deja_utilise`) ; ou un envoi en cours (`requete_en_cours`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDuChangement"
+                }
+              }
+            },
+            "description": "Corps invalide, `trop_tard`, `repas_passe` ou `cible_impossible`.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Écrire la feuille d'un repas de la semaine",
         "tags": [
           "semaine"
         ]

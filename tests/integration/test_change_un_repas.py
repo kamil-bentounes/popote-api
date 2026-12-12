@@ -1,8 +1,10 @@
-"""Changer un repas de la semaine (W12, S3, § 5.2) : d'abord `GET /meal-choices`, la liste « Un autre plat ».
+"""Changer un repas de la semaine (W12, S3, § 5.2) : `GET /meal-choices`, la liste « Un autre plat », puis
+`POST /meal-changes`, la feuille du repas.
 
-Sam et Léa ont un foyer ; Eve, un autre. La liste se lit à l'heure de la base : les cas s'y comptent depuis
-son jour. L'ordre des plats et le choix de la part sont éprouvés par `tests/db/change-un-repas.test.ts` ; ici,
-la route.
+Sam et Léa ont un foyer ; Eve, un autre. Tout se lit et s'écrit à l'heure de la base : les cas s'y comptent
+depuis son jour, et changent des repas d'après aujourd'hui, jamais celui du moment. L'ordre des plats, le
+choix de la part, les refus et les verrous sont éprouvés par `tests/db/change-un-repas.test.ts` ; ici, les
+routes.
 """
 
 from collections.abc import AsyncIterator
@@ -21,6 +23,8 @@ from popote_api.infra.db import Base
 pytestmark = pytest.mark.integration
 
 CHOICES = "/api/v1/meal-choices"
+CHANGES = "/api/v1/meal-changes"
+ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 
 @dataclass
@@ -43,17 +47,59 @@ class Foyer:
         jour: date = ligne[0]
         return jour
 
-    def part(self, label: str, *, dans: int, pour: UUID | None = None, foyer: UUID | None = None) -> UUID:
-        """Une part au frigo, bonne encore `dans` jours."""
+    async def change(self, personne: UUID, corps: Any, cle: UUID | None = None) -> httpx.Response:
+        entetes = (
+            cookie(self.fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{cle or uuid4()}"'}
+        )
+        return await self.client.post(CHANGES, json=corps, headers=entetes)
+
+    def part(
+        self,
+        label: str,
+        *,
+        dans: int,
+        pour: UUID | None = None,
+        foyer: UUID | None = None,
+        lieu: str = "frigo",
+    ) -> UUID:
+        """Une part au frigo (ou au congélateur), bonne encore `dans` jours."""
         identifiant = uuid4()
         self.fabrique.admin.execute(
             "insert into public.portion (id, household_id, label, grams, kcal, protein_g, fiber_g, carb_g,"
-            " fat_g, for_user_id, due_on)"
+            " fat_g, for_user_id, due_on, location, frozen_at)"
             " values (%s, %s, %s, 340, 480, 31, 5, 40, 15, %s,"
-            " private.jour_de_paris(public.maintenant()) + %s)",
-            (identifiant, foyer or self.foyer, label, pour, dans),
+            " private.jour_de_paris(public.maintenant()) + %s, %s,"
+            " case when %s = 'congelateur' then now() end)",
+            (identifiant, foyer or self.foyer, label, pour, dans, lieu, lieu),
         )
         return identifiant
+
+    def plat(self, part: UUID) -> str:
+        ligne = self.fabrique.admin.execute(
+            "select dish_id from public.portion where id = %s", (part,)
+        ).fetchone()
+        assert ligne is not None
+        return str(ligne[0])
+
+    def case(self, personne: UUID, jour: date, part: UUID | None = None, etat: str = "prevu") -> int:
+        """La case du soir de `jour`, et sa version."""
+        ligne = self.fabrique.admin.execute(
+            "insert into public.meal_slot"
+            " (household_id, user_profile_id, day, meal, state, eaten_at, portion_id)"
+            " values (%s, %s, %s, 'diner', %s, case when %s = 'mange' then now() end, %s)"
+            " returning version",
+            (self.foyer, personne, jour, etat, etat, part),
+        ).fetchone()
+        assert ligne is not None
+        version: int = ligne[0]
+        return version
+
+    def cases(self) -> list[tuple[Any, ...]]:
+        return self.fabrique.admin.execute(
+            "select user_profile_id, day, meal, state, portion_id, away from public.meal_slot"
+            " where household_id = %s order by day, meal, user_profile_id",
+            (self.foyer,),
+        ).fetchall()
 
 
 @pytest.fixture
@@ -150,3 +196,213 @@ async def test_les_filtres_sont_une_liste_blanche(foyer: Foyer, params: dict[str
     reponse = await foyer.choix(foyer.sam, params)
 
     assert reponse.status_code == 422
+
+
+def repas(reponse: dict[str, Any], jour: date, personne: UUID) -> dict[str, Any]:
+    """Le repas du soir de `jour` de `personne`, tel que le morceau de semaine rendu le montre."""
+    journee = next(d for d in reponse["week_patch"]["days"] if d["day"] == jour.isoformat())
+    soir = next(m for m in journee["meals"] if m["meal"] == "dinner")
+    case: dict[str, Any] = next(s for s in soir["slots"] if s["person_id"] == str(personne))
+    return case
+
+
+def changement(jour: date, *convives: dict[str, Any], meal: str = "dinner") -> dict[str, Any]:
+    return {"id": str(uuid4()), "day": jour.isoformat(), "meal": meal, "persons": list(convives)}
+
+
+def convive(personne: UUID, plan: dict[str, Any], version: int = 0) -> dict[str, Any]:
+    return {"person_id": str(personne), "slot_version": version, "plan": plan}
+
+
+async def test_sam_seul_la_part_de_lea_redevient_libre(foyer: Foyer) -> None:
+    """Critère 4."""
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    gratin = foyer.part("Gratin dauphinois", dans=3)
+    de_lea = foyer.part("Gratin dauphinois", dans=3)
+    foyer.case(foyer.sam, demain, gratin)
+    version = foyer.case(foyer.lea, demain, de_lea)
+
+    reponse = await foyer.change(
+        foyer.sam, changement(demain, convive(foyer.lea, {"kind": "empty"}, version))
+    )
+
+    assert reponse.status_code == 201
+    corps = reponse.json()
+    assert (corps["outcome"], corps["meals"]) == ("done", [{"day": demain.isoformat(), "meal": "dinner"}])
+    assert corps["consequences"] == [
+        {"code": "part_released", "person_id": str(foyer.lea), "dish_id": foyer.plat(de_lea)}
+    ]
+    assert repas(corps, demain, foyer.lea)["state"] == "nothing_planned"
+    assert repas(corps, demain, foyer.sam)["state"] == "planned"
+    choix = await foyer.choix(foyer.sam, demain_soir(foyer, person_id=str(foyer.lea)))
+    assert [c["portion_id"] for c in choix.json()["choices"]] == [str(de_lea)]
+
+
+async def test_autre_chose_garde_le_libelle_net(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+
+    reponse = await foyer.change(
+        foyer.sam, changement(demain, convive(foyer.sam, {"kind": "other", "label": " \tResto\u0007 "}))
+    )
+
+    assert reponse.status_code == 201
+    assert repas(reponse.json(), demain, foyer.sam)["plan"] == {"kind": "other", "label": "Resto"}
+
+
+async def test_une_part_congelee_dit_quand_la_sortir(foyer: Foyer) -> None:
+    jour = foyer.aujourdhui() + timedelta(days=2)
+    chili = foyer.part("Chili sin carne", dans=60, lieu="congelateur")
+
+    reponse = await foyer.change(
+        foyer.sam,
+        changement(jour, convive(foyer.sam, {"kind": "portion", "dish_id": foyer.plat(chili)}), meal="lunch"),
+    )
+
+    assert reponse.status_code == 201
+    assert reponse.json()["consequences"] == [
+        {
+            "code": "take_out_needed",
+            "dish_id": foyer.plat(chili),
+            "day": jour.isoformat(),
+            "meal": "lunch",
+            "take_out_on": (jour - timedelta(days=1)).isoformat(),
+        }
+    ]
+
+
+async def test_le_rejeu_a_trois_niveaux_n_ecrit_jamais_deux_fois(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    part = foyer.part("Gratin dauphinois", dans=3)
+    corps, cle = (
+        changement(demain, convive(foyer.sam, {"kind": "portion", "dish_id": foyer.plat(part)})),
+        uuid4(),
+    )
+    premiere = await foyer.change(foyer.sam, corps, cle)
+    cases = foyer.cases()
+
+    meme_cle = await foyer.change(foyer.sam, corps, cle)
+    autre_cle = await foyer.change(foyer.sam, corps)
+    # Rechargée, la page a perdu la clé et l'identifiant : la version d'avant n'est plus celle de la case.
+    recharge = await foyer.change(foyer.sam, corps | {"id": str(uuid4())})
+
+    assert premiere.status_code == 201
+    assert (meme_cle.status_code, meme_cle.content) == (201, premiere.content)
+    assert (autre_cle.status_code, autre_cle.json()["outcome"], autre_cle.json()["consequences"]) == (
+        200,
+        "already_done",
+        [],
+    )
+    assert (recharge.status_code, recharge.json()["code"]) == (409, "semaine_changee")
+    assert repas(recharge.json(), demain, foyer.sam)["version"] == 1
+    assert foyer.cases() == cases
+
+
+async def test_l_identifiant_d_un_autre_contenu_est_pris(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    corps = changement(demain, convive(foyer.sam, {"kind": "away"}))
+    assert (await foyer.change(foyer.sam, corps)).status_code == 201
+
+    reponse = await foyer.change(foyer.lea, corps | {"persons": [convive(foyer.lea, {"kind": "away"})]})
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "identifiant_deja_utilise")
+
+
+async def test_plus_de_part_dit_pour_qui_et_rend_la_semaine(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    gratin = foyer.part("Gratin dauphinois", dans=3)
+    foyer.case(foyer.sam, demain, gratin)
+    cases = foyer.cases()
+
+    reponse = await foyer.change(
+        foyer.sam, changement(demain, convive(foyer.lea, {"kind": "portion", "dish_id": foyer.plat(gratin)}))
+    )
+
+    assert reponse.status_code == 409
+    corps = reponse.json()
+    assert (corps["code"], corps["person_ids"], corps["dish_id"]) == (
+        "plus_de_part",
+        [str(foyer.lea)],
+        foyer.plat(gratin),
+    )
+    assert repas(corps, demain, foyer.lea)["state"] == "nothing_planned"
+    assert foyer.cases() == cases
+
+
+async def test_un_repas_note_ne_se_change_pas(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    version = foyer.case(foyer.lea, demain, etat="mange")
+
+    reponse = await foyer.change(foyer.sam, changement(demain, convive(foyer.lea, {"kind": "away"}, version)))
+
+    assert reponse.status_code == 409
+    corps = reponse.json()
+    assert (corps["code"], corps["person_ids"]) == ("repas_note", [str(foyer.lea)])
+    assert repas(corps, demain, foyer.lea)["state"] == "eaten_other"
+
+
+async def test_une_part_ne_se_pose_pas_apres_sa_date(foyer: Foyer) -> None:
+    jour = foyer.aujourdhui() + timedelta(days=3)
+    part = foyer.part("Lasagnes aux légumes", dans=2)
+
+    reponse = await foyer.change(
+        foyer.sam, changement(jour, convive(foyer.sam, {"kind": "portion", "dish_id": foyer.plat(part)}))
+    )
+
+    assert reponse.status_code == 422
+    corps = reponse.json()
+    assert (corps["code"], corps["dish_id"], corps["due_on"]) == (
+        "trop_tard",
+        foyer.plat(part),
+        (jour - timedelta(days=1)).isoformat(),
+    )
+    assert "week_patch" not in corps
+    assert foyer.cases() == []
+
+
+@pytest.mark.parametrize(
+    ("jours", "meal", "status", "code"),
+    [(-1, "dinner", 422, "repas_passe"), (7, "lunch", 422, "cible_impossible")],
+)
+async def test_un_repas_passe_ou_trop_lointain_ne_se_change_pas(
+    foyer: Foyer, jours: int, meal: str, status: int, code: str
+) -> None:
+    jour = foyer.aujourdhui() + timedelta(days=jours)
+
+    reponse = await foyer.change(foyer.sam, changement(jour, convive(foyer.sam, {"kind": "away"}), meal=meal))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (status, code)
+
+
+async def test_le_repas_d_une_personne_d_un_autre_foyer_ne_se_change_pas(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+
+    reponse = await foyer.change(foyer.sam, changement(demain, convive(foyer.eve, {"kind": "away"})))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+
+
+@pytest.mark.parametrize(
+    "envoi",
+    [
+        {"persons": []},
+        {"meal": "diner"},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "resto"}}]},
+        {"persons": [{"person_id": "S", "slot_version": -1, "plan": {"kind": "away"}}]},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "away", "label": "Resto"}}]},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "other", "label": "x" * 81}}]},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "other", "label": "\u0007 "}}]},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "portion"}}]},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "away"}}] * 3},
+        {"persons": [{"person_id": "S", "slot_version": 0, "plan": {"kind": "away"}}] * 2},
+        {"household_id": "H"},
+    ],
+)
+async def test_le_corps_est_une_liste_blanche(foyer: Foyer, envoi: dict[str, Any]) -> None:
+    corps = changement(foyer.aujourdhui() + timedelta(days=1)) | envoi
+    for convive_ in corps["persons"]:
+        convive_["person_id"] = str(foyer.sam)
+
+    reponse = await foyer.change(foyer.sam, corps)
+
+    assert reponse.status_code == 422
+    assert foyer.cases() == []

@@ -493,6 +493,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0280 (Semaine et Frigo, W12a) : les plats qu'on peut poser sur un repas.
     "private.plats_pour_un_repas(uuid, uuid, date, text, timestamptz)": set(),
     "public.plats_pour_un_repas(date, text, uuid)": {"authenticated"},
+    # 0281 (Semaine et Frigo, W12b) : changer un repas.
+    "private.convives_du_repas(jsonb)": set(),
+    "public.change_un_repas(uuid, date, text, jsonb)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

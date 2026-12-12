@@ -397,6 +397,17 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   et la part que le serveur poserait (`portion_id`, `due_on`, `take_out_on`, `still_frozen`). `person_id` (soi par défaut)
   d'un autre foyer ou inconnu : le même `404 introuvable`. Un repas passé ou au-delà d'aujourd'hui + 6 :
   `422 cible_impossible` ; des filtres hors liste blanche : `422`.
+- **Changer un repas** (plan « Semaine et Frigo » W12b, `api/repas_semaine.py`) : `POST /api/v1/meal-changes`,
+  `Idempotency-Key` obligatoire. `{id, day, meal, persons}` : 1 ou 2 convives `{person_id, slot_version, plan}`, chacun une
+  fois, `plan` une union par `kind` : `portion` (`dish_id`, `portion_id` facultatif), `other` (`label`, 1 à 80 caractères
+  une fois retirés les caractères de contrôle et les espaces du bord), `away`, `empty`. `public.change_un_repas` (0281)
+  écrit la feuille de chaque convive ou rien, et rend `201` `{outcome: done, meals, consequences, week_patch}` ;
+  `consequences` est une union par `code` (`part_released`, `part_stays_in_fridge`, `part_stays_in_freezer` :
+  `person_id`, `dish_id` ; `take_out_needed` : `dish_id`, `day`, `meal`, `take_out_on`). Le même `id` renvoyé : `200`
+  `already_done`, sans conséquences ; pris par un autre contenu : `409 identifiant_deja_utilise`. Les `409`
+  `semaine_changee`, `repas_note` (`person_ids`) et `plus_de_part` (`person_ids`, `dish_id`) portent `week_patch` ;
+  `422 trop_tard` (`dish_id`, `due_on`), `422 repas_passe`, `422 cible_impossible` (au-delà d'aujourd'hui + 6, ou vider un
+  repas où rien n'est prévu) ; un convive d'un autre foyer ou inconnu : `404 introuvable`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
