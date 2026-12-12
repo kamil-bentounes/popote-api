@@ -83,6 +83,8 @@ def chiffre(charge: bytes, p256dh: str, auth: str) -> bytes:
     """`aes128gcm` (RFC 8188) avec une clé éphémère et le secret d'authentification de l'abonné (RFC 8291)."""
     corps: bytes = http_ece.encrypt(
         charge,
+        # La RFC 8291 impose P-256 : la clé de l'abonné (`p256dh`) est sur cette courbe.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         private_key=ec.generate_private_key(ec.SECP256R1()),
         dh=decode_p256dh(p256dh),
         auth_secret=decode_auth(auth),
