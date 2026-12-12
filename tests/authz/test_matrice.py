@@ -414,6 +414,23 @@ def _repas_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> 
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _mon_soir_de_demain(monde: Monde) -> str:
+    demain = datetime.now(PARIS).date() + timedelta(days=1)
+    return f"/api/v1/meal-choices?day={demain.isoformat()}&meal=dinner&person_id={monde.moi.id}"
+
+
+def _plats_posables_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [choix["portion_id"] for choix in reponse.json()["choices"]] == [str(monde.part)]
+
+
+def _repas_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le repas d'une personne d'un autre foyer se lit comme celui d'une inconnue, sans rien de ses plats.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    for trace in (monde.part, monde.plat, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
 def _demain_soir_pour_moi(monde: Monde) -> dict[str, Any]:
     """Ma part sur mon soir de demain : posée chez moi, la semaine d'un autre foyer ne la prend pas."""
     demain = datetime.now(PARIS).date() + timedelta(days=1)
@@ -886,6 +903,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _reponse_chez_un_autre_foyer,
         corps=_je_le_fais,
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/meal-choices"): Cas(
+        _mon_soir_de_demain, _plats_posables_chez_moi, _repas_d_un_autre_foyer_introuvable
     ),
     ("GET", "/api/v1/me/fridge"): Cas(
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer

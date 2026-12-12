@@ -390,6 +390,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   sans extension, que l'`id` soit d'un autre foyer ou d'un autre contenu. `POST /api/v1/me/placement-answers`
   `{id, choice: adjust|manual, fresh_cursor}` ne pose rien et rend `200` avec le même corps. Un curseur qui n'a pas été
   rendu par une lecture : `422`.
+- **Les plats qu'on peut poser sur un repas** (plan « Semaine et Frigo » W12a, `api/repas_semaine.py`) :
+  `GET /api/v1/meal-choices?day=&meal=lunch|dinner&person_id=` (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) n'écrit
+  rien. Une requête (`public.plats_pour_un_repas`, 0280) à l'heure de la base rend `choices`, un plat par entrée qui a une
+  part libre et encore bonne ce jour-là, le frigo d'abord : `dish`, `place`, `portions`, `urgency` (une union par `code`),
+  et la part que le serveur poserait (`portion_id`, `due_on`, `take_out_on`, `still_frozen`). `person_id` (soi par défaut)
+  d'un autre foyer ou inconnu : le même `404 introuvable`. Un repas passé ou au-delà d'aujourd'hui + 6 :
+  `422 cible_impossible` ; des filtres hors liste blanche : `422`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
