@@ -662,6 +662,20 @@ choix ; sans ligne, `private.repas_vides` compte les soirs. Le profil est lu en 
 réglage suit la personne dans un nouveau foyer. Nommée autrement que `regle_les_repas_a_remplir` du plan « Foyer et
 réglages », qui range ce réglage au foyer (écart à trancher). Retour arrière : en tête de la migration.
 
+## Les faits du placement (migration 0278, Semaine et Frigo W11b)
+
+`private.donnees_de_placement(p_household, p_now, p_dish)` rend en un `jsonb` ce que `domain.placement.place` reçoit,
+sans rien écrire ; fermée à tout rôle. `meals` : les repas « rien de prévu » pas encore passés de chaque membre
+(`private.repas_effectifs`), d'aujourd'hui à aujourd'hui + 6, selon son réglage (sans réglage, les soirs), avec la
+version de leur case (0 sans case). `portions` : les parts vivantes, bonnes après aujourd'hui, réservées par aucun repas
+(`private.parts_reservees`), d'un seul plat si `p_dish` est donné ; leur `version`, leur plat (le nom de sa plus ancienne
+part libre et son nom court), leur `state` (`taken_out`, `fridge`, `freezer`), `due_on`, `for_person_id`, `age_on` (le jour de
+congélation au congélateur, sinon de cuisson) et `freezable` (`private.congelabilite_du_plat` au frigo, sinon `no`).
+`people` : les membres, leur rang d'arrivée et `has_setting`. `cursor` : l'instant de la plus récente part neuve (comme
+`fresh` de `semaine_etat`), nul quand un seul plat est placé. `public.placement_etat(p_dish)` en est la porte, avec les
+gardes de `semaine_etat` (`authenticated` **seul**, bornée à `auth.uid()` et à son foyer, nulle sans l'un ou l'autre,
+l'instant de `public.maintenant()`) ; elle ajoute `me`. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend

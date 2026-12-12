@@ -386,6 +386,22 @@ def _reglage_ecrit(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()) == (200, {"fill_meals": {"lunch": True, "dinner": False}})
 
 
+def _proposition_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Sans réglage, rien n'est placé ; la part neuve du foyer se lit à son curseur.
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["state"] == "needs_meals"
+    assert reponse.json()["fresh_cursor"] is not None
+
+
+def _proposition_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit ses propres faits, sans part neuve, rien des miens.
+    assert reponse.status_code == 200
+    assert reponse.json()["fresh_cursor"] is None
+    for trace in (monde.plat, monde.moi.id, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
 def _frigo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.headers["cache-control"] == "no-store"
@@ -905,6 +921,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _reglage_ecrit,
         _reglage_ecrit,
         lambda _: {"fill_meals": {"lunch": True, "dinner": False}},
+    ),
+    ("GET", "/api/v1/me/placement-proposal"): Cas(
+        lambda _: "/api/v1/me/placement-proposal", _proposition_chez_moi, _proposition_chez_un_autre_foyer
     ),
     ("GET", "/api/v1/me/fridge"): Cas(
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer

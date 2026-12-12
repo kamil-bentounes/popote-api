@@ -5,7 +5,6 @@ La route n'ajoute que `valid_until`, tiré de cette même heure (jamais de l'hor
 et l'application diraient deux semaines différentes), et rend opaque le curseur des parts neuves.
 """
 
-from base64 import urlsafe_b64encode
 from datetime import datetime
 from typing import Final, LiteralString
 
@@ -13,6 +12,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.curseur_des_neuves import opaque_fresh_cursor
 from popote_api.domain.meal_schedule import next_change
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.semaine import Week
@@ -54,16 +54,9 @@ async def read_week(request: Request, member: PersonneDuFoyer) -> Response:
     week = row["week"]
     week |= {
         "valid_until": next_change(datetime.fromisoformat(week["server_now"])),
-        "fresh": week["fresh"] | {"cursor": _opaque(week["fresh"]["cursor"])},
+        "fresh": week["fresh"] | {"cursor": opaque_fresh_cursor(week["fresh"]["cursor"])},
     }
     body = Week.model_validate(week).model_dump(mode="json", by_alias=True)
     # Sans l'heure, qui change à chaque lecture : la même semaine garde la même étiquette.
     content = {key: value for key, value in body.items() if key != "server_now"}
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(content).body)), body)
-
-
-def _opaque(instant: str | None) -> str | None:
-    """L'instant que la base a rendu, encodé tel quel : la base le relira et le bornera elle-même."""
-    if instant is None:
-        return None
-    return urlsafe_b64encode(instant.encode()).decode().rstrip("=")

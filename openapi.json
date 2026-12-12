@@ -3145,6 +3145,25 @@
         "title": "DaysLeft",
         "type": "object"
       },
+      "DefaultMember": {
+        "properties": {
+          "first_name": {
+            "title": "First Name",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "first_name"
+        ],
+        "title": "DefaultMember",
+        "type": "object"
+      },
       "DefiDeCle": {
         "additionalProperties": false,
         "properties": {
@@ -3554,6 +3573,88 @@
         "title": "DishSummary",
         "type": "object"
       },
+      "DoublePaiement": {
+        "description": "« Payée deux fois ? » : une charge fixe avancée est aussi passée sur le joint le même mois.",
+        "properties": {
+          "advance_id": {
+            "format": "uuid",
+            "title": "Advance Id",
+            "type": "string"
+          },
+          "advanced": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que la ligne de l'avance a payé."
+          },
+          "can_answer": {
+            "description": "Vrai pour le payeur et pour celui qui a dit l'avance.",
+            "title": "Can Answer",
+            "type": "boolean"
+          },
+          "charge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul si la charge a été retirée depuis : son nom reste.",
+            "title": "Charge Id"
+          },
+          "incurred_on": {
+            "description": "Le jour de l'avance.",
+            "format": "date",
+            "title": "Incurred On",
+            "type": "string"
+          },
+          "label": {
+            "description": "Le nom de la charge quand l'avance a été dite.",
+            "title": "Label",
+            "type": "string"
+          },
+          "op_date": {
+            "description": "Un jour du calendrier AAAA-MM-JJ, au sens de Europe/Paris.",
+            "format": "date",
+            "title": "Op Date",
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "operation_version": {
+            "description": "La version de l'opération, pour trancher.",
+            "title": "Operation Version",
+            "type": "integer"
+          },
+          "paid": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Ce que le joint a payé."
+          },
+          "payer": {
+            "$ref": "#/components/schemas/PersonneNommee",
+            "description": "La personne de la place qui a avancé."
+          }
+        },
+        "required": [
+          "operation_id",
+          "operation_version",
+          "op_date",
+          "paid",
+          "advance_id",
+          "incurred_on",
+          "advanced",
+          "charge_id",
+          "label",
+          "payer",
+          "can_answer"
+        ],
+        "title": "DoublePaiement",
+        "type": "object"
+      },
       "EatToday": {
         "properties": {
           "dish_id": {
@@ -3759,10 +3860,9 @@
             "type": "integer"
           },
           "double_payments": {
-            "description": "Les doubles paiements à trancher (forme de C8).",
+            "description": "Les doubles paiements à trancher, du plus ancien au plus récent.",
             "items": {
-              "additionalProperties": true,
-              "type": "object"
+              "$ref": "#/components/schemas/DoublePaiement"
             },
             "title": "Double Payments",
             "type": "array"
@@ -4265,6 +4365,34 @@
           "estimated"
         ],
         "title": "Free",
+        "type": "object"
+      },
+      "FreePortions": {
+        "properties": {
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "dish": {
+            "$ref": "#/components/schemas/ProposedDish"
+          },
+          "state": {
+            "enum": [
+              "taken_out",
+              "fridge",
+              "freezer"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dish",
+          "state",
+          "count"
+        ],
+        "title": "FreePortions",
         "type": "object"
       },
       "FreezerUntil": {
@@ -7280,6 +7408,81 @@
         "title": "PlaceDemandee",
         "type": "object"
       },
+      "PlacementProposal": {
+        "properties": {
+          "assignments": {
+            "description": "Repas par repas, dans l'ordre du temps.",
+            "items": {
+              "$ref": "#/components/schemas/ProposedAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
+          "defaults_for": {
+            "description": "Les autres membres sans réglage : leurs soirs sont remplis, sans rien écrire pour eux.",
+            "items": {
+              "$ref": "#/components/schemas/DefaultMember"
+            },
+            "title": "Defaults For",
+            "type": "array"
+          },
+          "fresh_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Opaque : à rendre tel quel à l'écriture ou à la réponse ; nul sans part neuve, ou quand un seul plat est placé (sa réponse ne vaut pas pour les autres parts neuves).",
+            "title": "Fresh Cursor"
+          },
+          "horizon": {
+            "description": "Le dernier jour rempli : aujourd'hui + 6.",
+            "format": "date",
+            "title": "Horizon",
+            "type": "string"
+          },
+          "left_free": {
+            "description": "Les parts qu'aucun repas ne prend, par plat et par état.",
+            "items": {
+              "$ref": "#/components/schemas/FreePortions"
+            },
+            "title": "Left Free",
+            "type": "array"
+          },
+          "state": {
+            "description": "`needs_meals` : la personne connectée n'a pas dit quels repas elle remplit, rien n'est placé ; `nothing_to_place` : aucun repas vide ne reçoit de part.",
+            "enum": [
+              "needs_meals",
+              "ready",
+              "nothing_to_place"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "wont_last": {
+            "description": "Parmi elles, celles qui ne tiendront pas jusqu'à leur date, par plat et par date.",
+            "items": {
+              "$ref": "#/components/schemas/PortionsThatWontLast"
+            },
+            "title": "Wont Last",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "defaults_for",
+          "assignments",
+          "left_free",
+          "wont_last",
+          "horizon",
+          "fresh_cursor"
+        ],
+        "title": "PlacementProposal",
+        "type": "object"
+      },
       "PlacementSettings": {
         "properties": {
           "fill_meals": {
@@ -7624,6 +7827,42 @@
           "label"
         ],
         "title": "PortionPlan",
+        "type": "object"
+      },
+      "PortionsThatWontLast": {
+        "properties": {
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "dish": {
+            "$ref": "#/components/schemas/ProposedDish"
+          },
+          "due_on": {
+            "description": "À manger avant ce jour.",
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "freezable": {
+            "description": "« Congèle-les » n'est offert que hors `no` ; `check` : à vérifier sur la recette.",
+            "enum": [
+              "yes",
+              "check",
+              "no"
+            ],
+            "title": "Freezable",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dish",
+          "count",
+          "due_on",
+          "freezable"
+        ],
+        "title": "PortionsThatWontLast",
         "type": "object"
       },
       "Poste": {
@@ -8407,6 +8646,113 @@
           "to_check"
         ],
         "title": "Product",
+        "type": "object"
+      },
+      "ProposedAssignment": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "dish": {
+            "$ref": "#/components/schemas/ProposedDish"
+          },
+          "for_person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le membre pour qui la part a été dressée ; nul pour personne.",
+            "title": "For Person Id"
+          },
+          "kind": {
+            "description": "`own` : la part est pour ce convive ; `none` : pour personne ; `other` : pour un autre.",
+            "enum": [
+              "own",
+              "none",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "portion_state": {
+            "enum": [
+              "taken_out",
+              "fridge",
+              "freezer"
+            ],
+            "title": "Portion State",
+            "type": "string"
+          },
+          "portion_version": {
+            "description": "À rendre telle quelle à l'écriture.",
+            "minimum": 1.0,
+            "title": "Portion Version",
+            "type": "integer"
+          },
+          "slot_version": {
+            "description": "À rendre telle quelle à l'écriture ; 0 si la case n'existe pas.",
+            "minimum": 0.0,
+            "title": "Slot Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "meal",
+          "person_id",
+          "slot_version",
+          "portion_id",
+          "portion_version",
+          "dish",
+          "portion_state",
+          "kind",
+          "for_person_id"
+        ],
+        "title": "ProposedAssignment",
+        "type": "object"
+      },
+      "ProposedDish": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dish_id",
+          "short_name"
+        ],
+        "title": "ProposedDish",
         "type": "object"
       },
       "Proposition": {
@@ -29821,6 +30167,319 @@
         "summary": "Renommer une clé d'accès",
         "tags": [
           "cles"
+        ]
+      }
+    },
+    "/api/v1/me/placement-proposal": {
+      "get": {
+        "description": "Les parts bonnes et libres du foyer, placées sur les repas vides de chaque membre, du prochain repas à aujourd'hui + 6 (Paris), selon les repas que chacun remplit (sans réglage, ses soirs : `defaults_for`). `needs_meals` tant que la personne connectée n'a pas réglé les siens. `dish_id` ne place que ce plat ; un plat inconnu n'a rien à placer. `403 aucun_foyer` sans foyer.",
+        "operationId": "get_placement_proposal",
+        "parameters": [
+          {
+            "description": "Ne placer que les parts de ce plat.",
+            "in": "query",
+            "name": "dish_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ne placer que les parts de ce plat.",
+              "title": "Dish Id"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacementProposal"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Où placer les parts : la proposition, sans rien écrire",
+        "tags": [
+          "placement"
         ]
       }
     },
