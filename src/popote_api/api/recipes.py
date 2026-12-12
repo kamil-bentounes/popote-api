@@ -57,9 +57,10 @@ from popote_api.schemas.recipes import (
     StalePreference,
     ValuesUnknown,
 )
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(prefix="/recipes", tags=["cuisiner"])
+router = APIRouter(prefix="/recipes", tags=["cuisiner"], route_class=RouteIdempotente)
 
 PAGE_MAX: Final = 10
 SERVINGS_MAX: Final = 20

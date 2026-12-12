@@ -537,8 +537,30 @@ async def test_a_recipe_of_another_household_is_not_found_even_public(
 async def _prefer(
     application: httpx.AsyncClient, member: Member, recipe: UUID, kind: str | None, if_match: str | None
 ) -> httpx.Response:
-    headers = member.headers | WRITE if if_match is None else member.headers | WRITE | {"If-Match": if_match}
+    headers = member.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'}
+    if if_match is not None:
+        headers |= {"If-Match": if_match}
     return await application.put(f"/api/v1/recipes/{recipe}/preference", json={"kind": kind}, headers=headers)
+
+
+async def test_a_preference_resent_under_its_key_replays_its_answer_and_changes_nothing(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Gratin {_token()}")
+    headers = member.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"', "If-Match": '"v0"'}
+    url = f"/api/v1/recipes/{recipe}/preference"
+
+    first = await application.put(url, json={"kind": "like"}, headers=headers)
+    await _prefer(application, member, recipe, "never", first.headers["ETag"])
+    replayed = await application.put(url, json={"kind": "like"}, headers=headers)
+
+    assert (replayed.status_code, replayed.json(), replayed.headers["ETag"]) == (
+        200,
+        {"kind": "like", "version": 1},
+        '"v1"',
+    )
+    assert (await _sheet(application, member, recipe)).json()["preference"] == {"kind": "never", "version": 2}
 
 
 async def test_never_replaces_like_and_is_undone_from_the_sheet(

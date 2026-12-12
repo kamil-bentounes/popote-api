@@ -1188,6 +1188,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         lambda _: {"kind": "like"},
         entetes=lambda _: {"If-Match": '"v0"'},
+        avec_cle_d_idempotence=True,
     ),
     ("DELETE", "/api/v1/recipes/{id}"): Cas(
         lambda monde: f"/api/v1/recipes/{monde.recette}",
