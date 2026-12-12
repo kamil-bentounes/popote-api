@@ -424,7 +424,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
     "private.cuisiner_rang_du_cuisinier(uuid, uuid, uuid)": set(),
     "private.cuisiner_annule_le_fait(uuid, text, timestamp with time zone)": set(),
-    "private.cuisiner_fait(uuid, integer, text, uuid, timestamp with time zone)": set(),
+    "private.cuisiner_fait(uuid, integer, text, uuid, timestamp with time zone, boolean)": set(),
     "private.cuisiner_libere_les_besoins(uuid)": set(),
     "private.cuisiner_besoins_couverts(uuid)": set(),
     "private.cuisiner_recalcule_l_etat(uuid)": set(),
@@ -475,6 +475,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_retire_de_la_file(text[], text[])": set(),
     "private.tg_cuisiner_rappels_du_minuteur()": set(),
     "private.tg_cuisiner_rappels_de_la_session()": set(),
+    "private.cuisiner_multiplicateur(text, numeric)": set(),
+    "private.cuisiner_duree_apprise(uuid, uuid)": set(),
+    "private.cuisiner_apprend(uuid, uuid)": set(),
+    "private.cuisiner_mesure(uuid, text, timestamp with time zone, timestamp with time zone, boolean)": set(),
+    "private.cuisiner_oublie_la_mesure()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
