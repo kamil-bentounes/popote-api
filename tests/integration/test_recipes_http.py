@@ -445,6 +445,37 @@ async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_
     assert sheet["values"]["kcal"] == {"value": 233, "low": 227, "high": 239}
 
 
+async def test_the_sheet_scales_the_duration_its_household_learned_or_said(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """Mélanger appris en 8 min pour quatre (sur trois mesures), la cuisson dite à 25 : pour six, 12
+    et 25 ; un autre foyer lit la recette écrite."""
+    member, stranger = _member(fabrique), _member(fabrique)
+    recipe = kitchen.recipe(f"Quiche {_token()}", servings=4)
+    kitchen.step(recipe, 0, "Mélanger la farine et les oeufs.", minutes=10, load_type="actif")
+    kitchen.step(recipe, 1, "Cuire.", minutes=30, load_type="passif", appliance="four", temperature=180)
+    fabrique.admin.execute(
+        "insert into public.household_step_duration"
+        " (household_id, recipe_step_id, minutes, origin, learned_from, updated_at)"
+        " select %s, s.id, case s.ordinal when 0 then 8 else 25 end,"
+        "        case s.ordinal when 0 then 'learned' else 'said' end,"
+        "        case s.ordinal when 0 then 3 end, now()"
+        "   from public.recipe_step s where s.recipe_id = %s",
+        (member.household, recipe),
+    )
+
+    own = (await _sheet(application, member, recipe, servings=6)).json()
+    other = (await _sheet(application, stranger, recipe, servings=6)).json()
+
+    def read(sheet: dict[str, Any]) -> list[tuple[int, str, int | None]]:
+        return [(step["minutes"], step["time_origin"], step["learned_from"]) for step in sheet["steps"]]
+
+    assert read(own) == [(12, "learned", 3), (25, "said", None)]
+    assert own["times"] == {"for_you": 12, "in_all": 37}
+    assert read(other) == [(15, "written", None), (30, "written", None)]
+    assert other["times"] == {"for_you": 15, "in_all": 45}
+
+
 async def test_without_servings_the_sheet_is_written_for_the_recipe_servings(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:

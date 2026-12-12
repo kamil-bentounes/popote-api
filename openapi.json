@@ -7856,6 +7856,18 @@
             ],
             "title": "Appliance Type"
           },
+          "learned_from": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Durée apprise par le foyer (`time_origin = learned`) : le nombre de mesures retenues.",
+            "title": "Learned From"
+          },
           "minutes": {
             "anyOf": [
               {
@@ -7922,7 +7934,8 @@
           "time_origin",
           "appliance_type",
           "temperature_c",
-          "needs_check"
+          "needs_check",
+          "learned_from"
         ],
         "title": "RecipeStep",
         "type": "object"
@@ -32245,7 +32258,7 @@
         ]
       },
       "get": {
-        "description": "Ingrédients et étapes pour `servings` parts (de 1 à 20 ; absent : les parts de la recette) : les quantités suivent les parts, chaque durée la règle de son étape. Les valeurs sont par part de la recette, ou `values_unknown` dit ce qui manque pour les calculer. `422 recette_sans_parts` : la recette n'écrit pas ses parts, `servings` n'a pas de sens. Une recette d'un autre foyer, même publique, est un `404`.",
+        "description": "Ingrédients et étapes pour `servings` parts (de 1 à 20 ; absent : les parts de la recette) : les quantités suivent les parts, chaque durée la règle de son étape ; la durée apprise ou dite par le foyer (`time_origin` `learned` ou `said`) remplace la durée écrite. Les valeurs sont par part de la recette, ou `values_unknown` dit ce qui manque pour les calculer. `422 recette_sans_parts` : la recette n'écrit pas ses parts, `servings` n'a pas de sens. Une recette d'un autre foyer, même publique, est un `404`.",
         "operationId": "get_recipe",
         "parameters": [
           {
