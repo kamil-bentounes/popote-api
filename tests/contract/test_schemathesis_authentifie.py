@@ -1,6 +1,6 @@
-"""Le contrat de `GET /api/v1/me` éprouvé avec une session : ses réponses 200 et 304, sur la base locale.
+"""Les lectures « de soi » (`/me`, `/me/today`) avec une session : leurs 200 et 304, sur la base locale.
 
-`test_schemathesis.py` n'atteint que le `401` de `/me` (pas de cookie, pas de base). Ici la fabrique pose une
+`test_schemathesis.py` n'atteint que leur `401` (pas de cookie, pas de base). Ici la fabrique pose une
 vraie session ; la requête passe par httpx, dans la boucle du test (le pool de la base y reste),
 et Schemathesis valide la réponse contre le contrat : statut documenté, type de contenu, schéma, en-têtes.
 """
@@ -24,19 +24,19 @@ CONTROLES = [
 ]
 
 
-async def test_me_avec_une_session_respecte_son_contrat_en_200_puis_en_304(
+@pytest.mark.parametrize("chemin", ["/api/v1/me", "/api/v1/me/today"])
+async def test_une_lecture_avec_une_session_respecte_son_contrat_en_200_puis_en_304(
+    chemin: str,
     base: Base,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
     fabrique,  # type: ignore[no-untyped-def]  # noqa: F811
 ) -> None:
     app = application_de_test(base, monkeypatch)
-    operation = schemathesis.openapi.from_asgi("/api/openapi.json", app)["/api/v1/me"]["GET"]
+    operation = schemathesis.openapi.from_asgi("/api/openapi.json", app)[chemin]["GET"]
     entetes = cookie(fabrique.session(fabrique.personne(fabrique.foyer()).id))
     async with client_de(app) as client:
-        lecture = await client.get("/api/v1/me", headers=entetes)
-        relecture = await client.get(
-            "/api/v1/me", headers=entetes | {"If-None-Match": lecture.headers["etag"]}
-        )
+        lecture = await client.get(chemin, headers=entetes)
+        relecture = await client.get(chemin, headers=entetes | {"If-None-Match": lecture.headers["etag"]})
     assert (lecture.status_code, relecture.status_code) == (200, 304)
     for reponse in (lecture, relecture):
         operation.Case().validate_response(reponse, checks=CONTROLES)

@@ -46,12 +46,12 @@ from popote_api.schemas.budget_banque import (
     ProblemeConnexionPerimee,
 )
 from popote_api.schemas.budget_etat import PersonneNommee
-from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.idempotence import RouteIdempotenteSaufPut
 from popote_api.security.session import PersonneDeLaSession
 
 journal = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotenteSaufPut)
 
 # Le joint d'abord, puis les perso de la personne, puis ceux de l'autre membre.
 TRI_DES_CONNEXIONS: Final = Tri(nom="budget-connexions", cle="rang", type_cle="entier")
