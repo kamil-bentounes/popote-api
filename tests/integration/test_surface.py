@@ -527,6 +527,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ligne_de_repas(jsonb)": set(),
     "private.lignes_rendues(uuid, jsonb, text)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
+    "private.ia_nom_du_repas(text)": {"authenticated"},
+    "private.ia_jour_lisible(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date)": {"authenticated"},
+    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_contexte()": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
