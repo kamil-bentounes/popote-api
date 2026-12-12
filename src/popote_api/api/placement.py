@@ -30,9 +30,10 @@ from popote_api.schemas.placement import (
     ProposedAssignment,
     ProposedDish,
 )
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
-router = APIRouter(prefix="/me", tags=["placement"])
+router = APIRouter(prefix="/me", tags=["placement"], route_class=RouteIdempotente)
 
 READ_SETTINGS: Final[LiteralString] = (
     "select lunch, dinner from public.meal_fill_setting where person_id = auth.uid()"
