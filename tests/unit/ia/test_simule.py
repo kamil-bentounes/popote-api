@@ -204,3 +204,26 @@ async def test_un_appel_en_echec_se_journalise_par_son_code_sans_le_texte_du_fou
         "popote_api.ia.adaptateurs.base.DailyQuotaError",
         "builtins.RuntimeError",
     ]
+
+
+# --- les signatures du tour -------------------------------------------------------------------------------
+
+
+def test_un_resultat_se_rejoue_comme_message_du_modele_avec_ses_signatures() -> None:
+    blocs = (Text("Je regarde."), ToolCall("lire_stock", {}))
+    resultat = Result(PETIT, blocs, Usage(), signatures=(None, b"signature"))
+
+    assert resultat.as_message() == Message(Role.MODEL, blocs, (None, b"signature"))
+
+
+def test_une_signature_va_avec_un_bloc() -> None:
+    with pytest.raises(ValueError, match="signature"):
+        Message(Role.MODEL, (Text("Oui."),), (b"une", b"de trop"))
+    with pytest.raises(ValueError, match="signature"):
+        Result(PETIT, (Text("Oui."),), Usage(), signatures=(b"une", b"de trop"))
+
+
+def test_une_signature_ne_s_ecrit_pas_dans_une_trace() -> None:
+    assert "secret-du-fournisseur" not in repr(
+        Message(Role.MODEL, (Text("Oui."),), (b"secret-du-fournisseur",))
+    )
