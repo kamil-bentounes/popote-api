@@ -118,6 +118,13 @@ class Repas:
         assert ligne is not None
         return ligne[0]  # type: ignore[no-any-return]
 
+    def version(self, portion: UUID) -> int:
+        ligne = self.fabrique.admin.execute(
+            "select version from public.portion where id = %s", (portion,)
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
     def etat(self, portion: UUID) -> str:
         ligne = self.fabrique.admin.execute(
             "select state from public.portion where id = %s", (portion,)
@@ -169,6 +176,10 @@ def plat_du_stock(label: str) -> dict[str, Any]:
     }
 
 
+def part_choisie(portion: UUID, version: int, **remplace: Any) -> dict[str, Any]:
+    return {"type": "chosen_portion", "portion_id": str(portion), "portion_version": version} | remplace
+
+
 def libre(**remplace: Any) -> dict[str, Any]:
     return {
         "type": "free",
@@ -194,8 +205,8 @@ async def test_le_mange_du_diner_prevu_rend_201_la_saisie_ses_lignes_et_le_morce
     assert reponse.status_code == 201
     assert reponse.headers["location"] == f"/api/v1/me/meal-entries/{entree}"
     corps = reponse.json()
-    assert corps.keys() == {"entry", "lines", "patch", "release_offer"}
-    assert corps["release_offer"] is None
+    assert corps.keys() == {"entry", "lines", "patch", "release_offer", "lost_meals", "replacement_offers"}
+    assert (corps["release_offer"], corps["lost_meals"], corps["replacement_offers"]) == (None, [], [])
     assert corps["entry"] == {
         "id": str(entree),
         "version": 1,
@@ -396,6 +407,67 @@ async def test_autre_chose_avec_une_part_sortie_au_congelateur_rend_409_part_non
     assert repas.saisies(repas.sam) == 0
 
 
+# « + Manger autre chose en plus » (W14b) : les cas sont dans `tests/db/manger-en-plus.test.ts` ; ici, le
+# contrat de la ligne `chosen_portion`, les clés `lost_meals` et `replacement_offers`, les refus traduits.
+
+
+async def test_une_part_de_lea_mangee_en_plus_du_plat_prevu_rend_le_repas_perdu_et_un_remplacement(
+    repas: Repas,
+) -> None:
+    lea = repas.fabrique.personne(repas.foyer).id
+    demain = repas.jour + timedelta(days=1)
+    prevue, de_lea, libre_demain = repas.parts(LASAGNES, 3)
+    repas.case("diner", "prevu", prevue)
+    repas.fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, portion_id)"
+        " values (%s, %s, %s, 'diner', 'prevu', %s)",
+        (repas.foyer, lea, demain, de_lea),
+    )
+    corps = saisie(repas.jour, "dinner", part_choisie(de_lea, repas.version(de_lea)))
+
+    reponse = await repas.note(repas.sam, corps)
+
+    assert reponse.status_code == 201, reponse.text
+    assert reponse.json()["entry"]["kind"] == "addition"
+    assert reponse.json()["lines"] == [{"index": 0, "result": "noted", "kcal": 480, "protein_g": 31.0}]
+    perdu = {"day": demain.isoformat(), "meal": "dinner", "person_id": str(lea)}
+    assert reponse.json()["lost_meals"] == [perdu]
+    ligne = repas.fabrique.admin.execute(
+        "select version from public.meal_slot where user_profile_id = %s", (lea,)
+    ).fetchone()
+    assert ligne is not None
+    assert reponse.json()["replacement_offers"] == [
+        perdu | {"portion_id": str(libre_demain), "slot_version": ligne[0]}
+    ]
+    assert [repas.etat(part) for part in (prevue, de_lea)] == ["au_frais", "mangee"]
+
+
+async def test_une_part_choisie_qui_a_change_rend_409_parts_changees_avec_l_etat(repas: Repas) -> None:
+    (gratin,) = repas.parts("Gratin dauphinois", 1)
+
+    reponse = await repas.note(
+        repas.sam, saisie(repas.jour, "dinner", part_choisie(gratin, repas.version(gratin) + 1))
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
+    assert repas.etat(gratin) == "au_frais"
+
+
+async def test_une_part_choisie_a_jeter_rend_409_part_non_eligible_et_pourquoi(repas: Repas) -> None:
+    (gratin,) = repas.parts("Gratin dauphinois", 1)
+    repas.fabrique.admin.execute("update public.portion set due_on = %s where id = %s", (repas.jour, gratin))
+
+    reponse = await repas.note(
+        repas.sam, saisie(repas.jour, "dinner", part_choisie(gratin, repas.version(gratin)))
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["parts"] == [{"portion_id": str(gratin), "reason": "to_discard"}]
+    assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
+    assert repas.saisies(repas.sam) == 0
+
+
 async def test_sam_note_pour_lea_eve_ou_une_inconnue_ont_le_meme_404(repas: Repas) -> None:
     lea = repas.fabrique.personne(repas.foyer).id
     corps = saisie(repas.jour - timedelta(days=1), "dinner", libre())
@@ -564,6 +636,12 @@ async def test_un_caractere_de_controle_ailleurs_est_un_422_jamais_une_erreur_de
             {"type": "food", "food_id": str(uuid4()), "quantity": {"amount": 12.25, "unit": "g"}},
         ),
         lambda jour, portion: saisie(jour, "dinner", libre()) | {"part_fate": "keep"},
+        lambda jour, portion: saisie(jour, "dinner", {"type": "chosen_portion", "portion_id": str(portion)}),
+        lambda jour, portion: saisie(jour, "dinner", part_choisie(portion, 0)),
+        lambda jour, portion: saisie(jour, "dinner", part_choisie(portion, "1")),
+        lambda jour, portion: saisie(jour, "dinner", part_choisie(portion, 2**31)),
+        lambda jour, portion: saisie(jour, "dinner", part_choisie(portion, 1), part_choisie(portion, 2)),
+        lambda jour, portion: saisie(jour, "dinner", plat_prevu(portion), part_choisie(portion, 1)),
     ],
     ids=[
         "aucune ligne",
@@ -575,6 +653,12 @@ async def test_un_caractere_de_controle_ailleurs_est_un_422_jamais_une_erreur_de
         "demi-pot",
         "au centieme de gramme",
         "devenir inconnu",
+        "part choisie sans version",
+        "version nulle",
+        "version en texte",
+        "version hors des entiers de la base",
+        "part choisie deux fois",
+        "part choisie en plus d'elle-meme",
     ],
 )
 async def test_un_corps_hors_contrat_rend_422_sans_rien_ecrire(

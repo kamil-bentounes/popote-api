@@ -1559,7 +1559,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté, `nothing` si elle l'a noté « rien » (au rattrapage).",
+            "description": "`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté ou mange des parts en plus d'un repas prévu (qui reste prévu), `nothing` si elle l'a noté « rien » (au rattrapage).",
             "enum": [
               "meal",
               "addition",
@@ -3000,28 +3000,6 @@
         "title": "ChoreWorlds",
         "type": "object"
       },
-      "ChosenPortion": {
-        "additionalProperties": false,
-        "properties": {
-          "portion_id": {
-            "format": "uuid",
-            "title": "Portion Id",
-            "type": "string"
-          },
-          "version": {
-            "description": "Celle que la fiche a donnée.",
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "portion_id",
-          "version"
-        ],
-        "title": "ChosenPortion",
-        "type": "object"
-      },
       "CibleDeRegle": {
         "properties": {
           "charge_id": {
@@ -3812,7 +3790,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/ChosenPortion"
+              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -5504,7 +5482,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/ChosenPortion"
+              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -7189,7 +7167,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté, `nothing` si elle l'a noté « rien » (au rattrapage).",
+            "description": "`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté ou mange des parts en plus d'un repas prévu (qui reste prévu), `nothing` si elle l'a noté « rien » (au rattrapage).",
             "enum": [
               "meal",
               "addition",
@@ -7267,6 +7245,14 @@
             "title": "Lines",
             "type": "array"
           },
+          "lost_meals": {
+            "description": "Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part mangée : ils n'ont plus rien de prévu (D21). Vide au rejeu.",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedMeal"
+            },
+            "title": "Lost Meals",
+            "type": "array"
+          },
           "patch": {
             "$ref": "#/components/schemas/MealPatchWithOutcome"
           },
@@ -7280,12 +7266,22 @@
               }
             ],
             "description": "Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa date ; nulle sinon, et au rejeu."
+          },
+          "replacement_offers": {
+            "description": "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu.",
+            "items": {
+              "$ref": "#/components/schemas/MealOffer"
+            },
+            "title": "Replacement Offers",
+            "type": "array"
           }
         },
         "required": [
           "entry",
           "lines",
           "release_offer",
+          "lost_meals",
+          "replacement_offers",
           "patch"
         ],
         "title": "MealEntryNoted",
@@ -8528,10 +8524,11 @@
             "type": "string"
           },
           "items": {
-            "description": "Au plus une ligne `planned_dish` ou `stock_dish`.",
+            "description": "Au plus une ligne `planned_dish` ou `stock_dish` ; des lignes `chosen_portion`, chacune pour une part différente.",
             "items": {
               "discriminator": {
                 "mapping": {
+                  "chosen_portion": "#/components/schemas/popote_api__schemas__repas__ChosenPortion",
                   "food": "#/components/schemas/Food",
                   "free": "#/components/schemas/Free",
                   "planned_dish": "#/components/schemas/PlannedDish",
@@ -8551,6 +8548,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/Free"
+                },
+                {
+                  "$ref": "#/components/schemas/popote_api__schemas__repas__ChosenPortion"
                 }
               ]
             },
@@ -10687,7 +10687,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/ChosenPortion"
+              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -11866,7 +11866,7 @@
                 "type": "null"
               }
             ],
-            "description": "Pour `part_non_eligible` dû à `part_fate` : la part prévue, et pourquoi.",
+            "description": "Pour `part_non_eligible` : les parts choisies refusées, ou la part prévue que `part_fate` ne prend pas, et pourquoi.",
             "title": "Parts"
           },
           "status": {
@@ -13104,7 +13104,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/ChosenPortion"
+              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -15778,6 +15778,28 @@
         "title": "Worlds",
         "type": "object"
       },
+      "popote_api__schemas__plats__ChosenPortion": {
+        "additionalProperties": false,
+        "properties": {
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "version": {
+            "description": "Celle que la fiche a donnée.",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portion_id",
+          "version"
+        ],
+        "title": "ChosenPortion",
+        "type": "object"
+      },
       "popote_api__schemas__preferences__PreferenceChange": {
         "additionalProperties": false,
         "properties": {
@@ -15816,6 +15838,43 @@
           "kind"
         ],
         "title": "PreferenceChange",
+        "type": "object"
+      },
+      "popote_api__schemas__repas__ChosenPortion": {
+        "additionalProperties": false,
+        "description": "« + Manger autre chose en plus » : une part du foyer, mangée en plus du repas prévu (D23).",
+        "properties": {
+          "expired_ok": {
+            "default": false,
+            "description": "« Je l'ai mangée » : une part à jeter, reconnue mangée sur un repas passé seulement (A-1).",
+            "title": "Expired Ok",
+            "type": "boolean"
+          },
+          "portion_id": {
+            "description": "Une part bonne du foyer : d'un autre plat, prévue pour l'autre ou un autre jour, ou du congélateur (sortie puis mangée) ; jamais celle que porte ce repas.",
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "portion_version": {
+            "description": "La version lue : une part qui a changé depuis est refusée (`parts_changees`).",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Portion Version",
+            "type": "integer"
+          },
+          "type": {
+            "const": "chosen_portion",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "portion_id",
+          "portion_version"
+        ],
+        "title": "ChosenPortion",
         "type": "object"
       }
     },
@@ -39937,7 +39996,7 @@
     },
     "/api/v1/me/meal-entries": {
       "post": {
-        "description": "« Mangé » est une ligne `planned_dish` ; un plat du stock, des aliments du foyer et des lignes libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des 7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, `already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse (`POST /parts/{portion_id}/fates`). Un `409` porte l'état à jour dans `today`.",
+        "description": "« Mangé » est une ligne `planned_dish` ; un plat du stock, des aliments du foyer et des lignes libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des 7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, `already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse (`POST /parts/{portion_id}/fates`). Des lignes `chosen_portion` mangent des parts en plus : le repas prévu reste prévu, et les repas qui portaient ces parts les perdent (`lost_meals`, avec `replacement_offers`). Un `409` porte l'état à jour dans `today`.",
         "operationId": "note_meal_entry",
         "parameters": [
           {
@@ -40092,7 +40151,7 @@
                 }
               }
             },
-            "description": "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible`), une part à jeter ou la part prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` dans ce cas), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
+            "description": "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible`), une part choisie a changé depuis la lecture (`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -40389,7 +40448,7 @@
                 }
               }
             },
-            "description": "Une autre version (`saisie_perimee`), une saisie plus récente du repas à annuler d'abord (`saisie_non_derniere`), la part reprise entre-temps (`part_plus_disponible`), ou un envoi en cours (`requete_en_cours`).",
+            "description": "Une autre version (`saisie_perimee`), une saisie plus récente du repas à annuler d'abord (`saisie_non_derniere`), une part reprise ou changée entre-temps (`part_plus_disponible`), ou un envoi en cours (`requete_en_cours`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

@@ -60,8 +60,9 @@ REFUS: Final[Refus] = {
     "identifiant_deja_utilise": (409, "identifiant_deja_utilise", "Cet identifiant est déjà pris."),
     "repas_change": (409, "repas_change", "Le plat de ce repas a changé entre-temps."),
     "repas_deja_note": (409, "repas_deja_note", "Ce repas est déjà noté."),
-    "part_plus_disponible": (409, "part_plus_disponible", "Il ne reste plus de part de ce plat."),
-    "part_non_eligible": (409, "part_non_eligible", "Cette part est à jeter : elle ne se mange plus."),
+    "part_plus_disponible": (409, "part_plus_disponible", "Cette part n'est plus disponible."),
+    "part_non_eligible": (409, "part_non_eligible", "Cette part ne se mange plus."),
+    "parts_changees": (409, "parts_changees", "Une part a changé depuis la lecture."),
     "devenir_non_eligible": (
         409,
         "part_non_eligible",
@@ -85,7 +86,7 @@ REFUS_D_ANNULATION: Final[Refus] = {
     "part_plus_disponible": (
         409,
         "part_plus_disponible",
-        "La part de ce plat a été reprise : elle ne peut plus être rendue.",
+        "Une part de cette saisie a été reprise : elle ne peut plus être rendue.",
     ),
 }
 
@@ -101,7 +102,9 @@ REFUS_D_ANNULATION: Final[Refus] = {
         "aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, "
         "`already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part "
         "prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse "
-        "(`POST /parts/{portion_id}/fates`). Un `409` porte l'état à jour dans `today`."
+        "(`POST /parts/{portion_id}/fates`). Des lignes `chosen_portion` mangent des parts en plus : le "
+        "repas prévu reste prévu, et les repas qui portaient ces parts les perdent (`lost_meals`, avec "
+        "`replacement_offers`). Un `409` porte l'état à jour dans `today`."
     ),
     status_code=201,
     response_model=MealEntryNoted,
@@ -120,9 +123,11 @@ REFUS_D_ANNULATION: Final[Refus] = {
             "model": ProblemeDuRepas,
             "description": (
                 "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de "
-                "part (`part_plus_disponible`), une part à jeter ou la part prévue qui ne prend pas "
-                "`part_fate` (`part_non_eligible`, avec `parts` dans ce cas), identifiant pris "
-                "(`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`)."
+                "part (`part_plus_disponible`), une part choisie a changé depuis la lecture "
+                "(`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part "
+                "prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux "
+                "derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours "
+                "(`requete_en_cours`)."
             ),
         },
         **reponses_erreur(403, 422),
@@ -210,6 +215,8 @@ async def _note(
             "entry": resultat["entry"],
             "lines": resultat["lines"],
             "release_offer": resultat["release_offer"],
+            "lost_meals": resultat["lost_meals"],
+            "replacement_offers": resultat["replacement_offers"],
             "patch": resultat["today"] | {"server_now": server_now, "outcome": resultat["outcome"]},
         }
     )
@@ -221,7 +228,7 @@ async def _note(
 
 
 def _parts_refusees(resultat: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Pour `devenir_non_eligible` : pourquoi la part prévue ne prend pas le devenir donné."""
+    """Pourquoi des parts ne se mangent pas, ou la part prévue ne prend pas le devenir donné."""
     if "parts" not in resultat:
         return None
     parts = [IneligiblePortion.model_validate(part).model_dump(mode="json") for part in resultat["parts"]]
@@ -247,8 +254,8 @@ def _parts_refusees(resultat: Mapping[str, Any]) -> dict[str, Any] | None:
             "model": ProblemeDuRepas,
             "description": (
                 "Une autre version (`saisie_perimee`), une saisie plus récente du repas à annuler d'abord "
-                "(`saisie_non_derniere`), la part reprise entre-temps (`part_plus_disponible`), ou un envoi "
-                "en cours (`requete_en_cours`)."
+                "(`saisie_non_derniere`), une part reprise ou changée entre-temps "
+                "(`part_plus_disponible`), ou un envoi en cours (`requete_en_cours`)."
             ),
         },
         **reponses_erreur(403, 422),

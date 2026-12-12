@@ -467,6 +467,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `{id, version, fate}` : la réponse plus tard. `201 {outcome, offer, week_patch}`, rejeu `200` `already_done` ; les `409`
   `parts_changees` (la part a changé ou n'attend plus) et `part_non_eligible` portent `dish` ; une part d'un autre foyer :
   `404`. Au rattrapage, aucun `replacement_offers` : une part rattrapée n'est jamais réservée ailleurs.
+- **Manger une part en plus** (plan Semaine et Frigo, W14b, D23) : une ligne `chosen_portion` (`{portion_id,
+  portion_version, expired_ok}`, la version lue, un `integer` de la base, entier strict) dans `POST /me/meal-entries` et
+  `/members/{person_id}/meal-entries` ; une part au plus une fois par saisie, jamais aussi `planned_dish`. Le repas prévu
+  reste prévu (`kind: addition`). Les réponses portent `lost_meals` (les repas qui portaient la part) et
+  `replacement_offers` (`[{portion_id, day, meal, person_id, slot_version}]`, pour chaque repas perdu encore à venir, à
+  poser par `meal-changes`), vides au rejeu. Refus : `409 parts_changees` (version lue dépassée), `part_plus_disponible`,
+  `part_non_eligible` avec `parts` ; tous portent `today`. L'annulation rend la part, pas les repas perdus.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,
