@@ -554,12 +554,19 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 
 ### 6.1 Photos du frigo, des tickets, des étiquettes
 
-- Aujourd'hui : des `data:` URL jusqu'à 6 Mo, jusqu'à 3 par appel, dans le JSON. Demain : le navigateur
-  réduit chaque photo à 2 Mo au plus (déjà la limite du seau), l'envoie à l'API en `multipart/form-data`
-  (3 photos et 8 Mo au plus pour ces routes), l'API la range dans un seau privé avec la clé secrète, puis
-  l'envoie au modèle de vision.
-- Une photo de saisie est effacée au bout de 30 jours, sauf si elle illustre une barquette ou une recette ; la
-  suppression du compte efface les siennes.
+- Une lecture de recette ou de ticket (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`) reçoit ses
+  photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`, qui le lit en entier
+  avant la route), 3 photos de 4 Mio au plus, refusées avant tout décodage (`infra/photos.py`). Les parties sont lues
+  par flux dans des tampons en mémoire, jamais dans un `UploadFile` (qui déborde sur le disque au-delà de
+  1 Mio) : **une photo lue n'est jamais écrite**, ni sur le disque ni dans le seau.
+- Le type annoncé d'une partie est ignoré : seules les signatures JPEG, PNG et WEBP sont décodées. La taille
+  annoncée (25 Mpx au plus) et le nombre de passes d'un JPEG progressif (100 au plus) sont contrôlés avant le
+  décodage : une bombe de pixels ou de passes est refusée sans être allouée ni parcourue. Deux photos au plus
+  se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
+  JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
+  survivent pas, avant tout envoi au modèle.
+- Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
+  sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
 ### 6.2 Images des recettes
 
@@ -571,6 +578,34 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 - L'API sert les images par un relais `GET /api/v1/images/{id}` : photos du seau privé, et images des sites
   d'origine copiées une fois dans le seau, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF
   ouvert). Cache côté navigateur par `ETag`, pas de cache disque dans le conteneur.
+
+### 6.3 Lecture du lien d'une recette
+
+Le lien vient d'une personne et le serveur va le lire : `infra/link_reading.py` ne doit jamais atteindre
+un réseau interne (API7).
+
+- **L'adresse, sans résolution** : `https`, port 443, sans identifiants, ASCII imprimable, 2048 caractères
+  au plus, et un **nom** public. Tout hôte numérique est refusé (décimal, octal, hexadécimal, court, IPv6),
+  comme les noms internes (`localhost`, `.local`, `.internal`…). Le front envoie l'adresse que `new URL()`
+  rend, déjà en punycode et en encodage pourcent.
+- **Une seule résolution, par nous** : chaque adresse rendue est vérifiée. Il faut une adresse publique
+  unicast hors des réseaux spéciaux (partagé, NAT64, 6to4, Teredo, multidiffusion, site local, zone IPv6) ;
+  une IPv4 enveloppée dans une IPv6 est jugée comme l'IPv4. **Une seule adresse refusée refuse le nom
+  entier**, ce qui ferme le rebinding mixte.
+- **La connexion part vers l'IP vérifiée**, jamais vers le nom (pas de seconde résolution, donc pas de
+  rebinding). Le nom ne sert qu'au SNI, à la vérification du certificat et à l'en-tête `Host`. L'IPv4
+  passe d'abord ; si la connexion échoue, l'adresse vérifiée suivante est essayée.
+- **Trois redirections au plus**, chacune vérifiée comme une adresse neuve puis résolue de nouveau. Un
+  client neuf sert à chaque saut : aucun cookie, aucune connexion ouverte ne passe d'un nom à l'autre.
+  Aucun mandataire de l'environnement n'est suivi, et aucun en-tête `Authorization` n'est envoyé.
+- **Bornes** :
+  - 10 s pour toute la chaîne, résolution comprise ;
+  - un statut `200` seulement ;
+  - `text/html` en clair, `gzip` ou `deflate` (pas de `br`) ;
+  - 2 Mio reçus **et** 2 Mio après décompression. Le corps brut est décompressé ici par morceaux bornés,
+    donc une bombe s'arrête au premier octet de trop sans gonfler en mémoire.
+- **Journaux** : ni l'adresse ni le contenu n'y passent. `journal.configure()` réduit `httpx` aux
+  avertissements, et une exception ne s'écrit que par son type et sa pile.
 
 ## 7. Sécurité
 
@@ -584,7 +619,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 | API4 Consommation sans limite | Débit, tailles, pagination plafonnée, quotas atomiques, plafond en euros, délais |
 | API5 Autorisation au niveau fonction | Routes `/internal/*` signées à part, contexte service en liste fermée (§ 5.1) |
 | API6 Flux métier sensibles | Connexion, réinitialisation, invitations et appels au modèle freinés |
-| API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés |
+| API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés (§ 6.3) |
 | API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` tant que la session n'est pas validée (`normes-api.md` § 3.10) |
 | API9 Inventaire | Le contrat OpenAPI est l'inventaire ; essai et prod séparés ; Edge Functions et clés historiques supprimées à la bascule |
 | API10 Consommation d'API tierces | Réponses des modèles et des fournisseurs validées par schéma, délais, coupe-circuit ; une sortie de modèle ne décide jamais d'un droit ni d'une requête |
@@ -1592,7 +1627,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
   `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
-  foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses rappels, ses
+  foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
+  avec leurs lignes (0243), ses rappels, ses
   signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure.
   Depuis 0271 : ses repas remplis (midi, soir), ses jours non notés et ses avis « on a mangé ta part » (sans qui l'a mangée). Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
   `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
@@ -1849,3 +1885,19 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Ce qui sort.** La route est signée (`404` sinon, § 3.10 des normes) et hors contrat ; sa réponse ne contient que des nombres. Ni l'adresse, ni les clés de l'abonné, ni la clé VAPID n'entrent dans un journal (`repr=False` sur la ligne, la passe ne journalise que le nom d'un type d'erreur).
 - **Un rejeu.** Une requête signée rejouée dans la fenêtre de 300 s ne renvoie rien : l'état de chaque ligne est relu en base sous `skip locked`.
 - **L'interrupteur.** `POPOTE_PUSH_ACTIF=false` coupe l'envoi : la route rend `503 push_indisponible` sans rien prendre.
+
+### 4.39 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
+
+- **Une seule source** : `GET /api/v1/me/data-retention` rend `RETENTIONS` tel quel, en codes. Chaque ligne cite le
+  test de ce dépôt qui borne sa durée (`tests/unit/test_retention.py` vérifie qu'il existe) ou le plan qui l'annonce
+  tant que la purge n'y est pas. Que le test borne la même valeur que la ligne, c'est la relecture qui le garde :
+  changer une durée, c'est changer la ligne et sa purge ensemble. Une purge qui arrive remplace son `announced_by` par
+  sa preuve. `stays_with_household` veut dire : reste à l'autre membre ; le dernier membre emporte le foyer.
+- **Sauvegardes** : « effacé tout de suite » veut dire de la base tout de suite, puis des sauvegardes chiffrées sous
+  30 jours. `in_backups_days` vaut `null` pour les fichiers de Storage (images, photos), que les sauvegardes de la
+  base n'emportent pas.
+- **Rien de la personne** : le registre et À propos sont les mêmes pour tous, lus avec une session, avec ou sans foyer
+  (une personne partie les lit). Aucune requête en base, aucune écriture ; `ETag` fort et `304`.
+- **À propos** : `api_version` est `POPOTE_VERSION`, l'empreinte de la construction (déjà publique par `/api/healthz`) ;
+  « Quoi de neuf » vient de `news.json`, validé au démarrage (champs fermés, identifiants uniques, du plus récent au
+  plus ancien) : un fichier invalide arrête l'application au lieu de rendre une liste vide.
