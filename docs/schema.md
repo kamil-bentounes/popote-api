@@ -457,6 +457,8 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 
 **0187 (0.4ter F8b) : l'état de la file, pour la passe des départs.** `public.etat_de_la_file()` rend deux nombres, les mails `abandoned` (remisables) et `dropped` de `mail_outbox`, jamais une ligne ; `execute` à `service_role` seul. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` §§ 4.32.
 
+**0250 (0.4ter F5) : retirer l'autre personne du foyer.** `public.retire_un_membre(p_token_hash, p_membre)` (`authenticated` seul ; verrous foyer, invitation, puis la personne retirée une fois reconnue dans ce foyer ; la session du cookie et sa preuve de 300 s relues en base ; réservé au responsable ; ligne de départ `removed`, copie, liens révoqués, clés d'idempotence effacées, toutes ses sessions et ses codes en attente fermés, `sort_du_foyer`, mail `retrait`, événement `membre_retire` ; issues `ok`, `aucun_foyer`, `session_perimee`, `preuve_perimee`, `reserve_au_responsable`, `retrait_de_soi`, `membre_introuvable`) et `private.ferme_toutes_les_sessions_de(p_person)` (fermée à tous les rôles). `security_event.kind` gagne `membre_retire`. Aucune table ni colonne : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.34.
+
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
 `login_session.opened_with_credential` (uuid, nulle, **sans clé étrangère** : supprimer une clé ferme ses sessions, S10 ; index partiel). `webauthn_challenge` : `person_id` et
