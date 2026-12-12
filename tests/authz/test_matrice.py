@@ -70,6 +70,7 @@ class Monde:
     regle: UUID  # une règle retenue de son foyer
     avance: UUID  # une avance confirmée de `moi`, à se faire rembourser (version 1)
     operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
+    virement: UUID  # un crédit du joint de son foyer, plus récent, à départager (« C'est le tien ? »)
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
@@ -527,13 +528,14 @@ def _avance_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.operation)]
+    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.virement), str(monde.operation)]
 
 
 def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.operation) not in reponse.text
+    assert str(monde.virement) not in reponse.text
 
 
 def _choix_d_etiquettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -553,6 +555,13 @@ def _operation_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une opération désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "operation_introuvable"
+
+
+def _virement_attribue(monde: Monde, reponse: httpx.Response) -> None:
+    # Seule personne du foyer, `moi` dit « le mien » : les réponses s'accordent.
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "attributed"
+    assert reponse.json()["operation"]["label"]["seat_id"] == str(monde.place)
 
 
 def _operation_validee(monde: Monde, reponse: httpx.Response) -> None:
@@ -773,6 +782,18 @@ def _une_charge(_: Monde) -> dict[str, Any]:
         "period": "month",
         "nature": "fixed",
     }
+
+
+def _registre_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"]
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
+def _a_propos_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"api_version", "news"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
 
 
 def _push_config_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1004,6 +1025,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("POST", "/api/v1/budget/operations/{id}/transfer-attributions"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.virement}/transfer-attributions",
+        _virement_attribue,
+        _operation_introuvable,
+        lambda monde: {"seat_id": str(monde.place)},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/budget/operation-validations"): Cas(
         lambda _: "/api/v1/budget/operation-validations",
         _operation_validee,
@@ -1190,6 +1218,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_charge_introuvable,
         entetes=_version_de_la_charge,
     ),
+    ("GET", "/api/v1/me/data-retention"): Cas(
+        lambda _: "/api/v1/me/data-retention", _registre_le_meme_pour_tous, _registre_le_meme_pour_tous
+    ),
+    ("GET", "/api/v1/about"): Cas(
+        lambda _: "/api/v1/about", _a_propos_le_meme_pour_tous, _a_propos_le_meme_pour_tous
+    ),
     ("GET", "/api/v1/push-config"): Cas(
         lambda _: "/api/v1/push-config", _push_config_chez_moi, _push_config_chez_moi
     ),
@@ -1315,6 +1349,18 @@ def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     return operation[0]
 
 
+def _virement_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un crédit du joint du foyer de `moi` que rien ne départage : « C'est le tien ? »."""
+    virement = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, op_date, amount_cents, label, dedupe_key,"
+        " state, household_question, counted_month) values (%s, 'household', '2026-12-02', 37200,"
+        " 'VIREMENT RECU', %s, 'to_tell', 'whose_transfer', '2026-12-01') returning id",
+        (moi.foyer_id, uuid4().bytes * 2),
+    ).fetchone()
+    assert virement is not None
+    return virement[0]
+
+
 def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     """La banque jointe du foyer de `moi`, lue, avec son compte choisi."""
     connexion = uuid4()
@@ -1407,6 +1453,7 @@ def monde(fabrique: Fabrique) -> Monde:
         regle=regle,
         avance=_avance_de(fabrique, moi, place, charge),
         operation=_operation_de(fabrique, moi, charge),
+        virement=_virement_de(fabrique, moi),
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
