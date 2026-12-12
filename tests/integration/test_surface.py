@@ -350,6 +350,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_choisit_le_partage(integer, text, integer)": {"authenticated"},
     "public.budget_valide_le_budget(integer)": {"authenticated"},
     "public.budget_mois_courant()": {"authenticated"},
+    "private.budget_garde_l_echeance()": set(),
+    "private.budget_garde_les_echeances_du_plan()": set(),
+    "private.budget_theme_de_l_ancien(text)": set(),
+    "public.budget_reprend_l_ancien()": {"authenticated"},
     "private.budget_autorise(text, boolean)": set(),
     "private.budget_garde_le_mois()": set(),
     "private.budget_garde_la_ligne()": set(),
@@ -415,6 +419,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_mail_outbox()": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
+    "private.tg_recette_nouvelle_version()": set(),
+    "private.tg_recette_version_par_ses_lignes()": set(),
+    "private.tg_recette_version_par_ses_arcs()": set(),
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
