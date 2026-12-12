@@ -419,6 +419,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_change_le_rayon(text, text, integer)": {"authenticated"},
     "public.cuisiner_retire_une_ligne(text, integer)": {"authenticated"},
     "public.cuisiner_remet_a_chaque_fois(text, boolean, integer)": {"authenticated"},
+    "public.cuisiner_sort_du_placard(text, integer)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
