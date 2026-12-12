@@ -21,6 +21,8 @@ from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
 
+WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+
 
 @pytest.fixture
 def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
@@ -51,6 +53,7 @@ class Kitchen:
         self._admin = fabrique.admin
         self._recipes: list[UUID] = []
         self._foods: list[UUID] = []
+        self._portions: list[UUID] = []
 
     def recipe(
         self,
@@ -159,7 +162,23 @@ class Kitchen:
             (member.household, recipe, member.person),
         )
 
+    def portion(self, household: UUID, recipe: UUID) -> None:
+        row = self._admin.execute(
+            "insert into public.portion (household_id, recipe_id, label, grams, kcal, protein_g, fiber_g,"
+            " carb_g, fat_g, expires_at, source) values (%s, %s, 'test', 300, 400, 20, 1, 1, 1,"
+            " now() + interval '3 days', 'manuel') returning id",
+            (household, recipe),
+        ).fetchone()
+        assert row is not None
+        self._portions.append(row[0])  # type: ignore[arg-type]
+
+    def exists(self, recipe: UUID) -> bool:
+        return (
+            self._admin.execute("select 1 from public.recipe where id = %s", (recipe,)).fetchone() is not None
+        )
+
     def clean(self) -> None:
+        self._admin.execute("delete from public.portion where id = any(%s)", (self._portions,))
         self._admin.execute("delete from public.recipe where id = any(%s)", (self._recipes,))
         self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
 
@@ -513,3 +532,160 @@ async def test_a_recipe_of_another_household_is_not_found_even_public(
         response = await _sheet(application, member, recipe)
         assert response.status_code == 404, response.text
         assert response.json()["code"] == "recette_introuvable"
+
+
+async def _prefer(
+    application: httpx.AsyncClient, member: Member, recipe: UUID, kind: str | None, if_match: str | None
+) -> httpx.Response:
+    headers = member.headers | WRITE if if_match is None else member.headers | WRITE | {"If-Match": if_match}
+    return await application.put(f"/api/v1/recipes/{recipe}/preference", json={"kind": kind}, headers=headers)
+
+
+async def test_never_replaces_like_and_is_undone_from_the_sheet(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Gratin {_token()}")
+
+    liked = await _prefer(application, member, recipe, "like", '"v0"')
+    never = await _prefer(application, member, recipe, "never", liked.headers["ETag"])
+    shown = (await _sheet(application, member, recipe)).json()["preference"]
+    undone = await _prefer(application, member, recipe, None, '"v2"')
+
+    assert (liked.status_code, liked.json(), liked.headers["ETag"]) == (
+        200,
+        {"kind": "like", "version": 1},
+        '"v1"',
+    )
+    assert (never.status_code, never.json(), never.headers["ETag"]) == (
+        200,
+        {"kind": "never", "version": 2},
+        '"v2"',
+    )
+    assert shown == {"kind": "never", "version": 2}
+    assert (undone.status_code, undone.json(), undone.headers["ETag"]) == (
+        200,
+        {"kind": None, "version": 0},
+        '"v0"',
+    )
+
+
+async def test_a_stale_preference_is_refused_with_the_current_one_but_a_replay_succeeds(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Gratin {_token()}")
+    await _prefer(application, member, recipe, "like", '"v0"')
+
+    stale = await _prefer(application, member, recipe, "never", '"v0"')
+    replay = await _prefer(application, member, recipe, "like", '"v0"')
+
+    assert stale.status_code == 412, stale.text
+    assert stale.json()["code"] == "precondition_echouee"
+    assert stale.json()["current"] == {"kind": "like", "version": 1}
+    assert stale.headers["ETag"] == '"v1"'
+    assert (replay.status_code, replay.json()) == (200, {"kind": "like", "version": 1})
+
+
+async def test_a_preference_needs_a_version_and_a_known_kind(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Gratin {_token()}")
+    path = f"/api/v1/recipes/{recipe}/preference"
+
+    missing = await _prefer(application, member, recipe, "like", None)
+    malformed = [
+        await _prefer(application, member, recipe, "like", value) for value in ("*", 'W/"v0"', '"0"')
+    ]
+    invalid = [
+        await application.put(path, json=body, headers=member.headers | WRITE | {"If-Match": '"v0"'})
+        for body in ({"kind": "love"}, {}, {"kind": "like", "version": 0})
+    ]
+
+    assert (missing.status_code, missing.json()["code"]) == (428, "precondition_requise")
+    assert [response.status_code for response in malformed] == [400, 400, 400]
+    assert [response.status_code for response in invalid] == [422, 422, 422]
+    assert (await _sheet(application, member, recipe)).json()["preference"] == {"kind": None, "version": 0}
+
+
+async def test_a_preference_on_a_recipe_of_another_household_is_not_found(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    elsewhere = kitchen.recipe("Tarte", household=fabrique.foyer(), visibility="publique")
+
+    for recipe in (elsewhere, uuid4()):
+        response = await _prefer(application, member, recipe, "like", '"v0"')
+        assert (response.status_code, response.json()["code"]) == (404, "recette_introuvable")
+
+
+async def _delete(
+    application: httpx.AsyncClient, member: Member, recipe: UUID, if_match: str | None = '"v1"'
+) -> httpx.Response:
+    headers = member.headers | WRITE if if_match is None else member.headers | WRITE | {"If-Match": if_match}
+    return await application.delete(f"/api/v1/recipes/{recipe}", headers=headers)
+
+
+async def test_a_household_recipe_never_cooked_is_deleted_at_the_version_read(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Tarte", household=member.household)
+    kitchen.ingredient(recipe, 0, "2 œufs")
+    read = (await _sheet(application, member, recipe)).json()["version"]
+
+    deleted = await _delete(application, member, recipe, f'"v{read}"')
+    replay = await _delete(application, member, recipe, f'"v{read}"')
+
+    assert (deleted.status_code, deleted.content) == (204, b"")
+    assert not kitchen.exists(recipe)
+    assert (replay.status_code, replay.json()["code"]) == (404, "recette_introuvable")
+
+
+async def test_deleting_a_recipe_needs_the_version_read(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Tarte", household=member.household)
+    kitchen.ingredient(recipe, 0, "2 œufs")
+
+    missing = await _delete(application, member, recipe, None)
+    stale = await _delete(application, member, recipe, '"v1"')
+
+    assert (missing.status_code, missing.json()["code"]) == (428, "precondition_requise")
+    assert (stale.status_code, stale.json()["code"], stale.headers["ETag"]) == (
+        412,
+        "precondition_echouee",
+        '"v2"',
+    )
+    assert kitchen.exists(recipe)
+
+
+async def test_deleting_a_catalogue_recipe_or_a_cooked_one_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    catalogue = kitchen.recipe(f"Gratin {_token()}")
+    cooked = kitchen.recipe("Tarte", household=member.household)
+    kitchen.portion(member.household, cooked)
+
+    refused = await _delete(application, member, catalogue)
+    kept = await _delete(application, member, cooked)
+
+    assert (refused.status_code, refused.json()["code"]) == (403, "recette_du_catalogue")
+    assert (kept.status_code, kept.json()["code"]) == (409, "recette_deja_cuisinee")
+    assert kitchen.exists(catalogue)
+    assert kitchen.exists(cooked)
+
+
+async def test_deleting_a_recipe_of_another_household_is_not_found(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    elsewhere = kitchen.recipe("Tarte", household=fabrique.foyer(), visibility="publique")
+
+    for recipe in (elsewhere, uuid4()):
+        response = await _delete(application, member, recipe)
+        assert (response.status_code, response.json()["code"]) == (404, "recette_introuvable")
+    assert kitchen.exists(elsewhere)
