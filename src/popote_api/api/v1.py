@@ -31,6 +31,7 @@ from popote_api.api import (
     push_abonnements,
     reauthentification,
     repas,
+    repas_semaine,
     retention,
     semaine,
 )
@@ -45,6 +46,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     semaine.router,
     frigo.router,
     placement.router,
+    repas_semaine.router,
     foyer.router,
     foyer.routeur_du_depart,
     appareils.router,

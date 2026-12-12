@@ -694,6 +694,22 @@ refuse l'envoi entier, l'opération comprise. La case est créée (`on conflict 
 jamais reculer. Les deux fonctions publiques : `security definer`, `authenticated` **seul** ; les trois privées, fermées.
 Retour arrière : en tête de la migration.
 
+## Les plats qu'on peut poser sur un repas (migration 0280, Semaine et Frigo W12a)
+
+`private.plats_pour_un_repas(p_household, p_person, p_day, p_meal, p_now)` rend la liste « Un autre plat » de la feuille
+d'un repas (spec § 5.2), sans rien écrire ; fermée à tout rôle. Un plat par entrée s'il a une part libre (absente de
+`private.parts_reservees`), vivante et encore bonne ce jour-là (`due_on` après le jour du repas) ; `portions` les compte.
+La part choisie (`portion_id`) l'est comme au placement : une part congelée sur un repas d'aujourd'hui en dernier recours,
+puis celle de la personne, de personne, de l'autre, puis sortie, au frigo, au congélateur, puis la plus pressée (au
+congélateur, la plus anciennement congelée), puis l'identifiant. Pour elle : `dish` (nom court de son libellé, photo de sa
+recette), `place`, `urgency` (`private.urgence_de_la_part`), `due_on`, `take_out_on` (la veille du repas pour une part
+congelée, nul sinon) et `still_frozen` (une part congelée sur un repas d'aujourd'hui). Ordre : le frigo d'abord, puis la
+part la plus pressée, puis le nom. `public.plats_pour_un_repas(p_day, p_meal, p_person)` en est la porte (`security
+definer`, `authenticated` **seul**, bornée à `auth.uid()` et à son foyer, à l'heure de `public.maintenant()`, `p_meal` en
+code de l'API, `p_person` nul pour soi) ; statut rendu : `ok` (`choices`), `aucun_foyer`, `introuvable` (une personne
+d'un autre foyer ou inconnue), `cible_impossible` (un repas passé, au-delà d'aujourd'hui + 6, ni midi ni soir). Retour
+arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
