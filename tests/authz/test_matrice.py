@@ -71,6 +71,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     recette: UUID  # une recette privée du foyer de `moi`
+    ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
 
 
 @dataclass(frozen=True)
@@ -442,6 +443,20 @@ def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _liste_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [ligne["line_key"] for rayon in reponse.json()["aisles"] for ligne in rayon["lines"]] == [
+        monde.ligne
+    ]
+
+
+def _liste_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Du foyer » : l'autre foyer lit sa propre liste, vide, et rien de la mienne.
+    assert reponse.status_code == 200
+    assert reponse.json()["aisles"] == []
+    assert monde.ligne not in reponse.text
 
 
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -965,6 +980,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("GET", "/api/v1/shopping-list"): Cas(
+        lambda _: "/api/v1/shopping-list", _liste_chez_moi, _liste_chez_un_autre_foyer
+    ),
 }
 
 
@@ -1086,6 +1104,12 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    ligne = "label:matrice"
+    fabrique.admin.execute(
+        "insert into public.shopping_line (household_id, line_key, label, detached)"
+        " values (%s, %s, 'Matrice', true)",
+        (moi.foyer_id, ligne),
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1100,6 +1124,7 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
+        ligne=ligne,
     )
 
 
