@@ -66,6 +66,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Publier les chaînes, réserver, régler et recaler un maillon : des noms de maillon et des nombres, aucune
     # donnée d'un membre (I4c).
     "ia/maillons.py",
+    # Lire, garder et valider une lecture du cache de résultats : la fonction vérifie que la personne est du
+    # foyer, la ligne ne sort que pour ce foyer (I17c).
+    "ia/cache.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

@@ -294,6 +294,35 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   quand rien n'a servi), les essais, le motif du premier repli, l'usage, le réservé, le coût. Les alertes
   sont des lignes du journal sans contenu (`ia_alert`, `ia_tier`).
 
+## Le cache de résultats
+
+Une lecture déterministe (une recette par son lien ou son texte, un ticket, une étiquette, une photo) déjà
+faite pour le foyer se rend sans rappeler le modèle : `Router.structure(demande, schéma, CacheInput(...))`.
+Seules les tâches à `result_cache` en ont un ; jamais la dictée, `repondre_*` ni `repas_dit` (une entrée de
+cache pour l'une d'elles lève avant toute lecture).
+
+- **La clé** (`ia/cache.py`, `result_key`) : le SHA-256 de la tâche, de la version du prompt, de l'empreinte du
+  schéma JSON de sortie (un champ ajouté change la clé sans rien déclarer), de la version de la table de
+  correspondance et de l'entrée normalisée. Le nœud normalise : `normalized_page` (l'URL canonique, sans
+  fragment ni paramètre de suivi, et l'empreinte du texte rendu : la page modifiée est une autre lecture),
+  `normalized_text`, `normalized_photo` (l'empreinte de l'image ré-encodée sans métadonnées, ré-encodage au
+  nœud).
+- **La table** (`ia_cache_resultat`, migration 0314) : par foyer et par clé, la lecture rendue (32 Kio au
+  plus), le maillon et le mode qui l'ont faite ; **ni la page, ni l'image, ni le texte d'entrée**. Aucun droit
+  de table ; `private.ia_cache_lit`, `ia_cache_garde` et `ia_cache_valide` (à `popote_api` seul) vérifient
+  que la personne est du foyer. Une lecture servie est gardée **10 minutes** ; `Router.validate_cached(foyer,
+  personne, jeton)`, que le nœud appelle quand la personne valide la lecture, la garde **30 jours** à son nom.
+  Le jeton (`Served.cache_token`) porte la clé et l'empreinte de la lecture rendue : une autre lecture gardée
+  sous la même clé entre-temps n'est pas validée à sa place (faux). Une lecture validée encore valable n'est
+  pas remplacée, sauf par la relecture de celle qui ne suit plus son schéma.
+- **Servie du cache** : `Served.cached`, aucun essai, aucune lecture de l'état des maillons, aucune
+  réservation ; une trace `ia_appel` (`cache` vrai, `tentatives` 0, coût 0, le maillon d'origine). Le kill
+  switch ne la bloque pas : aucun modèle n'est appelé. Une lecture gardée qui ne suit plus son schéma est
+  refaite. Deux lectures simultanées de la même entrée appellent chacune le modèle ; la dernière est gardée.
+- **L'effacement** : `private.efface_ia_cache(personne)` efface les lectures à son nom (le répartiteur
+  `efface_l_ia_de`, 0.4ter F3, l'appellera) ; la suppression du compte ou du foyer les emporte en cascade ;
+  `private.ia_cache_purge` (pg_cron, chaque heure) retire les expirées.
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche

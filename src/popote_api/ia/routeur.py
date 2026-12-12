@@ -4,6 +4,8 @@ au suivant quand il le faut (§ 5 à § 7 du routeur, plan socle 0.5 IA).
 C'est la seule couche de reprise : les SDK ne reprennent pas. Un appel essaie au plus trois maillons dans son
 échéance ; un maillon sauté sans appel (état, palier coupé, reste sous le pire cas) ne compte pas. Aucune
 transaction n'est tenue pendant l'appel au modèle : chaque lecture, réservation ou règlement est la sienne.
+Une lecture déterministe passe d'abord par le cache de résultats du foyer (§ 9b) : servie de là, elle
+n'appelle aucun modèle et ne lit ni ne réserve rien d'autre.
 """
 
 import asyncio
@@ -13,16 +15,16 @@ import logging
 import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Protocol, assert_never
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from popote_api.ia import maillons, quota, trace
+from popote_api.ia import cache, maillons, quota, trace
 from popote_api.ia.adaptateurs.base import (
     NO_USAGE,
     AccessDeniedError,
@@ -48,6 +50,7 @@ from popote_api.ia.adaptateurs.base import (
     journal,
     log_call,
 )
+from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import GuardedClient, PayloadRefusedError
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import (
@@ -109,10 +112,15 @@ class Request:
 
 @dataclass(frozen=True, slots=True)
 class Served[R]:
+    """`cache_token` : ce qui désigne la lecture gardée, que le nœud rend à la validation ; `cached` : servie
+    du cache, sans appel (`attempts` vaut 0)."""
+
     value: R
     link: str
     mode: Mode
     attempts: int
+    cached: bool = False
+    cache_token: CacheToken | None = None
 
 
 class UnavailableReason(StrEnum):
@@ -182,6 +190,20 @@ class RouterStore(Protocol):
 
     async def record(self, call: CallTrace) -> None: ...
 
+    async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None: ...
+
+    async def keep_cached(
+        self,
+        household_id: UUID,
+        person_id: UUID,
+        key: str,
+        task: str,
+        reading: CachedReading,
+        replacing: str | None,
+    ) -> None: ...
+
+    async def validate_cached(self, household_id: UUID, person_id: UUID, token: CacheToken) -> bool: ...
+
 
 @dataclass(frozen=True)
 class DatabaseStore:
@@ -229,6 +251,23 @@ class DatabaseStore:
     async def record(self, call: CallTrace) -> None:
         await trace.record(self.base, call)
 
+    async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
+        return await cache.read(self.base, household_id, person_id, key)
+
+    async def keep_cached(
+        self,
+        household_id: UUID,
+        person_id: UUID,
+        key: str,
+        task: str,
+        reading: CachedReading,
+        replacing: str | None,
+    ) -> None:
+        await cache.keep(self.base, household_id, person_id, key, task, reading, replacing)
+
+    async def validate_cached(self, household_id: UUID, person_id: UUID, token: CacheToken) -> bool:
+        return await cache.validate(self.base, household_id, person_id, token)
+
 
 @dataclass(frozen=True)
 class Router:
@@ -238,12 +277,54 @@ class Router:
     store: RouterStore
     deadline_seconds: float = DEADLINE_SECONDS
 
-    async def structure[T: BaseModel](self, request: Request, schema: type[T]) -> Outcome[Structured[T]]:
+    async def structure[T: BaseModel](
+        self, request: Request, schema: type[T], cache_input: CacheInput | None = None
+    ) -> Outcome[Structured[T]]:
+        """Avec `cache_input`, la lecture déjà faite pour le foyer est rendue sans appel, et une lecture
+        servie est gardée ; seule une tâche à `result_cache` en a une."""
+
         async def invoke(client: ModelClient, call: Call) -> tuple[Structured[T], Result]:
             structured = await client.structure(call, schema)
             return structured, structured.result
 
-        return await _Routing(self, request, invoke).run()
+        if cache_input is None:
+            return await _Routing(self, request, invoke).run()
+        task_name = request.task or self.config.nodes[request.node]
+        if not self.config.tasks[task_name].result_cache:
+            raise ValueError(f"la tâche {task_name} ne garde pas ses lectures")
+        started = time.monotonic()
+        key = result_key(task_name, schema, cache_input)
+        kept = await self.store.read_cached(request.household_id, request.person_id, key)
+        stale = None
+        if kept is not None:
+            try:
+                value = schema.model_validate(kept.result)
+            except ValidationError:
+                # Gardée sous une autre forme du même schéma : la lecture se refait et remplace celle-ci, même
+                # validée, puisqu'elle ne servirait plus jamais.
+                stale = kept.fingerprint
+            else:
+                await self._record_cached(request, task_name, kept, started)
+                return Served(
+                    Structured(value, Result(kept.link, (), NO_USAGE)),
+                    kept.link,
+                    kept.mode,
+                    attempts=0,
+                    cached=True,
+                    cache_token=CacheToken(key, kept.fingerprint),
+                )
+        outcome = await _Routing(self, request, invoke).run()
+        if not isinstance(outcome, Served):
+            return outcome
+        result = outcome.value.value.model_dump(mode="json")
+        reading = CachedReading(result, result_fingerprint(result), outcome.link, outcome.mode)
+        await self.store.keep_cached(request.household_id, request.person_id, key, task_name, reading, stale)
+        return replace(outcome, cache_token=CacheToken(key, reading.fingerprint))
+
+    async def validate_cached(self, household_id: UUID, person_id: UUID, token: CacheToken) -> bool:
+        """La personne a validé la lecture rendue avec `token` : le foyer la garde 30 jours. Faux si elle a
+        expiré, ou si une autre l'a remplacée entre-temps."""
+        return await self.store.validate_cached(household_id, person_id, token)
 
     async def complete(self, request: Request) -> Outcome[Result]:
         """Le texte entier, ou les appels d'outils du modèle ; une réponse vide se reprend comme un JSON
@@ -256,6 +337,31 @@ class Router:
             return result, result
 
         return await _Routing(self, request, invoke).run()
+
+    async def _record_cached(
+        self, request: Request, task_name: str, kept: CachedReading, started: float
+    ) -> None:
+        await self.store.record(
+            CallTrace(
+                person_id=request.person_id,
+                graph=request.graph,
+                node=request.node,
+                task=task_name,
+                requested_link=kept.link,
+                served_link=kept.link,
+                provider=PROVIDERS[ProviderTier(tier_of(kept.link))],
+                mode=kept.mode,
+                cached=True,
+                attempts=0,
+                fallback_reason=None,
+                usage=NO_USAGE,
+                reserved_microusd=0,
+                cost_microusd=0,
+                target_cost_microusd=self.config.tasks[task_name].target_cost_microusd,
+                duration_ms=int((time.monotonic() - started) * 1000),
+                outcome="ok",
+            )
+        )
 
 
 async def _last_result(events: AsyncIterator[TextDelta | Result]) -> Result:

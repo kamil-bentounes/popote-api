@@ -1,5 +1,6 @@
 """Le routeur contre la base (I17b) : ses compteurs, ses plafonds et sa trace tiennent sous la concurrence, et
-aucune transaction n'est ouverte pendant l'appel au modèle.
+aucune transaction n'est ouverte pendant l'appel au modèle. Son cache de résultats (I17c) sert une lecture
+déjà faite pour le foyer, et pour lui seul.
 
 Chaque test route vers un maillon à lui, inconnu du catalogue livré : ses compteurs ne touchent ceux d'aucun
 autre banc. Les règles de sélection et chaque erreur du § 6 sont dans `tests/unit/ia/test_routeur.py`.
@@ -8,6 +9,7 @@ autre banc. Les règles de sélection et chaque erreur du § 6 sont dans `tests/
 import asyncio
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -31,6 +33,7 @@ from popote_api.ia.adaptateurs.base import (
     TranscriptionCall,
     Usage,
 )
+from popote_api.ia.cache import CacheInput
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
 from popote_api.ia.prix import worst_case_microusd
@@ -40,12 +43,14 @@ from popote_api.infra.db import Base
 pytestmark = pytest.mark.integration
 
 TASK = "resumer"
+READING = "lire_recette_texte"
 CALLS = 50
 LINK_TABLES = ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat")
 
 
-def config_routing_to(link: str, price: int) -> LlmConfig:
-    """Le catalogue livré, la tâche servie par le seul maillon d'essai, au prix donné par jeton."""
+def config_routing_to(link: str, price: int, task: str = TASK) -> LlmConfig:
+    """Le catalogue livré, la tâche servie par le seul maillon d'essai de son palier, au prix donné par
+    jeton ; les maillons des autres paliers restent pour les préréglages, sans client ils ne servent pas."""
     data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     model = link.split("/", 1)[1]
     data["models"][model] = {"capabilities": ["tools", "json"], "status": "ga"}
@@ -54,7 +59,9 @@ def config_routing_to(link: str, price: int) -> LlmConfig:
     data["chains"] = {
         task: [{**entry, "admission": admission} for entry in chain] for task, chain in data["chains"].items()
     }
-    data["chains"][TASK] = [{"link": link, "admission": admission}]
+    tier = link.split("/", 1)[0]
+    others = [entry for entry in data["chains"][task] if not entry["link"].startswith(f"{tier}/")]
+    data["chains"][task] = [{"link": link, "admission": admission}, *others]
     return LlmConfig.model_validate(data)
 
 
@@ -76,11 +83,11 @@ def graph(fabrique: Fabrique) -> Iterator[str]:
     fabrique.admin.execute("delete from public.ia_appel where graphe = %s", (name,))
 
 
-def request_from(person: Personne, graph: str) -> Request:
+def request_from(person: Personne, graph: str, task: str = TASK) -> Request:
     return Request(
         graph=graph,
-        node=TASK,
-        task=TASK,
+        node=task,
+        task=task,
         household_id=person.foyer_id,
         person_id=person.id,
         turn_id=uuid4(),
@@ -178,6 +185,47 @@ async def test_aucune_transaction_n_est_ouverte_pendant_l_appel_au_modele(
     assert open_transactions == (0,)
     assert isinstance(outcome, Served)
     assert trace_rows(fabrique, graph) == [(link, "ok", "normal")]
+
+
+class Dish(BaseModel):
+    name: str
+    servings: int
+
+
+@pytest.mark.parametrize("link", ["groq"], indirect=True)
+async def test_la_meme_lecture_est_servie_par_le_cache_du_foyer_et_de_lui_seul(
+    base: Base, fabrique: Fabrique, settings: Settings, link: str, graph: str
+) -> None:
+    page = "https://exemple.fr/soupe\n" + "0" * 64
+    model = SimulatedModel({link: [Reply((Text('{"name": "soupe", "servings": 4}'),))] * 2})
+    router = Router(config_routing_to(link, 0, READING), {ProviderTier.GROQ: model}, DatabaseStore(base))
+    household = fabrique.foyer()
+    sam, lea = fabrique.personne(household), fabrique.personne(household)
+    stranger = fabrique.personne(fabrique.foyer())
+    reading = CacheInput(prompt_version="v1", table_version="t1", normalized_input=page)
+
+    first = await router.structure(request_from(sam, graph, READING), Dish, reading)
+    second = await router.structure(request_from(lea, graph, READING), Dish, reading)
+    elsewhere = await router.structure(request_from(stranger, graph, READING), Dish, reading)
+
+    assert isinstance(first, Served) and isinstance(second, Served) and isinstance(elsewhere, Served)
+    assert (first.cached, second.cached, elsewhere.cached) == (False, True, False)
+    assert second.value.value == Dish(name="soupe", servings=4)
+    assert len(model.sent) == 2
+    assert fabrique.admin.execute(
+        "select maillon_servi, cache, tentatives, cout_microusd from public.ia_appel"
+        " where graphe = %s order by cache, person_id = %s desc",
+        (graph, sam.id),
+    ).fetchall() == [(link, False, 1, 0), (link, False, 1, 0), (link, True, 0, 0)]
+    assert first.cache_token is not None
+    assert await router.validate_cached(household, lea.id, first.cache_token)
+    kept = fabrique.admin.execute(
+        "select person_id, resultat, expire_le - valide_le from public.ia_cache_resultat"
+        " where household_id = %s",
+        (household,),
+    ).fetchall()
+    # Ni la page ni son texte : la clé et la lecture rendue.
+    assert kept == [(lea.id, {"name": "soupe", "servings": 4}, timedelta(days=30))]
 
 
 @dataclass

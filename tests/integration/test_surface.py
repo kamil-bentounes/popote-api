@@ -40,6 +40,8 @@ TABLES = [
     "public.ia_maillon_etat",
     "public.ia_maillon_conso",
     "public.ia_maillon_reservation",
+    # Le cache de résultats (0314, I17c) : lu et écrit par des fonctions qui vérifient le foyer.
+    "public.ia_cache_resultat",
 ]
 
 I7 = ", integer" * 7
@@ -449,6 +451,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_route_etat(text[], text[])": {"popote_api"},
     "private.ia_maillon_retablit(text)": {"popote_api"},
     "private.ia_solde_nul()": {"popote_api"},
+    # Le cache de résultats (0314, I17c) : lire, garder et valider à `popote_api` seul ; l'appartenance, le
+    # départ et la purge, à personne.
+    "private.ia_cache_lit(uuid, uuid, text)": {"popote_api"},
+    "private.ia_cache_garde(uuid, uuid, text, text, text, text, jsonb, text, text)": {"popote_api"},
+    "private.ia_cache_valide(uuid, uuid, text, text)": {"popote_api"},
+    "private.ia_cache_membre(uuid, uuid)": set(),
+    "private.efface_ia_cache(uuid)": set(),
+    "private.ia_cache_purge()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
