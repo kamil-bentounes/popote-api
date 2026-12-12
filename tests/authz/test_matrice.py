@@ -90,6 +90,7 @@ class Monde:
     aliment_du_foyer: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
     a_jeter: UUID  # une part décongelée échue du foyer de `moi`
+    plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
@@ -429,7 +430,8 @@ def _proposition_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
 def _frigo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.headers["cache-control"] == "no-store"
-    assert [plat["dish_id"] for plat in reponse.json()["places"]["fridge"]["dishes"]] == [str(monde.plat)]
+    plats = {plat["dish_id"] for plat in reponse.json()["places"]["fridge"]["dishes"]}
+    assert plats == {str(monde.plat), str(monde.plat_a_jeter)}
 
 
 def _frigo_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -440,7 +442,7 @@ def _frigo_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
-def _fiche_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+def _fiche_du_plat_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["dish"]["dish_id"] == str(monde.plat)
 
@@ -1437,7 +1439,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer
     ),
     ("GET", "/api/v1/dishes/{dish_id}"): Cas(
-        lambda monde: f"/api/v1/dishes/{monde.plat}", _fiche_chez_moi, _plat_introuvable
+        lambda monde: f"/api/v1/dishes/{monde.plat}", _fiche_du_plat_chez_moi, _plat_introuvable
     ),
     ("GET", "/api/v1/dishes/{dish_id}/selections"): Cas(
         lambda monde: f"/api/v1/dishes/{monde.plat}/selections?gesture=eat&count=1",
@@ -2127,7 +2129,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         fabrique.admin.execute(
             "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
             " location, state, expires_at) values (%s, 'Lasagnes', 340, 480, 31, 5, 40, 15, 'frigo', %s,"
-            " now() - interval '1 hour') returning id",
+            " now() - interval '1 hour') returning id, dish_id",
             (moi.foyer_id, etat),
         ).fetchone()
         for etat in ("decongelee", "jetee")
@@ -2223,6 +2225,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         geste=geste,
         saisie=saisie,
         a_jeter=a_jeter[0],
+        plat_a_jeter=a_jeter[1],
         jete=jete[0],
         habitude=habitude,
     )
