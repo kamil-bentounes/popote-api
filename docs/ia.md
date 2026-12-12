@@ -498,8 +498,8 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 
 ## Licences
 
-`tests/unit/test_licences.py` lit les métadonnées des paquets installés et n'admet que MIT, BSD,
-Apache-2.0, PSF, ISC et MPL-2.0 ; la LGPL-3.0 seulement pour `psycopg`. Une licence illisible est refusée.
+`tests/unit/test_licences.py` lit les métadonnées des paquets installés et n'admet que MIT, MIT-CMU (Pillow),
+BSD, Apache-2.0, PSF, ISC et MPL-2.0 ; la LGPL-3.0 seulement pour `psycopg`. Une licence illisible est refusée.
 
 ## Failles acceptées
 
