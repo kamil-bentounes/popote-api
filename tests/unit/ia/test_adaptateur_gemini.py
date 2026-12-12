@@ -11,12 +11,14 @@ from typing import Any
 
 import httpx
 import pytest
+from _reseau_simule import ClosingTransport, Transport
 from pydantic import BaseModel, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
     Call,
     DailyQuotaError,
+    Image,
     InvalidOutputError,
     Message,
     ModelError,
@@ -42,25 +44,6 @@ PAYANT = "gemini_payant/gemini-3.5-flash-lite"
 GRATUIT = "gemini_gratuit/gemini-3.5-flash-lite"
 TEMOIN = "temoin-du-fournisseur-7f3a"
 SIGNATURE = b"signature-opaque"
-
-
-class Transport:
-    """Le réseau de la CI : chaque requête est gardée, chaque réponse est écrite d'avance."""
-
-    def __init__(self, *responses: httpx.Response | Exception) -> None:
-        self.responses = list(responses)
-        self.requests: list[httpx.Request] = []
-
-    def __call__(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append(request)
-        response = self.responses.pop(0)
-        if isinstance(response, Exception):
-            raise response
-        return response
-
-    @property
-    def body(self) -> dict[str, Any]:
-        return json.loads(self.requests[-1].content)
 
 
 def client(transport: Transport, tier: ProviderTier = ProviderTier.GEMINI_PAID) -> GeminiClient:
@@ -296,6 +279,24 @@ async def test_la_signature_d_un_texte_en_flux_revient_sur_le_texte() -> None:
     await tout(gemini, appel(Message(Role.USER, (Text("Et ?"),)), premier.as_message()))
 
     assert transport.body["contents"][1]["parts"] == [{"text": "Des pâtes.", "thoughtSignature": signature}]
+
+
+async def test_une_photo_part_en_donnees_en_ligne() -> None:
+    transport = Transport(flux({"candidates": [candidat({"text": "Des œufs."})]}))
+    photo = Message(Role.USER, (Text("Qu'y a-t-il ?"), Image(b"\xff\xd8photo", "image/jpeg")))
+
+    await tout(client(transport), appel(photo))
+
+    assert transport.body["contents"][0]["parts"] == [
+        {"text": "Qu'y a-t-il ?"},
+        # Le JSON des protos admet le base64 sûr pour les adresses, celui du SDK.
+        {
+            "inlineData": {
+                "data": base64.urlsafe_b64encode(b"\xff\xd8photo").decode(),
+                "mime_type": "image/jpeg",
+            }
+        },
+    ]
 
 
 async def test_un_appel_d_outil_sans_nom_est_une_sortie_invalide() -> None:
@@ -541,18 +542,12 @@ async def test_une_erreur_mal_formee_reste_une_erreur_de_modele(corps: dict[str,
 
 
 async def test_fermer_le_client_ferme_ses_connexions() -> None:
-    class TransportFerme(httpx.MockTransport):
-        ferme = False
-
-        async def aclose(self) -> None:
-            self.ferme = True
-
-    transport = TransportFerme(Transport())
+    transport = ClosingTransport(Transport())
     gemini = GeminiClient(ProviderTier.GEMINI_PAID, SecretStr("cle"), transport=transport)
 
     await gemini.aclose()
 
-    assert transport.ferme
+    assert transport.closed
 
 
 # --- la dictée --------------------------------------------------------------------------------------------
