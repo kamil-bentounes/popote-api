@@ -1,0 +1,142 @@
+"""Une recette à l'échelle des parts choisies : quantités, durées, trois temps (spec Cuisiner § 4.3)."""
+
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+
+from popote_api.domain.recipes.durations import ScaleRule, StepNature
+from popote_api.domain.recipes.servings import (
+    SheetStep,
+    Times,
+    recipe_times,
+    scale_factor,
+    scaled_quantity,
+    step_minutes,
+)
+
+HANDS = StepNature.HANDS
+WATCH = StepNature.WATCH
+ALONE = StepNature.ALONE
+
+
+def step(
+    rank: int,
+    nature: StepNature | None,
+    minutes: int | None,
+    depends_on: tuple[int, ...] = (),
+    scale_rule: ScaleRule | None = None,
+) -> SheetStep:
+    return SheetStep(
+        rank=rank,
+        nature=nature,
+        minutes=None if minutes is None else Decimal(minutes),
+        scale_rule=scale_rule,
+        depends_on=depends_on,
+    )
+
+
+def test_six_servings_of_a_recipe_written_for_four_multiply_quantities_by_one_and_a_half() -> None:
+    factor = scale_factor(servings=6, recipe_servings=4)  # critère 4
+    assert factor == Fraction(3, 2)
+    assert scaled_quantity(Decimal(200), factor) == Decimal(300)
+    assert scaled_quantity(Decimal("0.5"), factor) == Decimal("0.75")
+
+
+def test_a_scaled_quantity_is_rounded_to_the_hundredth() -> None:
+    assert scaled_quantity(Decimal(1), Fraction(1, 3)) == Decimal("0.33")
+    assert scaled_quantity(Decimal(1), Fraction(2, 3)) == Decimal("0.67")
+    assert scaled_quantity(Decimal("0.005"), Fraction(1)) == Decimal("0.01")
+
+
+@pytest.mark.parametrize(("servings", "recipe_servings"), [(0, 4), (4, 0), (-1, 4)])
+def test_a_factor_needs_positive_servings(servings: int, recipe_servings: int) -> None:
+    with pytest.raises(ValueError, match="servings"):
+        scale_factor(servings=servings, recipe_servings=recipe_servings)
+
+
+@pytest.mark.parametrize(
+    ("nature", "rule", "factor", "expected"),
+    [
+        (HANDS, None, Fraction(2), 20),  # « tes gestes » suit la quantité
+        (WATCH, None, Fraction(4), 20),  # « à surveiller » suit un peu : √4
+        (ALONE, None, Fraction(3), 10),  # « sans toi » ne bouge pas
+        (ALONE, ScaleRule.LINEAR, Fraction(2), 20),  # la règle dite prime sur celle de la nature
+        (None, ScaleRule.SQRT, Fraction(4), 20),
+        (None, None, Fraction(1), 10),  # sans règle, la durée écrite vaut pour les parts écrites
+        (None, None, Fraction(2), None),  # mais ne se met pas à l'échelle
+    ],
+)
+def test_step_minutes_follow_the_rule_of_the_step(
+    nature: StepNature | None, rule: ScaleRule | None, factor: Fraction, expected: int | None
+) -> None:
+    assert step_minutes(step(1, nature, 10, scale_rule=rule), factor) == expected
+
+
+def test_a_step_without_duration_has_no_minutes() -> None:
+    assert step_minutes(step(1, HANDS, None), Fraction(1)) is None
+
+
+def test_for_you_sums_hands_and_watch_while_in_all_lets_what_cooks_alone_overlap() -> None:
+    steps = [
+        step(1, HANDS, 10),  # émince
+        step(2, ALONE, 30, depends_on=(1,)),  # au four
+        step(3, WATCH, 5, depends_on=(1,)),  # la sauce, pendant la cuisson
+        step(4, HANDS, 2, depends_on=(2, 3)),  # nappe
+    ]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=17, in_all=42)
+
+
+def test_without_dependencies_each_step_waits_for_the_one_before() -> None:
+    steps = [step(1, HANDS, 10), step(2, ALONE, 30), step(3, HANDS, 5)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=15, in_all=45)
+
+
+def test_one_cook_never_does_two_gestures_at_once() -> None:
+    steps = [step(1, HANDS, 10), step(2, HANDS, 5, depends_on=(1,)), step(3, WATCH, 8, depends_on=(1,))]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=23, in_all=23)
+
+
+def test_the_cook_takes_the_step_that_can_start_soonest_then_the_recipe_order() -> None:
+    steps = [
+        step(1, HANDS, 5),
+        step(2, HANDS, 4, depends_on=(3,)),  # écrite avant, elle attend la fin de la cuisson
+        step(3, ALONE, 20, depends_on=(1,)),
+        step(4, HANDS, 3, depends_on=(1,)),  # se fait pendant la cuisson
+    ]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=12, in_all=29)
+
+
+def test_the_three_times_are_at_the_scale_of_the_chosen_servings() -> None:
+    steps = [step(1, HANDS, 10), step(2, WATCH, 10), step(3, ALONE, 30)]
+    assert recipe_times(steps, Fraction(4)) == Times(for_you=50, in_all=80)
+
+
+def test_an_unknown_duration_of_a_step_that_cooks_alone_only_hides_in_all() -> None:
+    steps = [step(1, HANDS, 10), step(2, ALONE, None)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=10, in_all=None)
+
+
+def test_an_unknown_duration_of_a_gesture_hides_both_times() -> None:
+    steps = [step(1, HANDS, None), step(2, ALONE, 30)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=None, in_all=None)
+
+
+def test_an_unknown_nature_hides_both_times() -> None:
+    steps = [step(1, HANDS, 10), step(2, None, 30)]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=None, in_all=None)
+
+
+def test_a_dependency_cycle_hides_in_all() -> None:
+    steps = [step(1, HANDS, 10, depends_on=(2,)), step(2, HANDS, 5, depends_on=(1,))]
+    assert recipe_times(steps, Fraction(1)) == Times(for_you=15, in_all=None)
+
+
+def test_a_recipe_without_steps_has_no_times() -> None:
+    assert recipe_times([], Fraction(1)) == Times(for_you=None, in_all=None)
+
+
+@pytest.mark.parametrize("minutes", [10, None])
+def test_a_dependency_on_a_step_outside_the_recipe_is_a_programming_error(minutes: int | None) -> None:
+    with pytest.raises(ValueError, match="rank 9"):
+        recipe_times([step(1, HANDS, minutes, depends_on=(9,))], Fraction(1))

@@ -2,6 +2,8 @@
 
 from decimal import Decimal
 
+from hypothesis import strategies as st
+
 from popote_api.domain.plan.scaling import Recipe, RecipeStep
 from popote_api.domain.recipes.durations import ScaleRule, StepNature
 
@@ -76,3 +78,63 @@ def gratin(temperature: int = 185) -> Recipe:
             step(4, ALONE, 25, appliance="four", temperature=temperature),
         ),
     )
+
+
+def two_pots() -> Recipe:
+    """Un geste met deux casseroles en route ensemble ; chacune s'égoutte dès qu'elle est cuite."""
+    return Recipe(
+        "pasta",
+        2,
+        (
+            step(1, HANDS, 2),
+            step(2, ALONE, 10, appliance="plaques"),
+            step(3, ALONE, 10, appliance="plaques", depends_on=(1,)),
+            step(4, HANDS, 3, chained=True, depends_on=(2,)),
+            step(5, HANDS, 3, chained=True, depends_on=(3,)),
+        ),
+    )
+
+
+def slaw() -> Recipe:
+    return Recipe("slaw", 2, (step(1, HANDS, 3), step(2, HANDS, 3, chained=True)))
+
+
+def rice() -> Recipe:
+    return Recipe(
+        "rice",
+        2,
+        (step(1, HANDS, 4), step(2, HANDS, 2, chained=True), step(3, ALONE, 2, appliance="plaques")),
+    )
+
+
+def bake(name: str, temperature: int | None, servings: int = 2) -> tuple[Recipe, int]:
+    """Une préparation de 2 minutes, puis 10 minutes au four ; pour 2, une place."""
+    recipe = Recipe(
+        name, 2, (step(1, HANDS, 2), step(2, ALONE, 10, appliance="four", temperature=temperature))
+    )
+    return recipe, servings
+
+
+@st.composite
+def menus(draw: st.DrawFn) -> list[tuple[Recipe, int]]:
+    """De 1 à 4 recettes de 1 à 8 étapes ; une étape attend la précédente, ou des étapes plus tôt."""
+    recipes = []
+    for index in range(draw(st.integers(1, 4))):
+        steps = []
+        for rank in range(1, draw(st.integers(1, 8)) + 1):
+            nature = draw(st.sampled_from([HANDS, WATCH, ALONE]))
+            appliance = draw(st.sampled_from([None, "four", "plaques"]))
+            earlier = st.sets(st.integers(1, rank - 1), max_size=2) if rank > 1 else st.just(set[int]())
+            steps.append(
+                step(
+                    rank,
+                    nature,
+                    draw(st.integers(1, 90)),
+                    appliance=appliance,
+                    temperature=draw(st.sampled_from([150, 180, 220])) if appliance == "four" else None,
+                    chained=rank > 1 and draw(st.booleans()),
+                    depends_on=tuple(sorted(draw(earlier))),
+                )
+            )
+        recipes.append((Recipe(f"r{index}", draw(st.integers(1, 8)), tuple(steps)), draw(st.integers(1, 20))))
+    return recipes

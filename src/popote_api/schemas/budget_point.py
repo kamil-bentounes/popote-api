@@ -1,0 +1,88 @@
+"""Le point du mois (B10, spec Budget § 10) : prévu contre dépensé, le reste ou le manque, et les choix.
+
+Aucun texte rédigé : l'écran compose « Il manque 48 € » ou « Chiffres lus le 30 à 21 h » à partir des
+montants et des instants rendus ici. Les montants des choix sont calculés par le serveur.
+"""
+
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from popote_api.formats import Instant, Montant
+from popote_api.schemas.base import Sortie
+from popote_api.schemas.budget_etat import Mois, PersonneNommee
+
+
+class PosteDuPoint(Sortie):
+    charge_id: UUID
+    label: str
+    planned: Montant = Field(description="Le prévu du mois figé ; 0 pour un poste posé depuis.")
+    spent: Montant = Field(description="Le dépensé validé du joint et les avances confirmées du mois.")
+    gap: Montant = Field(description="Dépensé moins prévu : positif, le poste a dépassé.")
+
+
+class ChargesFixesDuPoint(Sortie):
+    planned: Montant
+    counted: Montant = Field(
+        description=(
+            "Ce que le point en retient : une charge qui ne tombe pas chaque mois compte pour sa mensualité, "
+            "jamais pour son débit ; une charge mensuelle pas encore passée compte 0 avec la banque, son "
+            "montant sans banque."
+        )
+    )
+
+
+class PartDuManque(Sortie):
+    seat_id: UUID
+    slot: int
+    person: PersonneNommee
+    amount: Montant = Field(description="Sa part du manque, arrondie à l'euro supérieur.")
+
+
+class VerserPlus(Sortie):
+    target_month: Mois = Field(description="Le premier virement pas encore préparé, que la hausse viserait.")
+    shares: list[PartDuManque]
+
+
+class ChoixDuManque(Sortie):
+    pay_more: VerserPlus | None = Field(description="Nul sans manque.")
+    cover_from_cushion: bool = Field(
+        description="Vrai seulement s'il y a un manque et que le coussin le couvre."
+    )
+
+
+class DecisionDuManque(Sortie):
+    choice: Literal["cover_from_cushion", "pay_more"]
+    amount: Montant = Field(description="Le manque au moment de la décision.")
+    decided_by: PersonneNommee | None
+    proposal_id: UUID | None = Field(description="La proposition de « Verser plus », que l'autre accepte.")
+    proposal_state: Literal["open", "accepted", "refused", "withdrawn"] | None
+
+
+class PointDuMois(Sortie):
+    month: Mois
+    version: int = Field(description="À rendre en `If-Match` pour décider.")
+    state: Literal["due", "done"]
+    validated_at: Instant | None
+    validated_by: PersonneNommee | None
+    figures_read_at: Instant | None = Field(
+        description="De quand datent les chiffres : la dernière lecture du joint, figée à la validation."
+    )
+    figures_outdated: bool = Field(
+        description="Pas validé, et le joint n'a pas été lu depuis la fin du mois : « Actualiser »."
+    )
+    to_sort_count: int = Field(description="Les opérations du foyer encore à ranger, jusqu'à la fin du mois.")
+    posts: list[PosteDuPoint]
+    fixed: ChargesFixesDuPoint
+    other: Montant = Field(description="Les autres dépenses à deux, nettes.")
+    planned: Montant
+    spent: Montant
+    leftover: Montant
+    shortfall: Montant
+    cushion: Montant = Field(description="Le coussin au centime.")
+    set_aside: Montant = Field(
+        description="Le reste mis de côté jusqu'à sa reprise, sa déduction ou sa décision."
+    )
+    decision: DecisionDuManque | None
+    choices: ChoixDuManque

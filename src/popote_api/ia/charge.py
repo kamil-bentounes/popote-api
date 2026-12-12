@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict
 from popote_api.ia.adaptateurs.base import (
     Block,
     Call,
-    Message,
+    Image,
     ModelClient,
     ModelError,
     Result,
@@ -277,12 +277,14 @@ class Pseudonyms:
                 return ToolCall(name, self._mask_value(arguments))
             case ToolResult(name, content):
                 return ToolResult(name, self.mask(content))
+            case Image():
+                return block
             case _:
                 assert_never(block)
 
     def mask_call(self, call: Call) -> Call:
         messages = tuple(
-            Message(message.role, tuple(map(self._mask_block, message.blocks))) for message in call.messages
+            replace(message, blocks=tuple(map(self._mask_block, message.blocks))) for message in call.messages
         )
         return replace(call, system=self.mask(call.system), messages=messages)
 
@@ -338,6 +340,9 @@ def _payload_strings(call: Call) -> Iterator[str]:
                     yield from _strings(arguments)
                 case ToolResult(name, content):
                     yield from (name, content)
+                case Image():
+                    # Une photo ne se lit pas ici : c'est la classe de données D2 qui décide où elle part.
+                    pass
                 case _:
                     assert_never(block)
     for tool in call.tools:
