@@ -1817,7 +1817,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
 
-### 4.37 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
+### 4.39 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
 
 - **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
   du foyer (`household_id = current_household()`, forcée). Les quatre écritures sont `security definer`, tiennent le foyer de
