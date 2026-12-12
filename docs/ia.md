@@ -38,6 +38,9 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
 - un maillon du palier gratuit de Gemini pour une tâche (ou une variante) qui requiert `vision`, `audio` ou
   `voice` : ni image ni son n'y part, même d'une tâche classée texte (`parler`, D1, en est une) ;
 - un maillon dont le modèle prend une réflexion sans niveau écrit (jamais le défaut du fournisseur) ;
+- une voix (`voice`) hors des 30 voix préconstruites de Gemini : aucune voix dessinée ni répliquée
+  (`voice_…`, `voicekey_…`) ; une voix sur un maillon qui ne parle pas ; un maillon admis qui parle sans
+  voix écrite (la même voix sur tous les téléphones, jamais celle que le fournisseur choisirait) ;
 - un maillon `reduit` dans la chaîne d'une tâche d'exactitude (`exactness`, obligatoire) ;
 - une tête de chaîne en aperçu sans maillon admis hors aperçu juste après ; un groupe d'équivalence coupé
   ou qui mêle deux niveaux ;
@@ -174,6 +177,10 @@ chemin et les hypothèses non vérifiées sont dans [preuves-0.5.md](preuves-0.5
   et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y trouve un UUID, même collé ou autrement
   séparé, une adresse e-mail, un prénom de membre (accents, casse, tirets et invisibles ôtés ; un prénom d'une
   lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son de la dictée n'a pas de texte à relire.
+- **La voix** (`ia/parlable.py`) : la réponse est coupée en phrases dès qu'elles sont finies, et une phrase
+  qui a l'air de porter une somme (`€`, `$`, `£`, `euro`, `centime`, `dollar`, `USD`, `balles`, un nombre à
+  deux décimales) n'est jamais dite : elle devient « Je te l'affiche. », une seule fois pour une suite de
+  montants. Le repérage est large exprès : une phrase de trop remplacée gêne moins qu'un montant entendu.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.
