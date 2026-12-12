@@ -44,9 +44,10 @@ class DataClass(StrEnum):
 
 
 class DatedSetting(StrEnum):
-    """Les lignes datées de `instance_setting` qui, une fois posées, ouvrent une classe à un palier."""
+    """Les lignes datées de `instance_setting` qui, une fois posées, ouvrent une classe ou un palier."""
 
     BANK_IMPACT_ASSESSMENT = "ia_aipd_banque_le"
+    FREE_GEMINI_ACCEPTED = "ia_gemini_gratuit_accepte_le"
     GROQ_ZERO_RETENTION = "ia_groq_zdr_confirme_le"
     CLOUDFLARE_PROCESSING_AGREEMENT = "ia_cloudflare_dpa_lu_le"
 
@@ -119,6 +120,8 @@ class Provider(_Closed):
     trains: bool
     human_review: bool
     active: bool
+    # Un palier inactif que la ligne datée ouvre, sans redéploiement.
+    activated_by: DatedSetting | None = None
     data_classes: frozenset[DataClass]
     dated_classes: dict[DataClass, DatedSetting] = Field(default_factory=dict)
     # Les limites partagées par tous les maillons du palier (le pool de neurones de Cloudflare).
@@ -276,6 +279,8 @@ class LlmConfig(_Closed):
     def _provider_errors(self) -> list[str]:
         errors = []
         for tier, provider in self.providers.items():
+            if provider.active and provider.activated_by is not None:
+                errors.append(f"{tier} : déjà actif, il n'attend aucune ligne datée")
             admitted = provider.data_classes | provider.dated_classes.keys()
             errors += [
                 f"{tier} : {data_class} à la fois admise et sur ligne datée"

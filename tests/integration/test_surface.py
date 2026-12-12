@@ -432,6 +432,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_maillon_quantites(jsonb)": set(),
     "private.ia_maillon_impute(uuid[], jsonb)": set(),
     "private.ia_maillon_expire()": set(),
+    # Le routeur (0313, I17b) : lire l'état de la route, rétablir un maillon, solder à zéro (`popote_api`).
+    "private.ia_route_etat(text[], text[])": {"popote_api"},
+    "private.ia_maillon_retablit(text)": {"popote_api"},
+    "private.ia_solde_nul()": {"popote_api"},
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
