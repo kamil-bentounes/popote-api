@@ -483,6 +483,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_entrees_du_recalcul(uuid, timestamp with time zone)": set(),
     "private.cuisiner_pose_le_recalcul(cook_session, cook_job, jsonb)": set(),
     "private.cuisiner_met_en_file_un_recalcul(uuid, text)": set(),
+    "private.allergies_du_foyer(uuid)": set(),
+    "private.allergies_connues(uuid)": set(),
     "private.cuisiner_ecart_au_plan(uuid, text, timestamp with time zone)": set(),
     "private.tg_cuisiner_met_en_file_un_recalcul()": set(),
     "private.cuisiner_laisse_tomber(uuid, uuid[], timestamp with time zone)": set(),
