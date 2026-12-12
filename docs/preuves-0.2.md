@@ -238,3 +238,28 @@ base.
   `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+## L'écran « Frigo » en 100 ms (plan « Semaine et Frigo », W8d)
+
+Ce qu'il faut prouver : sur l'essai, `public.frigo_etat` (la lecture de `GET /api/v1/me/fridge`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_frigo.py` :
+- 1 480 cases : 1 464 midis et dîners mangés jusqu'à aujourd'hui, 16 prévus sur des barquettes vivantes ;
+- 420 barquettes, dont 40 vivantes : 4 plats de 4 au frigo, 6 plats de 4 au congélateur (4 d'entre eux
+  « à sortir » sur leur carte, pas avant J+2) ;
+- 60 produits, 20 par lieu, dont 15 à vérifier (date passée).
+
+C'est le pire cas pour la bulle, à toute heure : rien à jeter, rien à sortir demain, aucun devenir en attente,
+rien à manger aujourd'hui. Elle passe toutes ses situations avant de dire `all_fresh`. La mesure fait 300 appels
+sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur
+la base.
+
+- **Essai : pas encore mesuré.** `public.frigo_etat` n'y sera qu'après la fusion de ses migrations (0270 à
+  0276). Ensuite : `MESURE_FRIGO_DSN=… uv run python ops/mesure_frigo.py`. Sortie non nulle si le p95 dépasse
+  100 ms.
+- Base locale (12/12/2026, PostgreSQL 17.11) : p50 7,4 ms, p95 12,2 ms, p99 14,4 ms. Le plan de l'appel le plus
+  lent montre 483 pages lues dans le cache. `tests/integration/test_frigo_perf.py` (marqueurs `integration` et
+  `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
