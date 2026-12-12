@@ -154,6 +154,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
     " compte",
+    (
+        "person_setting",
+        "person_id",
+    ): "préférence de la voix, liée au compte Auth et non au profil : elle survit au départ, effacée avec le"
+    " compte",
     ("push_subscription", "person_id"): ACCES,
     (
         "security_event",

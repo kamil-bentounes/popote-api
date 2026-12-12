@@ -22,6 +22,7 @@ from popote_api.api import (
     foyer,
     invitations_hote,
     moi,
+    preferences,
     push_abonnements,
     reauthentification,
 )
@@ -33,6 +34,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     foyer.router,
     foyer.routeur_du_depart,
     appareils.router,
+    preferences.router,
+    preferences.writing_router,
     push_abonnements.routeur_de_la_configuration,
     push_abonnements.routeur_de_l_abonnement,
     push_abonnements.router,

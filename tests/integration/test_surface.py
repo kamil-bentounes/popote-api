@@ -33,6 +33,7 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    "public.person_setting",
 ]
 
 I7 = ", integer" * 7
@@ -399,6 +400,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_mail_outbox()": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
+    "public.mes_preferences(uuid)": {"authenticated"},
+    "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
+    "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
