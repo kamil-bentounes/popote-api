@@ -61,6 +61,7 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("meal_slot", "user_profile_id"): "meal_slot",
     ("meal_extra", "meal_slot_id"): "meal_extra",
     ("meal_entry", "person_id"): "meal_entry",
+    ("habit", "person_id"): "habit",
     ("rappel_reglage", "user_id"): "rappel_reglage",
     ("rappel_envoye", "user_id"): "rappel_envoye",
     ("aide_signalement", "user_profile_id"): "aide_signalement",
@@ -85,6 +86,18 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("account_departure_archive", "person_id"): "la copie elle-même",
     ("budget_label_rule", "created_by"): TRACE_DU_FOYER,
     ("recipe_preference", "set_by"): TRACE_DU_FOYER,
+    ("cook_session", "created_by"): TRACE_DU_FOYER,
+    ("cook_session_cook", "added_by"): TRACE_DU_FOYER,
+    (
+        "cook_session_cook",
+        "person_id",
+    ): "cuisinier d'une session du foyer : la ligne est à la session (exportée avec le foyer, F10) ; quand le"
+    " profil part, la clé étrangère la coupe (nul) et le déclencheur pose le départ",
+    (
+        "recipe_draft",
+        "person_id",
+    ): "brouillon d'une lecture, purgé au bout de sept jours : l'archiver au départ le garderait plus"
+    " longtemps ; effacé avec le profil, et la recette gardée est dans `recipe` (`created_by`)",
     (
         "budget_label_rule",
         "seat_id",
@@ -146,6 +159,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "opération du compte joint rangée comme le virement d'une place : la ligne est au foyer, le virement"
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
+    (
+        "budget_label_rule",
+        "owner_person_id",
+    ): "règle perso qui range les opérations de son compte perso : effacée au départ (D44), jamais copiée",
     (
         "budget_advance",
         "payer_seat_id",
@@ -256,6 +273,7 @@ class Marques:
     extra: str
     charge_perso: str
     virement_cents: int
+    habitude: str
 
 
 MARQUES_A = Marques(
@@ -269,6 +287,7 @@ MARQUES_A = Marques(
     "Noix d'Alix",
     "Salle d'Alix",
     71_301,
+    "Goûter d'Alix",
 )
 MARQUES_B = Marques(
     398_702,
@@ -281,6 +300,7 @@ MARQUES_B = Marques(
     "Datte de Bao",
     "Piscine de Bao",
     69_702,
+    "Goûter de Bao",
 )
 
 
@@ -346,8 +366,20 @@ def seme_les_donnees_de(
     ).fetchone()
     assert saisie is not None
     admin.execute(
-        "insert into public.meal_entry_line (entry_id, extra_id, estimated) values (%s, %s, true)",
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated)"
+        " values (%s, %s, 0, true)",
         (saisie[0], extra[0]),
+    )
+    habitude = admin.execute(
+        "insert into public.habit (id, household_id, person_id, name) values (gen_random_uuid(), %s, %s, %s)"
+        " returning id",
+        (foyer, personne.id, marques.habitude),
+    ).fetchone()
+    assert habitude is not None
+    admin.execute(
+        "insert into public.habit_item (habit_id, position, food_id, name, mode, unit_label, unit_g,"
+        " usual_quantity) values (%s, 0, null, 'Granola', 'gram', 'g', 1, 40)",
+        (habitude[0],),
     )
     admin.execute(
         "insert into public.rappel_reglage (user_id, type, actif) values (%s, 'cloturer_le_mois', false)",
@@ -473,6 +505,22 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert saisie is not None
     assert [(r["id"], r["kind"], r["lines"]) for r in sections["meal_entry"]] == [
         (str(saisie[0]), "addition", [{"extra_id": str(saisie[1]), "estimated": True}])
+    ]
+    assert [(r["name"], r["items"]) for r in sections["habit"]] == [
+        (
+            MARQUES_A.habitude,
+            [
+                {
+                    "position": 0,
+                    "food_id": None,
+                    "name": "Granola",
+                    "mode": "gram",
+                    "unit_label": "g",
+                    "unit_g": 1,
+                    "usual_quantity": 40,
+                }
+            ],
+        )
     ]
     assert [r["label"] for r in sections["budget_charge"]] == [MARQUES_A.charge_perso]
     assert [r["amount_cents"] for r in sections["budget_transfer"]] == [MARQUES_A.virement_cents]

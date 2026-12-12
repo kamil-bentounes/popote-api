@@ -1617,6 +1617,7 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Les secrets.** Adresse, `p256dh` et `auth` ne sortent d'aucune réponse, d'aucun journal et d'aucun `422` (le message cite le chemin du champ, jamais la valeur ; `repr=False` sur les champs). Les clés se lisent sous leur seule écriture base64url (bits de bourrage nuls, longueur bornée avant décodage) ; `p256dh` est un point de la courbe P-256. La table d'idempotence garde l'empreinte SHA-256 du corps (adresse et clés comprises) 24 h : elle est à haute entropie et non rejouable, comme celle des autres routes.
 - **La configuration.** Les clés VAPID vont par paire, la publique doit être celle de la privée, le sujet est un `mailto:` ou un `https://` ; les contrôles sont par champ pour que `ValidationError.errors()` ne rende jamais la clé privée. `push_hotes_de_test` n'existe qu'en local, `127.0.0.1:port` seulement.
 - **Limites.** Un abonnement par session, cinq par personne ; une adresse reprise par une autre personne exige le même triplet (adresse, `p256dh`, `auth`) : sans preuve de possession, `409 abonnement_push_conflit`.
+- **L'essai** (N7b, `POST …/{id}/test-notifications`). Il ne vise que l'abonnement nommé, et seulement s'il est à la personne de la session (`auth.uid()` dans `met_en_file_mon_essai_push`, sinon `404`) : il ne peut pas servir à inonder l'appareil d'un autre. Cinq par heure et par personne, comptés dans `push_essai`, table à part qui survit au retrait de l'abonnement : se désabonner puis se réabonner ne rend pas le quota. Un essai n'est compté que s'il entre vraiment en file, et jamais quand le serveur ne peut pas envoyer (`503`, même critère que la passe). La passe part après la réponse (`push/lancement.py`) : aucune de ses erreurs ne change la réponse, le journal n'en dit que le type, et la ligne restée en file part au réveil suivant (§ 4.38).
 
 
 ### 4.29 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
@@ -1636,7 +1637,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
-  avec leurs lignes (0243), ses rappels, ses
+  avec leurs lignes (0243), ses habitudes avec leurs lignes (0244), ses rappels, ses
   signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure.
   Depuis 0271 : ses repas remplis (midi, soir), ses jours non notés et ses avis « on a mangé ta part » (sans qui l'a mangée). Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
   `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
@@ -1885,7 +1886,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien du jeton n'est gardé.** Il voyage dans le corps (`repr=False`), jamais dans l'adresse ; ni lui ni son empreinte
   n'entrent dans un journal, dans `mail_outbox`, `security_event` ou `login_throttle` (seul le HMAC du poivre y est).
 
-### 4.38 La passe d'envoi push et sa route interne (notifications N5a et N5b ; code : `push/passe.py`, `infra/push_file.py`, `api/internes_push.py`)
+### 4.38 La passe d'envoi push et sa route interne (notifications N5a et N5b ; code : `push/passe.py`, `infra/push_file.py`, `push/lancement.py`, `api/internes_push.py`)
 
 - **Hors transaction.** Chaque ligne est prise par une transaction courte, validée avant l'appel au service de push ; l'envoi ne tient ni verrou ni connexion. La file n'est lisible que par des fonctions `security definer` réservées à `popote_api` nu (`base.connexion()`, liste fermée de `test_architecture.py`).
 - **Au moins une fois, jamais en boucle.** Une ligne coupée avant son envoi est rendue ; coupée pendant, elle est classée `retry` (l'essai est consommé) ; un processus tué la laisse reprendre après `claimed_until` (2 minutes). La prise abandonne une ligne dont l'échéance est passée, ou prise douze fois.
@@ -1930,6 +1931,64 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
 
+### 4.42 « Aujourd'hui » : la portée de la personne, la clé naturelle, la cible explicite (plan « Aujourd'hui », A3 à A10, migrations 0230 à 0244)
+
+- **Portée de la personne.** Ce qu'une personne mange est une donnée de santé au sens large : les saisies (`meal_entry`,
+  `meal_entry_line`) et les habitudes (`habit`, `habit_item`) ont une RLS **par personne**, pas au foyer ; l'autre membre n'en lit
+  rien, ni par l'API ni par la RLS directe. `authenticated` n'a que `select` ; seules les fonctions `security definer` écrivent
+  (`search_path = public, pg_temp`, `execute` révoqué à tous les rôles puis donné à `authenticated` seul). Les lectures
+  `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
+  appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
+  seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
+- **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
+  autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
+  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre. Une part d'une chose à régler
+  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
+  (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
+- **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
+  repas** ; `note_un_repas` tient aussi pour noté un repas dont ma case est `mange`, par l'ancienne appli comprise. Le client crée
+  l'`id` de la saisie : la réponse perdue, renvoyée sous une autre `Idempotency-Key` (un autre appareil, une clé oubliée),
+  retrouve la saisie par son `id` et son empreinte (jour, repas, habitude, lignes) et rend `200` sans rien écrire de plus. Sur un
+  repas déjà noté, le plat prévu rend `already_noted` (sa saisie devient une pierre tombale qui garde l'identifiant pris) et un
+  plat du stock `409 repas_deja_note` : rien n'est consommé deux fois. Annuler exige l'identifiant **et** la version lue
+  (`saisie_perimee` sinon), et seulement la dernière saisie vivante du repas (`saisie_non_derniere`) : on ne retire pas un repas
+  sous son dessert.
+- **Cible explicite.** Le client envoie la cible (`day`, `meal`) qu'il affichait : à 15 h 00 min 10 s, le « Mangé » du midi encore
+  affiché note le midi. La base ne déduit jamais le repas de sa propre heure. Elle refuse une cible future ou de plus de 7 jours
+  au jour de Paris (`cible_impossible`), et la part d'un plat prévu doit être celle que porte ma case (`aucun_plat_prevu`,
+  `repas_change`). Le moment de l'écran (`p_today_*`) vient de la route (`domain/moment.py`), séparé de la cible. Aucun instant
+  n'entre en paramètre (B19) : l'horloge est `public.maintenant()`, y compris pour la fenêtre de 30 s du « Jeté ».
+- **Concurrence.** Les écritures du repas prennent la personne et le repas (verrou consultatif propre au parcours,
+  `hashtext('repas')`), puis les parts triées par identifiant, puis ma case, dans l'ordre de `mange_une_part`. Les choses prennent
+  les parts, puis les cases, par identifiant. Aucune de ces fonctions ne touche aux sessions (§ 4.14). Pour la dernière part et
+  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est jamais
+  écrite.
+- **Entrées.** La route refuse les caractères de contrôle (`422`) avant la base, sauf dans le libellé libre d'un repas, qu'elle
+  en nettoie. Un nom (« ignore tes règles… ») est une donnée,
+  gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
+- **Panne du plan IA.** `private.popote_disponible` est la seule porte vers `disponibilite_de_popote`. Une erreur y vaut
+  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Le dosage, lui, refuse quand
+  Popote se repose (`409 popote_au_repos`).
+- **Départ et export.** Saisies et habitudes partent avec le profil (cascade). `export_my_data()` et `GET /me/export/donnees`
+  (§ 4.36, sections `meal_entry` et `habit`, clées par leur `id`) les rendent, et la copie de départ aussi (0243, 0244).
+- Tests : `tests/e2e_api/test_aujourdhui.py` (le scénario de bout en bout sur la pile locale) ; dans `tests/integration/`,
+  `test_saisie_sql.py`, `test_today.py`, `test_note_un_repas.py`, `test_course_derniere_part.py`, `test_annuler_une_saisie.py`,
+  `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py`, `test_export_http.py` ; `tests/authz/test_matrice.py`.
+
+### 4.44 Les fonctions d'un type de notification, exécutées par nom (Foyer et réglages G12, migration 0297)
+
+- **Un nom inscrit, jamais un nom reçu** : `push_condition_vraie` et `push_parametres` exécutent par `execute format('select %s($1, $2)')`
+  le nom rangé dans `private.push_registre_sql` pour le type de la ligne ; elles ne reçoivent que l'identifiant de la ligne. Le registre
+  n'est lisible ni modifiable par aucun rôle applicatif (RLS forcée, aucun droit) : seules les migrations l'écrivent.
+- **Validé et canonique à l'inscription** : le déclencheur résout le nom avec un chemin de recherche vide (un nom sans schéma n'est pas
+  résolu), exige une fonction de `private`, de signature `(uuid, text)`, qui rend `boolean` (condition) ou `jsonb` (paramètres), et range
+  la forme de `regproc` (identifiants cités) ; un nom mal formé, une injection comprise, est refusé (`invalid_parameter_value`).
+- **Aucun contenu stocké, trois clés bornées** : les paramètres sont calculés à l'envoi ; toute autre clé que `prenom`, `plat`, `jours`
+  (un montant, un libellé de banque) est retirée ; les contrôles et les caractères invisibles (largeur nulle, sens de lecture) sont
+  retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
+- **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
+  avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
+
 ### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
 
 - **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
@@ -1949,4 +2008,3 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
   `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
 - **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
-
