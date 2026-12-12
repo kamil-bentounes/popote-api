@@ -28,6 +28,23 @@ def dites(*morceaux: str) -> list[str]:
         "Le livre coûte £8.",
         "J'ai filé 20 balles à Léa.",
         "Le budget est de 2 k€.",
+        "Ça fait 45EUR.",
+        "Ça fait 45euros.",
+        "Ça fait 10USD.",
+        "Ça coûte 99 cents.",
+        "Ça fait 12 CHF.",
+        "Ça fait 30 francs.",
+        "Ça fait ¥500.",
+        "Ça fait ₹500.",
+        "Ça fait 5 ¢.",
+        "Ça fait \uff045.",
+        "Ça fait 45 E\u200bUR.",
+        "Tu as dépensé 20 boules.",
+        "Le budget est de 2k.",
+        "Il te reste 450 sur ton compte.",
+        "Tu as dépensé 3 000 ce mois-ci.",
+        "Tu as payé 12",
+        "Le loyer passe à 950.",
     ],
 )
 def test_une_phrase_qui_porte_un_montant_n_est_jamais_dite(phrase: str) -> None:
@@ -40,6 +57,9 @@ def test_une_phrase_qui_porte_un_montant_n_est_jamais_dite(phrase: str) -> None:
         "Ajoute 3 œufs et 250 g de farine.",
         "Cuis 1,5 heure à 180 °C.",
         "Des pâtes à l'européenne ce soir ?",
+        "Compte 10 minutes de cuisson.",
+        "Ajoute deux cents grammes de farine.",
+        "Fais trois boules de pâte.",
     ],
 )
 def test_une_phrase_sans_montant_est_dite_telle_quelle(phrase: str) -> None:
@@ -57,6 +77,22 @@ def test_les_phrases_sont_dites_une_par_une_et_seule_celle_du_montant_est_rempla
 
 def test_des_montants_qui_se_suivent_ne_disent_qu_une_fois_je_te_l_affiche() -> None:
     assert dites("Courses : 32 €. Essence : 60 €.\nLoyer : 900 €. Voilà.") == [SHOWN_INSTEAD, "Voilà."]
+
+
+@pytest.mark.parametrize(
+    "reponse",
+    [
+        "Tes dépenses en euros :\n- Courses : 32\n- Essence : 60",
+        "| Poste | Montant (€) |\n|---|---|\n| Courses | 32 |\n| Essence | 60 |",
+        "Combien d'euros il te reste ? 450, pile.",
+    ],
+)
+def test_un_chiffre_qui_suit_un_montant_dans_la_reponse_n_est_plus_dit(reponse: str) -> None:
+    assert not [phrase for phrase in dites(reponse) if any(signe.isdigit() for signe in phrase)]
+
+
+def test_apres_un_montant_une_phrase_sans_chiffre_reste_dite() -> None:
+    assert dites("Courses : 32 €. Bonne soirée.") == [SHOWN_INSTEAD, "Bonne soirée."]
 
 
 def test_une_phrase_est_dite_des_qu_elle_est_finie_sans_attendre_la_fin_de_la_reponse() -> None:
