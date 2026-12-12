@@ -474,6 +474,12 @@ def _plan_pas_calcule(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["code"] == "plan_introuvable"
 
 
+def _cuisine_au_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["session_state"] == "menu"
+    assert reponse.json()["current"] is None
+
+
 def _calcul_echoue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {
@@ -1033,6 +1039,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/cooking-sessions/{id}/plans/current"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans/current",
         _plan_pas_calcule,
+        _session_de_cuisine_introuvable,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/kitchen"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/kitchen",
+        _cuisine_au_menu,
         _session_de_cuisine_introuvable,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/starts"): Cas(

@@ -681,6 +681,32 @@
         "title": "ApplianceChoice",
         "type": "object"
       },
+      "Awaited": {
+        "properties": {
+          "ready_in_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les minutes avant la fin de son minuteur, 0 s'il sonne ; nul sans minuteur en cours.",
+            "title": "Ready In Min"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "ready_in_min"
+        ],
+        "title": "Awaited",
+        "type": "object"
+      },
       "Banque": {
         "properties": {
           "access_days_left": {
@@ -1064,6 +1090,121 @@
           "next_prepare_on"
         ],
         "title": "Calendrier",
+        "type": "object"
+      },
+      "CardAhead": {
+        "properties": {
+          "appliance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliance"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
+          "label_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "light_oven",
+                  "preheat",
+                  "exit_take_out",
+                  "exit_turn_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une étape que le plan ajoute ; nul pour une étape de recette.",
+            "title": "Label Code"
+          },
+          "nature": {
+            "enum": [
+              "hands",
+              "watch",
+              "alone"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "not_before": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fin du dernier minuteur en cours dont elle dépend ; nul sans minuteur.",
+            "title": "Not Before"
+          },
+          "passable": {
+            "description": "« Passer » est permis : aucune étape à faire ne l'attend.",
+            "title": "Passable",
+            "type": "boolean"
+          },
+          "recipe_ids": {
+            "description": "Ses recettes : plusieurs pour une étape fusionnée.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En degrés Celsius.",
+            "title": "Temperature"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le texte de la recette copié à « C'est parti ! », brut : à afficher, jamais interprété.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "step_id",
+          "nature",
+          "label_code",
+          "text",
+          "duration_min",
+          "appliance",
+          "temperature",
+          "recipe_ids",
+          "passable",
+          "not_before"
+        ],
+        "title": "CardAhead",
         "type": "object"
       },
       "Catalogue": {
@@ -2737,6 +2878,114 @@
         "title": "CrewCook",
         "type": "object"
       },
+      "CurrentCard": {
+        "properties": {
+          "appliance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliance"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
+          "given_at": {
+            "description": "L'heure où elle a été donnée : la fin de la dernière étape du cuisinier ou de ce qu'elle attend.",
+            "format": "date-time",
+            "title": "Given At",
+            "type": "string"
+          },
+          "label_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "light_oven",
+                  "preheat",
+                  "exit_take_out",
+                  "exit_turn_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Une étape que le plan ajoute ; nul pour une étape de recette.",
+            "title": "Label Code"
+          },
+          "nature": {
+            "enum": [
+              "hands",
+              "watch",
+              "alone"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "passable": {
+            "description": "« Passer » est permis : aucune étape à faire ne l'attend.",
+            "title": "Passable",
+            "type": "boolean"
+          },
+          "recipe_ids": {
+            "description": "Ses recettes : plusieurs pour une étape fusionnée.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En degrés Celsius.",
+            "title": "Temperature"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le texte de la recette copié à « C'est parti ! », brut : à afficher, jamais interprété.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "step_id",
+          "nature",
+          "label_code",
+          "text",
+          "duration_min",
+          "appliance",
+          "temperature",
+          "recipe_ids",
+          "passable",
+          "given_at"
+        ],
+        "title": "CurrentCard",
+        "type": "object"
+      },
       "CurrentPlan": {
         "description": "Le plan courant répond déjà aux entrées de la session : aucun calcul n'est lancé.",
         "properties": {
@@ -3671,6 +3920,179 @@
         "title": "InvitationInspectee",
         "type": "object"
       },
+      "Kitchen": {
+        "properties": {
+          "ahead": {
+            "description": "Ses six étapes suivantes au plus, dans l'ordre du plan.",
+            "items": {
+              "$ref": "#/components/schemas/CardAhead"
+            },
+            "title": "Ahead",
+            "type": "array"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La carte en cours ; nulle quand rien n'est prêt pour lui."
+          },
+          "finish_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fin prévue, décalée des pauses ; nulle avant « C'est parti ! ».",
+            "title": "Finish At"
+          },
+          "others": {
+            "description": "Les autres cuisiniers présents, dans l'ordre de l'équipage.",
+            "items": {
+              "$ref": "#/components/schemas/OtherCook"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "server_now": {
+            "description": "L'heure du serveur, pour décompter les minuteurs.",
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          },
+          "session_state": {
+            "enum": [
+              "menu",
+              "shopping",
+              "ready",
+              "cooking",
+              "paused",
+              "to_store",
+              "stored",
+              "stopped",
+              "cancelled"
+            ],
+            "title": "Session State",
+            "type": "string"
+          },
+          "timers": {
+            "description": "Les minuteurs en cours, le premier à finir d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/KitchenTimer"
+            },
+            "title": "Timers",
+            "type": "array"
+          },
+          "waiting_for": {
+            "description": "Sans carte en cours : ce que sa prochaine étape attend encore, dans l'ordre du plan.",
+            "items": {
+              "$ref": "#/components/schemas/Awaited"
+            },
+            "title": "Waiting For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_state",
+          "current",
+          "waiting_for",
+          "ahead",
+          "progress",
+          "finish_at",
+          "others",
+          "timers",
+          "server_now"
+        ],
+        "title": "Kitchen",
+        "type": "object"
+      },
+      "KitchenTimer": {
+        "properties": {
+          "appliance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliance"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Code"
+          },
+          "recipe_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          },
+          "state": {
+            "description": "`ringing` dès `ends_at` passé, jusqu'à « Sorti ».",
+            "enum": [
+              "running",
+              "ringing"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Son étape ; nul pour un minuteur à la demande.",
+            "title": "Step Id"
+          }
+        },
+        "required": [
+          "id",
+          "step_id",
+          "ends_at",
+          "label_code",
+          "appliance",
+          "recipe_ids",
+          "state"
+        ],
+        "title": "KitchenTimer",
+        "type": "object"
+      },
       "LectureDemandee": {
         "additionalProperties": false,
         "properties": {
@@ -4511,6 +4933,102 @@
           "rules"
         ],
         "title": "OptionsDePartage",
+        "type": "object"
+      },
+      "OtherCard": {
+        "properties": {
+          "label_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "light_oven",
+                  "preheat",
+                  "exit_take_out",
+                  "exit_turn_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Code"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "step_id",
+          "label_code",
+          "text"
+        ],
+        "title": "OtherCard",
+        "type": "object"
+      },
+      "OtherCook": {
+        "properties": {
+          "cook_id": {
+            "format": "uuid",
+            "title": "Cook Id",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OtherCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sa carte en cours ; nulle s'il attend."
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon.",
+            "title": "Display Name"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le membre ; nul pour un cuisinier sans compte.",
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "cook_id",
+          "person_id",
+          "display_name",
+          "current"
+        ],
+        "title": "OtherCook",
         "type": "object"
       },
       "Oubli": {
@@ -6299,6 +6817,26 @@
           "draft"
         ],
         "title": "ProblemePlanPerime",
+        "type": "object"
+      },
+      "Progress": {
+        "properties": {
+          "done": {
+            "description": "Les étapes faites ou passées.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Les étapes du plan, sans celles d'une recette retirée.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "title": "Progress",
         "type": "object"
       },
       "Proposition": {
@@ -18510,6 +19048,329 @@
           }
         ],
         "summary": "Poser qui cuisine, avec quoi",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
+    "/api/v1/cooking-sessions/{id}/kitchen": {
+      "get": {
+        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
+        "operationId": "get_cooking_kitchen",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Un cuisinier sans compte ajouté par la personne.",
+            "in": "query",
+            "name": "cook_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Un cuisinier sans compte ajouté par la personne.",
+              "title": "Cook Id"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kitchen"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu, sans `server_now` (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "La cuisine d'un cuisinier : sa carte, la suite, les autres, les minuteurs",
         "tags": [
           "cuisiner"
         ]
