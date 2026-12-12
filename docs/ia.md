@@ -22,6 +22,73 @@ Une clé par fournisseur-palier, toutes facultatives, lues par `ia/config.py` :
   nomment (`tests/unit/test_architecture.py`).
 - Les SDK des fournisseurs ne s'importent que dans `ia/adaptateurs/`, et aucun module n'importe `langchain*`.
 
+## Les modèles : `llm-config.yaml`
+
+`ia/llm-config.yaml` décrit les fournisseurs-paliers, les modèles, les maillons (`palier/modèle`), les tâches
+et leurs chaînes, les nœuds et les préréglages ; `ia/llm_config.py` en porte le schéma, **fermé** : une clé
+inconnue (`temperature`, `top_p`…) est refusée à tout niveau. Le fichier se charge au démarrage, **en échec
+fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble. Ce qui est refusé :
+
+- un alias mobile (`*-latest`), un modèle « Covered » d'Anthropic, `minimal` sur un modèle Gemini 4 ;
+- un maillon dont le palier n'admet pas la classe de données de sa tâche, ou dont le modèle n'a pas une
+  capacité qu'elle requiert (une photo vers un modèle sans vision) ;
+- D4 (libellés bancaires) ailleurs que sur `gemini_payant`, et là seulement par la ligne datée
+  `ia_aipd_banque_le` ; D5 (santé) sur un palier qui entraîne sur les données ; plus que D0 et D1 au
+  palier gratuit de Gemini ;
+- un maillon dont le modèle prend une réflexion sans niveau écrit (jamais le défaut du fournisseur) ;
+- un maillon `reduit` dans la chaîne d'une tâche d'exactitude (`exactness`, obligatoire) ;
+- une tête de chaîne en aperçu sans maillon admis hors aperçu juste après ; un groupe d'équivalence coupé
+  ou qui mêle deux niveaux ;
+- un délai de tâche de 25 s ou plus (le délai de la requête) ;
+- un maillon vers un modèle écarté (`candidate: false`, avec `excluded_because`) : il reste au catalogue
+  pour dire pourquoi il n'est pas choisi ;
+- un maillon dont le pire cas (entrée et sortie maximales de la tâche, ou de la variante qu'il déclare)
+  dépasse une de ses limites de jetons : le routeur le sauterait toujours ;
+- une entrée en lot (`batch`) sans prix en lot ; un maillon compté à la minute d'audio pour une tâche sans
+  `max_audio_seconds` ; un maillon d'un palier qui compte des neurones (Cloudflare, `limits` du
+  fournisseur) sans ses taux (`neurons`) ;
+- un plafond du jour (`caps`, par foyer) au-dessus de celui du mois.
+
+Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé
+dans `evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que
+chaque empreinte citée y existe. **Un maillon sans admission est écarté sans erreur** (`admitted_chain`).
+Une clé absente n'est jamais une erreur de chargement : son palier est « absent » à l'exécution.
+
+Écarts au plan : les clés sont en anglais ; l'adaptateur et le secret ne s'écrivent pas, ils découlent du
+palier (une clé ne peut pas partir chez un autre fournisseur) ; les prix (micro-dollars par million de
+jetons) et les limites sont portés par le maillon, puisque le même modèle coûte 0 au palier gratuit.
+
+**Le contenu** suit le routeur du plan (§ 2, § 4, § 11) : 19 tâches et leurs chaînes, du meilleur
+maillon au moins bon, les quatre nœuds `cuisiner_*`, les préréglages `econome`, `equilibre` et `qualite`,
+les plafonds de 1 $ par jour et 15 $ par mois. **Aucun maillon n'est admis** : les admissions arrivent avec
+les rapports d'évaluation. Le coût visé d'une tâche est celui d'un appel au premier maillon payant, aux
+jetons de `preuves-ia/budget-ia.py` (un test le recalcule à 5 % près) ; la dictée est comptée à 0,005 $ la
+minute, l'hypothèse prudente du budget. La réserve d'un appel (entrée et sortie maximales) se calcule à
+l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,01225 $ et 0,04875 $ pour
+`repondre` au petit et au fort.
+
+**`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
+(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
+comme la rupture du contrat).
+
+## Le protocole des modèles et le prix
+
+`ia/adaptateurs/base.py` est ce que le routeur sait d'un modèle, sans aucun SDK : l'appel (`Call`, en blocs
+neutres : texte, appel et résultat d'outil), le résultat (maillon servi, blocs, usage normalisé : entrée hors
+cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` (`stream`, `structure`,
+`transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
+message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
+`refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
+sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
+refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
+les seuls champs `ia_*` du journal, sans contenu.
+
+`ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
+le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
+pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
+estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
+
 ## Ce qui ne sort pas
 
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
