@@ -11,8 +11,10 @@ relire.
 article qu'une recette demande ne se retire pas, la réponse nomme ces recettes. `PUT …/recurring` pose ou
 enlève « Le remettre à chaque fois » (`public.cuisiner_remet_a_chaque_fois`, 0377).
 
-`POST /api/v1/shopping-lines` ajoute un article (`public.cuisiner_ajoute_un_article`, 0376) : il crée, donc
-il porte une clé d'idempotence, et rend un accusé (la réponse gardée est bornée), pas la liste.
+`POST /api/v1/shopping-lines` ajoute un article (`public.cuisiner_ajoute_un_article`, 0376) et
+`POST …/at-home-outs` dit « Je n'en ai plus » d'une ligne de « Déjà chez toi »
+(`public.cuisiner_sort_du_placard`, 0378) : en `POST`, ils portent une clé d'idempotence et rendent un accusé
+(la réponse gardée est bornée), pas la liste.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -27,6 +29,7 @@ from popote_api.schemas.shopping_list import (
     LINE_KEY_PATTERN,
     AddedLine,
     AisleChange,
+    AtHomeOut,
     CheckedLine,
     MovedLine,
     NewItem,
@@ -50,6 +53,7 @@ UNCHECK: Final[LiteralString] = "select public.cuisiner_decoche(%s, %s) as resul
 MOVE: Final[LiteralString] = "select public.cuisiner_change_le_rayon(%s, %s, %s) as result"
 REMOVE: Final[LiteralString] = "select public.cuisiner_retire_une_ligne(%s, %s) as result"
 MARK_RECURRING: Final[LiteralString] = "select public.cuisiner_remet_a_chaque_fois(%s, %s, %s) as result"
+TAKE_OUT: Final[LiteralString] = "select public.cuisiner_sort_du_placard(%s, %s) as result"
 REMOVAL_OUTCOMES: Final[dict[str, Removal]] = {
     "ok": "removed",
     "already_done": "already_done",
@@ -252,6 +256,39 @@ async def mark_shopping_line_recurring(
     return RecurringLine(
         outcome="set" if result["status"] == "ok" else "already_done",
         shopping_list=await read_shopping_list(member),
+    )
+
+
+@adding_router.post(
+    "/{line_key}/at-home-outs",
+    operation_id="report_at_home_out",
+    summary="Dire « Je n'en ai plus » d'un article de « Déjà chez toi »",
+    description=(
+        "L'article quitte le placard, tous lieux confondus, et ce qui le disait couvert pour les sessions "
+        "(« Je les ai déjà ») est levé : la ligne repasse à acheter, et une session prête redevient en "
+        "courses. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "Un article que le placard n'a déjà plus rend `200` `already_done` quelle que soit la version ; une "
+        "version périmée ou une ligne qui n'est plus dans « Déjà chez toi » : `409 ligne_changee` avec la "
+        "liste à jour."
+    ),
+    response_model=AtHomeOut,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": VERSION_HEADER},
+        409: {"model": StaleLine, "description": "La ligne a changé (`shopping_list`)."},
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def report_at_home_out(
+    request: Request, response: Response, member: PersonneDuFoyer, line_key: LineKey
+) -> AtHomeOut:
+    result = await _gesture(member, TAKE_OUT, (line_key, exige_une_version(request)))
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return AtHomeOut(
+        outcome="taken_out" if result["status"] == "ok" else "already_done",
+        line_key=line_key,
+        version=result["version"],
     )
 
 
