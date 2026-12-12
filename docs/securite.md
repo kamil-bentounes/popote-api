@@ -1787,7 +1787,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
 
-### 4.37 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
+### 4.38 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
 
 - **Une seule source** : `GET /api/v1/me/data-retention` rend `RETENTIONS` tel quel, en codes. Chaque ligne cite le
   test de ce dépôt qui borne sa durée (`tests/unit/test_retention.py` vérifie qu'il existe) ou le plan qui l'annonce

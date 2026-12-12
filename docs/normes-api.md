@@ -362,7 +362,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `days`, `months`, `until_read_end`, `until_closed_plus_days` ; `value` `null` sans nombre ; `on_account_deletion` :
   `erased_now`, `anonymised`, `stays_with_household`, `not_applicable` ; `in_backups_days` : `30` ou `null`). **À
   propos** (`GET /api/v1/about`) : `{api_version, news: [{id, date, text}]}`, trois nouveautés au plus, la plus
-  récente d'abord. Les deux : session, ouvertes sans foyer, `ETag` et `304`. Détail : `docs/securite.md` § 4.37.
+  récente d'abord. Les deux : session, ouvertes sans foyer, `ETag` et `304`. Détail : `docs/securite.md` § 4.38.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
