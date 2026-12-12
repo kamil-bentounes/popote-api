@@ -402,6 +402,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_besoins_couverts(uuid)": set(),
     "private.cuisiner_recalcule_l_etat(uuid)": set(),
     "private.cuisiner_menu_change(uuid)": set(),
+    "public.cuisiner_etat()": {"authenticated"},
+    "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_articles_a_prendre(uuid)": set(),
+    "private.cuisiner_barquettes_a_ranger(uuid)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
