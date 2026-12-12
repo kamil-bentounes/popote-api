@@ -10,6 +10,7 @@ Données inventées.
 import json
 import time
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -407,12 +408,31 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     ]
 
 
+def nombres_de(valeur: object) -> Iterator[int | float]:
+    if isinstance(valeur, bool):
+        return
+    if isinstance(valeur, int | float):
+        yield valeur
+    elif isinstance(valeur, dict):
+        for enfant in valeur.values():
+            yield from nombres_de(enfant)
+    elif isinstance(valeur, list):
+        for enfant in valeur:
+            yield from nombres_de(enfant)
+
+
 def test_la_copie_ne_porte_rien_de_l_autre(fabrique: Fabrique, foyer_seme: tuple[Personne, Personne]) -> None:
     a, b = foyer_seme
-    texte = json.dumps(export(fabrique.admin, a.id), ensure_ascii=False)
+    copie = export(fabrique.admin, a.id)
+    texte = json.dumps(copie, ensure_ascii=False)
     assert str(b.id) not in texte
+    nombres = set(nombres_de(copie))
     for valeur in vars(MARQUES_B).values():
-        assert str(valeur) not in texte
+        # Cherché en sous-chaîne, un nombre finit par tomber dans un UUID : on le compare aux nombres.
+        if isinstance(valeur, int):
+            assert valeur not in nombres
+        else:
+            assert valeur not in texte
     display_name_de_b = fabrique.admin.execute(
         "select display_name from public.user_profile where id = %s", (b.id,)
     ).fetchone()
