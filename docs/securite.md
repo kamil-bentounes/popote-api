@@ -1987,3 +1987,13 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   insécables compris), s'il lui manque un paramètre ou s'il dépasse 200 signes (la charge utile reste sous 1 024 octets) : la
   ligne est abandonnée, jamais envoyée avec un trou, et le journal ne dit que le type et la raison. Un test d'introspection
   échoue si une fonction de paramètres inscrite cite une table du Budget : aucun libellé de banque n'y entre par construction.
+
+### 4.48 La relance des journées (Foyer et réglages G12b, migration 0298)
+
+- **Ce qui sort de la base** : le prénom (premier mot, 40 signes), un nombre de 1 à 7 et une forme parmi trois valeurs fermées ; ni repas,
+  ni aliment, ni quantité. La borne de 0297 retire toute autre valeur de `forme` : elle choisit un gabarit, jamais un texte.
+- **La personne est un paramètre** : `private.jours_vides` lit les repas de quiconque ; elle n'est exécutable par aucun rôle applicatif
+  (comme la planification, la condition et les paramètres) et n'est appelée que par `pg_cron` et par `push_condition_vraie` et
+  `push_parametres` (0297), qui ne reçoivent qu'un identifiant de ligne de la file.
+- **Le jour vient de la clé de la ligne, validée** : une clé qui n'est pas `jour:` suivi d'une date réelle rend la condition fausse ; elle ne
+  lève pas (une date impossible est refusée par `pg_input_is_valid`, sans exception dans la passe).
