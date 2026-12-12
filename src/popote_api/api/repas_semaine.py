@@ -3,23 +3,29 @@
 « Un autre plat » : `public.plats_pour_un_repas` (0280) rend en une requête, à l'heure de la base, les plats
 qu'on peut poser sur un repas d'un membre du foyer, avec la part que le serveur poserait. Le repas d'une
 personne d'un autre foyer se lit comme celui d'une inconnue : `404`, sans rien révéler.
+
+La feuille d'un repas : `public.change_un_repas` (0281) écrit la feuille de chaque convive envoyé, ou rien. Un
+refus lève `Probleme` avant que `RouteIdempotente` garde la réponse ; les `409` portent la semaine relue.
 """
 
 from collections.abc import Mapping
 from datetime import date
-from typing import Annotated, Final, LiteralString
+from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
+from psycopg.types.json import Jsonb
 
+from popote_api.api.semaine import week_of, week_patch_of
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.domain.moment import Repas
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
-from popote_api.schemas.repas_semaine import MealChoices
+from popote_api.schemas.repas_semaine import MealChange, MealChanged, MealChoices, ProblemeDuChangement
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
-router = APIRouter(tags=["semaine"])
+router = APIRouter(tags=["semaine"], route_class=RouteIdempotente)
 
 READ_CHOICES: Final[LiteralString] = "select public.plats_pour_un_repas(%s, %s, %s) as result"
 CHOICE_REFUSALS: Final[Mapping[str, Probleme]] = {
@@ -29,6 +35,25 @@ CHOICE_REFUSALS: Final[Mapping[str, Probleme]] = {
         422, "cible_impossible", "Ce repas ne se change plus : il est passé, ou au-delà de la semaine."
     ),
 }
+WRITE_CHANGE: Final[LiteralString] = "select public.change_un_repas(%s, %s, %s, %s) as result"
+# Le statut rendu par la base : le statut HTTP, le texte. Le code est le statut.
+CHANGE_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
+    "aucun_foyer": (403, AUCUN_FOYER),
+    "donnees_invalides": (422, "Certaines données ne sont pas valides."),
+    "identifiant_deja_utilise": (409, "Cet identifiant est déjà pris."),
+    "introuvable": (404, "Cette personne n'est pas de ton foyer."),
+    "cible_impossible": (
+        422,
+        "Ce repas ne se change pas ainsi : rien n'y est prévu, ou il est au-delà de la semaine.",
+    ),
+    "repas_passe": (422, "Ce repas est passé."),
+    "trop_tard": (422, "Ce plat ne sera plus bon ce jour-là."),
+    "semaine_changee": (409, "La semaine a changé. Voici la nouvelle."),
+    "repas_note": (409, "Ce repas est déjà noté."),
+    "plus_de_part": (409, "Il n'y a plus de part de ce plat."),
+}
+# Ce que la base rend avec le refus, tel quel dans le problème.
+REFUSAL_FIELDS: Final = ("person_ids", "dish_id", "due_on")
 
 
 @router.get(
@@ -70,3 +95,62 @@ async def read_meal_choices(
         raise CHOICE_REFUSALS[result["status"]]
     body = MealChoices.model_validate(result).model_dump(mode="json", by_alias=True)
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+
+
+@router.post(
+    "/meal-changes",
+    operation_id="change_meal",
+    summary="Écrire la feuille d'un repas de la semaine",
+    description=(
+        "Pour chaque convive envoyé, à la version lue de sa case : un plat (`portion`, le serveur choisit la "
+        "part sans `portion_id`), « Autre chose » (`other`), « Je ne mange pas là » (`away`) ou « Vider » "
+        "(`empty`). Tout ou rien. `consequences` dit ce que le changement fait aux parts. Le même `id` "
+        "renvoyé n'écrit rien de plus (`200`, `already_done`). Les `409` portent la semaine relue "
+        "(`week_patch`) : `semaine_changee` (une case a changé depuis la lecture), `repas_note` "
+        "(`person_ids`), `plus_de_part` (`person_ids`, `dish_id`). `422` : `trop_tard` (`dish_id`, "
+        "`due_on`), `repas_passe`, `cible_impossible` (au-delà d'aujourd'hui + 6, ou vider un repas vide). "
+        "Un convive d'un autre foyer : `404`."
+    ),
+    status_code=201,
+    response_model=MealChanged,
+    responses={
+        201: {"description": "La feuille est écrite."},
+        200: {"model": MealChanged, "description": "Déjà fait : rien n'a changé (`outcome: already_done`)."},
+        409: {
+            "model": ProblemeDuChangement,
+            "description": (
+                "La semaine a changé, un repas est noté, plus de part (avec `week_patch`) ; identifiant pris "
+                "(`identifiant_deja_utilise`) ; ou un envoi en cours (`requete_en_cours`)."
+            ),
+        },
+        422: {
+            "model": ProblemeDuChangement,
+            "description": "Corps invalide, `trop_tard`, `repas_passe` ou `cible_impossible`.",
+        },
+        **reponses_erreur(403, 404),
+    },
+)
+async def change_meal(body: MealChange, response: Response, member: PersonneDuFoyer) -> MealChanged:
+    persons = [guest.model_dump(mode="json") for guest in body.persons]
+    cursor = member.personne.curseur
+    await cursor.execute(WRITE_CHANGE, (body.id, body.day, body.meal, Jsonb(persons)))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    if result["status"] != "ok":
+        raise _change_refusal(result)
+    if result["outcome"] == "already_done":
+        response.status_code = 200
+    return MealChanged.model_validate(result | {"week_patch": week_patch_of(week_of(result["week"]))})
+
+
+def _change_refusal(result: Mapping[str, Any]) -> Probleme:
+    status = result["status"]
+    if status not in CHANGE_REFUSALS:
+        msg = f"Statut inattendu de la base : {status}."
+        raise RuntimeError(msg)
+    http, detail = CHANGE_REFUSALS[status]
+    extensions = {field: result[field] for field in REFUSAL_FIELDS if field in result}
+    if "week" in result:
+        extensions["week_patch"] = week_patch_of(week_of(result["week"])).model_dump(mode="json")
+    return Probleme(http, status, detail, extensions=extensions or None)

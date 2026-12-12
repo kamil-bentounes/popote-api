@@ -710,6 +710,21 @@ code de l'API, `p_person` nul pour soi) ; statut rendu : `ok` (`choices`), `aucu
 d'un autre foyer ou inconnue), `cible_impossible` (un repas passé, au-delà d'aujourd'hui + 6, ni midi ni soir). Retour
 arrière : en tête de la migration.
 
+## Changer un repas (migration 0281, Semaine et Frigo W12b)
+
+`public.change_un_repas(p_op, p_day, p_meal, p_persons)` écrit la feuille d'un repas (spec § 5.2) pour chaque convive
+envoyé, ou rien (`security definer`, `authenticated` **seul**, borné à `auth.uid()` et à son foyer, à l'heure de
+`public.maintenant()`, `p_meal` en code de l'API). `p_persons` : `[{person_id, slot_version, plan}]`, `plan` parmi
+`portion` (`dish_id`, `portion_id` facultatif), `other` (`label`), `away`, `empty` ; `private.convives_du_repas(jsonb)`
+(fermée) les lit. L'opération (`week_operation`, sorte `meal_change`) est la trace du rejeu, comme au placement (0279).
+Les verrous suivent l'ordre de 0272 : repas des convives, parts, cases, chaque fois triés. Une version qui n'est plus celle
+de la case refuse tout (`semaine_changee`) ; un repas noté, `repas_note`. Chaque convive d'un plat reçoit une part distincte,
+du foyer, libre (`private.parts_reservees`, hors cases visées), vivante, bonne le jour du repas : la sienne d'abord, puis
+comme à `plats_pour_un_repas` (0280) ; sinon `plus_de_part`, ou `trop_tard` (`due_on`) s'il n'y a que des parts qui ne
+seront plus bonnes ce jour-là. La case reste `prevu`, créée ou réécrite à sa version, jamais supprimée ; ses extras
+planifiés sont remplacés par le libellé d'« Autre chose ». Statut rendu, jamais une exception ; les refus `semaine_changee`,
+`repas_note` et `plus_de_part` portent la semaine relue. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend

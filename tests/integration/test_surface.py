@@ -510,6 +510,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0280 (Semaine et Frigo, W12a) : les plats qu'on peut poser sur un repas.
     "private.plats_pour_un_repas(uuid, uuid, date, text, timestamptz)": set(),
     "public.plats_pour_un_repas(date, text, uuid)": {"authenticated"},
+    # 0281 (Semaine et Frigo, W12b) : changer un repas.
+    "private.convives_du_repas(jsonb)": set(),
+    "public.change_un_repas(uuid, date, text, jsonb)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),

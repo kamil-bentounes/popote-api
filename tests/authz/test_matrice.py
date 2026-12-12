@@ -500,6 +500,29 @@ def _placement_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response)
         assert str(trace) not in reponse.text
 
 
+def _mon_plat_demain_soir(monde: Monde) -> dict[str, Any]:
+    demain = datetime.now(PARIS).date() + timedelta(days=1)
+    convive = {
+        "person_id": str(monde.moi.id),
+        "slot_version": 0,
+        "plan": {"kind": "portion", "dish_id": str(monde.plat)},
+    }
+    return {"id": str(uuid4()), "day": demain.isoformat(), "meal": "dinner", "persons": [convive]}
+
+
+def _repas_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    soirs = [jour["meals"][1]["slots"][0] for jour in reponse.json()["week_patch"]["days"]]
+    assert [case["plan"]["portion_id"] for case in soirs if case["plan"]] == [str(monde.part)]
+
+
+def _repas_d_un_autre_foyer_inchange(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon repas, changé depuis un autre foyer : introuvable, sans rien de ma semaine ni de mes parts.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    for trace in (monde.part, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
 def _je_le_fais(monde: Monde) -> dict[str, Any]:
     return {"id": str(uuid4()), "choice": "manual", "fresh_cursor": None}
 
@@ -1002,6 +1025,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/meal-choices"): Cas(
         _mon_soir_de_demain, _plats_posables_chez_moi, _repas_d_un_autre_foyer_introuvable
+    ),
+    ("POST", "/api/v1/meal-changes"): Cas(
+        lambda _: "/api/v1/meal-changes",
+        _repas_change_chez_moi,
+        _repas_d_un_autre_foyer_inchange,
+        corps=_mon_plat_demain_soir,
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/me/fridge"): Cas(
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer
