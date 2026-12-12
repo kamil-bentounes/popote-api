@@ -284,6 +284,11 @@ Idempotent : rejouable sans effet de bord, tout passe par des `upsert`.
 La conversion du `.xls` d'origine est un geste ponctuel — `scripts/ciqual-to-json.py`,
 à rejouer seulement si l'ANSES publie une nouvelle table.
 
+**0263 (Cuisiner R9d) : chercher un aliment sans ses accents.** Index GIN `food_name_comparable_search` sur
+`to_tsvector('french', public.nom_comparable(name))`, l'expression que cherche `GET /api/v1/food-references` ;
+l'index de 0002 (`to_tsvector('french', name)`) garde les accents. Un index de plus : compatible avec l'appli
+en ligne. Retour arrière : `drop index public.food_name_comparable_search;`.
+
 ## Un piège à ne pas réintroduire
 
 `unique (a, b)` **ne contraint pas** les lignes où `b` est `NULL` : Postgres traite chaque
