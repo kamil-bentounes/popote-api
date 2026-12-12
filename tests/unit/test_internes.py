@@ -464,6 +464,7 @@ def test_l_enumeration_voit_les_routes_internes_de_l_application() -> None:
         "/internal/departures/processing",
         "/internal/echo",
         "/internal/lecture",
+        "/internal/push/dispatch",
     ]
 
 
