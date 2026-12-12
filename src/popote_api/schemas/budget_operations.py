@@ -26,6 +26,7 @@ GenreDEtiquette = Literal[
     "leftover_take",
 ]
 StatutDOperation = Literal["to_sort", "validated"]
+QuestionDOperation = Literal["whose_transfer", "for_household", "transfer_to_joint", "double_payment"]
 ResultatDeValidation = Literal[
     "validated", "already_validated", "needs_label", "stale_version", "not_found", "forbidden"
 ]
@@ -71,12 +72,13 @@ class Operation(Sortie):
     estimated: bool = Field(
         description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
     )
-    question: Literal["whose_transfer", "for_household", "transfer_to_joint", "double_payment"] | None = Field(
+    question: QuestionDOperation | None = Field(
         description=(
             "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; "
             "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette "
             "posée ; `transfer_to_joint` : un débit du perso du montant de son virement, sans crédit qui le "
-            "confirme ; `double_payment` : « Payée deux fois ? », la charge avait déjà été avancée ce mois-ci."
+            "confirme ; `double_payment` : « Payée deux fois ? », la charge avait déjà été avancée ce "
+            "mois-ci."
         )
     )
     validated_at: datetime | None
