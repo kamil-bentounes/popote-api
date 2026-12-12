@@ -15,6 +15,7 @@
 | [`normes-api.md`](normes-api.md) | Les normes d'API : adresses, codes, erreurs, écritures sûres, limites, contrat (§ 3 de la spec du socle) |
 | [`securite.md`](securite.md) | Connexion, sessions, rôles de base, photos, sécurité de l'API (§ 4, 5.1, 6, 7 de la spec du socle) |
 | [`exploitation.md`](exploitation.md) | Opérations sur un projet hébergé : droits d'un projet neuf, migrations, sauvegardes, environnements, bascule |
+| [`ci.md`](ci.md) | La CI : ce qui tourne sur un brouillon et sur une demande prête, la garde de la fusion, les mesures |
 | [`preuves-0.2.md`](preuves-0.2.md) | Les six preuves de l'étape 0.2 et leur état |
 | [`inventaire-surface.md`](inventaire-surface.md) | Les appels que le front fait aujourd'hui à Supabase : la liste des routes de l'étape 0.5 |
 | [`preuves-banque.md`](preuves-banque.md) | Ce qu'Enable Banking fait vraiment : les inconnues du Budget, leurs relevés (script `ops/banque_essai.py`) |
