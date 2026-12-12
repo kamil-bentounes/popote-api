@@ -7,14 +7,17 @@ banque.
 l'opération dans la même transaction.
 """
 
+import asyncio
+import json
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from _budget_foyers import pose
+from _budget_foyers import Foyers, appelle, pose
 from _budget_perso import Perso, corrige, lis, rangee, version
+from _course import course
 from psycopg.types.json import Jsonb
 
 from popote_api.domain.budget import catalogue
@@ -562,3 +565,77 @@ def test_l_export_ne_rend_que_ses_propres_suggestions(perso: Perso) -> None:
     exporte = perso.scene.cx.execute("select public.export_my_data()").fetchone()
     assert exporte is not None
     assert [s["id"] for s in exporte[0]["budget_personal_charge_suggestions"]] == [str(a_sam)]
+
+
+# ── Concurrence ──────────────────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("requete", "arguments"),
+    [
+        (PROPOSE, (uuid4(), uuid4())),
+        (VALIDE, (uuid4(), "Pharmacie", 1800, "month", 6, None)),
+        (ECARTE, (uuid4(),)),
+        (REPOND, (uuid4(), "no")),
+        (NOTE, (uuid4(), uuid4(), "2026-01-01", Jsonb([{"kind": "post", "charge_id": str(uuid4()),
+                                                       "amount_cents": 100}]), "reimburse", uuid4())),
+    ],
+)  # fmt: skip
+async def test_chaque_fonction_prend_le_verrou_du_foyer_avant_de_lire_l_operation(
+    duo: Foyers, requete: str, arguments: tuple[object, ...]
+) -> None:
+    def verrouille(a: psycopg.Connection[tuple[object, ...]]) -> None:
+        a.execute("select pg_advisory_xact_lock(hashtext('budget'), hashtext(%s))", (str(duo.a),))
+
+    async def b() -> dict[str, Any]:
+        return await asyncio.to_thread(appelle, duo.sam, requete, *arguments)
+
+    resultat = await course(duo.admin, verrouille, b, "budget_")
+    assert resultat["status"] != "ok"
+
+
+async def test_deux_blocs_concurrents_sur_une_operation_ne_font_qu_une_avance(duo: Foyers) -> None:
+    mois = duo.admin.execute("select public.budget_mois_courant()").fetchone()
+    assert mois is not None
+    duo.admin.execute(
+        "update public.budget_plan set state = 'posed', posed_at = now(), tracking_from = %s,"
+        " transfers_from = %s where household_id = %s",
+        (mois[0], mois[0], duo.a),
+    )
+    courses = pose(duo, label="Courses", code="groceries", nature="post", theme=4, amount_cents=50000,
+                   natural_key="courses")  # fmt: skip
+    ligne = duo.admin.execute(
+        "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
+        " label, dedupe_key, state, label_kind, counted_month) values (%s, 'personal', %s, %s, -4520,"
+        " 'CB CARREFOUR', %s, 'proposed', 'unplanned', %s) returning id",
+        (duo.a, duo.sam, mois[0], uuid4().bytes * 2, mois[0]),
+    ).fetchone()
+    assert ligne is not None
+    operation = ligne[0]
+    lignes = Jsonb([{"kind": "post", "charge_id": str(courses), "amount_cents": 4520}])
+    premier, second = uuid4(), uuid4()
+
+    def note_le_premier(a: psycopg.Connection[tuple[object, ...]]) -> None:
+        a.execute("set local role authenticated")
+        a.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (json.dumps({"sub": str(duo.sam), "role": "authenticated"}),),
+        )
+        a.execute(NOTE, (premier, duo.place_sam, mois[0], lignes, "reimburse", operation))
+
+    async def note_le_second() -> dict[str, Any]:
+        return await asyncio.to_thread(
+            appelle, duo.sam, NOTE, second, duo.place_sam, mois[0], lignes, "reimburse", operation
+        )
+
+    assert await course(duo.admin, note_le_premier, note_le_second, "budget_note_une_avance") == {
+        "status": "already_for_household"
+    }
+    notees = duo.admin.execute(
+        "select id, total_cents from public.budget_advance where household_id = %s", (duo.a,)
+    ).fetchall()
+    assert notees == [(premier, 4520)]
+    apres = duo.admin.execute(
+        "select label_kind, state from public.budget_operation where id = %s", (operation,)
+    ).fetchone()
+    assert apres == ("for_household", "validated")
