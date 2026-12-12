@@ -515,3 +515,5 @@ Les gardes tiennent quel que soit le rôle (`42501`) : l'identité d'une saisie 
 que `finalisee` est faux, puis tout est figé (une part qui disparaît met seulement sa colonne à nul) ; l'annulation ne se pose
 qu'une fois, sur une saisie finalisée, avec `version + 1`. Une ligne ne porte qu'un extra de la case de sa saisie (`23514`).
 `export_my_data()` rend les saisies de la personne avec leurs lignes (`meal_entries`). Retour arrière : en tête de la migration.
+**0243** greffe la même section sur la copie de départ (`private.export_de_la_personne`, section `meal_entry`) : les saisies
+partent avec le profil.
