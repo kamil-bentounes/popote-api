@@ -167,7 +167,7 @@ def test_synthetic_steps_count_toward_the_limit() -> None:
     hands = tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS - 1))
     baking = step(MAX_PLAN_STEPS - 1, ALONE, 20, appliance="four", temperature=200)
     cooking = Recipe("big", 2, (*hands, baking))
-    # 199 étapes, plus une sortie et un préchauffage en deux gestes.
+    # Une étape de moins que la limite, plus une sortie et un préchauffage en deux gestes.
     with pytest.raises(PlanTooBig) as refusal:
         check_size(retain([(cooking, 2)], cooks=(0,), appliances=KITCHEN))
     assert refusal.value.max_steps == MAX_PLAN_STEPS
