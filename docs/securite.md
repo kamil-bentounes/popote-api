@@ -1893,12 +1893,19 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 
 - **Une liste fermée, table par table** : `EXPORT_REGISTRY` range chaque table de `public` (et `auth.users`, d'où sort
   l'adresse) à la personne, au foyer, ou en exception avec sa raison (référentiel commun, secret ou trace d'accès, file du
-  service, invitation qui porte le jeton et l'adresse de l'invité, compteurs du quota bancaire).
+  service, invitation qui porte le jeton et l'adresse de l'invité).
   `test_export_registry_tables.py` compare le registre aux tables de la base dans les deux sens : une table neuve fait
   échouer le test tant que sa migration ne l'a pas classée, et un classement survivant à sa table aussi.
 - **`GET /me/data-contents`** rend trois listes tirées du registre, jamais écrites à la main : `personal`, `household`, et
   `never_other`, ce qui, de l'autre membre, ne sort jamais (les contenus à la personne, moins le profil, qu'on lit déjà
   à l'écran). Le corps ne porte rien de la personne : le même pour tous, avec ou sans foyer, sans preuve récente (il
   décrit l'export sans en donner une ligne), `ETag` et `304`.
+- **Au foyer, ce que la personne lit dans l'appli** : un test exige de chaque table rangée au foyer sa RLS et au moins une
+  colonne lisible par `authenticated` (un secret rangé là par erreur le fait échouer).
 - **Ce que le registre annonce, l'export ne le sert pas encore** : les sections du foyer et les photos (GM8, F10b) viennent
   ensuite ; d'ici là, `GET /me/export` reste celui de § 4.36. La preuve récente (E-A1) y est déjà exigée sur chaque page.
+  Le registre range des tables, pas des colonnes : la fonction du foyer (GM8) ne servira d'une table que les colonnes et
+  les lignes que `authenticated` y lit, comme 0253 écarte déjà les secrets des sections de la personne. Par exemple, elle
+  ne servira ni les comptes proposés par l'autre et non choisis (`budget_bank_account`), ni l'historique d'avant la mise
+  en place (`budget_operation`, `history`), ni le jeton d'une invitation d'ami (`foyer_ami.jeton`), ni les recettes
+  publiques ou des amis.

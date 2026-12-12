@@ -58,14 +58,13 @@ def test_les_tables_nommees_par_le_plan_sont_ou_il_les_range(table: str, content
     assert EXPORT_REGISTRY[table] == content
 
 
-def test_tout_le_budget_est_au_foyer_sauf_ses_secrets_et_ses_compteurs() -> None:
+def test_tout_le_budget_est_au_foyer_sauf_ses_secrets() -> None:
     budget = {
         table: source for table, source in EXPORT_REGISTRY.items() if table.startswith("public.budget_")
     }
     assert {table for table, source in budget.items() if source != HouseholdContent.BUDGET} == {
         "public.budget_bank_authorization",
         "public.budget_bank_closure",
-        "public.budget_bank_read",
         "public.budget_bank_secret",
     }
 
