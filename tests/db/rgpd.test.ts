@@ -103,6 +103,8 @@ describe('RGPD', () => {
       household_declared_weight: 'household_declared_weights', household_term_food: 'household_term_foods',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
+      // Les gestes de la fiche d'un plat (0283)
+      portion_gesture: 'portion_gestures',
       // Les habitudes (0241)
       habit: 'habits',
     }
