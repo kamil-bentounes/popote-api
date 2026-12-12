@@ -514,6 +514,11 @@ def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json() == {"leftover": None, "rule": "ask"}
 
 
+def _reste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "reste_introuvable"
+
+
 def _budget_options_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["total"]["amount_cents"] == 6500
@@ -559,6 +564,7 @@ def _budget_virement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 
 UNE_PROPOSITION = "00000000-0000-4000-8000-0000000000aa"
+UN_RESTE = "00000000-0000-4000-8000-0000000000bb"
 UN_VIREMENT = "00000000-0000-4000-8000-0000000000bb"
 
 
@@ -902,6 +908,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/budget/leftovers/current"): Cas(
         lambda _: "/api/v1/budget/leftovers/current", _reste_sans_question, _point_sans_place
+    ),
+    ("POST", "/api/v1/budget/leftovers/{leftover_id}/proposals"): Cas(
+        lambda _: f"/api/v1/budget/leftovers/{UN_RESTE}/proposals",
+        _reste_introuvable,
+        _point_sans_place,
+        lambda _: {"choice": "take", "always": False},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("PUT", "/api/v1/budget/reviews/{month}/decision"): Cas(
         lambda _: "/api/v1/budget/reviews/2026-11/decision",

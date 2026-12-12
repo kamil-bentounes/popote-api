@@ -1501,6 +1501,17 @@ s'écrit que par ces fonctions ; une seule question ouverte par foyer (index uni
 proposé (l'autre accepte ce qu'il a lu) et tout reste appliqué. `public.budget_reste_courant` (`authenticated` seul) ne lit que le foyer
 de l'appelant et refuse sans place (`409 aucune_place`).
 
+### Le reste du mois décidé à deux (voie Cœur C16b, migration 0222)
+
+`public.budget_propose_un_reste` (`authenticated` seul) prend le verrou du foyer, ne voit que les restes du foyer de l'appelant
+(`reste_inconnu` sinon, sans dire s'il existe ailleurs) et juge la version sous ce verrou (`If-Match`) : l'autre accepte exactement ce
+qu'il a lu, et un point validé entre-temps (qui change le montant) retire la proposition. Une seule proposition de reste ouverte par
+foyer (index de 0166) ; l'auteur ne répond pas à la sienne et seul lui la retire (0166). L'accord passe par
+`private.budget_decide_le_reste` sous le même verrou : les parts viennent du dernier mois accumulé (pas du client), l'écart d'arrondi va au
+coussin, et la cible de « Le déduire » est le premier virement pas encore préparé au moment de l'accord (la préparation prend le même
+verrou). Un reste décidé ou appliqué ne se rouvre pas (déclencheur de 0221) ; une part ne change que sa reprise (`part_figee`).
+`budget_leftover_share` se lit par le foyer seul (RLS) et ne s'écrit que par ces fonctions.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.

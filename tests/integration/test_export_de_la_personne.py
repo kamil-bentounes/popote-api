@@ -51,6 +51,7 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("budget_charge", "owner_seat_id"): "budget_charge",
     ("budget_transfer", "seat_id"): "budget_transfer",
     ("budget_transfer_deduction", "seat_id"): "budget_transfer_deduction",
+    ("budget_leftover_share", "seat_id"): "budget_leftover_share",
     ("compte", "titulaire_id"): "compte",
     ("charge_participant", "user_profile_id"): "charge",
     ("depense_part", "user_profile_id"): "depense_part",
@@ -324,8 +325,8 @@ def seme_les_donnees_de(
 
 
 def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID, cents: int) -> None:
-    """Un virement et une retenue d'octobre, posés sans les gardes du Budget (plan posé, mois suivi) :
-    seules leurs lignes comptent ici."""
+    """Un virement, une retenue et une part du reste d'octobre, posés sans les gardes du Budget (plan posé,
+    mois suivi) : seules leurs lignes comptent ici."""
     with admin.transaction():
         admin.execute("set local session_replication_role = replica")
         admin.execute(
@@ -348,6 +349,14 @@ def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID,
             " (household_id, seat_id, leftover_id, amount_cents, sign)"
             " values (%s, %s, gen_random_uuid(), %s, 'deduct')",
             (foyer, siege, cents + 1),
+        )
+        admin.execute(
+            "with reste as (insert into public.budget_leftover"
+            " (household_id, months, amount_cents, status, choice)"
+            " values (%s, array['2026-10-01'::date], %s, 'decided', 'take') returning id)"
+            " insert into public.budget_leftover_share (leftover_id, household_id, seat_id, share_cents)"
+            " select id, %s, %s, %s from reste",
+            (foyer, cents + 2, foyer, siege, cents + 2),
         )
 
 
@@ -394,6 +403,7 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["amount_cents"] for r in sections["budget_transfer_deduction"]] == [
         MARQUES_A.virement_cents + 1
     ]
+    assert [r["share_cents"] for r in sections["budget_leftover_share"]] == [MARQUES_A.virement_cents + 2]
 
 
 def test_la_copie_ne_porte_rien_de_l_autre(fabrique: Fabrique, foyer_seme: tuple[Personne, Personne]) -> None:
