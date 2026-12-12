@@ -63,10 +63,12 @@ class Operation(Sortie):
     estimated: bool = Field(
         description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
     )
-    question: Literal["whose_transfer", "for_household"] | None = Field(
+    question: Literal["whose_transfer", "for_household", "double_payment"] | None = Field(
         description=(
             "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; "
-            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette posée."
+            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette "
+            "posée ; "
+            "`double_payment` : « Payée deux fois ? », la charge avait déjà été avancée ce mois-ci."
         )
     )
     validated_at: datetime | None
@@ -110,6 +112,15 @@ class ChangementDEtiquette(Entree):
     label: EtiquetteChoisie
     remember_rule: bool = Field(
         description="Retenir le libellé : les opérations au même libellé prendront cette étiquette."
+    )
+
+
+class ReponseAuDoublePaiement(Entree):
+    double_payment: Literal["paid_twice", "mistaken"] = Field(
+        description=(
+            "`paid_twice` : l'avance reste, l'opération se range sur la charge ; `mistaken` : l'avance est "
+            "annulée, puis l'opération se range sur la charge."
+        )
     )
 
 
