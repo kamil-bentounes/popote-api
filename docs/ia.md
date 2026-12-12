@@ -212,6 +212,41 @@ et coût visé en µ$, durée, issue.
   de 6 h, graphe, nœud et tâche : appels, coût total et moyen, coût visé moyen, `au_dela_de_la_reserve`, le nombre
   d'appels dont le coût a dépassé le pire cas réservé) et `ia_repli_total` (par tâche et motif).
 
+## Les compteurs de maillon
+
+Migration 0312, `ia/maillons.py` (`publish`, `reserve`, `settle`, `recalibrate`, `mark`, par
+`base.connexion()`). Un maillon gratuit a des limites de débit ; le routeur réserve le pire cas avant l'appel et
+saute sans appel un maillon qui ne tient plus, au lieu de provoquer un `429`.
+
+- **Le miroir** : au démarrage, l'API publie la version et l'empreinte de `llm-config.yaml`, ses chaînes (rang,
+  niveau d'admission, variante, pire cas en µ$) et les limites de chaque maillon et de chaque palier
+  (`ia_config_miroir`, `ia_chaine_maillon`, `ia_maillon_limite`), remplacés d'un coup. La même empreinte rend
+  `deja`. Le dernier processus qui démarre publie, même une version plus ancienne : un retour arrière remet la
+  configuration de l'image remise en service. Les plafonds viennent du miroir, jamais de l'appelant : ce sont les `maximum` du YAML, déjà pris à 60 %
+  de la mesure là où l'ancienne appli partage la clé.
+- **Les fenêtres sont fixes**, à l'heure du fournisseur : minute et heure en UTC ; le jour de Gemini (gratuit et
+  payant) de minuit à minuit du Pacifique (23 ou 25 h aux changements d'heure), celui de Groq et de Cloudflare
+  de 00:00 UTC. Le pool de neurones de Cloudflare est compté sous le nom du palier, commun à ses maillons.
+- **Réserver** (`ia_maillon_reserve`) : une quantité par unité qui borne le maillon (une unité bornée absente
+  lève), sur chaque fenêtre. Les compteurs sont verrouillés dans un seul ordre ; une fenêtre pleine refuse
+  (`plein`) avec la fin de la plus lointaine. Un maillon `retire`, ou `repos` / `epuise` jusqu'à un instant à
+  venir, refuse sans compter. Un maillon sans limite passe sans réservation.
+- **Régler** (`ia_maillon_regle`) compte le réel de chaque unité réservée (les autres sont ignorées), même
+  au-delà de la réserve, sur la fenêtre réservée ; zéro partout rend la réservation (la dépense a refusé, ou
+  l'appel n'est pas parti). Une réservation ne se règle qu'une fois et seulement par son maillon. Celle que
+  personne ne règle en 3 minutes est imputée en entier par `private.ia_maillon_expire()` (pg_cron, chaque
+  minute), qui purge aussi les compteurs de plus de 2 jours.
+- **Recaler** (`ia_maillon_recale`) : ce que le fournisseur dit qu'il reste (en-têtes, ou `0` sur un `429`) ne
+  fait que monter la consommation de la fenêtre en cours, jamais la baisser : la clé est partagée avec l'ancienne
+  appli, que nos compteurs ne voient pas. Un reste nul dont la remise à zéro suit la fin de notre fenêtre met le
+  maillon au repos jusqu'à elle (`limite_du_fournisseur`), au plus jusqu'à la fin de notre fenêtre suivante.
+- **Marquer** (`ia_maillon_marque`) : `repos` et `epuise` portent un instant de retour et ne raccourcissent jamais
+  une indisponibilité plus longue ; `retire` ne se lève que par `ok` ; le motif est un identifiant.
+- **Sans lien avec la dépense** : la réservation de maillon et celle du quota (0310) ne sont jamais tenues dans
+  la même transaction, et aucune fonction de 0312 ne lit les tables de 0310. Aucune donnée de personne ni de
+  foyer ; aucun droit de table, RLS forcée ; `popote_api` exécute les cinq fonctions ci-dessus, pas
+  l'expiration.
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
