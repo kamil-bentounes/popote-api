@@ -152,7 +152,8 @@ def test_deux_virements_du_meme_montant_se_separent_par_le_prenom(joint: Joint) 
     virements(joint, sam=53200, lea=53200)
     lea, anonyme = lis(joint, ("2026-12-01", 53200, "VIR M LEA"), ("2026-12-01", 53200, "VIREMENT RECU"))
     assert rangee(joint, lea)[:3] == ("proposed", "transfer", joint.scene.f.place_lea)  # type: ignore[index]
-    assert rangee(joint, anonyme)[:5] == ("to_tell", None, None, False, "whose_transfer")  # type: ignore[index]
+    # Le virement de Léa reçu, le crédit anonyme n'a plus qu'un virement de son montant : celui de Sam (C7b).
+    assert rangee(joint, anonyme)[:3] == ("proposed", "transfer", joint.scene.f.place_sam)  # type: ignore[index]
 
 
 def test_tout_valider_laisse_a_dire_ce_qui_n_a_pas_d_etiquette(joint: Joint) -> None:
