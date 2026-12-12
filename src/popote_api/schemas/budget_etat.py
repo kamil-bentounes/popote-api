@@ -10,7 +10,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from popote_api.formats import Montant
+from popote_api.formats import Jour, Montant
 from popote_api.schemas.base import Sortie
 from popote_api.schemas.budget_mise_en_place import Etape
 
@@ -80,12 +80,40 @@ class PropositionAFaire(Sortie):
     author: PersonneNommee
 
 
+class LigneDAvance(Sortie):
+    kind: Literal["post", "fixed"] = Field(description="Un poste, ou une charge fixe.")
+    charge_id: UUID | None = Field(description="Nul si la charge a été retirée depuis : son nom reste.")
+    label: str = Field(description="Le nom de la charge quand l'avance a été dite.")
+    amount: Montant
+
+
+class AvanceAConfirmer(Sortie):
+    id: UUID
+    version: int
+    incurred_on: Jour
+    mode: Literal["deduct", "reimburse"] = Field(
+        description="`deduct` : retirée de mon prochain virement ; `reimburse` : le joint me rembourse."
+    )
+    said_by: PersonneNommee = Field(description="Qui l'a dite pour moi.")
+    total: Montant
+    lines: list[LigneDAvance]
+
+
+class CarteDAvances(Sortie):
+    person: PersonneNommee
+    advanced: Montant = Field(description="Ses avances confirmées du mois.")
+    next_month: Mois | None = Field(
+        description="Le mois du virement dont elles se retirent ; nul si toutes se font rembourser."
+    )
+    next_transfer: Montant | None = Field(description="Ce virement, avances retirées ; nul sans mois.")
+
+
 class AFaireParMoi(Sortie):
     proposal: PropositionAFaire | None = Field(
         description="La proposition de l'autre que je dois accepter ou refuser."
     )
-    advances_to_confirm: list[dict[str, Any]] = Field(
-        description="Les avances dites pour moi, à confirmer (forme de C8)."
+    advances_to_confirm: list[AvanceAConfirmer] = Field(
+        description="Les avances que l'autre a dites pour moi : rien ne change avant mon « C'est ça »."
     )
 
 
@@ -351,8 +379,8 @@ class EtatDuBudget(Sortie):
     transfers_focus: Literal["current", "next"] = Field(description="Dès le 29 : `next`.")
     calendar: Calendrier
     month_paid: bool
-    advances: list[dict[str, Any]] = Field(
-        description="Une carte par personne qui a avancé ce mois-ci (forme de C8)."
+    advances: list[CarteDAvances] = Field(
+        description="Une carte par personne qui a avancé ce mois-ci, la mienne d'abord."
     )
     posts: list[Poste]
     fixed: ChargesFixes

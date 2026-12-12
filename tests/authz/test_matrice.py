@@ -66,6 +66,7 @@ class Monde:
     place: UUID  # la place de `moi` dans le budget de son foyer
     charge: UUID  # une charge du budget de son foyer
     regle: UUID  # une règle retenue de son foyer
+    avance: UUID  # une avance confirmée de `moi`, à se faire rembourser (version 1)
     operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
     virement: UUID  # un crédit du joint de son foyer, plus récent, à départager (« C'est le tien ? »)
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
@@ -94,6 +95,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["id"] == str(monde.autre.id)
     assert reponse.json()["household"]["id"] == str(monde.autre.foyer_id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _prenom_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.id)
+    assert reponse.json()["display_name"] == "Renommée"
+
+
+def _prenom_change_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer change SON prénom ; rien de `moi` n'est nommé (resté intact : gardé
+    # en base par `test_moi.py`).
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.id)
     assert str(monde.moi.id) not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
@@ -255,6 +271,31 @@ def _cle_refusee_pour_les_deux(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.id) not in reponse.text
 
 
+def _index_d_export_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 1
+
+
+def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Export « de soi » : l'autre personne compte ses lignes (aucune clé), jamais les miennes.
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 0
+
+
+def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
+
+
+def _sessions_exportees_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'exporte que ses sessions, jamais celles de `moi`.
+    assert reponse.status_code == 200
+    assert len(reponse.json()["items"]) == 1
+    assert str(monde.a_viser) not in reponse.text
+
+
 def _cles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["items"]] == [str(monde.cle)]
@@ -313,6 +354,25 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.regle) not in reponse.text
+
+
+def _avance_reglee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["version"]) == (str(monde.avance), 1)
+
+
+def _geste_sur_l_avance(statut: int, issue: str) -> Callable[[Monde, httpx.Response], None]:
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == statut
+        assert (reponse.json()["outcome"], reponse.json()["advance"]["id"]) == (issue, str(monde.avance))
+
+    return verifie
+
+
+def _avance_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une avance désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "avance_introuvable"
 
 
 def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -634,6 +694,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _retrait_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
+    ("PATCH", "/api/v1/me"): Cas(
+        lambda _: "/api/v1/me",
+        _prenom_change_chez_moi,
+        _prenom_change_chez_un_autre_foyer,
+        lambda _: {"display_name": "Renommée"},
+        avec_cle_d_idempotence=True,
+    ),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
     ),
@@ -697,6 +764,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/passkeys"): Cas(
         lambda _: "/api/v1/me/passkeys", _cles_chez_moi, _cles_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export"): Cas(
+        lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/{section}"): Cas(
+        lambda _: "/api/v1/me/export/sessions",
+        _sessions_exportees_chez_moi,
+        _sessions_exportees_chez_un_autre_foyer,
     ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
@@ -873,6 +948,32 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("PATCH", "/api/v1/budget/advances/{avance_id}"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}",
+        _avance_reglee,
+        _avance_introuvable,
+        lambda _: {"recurring": False},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/confirmations"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/confirmations",
+        _geste_sur_l_avance(200, "already_done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/cancellations",
+        _geste_sur_l_avance(201, "done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/reimbursements"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/reimbursements",
+        _geste_sur_l_avance(200, "already_done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",
         _budget_rien_a_accepter,
@@ -1000,6 +1101,23 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
     return place[0], charge[0], version[0], regle[0]
 
 
+def _avance_de(fabrique: Fabrique, moi: Personne, place: UUID, charge: UUID) -> UUID:
+    """Une avance de `moi` sur la charge, confirmée et à se faire rembourser : aucun virement n'en dépend."""
+    avance = fabrique.admin.execute(
+        "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
+        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s, current_date,"
+        " date_trunc('month', current_date), 'reimburse', 'confirmed', %s, 6500) returning id",
+        (moi.foyer_id, place, moi.id),
+    ).fetchone()
+    assert avance is not None
+    fabrique.admin.execute(
+        "insert into public.budget_advance_line (advance_id, position, kind, charge_id, label, amount_cents)"
+        " values (%s, 1, 'fixed', %s, 'Électricité', 6500)",
+        (avance[0], charge),
+    )
+    return avance[0]
+
+
 def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     """Une opération du joint du foyer de `moi`, proposée sur sa charge : à ranger, en version 1."""
     operation = fabrique.admin.execute(
@@ -1071,6 +1189,7 @@ def monde(fabrique: Fabrique) -> Monde:
         place=place,
         charge=charge,
         regle=regle,
+        avance=_avance_de(fabrique, moi, place, charge),
         operation=_operation_de(fabrique, moi, charge),
         virement=_virement_de(fabrique, moi),
         connexion=_banque_de(fabrique, moi),

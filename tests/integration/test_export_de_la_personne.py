@@ -10,6 +10,7 @@ Données inventées.
 import json
 import time
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -71,7 +72,10 @@ TRACE_DU_FOYER = (
 )
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
-    ("account_departure", "person_id"): "la ligne de départ porte la copie, elle ne s'y copie pas",
+    (
+        "account_departure",
+        "person_id",
+    ): "la ligne de départ porte la copie, sans s'y copier ; lue par `GET /me/export` (section `sortie`)",
     ("account_departure", "other_member_id"): "la personne restée : une donnée de l'autre",
     ("account_departure", "removed_by"): "le responsable qui a retiré la personne : une donnée de l'autre",
     ("account_departure_archive", "person_id"): "la copie elle-même",
@@ -153,7 +157,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "author_seat_id",
     ): "la place qui a répondu sur une opération du joint : la ligne est au foyer, sa place devient anonyme"
     " quand le profil part",
-    ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
+    (
+        "mail_outbox",
+        "person_id",
+    ): "courriel en attente d'envoi : file technique, effacée avec le compte Auth, lue par `GET /me/export`"
+    " (section `mails`)",
     (
         "push_outbox",
         "person_id",
@@ -168,12 +176,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     (
         "security_event",
         "person_id",
-    ): "journal de sécurité : gardé pour l'enquête, hors des données de l'appli",
+    ): "journal de sécurité : gardé pour l'enquête, lu par `GET /me/export` (section `evenements`)",
     ("login_code", "person_id"): ACCES,
-    ("login_session", "person_id"): ACCES,
+    ("login_session", "person_id"): ACCES
+    + " ; sans son jeton, lue par `GET /me/export` (section `sessions`)",
     ("password_reset", "person_id"): ACCES,
     ("webauthn_user", "person_id"): ACCES,
-    ("webauthn_credential", "person_id"): ACCES,
+    (
+        "webauthn_credential",
+        "person_id",
+    ): ACCES + " ; sans sa clé publique, lue par `GET /me/export` (section `cles`)",
     ("webauthn_challenge", "person_id"): ACCES,
 }
 
@@ -406,12 +418,31 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     ]
 
 
+def nombres_de(valeur: object) -> Iterator[int | float]:
+    if isinstance(valeur, bool):
+        return
+    if isinstance(valeur, int | float):
+        yield valeur
+    elif isinstance(valeur, dict):
+        for enfant in valeur.values():
+            yield from nombres_de(enfant)
+    elif isinstance(valeur, list):
+        for enfant in valeur:
+            yield from nombres_de(enfant)
+
+
 def test_la_copie_ne_porte_rien_de_l_autre(fabrique: Fabrique, foyer_seme: tuple[Personne, Personne]) -> None:
     a, b = foyer_seme
-    texte = json.dumps(export(fabrique.admin, a.id), ensure_ascii=False)
+    copie = export(fabrique.admin, a.id)
+    texte = json.dumps(copie, ensure_ascii=False)
     assert str(b.id) not in texte
+    nombres = set(nombres_de(copie))
     for valeur in vars(MARQUES_B).values():
-        assert str(valeur) not in texte
+        # Cherché en sous-chaîne, un nombre finit par tomber dans un UUID : on le compare aux nombres.
+        if isinstance(valeur, int):
+            assert valeur not in nombres
+        else:
+            assert valeur not in texte
     display_name_de_b = fabrique.admin.execute(
         "select display_name from public.user_profile where id = %s", (b.id,)
     ).fetchone()

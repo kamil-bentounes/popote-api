@@ -149,6 +149,16 @@ class CodeDInvitationAccepte(Sortie):
     expires_in_s: int = Field(description="Les secondes de validité du code.")
 
 
+class RenouvellementDemande(Entree):
+    """Le lien qui ne marche plus : l'hôte est prévenu s'il peut en renvoyer un."""
+
+    token: str = Field(max_length=256, description="Le jeton du lien.", repr=False)
+
+
+class RenouvellementRecu(Sortie):
+    message: str = Field(description="La même phrase pour tout jeton : elle ne dit pas si le lien existe.")
+
+
 class AcceptationDemandee(Entree):
     """Accepter un lien : ni adresse ni mot de passe, l'adresse est celle du lien."""
 
