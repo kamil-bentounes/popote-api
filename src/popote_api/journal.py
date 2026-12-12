@@ -24,7 +24,23 @@ from popote_api.trace import span_id_courant, trace_id_courant
 journal_acces = logging.getLogger("popote_api.acces")
 
 # Les seuls champs `extra` qui sortent : tout autre est écarté, pour qu'une valeur ne passe pas par mégarde.
-CHAMPS_AUTORISES = ("method", "route", "status", "duration_ms")
+CHAMPS_AUTORISES = (
+    "method",
+    "route",
+    "status",
+    "duration_ms",
+    # Un appel au modèle (`ia.adaptateurs.base.log_call`) : ce qu'il a coûté, jamais ce qu'il portait.
+    "ia_task",
+    "ia_requested_link",
+    "ia_served_link",
+    "ia_outcome",
+    "ia_input_tokens",
+    "ia_cached_input_tokens",
+    "ia_output_tokens",
+    "ia_thinking_tokens",
+    "ia_cost_microusd",
+    "ia_duration_ms",
+)
 SANS_ROUTE = "(aucune)"
 MESSAGE_RETIRE = "(message retiré : formé sans modèle)"
 _MARQUE = "_popote_journal"
