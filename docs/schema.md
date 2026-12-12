@@ -79,6 +79,16 @@ l'a retenue, 0335) ; `cook_session_cook` (quatre au plus : un membre du foyer, u
 sans compte, ou un départ) ; `cook_session_appliance` (les places d'un appareil, 1 à 8,
 `appliance_code` validé par la fonction qui l'écrit) ; `cook_session_transition` (la
 machine à états, lue par sa garde seule). Les quatre premières sont dans l'export.
+
+La liste du foyer (0370), de la même forme : la liste est dérivée des sessions et du
+placard, ces tables n'en gardent que l'état. `shopping_line` (une ligne par
+`line_key`, `food:<aliment>` ou `label:<nom>` : la quantité prise `taken`, qui l'a
+cochée, détachée, « Je repasserai », « Toujours », retirée ; `version` sert l'`ETag`) ;
+`cook_substitution` (« Remplacer », noté par la recette de la session) ;
+`cook_need_override` (`have` · `kept` · `without` d'un aliment de la session). Recettes
+et aliments de ces deux dernières sont des identifiants sans clé étrangère. Les trois
+sont dans l'export. `stock_item.shopping_line_id` dit quel cochage a fait entrer un
+article ; `portion.cook_session_id`, quelle session a rangé une barquette.
 | **C — foyer** | RLS stricte, trois formes de prédicat. | `household`, `user_profile`, `nutrition_target`, `invitation`, `llm_usage`, `foyer_ami`, `session_convive` + les 18 tables du lot 1 et les 6 des lots 0c et 5 (ci-dessous) |
 
 Deux tables ouvrent une brèche *nommée* dans la classe C, et une seule à la fois :
@@ -194,6 +204,8 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.cuisiner_garde_la_session` | 0330, `BEFORE INSERT OR UPDATE` sur `cook_session`. Une session naît au menu, en version 1 ; chaque modification avance `version` de un, quoi qu'elle écrive ; `household_id` et `created_on` ne changent pas ; un changement d'état absent de `cook_session_transition` est refusé (`check_violation`). Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_une_recette_retenue` | 0330, `BEFORE INSERT OR UPDATE OF session_id` sur `cook_session_recipe`. Une recette n'entre que dans une session `menu`, `shopping` ou `ready`, et n'en change pas ; une session qu'elle ne lit pas refuse (`check_violation`) ; la ligne de session prise en partage fait attendre un départ en cuisine en cours. Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_un_cuisinier` | 0330, `BEFORE INSERT OR UPDATE OF person_id, session_id` sur `cook_session_cook`. Un cuisinier ne change pas de session, et une session qu'elle ne lit pas refuse. Sous le verrou du foyer (celui d'un départ) : quatre cuisiniers au plus par session, partis compris, et un cuisinier avec compte est membre du foyer de la session (`check_violation`). Quand la clé étrangère efface la personne, il pose `present = false` et `departed_at`, sans verrou : l'effacement d'un compte n'est jamais refusé. Exécutable par aucun rôle de l'application. |
+| `private.cuisiner_garde_une_ligne` | 0370, `BEFORE INSERT OR UPDATE` sur `shopping_line`. Le foyer et la clé ne changent pas ; une clé `food:` porte son aliment, qui ne change pas sauf vers nul quand l'aliment est supprimé ; une ligne naît en version 1, chaque modification avance `version` de un ; `taken` est un tableau d'une ou deux quantités `{amount > 0, unit}` d'unités distinctes, en `g`, `cl` ou `piece` (`check_violation`). Exécutable par aucun rôle de l'application. |
+| `private.cuisiner_garde_la_session_d_une_barquette` | 0370, `BEFORE INSERT OR UPDATE OF cook_session_id, household_id` sur `portion`. Une barquette ne suit qu'une session de son foyer (`check_violation`) ; sans session, elle passe. Exécutable par aucun rôle de l'application. |
 | `recettes_faisables()` | `STABLE`, `SECURITY INVOKER`, ids **triés** (`order by r.id`). Les recettes planifiables dont tous les ingrédients reconnus sont au placard du foyer, et qui en ont au moins un. La RLS de `recipe` et de `stock_item` s'applique telle quelle. `authenticated` seul (`revoke … from public, anon`). Voir [`api.md`](api.md) |
 | `tg_receipt_line_apprend` | `AFTER INSERT` sur `receipt_line` : apprend le prix (ramené au kilo ou au litre, **médiane mobile**) et reporte `paid_price_eur`. ⚠️ `SECURITY DEFINER`, donc il **vérifie lui-même** le foyer de l'article et du magasin — la RLS ne le protège pas. |
 | `tg_pesee_apprend` | `AFTER INSERT/UPDATE/DELETE` sur `weighing` : rejette les aberrantes hors `[0,4× ; 2,5×]` la référence, retient la **médiane**, active à 3 observations (5 sans référence). Repart des observations à chaque fois — une médiane incrémentale serait fausse dès la première suppression. |
