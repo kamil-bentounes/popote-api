@@ -143,6 +143,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.met_en_file_le_rappel_de_depart(uuid)": {"service_role"},
     "public.efface_un_compte_expire(uuid)": {"service_role"},
     "public.etat_des_departs()": {"service_role"},
+    "public.etat_de_la_file()": {"service_role"},
     "public.appelle_les_departs()": set(),
     "private.efface_les_departs_arme()": set(),
     "private.signe_interne(text, text, bytea, text, bigint)": set(),
