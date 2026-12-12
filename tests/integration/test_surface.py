@@ -496,6 +496,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_effectifs(uuid, date, date, timestamptz)": set(),
     "private.repas_a_rattraper(uuid, timestamptz)": set(),
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
+    # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
+    "public.semaine_etat()": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
