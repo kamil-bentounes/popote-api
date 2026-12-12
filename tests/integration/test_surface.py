@@ -114,6 +114,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.renvoie_une_invitation(uuid, bytea)": {"authenticated"},
     "public.donne_un_lien(uuid, bytea)": {"authenticated"},
     "public.retire_une_invitation(uuid)": {"authenticated"},
+    "public.demande_un_renouvellement(bytea, bytea, bytea, integer, integer, integer)": {"popote_api"},
     "private.renvoie_une_invitation(uuid, uuid, bytea, timestamptz)": set(),
     "private.donne_un_lien(uuid, uuid, bytea, timestamptz)": set(),
     "private.verrouille_une_invitation(uuid, uuid, timestamptz)": set(),
