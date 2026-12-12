@@ -456,6 +456,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    "private.allergies_du_foyer(uuid)": set(),
+    "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),
@@ -494,6 +496,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
+    "private.tg_remplacement_garde_ses_recettes()": set(),
+    "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
