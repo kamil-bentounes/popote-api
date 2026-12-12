@@ -251,8 +251,8 @@ def build_thread_graph(
         return Command(update={"issue": "panne"}, goto=END)
 
     graph = StateGraph(ThreadState, context_schema=TurnContext)
-    # LangGraph injecte `NodeError` d'après l'annotation ; ses protocoles de nœud n'ont pas ce paramètre.
-    graph.set_node_defaults(error_handler=fail)  # type: ignore[arg-type]
+    # LangGraph passe la `NodeError` au paramètre que son annotation désigne.
+    graph.set_node_defaults(error_handler=fail)
     graph.add_node(OPEN_TURN, open_turn)
     graph.add_node(READ_CONTEXT, household_context)
     graph.add_node(ROUTE, route_turn, timeout=TimeoutPolicy(run_timeout=routing_timeout))
