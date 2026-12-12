@@ -901,3 +901,42 @@ l'instantané, ou que des valeurs corrigées portent l'habitude au-delà de 10 0
 garde le calcul court) ; sinon `{status: 'ok', items, day}` : les lignes dans l'ordre avec `kcal_100g` et
 `protein_100g` de l'aliment maintenant, et la journée de `private.journee_de` (`p_day` nul : `22023`). `security definer`
 (`private` est fermé aux clients), exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Ce que l'assistant lit : la journée, la semaine, le contexte (migration 0320, socle 0.5 IA I5a)
+
+Trois lectures `security invoker`, `search_path = public, pg_temp`, exécutables par `authenticated` **seul**, que les outils de
+l'assistant appellent sous la session de la personne. Aucune ne prend de personne : c'est `auth.uid()`, dans son foyer
+courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni montant ; un libellé sort tel quel, tronqué à
+80 caractères, et c'est au code de le délimiter.
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
+| `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
+| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total`. |
+
+Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
+passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni son jour « pas noté ». Le filtre
+`user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Projection provisoire :
+I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
+de la migration.
+
+## Ce que l'assistant lit : le frigo, les courses, les recettes, les aliments (migration 0321, socle 0.5 IA I5b)
+
+Quatre lectures de plus, aux mêmes règles que 0320 (`security invoker`, `authenticated` **seul**, aucun paramètre de
+personne ni de foyer, libellés tronqués à 80 caractères et rendus tels quels). Ces données sont au foyer : la RLS les borne
+et chaque requête filtre en plus le foyer courant. Aucun prix ne sort.
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `ia_lit_le_frigo(p_place)` | `place` (`fridge`, `freezer`, `cupboard`, ou nul pour tous ; un autre lieu lève `ia_lieu_inconnu`, `22023`), les 20 premiers `dishes` (parts à manger groupées par plat, lieu, jour et état : `dish`, `place`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 0 ou moins à jeter) et les 30 premiers `products` (`name`, `quantity`, `unit`, `place`, `days_left` ou nul), les plus pressés d'abord, avec `dishes_total` et `products_total`. |
+| `ia_lit_les_courses()` | les 50 premiers `items` à prendre de la liste en cours (cycle vivant et articles hors cycle : `name`, `quantity`, `unit`, `aisle`), `items_total`, et `checked` (le nombre d'articles cochés). |
+| `ia_lit_recettes(p_query)` | les 10 recettes visibles les plus proches (`id`, `title`, `servings`, `total_time`, `plannable`) et `total`. |
+| `ia_lit_aliment(p_query)` | les 5 premiers aliments du foyer (`ours` : `id`, `name`, `energy_100g`, `protein_100g`, `unit`, `unit_grams`) et les 10 premiers de la table de référence (`reference` : `id`, `name`, `state` `raw` ou `cooked`, `energy_100g`, `protein_100g`), avec `ours_total` et `reference_total`. |
+
+Une recherche (1 à 80 caractères, au moins une lettre ou un chiffre, sinon `ia_recherche_invalide`, `22023`) se compare
+sans accents ni majuscules (`nom_comparable`) : texte intégral `french` (pluriels, mots dans le désordre) ou trigrammes
+(`pg_trgm`, dans `extensions` : une faute de frappe, mot le plus proche à 0,6 au moins). Index : `recipe_title_search`,
+`recipe_title_trigram` et `food_name_trigram` (le texte intégral de `food` est `food_name_comparable_search`, 0263). Une
+recette et un aliment rendent leur identifiant, que le code remplace par un alias de tour. Le budget n'a pas de lecture
+ici : ce sont celles du plan Budget (`budget_lit_*`, C12). Retour arrière : en tête de la migration.
