@@ -39,6 +39,7 @@ TABLES = [
     # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
     "public.portion_gesture",
     "public.portion_gesture_item",
+    "private.budget_reveil_passe",
     "private.push_registre_sql",
 ]
 
@@ -300,6 +301,17 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
+    # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
+    "private.budget_creneau(timestamptz)": set(),
+    "private.budget_lectures_dues(timestamptz)": set(),
+    "private.budget_travail_du_depuis(timestamptz)": set(),
+    "private.budget_reveille_la_lecture()": set(),
+    "private.budget_purge_la_banque()": set(),
+    "public.budget_lectures_du_jour(timestamptz, integer)": {"service_role"},
+    "public.budget_prend_les_fermetures(timestamptz, integer)": {"service_role"},
+    "public.budget_note_la_fermeture(uuid, boolean, timestamptz)": {"service_role"},
+    "public.budget_bilan_des_lectures(timestamptz)": {"service_role"},
+    "public.budget_etat_du_reveil(timestamptz)": {"service_role"},
     "private.etat_monde_budget(uuid, uuid, timestamptz, date, text)": set(),
     "private.budget_change_l_autre(uuid, jsonb, jsonb, uuid)": set(),
     "public.budget_etat()": {"authenticated"},
@@ -331,6 +343,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_classe_le_perso(uuid, uuid, uuid[])": set(),
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_mon_compte(uuid, date)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -545,6 +558,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "private.cuisiner_garde_la_session()": set(),
+    "private.cuisiner_garde_une_recette_retenue()": set(),
+    "private.cuisiner_garde_un_cuisinier()": set(),
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
