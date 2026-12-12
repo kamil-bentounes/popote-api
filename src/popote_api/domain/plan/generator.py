@@ -5,9 +5,10 @@ Des blocs qui s'attendent l'un l'autre par des dépendances forment un groupe, p
 Le générateur ne juge pas ses plans : la recherche fait juger celui qu'elle retient par `validate`.
 """
 
+import bisect
 import heapq
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Final
 
@@ -21,28 +22,52 @@ from popote_api.domain.recipes.durations import StepNature
 ATTEMPTS_PER_STEP: Final = 1000
 
 
+@dataclass(slots=True)
+class Budget:
+    """Les unités de travail qui restent à la recherche ; une unité : un début essayé pour une étape."""
+
+    left: int
+
+
 def generate(
-    instance: Instance, priority: Sequence[str], *, restricted_to: frozenset[int] | None = None
+    instance: Instance,
+    priority: Sequence[str],
+    *,
+    restricted_to: frozenset[int] | None = None,
+    leave_limit: int | None = None,
+    budget: Budget | None = None,
 ) -> Plan | None:
     """Pose le plus prioritaire des groupes prêts, au plus tôt, jusqu'au dernier ; None si l'un d'eux n'a
     aucun début possible, ou si le budget de débuts essayés est épuisé. Un groupe prend le
     meilleur rang de ses racines dans `priority` ; une racine absente passe après, par identifiant.
-    `restricted_to` : les seuls cuisiniers qui reçoivent des gestes."""
+    `restricted_to` : les seuls cuisiniers qui reçoivent des gestes. `leave_limit` : None dès qu'un groupe
+    posé retient un cuisinier au-delà. `budget` : paie les débuts essayés et borne leur nombre."""
     rank = {step_id: position for position, step_id in enumerate(priority)}
     trees = _trees(instance)
-    generator = _Generator(instance, trees, restricted_to)
+    attempt_limit = ATTEMPTS_PER_STEP * len(instance.steps)
+    if budget is not None:
+        attempt_limit = min(attempt_limit, budget.left)
+    generator = _Generator(instance, trees, restricted_to, attempt_limit)
     remaining = _groups(instance, trees)
-    while remaining:
-        group = min(
-            (group for group in remaining if group.waits_for <= generator.placed.keys()),
-            key=lambda candidate: min((rank.get(root, len(rank)), root) for root in candidate.roots),
-        )
-        try:
+    try:
+        while remaining:
+            group = min(
+                (group for group in remaining if group.waits_for <= generator.placed.keys()),
+                key=lambda candidate: min((rank.get(root, len(rank)), root) for root in candidate.roots),
+            )
             if not generator.place(group.steps):
                 return None
-        except _OutOfAttempts:
-            return None
-        remaining.remove(group)
+            if leave_limit is not None and any(
+                generator.placed[step_id].cook is not None and generator.placed[step_id].end > leave_limit
+                for step_id in group.steps
+            ):
+                return None
+            remaining.remove(group)
+    except _OutOfAttempts:
+        return None
+    finally:
+        if budget is not None:
+            budget.left -= generator.attempts
     placements = sorted(generator.placed.values(), key=lambda placement: (placement.start, placement.step))
     return Plan(instance, tuple(placements))
 
@@ -144,7 +169,11 @@ def _topological_order(instance: Instance) -> dict[str, int]:
 
 class _Generator:
     def __init__(
-        self, instance: Instance, trees: dict[str, dict[str, range]], restricted_to: frozenset[int] | None
+        self,
+        instance: Instance,
+        trees: dict[str, dict[str, range]],
+        restricted_to: frozenset[int] | None,
+        attempt_limit: int,
     ) -> None:
         self._steps = {step.id: step for step in instance.steps}
         self._incoming = {link.after: link for link in instance.links}
@@ -155,10 +184,12 @@ class _Generator:
             root: {offset for span in offsets.values() for offset in span} for root, offsets in trees.items()
         }
         self._capacities = instance.appliances
-        self._attempts_left = ATTEMPTS_PER_STEP * len(instance.steps)
+        self._attempt_limit = attempt_limit
+        self.attempts = 0
+        longest = max((step.duration for step in instance.steps), default=0)
         cooks = [cook for cook in instance.cooks if restricted_to is None or cook in restricted_to]
-        self._by_cook: dict[int, list[Placement]] = {cook: [] for cook in cooks}
-        self._by_appliance: dict[str, list[Placement]] = defaultdict(list)
+        self._by_cook = {cook: _Occupation(longest) for cook in cooks}
+        self._by_appliance: dict[str, _Occupation] = defaultdict(lambda: _Occupation(longest))
         self.placed: dict[str, Placement] = {}
 
     def place(self, steps: tuple[str, ...]) -> bool:
@@ -173,8 +204,8 @@ class _Generator:
             parent_end = self.placed[link.before].end
             starts = range(max(parent_end, self._earliest(step.id)), parent_end + link.max_gap + 1)
         for start in starts:
-            self._attempts_left -= 1
-            if self._attempts_left < 0:
+            self.attempts += 1
+            if self.attempts > self._attempt_limit:
                 raise _OutOfAttempts
             end = start + step.duration
             if not self._appliance_accepts(step, start, end):
@@ -207,12 +238,8 @@ class _Generator:
         """Les cuisiniers libres, le moins occupé d'abord ; personne pour une étape « sans toi »."""
         if step.nature is StepNature.ALONE:
             return (None,)
-        free = [
-            cook
-            for cook, placements in self._by_cook.items()
-            if not any(_overlap(placement, start, end) for placement in placements)
-        ]
-        return sorted(free, key=lambda cook: (sum(p.end - p.start for p in self._by_cook[cook]), cook))
+        free = [cook for cook, occupation in self._by_cook.items() if not occupation.overlapping(start, end)]
+        return sorted(free, key=lambda cook: (self._by_cook[cook].minutes, cook))
 
     def _appliance_accepts(self, step: Step, start: int, end: int) -> bool:
         if step.appliance is None:
@@ -220,7 +247,7 @@ class _Generator:
         capacity = self._capacities.get(step.appliance)
         if capacity is None:
             return False
-        overlapping = [p for p in self._by_appliance[step.appliance] if _overlap(p, start, end)]
+        overlapping = self._by_appliance[step.appliance].overlapping(start, end)
         # La charge ne monte qu'au début d'une étape : il suffit de la mesurer à ces instants.
         for instant in {start} | {p.start for p in overlapping if p.start > start}:
             taken = sum(self._steps[p.step].places for p in overlapping if p.start <= instant < p.end)
@@ -264,9 +291,9 @@ class _Generator:
     def _reserve(self, step: Step, placement: Placement) -> None:
         self.placed[step.id] = placement
         if placement.cook is not None:
-            self._by_cook[placement.cook].append(placement)
+            self._by_cook[placement.cook].add(placement)
         if step.appliance is not None:
-            self._by_appliance[step.appliance].append(placement)
+            self._by_appliance[step.appliance].add(placement)
 
     def _release(self, step: Step, placement: Placement) -> None:
         del self.placed[step.id]
@@ -276,10 +303,37 @@ class _Generator:
             self._by_appliance[step.appliance].remove(placement)
 
 
+class _Occupation:
+    """Les étapes posées sur un cuisinier ou un appareil, triées par début : chercher celles qui chevauchent
+    un créneau ne lit que celles qui commencent moins d'une plus longue étape avant lui."""
+
+    def __init__(self, longest: int) -> None:
+        self._longest = longest
+        self._starts: list[int] = []
+        self._placements: list[Placement] = []
+        self.minutes = 0
+
+    def __iter__(self) -> Iterator[Placement]:
+        return iter(self._placements)
+
+    def overlapping(self, start: int, end: int) -> list[Placement]:
+        low = bisect.bisect_right(self._starts, start - self._longest)
+        high = bisect.bisect_left(self._starts, end)
+        return [placement for placement in self._placements[low:high] if placement.end > start]
+
+    def add(self, placement: Placement) -> None:
+        index = bisect.bisect_right(self._starts, placement.start)
+        self._starts.insert(index, placement.start)
+        self._placements.insert(index, placement)
+        self.minutes += placement.end - placement.start
+
+    def remove(self, placement: Placement) -> None:
+        index = self._placements.index(placement, bisect.bisect_left(self._starts, placement.start))
+        del self._starts[index]
+        del self._placements[index]
+        self.minutes -= placement.end - placement.start
+
+
 def _is_dish(step: Step) -> bool:
     """Un plat : une étape de recette au four, à température ; le préchauffage n'en est pas un."""
     return step.appliance == OVEN and step.temperature is not None and step.label_code is None
-
-
-def _overlap(placement: Placement, start: int, end: int) -> bool:
-    return placement.start < end and start < placement.end

@@ -35,7 +35,7 @@ jobs:
       # Les tests `oasdiff` tournent dans le job `contrat`, qui installe le binaire figé.
       # `worksteal` : les deux tests schemathesis durent chacun près d'une minute et demie, les autres quelques
       # millisecondes ; un processus libre reprend le travail d'un autre.
-      - run: uv run pytest -m "not integration and not oasdiff" -q -n auto --dist worksteal
+      - run: uv run pytest -m "not integration and not oasdiff and not perf" -q -n auto --dist worksteal
       # On audite le verrou (`uv.lock`), pas l'environnement : le projet lui-même, installé en
       # mode éditable, n'existe pas sur PyPI et ferait échouer `--strict`.
       # Les quatre failles d'`orjson` 3.13.0, sans version corrigée : langgraph l'importe, rien ne l'appelle

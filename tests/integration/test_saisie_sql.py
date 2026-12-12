@@ -1,7 +1,8 @@
-"""La surface de droits de la saisie (0230) : `authenticated` lit, les autres n'ont rien, aucun rôle n'écrit.
+"""La surface de droits des données de la personne : la saisie (0230) et les habitudes (0241).
 
-Les écritures passent par des fonctions `security definer` (à venir) : un droit d'écriture sur ces tables
-laisserait un client Supabase encore ouvert noter un repas sans les verrous ni les gardes de ces fonctions.
+`authenticated` lit, les autres n'ont rien, aucun rôle n'écrit. Les écritures passent par des fonctions
+`security definer` : un droit d'écriture sur ces tables laisserait un client Supabase encore ouvert noter un
+repas ou enregistrer une habitude sans les verrous ni les contrôles de ces fonctions.
 """
 
 import psycopg
@@ -11,7 +12,7 @@ from _fabrique import Fabrique
 pytestmark = pytest.mark.integration
 
 Ligne = tuple[object, ...]
-TABLES = ["public.meal_entry", "public.meal_entry_line"]
+TABLES = ["public.meal_entry", "public.meal_entry_line", "public.habit", "public.habit_item"]
 ROLES = ["anon", "authenticated", "service_role", "popote_api", "popote_internal"]
 PRIVILEGES = ["select", "insert", "update", "delete", "truncate", "references", "trigger"]
 
