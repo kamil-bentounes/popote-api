@@ -406,6 +406,11 @@ def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert [o["id"] for o in reponse.json()["items"]] == [str(monde.virement), str(monde.operation)]
 
 
+def _mon_compte_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["owner"]["is_me"], reponse.json()["can_manage"]) == (True, True)
+
+
 def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
@@ -707,6 +712,17 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _push_essai_en_file(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 202
+    assert reponse.json() == {"state": "queued"}
+
+
+def _push_essai_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "abonnement_push_introuvable"
+    assert str(monde.abonnement) not in reponse.text
+
+
 def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     # `moi` a coupé le Budget (fixture `monde`).
     assert reponse.status_code == 200
@@ -869,6 +885,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/budget/operations"): Cas(
         lambda _: "/api/v1/budget/operations", _operations_chez_moi, _operations_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/budget/personal-accounts/{seat_id}/overview"): Cas(
+        lambda monde: f"/api/v1/budget/personal-accounts/{monde.place}/overview",
+        _mon_compte_chez_moi,
+        _budget_place_introuvable,
     ),
     ("GET", "/api/v1/budget/label-choices"): Cas(
         lambda monde: f"/api/v1/budget/label-choices?operation_id={monde.operation}",
@@ -1102,6 +1123,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_abonnement_retire,
         _push_abonnement_introuvable,
     ),
+    ("POST", "/api/v1/me/push-subscriptions/{id}/test-notifications"): Cas(
+        lambda monde: f"/api/v1/me/push-subscriptions/{monde.abonnement}/test-notifications",
+        _push_essai_en_file,
+        _push_essai_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/push-settings"): Cas(
         lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
     ),
@@ -1334,8 +1361,11 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
         mail_provider="local",
         **VAPID,
     )
-    # Ni réseau ni Auth : la matrice garde l'autorisation.
+    # Ni réseau ni Auth ni service de push : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    app.state.client_push = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
+    )
     monkeypatch.setattr(push_reglages, "DEFINITIONS", REGISTRE_AVEC_LE_BUDGET)
     return client_de(app)
 
