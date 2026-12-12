@@ -330,6 +330,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_leve_la_decision(uuid, uuid, timestamp with time zone)": set(),
     "public.budget_decide_le_manque(date, text, integer)": {"authenticated"},
     "public.budget_valide_le_point(date, integer)": {"authenticated"},
+    "private.budget_depenses_du_mois(uuid, date)": set(),
+    "public.budget_purge_les_operations(timestamp with time zone, integer)": {"service_role"},
+    "public.budget_efface_le_foyer_d_essai(uuid)": {"service_role"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
