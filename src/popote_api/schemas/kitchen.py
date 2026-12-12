@@ -87,10 +87,26 @@ class KitchenTimer(Sortie):
 
 class CookingEnd(Sortie):
     real_min: int = Field(
-        description="La durée réelle, du départ à la dernière étape finie, sans les pauses."
+        description=(
+            "La durée réelle, sans les pauses, du départ à la dernière étape finie ou à « Terminer quand "
+            "même »."
+        )
     )
     planned_min: int = Field(description="La durée que le plan courant prévoyait.")
     delta_min: int = Field(description="L'écart au plan : positif si la cuisine a duré plus longtemps.")
+
+
+class StepLeft(OtherCard):
+    recipe_ids: list[UUID]
+
+
+class ForcedFinishOffer(Sortie):
+    steps: list[StepLeft] = Field(
+        description="Les étapes non finies, passées comprises, dans l'ordre du plan."
+    )
+    recipe_ids: list[UUID] = Field(
+        description="Les recettes encore au menu qu'elles touchent, dans l'ordre du menu : « il est cuit ? »."
+    )
 
 
 class Kitchen(Sortie):
@@ -115,6 +131,12 @@ class Kitchen(Sortie):
     timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
     finished: CookingEnd | None = Field(
         description="« C'est cuit ! » : le bilan, une fois la dernière étape finie ; nul avant."
+    )
+    forced_finish: ForcedFinishOffer | None = Field(
+        description=(
+            "« Terminer quand même » : offert quand il reste des étapes non finies et que plus aucune n'est "
+            "en cours, ni carte d'un cuisinier ni plat au four ; nul sinon."
+        )
     )
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
 
@@ -156,3 +178,22 @@ class StepClaim(Entree):
 
 class StepClaimed(Sortie):
     step_id: str = Field(description="L'étape, désormais au cuisinier.")
+
+
+class ForcedFinish(Entree):
+    cooked: dict[UUID, bool] = Field(
+        max_length=8,
+        description=(
+            "Pour chaque recette de `forced_finish.recipe_ids`, ni plus ni moins : est-elle cuite ? Le menu "
+            "en a 8 au plus."
+        ),
+    )
+
+
+class SessionEnded(Sortie):
+    state: Literal["to_store", "stopped"] = Field(
+        description="`to_store` si une recette est cuite, `stopped` si aucune ne l'est."
+    )
+    finished: CookingEnd | None = Field(
+        description="Le bilan d'une session cuite ; nul pour une session arrêtée."
+    )

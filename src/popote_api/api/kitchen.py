@@ -8,7 +8,8 @@ serveur, qui change à chaque lecture, et `304`.
 Il rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour, que l'écran affiche sans
 relecture. `POST …/gesture-cancellations` annule un « Fait » par sa clé, dans
 `public.cuisiner_annule_un_fait` ; `POST …/steps/{step_id}/claims` prend une étape d'un autre cuisinier, dans
-`public.cuisiner_prend_une_etape`.
+`public.cuisiner_prend_une_etape` ; `POST …/forced-finishes` finit la cuisine sans les étapes qui restent,
+dans `public.cuisiner_termine_quand_meme`.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -16,16 +17,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
+from psycopg.types.json import Jsonb
 
 from popote_api.api.plans import NOT_FOUND
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.kitchen import (
+    ForcedFinish,
     Gesture,
     GestureCancellation,
     GestureCancelled,
     Kitchen,
+    SessionEnded,
     StepClaim,
     StepClaimed,
     StepDone,
@@ -40,6 +44,7 @@ KITCHEN: Final[LiteralString] = "select public.cuisiner_cuisine(%s, %s) as resul
 DONE: Final[LiteralString] = "select public.cuisiner_fait(%s, %s, %s, %s) as result"
 UNDO: Final[LiteralString] = "select public.cuisiner_annule_un_fait(%s, %s) as result"
 CLAIM: Final[LiteralString] = "select public.cuisiner_prend_une_etape(%s, %s, %s, %s) as result"
+FORCED_FINISH: Final[LiteralString] = "select public.cuisiner_termine_quand_meme(%s, %s) as result"
 FOREIGN_COOK: Final = Probleme(
     403,
     "geste_d_un_autre_compte",
@@ -252,6 +257,62 @@ async def post_cooking_step_claim(
                 409,
                 "session_etat_incompatible",
                 "Les gestes se font pendant la cuisson.",
+                extensions={"state": result["state"]},
+            )
+        case status:
+            raise _refused(status)
+
+
+@gestures_router.post(
+    "/{id}/forced-finishes",
+    operation_id="post_cooking_forced_finish",
+    summary="« Terminer quand même »",
+    description=(
+        "Finit la cuisine sans les étapes qui restent, quand la cuisine l'offre (`forced_finish`) : il reste "
+        "des étapes non finies, passées comprises, et plus aucune n'est en cours. `cooked` répond pour "
+        "chaque recette de `forced_finish.recipe_ids` : les cuites vont au rangement avec les recettes "
+        "finies, et si aucune ne l'est, la session est arrêtée, sans bilan. Le placard n'est pas débité. "
+        "`409 terminer_impossible` quand ce n'est pas offert, `409 recettes_a_revoir` pour des réponses qui "
+        "ne sont pas celles des recettes à demander, avec la cuisine à jour (`kitchen`) ; `409 "
+        "session_etat_incompatible` (avec `state`) hors de la cuisson ; `404 session_introuvable` hors du "
+        "foyer."
+    ),
+    response_model=SessionEnded,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cooking_forced_finish(
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    forced_finish: ForcedFinish,
+) -> SessionEnded:
+    cursor = member.personne.curseur
+    cooked = Jsonb({str(recipe_id): answer for recipe_id, answer in forced_finish.cooked.items()})
+    await cursor.execute(FORCED_FINISH, (session_id, cooked))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    match result["status"]:
+        case "ok":
+            return SessionEnded(state=result["state"], finished=result["finished"])
+        case "terminer_impossible":
+            raise Probleme(
+                409,
+                "terminer_impossible",
+                "Rien à terminer quand même : une étape est encore en cours, ou tout est fini.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, None)},
+            )
+        case "recettes_a_revoir":
+            raise Probleme(
+                409,
+                "recettes_a_revoir",
+                "Ce qui reste a changé : réponds pour les recettes de la cuisine à jour.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, None)},
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "La cuisine ne se termine que pendant la cuisson.",
                 extensions={"state": result["state"]},
             )
         case status:
