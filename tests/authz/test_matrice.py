@@ -73,6 +73,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     aliment: UUID  # un aliment du foyer de `moi`
+    plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
 
 
 @dataclass(frozen=True)
@@ -311,6 +312,37 @@ def _semaine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["me"] == str(monde.autre.id)
     assert str(monde.moi.id) not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _frigo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert [plat["dish_id"] for plat in reponse.json()["places"]["fridge"]["dishes"]] == [str(monde.plat)]
+
+
+def _frigo_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre frigo, vide, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["places"]["fridge"]["dishes"] == []
+    assert str(monde.plat) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _fiche_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["dish"]["dish_id"] == str(monde.plat)
+
+
+def _parts_choisies_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert len(reponse.json()["portions"]) == 1
+
+
+def _plat_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un plat d'un autre foyer se lit comme un plat inconnu, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "introuvable"
+    assert str(monde.plat) not in reponse.text
 
 
 def _yaourt_du_jour(monde: Monde) -> dict[str, Any]:
@@ -731,6 +763,17 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/week"): Cas(
         lambda _: "/api/v1/me/week", _semaine_chez_moi, _semaine_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/me/fridge"): Cas(
+        lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/dishes/{dish_id}"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}", _fiche_chez_moi, _plat_introuvable
+    ),
+    ("GET", "/api/v1/dishes/{dish_id}/selections"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/selections?gesture=eat&count=1",
+        _parts_choisies_chez_moi,
+        _plat_introuvable,
+    ),
     ("POST", "/api/v1/me/meal-entries"): Cas(
         lambda _: "/api/v1/me/meal-entries",
         _repas_note_chez_moi,
@@ -1077,6 +1120,13 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.foyer_id,),
     ).fetchone()
     assert aliment is not None
+    part = fabrique.admin.execute(
+        "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
+        " expires_at) values (%s, 'Chili', 340, 480, 31, 5, 40, 15, now() + interval '3 days')"
+        " returning dish_id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert part is not None
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1091,6 +1141,7 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         aliment=aliment[0],
+        plat=part[0],
     )
 
 

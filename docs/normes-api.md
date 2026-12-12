@@ -358,6 +358,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   ses `cards`, union par `kind`, `label` union par `code`), `bubble` (union par `kind`, six situations) et `fresh` : `cursor` est
   opaque (l'instant de la base encodé), à rendre tel quel en `fresh_cursor` au placement. Aucun texte rédigé ; de l'autre membre,
   ni ses jours marqués ni ses avis. `private.fin_du_repas` et `meal_schedule.meal_end` sont liés par `test_horaires_sql.py`.
+- **L'écran « Frigo » et la fiche d'un plat** (plan « Semaine et Frigo » W8c, `api/frigo.py`) : `GET /api/v1/me/fridge`
+  (`?arrival=take_out_reminder` à l'arrivée par le rappel), `GET /api/v1/dishes/{dish_id}` et
+  `GET /api/v1/dishes/{dish_id}/selections?gesture=&count=` (1 à 50). Toutes trois : `ETag` fort (sans `server_now` pour le frigo),
+  `304`, `no-store`, `403 aucun_foyer`. Une requête chacune (`public.frigo_etat`, `public.plat_detail`,
+  `public.selection_de_parts`, 0276), à l'heure de la base. `door` est la tuile « Frigo » d'« Aujourd'hui » (un seul calcul),
+  `bubble` une union par `kind`, l'urgence d'une part une union par `code`, `places` le frigo, le congélateur et le placard. Un plat
+  d'un autre foyer, inconnu ou sans part vivante : le même `404 introuvable`. Aucun texte rédigé.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
