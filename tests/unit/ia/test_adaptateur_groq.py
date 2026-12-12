@@ -22,6 +22,7 @@ from popote_api.ia.adaptateurs.base import (
     InvalidOutputError,
     Message,
     ModelError,
+    ModelRemovedError,
     RefusalError,
     Remaining,
     RequestError,
@@ -580,7 +581,8 @@ async def test_une_sortie_structuree_filtree_est_un_refus() -> None:
         (erreur(401), AccessDeniedError),
         (erreur(403), AccessDeniedError),
         (erreur(400), RequestError),
-        (erreur(404, "model_not_found"), RequestError),
+        (erreur(404, "model_not_found"), ModelRemovedError),
+        (erreur(400, "model_decommissioned"), ModelRemovedError),
         (erreur(413), RequestError),
         # Une requête plus grosse que la minute entière : un autre fournisseur la prendrait.
         (erreur(413, "rate_limit_exceeded", message="Request too large: tokens per minute"), TransientError),

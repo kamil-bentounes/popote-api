@@ -29,6 +29,7 @@ from popote_api.ia.adaptateurs.base import (
     Image,
     InputTooLongError,
     Message,
+    ModelRemovedError,
     NoBalanceError,
     RefusalError,
     Remaining,
@@ -49,6 +50,7 @@ from popote_api.ia.adaptateurs.base import (
     Usage,
     reply,
 )
+from popote_api.ia.alertes import Alert, AlertType
 from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import PayloadRefusedError
 from popote_api.ia.config import ProviderTier
@@ -154,6 +156,8 @@ class Magasin:
     )
     soldes_nuls: int = 0
     traces: list[CallTrace] = field(default_factory=list)
+    alertes: list[Alert] = field(default_factory=list)
+    surveillances: list[str] = field(default_factory=list)
     lectures_gardees: dict[tuple[UUID, str], CachedReading] = field(default_factory=dict)
     remplacees: list[str | None] = field(default_factory=list)
     validations: list[tuple[UUID, UUID, CacheToken]] = field(default_factory=list)
@@ -228,6 +232,12 @@ class Magasin:
 
     async def record(self, call: CallTrace) -> None:
         self.traces.append(call)
+
+    async def alert(self, alert: Alert) -> None:
+        self.alertes.append(alert)
+
+    async def watch(self, task: str) -> None:
+        self.surveillances.append(task)
 
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
         return self.lectures_gardees.get((household_id, key))
@@ -508,7 +518,7 @@ async def test_un_quota_du_jour_epuise_le_maillon_jusqu_a_la_remise_a_zero_et_re
     ]
 
 
-async def test_un_402_ferme_le_payant_et_repond_en_gratuit_en_mode_reduit(sortie: io.StringIO) -> None:
+async def test_un_402_ferme_le_payant_et_repond_en_gratuit_en_mode_reduit() -> None:
     modele = simule(fort=[NoBalanceError()], gratuit=[reply("Voilà.")])
     magasin = Magasin()
 
@@ -518,15 +528,12 @@ async def test_un_402_ferme_le_payant_et_repond_en_gratuit_en_mode_reduit(sortie
     assert appeles(modele) == [FORT, GRATUIT]
     assert PETIT not in magasin.reserves_de_maillon
     assert magasin.soldes_nuls == 1
-    assert [(alerte["ia_alert"], alerte["ia_tier"], alerte["level"]) for alerte in alertes(sortie)] == [
-        ("solde_nul", "gemini_payant", "CRITICAL")
-    ]
+    # L'alerte `solde_nul` est celle du solde mis à zéro : la surveillance de l'appel l'ouvre.
+    assert magasin.surveillances == ["repondre_outils"]
     assert magasin.tout_est_regle()
 
 
-async def test_une_cle_gratuite_refusee_retire_le_palier_et_le_payant_repond_dans_le_meme_appel(
-    sortie: io.StringIO,
-) -> None:
+async def test_une_cle_gratuite_refusee_retire_le_palier_et_le_payant_repond_dans_le_meme_appel() -> None:
     modele = simule(gratuit=[AccessDeniedError()], petit=[reply(PLAT)])
     magasin = Magasin()
 
@@ -537,14 +544,10 @@ async def test_une_cle_gratuite_refusee_retire_le_palier_et_le_payant_repond_dan
         (GRATUIT_31, LinkState.RETIRED, None, "acces_refuse"),
         (GRATUIT, LinkState.RETIRED, None, "acces_refuse"),
     ]
-    assert [(alerte["ia_alert"], alerte["ia_tier"], alerte["level"]) for alerte in alertes(sortie)] == [
-        ("acces_refuse", "gemini_gratuit", "ERROR")
-    ]
+    assert magasin.alertes == [Alert(AlertType.FREE_ACCESS_DENIED, "gemini_gratuit")]
 
 
-async def test_une_cle_payante_refusee_est_une_alerte_critique_et_ferme_le_palier_pour_l_appel(
-    sortie: io.StringIO,
-) -> None:
+async def test_une_cle_payante_refusee_est_une_alerte_et_ferme_le_palier_pour_l_appel() -> None:
     modele = simule(fort=[AccessDeniedError()], gratuit=[reply("Voilà.")])
     magasin = Magasin()
 
@@ -555,7 +558,38 @@ async def test_une_cle_payante_refusee_est_une_alerte_critique_et_ferme_le_palie
     assert {maillon for maillon, *_ in magasin.marques} == {
         lien for lien in CATALOGUE.links if lien.startswith("gemini_payant/")
     }
-    assert [alerte["level"] for alerte in alertes(sortie)] == ["CRITICAL"]
+    assert magasin.alertes == [Alert(AlertType.PAID_ACCESS_DENIED, "gemini_payant")]
+
+
+async def test_un_modele_retire_chez_le_fournisseur_retire_son_seul_maillon_et_l_appel_continue() -> None:
+    modele = simule(gratuit=[ModelRemovedError()], petit=[reply(PLAT)])
+    magasin = Magasin()
+
+    issue = servi(await routeur(modele, magasin).structure(demande(), Plat))
+
+    assert issue.link == PETIT
+    assert magasin.marques == [(GRATUIT, LinkState.RETIRED, None, "modele_retire")]
+    assert magasin.alertes == [Alert(AlertType.LINK_RETIRED, GRATUIT)]
+    assert magasin.trace.fallback_reason == "modele_retire"
+    assert magasin.tout_est_regle()
+
+
+async def test_chaque_appel_au_modele_est_surveille_apres_sa_trace() -> None:
+    modele = simule(gratuit=[reply(PLAT)])
+    magasin = Magasin()
+
+    await routeur(modele, magasin).structure(demande(), Plat)
+
+    assert magasin.surveillances == ["aider"]
+
+
+async def test_un_appel_qui_n_a_appele_aucun_modele_n_est_pas_surveille() -> None:
+    magasin = Magasin(coupes={"gemini_gratuit", "gemini_payant", "groq", "cloudflare"})
+
+    await routeur(simule(), magasin).structure(demande(), Plat)
+
+    assert magasin.trace.attempts == 0
+    assert magasin.surveillances == []
 
 
 async def test_un_maillon_retire_n_est_jamais_appele() -> None:

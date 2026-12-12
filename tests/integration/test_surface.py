@@ -45,6 +45,8 @@ TABLES = [
     # Le réglage de modèle et son journal (0315, I17d) : par des fonctions, sous la connexion de l'API.
     "public.ia_reglage_modele",
     "public.ia_reglage_journal",
+    # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
+    "public.ia_alerte",
 ]
 
 I7 = ", integer" * 7
@@ -471,6 +473,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_reglage_qui()": set(),
     "private.ia_reglage_tient(uuid)": set(),
     "private.ia_reglage_ecrit(uuid, uuid, text, jsonb)": set(),
+    # Les alertes (0316, I17g) : le routeur les lève et surveille ; le propriétaire seul recharge et remet.
+    "private.ia_alerte_leve(text, text, text)": {"popote_api"},
+    "private.ia_surveille(text)": {"popote_api"},
+    "private.ia_solde_evalue()": set(),
+    "private.ia_cout_evalue(text)": set(),
+    "private.ia_recharge(bigint)": set(),
+    "private.ia_remet_le_maillon(text)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
