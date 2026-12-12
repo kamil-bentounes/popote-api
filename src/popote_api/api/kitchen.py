@@ -6,7 +6,8 @@ serveur, qui change à chaque lecture, et `304`.
 
 `POST …/gestures` : le geste et sa clé s'écrivent dans `public.cuisiner_fait`, sous le verrou de la session.
 Il rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour, que l'écran affiche sans
-relecture.
+relecture. `POST …/gesture-cancellations` annule un « Fait » par sa clé, dans
+`public.cuisiner_annule_un_fait`.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -19,7 +20,7 @@ from popote_api.api.plans import NOT_FOUND
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
-from popote_api.schemas.kitchen import Gesture, Kitchen, StepDone
+from popote_api.schemas.kitchen import Gesture, GestureCancellation, GestureCancelled, Kitchen, StepDone
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
@@ -28,6 +29,7 @@ gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route
 
 KITCHEN: Final[LiteralString] = "select public.cuisiner_cuisine(%s, %s) as result"
 DONE: Final[LiteralString] = "select public.cuisiner_fait(%s, %s, %s, %s) as result"
+UNDO: Final[LiteralString] = "select public.cuisiner_annule_un_fait(%s, %s) as result"
 FOREIGN_COOK: Final = Probleme(
     403,
     "geste_d_un_autre_compte",
@@ -130,6 +132,57 @@ async def post_cooking_gesture(
             raise Probleme(
                 409, "identifiant_pris", "Cet identifiant désigne un autre geste : choisis-en un autre."
             )
+        case status:
+            raise _refused(status)
+
+
+@gestures_router.post(
+    "/{id}/gesture-cancellations",
+    operation_id="post_cooking_gesture_cancellation",
+    summary="Annuler un « Fait »",
+    description=(
+        "Remet à faire l'étape du « Fait » envoyé sous `key` par la personne et arrête les minuteurs des "
+        "étapes qu'il avait libérées, sans limite de temps. Une annulation rejouée rend le même accusé. "
+        "`409 annulation_impossible` dès qu'une étape qui en dépend est finie ou donnée à un cuisinier, même "
+        "pas commencée, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) "
+        "hors de la cuisson ; `403 geste_d_un_autre_compte` pour le geste d'une autre personne ; `404 "
+        "geste_introuvable` pour une clé qui n'est pas un « Fait » de la session ; `404 session_introuvable` "
+        "hors du foyer."
+    ),
+    response_model=GestureCancelled,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cooking_gesture_cancellation(
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    cancellation: GestureCancellation,
+) -> GestureCancelled:
+    cursor = member.personne.curseur
+    await cursor.execute(UNDO, (session_id, cancellation.key))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    match result["status"]:
+        case "ok":
+            return GestureCancelled(step_id=result["step_id"], cancelled_at=result["cancelled_at"])
+        case "annulation_impossible":
+            raise Probleme(
+                409,
+                "annulation_impossible",
+                "La suite a déjà été donnée : ce « Fait » ne s'annule plus.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, result["cook_id"])},
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "Les gestes se font pendant la cuisson.",
+                extensions={"state": result["state"]},
+            )
+        case "geste_introuvable":
+            raise Probleme(404, "geste_introuvable", "Aucun « Fait » de cette session sous cette clé.")
+        case "geste_d_un_autre_compte":
+            raise Probleme(403, "geste_d_un_autre_compte", "Ce « Fait » a été envoyé par une autre personne.")
         case status:
             raise _refused(status)
 

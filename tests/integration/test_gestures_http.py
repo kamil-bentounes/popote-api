@@ -1,4 +1,5 @@
-"""`POST /api/v1/cooking-sessions/{id}/gestures` de bout en bout : « Fait » (spec § 11.2, K11, A14).
+"""`POST /api/v1/cooking-sessions/{id}/gestures` et `…/gesture-cancellations` de bout en bout : « Fait » et
+son annulation (spec § 11.2, K11, A14).
 
 Le geste rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour. Données inventées ;
 chaque cas a son foyer neuf.
@@ -12,6 +13,7 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
+from test_kitchen_cards import step
 from test_kitchen_http import crew
 from test_plan_current_http import household_of
 from test_plan_jobs_http import WRITE
@@ -40,6 +42,25 @@ async def press(
         json={"key": str(key or uuid4()), "kind": "done", "target_id": target_id} | fields,
         headers=headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
     )
+
+
+async def cancel(
+    application: httpx.AsyncClient, headers: dict[str, str], session: UUID, body: dict[str, Any]
+) -> httpx.Response:
+    return await application.post(
+        f"/api/v1/cooking-sessions/{session}/gesture-cancellations",
+        json=body,
+        headers=headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
+    )
+
+
+async def pressed(
+    application: httpx.AsyncClient, headers: dict[str, str], session: UUID, **fields: Any
+) -> UUID:
+    key = uuid4()
+    response = await press(application, headers, session, fields.pop("target_id", "mine"), key=key, **fields)
+    assert response.status_code == 200, response.text
+    return key
 
 
 def step_state(fabrique: Fabrique, session: UUID, step_id: str) -> tuple[str, UUID | None]:
@@ -209,3 +230,104 @@ class TestRefusals:
 
         assert response.status_code == 400, response.text
         assert step_state(fabrique, session, "mine") == ("todo", None)
+
+
+class TestCancellation:
+    async def test_the_step_is_to_do_again_and_the_same_cancellation_answers_the_same(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        key = await pressed(application, headers, session)
+        before = datetime.now(UTC)
+
+        response = await cancel(application, headers, session, {"key": str(key)})
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["step_id"] == "mine"
+        assert (
+            before - timedelta(seconds=5) <= datetime.fromisoformat(body["cancelled_at"]) <= datetime.now(UTC)
+        )
+        assert step_state(fabrique, session, "mine") == ("todo", None)
+        again = await cancel(application, headers, session, {"key": str(key)})
+        assert (again.status_code, again.json()) == (200, body)
+
+    async def test_too_late_it_is_refused_with_the_kitchen_of_the_cook_of_the_step(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        # « après » attend la carte du cuisinier sans compte et devient la carte du membre.
+        session, _, headers, guest = crew(fabrique)
+        step(fabrique, session, "after", 0, 1, depends_on=("guest",))
+        step(fabrique, session, "guest_later", 4, 2)
+        key = await pressed(application, headers, session, target_id="guest", cook_id=str(guest))
+
+        response = await cancel(application, headers, session, {"key": str(key)})
+
+        assert response.status_code == 409, response.text
+        problem = response.json()
+        assert (problem["code"], problem["detail"]) == (
+            "annulation_impossible",
+            "La suite a déjà été donnée : ce « Fait » ne s'annule plus.",
+        )
+        assert problem["kitchen"]["current"]["step_id"] == "guest_later"
+        assert step_state(fabrique, session, "guest")[0] == "done"
+
+    async def test_a_paused_session_is_refused_with_its_state(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        key = await pressed(application, headers, session)
+        fabrique.admin.execute("update public.cook_session set state = 'paused' where id = %s", (session,))
+
+        response = await cancel(application, headers, session, {"key": str(key)})
+
+        assert response.status_code == 409, response.text
+        assert (response.json()["code"], response.json()["state"]) == ("session_etat_incompatible", "paused")
+
+    async def test_the_gesture_of_another_member_is_refused(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        key = await pressed(application, headers, session)
+        other = cookie(fabrique.session(fabrique.personne(household_of(fabrique, session)).id))
+
+        response = await cancel(application, other, session, {"key": str(key)})
+
+        assert response.status_code == 403, response.text
+        assert (response.json()["code"], response.json()["detail"]) == (
+            "geste_d_un_autre_compte",
+            "Ce « Fait » a été envoyé par une autre personne.",
+        )
+        assert step_state(fabrique, session, "mine")[0] == "done"
+
+    async def test_an_unknown_key_is_not_found(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+
+        response = await cancel(application, headers, session, {"key": str(uuid4())})
+
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "geste_introuvable"
+
+    async def test_a_session_of_another_household_is_not_found(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+        key = await pressed(application, headers, session)
+        stranger = cookie(fabrique.session(fabrique.personne(fabrique.foyer()).id))
+
+        response = await cancel(application, stranger, session, {"key": str(key)})
+
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "session_introuvable"
+
+    @pytest.mark.parametrize("body", [{}, {"key": str(uuid4()), "at": "2026-11-12T18:00:00Z"}])
+    async def test_a_malformed_cancellation_is_refused(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, body: dict[str, str]
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+
+        response = await cancel(application, headers, session, body)
+
+        assert response.status_code == 422, response.text

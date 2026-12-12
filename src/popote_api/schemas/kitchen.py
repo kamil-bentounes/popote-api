@@ -115,3 +115,12 @@ class Gesture(Entree):
 class StepDone(Sortie):
     step_id: str
     done_at: datetime = Field(description="L'heure du serveur au geste.")
+
+
+class GestureCancellation(Entree):
+    key: UUID = Field(description="La clé du « Fait » à annuler.")
+
+
+class GestureCancelled(Sortie):
+    step_id: str = Field(description="L'étape redevenue à faire.")
+    cancelled_at: datetime = Field(description="L'heure du serveur à l'annulation.")
