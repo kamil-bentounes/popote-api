@@ -149,9 +149,9 @@ CHARGEMENT: Final[tuple[LiteralString, ...]] = (
       from generate_series(1, %(historique)s) as jour
     """,
     """
-    insert into public.meal_entry_line (entry_id, extra_id, estimated, item_index)
+    insert into public.meal_entry_line (entry_id, extra_id, estimated)
     select md5(%(graine)s || ':saisie:' || jour)::uuid,
-           md5(%(graine)s || ':extra:' || jour || ':0:' || rang)::uuid, false, rang
+           md5(%(graine)s || ':extra:' || jour || ':0:' || rang)::uuid, false
       from generate_series(1, %(historique)s) as jour, generate_series(0, 1) as rang
     """,
     # Sans statistiques, le planificateur jugerait des tables vides ; elles s'annulent avec la transaction.
