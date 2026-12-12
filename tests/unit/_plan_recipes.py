@@ -80,6 +80,21 @@ def gratin(temperature: int = 185) -> Recipe:
     )
 
 
+def two_pots() -> Recipe:
+    """Un geste met deux casseroles en route ensemble ; chacune s'égoutte dès qu'elle est cuite."""
+    return Recipe(
+        "pasta",
+        2,
+        (
+            step(1, HANDS, 2),
+            step(2, ALONE, 10, appliance="plaques"),
+            step(3, ALONE, 10, appliance="plaques", depends_on=(1,)),
+            step(4, HANDS, 3, chained=True, depends_on=(2,)),
+            step(5, HANDS, 3, chained=True, depends_on=(3,)),
+        ),
+    )
+
+
 def bake(name: str, temperature: int | None, servings: int = 2) -> tuple[Recipe, int]:
     """Une préparation de 2 minutes, puis 10 minutes au four ; pour 2, une place."""
     recipe = Recipe(

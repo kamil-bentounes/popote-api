@@ -11,6 +11,8 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
 3. `search.search` essaie des ordres et des fusions, et garde le meilleur plan ; `validation.validate` juge le
    plan retenu et le plan d'un seul cuisinier. Un plan refusé lève `InvalidPlan` : une erreur, jamais un
    « aucun plan ».
+4. `exact.exact_plan` reprend les menus d'au plus six blocs : un plan plus court, ou la preuve qu'il n'y en
+   a pas.
 
 ## Ce que la recherche cherche
 
@@ -52,6 +54,31 @@ le même plan, quel que soit le processus.
 | `NOISE_SHARE` | 0,5 |
 
 Ce sont des valeurs de départ : la mesure du pire cas les fixe.
+
+## La recherche exacte
+
+Le générateur pose chaque bloc (des étapes reliées par des liens) d'un coup, au plus tôt. Il manque donc les
+plans où une étape attend une minute de plus pour laisser passer le geste d'un autre bloc : un seul
+cuisinier émince en 3 minutes pendant que le riz cuit, si la sortie du riz attend une minute ; posés au plus
+tôt, les deux blocs prennent 15 minutes au lieu de 13.
+
+Sur un menu d'au plus `MAX_BLOCKS` blocs, la recherche exacte essaie, sous chaque choix de fusions, chaque
+minute de début et chaque cuisinier de chaque étape, et fait juger chaque plan complet par `validate`. Elle
+coupe ce qui ne peut plus passer sous sa limite : le meilleur `leave` moins une minute, ou `HORIZON` quand
+la recherche n'a rien trouvé. Un budget de `UNITS` unités (un début et un cuisinier essayés, ou un plan
+jugé) la borne sans horloge.
+
+Sans plan, la réponse dit pourquoi :
+
+- `proved_impossible` : la recherche exacte a tout essayé, aucun plan ne tient en `HORIZON` minutes ;
+- `not_found` : elle s'est arrêtée au bout de son budget, ou le menu a plus de `MAX_BLOCKS` blocs. Ce n'est
+  jamais présenté comme une preuve.
+
+| Constante | Valeur |
+|---|---|
+| `MAX_BLOCKS` | 6 |
+| `HORIZON` | 120 minutes |
+| `UNITS` | 100 000 (environ 0,6 s) |
 
 ## Les bornes basses
 

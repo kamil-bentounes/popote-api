@@ -4,7 +4,7 @@ from dataclasses import replace
 from random import Random
 
 import pytest
-from _plan_recipes import ALONE, HANDS, bake, curry, gratin, lasagna, menus, step
+from _plan_recipes import ALONE, HANDS, bake, curry, gratin, lasagna, menus, step, two_pots
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -40,19 +40,7 @@ def test_criterion_13_the_example_menu_gets_a_valid_plan_shared_by_both_cooks() 
 
 
 def two_pots_drained_together(chain_gap: int, cooks: tuple[int, ...]) -> Instance:
-    """Un geste met deux casseroles en route ensemble ; chacune s'égoutte dès qu'elle est cuite."""
-    pasta = Recipe(
-        "pasta",
-        2,
-        (
-            step(1, HANDS, 2),
-            step(2, ALONE, 10, appliance="plaques"),
-            step(3, ALONE, 10, appliance="plaques", depends_on=(1,)),
-            step(4, HANDS, 3, chained=True, depends_on=(2,)),
-            step(5, HANDS, 3, chained=True, depends_on=(3,)),
-        ),
-    )
-    return retain([(pasta, 2)], cooks=cooks, appliances=KITCHEN, chain_gap=chain_gap)
+    return retain([(two_pots(), 2)], cooks=cooks, appliances=KITCHEN, chain_gap=chain_gap)
 
 
 @pytest.mark.parametrize(
