@@ -454,6 +454,17 @@ def _aliment_inconnu_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) 
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _habitude_dosee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Sans objectifs : les quantités habituelles.
+    assert reponse.status_code == 200
+    assert (reponse.json()["mode"], [i["quantity"] for i in reponse.json()["items"]]) == ("usual", [2])
+
+
+def _habitude_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "habitude_introuvable")
+    assert "yaourt" not in reponse.text.casefold()
+
+
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [r["id"] for r in reponse.json()["items"]] == [str(monde.regle)]
@@ -901,6 +912,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _aliment_inconnu_chez_un_autre_foyer,
         _mon_yaourt_rejoue,
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/habits/{habit_id}/dosage"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}/dosage",
+        _habitude_dosee_chez_moi,
+        _habitude_introuvable,
     ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer

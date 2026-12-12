@@ -1,18 +1,26 @@
-"""`/api/v1/me/habits` : les habitudes de la personne, et en enregistrer une (plan « Aujourd'hui », P6).
+"""`/api/v1/me/habits` : les habitudes de la personne, en enregistrer une, la doser (plan « Aujourd'hui »,
+P6).
 
 Une habitude est à la personne : la RLS de `habit` (0241) ne lui montre que les siennes, et la lecture le
 redit. `public.enregistre_une_habitude` (0241) juge chaque ligne selon son aliment et rend un statut ; la
 route en fait un `422` qui pointe la ligne en cause, ou un `409`, avant que `RouteIdempotente` garde la
-réponse.
+réponse. Le dosage lit ce que `public.dosage_d_une_habitude` (0242) rend et le calcule ici, sans base
+(`domain/dosage.py`), sur le jour de l'horloge de l'application.
 """
 
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 from psycopg import sql
+from pydantic import TypeAdapter
 
+from popote_api.domain.dosage import LigneHabitude, dose
+from popote_api.domain.moment import moment_de
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, ValeurRefusee, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.pagination import (
@@ -26,7 +34,21 @@ from popote_api.pagination import (
     ordre,
     parametres_de_page,
 )
-from popote_api.schemas.habitudes import Habit, HabitTaken, NewHabit, habitude_de_la_ligne
+from popote_api.schemas.aujourdhui import Gauge
+from popote_api.schemas.habitudes import (
+    PAS_DU_MODE,
+    DayAfter,
+    DosageTotals,
+    DosedItem,
+    Habit,
+    HabitDosage,
+    HabitTaken,
+    NewHabit,
+    PopoteResting,
+    RemainingBefore,
+    habitude_de_la_ligne,
+    unite_de_la_ligne,
+)
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
@@ -53,6 +75,8 @@ LIT_LES_HABITUDES: Final[LiteralString] = """
      where h.person_id = (select auth.uid())
 """
 ENREGISTRE: Final[LiteralString] = "select public.enregistre_une_habitude(%s, %s, %s, %s) as resultat"
+DOSE: Final[LiteralString] = "select public.dosage_d_une_habitude(%s, %s) as resultat"
+INSTANT: Final = TypeAdapter(datetime | None)
 
 HABITUDE_EXISTE: Final = "Vous avez déjà une habitude de ce nom, avec d'autres lignes."
 IDENTIFIANT_PRIS: Final = "Cet identifiant est déjà pris."
@@ -62,6 +86,12 @@ QUANTITE_HORS_DOMAINE: Final = (
     "Pour cet aliment : au gramme, un multiple de 5 de 5 à 200 ; à la pièce, de 1 à 20, 5 kg au plus."
 )
 ENERGIE_HORS_DOMAINE: Final = "Plus de 10 000 kcal en tout."
+HABITUDE_INTROUVABLE: Final = "Cette habitude n'existe pas."
+HABITUDE_OBSOLETE: Final = (
+    "Un aliment de cette habitude a été retiré, a changé d'unité ou de poids, ou la porte au-delà de "
+    "10 000 kcal : enregistrez-la de nouveau."
+)
+POPOTE_AU_REPOS: Final = "Popote se repose : pas de dosage pour l'instant."
 
 
 @router.get(
@@ -164,6 +194,121 @@ async def enregistre_une_habitude(corps: NewHabit, response: Response, membre: P
         case statut:
             msg = f"Statut inattendu de la base : {statut}."
             raise RuntimeError(msg)
+
+
+@router.get(
+    "/{habit_id}/dosage",
+    operation_id="get_my_habit_dosage",
+    summary="Doser une habitude",
+    description=(
+        "Les quantités de l'habitude ajustées au reste du jour (l'objectif d'énergie moins ce qui est noté), "
+        "sur le jour du serveur (`day`) : chaque ligne entre un pas et sa quantité habituelle, l'énergie au "
+        "plus près du reste sans le dépasser, à égalité la plus riche en protéines. Sans IA et sans rien "
+        "écrire ; les valeurs de l'aliment sont lues maintenant. `404 habitude_introuvable` pour une "
+        "habitude inconnue ou d'une autre personne (le même corps) ; `409 habitude_obsolete` quand un "
+        "aliment a été retiré, a changé d'unité ou de poids, ou que ses valeurs portent l'habitude "
+        "au-delà de 10 000 kcal ; `409 popote_au_repos` (avec `back_at`) quand Popote se repose, même "
+        "pour une habitude obsolète."
+    ),
+    response_model=HabitDosage,
+    responses={
+        409: {
+            "model": PopoteResting,
+            "description": (
+                "Un aliment a changé (`habitude_obsolete`), ou Popote se repose (`popote_au_repos`)."
+            ),
+        },
+        **reponses_erreur(403, 404, 422),
+    },
+)
+async def dose_une_habitude(habit_id: UUID, request: Request, membre: PersonneDuFoyer) -> HabitDosage:
+    jour = moment_de(request.app.state.horloge()).day
+    curseur = membre.personne.curseur
+    await curseur.execute(DOSE, (habit_id, jour))
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    resultat: dict[str, Any] = ligne["resultat"]
+    match resultat["status"]:
+        case "ok":
+            return _dosage(jour, resultat["items"], resultat["day"])
+        case "habitude_introuvable":
+            raise Probleme(404, "habitude_introuvable", HABITUDE_INTROUVABLE)
+        case "habitude_obsolete":
+            raise Probleme(409, "habitude_obsolete", HABITUDE_OBSOLETE)
+        case "popote_au_repos":
+            # Le même instant que `popote.back_at` de `/me/today`, écrit de la même façon.
+            retour = INSTANT.dump_python(INSTANT.validate_python(resultat["back_at"]), mode="json")
+            raise Probleme(409, "popote_au_repos", POPOTE_AU_REPOS, extensions={"back_at": retour})
+        case "aucun_foyer":
+            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+        case statut:
+            msg = f"Statut inattendu de la base : {statut}."
+            raise RuntimeError(msg)
+
+
+def _dosage(jour: date, items: Sequence[Mapping[str, Any]], journee: Mapping[str, Any]) -> HabitDosage:
+    """Le calcul sur ce que la base a lu ; la journée d'après s'arrondit une fois, depuis les sommes
+    exactes."""
+    lignes = [
+        LigneHabitude(
+            food_id=UUID(item["food_id"]),
+            name=item["name"],
+            unit=unite_de_la_ligne(item["mode"], item["unit_label"]),
+            mode=item["mode"],
+            usual_quantity=_decimal(item["usual_quantity"]),
+            unit_g=_decimal(item["unit_g"]),
+            kcal_100g=_decimal(item["kcal_100g"]),
+            protein_100g=_decimal(item["protein_100g"]),
+        )
+        for item in items
+    ]
+    objectifs: bool = journee["goals_set"]
+    reste = journee["energy_goal"] - journee["energy"] if objectifs else None
+    dosage = dose(lignes, reste)
+    return HabitDosage(
+        day=jour,
+        mode=dosage.mode,
+        fits=dosage.fits,
+        items=[
+            DosedItem(
+                food_id=item.line.food_id,
+                name=item.line.name,
+                unit=item.line.unit,
+                step=PAS_DU_MODE[item.line.mode],
+                usual_quantity=int(item.line.usual_quantity),
+                quantity=int(item.quantity),
+                kcal=item.kcal,
+                protein_g=float(item.protein_g),
+            )
+            for item in dosage.items
+        ],
+        totals=DosageTotals(kcal=dosage.total_kcal, protein_g=float(dosage.total_protein)),
+        day_after=DayAfter(
+            energy=Gauge(
+                value=_entier(_decimal(journee["energy_exact"]) + dosage.total_kcal),
+                goal=journee["energy_goal"],
+            ),
+            protein=Gauge(
+                value=_entier(_decimal(journee["protein_exact"]) + dosage.total_protein),
+                goal=journee["protein_goal"],
+            ),
+        ),
+        remaining_before=(
+            RemainingBefore(energy=reste, protein=journee["protein_goal"] - journee["protein"])
+            if reste is not None
+            else None
+        ),
+    )
+
+
+def _decimal(valeur: float) -> Decimal:
+    """Un nombre lu dans le `jsonb` : son texte le plus court est celui de la base."""
+    return Decimal(str(valeur))
+
+
+def _entier(valeur: Decimal) -> int:
+    """Demi vers le haut, comme `round` de Postgres qui arrondit la journée de `/me/today`."""
+    return int(valeur.quantize(Decimal(1), ROUND_HALF_UP))
 
 
 async def _lit_l_habitude(curseur: Curseur, habitude: UUID) -> Habit:

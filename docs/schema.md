@@ -689,3 +689,11 @@ de la première ligne fautive, `energie_hors_domaine`, `donnees_invalides`, `auc
 habitude à moi seulement, la garde dans `meal_entry.habit_id` (sans clé étrangère : la garde la fige) et, pour un repas
 noté, compte un usage (`times_used + 1`, `last_used_at`). `export_my_data()` rend les habitudes de la personne avec leurs
 lignes (`habits`). Retour arrière : en tête de la migration.
+
+`public.dosage_d_une_habitude(p_habit, p_day)` (0242, A10d) rend ce que le dosage lit, sans rien écrire : `aucun_foyer` ;
+`habitude_introuvable` (inconnue ou d'une autre personne) ; `popote_au_repos` avec `back_at` (`private.popote_disponible`) ;
+`habitude_obsolete` quand une ligne n'a plus son aliment dans mon foyer, qu'il a changé d'unité ou de poids depuis
+l'instantané, ou que des valeurs corrigées portent l'habitude au-delà de 10 000 kcal (la borne de l'enregistrement, qui
+garde le calcul court) ; sinon `{status: 'ok', items, day}` : les lignes dans l'ordre avec `kcal_100g` et
+`protein_100g` de l'aliment maintenant, et la journée de `private.journee_de` (`p_day` nul : `22023`). `security definer`
+(`private` est fermé aux clients), exécutable par `authenticated` seul. Retour arrière : en tête de la migration.

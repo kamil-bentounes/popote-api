@@ -399,6 +399,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `/items` au-delà de 10 000 kcal). `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris aux mêmes lignes (l'existante) ;
   `409 habitude_existe` qui porte l'existante (`habit`) ; `409 identifiant_deja_utilise`, le même pour l'`id` d'une autre
   personne. **Écart écrit** : pas de `Location`, une habitude se relit dans la liste.
+- **Le dosage d'une habitude** (parcours « Aujourd'hui » A10d, `api/habitudes.py`) : `GET /api/v1/me/habits/{habit_id}/dosage`
+  calcule sans IA ni écriture (`domain/dosage.py`) sur le jour du serveur, rendu dans `day`, ce que
+  `public.dosage_d_une_habitude` (0242) lit : les lignes avec les valeurs de l'aliment maintenant, la journée et les objectifs.
+  `{day, mode, fits, items: [{food_id, name, unit, step, usual_quantity, quantity, kcal, protein_g}], totals: {kcal,
+  protein_g}, day_after: {energy, protein}, remaining_before}` : `day_after` (`{value, goal}`) s'arrondit une fois depuis les
+  sommes exactes, comme `/me/today` ; `remaining_before` (`{energy, protein}`) est nul sans objectifs. `404
+  habitude_introuvable`, le même pour l'habitude d'une autre personne ; `409 habitude_obsolete` quand un aliment a été retiré
+  ou a changé d'unité ou de poids, ou que ses valeurs portent l'habitude au-delà de 10 000 kcal ; `409 popote_au_repos` avec
+  `back_at` quand Popote se repose, même pour une habitude obsolète.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
