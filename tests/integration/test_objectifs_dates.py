@@ -384,3 +384,21 @@ def test_le_journal_des_changements_part_avec_le_compte(fabrique: Fabrique) -> N
     assert fabrique.admin.execute(
         "select col from private.efface_registre where tab = 'public.goal_change'::regclass"
     ).fetchall() == [("person_id",)]
+
+
+def test_l_export_rend_ses_changements_et_seulement_les_siens(foyer: Foyer) -> None:
+    premier, second = uuid4(), uuid4()
+    regle(foyer.sam, a_paris(JOUR, 8), 2000, 120, JOUR, premier)
+    regle(foyer.sam, a_paris(JOUR, 9), 2100, 125, LENDEMAIN, second)
+    regle(foyer.lea, a_paris(JOUR, 8), 1800, 100, JOUR)
+
+    with comme(foyer.sam, a_paris(JOUR, 10)) as cx:
+        export = cx.execute("select public.export_my_data()").fetchone()
+    assert export is not None
+    assert [
+        (c["id"], c["effective_on"], c["energy_kcal"], c["protein_g"], c["replaced_by"])
+        for c in export[0]["goal_changes"]
+    ] == [
+        (str(premier), JOUR.isoformat(), 2000, 120, None),
+        (str(second), LENDEMAIN.isoformat(), 2100, 125, None),
+    ]
