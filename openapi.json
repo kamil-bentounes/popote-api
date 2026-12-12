@@ -2508,6 +2508,29 @@
         "title": "DefiDeCle",
         "type": "object"
       },
+      "DepartDuFoyer": {
+        "description": "Le départ de la personne : son compte reste 30 jours, puis s'efface.",
+        "properties": {
+          "left_at": {
+            "description": "L'instant du départ.",
+            "format": "date-time",
+            "title": "Left At",
+            "type": "string"
+          },
+          "scheduled_deletion_at": {
+            "description": "L'effacement prévu du compte : 720 heures après le départ.",
+            "format": "date-time",
+            "title": "Scheduled Deletion At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "left_at",
+          "scheduled_deletion_at"
+        ],
+        "title": "DepartDuFoyer",
+        "type": "object"
+      },
       "DiscardThawed": {
         "properties": {
           "dish_short_name": {
@@ -4427,19 +4450,23 @@
                 "type": "null"
               }
             ],
-            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+            "description": "Après un départ du foyer : son instant ; absent dans un foyer.",
             "title": "Left Household At"
           },
           "left_reason": {
             "anyOf": [
               {
+                "enum": [
+                  "left",
+                  "removed"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+            "description": "Après un départ du foyer : `left` (partie d'elle-même) ou `removed` (retirée) ; absent dans un foyer.",
             "title": "Left Reason"
           },
           "other_member_first_name": {
@@ -4451,7 +4478,7 @@
                 "type": "null"
               }
             ],
-            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+            "description": "Après un départ du foyer : le prénom de la personne restée, lu à la volée ; absent dans un foyer, si elle a quitté Popote depuis, ou si son prénom est vide.",
             "title": "Other Member First Name"
           },
           "role": {
@@ -4480,7 +4507,7 @@
                 "type": "null"
               }
             ],
-            "description": "Réservé : rempli quand la sortie du foyer existe (0.4ter F3) ; absent d'ici là.",
+            "description": "Après un départ du foyer : l'effacement prévu du compte ; absent dans un foyer.",
             "title": "Scheduled Deletion At"
           }
         },
@@ -4489,7 +4516,11 @@
           "email",
           "display_name",
           "household",
-          "role"
+          "role",
+          "scheduled_deletion_at",
+          "left_household_at",
+          "left_reason",
+          "other_member_first_name"
         ],
         "title": "Moi",
         "type": "object"
@@ -19194,7 +19225,7 @@
                 }
               }
             },
-            "description": "La personne, son adresse et son foyer.",
+            "description": "La personne, son adresse, son foyer, et sa sortie du foyer si elle en est partie.",
             "headers": {
               "ETag": {
                 "description": "Empreinte du contenu (fort).",
@@ -19710,6 +19741,233 @@
         "summary": "L'état du Budget : l'écran, la bulle, la tuile",
         "tags": [
           "budget"
+        ]
+      }
+    },
+    "/api/v1/me/household-departure": {
+      "post": {
+        "description": "Exige un foyer (`403 aucun_foyer`, vérifié avant la preuve), puis une réauthentification de moins de 5 minutes (`403 reauthentification_requise`). La personne sort du foyer : ses liens d'invitation sont révoqués, une copie de ses données est gardée, le rôle de responsable passe à la personne restée, prévenue par mail après la réponse. Son compte, ses sessions et ses clés restent 30 jours, puis s'effacent (`scheduled_deletion_at`) ; `GET /me` montre alors la sortie. Seule dans le foyer : `409 seule_dans_le_foyer`, rien ne change (elle supprime son compte). Sans `Idempotency-Key` : rejouer rend `403 aucun_foyer`.",
+        "operationId": "leave_my_household",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartDuFoyer"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Quitter mon foyer",
+        "tags": [
+          "foyer"
         ]
       }
     },

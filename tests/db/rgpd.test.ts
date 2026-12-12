@@ -76,6 +76,8 @@ describe('RGPD', () => {
       budget_bank_connection: 'budget_bank_connections', budget_bank_authorization: 'budget_bank_authorizations',
       // Les opérations lues (0176)
       budget_operation: 'budget_operations',
+      // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
+      budget_advance: 'budget_advances',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
       // La semaine (0271)
