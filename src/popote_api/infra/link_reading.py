@@ -297,7 +297,8 @@ async def _read_robots(response: httpx.Response) -> RobotsRules:
     if not response.is_success:
         raise LinkRefused(Reason.ROBOTS)
     text = (await _read_body(response, MAX_ROBOTS_SIZE)).decode("utf-8-sig", errors="replace")
-    return parse_robots(text, ROBOTS_AGENT)
+    # Hors de la boucle, comme la lecture des règles : 500 Kio de règles coûtent des centièmes de seconde.
+    return await asyncio.to_thread(parse_robots, text, ROBOTS_AGENT)
 
 
 async def _read_body(response: httpx.Response, max_size: int) -> bytes:
