@@ -708,6 +708,28 @@ la recette si elle a une photo, `portion_id`) vient de la barquette, ou pour `ot
 `other_ate_planned` (`first_name`) est le seul fait de l'autre membre : quand mon plat est prévu, il a mangé à ce repas la
 même recette, ou sans recette le même libellé. Retour arrière : en tête de la migration.
 
+## La semaine en une lecture (migration 0274, Semaine et Frigo W7b)
+
+`public.semaine_etat()` rend tout l'écran « Semaine » en un `jsonb` de codes, de nombres et de noms de plats, par une seule
+requête, avec les mêmes gardes que `aujourdhui_etat` : `security definer`, `authenticated` **seul**, bornée à `auth.uid()`
+et à son foyer, nulle sans l'un ou l'autre, l'instant de `public.maintenant()` (rendu dans `server_now`).
+
+- `people` : les membres, `color_slot` = rang d'arrivée dans le foyer (l'ordre des cases et des cartes).
+- `days` : 14 jours, de 7 jours avant aujourd'hui à 6 jours après ; `marked` : **mon** jour marqué « je ne note pas ce
+  jour ». Chaque repas (`lunch`, `dinner`) dit s'il est passé (`private.fin_du_repas`), ses cases (une par membre, d'après
+  `private.repas_effectifs` : `state`, `version`, `needs_noting`, `plan`, `set_by`, `skipped`) et ses cartes : les membres
+  qui mangent le même plat avec la même étiquette font une carte (`from_other` : ceux dont la part a été dressée pour un
+  autre). Étiquette : `eaten`, sinon pour une part congelée `to_take_out` (la veille) ou `still_frozen` (aujourd'hui),
+  sinon `eat_today` (dernier jour, repas d'aujourd'hui pas passé), sinon `taken_out` (sortie).
+- `fresh` : les parts vivantes, pas à jeter, créées depuis `placement_state.answered_at` (toutes sans réponse), réservées
+  ou non ; `cursor` est l'instant de la plus récente, brut (la route le rend opaque).
+- `bubble` : la première qui s'applique de `part_taken` (mes avis non lus dont le repas est encore vide, avec une part
+  libre à proposer, du même plat d'abord, puis du frigo, puis la plus pressée, qui tienne jusqu'au premier repas perdu),
+  `fresh_portions`, `unplaced_portions` (le plat du frigo, libre et bon, le plus pressé dont le dernier jour tombe avant
+  aujourd'hui + 6), `uncaught_meals` (`private.repas_a_rattraper`), `empty_meal_ahead` (mon premier repas à remplir vide,
+  d'ici demain soir) et `all_set` (mon prochain repas prévu ; `covered_until`, le dernier repas couvert avant le premier
+  vide). `valid_until` (le prochain changement d'horaire) est calculé par la route. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
@@ -832,3 +854,22 @@ l'instantané, ou que des valeurs corrigées portent l'habitude au-delà de 10 0
 garde le calcul court) ; sinon `{status: 'ok', items, day}` : les lignes dans l'ordre avec `kcal_100g` et
 `protein_100g` de l'aliment maintenant, et la journée de `private.journee_de` (`p_day` nul : `22023`). `security definer`
 (`private` est fermé aux clients), exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Ce que l'assistant lit : la journée, la semaine, le contexte (migration 0320, socle 0.5 IA I5a)
+
+Trois lectures `security invoker`, `search_path = public, pg_temp`, exécutables par `authenticated` **seul**, que les outils de
+l'assistant appellent sous la session de la personne. Aucune ne prend de personne : c'est `auth.uid()`, dans son foyer
+courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni montant ; un libellé sort tel quel, tronqué à
+80 caractères, et c'est au code de le délimiter.
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
+| `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
+| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total`. |
+
+Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
+passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni son jour « pas noté ». Le filtre
+`user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Projection provisoire :
+I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
+de la migration.
