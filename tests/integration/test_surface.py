@@ -34,6 +34,7 @@ TABLES = [
     "public.account_departure_archive",
     "public.depart_passe",
     "private.push_passe",
+    "private.budget_reveil_passe",
 ]
 
 I7 = ", integer" * 7
@@ -288,6 +289,17 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_garde_le_titulaire()": set(),
     "private.budget_virements_lus(uuid, date, uuid, date, date)": set(),
     "private.budget_etat_calcule(uuid, uuid, timestamptz)": set(),
+    # Les lectures planifiées et la file de fermeture (0204) : la passe les appelle en service.
+    "private.budget_creneau(timestamptz)": set(),
+    "private.budget_lectures_dues(timestamptz)": set(),
+    "private.budget_travail_du_depuis(timestamptz)": set(),
+    "private.budget_reveille_la_lecture()": set(),
+    "private.budget_purge_la_banque()": set(),
+    "public.budget_lectures_du_jour(timestamptz, integer)": {"service_role"},
+    "public.budget_prend_les_fermetures(timestamptz, integer)": {"service_role"},
+    "public.budget_note_la_fermeture(uuid, boolean, timestamptz)": {"service_role"},
+    "public.budget_bilan_des_lectures(timestamptz)": {"service_role"},
+    "public.budget_etat_du_reveil(timestamptz)": {"service_role"},
     "private.etat_monde_budget(uuid, uuid, timestamptz, date, text)": set(),
     "private.budget_change_l_autre(uuid, jsonb, jsonb, uuid)": set(),
     "public.budget_etat()": {"authenticated"},
