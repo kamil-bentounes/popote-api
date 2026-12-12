@@ -18,7 +18,7 @@ AUTH = "A" * 22
 ROLES = ("anon", "authenticated", "service_role", "popote_api", "popote_internal")
 COLONNES = {
     "id", "subscription_id", "person_id", "kind", "dedupe_key", "state", "send_at", "deadline_at", "attempts",
-    "next_attempt_at", "claimed_until", "provider_status", "created_at", "sent_at",
+    "next_attempt_at", "claimed_until", "provider_status", "created_at", "sent_at", "ended_at",
 }  # fmt: skip
 
 
