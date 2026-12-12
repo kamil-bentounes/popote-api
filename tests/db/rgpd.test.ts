@@ -96,6 +96,9 @@ describe('RGPD', () => {
       // Le réglage de modèle (0315) : un préréglage, des noms de modèle et le journal de qui les a changés ;
       // il ne se lit que par l'API, et sa section d'export se décide avec `assistant_usage` (I11b).
       .filter(t => !['ia_reglage_modele', 'ia_reglage_journal'].includes(t))
+      // Les fils de l'assistant (0317) : la section `assistant_fils` de `GET /me/export`, servie par l'API, les
+      // exportera avec leurs tours et leurs blocs (plan 0.5 IA, I11b).
+      .filter(t => t !== 'ia_fil')
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])
