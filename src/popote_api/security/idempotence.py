@@ -1,4 +1,4 @@
-"""L'idempotence des `POST` d'une personne connectée (spec § 3.5).
+"""L'idempotence des `POST`, `PATCH` et `PUT` d'une personne connectée (spec § 3.5).
 
 Brouillon IETF `draft-ietf-httpapi-idempotency-key-header-08` (dernière version au 12/11/2026). Une route qui
 crée ou déclenche un effet que le client peut renvoyer se déclare sur un routeur de cette classe :
@@ -6,8 +6,10 @@ crée ou déclenche un effet que le client peut renvoyer se déclare sur un rout
     routeur = APIRouter(prefix="/depenses", route_class=RouteIdempotente)
 
 et ne change pas d'une ligne : le `POST` exige alors l'en-tête `Idempotency-Key`, et son effet et la réponse
-gardée partagent UNE transaction, celle de la personne (`Base.session`). Les routes qui ne sont ni `POST` ni
-`PATCH` d'un tel routeur restent ce qu'elles sont.
+gardée partagent UNE transaction, celle de la personne (`Base.session`). Le `PUT` aussi : il est idempotent
+par nature (RFC 9110 § 9.2.2), mais un rejeu derrière `If-Match` se heurterait à la version qu'il vient
+d'écrire ; la clé lui rend la même réponse. Les lectures et les `DELETE` d'un tel routeur restent ce qu'ils
+sont.
 
 Un envoi, dans l'ordre :
   - pas d'en-tête, ou mal formé : `400 cle_idempotence_manquante` / `cle_idempotence_invalide` ;
@@ -43,7 +45,7 @@ journal = logging.getLogger(__name__)
 
 NOM_DE_L_EN_TETE: Final = "Idempotency-Key"
 LONGUEUR_MAX_DE_LA_CLE: Final = 255
-METHODES_A_CLE: Final = frozenset({"POST", "PATCH"})
+METHODES_A_CLE: Final = frozenset({"POST", "PATCH", "PUT"})
 # Ce qui se rejoue d'une réponse, avec son statut et son corps : rien d'autre (jamais un `set-cookie`).
 EN_TETES_REJOUES: Final = ("content-type", "location", "etag")
 # La table borne le corps à 64 Kio : une route idempotente rend un accusé de création, pas une liste.
@@ -237,7 +239,7 @@ async def garde_la_reponse(
 
 
 class RouteIdempotente(APIRoute):
-    """Une route dont le `POST` (ou `PATCH`) exige `Idempotency-Key` et garde sa réponse 24 h.
+    """Une route dont le `POST`, `PATCH` ou `PUT` exige `Idempotency-Key` et garde sa réponse 24 h.
 
     Une route dont la réponse porte un secret rendu une seule fois (un jeton) se déclare avec `avec` :
 
@@ -248,6 +250,7 @@ class RouteIdempotente(APIRoute):
     """
 
     champs_secrets: tuple[str, ...] = ()
+    methodes_a_cle: frozenset[str] = METHODES_A_CLE
 
     @classmethod
     def avec(cls, *, champs_secrets: tuple[str, ...]) -> type["RouteIdempotente"]:
@@ -259,11 +262,12 @@ class RouteIdempotente(APIRoute):
 
     def __init__(self, path: str, endpoint: Callable[..., Any], **options: Any) -> None:
         methodes = {m.upper() for m in options.get("methods") or ()}
-        self._a_une_cle = bool(METHODES_A_CLE & methodes)
-        if self._a_une_cle and methodes - METHODES_A_CLE:
+        self._a_une_cle = bool(self.methodes_a_cle & methodes)
+        if self._a_une_cle and methodes - self.methodes_a_cle:
             # Le contrat et la dépendance valent pour la route entière : une méthode sûre y exigerait la clé.
             msg = (
-                f"{path} : une route idempotente ne porte que des méthodes à clé ({sorted(METHODES_A_CLE)})."
+                f"{path} : une route idempotente ne porte que des méthodes à clé"
+                f" ({sorted(self.methodes_a_cle)})."
             )
             raise ValueError(msg)
         if self._a_une_cle:
@@ -294,3 +298,13 @@ class RouteIdempotente(APIRoute):
             return reponse
 
         return gestionnaire_idempotent
+
+
+class RouteIdempotenteSaufPut(RouteIdempotente):
+    """Les routeurs dont un `PUT` a été publié sans clé : leur `POST` et leur `PATCH` la gardent.
+
+    Le front envoie ces `PUT` sans `Idempotency-Key` ; les y obliger casserait l'appli en ligne. Le garde de
+    `tests/unit/test_posts_idempotents.py` en tient la liste fermée : un `PUT` neuf ne s'y ajoute pas.
+    """
+
+    methodes_a_cle = METHODES_A_CLE - {"PUT"}
