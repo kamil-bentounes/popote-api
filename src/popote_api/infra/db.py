@@ -1,4 +1,4 @@
-"""Accès à Postgres : deux pools et deux contextes (spec § 5.1, § 8.2).
+"""Accès à Postgres : trois pools et leurs contextes (spec § 5.1, § 8.2 ; plan 0.5 IA pour le troisième).
 
 - `Base.personne(id)` : pool `popote_api`, `set local role authenticated`, identité de la personne.
 - `Base.session(empreinte)` : le contexte « personne » d'une requête portée par une session. Lit la session
@@ -11,6 +11,8 @@
   vérification d'un mot de passe (liste fermée).
 - `Base.service()` : pool `popote_internal`, `set local role service_role`. Réservé aux routes internes,
   à l'invitation et aux purges (liste fermée).
+- `Base.graphe()` : un troisième pool `popote_api`, celui des points de contrôle de l'assistant, que le
+  checkpointer de LangGraph emprunte lui-même ; aucune identité n'y est posée (`ia/memoire.py` seul).
 
 Chaque contexte est UNE transaction, ouverte dans le bon rôle : `commit` en sortie normale, `rollback` sur
 exception ou annulation. Tout ce qui est posé (rôle, identité, délais) l'est par `set local` ou
@@ -40,7 +42,10 @@ DELAI_TOTAL_S = 3  # connexion et requête de la sonde comprises
 DUREE_DU_CACHE_S = 5.0
 ATTENTE_D_UNE_CONNEXION_S = 2.0  # au-delà : PoolTimeout, que la frontière rend en 503 base_indisponible
 DELAI_DE_CONNEXION_S = 5
-TAILLE_MAX_API = 5
+# Les routes, dont les outils d'un tour de l'assistant (deux au plus) ; le pool des points de contrôle est à
+# part. 8 + 3 + 2 = 13 connexions par instance (plan 0.5 IA, budget à mesurer en I16).
+TAILLE_MAX_API = 8
+TAILLE_MAX_GRAPHE = 3
 TAILLE_MAX_INTERNE = 2
 
 # Lit une vraie table, c'est ce qui garde le projet Supabase éveillé (spec § 3.11). `instance_setting` :
@@ -177,13 +182,21 @@ def cree_pool(dsn: str, taille_max: int, attente_s: float = ATTENTE_D_UNE_CONNEX
 
 
 class Base:
-    """Les deux pools et les deux contextes. Une instance par application, fermée à l'arrêt."""
+    """Les pools et leurs contextes. Une instance par application, fermée à l'arrêt."""
 
-    def __init__(self, api: Pool | None, interne: Pool | None, *, emetteur: str | None = None) -> None:
+    def __init__(
+        self,
+        api: Pool | None,
+        interne: Pool | None,
+        *,
+        emetteur: str | None = None,
+        graphe: Pool | None = None,
+    ) -> None:
         for nom in JOURNAUX_A_FILTRER:
             logging.getLogger(nom).addFilter(FILTRE_DU_POOL)  # sans doublon : même instance
         self._api = api
         self._interne = interne
+        self._graphe = graphe
         self._emetteur = emetteur
 
     @classmethod
@@ -192,6 +205,7 @@ class Base:
             cree_pool(dsn_api, TAILLE_MAX_API) if dsn_api else None,
             cree_pool(dsn_interne, TAILLE_MAX_INTERNE) if dsn_interne else None,
             emetteur=emetteur,
+            graphe=cree_pool(dsn_api, TAILLE_MAX_GRAPHE) if dsn_api else None,
         )
 
     @property
@@ -200,12 +214,12 @@ class Base:
 
     async def ouvre(self) -> None:
         """Ouvre les pools : `wait=False` ne bloque jamais, et `min_size=0` n'ouvre aucune connexion."""
-        for pool in (self._api, self._interne):
+        for pool in (self._api, self._interne, self._graphe):
             if pool is not None:
                 await pool.open(wait=False)
 
     async def ferme(self) -> None:
-        for pool in (self._api, self._interne):
+        for pool in (self._api, self._interne, self._graphe):
             if pool is not None:
                 await pool.close()
 
@@ -238,6 +252,15 @@ class Base:
         """Une transaction `service_role`. Seul le code de la liste fermée l'appelle."""
         revendications = {"role": "service_role"}
         return _contexte(self._interne, PREAMBULE_SERVICE, revendications, ServiceIndisponibleError())
+
+    def graphe(self) -> Pool:
+        """Le pool des points de contrôle de l'assistant. Seule `ia/memoire.py` le prend.
+
+        Ni rôle emprunté ni identité : l'appartenance d'un fil est prouvée par `ia_fil`, pas par ce pool.
+        """
+        if self._graphe is None:
+            raise BaseIndisponibleError
+        return self._graphe
 
     async def repond(self) -> bool:
         """Vrai si la table de référence rend une ligne ; la ligne n'est ni gardée ni journalisée."""

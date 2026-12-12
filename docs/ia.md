@@ -303,7 +303,7 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **Le checkpointer** : l'`AsyncPostgresSaver` officiel, en mode pipeline, derrière Supavisor en mode
   transaction (`prepare_threshold=None` ; la preuve : `docs/preuves-0.5.md`). Ses tables sont créées par
   migration, jamais par `setup()` : le rôle de l'API ne crée rien. Le `thread_id` (`<fil>.<génération>`) est
-  construit par le serveur après avoir lu le fil sous la RLS de la personne.
+  construit par le serveur, une fois le fil prouvé à la personne et au foyer de la session.
 - **Le bail** : `private.ia_ouvre_tour` prend le fil par compare-and-swap (`en_cours`, un jeton neuf, 90
   secondes) ; l'API le renouvelle (`ia_renouvelle_le_bail`) et présente le jeton à chaque écriture du tour. Le
   verrou est obligatoire : deux reprises simultanées d'un même point écriraient deux fois. Un fil tenu rend
@@ -320,6 +320,33 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   lots de 200 fils, en sautant les fils tenus). Aucune fonction d'ici ne valide un bloc.
 - **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
   bloc. Un fil d'une autre personne, d'un autre foyer ou échu est introuvable.
+
+## La mémoire et le fil
+
+`ia/memoire.py` et `ia/fil.py` (I7a) font tourner un graphe sur cet état.
+
+- **Le pool** : les points de contrôle ont leur pool, `Base.graphe()` (rôle `popote_api`, 3 connexions, sans
+  identité ni rôle emprunté), que seule la mémoire prend (`test_architecture.py`). Le pool des routes passe à
+  8 connexions pour les outils d'un tour : 8 + 3 + 2 = 13 par instance, à mesurer en I16. Une `Memory` sert un
+  tour : le saver sérialise ses accès derrière un verrou à lui.
+- **La propriété** : `private.ia_ouvre_tour` la prouve dans la transaction du compare-and-swap
+  (`ia_fil_du_membre` : la personne et le foyer de la session, un fil non échu). Une lecture préalable sous
+  `base.personne()` n'ajouterait rien qu'une transaction. Un fil d'un autre est `404 fil_introuvable`, un fil
+  tenu `409 fil_occupe`, un `turn_id` réutilisé avec un autre message `422 cle_idempotence_reutilisee`.
+- **L'identité dans le graphe** : sous les clés `__personne` et `__foyer` de la configuration, que LangGraph ne
+  recopie pas dans `checkpoints.metadata`. La sérialisation est stricte (`allowed_msgpack_modules=None`) : un
+  type hors de la liste blanche revient en dictionnaire, jamais en objet.
+- **La durabilité** : `durability="sync"`, chaque pas est en base avant le suivant ; un conteneur tué en plein
+  nœud laisse le pas précédent.
+- **Le bail** : `holding_the_lease` le renouvelle toutes les 30 secondes ; un renouvellement refusé annule le
+  tour (`LeaseLostError`), une panne de renouvellement attend le suivant. `finish_turn` ferme avec la réponse
+  et le dernier point de la génération ; un jeton qui n'est plus celui du fil ne ferme rien.
+- **La génération suivante** repart d'une copie du dernier point complet (`seed`, même identifiant de point).
+  Si cette préparation échoue, le tour est fermé `interrompu` (`panne`) au lieu de tenir le fil 90 secondes.
+- **L'élagage** part de l'ouverture du tour qui suit un tour complet, sous son bail, et jamais d'un `finally` :
+  il ne garde que le dernier point de la génération (`keep_latest`) et efface les générations antérieures.
+  Élaguer juste après la fermeture laisserait un autre tour écrire entre les deux ; élaguer après un tour
+  coupé effacerait le point dont la génération suivante repart. Un conflit de sérialisation se rejoue 3 fois.
 
 ## L'effacement et la purge
 
