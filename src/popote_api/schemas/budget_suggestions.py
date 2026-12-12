@@ -55,6 +55,12 @@ class ReponsePourLeFoyer(Entree):
     answer: Literal["yes", "no"] = Field(description="`yes` : c'était pour le foyer ; `no` : pour moi.")
 
 
+class ReponseAuLien(Entree):
+    answer: Literal["yes", "no"] = Field(
+        description="`yes` : c'est mon virement vers le joint ; `no` : une autre dépense."
+    )
+
+
 class BrouillonDAvance(Sortie):
     """Ce que l'écran propose de noter : rien n'est écrit avant la validation du bloc d'avance."""
 

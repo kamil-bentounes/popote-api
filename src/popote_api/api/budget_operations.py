@@ -103,6 +103,7 @@ LIT_LES_OPERATIONS: Final[LiteralString] = """
     select o.id, o.version, o.op_date, o.counted_month, o.amount_cents, o.label, o.state, o.label_kind,
            o.charge_id, c.label as charge_label, o.transfer_seat_id,
            coalesce(u.display_name, s.display_name) as seat_name, o.estimated, o.household_question,
+           public.budget_attend_le_credit(o.link_state, o.op_date) as waiting_credit,
            o.validated_at, o.validated_by, v.display_name as validator_name,
            o.validated_by = auth.uid() as validated_by_me, o.scope, o.owner_person_id,
            t.display_name as owner_name, coalesce(o.owner_person_id = auth.uid(), false) as owner_is_me,
@@ -247,7 +248,8 @@ def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
         "de dire ») ; `validated` : rangées ; `all` (par défaut) : les deux. `month` : le mois où elles "
         "comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. Sans `scope`, le joint et ton "
         "perso ; `scope=personal&owner=partner` : le perso de l'autre, en lecture seule. L'historique n'y "
-        "est jamais."
+        "est jamais, ni un débit du perso qui attend, trois jours au plus, le crédit de son virement vers le "
+        "joint."
     ),
     response_model=Page[Operation],
     responses=reponses_erreur(400, 403, 422),
@@ -264,7 +266,7 @@ async def liste_les_operations(
     apres, parametres = clause_apres(TRI_DES_OPERATIONS, lire_curseur(TRI_DES_OPERATIONS, page.cursor))
     requete = sql.SQL(
         "select * from ({lecture}) as operations"
-        " where state = any(%s) and (%s::date is null or counted_month = %s::date)"
+        " where state = any(%s) and not waiting_credit and (%s::date is null or counted_month = %s::date)"
         " and (%s::uuid is null or charge_id = %s::uuid) and {perimetre} and {apres}"
         " order by {ordre} limit %s"
     ).format(
@@ -294,8 +296,8 @@ async def liste_les_operations(
         "La liste fermée, dans l'ordre de l'écran et selon le sens. Le joint : un débit se range sur un "
         "poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; "
         "les deux, « Pas pour le foyer » ou « Autre ». Ton perso : un débit sur un poste ou une charge fixe "
-        "« à moi » ; les deux, « Pas prévu » ou « Autre ». `404 operation_introuvable` hors du foyer ; "
-        "`403 compte_d_un_autre` pour le perso de l'autre."
+        "« à moi », ou « Virement vers le joint » ; les deux, « Pas prévu » ou « Autre ». "
+        "`404 operation_introuvable` hors du foyer ; `403 compte_d_un_autre` pour le perso de l'autre."
     ),
     response_model=ChoixDEtiquettes,
     responses=reponses_erreur(403, 404, 422),

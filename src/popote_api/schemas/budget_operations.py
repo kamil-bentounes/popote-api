@@ -15,7 +15,15 @@ from popote_api.schemas.budget_etat import Mois, PersonneNommee
 from popote_api.schemas.budget_regles import Perimetre, RegleRetenue
 
 GenreDEtiquette = Literal[
-    "post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other", "leftover_take"
+    "post",
+    "fixed",
+    "transfer",
+    "advance_refund",
+    "not_shared",
+    "unplanned",
+    "transfer_to_joint",
+    "other",
+    "leftover_take",
 ]
 StatutDOperation = Literal["to_sort", "validated"]
 ResultatDeValidation = Literal[
@@ -63,10 +71,12 @@ class Operation(Sortie):
     estimated: bool = Field(
         description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
     )
-    question: Literal["whose_transfer", "for_household"] | None = Field(
+    question: Literal["whose_transfer", "for_household", "transfer_to_joint"] | None = Field(
         description=(
             "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; "
-            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette posée."
+            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette "
+            "posée ; `transfer_to_joint` : un débit du perso du montant de son virement, sans crédit qui le "
+            "confirme."
         )
     )
     validated_at: datetime | None
