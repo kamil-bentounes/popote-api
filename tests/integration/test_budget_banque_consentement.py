@@ -56,9 +56,10 @@ def test_les_fonctions_se_gardent_en_security_definer_sans_chemin(foyers: Foyers
         "select proname, prosecdef, proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace"
         " where proname like 'budget\\_%%' and proname in ("
         "'budget_demarre_un_accord','budget_prend_la_demande','budget_termine_la_demande',"
-        "'budget_secret_du_candidat','budget_secret_de_fermeture','budget_choisit_les_comptes')"
+        "'budget_secret_du_candidat','budget_secret_de_fermeture','budget_choisit_les_comptes',"
+        "'budget_identites_branchees','budget_ecarte_la_demande')"
     ).fetchall()
-    assert len(lignes) == 6
+    assert len(lignes) == 8
     for nom, definer, config in lignes:
         assert definer is True and config == ['search_path=""'], nom
 
@@ -648,9 +649,16 @@ def test_le_compte_retenu_est_celui_de_l_ancienne_connexion_quand_l_identite_est
     )  # fmt: skip
     scene.en_tant_que("popote_api")
     lignes = scene.cx.execute(
-        "select * from public.budget_comptes_retenus(%s, %s, %s::uuid[])", (scene.f.sam, nouvelle, candidats)
+        "select proposed_id, retained_id, identity_hex"
+        " from public.budget_comptes_retenus(%s, %s, %s::uuid[])",
+        (scene.f.sam, nouvelle, candidats),
     ).fetchall()
-    assert dict(lignes) == {candidats[0]: anciens[0], candidats[1]: candidats[1]}
+    assert {propose: retenu for propose, retenu, _ in lignes} == {
+        candidats[0]: anciens[0],
+        candidats[1]: candidats[1],
+    }
+    # L'identité, pour retrouver chaque compte proposé dans la session de la banque (0202).
+    assert {propose: identite for propose, _, identite in lignes}[candidats[0]] == empreinte
     for autre in (scene.f.lea, uuid4()):
         lignes = scene.cx.execute(
             "select * from public.budget_comptes_retenus(%s, %s, %s::uuid[])", (autre, nouvelle, candidats)
@@ -658,6 +666,35 @@ def test_le_compte_retenu_est_celui_de_l_ancienne_connexion_quand_l_identite_est
         assert lignes == []
     resultat = scene.choisit(scene.f.sam, nouvelle, candidats[:1], confirmation="confirm_personal")
     assert [c["id"] for c in resultat["accounts"]] == [str(anciens[0])]
+
+
+def test_un_compte_retenu_perdu_pendant_l_appel_a_la_banque_refuse_le_choix(scene: Scene) -> None:
+    empreinte = "cd" * 32
+    ancienne, anciens = scene.branche(scene.f.sam, usage="personal", comptes=[compte(0, empreinte=empreinte)])
+    _, nouvelle, candidats = scene.accorde(
+        scene.f.sam,
+        usage="personal",
+        but="renew",
+        remplace=ancienne,
+        comptes=[compte(3, empreinte=empreinte)],
+    )
+    porteurs = scene.porteurs(scene.f.sam, nouvelle, candidats)
+    assert porteurs == {candidats[0]: anciens[0]}
+    # Pendant que l'API lit la session chez la banque, Sam débranche l'ancien accès depuis un autre onglet :
+    # l'`uid` a été chiffré pour un compte qui n'existe plus.
+    version = scene.etat(ancienne)[1]
+    scene.moi(scene.f.sam)
+    assert scene.appel("select public.budget_debranche_un_perso(%s, %s)", ancienne, version)["status"] == "ok"
+
+    resultat = scene.choisit(
+        scene.f.sam, nouvelle, candidats, confirmation="confirm_personal", porteurs=porteurs
+    )
+    assert resultat == {"status": "comptes_changes"}
+    assert scene.etat(nouvelle)[0] == "choosing_account"
+    assert [ligne[2] for ligne in scene.comptes_de(nouvelle)] == [False]
+    # Relu, le choix porte l'`uid` sur le compte proposé.
+    resultat = scene.choisit(scene.f.sam, nouvelle, candidats, confirmation="confirm_personal")
+    assert [c["id"] for c in resultat["accounts"]] == [str(candidats[0])]
 
 
 def test_une_session_recue_sans_demande_vivante_part_en_fermeture(scene: Scene) -> None:
