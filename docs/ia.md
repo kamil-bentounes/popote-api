@@ -68,7 +68,8 @@ l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,
 `repondre` au petit et au fort.
 
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
-(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier de `main`).
+(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
+comme la rupture du contrat).
 
 ## Ce qui ne sort pas
 
