@@ -10,6 +10,7 @@ Données inventées.
 import json
 import time
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -59,10 +60,15 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("cloture_choix", "user_profile_id"): "cloture_choix",
     ("meal_slot", "user_profile_id"): "meal_slot",
     ("meal_extra", "meal_slot_id"): "meal_extra",
+    ("meal_entry", "person_id"): "meal_entry",
+    ("habit", "person_id"): "habit",
     ("rappel_reglage", "user_id"): "rappel_reglage",
     ("rappel_envoye", "user_id"): "rappel_envoye",
     ("aide_signalement", "user_profile_id"): "aide_signalement",
     ("recipe", "created_by"): "recipe",
+    ("meal_fill_setting", "person_id"): "meal_fill_setting",
+    ("day_not_noted", "person_id"): "day_not_noted",
+    ("portion_taken_notice", "owner_id"): "portion_taken_notice",
 }
 
 TRACE_DU_FOYER = (
@@ -71,11 +77,27 @@ TRACE_DU_FOYER = (
 )
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
-    ("account_departure", "person_id"): "la ligne de départ porte la copie, elle ne s'y copie pas",
+    (
+        "account_departure",
+        "person_id",
+    ): "la ligne de départ porte la copie, sans s'y copier ; lue par `GET /me/export` (section `sortie`)",
     ("account_departure", "other_member_id"): "la personne restée : une donnée de l'autre",
     ("account_departure", "removed_by"): "le responsable qui a retiré la personne : une donnée de l'autre",
     ("account_departure_archive", "person_id"): "la copie elle-même",
     ("budget_label_rule", "created_by"): TRACE_DU_FOYER,
+    ("recipe_preference", "set_by"): TRACE_DU_FOYER,
+    ("cook_session", "created_by"): TRACE_DU_FOYER,
+    ("cook_session_cook", "added_by"): TRACE_DU_FOYER,
+    (
+        "cook_session_cook",
+        "person_id",
+    ): "cuisinier d'une session du foyer : la ligne est à la session (exportée avec le foyer, F10) ; quand le"
+    " profil part, la clé étrangère la coupe (nul) et le déclencheur pose le départ",
+    (
+        "recipe_draft",
+        "person_id",
+    ): "brouillon d'une lecture, purgé au bout de sept jours : l'archiver au départ le garderait plus"
+    " longtemps ; effacé avec le profil, et la recette gardée est dans `recipe` (`created_by`)",
     (
         "budget_label_rule",
         "seat_id",
@@ -138,12 +160,35 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
     (
+        "budget_label_rule",
+        "owner_person_id",
+    ): "règle perso qui range les opérations de son compte perso : effacée au départ (D44), jamais copiée",
+    (
+        "budget_personal_charge_suggestion",
+        "owner_person_id",
+    ): "suggestion de charge sur une opération de son perso : effacée au départ avec elle (D44), jamais"
+    " copiée",
+    (
         "budget_advance",
         "payer_seat_id",
     ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"
     " retire du virement est dans `budget_transfer`",
     ("budget_advance", "created_by"): TRACE_DU_FOYER,
-    ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
+    (
+        "budget_transfer_claim",
+        "seat_id",
+    ): "réponse « c'est mon virement » sur une opération du joint : la ligne est au foyer, sa place devient"
+    " anonyme quand le profil part ; le virement lui-même est dans `budget_transfer`",
+    (
+        "budget_transfer_claim",
+        "author_seat_id",
+    ): "la place qui a répondu sur une opération du joint : la ligne est au foyer, sa place devient anonyme"
+    " quand le profil part",
+    (
+        "mail_outbox",
+        "person_id",
+    ): "courriel en attente d'envoi : file technique, effacée avec le compte Auth, lue par `GET /me/export`"
+    " (section `mails`)",
     (
         "push_outbox",
         "person_id",
@@ -154,17 +199,39 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
     " compte",
+    (
+        "person_setting",
+        "person_id",
+    ): "préférence de la voix, liée au compte Auth et non au profil : elle survit au départ, effacée avec le"
+    " compte",
     ("push_subscription", "person_id"): ACCES,
     (
         "security_event",
         "person_id",
-    ): "journal de sécurité : gardé pour l'enquête, hors des données de l'appli",
+    ): "journal de sécurité : gardé pour l'enquête, lu par `GET /me/export` (section `evenements`)",
     ("login_code", "person_id"): ACCES,
-    ("login_session", "person_id"): ACCES,
+    ("login_session", "person_id"): ACCES
+    + " ; sans son jeton, lue par `GET /me/export` (section `sessions`)",
     ("password_reset", "person_id"): ACCES,
     ("webauthn_user", "person_id"): ACCES,
-    ("webauthn_credential", "person_id"): ACCES,
+    (
+        "webauthn_credential",
+        "person_id",
+    ): ACCES + " ; sans sa clé publique, lue par `GET /me/export` (section `cles`)",
     ("webauthn_challenge", "person_id"): ACCES,
+    (
+        "meal_slot",
+        "set_by",
+    ): "qui a rempli la case : souvent l'autre ; la case est copiée dans `meal_slot`, sans cet identifiant",
+    ("portion_taken_notice", "taken_by"): "la personne qui a mangé la part : une donnée de l'autre",
+    (
+        "week_operation",
+        "person_id",
+    ): "unité du rejeu de la semaine : un type et une empreinte, rien de lisible ; effacée avec le profil",
+    (
+        "part_fate_pending",
+        "person_id",
+    ): "question en attente sur une part du foyer : la part y reste, la question part avec le profil",
 }
 
 
@@ -216,6 +283,7 @@ class Marques:
     extra: str
     charge_perso: str
     virement_cents: int
+    habitude: str
 
 
 MARQUES_A = Marques(
@@ -229,6 +297,7 @@ MARQUES_A = Marques(
     "Noix d'Alix",
     "Salle d'Alix",
     71_301,
+    "Goûter d'Alix",
 )
 MARQUES_B = Marques(
     398_702,
@@ -241,6 +310,7 @@ MARQUES_B = Marques(
     "Datte de Bao",
     "Piscine de Bao",
     69_702,
+    "Goûter de Bao",
 )
 
 
@@ -293,10 +363,33 @@ def seme_les_donnees_de(
         (foyer, personne.id),
     ).fetchone()
     assert repas is not None
-    admin.execute(
+    extra = admin.execute(
         "insert into public.meal_extra (household_id, meal_slot_id, label, grams, kcal, protein_g, fiber_g,"
-        " carb_g, fat_g) values (%s, %s, %s, 30, %s, 1, 1, 1, 1)",
+        " carb_g, fat_g) values (%s, %s, %s, 30, %s, 1, 1, 1, 1) returning id",
         (foyer, repas[0], marques.extra, marques.kcal),
+    ).fetchone()
+    assert extra is not None
+    saisie = admin.execute(
+        "insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)"
+        " values (gen_random_uuid(), %s, %s, '2026-10-02', 'diner', 'addition', true, %s) returning id",
+        (foyer, personne.id, bytes(32)),
+    ).fetchone()
+    assert saisie is not None
+    admin.execute(
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated)"
+        " values (%s, %s, 0, true)",
+        (saisie[0], extra[0]),
+    )
+    habitude = admin.execute(
+        "insert into public.habit (id, household_id, person_id, name) values (gen_random_uuid(), %s, %s, %s)"
+        " returning id",
+        (foyer, personne.id, marques.habitude),
+    ).fetchone()
+    assert habitude is not None
+    admin.execute(
+        "insert into public.habit_item (habit_id, position, food_id, name, mode, unit_label, unit_g,"
+        " usual_quantity) values (%s, 0, null, 'Granola', 'gram', 'g', 1, 40)",
+        (habitude[0],),
     )
     admin.execute(
         "insert into public.rappel_reglage (user_id, type, actif) values (%s, 'cloturer_le_mois', false)",
@@ -321,6 +414,31 @@ def seme_les_donnees_de(
         (foyer, poche[0], personne.id, marques.kcal),
     )
     fabrique.recette(foyer, titre=marques.recette, auteur=personne.id)
+    seme_la_semaine_de(admin, foyer, personne, place)
+
+
+def seme_la_semaine_de(admin: psycopg.Connection[Ligne], foyer: UUID, personne: Personne, place: int) -> None:
+    """Ses réglages de remplissage, un jour non noté, l'avis d'une part mangée par l'autre (0271)."""
+    admin.execute(
+        "insert into public.meal_fill_setting (person_id, household_id, lunch, dinner)"
+        " values (%s, %s, true, false)",
+        (personne.id, foyer),
+    )
+    admin.execute(
+        "insert into public.day_not_noted (person_id, day, created_at)"
+        " values (%s, make_date(2026, 9, %s), now())",
+        (personne.id, place),
+    )
+    autre = admin.execute(
+        "select id from public.user_profile where household_id = %s and id <> %s", (foyer, personne.id)
+    ).fetchone()
+    assert autre is not None
+    admin.execute(
+        "insert into public.portion_taken_notice (id, household_id, owner_id, taken_by, dish_id, day, meal,"
+        " created_at) values (gen_random_uuid(), %s, %s, %s, gen_random_uuid(), make_date(2026, 9, %s),"
+        " 'diner', now())",
+        (foyer, personne.id, autre[0], place),
+    )
 
 
 def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID, cents: int) -> None:
@@ -389,23 +507,76 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["question"] for r in sections["aide_signalement"]] == [MARQUES_A.question]
     assert [r["display_name"] for r in sections["budget_seat"]] == [MARQUES_A.place]
     assert [r["label"] for r in sections["meal_extra"]] == [MARQUES_A.extra]
+    saisie = fabrique.admin.execute(
+        "select e.id, l.extra_id from public.meal_entry e join public.meal_entry_line l on l.entry_id = e.id"
+        " where e.person_id = %s",
+        (a.id,),
+    ).fetchone()
+    assert saisie is not None
+    assert [(r["id"], r["kind"], r["lines"]) for r in sections["meal_entry"]] == [
+        (str(saisie[0]), "addition", [{"extra_id": str(saisie[1]), "estimated": True}])
+    ]
+    assert [(r["name"], r["items"]) for r in sections["habit"]] == [
+        (
+            MARQUES_A.habitude,
+            [
+                {
+                    "position": 0,
+                    "food_id": None,
+                    "name": "Granola",
+                    "mode": "gram",
+                    "unit_label": "g",
+                    "unit_g": 1,
+                    "usual_quantity": 40,
+                }
+            ],
+        )
+    ]
     assert [r["label"] for r in sections["budget_charge"]] == [MARQUES_A.charge_perso]
     assert [r["amount_cents"] for r in sections["budget_transfer"]] == [MARQUES_A.virement_cents]
     assert [r["amount_cents"] for r in sections["budget_transfer_deduction"]] == [
         MARQUES_A.virement_cents + 1
     ]
+    assert [(r["lunch"], r["dinner"]) for r in sections["meal_fill_setting"]] == [(True, False)]
+    assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
+    assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
+        ("2026-09-01", "diner", None)
+    ]
+
+
+def nombres_de(valeur: object) -> Iterator[int | float]:
+    if isinstance(valeur, bool):
+        return
+    if isinstance(valeur, int | float):
+        yield valeur
+    elif isinstance(valeur, dict):
+        for enfant in valeur.values():
+            yield from nombres_de(enfant)
+    elif isinstance(valeur, list):
+        for enfant in valeur:
+            yield from nombres_de(enfant)
 
 
 def test_la_copie_ne_porte_rien_de_l_autre(fabrique: Fabrique, foyer_seme: tuple[Personne, Personne]) -> None:
     a, b = foyer_seme
-    texte = json.dumps(export(fabrique.admin, a.id), ensure_ascii=False)
+    copie = export(fabrique.admin, a.id)
+    texte = json.dumps(copie, ensure_ascii=False)
     assert str(b.id) not in texte
+    nombres = set(nombres_de(copie))
     for valeur in vars(MARQUES_B).values():
-        assert str(valeur) not in texte
+        # Cherché en sous-chaîne, un nombre finit par tomber dans un UUID : on le compare aux nombres.
+        if isinstance(valeur, int):
+            assert valeur not in nombres
+        else:
+            assert valeur not in texte
     display_name_de_b = fabrique.admin.execute(
         "select display_name from public.user_profile where id = %s", (b.id,)
     ).fetchone()
     assert display_name_de_b is not None and str(display_name_de_b[0]) not in texte
+    saisies_de_b = fabrique.admin.execute(
+        "select id from public.meal_entry where person_id = %s", (b.id,)
+    ).fetchall()
+    assert saisies_de_b and all(str(saisie) not in texte for (saisie,) in saisies_de_b)
 
 
 def test_les_charges_sont_celles_qu_elle_porte_seule(

@@ -35,6 +35,7 @@ ETIQUETTE_COUPLE_DE_CONNEXION = b"popote/connexion-couple/v1\x00"
 # Le code se protège par une clé dérivée du poivre (`login-code/v1`), jamais par le poivre lui-même.
 ETIQUETTE_DU_CODE = b"popote/login-code/v1\x00"
 ETIQUETTE_CODE_D_INVITATION = b"popote/code-invitation/v1\x00"
+ETIQUETTE_RENOUVELLEMENT = b"popote/renouvellement/v1\x00"
 # Une requête sans adresse (relais absent ou invalide) : une clé commune, jamais « personne ».
 IP_ABSENTE = "sans-ip"
 PREFIXE_IPV6 = 64  # une IPv6 se regroupe par /64 : un foyer reçoit au moins un /64 (B12)
@@ -129,6 +130,17 @@ class Empreintes:
     def cle_de_code_d_invitation_requise(self, lien: UUID) -> bytes:
         """La clé de compte des codes d'un lien : un HMAC de son identifiant, que le renvoi ne change pas."""
         cle = self._hmac(ETIQUETTE_CODE_D_INVITATION, str(lien))
+        if cle is None:
+            raise PoivreAbsentError
+        return cle
+
+    def cle_de_renouvellement_requise(self, jeton: str) -> bytes:
+        """La clé de limite d'une demande de nouveau lien : un HMAC du jeton ENVOYÉ, tel quel.
+
+        Jamais de l'identifiant du lien : un jeton inconnu ou mal formé compte comme un vrai, et la ligne de
+        limite ne dit pas si le lien existe.
+        """
+        cle = self._hmac(ETIQUETTE_RENOUVELLEMENT, jeton)
         if cle is None:
             raise PoivreAbsentError
         return cle

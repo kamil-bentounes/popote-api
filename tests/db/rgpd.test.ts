@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll } from 'vitest'
 import { createClient } from '@supabase/supabase-js'
 import { makeActor, admin, type Actor } from './helpers/db'
+import { connexion } from './helpers/pg'
 
 let alice: Actor
 beforeAll(async () => {
@@ -75,8 +76,33 @@ describe('RGPD', () => {
       budget_bank_connection: 'budget_bank_connections', budget_bank_authorization: 'budget_bank_authorizations',
       // Les opérations lues (0176)
       budget_operation: 'budget_operations',
+      // Les réponses à « C'est le tien ? » (0211)
+      budget_transfer_claim: 'budget_transfer_claims',
       // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
       budget_advance: 'budget_advances',
+      // La cuisine du foyer (0293)
+      household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
+      // Les suggestions de charge perso (0218) : on n'exporte que les siennes.
+      budget_personal_charge_suggestion: 'budget_personal_charge_suggestions',
+      // Ce que le foyer garde de ses recettes (0261)
+      recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
+      household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
+      // La session de cuisine (0330) ; ses recettes, cuisiniers et appareils la suivent sous leurs propres clés.
+      cook_session: 'cook_sessions',
+      // La semaine (0271)
+      meal_fill_setting: 'meal_fill_settings', week_operation: 'week_operations',
+      part_fate_pending: 'part_fates_pending', portion_taken_notice: 'portion_taken_notices',
+      // Ce que le foyer garde de ses recettes (0261)
+      recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
+      household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
+      // Le brouillon d'une recette lue, à la personne (0262)
+      recipe_draft: 'recipe_drafts',
+      // Ce que le foyer apprend (0266)
+      household_declared_weight: 'household_declared_weights', household_term_food: 'household_term_foods',
+      // Les saisies de repas (0230)
+      meal_entry: 'meal_entries',
+      // Les habitudes (0241)
+      habit: 'habits',
     }
 
     const oubliees = (tables as { table_name: string }[])
@@ -87,6 +113,9 @@ describe('RGPD', () => {
       // Liens d'invitation (0142) : une empreinte de jeton et des dates, aucun contenu de la personne ; ils
       // n'ont aucun droit et ne se lisent que par fonction. Leur place dans l'export se décide en 0.5.
       .filter(t => t !== 'invite_link')
+      // Les « Jeté » réglés (0239) : des dates et un compte, pour l'annulation de 30 s ; ce qu'ils disent (la part
+      // jetée, puis rendue, quand et par qui) est déjà dans `portion_events` (`jetee`, puis `remise`).
+      .filter(t => t !== 'chore_resolution')
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])
@@ -120,6 +149,77 @@ describe('RGPD', () => {
 
     await a.from('rappel_envoye').delete().in('user_id', [alice.userId, bob.userId])
     await a.from('rappel_reglage').delete().in('user_id', [alice.userId, bob.userId])
+  })
+
+  it('exporte ses saisies de repas avec leurs lignes, et SEULEMENT les siennes (0230)', async () => {
+    /* Une saisie est une donnée de santé de la personne : l'autre membre du foyer ne la reçoit pas. */
+    const bob = await makeActor('bob-rgpd-saisies')
+    const a = admin()
+    expect((await a.from('user_profile').update({ household_id: alice.householdId }).eq('id', bob.userId)).error).toBeNull()
+    const { data: slot } = await a.from('meal_slot').insert({
+      household_id: alice.householdId, user_profile_id: alice.userId, day: '2026-11-20', meal: 'dejeuner',
+    }).select().single()
+    const { data: extra } = await a.from('meal_extra').insert({
+      household_id: alice.householdId, meal_slot_id: slot!.id, label: 'yaourt', kcal: 70,
+    }).select().single()
+    const [sienne, autre] = [crypto.randomUUID(), crypto.randomUUID()]
+    const pg = await connexion()
+    try {
+      await pg.query(
+        `insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)
+         values ($1, $3, $4, '2026-11-20', 'dejeuner', 'addition', true, $6),
+                ($2, $3, $5, '2026-11-20', 'dejeuner', 'meal', true, $6)`,
+        [sienne, autre, alice.householdId, alice.userId, bob.userId, '\\x' + 'ab'.repeat(32)])
+      await pg.query('insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated) values ($1, $2, 0, true)',
+        [sienne, extra!.id])
+
+      const { data, error } = await alice.client.rpc('export_my_data')
+      expect(error).toBeNull()
+      expect(data.meal_entries).toEqual([expect.objectContaining({
+        id: sienne, day: '2026-11-20', meal: 'dejeuner', kind: 'addition', version: 1, cancelled_at: null,
+        lines: [{ extra_id: extra!.id, estimated: true }],
+      })])
+    } finally {
+      await pg.query('delete from public.meal_entry where id in ($1, $2)', [sienne, autre])
+      await pg.end()
+      await a.from('meal_slot').delete().eq('id', slot!.id)
+    }
+  })
+
+  it('exporte ses habitudes avec leurs lignes, et SEULEMENT les siennes (0241)', async () => {
+    /* Une habitude dit ce que la personne mange d'ordinaire : l'autre membre du foyer ne la reçoit pas. */
+    const bob = await makeActor('bob-rgpd-habitudes')
+    const a = admin()
+    expect((await a.from('user_profile').update({ household_id: alice.householdId }).eq('id', bob.userId)).error).toBeNull()
+    const [sienne, autre] = [crypto.randomUUID(), crypto.randomUUID()]
+    const pg = await connexion()
+    try {
+      await pg.query(
+        `insert into public.habit (id, household_id, person_id, name, times_used, last_used_at, created_at)
+         values ($1, $3, $4, 'Mon dessert', 3, '2026-11-20T19:30:00Z', '2026-11-01T08:00:00Z'),
+                ($2, $3, $5, 'Son goûter', 0, null, '2026-11-01T08:00:00Z')`,
+        [sienne, autre, alice.householdId, alice.userId, bob.userId])
+      await pg.query(
+        `insert into public.habit_item (habit_id, position, food_id, name, mode, unit_label, unit_g, usual_quantity)
+         values ($1, 1, null, 'Granola', 'gram', 'g', 1, 40), ($1, 0, null, 'Fromage blanc', 'unit', 'pot', 100, 2),
+                ($2, 0, null, 'Biscuit', 'unit', 'paquet', 30, 1)`,
+        [sienne, autre])
+
+      const { data, error } = await alice.client.rpc('export_my_data')
+      expect(error).toBeNull()
+      expect(data.habits).toEqual([{
+        id: sienne, name: 'Mon dessert', times_used: 3, last_used_at: '2026-11-20T19:30:00+00:00',
+        created_at: '2026-11-01T08:00:00+00:00',
+        items: [
+          { position: 0, food_id: null, name: 'Fromage blanc', mode: 'unit', unit_label: 'pot', unit_g: 100,
+            usual_quantity: 2 },
+          { position: 1, food_id: null, name: 'Granola', mode: 'gram', unit_label: 'g', unit_g: 1, usual_quantity: 40 },
+        ],
+      }])
+    } finally {
+      await pg.query('delete from public.habit where id in ($1, $2)', [sienne, autre])
+      await pg.end()
+    }
   })
 
   it('supprime le compte et ses données en cascade', async () => {

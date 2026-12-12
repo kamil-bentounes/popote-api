@@ -19,6 +19,8 @@
    `langchain*` (plan 0.5 IA) : le reste du code ne voit que le protocole `Modele`.
 9. Le jeton de déploiement Cloudflare n'est jamais lu à l'exécution : ni le code, ni l'image, ni les
    workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
+10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
+   (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
 """
 
 import ast
@@ -36,15 +38,21 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/suppressions.py",
     # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
     "security/departs.py",
+    # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
+    "security/lectures.py",
 }
-# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
+# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
+# la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
+    "infra/push_file.py",
     "security/connexion.py",
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # La demande de nouveau lien est publique : `demande_un_renouvellement` est réservée à `popote_api`.
+    "security/renouvellement_de_lien.py",
     # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
     "infra/file_d_envoi.py",
     # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
@@ -874,6 +882,57 @@ def fichiers_qui_nomment_le_jeton_de_deploiement() -> list[str]:
 
 def test_le_jeton_de_deploiement_cloudflare_n_est_jamais_nomme_a_l_execution() -> None:
     assert fichiers_qui_nomment_le_jeton_de_deploiement() == []
+
+
+# ── 10. L'horloge de Semaine et Frigo (plan Semaine et Frigo, règles d'exécution) ──
+
+# Les migrations du plan : leurs fonctions lisent `public.maintenant()` (ou `p_now` pour un helper), que
+# les tests règlent ; jamais l'heure du début de la transaction (la fenêtre d'annulation de 30 s en
+# dépend), ni une autre horloge que les tests ne règlent pas.
+TRANCHE_SEMAINE_ET_FRIGO = range(270, 290)
+UNE_AUTRE_HORLOGE = re.compile(
+    r"\b(?:now|transaction_timestamp|statement_timestamp|clock_timestamp)\s*\("
+    r"|\b(?:current_date|current_time|current_timestamp|localtime|localtimestamp)\b",
+    re.IGNORECASE,
+)
+
+
+def migrations_semaine_et_frigo() -> list[Path]:
+    return [c for c in sorted(MIGRATIONS.glob("*.sql")) if int(c.name[:4]) in TRANCHE_SEMAINE_ET_FRIGO]
+
+
+def lit_une_autre_horloge(source: str) -> bool:
+    return any(UNE_AUTRE_HORLOGE.search(texte) for texte in fonctions_sql([source]).values())
+
+
+def test_les_fonctions_de_semaine_et_frigo_ne_lisent_que_l_horloge_de_popote() -> None:
+    chemins = migrations_semaine_et_frigo()
+    assert chemins, "aucune migration de la tranche : le contrôle passerait à vide"
+    assert [c.name for c in chemins if lit_une_autre_horloge(c.read_text())] == []
+
+
+@pytest.mark.parametrize(
+    "horloge", ["now()", "pg_catalog.now ()", "current_date", "CURRENT_TIMESTAMP", "clock_timestamp()"]
+)
+def test_le_controle_attrape_une_autre_horloge(horloge: str) -> None:
+    assert lit_une_autre_horloge(
+        f"create function private.f() returns date language sql as $$ select {horloge} $$;"
+    )
+
+
+def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
+    source = (
+        "create function private.f(p_now timestamptz) returns date language sql as $$\n"
+        "  select public.aujourdhui(), public.maintenant(), p_now, private.jour_de_paris(p_now)\n"
+        "$$;"
+    )
+    assert not lit_une_autre_horloge(source)
+
+
+# D17 : un repas de la semaine passe à `private.fin_du_repas` (15 h, minuit) ; les 12 h et 19 h de
+# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`.
+def test_les_migrations_de_semaine_et_frigo_ne_passent_pas_un_repas_a_12_h_ou_19_h() -> None:
+    assert [c.name for c in migrations_semaine_et_frigo() if "moment_du_repas" in c.read_text()] == []
 
 
 # ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
