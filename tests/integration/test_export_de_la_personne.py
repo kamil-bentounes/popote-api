@@ -81,6 +81,7 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("account_departure", "removed_by"): "le responsable qui a retiré la personne : une donnée de l'autre",
     ("account_departure_archive", "person_id"): "la copie elle-même",
     ("budget_label_rule", "created_by"): TRACE_DU_FOYER,
+    ("recipe_preference", "set_by"): TRACE_DU_FOYER,
     (
         "budget_label_rule",
         "seat_id",
