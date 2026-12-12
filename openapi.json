@@ -6293,7 +6293,8 @@
       "Person": {
         "properties": {
           "color_slot": {
-            "description": "Le rang d'ancienneté dans le foyer : 1 pour le premier membre.",
+            "description": "La couleur choisie, unique entre les membres du foyer.",
+            "maximum": 6.0,
             "minimum": 1.0,
             "title": "Color Slot",
             "type": "integer"

@@ -1980,3 +1980,21 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
+
+### 4.50 Le nom du foyer et la couleur de chacun (Foyer et réglages G5, migration 0303)
+
+- **Un nom qui ne trompe pas** : le domaine `public.nom_de_foyer` refuse les contrôles, les caractères qui retournent le
+  sens de lecture (U+202A–U+202E, U+2066–U+2069, U+061C) ou qui ne se voient pas (U+00AD, U+200B–U+200F, U+2060,
+  U+FEFF), et les liens : le nom s'affiche chez l'autre membre et dans ses notifications. La règle est en base, sur la
+  colonne : l'ancienne appli, qui écrit `household` directement, ne la contourne pas ; un `name` hors de la forme écrit
+  par elle efface le nom choisi au lieu de le devenir. Le balisage n'est pas refusé : il s'échappe à l'affichage.
+- **La version ne se force pas** : `name_version` est recalculée par le déclencheur à chaque écriture ; un client qui la
+  pose pour faire passer un renommage périmé n'y gagne rien.
+- **La couleur ne s'écrit que par la fonction** : `authenticated` a `update` sur son profil (l'ancienne appli) ; la garde
+  `user_profile_couleur_garde` est `security invoker` (en `definer`, `current_user` serait le propriétaire et elle ne
+  refuserait jamais) et refuse `42501` sous `authenticated` et `anon`. `regle_la_couleur` cadre le membre par
+  `current_household()` : un membre d'un autre foyer rend `membre_introuvable`, sans rien écrire ni lire de lui.
+- **Verrous** : `regle_la_couleur` et `renomme_le_foyer` prennent le verrou du foyer avant toute ligne (puis les profils
+  par `id`, ou la ligne du foyer) ; l'arrivée et le changement de foyer posent la couleur sous le même verrou, déjà tenu
+  par le seul `before insert` de `user_profile`. Deux poses de la même couleur passent l'une après l'autre : l'une `ok`,
+  l'autre `couleur_prise`, jamais `23505` ni `40P01`.

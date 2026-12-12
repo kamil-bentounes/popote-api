@@ -542,6 +542,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de_membre(uuid, date)": set(),
     "private.journee_du_membre(uuid, date)": set(),
     "public.objectifs_de_l_autre(uuid)": {"authenticated"},
+    # Le nom du foyer et la couleur de chacun (0303) : deux écritures gardées par le foyer, le reste fermé.
+    "private.tg_household_version()": set(),
+    "private.premiere_couleur_libre(uuid, uuid)": set(),
+    "private.tg_couleur_garde()": set(),
+    "public.renomme_le_foyer(text, integer)": {"authenticated"},
+    "public.regle_la_couleur(uuid, integer)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par

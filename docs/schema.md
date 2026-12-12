@@ -668,7 +668,7 @@ de la migration.
 ## L'écran « Aujourd'hui » en une lecture (migration 0233, parcours « Aujourd'hui » A5b)
 
 `public.aujourdhui_etat(p_day, p_meal)` rend tout l'écran en un `jsonb` de codes et de nombres, par une seule requête :
-`person` (`first_name`, `color_slot` = rang d'ancienneté dans le foyer), `streak`, `meal_row`, `journey`, `chore`, `worlds`
+`person` (`first_name`, `color_slot` = la couleur choisie, de 1 à 6, depuis 0303), `streak`, `meal_row`, `journey`, `chore`, `worlds`
 (`week`, `fridge`, `budget` de 0169, `kitchen`) et `popote`. `security definer` (`private` est fermé aux clients, comme
 `budget_etat`), `search_path = public, pg_temp`, exécutable par `authenticated` **seul** ; elle se borne à `auth.uid()` et à
 son foyer, et rend nul sans l'un ou l'autre. Le jour et le repas (`dejeuner` ou `diner`, sinon `22023`) viennent de la route ;
@@ -735,3 +735,19 @@ de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour
 l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
 `private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).
 Retour arrière : en tête de la migration.
+
+## Le nom du foyer et la couleur de chacun (migration 0303, Foyer et réglages G5)
+
+| Objet | Rôle |
+|---|---|
+| `public.nom_de_foyer` | Le domaine du nom choisi : 1 à 40 caractères, sans espace autour, sans caractère de contrôle, bidi ou de largeur nulle, sans lien (`http:`, `www.`, `://`). Un écart lève `23514`. |
+| `household.custom_name` | Le nom choisi (`nom_de_foyer`), nul tant qu'il n'y en a pas : l'écran dit alors les prénoms. Le balisage est gardé tel quel : l'échapper revient à l'écran. |
+| `household.name_version` | Change avec `custom_name`, et lui seul, par le déclencheur `household_version` (`before update`, `private.tg_household_version`, `security invoker`) : ce qu'un client y écrit est ignoré. |
+| `household.name` | Celui de l'ancienne appli : il suit `custom_name` quand il y en a un, et garde sa valeur quand on l'efface. Quand l'ancienne appli écrit `name` seul, sa valeur sans espaces autour devient `custom_name` si elle en a la forme ; sinon `custom_name` devient nul. |
+| `user_profile.color_slot` | La couleur, de 1 à 6, unique dans le foyer (`user_profile_couleur_unique`). Remplie à la migration par ancienneté. Le `before insert` de 0182 et le `before update` du changement de foyer posent le premier numéro libre (`private.premiere_couleur_libre`), quoi qu'on ait écrit, sous le verrou du foyer qu'ils tiennent déjà. La garde `user_profile_couleur_garde` (`security invoker`) refuse `42501` à `authenticated` et `anon`. |
+| `public.renomme_le_foyer(p_name, p_version)` | Rend `(o_status, o_name, o_version)` : `ok`, `version_perimee` (avec le nom et la version en vigueur), `nom_invalide` ou `aucun_foyer` (rien d'écrit). `p_name` nul efface le nom. Verrou du foyer, puis la ligne du foyer. |
+| `public.regle_la_couleur(p_member, p_color)` | Rend `(o_status, o_colors)` : `ok`, `already_done`, `couleur_prise` (la couleur de l'autre comprise : pas d'échange direct), avec la grille `[{member_id, color_slot}]` ; `couleur_invalide` (nul, hors de 1 à 6), `aucun_foyer`, `membre_introuvable` (un autre foyer), sans grille. Chacun change la sienne ou celle de l'autre. Verrou du foyer, puis les profils du foyer par `id`. |
+
+`aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
+par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
+de la migration.
