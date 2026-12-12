@@ -85,6 +85,13 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("account_departure_archive", "person_id"): "la copie elle-même",
     ("budget_label_rule", "created_by"): TRACE_DU_FOYER,
     ("recipe_preference", "set_by"): TRACE_DU_FOYER,
+    ("cook_session", "created_by"): TRACE_DU_FOYER,
+    ("cook_session_cook", "added_by"): TRACE_DU_FOYER,
+    (
+        "cook_session_cook",
+        "person_id",
+    ): "cuisinier d'une session du foyer : la ligne est à la session (exportée avec le foyer, F10) ; quand le"
+    " profil part, la clé étrangère la coupe (nul) et le déclencheur pose le départ",
     (
         "recipe_draft",
         "person_id",
