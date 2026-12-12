@@ -90,6 +90,13 @@ catalogue pour ce foyer ; une copie ne remplace qu'une recette) ;
 `household_container_weight` (le poids d'un contenant, `pot` · `box` · `can` · `bag` ·
 `pack` · `bottle` · `jar`, par aliment, de 0 exclu à 5 kg) ; `cook_quota` (le compteur du
 mois par sorte de lecture, `read` · `invent` · `ticket`). Les quatre sont dans l'export.
+
+Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
+fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
+dit, par aliment, de 0 exclu à 5 kg ; une seule réponse suffit, à côté de
+`household_unit_weight`, que la pesée réécrit) ; `household_term_food` (l'aliment que le
+foyer a choisi pour un mot, rangé sous `nom_comparable`, 80 caractères au plus). Les
+deux sont dans l'export.
 | **C — foyer** | RLS stricte, trois formes de prédicat. | `household`, `user_profile`, `nutrition_target`, `invitation`, `llm_usage`, `foyer_ami`, `session_convive` + les 18 tables du lot 1 et les 6 des lots 0c et 5 (ci-dessous) |
 
 Deux tables ouvrent une brèche *nommée* dans la classe C, et une seule à la fois :
@@ -197,6 +204,8 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
 | `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
 | `cuisiner_prefere_une_recette(recipe, kind, version)` | 0261, `security definer`, `authenticated`. Pose « On aime » ou « Plus jamais » sur une recette du catalogue ou du foyer, ou la retire (`kind` nul) ; `set_by` est l'appelant. Rend `ok`, `version_perimee` (avec la sorte et la version courantes), `recette_introuvable` (une recette d'un autre foyer, même publique, répond comme une inconnue), `parametre_invalide` ou `aucun_foyer`. Redemander ce qui est déjà posé est un rejeu, avant la version. Sous le verrou du foyer. |
+| `cuisiner_apprend_un_contenant(food, container, grams)` · `cuisiner_dit_le_poids_d_une_piece(food, grams)` · `cuisiner_choisit_un_aliment(term, food)` | 0266, `security definer`, `authenticated`. Posent pour le foyer de l'appelant le poids d'un contenant (`household_container_weight`), le poids d'une pièce (`household_declared_weight`) ou l'aliment d'un mot (`household_term_food`, le mot rendu sous sa forme rangée) ; redire une valeur la corrige. Rendent `ok`, `aliment_introuvable`, `parametre_invalide` (une contrainte de la table refuse la ligne) ou `aucun_foyer`. |
+| `private.poids_de_piece(food, household)` | 0266, `stable`, exécutable par aucun rôle de l'application. Ce que pèse une pièce pour un foyer : le poids dit, sinon le poids appris par les pesées une fois actif, sinon la référence (`unit_weight`), sinon nul. |
 | `recettes_faisables()` | `STABLE`, `SECURITY INVOKER`, ids **triés** (`order by r.id`). Les recettes planifiables dont tous les ingrédients reconnus sont au placard du foyer, et qui en ont au moins un. La RLS de `recipe` et de `stock_item` s'applique telle quelle. `authenticated` seul (`revoke … from public, anon`). Voir [`api.md`](api.md) |
 | `tg_receipt_line_apprend` | `AFTER INSERT` sur `receipt_line` : apprend le prix (ramené au kilo ou au litre, **médiane mobile**) et reporte `paid_price_eur`. ⚠️ `SECURITY DEFINER`, donc il **vérifie lui-même** le foyer de l'article et du magasin — la RLS ne le protège pas. |
 | `tg_pesee_apprend` | `AFTER INSERT/UPDATE/DELETE` sur `weighing` : rejette les aberrantes hors `[0,4× ; 2,5×]` la référence, retient la **médiane**, active à 3 observations (5 sans référence). Repart des observations à chaque fois — une médiane incrémentale serait fausse dès la première suppression. |
@@ -304,6 +313,11 @@ Idempotent : rejouable sans effet de bord, tout passe par des `upsert`.
 **Attribution obligatoire** : ANSES-CIQUAL, Licence Ouverte Etalab.
 La conversion du `.xls` d'origine est un geste ponctuel — `scripts/ciqual-to-json.py`,
 à rejouer seulement si l'ANSES publie une nouvelle table.
+
+**0263 (Cuisiner R9d) : chercher un aliment sans ses accents.** Index GIN `food_name_comparable_search` sur
+`to_tsvector('french', public.nom_comparable(name))`, l'expression que cherche `GET /api/v1/food-references` ;
+l'index de 0002 (`to_tsvector('french', name)`) garde les accents. Un index de plus : compatible avec l'appli
+en ligne. Retour arrière : `drop index public.food_name_comparable_search;`.
 
 ## Un piège à ne pas réintroduire
 
@@ -510,6 +524,8 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 **0252 (0.4ter F9) : redemander un lien d'invitation.** `public.demande_un_renouvellement(p_hash, p_ip_key, p_link_key, p_ip_limit, p_link_limit, p_window_s)` (`popote_api` seul) : les créneaux `renouvellement_ip` puis `renouvellement_lien`, puis, pour un lien éligible, `renewal_requested_at`, l'événement `renouvellement_demande` et au plus un mail `demande_de_lien` à l'hôte par 24 heures glissantes (`renewal_mail_queued_at`), mis en file dans la même transaction. `retire_une_invitation` efface aussi `renewal_requested_at`, que `liste_les_invitations` ne rend plus pour une invitation acceptée. Deux scopes et un type d'événement de plus ; aucune table ni colonne. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.37.
 
 **0253 (0.4ter F10a) : télécharger ses données.** Une fonction par section de l'export, `security definer`, cadrée sur `auth.uid()` (`invalid_authorization_specification` sans personne), `execute` à `authenticated` seul et sous la connexion de l'API seule (`session_user = 'popote_api'`, sinon `insufficient_privilege` : pas par PostgREST) : `mon_export_donnees(source, cle, limite)` (avec un profil `export_de_la_personne`, clée par table et empreinte de la clé primaire ; sans profil la copie du départ, clée par `seq`), `mon_export_sessions`, `mon_export_cles`, `mon_export_mails` (clé `(created_at, id)`), `mon_export_evenements` (clé `id`), `mon_export_sortie()`, `mon_export_compte()`, `mon_export_index()` (les comptes). Une page vaut de 1 à 501 lignes (`invalid_parameter_value`). Jamais une empreinte, une clé publique, les paramètres d'un mail ni la donnée d'une autre personne. Aides `private.qui_exporte`, `limite_d_export`, `cle_d_export`, `mes_donnees`, fermées à tout rôle. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.36.
+
+**0290 (Foyer et réglages G0a, GM0) : `private` ouvert, le registre de l'effacement.** `usage` sur `private` à `authenticated` et `popote_internal` (une fonction `security invoker` des réglages appelle une fonction de `private` avec les droits de son appelant ; le script du propriétaire passe par `popote_internal`) ; chaque fonction de `private` garde son `revoke execute` (`tests/integration/test_surface.py`). `private.efface_registre (tab regclass, col name)`, clé primaire `(tab, col)`, aucun droit : les colonnes `uuid` de personne dont les lignes partent avec le compte ; une migration y inscrit sa table par `private.inscrit_a_efface(table, colonne)` (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`). `private.efface_les_donnees_reglages(p_person)` supprime les lignes de la personne dans chaque colonne inscrite ; `private.efface_le_compte` l'appelle quand elle existe, même si la suppression du compte Auth échoue ensuite (E-A6). Objets neufs : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.39.
 
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
