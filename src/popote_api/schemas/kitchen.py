@@ -85,6 +85,14 @@ class KitchenTimer(Sortie):
     )
 
 
+class CookingEnd(Sortie):
+    real_min: int = Field(
+        description="La durée réelle, du départ à la dernière étape finie, sans les pauses."
+    )
+    planned_min: int = Field(description="La durée que le plan courant prévoyait.")
+    delta_min: int = Field(description="L'écart au plan : positif si la cuisine a duré plus longtemps.")
+
+
 class Kitchen(Sortie):
     session_state: Literal[
         "menu", "shopping", "ready", "cooking", "paused", "to_store", "stored", "stopped", "cancelled"
@@ -105,6 +113,9 @@ class Kitchen(Sortie):
         description="Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan."
     )
     timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
+    finished: CookingEnd | None = Field(
+        description="« C'est cuit ! » : le bilan, une fois la dernière étape finie ; nul avant."
+    )
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
 
 
@@ -122,6 +133,9 @@ class Gesture(Entree):
 class StepDone(Sortie):
     step_id: str
     done_at: datetime = Field(description="L'heure du serveur au geste.")
+    finished: CookingEnd | None = Field(
+        default=None, description="Le bilan, si ce « Fait » a fini la dernière étape (« C'est cuit ! »)."
+    )
 
 
 class GestureCancellation(Entree):

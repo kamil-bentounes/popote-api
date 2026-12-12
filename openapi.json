@@ -2684,6 +2684,32 @@
         "title": "ConsentementBancaire",
         "type": "object"
       },
+      "CookingEnd": {
+        "properties": {
+          "delta_min": {
+            "description": "L'écart au plan : positif si la cuisine a duré plus longtemps.",
+            "title": "Delta Min",
+            "type": "integer"
+          },
+          "planned_min": {
+            "description": "La durée que le plan courant prévoyait.",
+            "title": "Planned Min",
+            "type": "integer"
+          },
+          "real_min": {
+            "description": "La durée réelle, du départ à la dernière étape finie, sans les pauses.",
+            "title": "Real Min",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "real_min",
+          "planned_min",
+          "delta_min"
+        ],
+        "title": "CookingEnd",
+        "type": "object"
+      },
       "CookingPlan": {
         "description": "Le plan courant d'une session tel que le calcul l'a posé : corriger une recette n'y change rien.",
         "properties": {
@@ -4035,6 +4061,17 @@
             "description": "La fin prévue, décalée des pauses ; nulle avant « C'est parti ! ».",
             "title": "Finish At"
           },
+          "finished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CookingEnd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "« C'est cuit ! » : le bilan, une fois la dernière étape finie ; nul avant."
+          },
           "others": {
             "description": "Les autres cuisiniers présents, dans l'ordre de l'équipage.",
             "items": {
@@ -4102,6 +4139,7 @@
           "others",
           "others_todo",
           "timers",
+          "finished",
           "server_now"
         ],
         "title": "Kitchen",
@@ -8523,6 +8561,17 @@
             "format": "date-time",
             "title": "Done At",
             "type": "string"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CookingEnd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bilan, si ce « Fait » a fini la dernière étape (« C'est cuit ! »)."
           },
           "step_id": {
             "title": "Step Id",
@@ -19555,7 +19604,7 @@
     },
     "/api/v1/cooking-sessions/{id}/gestures": {
       "post": {
-        "description": "Marque faite la carte en cours du cuisinier, à l'heure du serveur, et démarre les minuteurs des étapes qui se font seules qu'elle libère. `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 session_introuvable` hors du foyer.",
+        "description": "Marque faite la carte en cours du cuisinier, à l'heure du serveur, et démarre les minuteurs des étapes qui se font seules qu'elle libère. Si c'était la dernière étape, la session passe à ranger et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; `404 session_introuvable` hors du foyer.",
         "operationId": "post_cooking_gesture",
         "parameters": [
           {
@@ -19852,7 +19901,7 @@
     },
     "/api/v1/cooking-sessions/{id}/kitchen": {
       "get": {
-        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
+        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. Une fois la dernière étape finie, `finished` porte le bilan. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
         "operationId": "get_cooking_kitchen",
         "parameters": [
           {
