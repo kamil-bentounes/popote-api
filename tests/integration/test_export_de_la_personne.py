@@ -178,6 +178,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "lecture de l'assistant gardée 10 minutes ou 30 jours (une copie de ce que la personne a déjà dans ses"
     " recettes), effacée au départ et avec le compte ; sa place dans l'export se décide en I11b",
     (
+        "ia_reglage_modele",
+        "modifie_par",
+    ): "qui a changé en dernier le réglage de modèle du foyer : un réglage du foyer, pas de la personne ; mis"
+    " à null avec le compte",
+    (
+        "ia_reglage_journal",
+        "person_id",
+    ): "qui a changé le réglage de modèle du foyer, et quand : le journal du foyer, mis à null avec le"
+    " compte ; sa place dans l'export se décide en I11b",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"

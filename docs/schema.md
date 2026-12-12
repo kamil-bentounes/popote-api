@@ -546,3 +546,14 @@ vers le foyer et la personne en cascade ; `private.efface_ia_cache(personne)` po
 `private.ia_cache_purge()` chaque heure (pg_cron). Aucun droit de table, RLS forcée ; `private.ia_cache_lit`,
 `ia_cache_garde` et `ia_cache_valide` à `popote_api` seul, qui vérifient l'appartenance au foyer. Le détail :
 [ia.md](ia.md#le-cache-de-résultats).
+
+## Le réglage de modèle de l'assistant (migration 0315, plan 0.5 IA I17d)
+
+`ia_reglage_modele (household_id, preset, premiers, modifie_par, modifie_le)` : le préréglage du foyer
+(`econome`, `equilibre`, `qualite`) et, tâche par tâche, le premier maillon choisi (`premiers`, un objet
+`{tâche: maillon}`, 64 tâches au plus). `ia_reglage_journal (household_id, person_id, avant, apres, cree_le)` :
+une ligne par changement. Clés étrangères vers le foyer en cascade, vers la personne à null. Aucun droit de
+table, RLS forcée. `public.ia_reglage_du_foyer()`, `ia_choisis_le_prereglage(preset)` et
+`ia_choisis_le_premier(tâche, maillon)` à `authenticated`, mais sous la connexion de l'API seulement ;
+`private.ia_reglage_lit(foyer, personne)` à `popote_api` (le routeur). Le détail :
+[ia.md](ia.md#le-réglage-de-modèle-par-tâche).

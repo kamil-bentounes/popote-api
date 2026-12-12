@@ -24,7 +24,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 
-from popote_api.ia import cache, maillons, quota, trace
+from popote_api.ia import cache, maillons, quota, reglage, trace
 from popote_api.ia.adaptateurs.base import (
     NO_USAGE,
     AccessDeniedError,
@@ -54,7 +54,6 @@ from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fi
 from popote_api.ia.charge import GuardedClient, PayloadRefusedError
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import (
-    AdmissionLevel,
     Capability,
     ChainEntry,
     DataClass,
@@ -204,6 +203,8 @@ class RouterStore(Protocol):
 
     async def validate_cached(self, household_id: UUID, person_id: UUID, token: CacheToken) -> bool: ...
 
+    async def household_setting(self, household_id: UUID, person_id: UUID) -> reglage.HouseholdSetting: ...
+
 
 @dataclass(frozen=True)
 class DatabaseStore:
@@ -267,6 +268,9 @@ class DatabaseStore:
 
     async def validate_cached(self, household_id: UUID, person_id: UUID, token: CacheToken) -> bool:
         return await cache.validate(self.base, household_id, person_id, token)
+
+    async def household_setting(self, household_id: UUID, person_id: UUID) -> reglage.HouseholdSetting:
+        return await reglage.read_for_router(self.base, household_id, person_id)
 
 
 @dataclass(frozen=True)
@@ -485,12 +489,13 @@ class _Routing[R]:
         return any(isinstance(block, Image) for message in self.request.messages for block in message.blocks)
 
     def _candidates(self) -> list[_Candidate]:
-        """Ce qui peut servir sans rien lire en base : admis, avec une clé, la capacité, le droit possible sur
-        la donnée, une entrée qui tient dans la forme d'appel."""
+        """Ce qui peut servir sans rien lire en base : un maillon que la tâche peut choisir (admis, capable,
+        le droit possible sur sa donnée), avec une clé, la capacité et le droit que l'appel demande, une
+        entrée qui tient dans la forme d'appel."""
         request, task = self.request, self.task
         classes = self._data_classes()
         candidates = []
-        for entry in self.config.admitted_chain(self.task_name):
+        for entry in self.config.selectable_chain(self.task_name):
             tier = ProviderTier(tier_of(entry.link))
             provider = self.config.providers[tier]
             variant = task.variants[entry.variant] if entry.variant is not None else None
@@ -504,18 +509,12 @@ class _Routing[R]:
                 required.add(Capability.VISION)
             if tools:
                 required.add(Capability.TOOLS)
-            reduced = (entry.admission is not None and entry.admission.level == AdmissionLevel.REDUCED) or (
-                variant is not None and not task.required_capabilities <= variant.required_capabilities
-            )
             model = self.config.models[model_id_of(entry.link)]
             if (
-                entry.batch
-                or tier not in self.router.clients
-                or (not provider.active and provider.activated_by is None)
+                tier not in self.router.clients
                 or (request.keep_link is not None and entry.link != request.keep_link)
                 or not required <= model.capabilities
                 or not classes <= provider.data_classes | provider.dated_classes.keys()
-                or (task.exactness and reduced)
                 or self._input_tokens(tools) > shape.max_input_tokens
             ):
                 continue
@@ -527,16 +526,21 @@ class _Routing[R]:
                     max_output_tokens=shape.max_output_tokens,
                     tools=tools,
                     thinking=(entry.thinking or task.thinking) if model.thinking_levels else None,
-                    reduced=reduced,
+                    reduced=self.config.is_reduced(self.task_name, entry),
                     worst_case_microusd=worst_case_microusd(self.config, self.task_name, entry),
                 )
             )
         return candidates
 
-    def _order(self, candidates: list[_Candidate]) -> list[_Candidate]:
-        """Gratuit d'abord parmi les équivalents, le réduit en dernier ; dans un groupe d'équivalence, la
-        limite la plus proche la plus large d'abord, la rotation par le tour départageant les égalités."""
-        ranked = sorted(candidates, key=lambda candidate: (candidate.reduced, candidate.paid))
+    def _order(self, candidates: list[_Candidate], setting: reglage.HouseholdSetting) -> list[_Candidate]:
+        """Gratuit d'abord parmi les équivalents, le réduit en dernier, ou le payant en dernier si le
+        préréglage le veut ; dans un groupe d'équivalence, la limite la plus proche la plus large d'abord, la
+        rotation par le tour départageant les égalités. Le premier choisi par le foyer passe en tête, le
+        reste ne bouge pas."""
+        if setting.paid_last(self.config):
+            ranked = sorted(candidates, key=lambda candidate: (candidate.paid, candidate.reduced))
+        else:
+            ranked = sorted(candidates, key=lambda candidate: (candidate.reduced, candidate.paid))
         digest = hashlib.sha256(self.request.turn_id.bytes).digest()
         ordered: list[_Candidate] = []
         for _, run in itertools.groupby(
@@ -547,7 +551,17 @@ class _Routing[R]:
             members = members[turn:] + members[:turn]
             members.sort(key=lambda candidate: -self._margin(candidate))
             ordered += members
-        return ordered
+        choice = setting.choice(self.config, self.task_name)
+        chosen = next(
+            (index for index, candidate in enumerate(ordered) if choice and candidate.link == choice.first),
+            None,
+        )
+        if choice is None or chosen is None:
+            return ordered
+        head = ordered.pop(chosen)
+        if choice.thinking is not None and head.thinking is not None:
+            head = replace(head, thinking=choice.thinking)
+        return [head, *ordered]
 
     def _margin(self, candidate: _Candidate) -> Decimal:
         margin = self.state.links[candidate.link].margin
@@ -565,11 +579,14 @@ class _Routing[R]:
         if not candidates:
             return self._unreachable()
         links = list(dict.fromkeys(candidate.link for candidate in candidates))
-        self.state = await self.store.route_state(links, [str(line) for line in DatedSetting])
+        self.state, setting = await asyncio.gather(
+            self.store.route_state(links, [str(line) for line in DatedSetting]),
+            self.store.household_setting(self.request.household_id, self.request.person_id),
+        )
         candidates = [candidate for candidate in candidates if self._opened(candidate)]
         if not candidates:
             return self._unreachable()
-        queue = self._order(candidates)
+        queue = self._order(candidates, setting)
         self.requested = queue[0]
         try:
             while queue and self.attempts < MAX_ATTEMPTS:

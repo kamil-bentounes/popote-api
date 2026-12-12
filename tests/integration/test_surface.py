@@ -42,6 +42,9 @@ TABLES = [
     "public.ia_maillon_reservation",
     # Le cache de résultats (0314, I17c) : lu et écrit par des fonctions qui vérifient le foyer.
     "public.ia_cache_resultat",
+    # Le réglage de modèle et son journal (0315, I17d) : par des fonctions, sous la connexion de l'API.
+    "public.ia_reglage_modele",
+    "public.ia_reglage_journal",
 ]
 
 I7 = ", integer" * 7
@@ -459,6 +462,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_cache_membre(uuid, uuid)": set(),
     "private.efface_ia_cache(uuid)": set(),
     "private.ia_cache_purge()": set(),
+    # Le réglage de modèle (0315, I17d) : les membres le lisent et le changent, sous la connexion de l'API
+    # seulement (la fonction refuse toute autre) ; le routeur le lit (`popote_api`).
+    "public.ia_reglage_du_foyer()": {"authenticated"},
+    "public.ia_choisis_le_prereglage(text)": {"authenticated"},
+    "public.ia_choisis_le_premier(text, text)": {"authenticated"},
+    "private.ia_reglage_lit(uuid, uuid)": {"popote_api"},
+    "private.ia_reglage_qui()": set(),
+    "private.ia_reglage_tient(uuid)": set(),
+    "private.ia_reglage_ecrit(uuid, uuid, text, jsonb)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.

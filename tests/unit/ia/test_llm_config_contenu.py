@@ -6,7 +6,15 @@ import pytest
 from pydantic import ValidationError
 
 from popote_api.ia.config import ProviderTier
-from popote_api.ia.llm_config import CONFIG_PATH, ChainEntry, DatedSetting, LlmConfig, Task, load_llm_config
+from popote_api.ia.llm_config import (
+    CONFIG_PATH,
+    ChainEntry,
+    DatedSetting,
+    Estimate,
+    LlmConfig,
+    Task,
+    load_llm_config,
+)
 
 TACHES_DU_ROUTEUR = {
     "aiguillage",
@@ -58,6 +66,25 @@ HYPOTHESES_DU_BUDGET: dict[str, tuple[str, int, int, int]] = {
     "parler": ("gemini_payant/gemini-3.8-flash-lite-tts", 75, 500, 0),
 }
 DICTEE_SECONDES = 25
+# Appels par jour d'un foyer en usage fort, au départ (B : 5 % des 50 réponses avec outils), même script.
+VOLUMES_DU_BUDGET: dict[str, float] = {
+    "aiguillage": 14,
+    "repas_dit": 3,
+    "estimer": 1.5,
+    "repondre_directe": 47.5,
+    "repondre_outils": 2.5,
+    "resumer": 4,
+    "aider": 3,
+    "lire_recette_texte": 2,
+    "lire_recette_photo": 1,
+    "lire_ticket": 1,
+    "lire_etiquette": 2,
+    "lire_frigo": 1,
+    "inventer": 2,
+    "extraire_filtres": 2,
+    "classer_operations": 3,
+    "parler": 8,
+}
 
 
 @pytest.fixture(scope="module")
@@ -139,6 +166,20 @@ def test_le_cout_vise_suit_le_budget_a_5_pour_cent(configuration: LlmConfig, tac
 
     assert premier.link == maillon
     assert configuration.tasks[tache].target_cost_microusd == pytest.approx(cout, rel=0.05)
+
+
+def test_l_estimation_d_une_tache_est_celle_du_budget(configuration: LlmConfig) -> None:
+    attendues = {
+        tache: Estimate(
+            calls_per_day=volume,
+            input_tokens=HYPOTHESES_DU_BUDGET[tache][1],
+            output_tokens=HYPOTHESES_DU_BUDGET[tache][2],
+            thinking_tokens=HYPOTHESES_DU_BUDGET[tache][3],
+        )
+        for tache, volume in VOLUMES_DU_BUDGET.items()
+    }
+
+    assert {nom: tache.estimate for nom, tache in configuration.tasks.items() if tache.estimate} == attendues
 
 
 def test_le_cout_vise_de_la_dictee_suit_le_prix_a_la_minute(configuration: LlmConfig) -> None:

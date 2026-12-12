@@ -323,6 +323,34 @@ cache pour l'une d'elles lève avant toute lecture).
   `efface_l_ia_de`, 0.4ter F3, l'appellera) ; la suppression du compte ou du foyer les emporte en cascade ;
   `private.ia_cache_purge` (pg_cron, chaque heure) retire les expirées.
 
+## Le réglage de modèle par tâche
+
+Le foyer choisit un **préréglage** (`presets` de `llm-config.yaml`) et, s'il le veut, le **premier maillon**
+d'une tâche (`GET`/`PUT /api/v1/assistant/modeles`, `PUT /api/v1/assistant/modeles/{task}`). La chaîne de
+repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ordre des autres.
+
+- **Les préréglages** : « Équilibré » (le défaut) garde l'ordre de la chaîne ; « Économe » passe le payant en
+  dernier (`paid_last`) ; « Qualité » demande une réflexion moyenne au premier. Le coût annoncé d'un
+  préréglage est le coût d'un mois de la tâche, au volume de `estimate`, sur son premier maillon, pour toutes
+  les tâches ; un préréglage plus cher que le maximum par foyer de l'instance (`ia_plafond_foyer_max_eur`,
+  au taux du jour) ne se choisit pas (`prereglage_trop_cher`) : « Qualité » attend que le propriétaire le
+  relève. Le plafond que le foyer se donne borne la dépense (le quota), pas le choix.
+- **La liste fermée** (`ia/reglage.py`, `selectable_chain`) : un maillon admis, hors lot, d'un fournisseur
+  qui n'est pas en sommeil, et jamais un réduit pour une tâche d'exactitude. Ce que l'appel demande de plus
+  (la vision, les outils, la classe de la donnée) se vérifie à chaque appel : un premier choisi qui ne peut
+  pas servir est ignoré, l'ordre du préréglage s'applique. Un autre maillon est refusé
+  (`modele_hors_liste`) ; une tâche inconnue rend `tache_introuvable`. Les tâches sans choix possible ne
+  sont pas listées.
+- **Qui règle** : un membre du foyer, avec une preuve récente ; les fonctions de la base refusent toute autre
+  connexion que celle de l'API (PostgREST n'a pas la preuve). Chaque changement écrit une ligne de
+  `ia_reglage_journal` (qui, quand, avant, après) ; un préréglage choisi efface les choix par tâche. Deux
+  réglages simultanés s'appliquent l'un après l'autre (la ligne du foyer est tenue).
+- **Le routeur** lit le réglage (`private.ia_reglage_lit`, qui vérifie que la personne est du foyer) en même
+  temps que l'état des maillons ; la trace garde le maillon demandé.
+- `GET /api/v1/assistant/services` liste les fournisseurs en service dans une chaîne : leur nom affiché, où
+  ils sont, ce qu'ils gardent, s'ils entraînent, s'ils relisent, et les tâches qui peuvent y partir (l'écran
+  « Où vont mes données »).
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche

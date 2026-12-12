@@ -15,6 +15,7 @@ DE_COMPTE = "route de compte : une personne sans foyer ouvre des sessions, se r�
 DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mêmes (Budget, invitations)"
 DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
+DE_LA_CONFIGURATION = "lue de `llm-config.yaml`, la même pour tous : rien du foyer n'y entre"
 
 # Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
 # Chaque entrée dit pourquoi elle s'en passe.
@@ -75,6 +76,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/budget/bank-connections"): DU_BUDGET_OU_DES_INVITATIONS,
     ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
 }
 
 

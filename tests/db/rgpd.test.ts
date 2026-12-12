@@ -93,6 +93,9 @@ describe('RGPD', () => {
       // Le cache de résultats (0314) : une copie de lectures que la personne a déjà, validées, dans ses recettes ;
       // il vit 10 minutes ou 30 jours et l'effacement l'emporte. Sa place dans l'export se décide en I11b.
       .filter(t => t !== 'ia_cache_resultat')
+      // Le réglage de modèle (0315) : un préréglage, des noms de modèle et le journal de qui les a changés ;
+      // il ne se lit que par l'API, et sa section d'export se décide avec `assistant_usage` (I11b).
+      .filter(t => !['ia_reglage_modele', 'ia_reglage_journal'].includes(t))
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])

@@ -69,6 +69,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Lire, garder et valider une lecture du cache de résultats : la fonction vérifie que la personne est du
     # foyer, la ligne ne sort que pour ce foyer (I17c).
     "ia/cache.py",
+    # Le routeur lit le réglage du foyer : la fonction vérifie que la personne est du foyer et ne rend qu'un
+    # préréglage et des noms de maillon (I17d).
+    "ia/reglage.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

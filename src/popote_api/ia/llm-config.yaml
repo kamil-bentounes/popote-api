@@ -1,11 +1,12 @@
 # Les modèles de l'assistant : schéma et validations dans llm_config.py, règles dans docs/ia.md.
 # Toute modification change config_version (SemVer) ; une version fusionnée ne se réécrit pas.
-config_version: 0.2.2
+config_version: 0.3.0
 
 # D0 et D1 texte, D2 image, D3 son, D4 libellés bancaires, D5 santé.
 # dated_classes : la classe n'est ouverte que si la ligne datée d'instance_setting est posée.
 providers:
   gemini_gratuit:
+    label: Google, service gratuit
     location: n'importe quel pays
     keeps: peut servir à améliorer les produits de Google, relecture humaine possible
     trains: true
@@ -15,6 +16,7 @@ providers:
     activated_by: ia_gemini_gratuit_accepte_le
     data_classes: [D0, D1]
   gemini_payant:
+    label: Google, service payant
     location: n'importe quel pays
     keeps: peut garder transitoirement ou en cache
     trains: false
@@ -24,6 +26,7 @@ providers:
     dated_classes:
       D4: ia_aipd_banque_le
   groq:
+    label: Groq
     location: États-Unis
     keeps: 30 jours, rien une fois la rétention nulle activée
     trains: false
@@ -33,6 +36,7 @@ providers:
     dated_classes:
       D5: ia_groq_zdr_confirme_le
   cloudflare:
+    label: Cloudflare
     location: non indiqué
     keeps: rien
     trains: false
@@ -47,6 +51,7 @@ providers:
       D2: ia_cloudflare_dpa_lu_le
       D5: ia_cloudflare_dpa_lu_le
   anthropic:
+    label: Anthropic
     location: États-Unis
     keeps: rien
     trains: false
@@ -192,7 +197,9 @@ links:
     neurons: {audio_minute: 46.63}
 
 # max_output_tokens compte la réflexion ; target_cost_microusd : le coût d'un appel au premier maillon payant, à froid
-# (preuves-ia/budget-ia.py). Délais sous les 25 s de la requête.
+# (preuves-ia/budget-ia.py). Délais sous les 25 s de la requête. estimate : un appel ordinaire et le nombre d'appels par
+# jour d'un foyer en usage fort (même script, départ B : 5 % des 50 réponses avec les outils) ; sans lui, l'écran ne
+# dit pas de coût.
 tasks:
   aiguillage:
     data_class: D0
@@ -204,6 +211,7 @@ tasks:
     timeout_seconds: 5
     target_cost_microusd: 830
     result_cache: false
+    estimate: {calls_per_day: 14, input_tokens: 2100, output_tokens: 80}
   repas_dit:
     data_class: D1
     exactness: true
@@ -214,6 +222,7 @@ tasks:
     timeout_seconds: 10
     target_cost_microusd: 2927
     result_cache: false
+    estimate: {calls_per_day: 3, input_tokens: 4340, output_tokens: 450, thinking_tokens: 200}
   estimer:
     data_class: D1
     exactness: true
@@ -224,6 +233,7 @@ tasks:
     timeout_seconds: 15
     target_cost_microusd: 11250
     result_cache: false
+    estimate: {calls_per_day: 1.5, input_tokens: 3000, output_tokens: 500, thinking_tokens: 400}
   repondre_directe:
     data_class: D1
     exactness: false
@@ -234,6 +244,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 3345
     result_cache: false
+    estimate: {calls_per_day: 47.5, input_tokens: 4900, output_tokens: 450, thinking_tokens: 300}
     variants:
       # Groq ne tient pas le JSON strict avec des outils : le mode réduit répond sans.
       sans_outil: {max_input_tokens: 5000, max_output_tokens: 600, required_capabilities: []}
@@ -247,6 +258,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 15975
     result_cache: false
+    estimate: {calls_per_day: 2.5, input_tokens: 6400, output_tokens: 450, thinking_tokens: 400}
   resumer:
     data_class: D1
     exactness: false
@@ -257,6 +269,7 @@ tasks:
     timeout_seconds: 15
     target_cost_microusd: 2037
     result_cache: false
+    estimate: {calls_per_day: 4, input_tokens: 3040, output_tokens: 350, thinking_tokens: 100}
   aider:
     data_class: D1
     exactness: false
@@ -267,6 +280,7 @@ tasks:
     timeout_seconds: 15
     target_cost_microusd: 3550
     result_cache: false
+    estimate: {calls_per_day: 3, input_tokens: 6000, output_tokens: 400, thinking_tokens: 300}
   declarer_charges:
     data_class: D1
     exactness: true
@@ -287,6 +301,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 21000
     result_cache: true
+    estimate: {calls_per_day: 2, input_tokens: 6000, output_tokens: 1200, thinking_tokens: 400}
     variants:
       # Sous les 8 000 jetons par minute de Groq.
       court: {max_input_tokens: 5000, max_output_tokens: 2500, required_capabilities: [json]}
@@ -300,6 +315,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 21600
     result_cache: true
+    estimate: {calls_per_day: 1, input_tokens: 2400, output_tokens: 2000, thinking_tokens: 400}
   lire_ticket:
     data_class: D2
     exactness: true
@@ -310,6 +326,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 14250
     result_cache: true
+    estimate: {calls_per_day: 1, input_tokens: 3500, output_tokens: 800, thinking_tokens: 400}
   lire_etiquette:
     data_class: D2
     exactness: true
@@ -320,6 +337,7 @@ tasks:
     timeout_seconds: 15
     target_cost_microusd: 8550
     result_cache: true
+    estimate: {calls_per_day: 2, input_tokens: 2200, output_tokens: 300, thinking_tokens: 400}
   lire_frigo:
     data_class: D2
     exactness: true
@@ -330,6 +348,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 12000
     result_cache: true
+    estimate: {calls_per_day: 1, input_tokens: 3000, output_tokens: 600, thinking_tokens: 400}
   inventer:
     data_class: D1
     exactness: true
@@ -340,6 +359,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 25950
     result_cache: false
+    estimate: {calls_per_day: 2, input_tokens: 1800, output_tokens: 2500, thinking_tokens: 600}
   remplacer:
     data_class: D1
     exactness: true
@@ -360,6 +380,7 @@ tasks:
     timeout_seconds: 5
     target_cost_microusd: 735
     result_cache: false
+    estimate: {calls_per_day: 2, input_tokens: 1200, output_tokens: 150}
   classer_operations:
     data_class: D4
     exactness: true
@@ -370,6 +391,7 @@ tasks:
     timeout_seconds: 20
     target_cost_microusd: 4200
     result_cache: false
+    estimate: {calls_per_day: 3, input_tokens: 2600, output_tokens: 300, thinking_tokens: 300}
   transcrire:
     data_class: D3
     exactness: true
@@ -389,6 +411,7 @@ tasks:
     timeout_seconds: 10
     target_cost_microusd: 6075
     result_cache: false
+    estimate: {calls_per_day: 8, input_tokens: 75, output_tokens: 500}
 
 # Du meilleur au moins bon (§ 4 du routeur). Aucun maillon n'est admis : les admissions arrivent avec les rapports
 # d'évaluation, et une chaîne sans maillon admis rend la phrase d'impossibilité de sa tâche.
@@ -482,10 +505,10 @@ nodes:
 
 # Le premier maillon d'une tâche selon le réglage du foyer ; la chaîne de repli ne change pas (§ 11).
 presets:
-  # Le payant en dernier : le mode réduit devient permanent pour répondre avec des données.
+  # Le payant en dernier dans toutes les tâches, même devant un gratuit en mode réduit : pour répondre avec des
+  # données, le mode réduit devient permanent.
   econome:
-    tasks:
-      repondre_outils: {first: gemini_gratuit/gemini-3.5-flash-lite}
+    paid_last: true
   # Les chaînes telles qu'écrites.
   equilibre:
     tasks: {}

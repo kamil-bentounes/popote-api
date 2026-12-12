@@ -52,9 +52,10 @@ from popote_api.ia.adaptateurs.base import (
 from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import PayloadRefusedError
 from popote_api.ia.config import ProviderTier
-from popote_api.ia.llm_config import CONFIG_PATH, DatedSetting, LimitUnit, LimitWindow, LlmConfig
+from popote_api.ia.llm_config import CONFIG_PATH, DatedSetting, LimitUnit, LimitWindow, LlmConfig, PresetName
 from popote_api.ia.maillons import LinkState, LinkStatus, RecalibrationSource, RouteState
 from popote_api.ia.prix import call_cost_microusd, worst_case_microusd
+from popote_api.ia.reglage import HouseholdSetting
 from popote_api.ia.routeur import (
     Declined,
     Request,
@@ -156,6 +157,8 @@ class Magasin:
     lectures_gardees: dict[tuple[UUID, str], CachedReading] = field(default_factory=dict)
     remplacees: list[str | None] = field(default_factory=list)
     validations: list[tuple[UUID, UUID, CacheToken]] = field(default_factory=list)
+    reglage: HouseholdSetting = field(default_factory=HouseholdSetting)
+    reglages_lus: list[tuple[UUID, UUID]] = field(default_factory=list)
 
     async def route_state(self, links: Sequence[str], dated_lines: Sequence[str]) -> RouteState:
         self.lectures += 1
@@ -245,6 +248,10 @@ class Magasin:
         self.validations.append((household_id, person_id, token))
         kept = self.lectures_gardees.get((household_id, token.key))
         return kept is not None and kept.fingerprint == token.fingerprint
+
+    async def household_setting(self, household_id: UUID, person_id: UUID) -> HouseholdSetting:
+        self.reglages_lus.append((household_id, person_id))
+        return self.reglage
 
     def tout_est_regle(self) -> bool:
         return not self.maillons_ouverts and not self.depenses_ouvertes
@@ -804,6 +811,54 @@ async def test_la_qualite_d_abord_quand_seul_le_payant_est_equivalent() -> None:
     issue = servi(await routeur(modele, Magasin(), QUALITE_D_ABORD).complete(demande("repondre_outils")))
 
     assert (issue.link, issue.mode) == (FORT, Mode.NORMAL)
+
+
+# --- § 11 : le réglage du foyer ------------------------------------------------------------------------
+
+
+async def test_econome_met_le_payant_en_dernier_meme_derriere_le_mode_reduit() -> None:
+    modele = simule(gratuit=[TransientError()], cf=[TransientError()], fort=[reply("Voilà.")])
+    magasin = Magasin(reglage=HouseholdSetting(PresetName.THRIFTY))
+
+    issue = servi(await routeur(modele, magasin, QUALITE_D_ABORD).complete(demande("repondre_outils")))
+
+    assert appeles(modele) == [GRATUIT, CF, FORT]
+    assert issue.link == FORT
+
+
+async def test_le_premier_choisi_par_le_foyer_passe_en_tete_et_le_repli_ne_change_pas() -> None:
+    modele = simule(fort=[TransientError()], gratuit=[TransientError()], petit=[reply("Voilà.")])
+    magasin = Magasin(reglage=HouseholdSetting(firsts={"aider": FORT}))
+    requete = demande("aider")
+
+    issue = servi(await routeur(modele, magasin).complete(requete))
+
+    assert appeles(modele) == [FORT, GRATUIT, PETIT]
+    assert issue.link == PETIT
+    assert magasin.trace.requested_link == FORT
+    assert magasin.reglages_lus == [(requete.household_id, requete.person_id)]
+
+
+async def test_le_premier_du_prereglage_porte_sa_reflexion() -> None:
+    modele = simule(fort=[reply("Voilà.")])
+
+    await routeur(modele, Magasin(reglage=HouseholdSetting(PresetName.QUALITY))).complete(
+        demande("repondre_directe")
+    )
+
+    assert [(appel.link, appel.thinking) for appel in modele.sent] == [(FORT, "medium")]
+
+
+async def test_un_premier_qui_ne_peut_pas_servir_l_appel_ne_change_rien() -> None:
+    # Groq n'est pas dans la chaîne d'`aider` ; Cloudflare n'a pas la vision qu'une photo demande.
+    choix = {"aider": QWEN, "repondre_outils": CF}
+    modele = simule(gratuit=[reply("Voilà.")], fort=[reply("Voilà.")])
+    magasin = Magasin(reglage=HouseholdSetting(firsts=choix))
+
+    await routeur(modele, magasin).complete(demande("aider"))
+    await routeur(modele, magasin).complete(demande("repondre_outils", photo=True))
+
+    assert appeles(modele) == [GRATUIT, FORT]
 
 
 async def test_le_plafond_payant_atteint_laisse_le_gratuit_seul_en_mode_reduit() -> None:
