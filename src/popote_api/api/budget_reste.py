@@ -1,24 +1,67 @@
 """`/api/v1/budget/leftovers` : le reste du mois, la question que le point validé pose aux deux (B10, D45).
 
-`public.budget_reste_courant` (0221) rend la question ouverte du foyer avec les parts calculées par le
-serveur et la règle du foyer ; la route traduit ses statuts en HTTP. Répondre vient avec C16b.
+`public.budget_reste_courant` (0221, 0222) rend le reste en cours du foyer avec les parts calculées par le
+serveur et la règle du foyer ; `public.budget_propose_un_reste` (0222) juge la version sous le verrou du
+foyer. Les routes traduisent leurs statuts en HTTP ; l'autre répond par `/budget/proposals/{id}/answers`.
 """
 
 from typing import Any, Final, LiteralString
+from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
 
 from popote_api.api.budget_mise_en_place import REFUS, _appelle
-from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.conditionnel import (
+    EN_TETES_CONDITIONNELS,
+    REPONSE_304,
+    etag_de_contenu,
+    exige_une_version,
+    repond_ou_304,
+)
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.schemas.budget_reste import ResteCourant
-from popote_api.security.session import PersonneDeLaSession
+from popote_api.schemas.budget_reste import ProblemeRestePerime, ReponseProposee, ResteCourant
+from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.session import PersonneConnectee, PersonneDeLaSession
 
-router = APIRouter(prefix="/budget/leftovers", tags=["budget"])
+router = APIRouter(prefix="/budget/leftovers", tags=["budget"], route_class=RouteIdempotente)
 
 RESTE_COURANT: Final[LiteralString] = "select public.budget_reste_courant() as resultat"
-REFUS_DU_RESTE: Final = {statut: REFUS[statut] for statut in ("aucun_foyer", "aucune_place")}
+PROPOSE: Final[LiteralString] = "select public.budget_propose_un_reste(%s, %s, %s, %s) as resultat"
+REFUS_DU_RESTE: Final[dict[str, tuple[int, str, str]]] = {
+    "aucun_foyer": REFUS["aucun_foyer"],
+    "aucune_place": REFUS["aucune_place"],
+    "reste_inconnu": (404, "reste_introuvable", "Ce reste n'existe pas."),
+    "reste_decide": (409, "reste_decide", "Ce reste est déjà décidé : il ne se propose plus."),
+    "proposition_en_cours": (
+        409,
+        "proposition_en_cours",
+        "Une proposition sur le reste attend déjà sa réponse : elle se règle avant une autre.",
+    ),
+    "plan_non_pose": (409, "plan_non_pose", "Le budget est en pause : le reste attend qu'il reprenne."),
+    "reste_hors_bornes": (
+        409,
+        "reste_hors_bornes",
+        "Ce reste dépasse ce qui se partage : il ne peut que rester au coussin.",
+    ),
+}
+
+
+def _refus(resultat: dict[str, Any]) -> Probleme:
+    statut = resultat["status"]
+    if statut not in REFUS_DU_RESTE:
+        msg = f"Statut inattendu de la base : {statut}."
+        raise RuntimeError(msg)
+    return Probleme(*REFUS_DU_RESTE[statut])
+
+
+async def _lit(personne: PersonneConnectee) -> dict[str, Any]:
+    """Le reste tel que le foyer le lit, en JSON."""
+    resultat = await _appelle(personne, RESTE_COURANT)
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    corps: dict[str, Any] = ResteCourant.model_validate(resultat).model_dump(mode="json")
+    return corps
 
 
 @router.get(
@@ -30,7 +73,8 @@ REFUS_DU_RESTE: Final = {statut: REFUS[statut] for statut in ("aucun_foyer", "au
         "deux, c'est une question aux deux, sinon il va au coussin sans question. Un autre point validé "
         "avant la réponse s'y ajoute. Les parts de chacun (à l'euro inférieur, selon la règle du dernier "
         "mois), l'écart qui irait au coussin, le virement que « Le déduire » viserait, et la règle du foyer. "
-        "`leftover` est nul sans question ouverte. Tout le foyer lit la même question."
+        "Une réponse acceptée reste lisible (`decided`) tant que l'argent attend sur le joint. `leftover` "
+        "est nul sinon. Tout le foyer lit le même reste."
     ),
     response_model=ResteCourant,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -43,12 +87,52 @@ REFUS_DU_RESTE: Final = {statut: REFUS[statut] for statut in ("aucun_foyer", "au
     },
 )
 async def lit_le_reste(request: Request, personne: PersonneDeLaSession) -> Response:
-    resultat = await _appelle(personne, RESTE_COURANT)
-    statut = resultat["status"]
-    if statut != "ok":
-        if statut not in REFUS_DU_RESTE:
-            msg = f"Statut inattendu de la base : {statut}."
-            raise RuntimeError(msg)
-        raise Probleme(*REFUS_DU_RESTE[statut])
-    corps: dict[str, Any] = ResteCourant.model_validate(resultat).model_dump(mode="json")
+    corps = await _lit(personne)
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(corps).body)), corps)
+
+
+@router.post(
+    "/{leftover_id}/proposals",
+    operation_id="create_budget_leftover_proposal",
+    summary="Proposer une réponse au reste",
+    description=(
+        "L'un ou l'autre propose « Le reprendre » (`take`), « Le garder en coussin » (`cushion`) ou « Le "
+        "déduire » (`deduct`), et « Toujours pareil » (`always`). L'autre accepte ou refuse par "
+        "`/budget/proposals/{id}/answers` ; l'auteur la retire par `…/withdrawals`. Acceptée : les parts "
+        "sont mises de côté, ou le reste va au coussin, ou chaque part baisse le premier virement pas "
+        "encore préparé au moment de l'accord ; l'écart d'arrondi va au coussin ; « Toujours pareil » "
+        "devient la règle du foyer, appliquée seule au point suivant. L'auteur qui change d'avis remplace "
+        "sa proposition. `409 proposition_en_cours` (une autre attend), `409 reste_decide`, `409 "
+        "reste_hors_bornes` (`take` ou `deduct` au-delà d'un million d'euros). "
+        '`If-Match: "v<version>"` ; version périmée : `412` avec le reste à jour. Rejouée : `200`.'
+    ),
+    status_code=201,
+    response_model=ResteCourant,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"model": ResteCourant, "description": "La même proposition attendait déjà : rien n'a changé."},
+        201: {
+            "headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}
+        },
+        412: {"model": ProblemeRestePerime, "description": "Le reste a changé (`current`)."},
+        **reponses_erreur(400, 403, 404, 409, 422, 428),
+    },
+)
+async def propose_un_reste(
+    corps: ReponseProposee, request: Request, personne: PersonneDeLaSession, leftover_id: UUID
+) -> Response:
+    resultat = await _appelle(
+        personne, PROPOSE, (leftover_id, corps.choice, corps.always, exige_une_version(request))
+    )
+    if resultat["status"] == "reste_perime":
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "Le reste a changé depuis que tu l'as lu : relis-le avant de réessayer.",
+            extensions={"current": await _lit(personne)},
+        )
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    reponse = JSONResponse(await _lit(personne), status_code=200 if resultat["replayed"] else 201)
+    reponse.headers["ETag"] = etag_de_contenu(bytes(reponse.body))
+    return reponse

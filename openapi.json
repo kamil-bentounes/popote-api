@@ -6320,6 +6320,74 @@
         "title": "ProblemePointPerime",
         "type": "object"
       },
+      "ProblemeRestePerime": {
+        "description": "Le `412` du reste : la question à sa version courante, dans `current`.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResteCourant"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le reste à jour."
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeRestePerime",
+        "type": "object"
+      },
       "Proposition": {
         "properties": {
           "answered_at": {
@@ -6522,16 +6590,63 @@
           "amount": {
             "$ref": "#/components/schemas/Montant"
           },
+          "by_rule": {
+            "description": "Décidé seul, par la règle du foyer, sans proposition.",
+            "title": "By Rule",
+            "type": "boolean"
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "take",
+                  "cushion",
+                  "deduct"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La réponse acceptée, une fois décidé.",
+            "title": "Choice"
+          },
           "deduct_month": {
             "description": "Le premier virement pas encore préparé, que « Le déduire » viserait.",
             "pattern": "^\\d{4}-\\d{2}$",
             "title": "Deduct Month",
             "type": "string"
           },
+          "effective_month": {
+            "anyOf": [
+              {
+                "description": "Un mois civil, `YYYY-MM`.",
+                "pattern": "^\\d{4}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "« Le déduire » décidé : le virement qui baisse.",
+            "title": "Effective Month"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "last_refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RefusDuReste"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le dernier « non » à une proposition de cette question, tant qu'elle est à décider."
           },
           "months": {
             "description": "Les mois bouclés dont le reste s'est accumulé, dans l'ordre.",
@@ -6564,7 +6679,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "L'auteur de la proposition ouverte."
           },
           "shares": {
             "description": "Vide au-delà d'un million d'euros : le reste ne se partage pas, il se décide autrement.",
@@ -6575,9 +6691,11 @@
             "type": "array"
           },
           "state": {
+            "description": "`decided` : la réponse est acceptée et l'argent attend encore sur le joint (une part à reprendre, ou un virement déduit dont le mois n'a pas commencé).",
             "enum": [
               "to_decide",
-              "proposed"
+              "proposed",
+              "decided"
             ],
             "title": "State",
             "type": "string"
@@ -6587,7 +6705,7 @@
             "description": "Ce que l'arrondi des parts ne distribue pas : il irait au coussin avec « Le reprendre » ou « Le déduire »."
           },
           "version": {
-            "description": "Grandit quand un autre point validé s'ajoute à la question.",
+            "description": "Grandit à chaque proposition, réponse ou retrait, et quand un autre point validé s'y ajoute.",
             "title": "Version",
             "type": "integer"
           }
@@ -6602,7 +6720,11 @@
           "to_cushion",
           "deduct_month",
           "proposer",
-          "proposal_id"
+          "proposal_id",
+          "choice",
+          "by_rule",
+          "effective_month",
+          "last_refusal"
         ],
         "title": "QuestionDuReste",
         "type": "object"
@@ -6676,6 +6798,30 @@
           "code"
         ],
         "title": "ReauthentificationParCode",
+        "type": "object"
+      },
+      "RefusDuReste": {
+        "properties": {
+          "by": {
+            "$ref": "#/components/schemas/PersonneNommee",
+            "description": "Qui a dit non."
+          },
+          "choice": {
+            "description": "La réponse refusée.",
+            "enum": [
+              "take",
+              "cushion",
+              "deduct"
+            ],
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "choice"
+        ],
+        "title": "RefusDuReste",
         "type": "object"
       },
       "RegleDePartage": {
@@ -6831,6 +6977,32 @@
           "answer"
         ],
         "title": "ReponseDonnee",
+        "type": "object"
+      },
+      "ReponseProposee": {
+        "additionalProperties": false,
+        "properties": {
+          "always": {
+            "description": "« Toujours pareil » : acceptée, la réponse devient la règle du foyer.",
+            "title": "Always",
+            "type": "boolean"
+          },
+          "choice": {
+            "description": "`take` : le reprendre ; `cushion` : le garder en coussin ; `deduct` : le déduire.",
+            "enum": [
+              "take",
+              "cushion",
+              "deduct"
+            ],
+            "title": "Choice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "always"
+        ],
+        "title": "ReponseProposee",
         "type": "object"
       },
       "ReserveDuMois": {
@@ -13918,7 +14090,7 @@
     },
     "/api/v1/budget/leftovers/current": {
       "get": {
-        "description": "Le reste d'un mois bouclé naît quand son point est validé ; s'il donne au moins 1 € à l'un des deux, c'est une question aux deux, sinon il va au coussin sans question. Un autre point validé avant la réponse s'y ajoute. Les parts de chacun (à l'euro inférieur, selon la règle du dernier mois), l'écart qui irait au coussin, le virement que « Le déduire » viserait, et la règle du foyer. `leftover` est nul sans question ouverte. Tout le foyer lit la même question.",
+        "description": "Le reste d'un mois bouclé naît quand son point est validé ; s'il donne au moins 1 € à l'un des deux, c'est une question aux deux, sinon il va au coussin sans question. Un autre point validé avant la réponse s'y ajoute. Les parts de chacun (à l'euro inférieur, selon la règle du dernier mois), l'écart qui irait au coussin, le virement que « Le déduire » viserait, et la règle du foyer. Une réponse acceptée reste lisible (`decided`) tant que l'argent attend sur le joint. `leftover` est nul sinon. Tout le foyer lit le même reste.",
         "operationId": "get_current_budget_leftover",
         "parameters": [
           {
@@ -14223,6 +14395,399 @@
           }
         ],
         "summary": "Le reste du mois à décider",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/leftovers/{leftover_id}/proposals": {
+      "post": {
+        "description": "L'un ou l'autre propose « Le reprendre » (`take`), « Le garder en coussin » (`cushion`) ou « Le déduire » (`deduct`), et « Toujours pareil » (`always`). L'autre accepte ou refuse par `/budget/proposals/{id}/answers` ; l'auteur la retire par `…/withdrawals`. Acceptée : les parts sont mises de côté, ou le reste va au coussin, ou chaque part baisse le premier virement pas encore préparé au moment de l'accord ; l'écart d'arrondi va au coussin ; « Toujours pareil » devient la règle du foyer, appliquée seule au point suivant. L'auteur qui change d'avis remplace sa proposition. `409 proposition_en_cours` (une autre attend), `409 reste_decide`, `409 reste_hors_bornes` (`take` ou `deduct` au-delà d'un million d'euros). `If-Match: \"v<version>\"` ; version périmée : `412` avec le reste à jour. Rejouée : `200`.",
+        "operationId": "create_budget_leftover_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "leftover_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Leftover Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReponseProposee"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResteCourant"
+                }
+              }
+            },
+            "description": "La même proposition attendait déjà : rien n'a changé.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResteCourant"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeRestePerime"
+                }
+              }
+            },
+            "description": "Le reste a changé (`current`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition requise",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Proposer une réponse au reste",
         "tags": [
           "budget"
         ]

@@ -83,6 +83,8 @@ describe('RGPD', () => {
       budget_setting: 'budget_settings', budget_month_total: 'budget_month_totals',
       // Les restes du mois (0221)
       budget_leftover: 'budget_leftovers',
+      // Les parts reprises du reste (0222)
+      budget_leftover_share: 'budget_leftover_shares',
     }
 
     const oubliees = (tables as { table_name: string }[])
