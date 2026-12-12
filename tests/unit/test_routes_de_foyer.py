@@ -38,6 +38,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
     ("DELETE", "/api/v1/me/push-subscriptions/{id}"): DE_L_APPAREIL,
+    ("POST", "/api/v1/me/push-subscriptions/{id}/test-notifications"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
     ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
     ("POST", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,
