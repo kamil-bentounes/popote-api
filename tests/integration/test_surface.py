@@ -35,6 +35,7 @@ TABLES = [
     "public.depart_passe",
     "private.push_passe",
     "private.budget_reveil_passe",
+    "private.push_registre_sql",
 ]
 
 I7 = ", integer" * 7
@@ -89,6 +90,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.rend_le_push(uuid, smallint)": {"popote_api"},
     "public.differe_le_push(uuid, smallint, timestamptz)": {"popote_api"},
     "public.efface_l_abonnement_push(uuid)": {"popote_api"},
+    "private.fonction_de_push_inscrite(text, regtype)": set(),
+    "private.tg_push_registre_valide()": set(),
+    "public.push_condition_vraie(uuid)": {"popote_api"},
+    "private.borne_les_parametres_push(jsonb)": set(),
+    "public.push_parametres(uuid)": {"popote_api"},
+    "private.tg_arrivee_dans_le_foyer()": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
