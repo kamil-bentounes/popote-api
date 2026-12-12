@@ -497,6 +497,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.efface_l_ia_du_profil()": set(),
     "private.ia_reefface()": set(),
     "private.ia_purge()": set(),
+    # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
+    "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
