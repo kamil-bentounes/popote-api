@@ -19,6 +19,7 @@ Incompletude = Literal[
     "regle_manquante",
     "revenus_nuls",
     "parts_manquantes",
+    "echeance_manquante",
 ]
 
 
