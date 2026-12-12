@@ -1,9 +1,9 @@
 """La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher et décocher une ligne,
-ajouter un article et changer son rayon.
+ajouter un article, changer son rayon, le retirer et « Le remettre à chaque fois ».
 
 Le calcul de la liste, de l'estimation, des gestes et du rayon deviné a ses bancs en base (`courses-lecture`,
-`courses-cocher`, `courses-decocher`, `courses-ajouter` dans `tests/db/`) ; ici, ce que les routes en rendent,
-à qui, et leurs conditions. Données inventées.
+`courses-cocher`, `courses-decocher`, `courses-ajouter`, `courses-retirer` dans `tests/db/`) ; ici, ce que les
+routes en rendent, à qui, et leurs conditions. Données inventées.
 """
 
 import json
@@ -37,6 +37,14 @@ def _taken_url(line_key: str) -> str:
 
 def _aisle_url(line_key: str) -> str:
     return f"/api/v1/shopping-lines/{line_key}/aisle"
+
+
+def _line_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}"
+
+
+def _recurring_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/recurring"
 
 
 def _once() -> dict[str, str]:
@@ -784,3 +792,183 @@ async def test_a_malformed_move_is_refused(
     response = await application.put(_aisle_url("label:bidule-du-banc"), json=body, headers=headers)
 
     assert response.status_code == status, response.text
+
+
+async def _add(application: httpx.AsyncClient, member: Member, name: str) -> None:
+    added = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": name}, headers=member.headers | _once()
+    )
+    assert added.status_code == 201, added.text
+
+
+async def test_lea_removes_the_item_sam_added(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    await _add(application, sam, "Piles")
+
+    removed = await application.delete(
+        _line_url("label:piles"), headers=lea.headers | WRITE | {"If-Match": '"v1"'}
+    )
+    again = await application.delete(
+        _line_url("label:piles"), headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+    )
+
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["outcome"] == "removed"
+    assert removed.json()["recipes"] == []
+    assert "label:piles" not in _lines(removed.json()["shopping_list"])
+    assert again.status_code == 200, again.text
+    assert again.json()["outcome"] == "already_done"
+
+
+async def test_removing_an_item_of_a_recipe_asks_to_remove_the_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    spinach = shop.food("Épinards", None)
+    recipe, session = shop.menu(sam.household, "Lasagnes", {spinach: (200, "g")})
+
+    response = await application.delete(
+        _line_url(f"food:{spinach}"), headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["outcome"] == "remove_recipe"
+    assert body["recipes"] == [{"session_id": str(session), "recipe_id": str(recipe), "title": "Lasagnes"}]
+    assert f"food:{spinach}" in _lines(body["shopping_list"])
+
+
+async def test_removing_a_stale_line_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    await _add(application, sam, "Piles")
+
+    response = await application.delete(
+        _line_url("label:piles"), headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ligne_changee"
+    assert _lines(response.json()["shopping_list"])["label:piles"][1]["version"] == 1
+
+
+async def test_sam_puts_an_item_back_every_time_then_stops(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    await _add(application, sam, "Piles")
+    url = _recurring_url("label:piles")
+
+    marked = await application.put(
+        url, json={"recurring": True}, headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+    )
+    again = await application.put(
+        url, json={"recurring": True}, headers=lea.headers | WRITE | {"If-Match": '"v1"'}
+    )
+    stopped = await application.put(
+        url, json={"recurring": False}, headers=lea.headers | WRITE | {"If-Match": '"v2"'}
+    )
+
+    assert marked.status_code == 200, marked.text
+    assert marked.headers["ETag"] == '"v2"'
+    assert marked.json()["outcome"] == "set"
+    assert _lines(marked.json()["shopping_list"])["label:piles"][1]["recurring"] is True
+    assert again.status_code == 200, again.text
+    assert again.headers["ETag"] == '"v2"'
+    assert again.json()["outcome"] == "already_done"
+    assert stopped.status_code == 200, stopped.text
+    assert stopped.headers["ETag"] == '"v3"'
+    assert _lines(stopped.json()["shopping_list"])["label:piles"][1]["recurring"] is False
+
+
+async def test_an_item_of_a_recipe_does_not_come_back_by_itself(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+
+    response = await application.put(
+        _recurring_url(f"food:{rice}"),
+        json={"recurring": True},
+        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "pas_a_la_main"
+    assert _lines(response.json()["shopping_list"])[f"food:{rice}"][1]["recurring"] is False
+
+
+async def test_marking_a_stale_line_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    neighbour = _member(fabrique)
+    await _add(application, sam, "Piles")
+    url = _recurring_url("label:piles")
+
+    stale = await application.put(
+        url, json={"recurring": True}, headers=sam.headers | WRITE | {"If-Match": '"v2"'}
+    )
+    elsewhere = await application.put(
+        url, json={"recurring": True}, headers=neighbour.headers | WRITE | {"If-Match": '"v1"'}
+    )
+
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "ligne_changee"
+    assert _lines(stale.json()["shopping_list"])["label:piles"][1]["recurring"] is False
+    assert elsewhere.status_code == 409, elsewhere.text
+    assert elsewhere.json()["shopping_list"]["aisles"] == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body", "if_match", "status"),
+    [
+        ("DELETE", "label:piles", None, None, 428),
+        ("DELETE", "label:piles", None, '"1"', 400),
+        ("DELETE", "label:Piles", None, '"v1"', 422),
+        ("PUT", "label:piles", {"recurring": True}, None, 428),
+        ("PUT", "label:piles", {"recurring": "oui"}, '"v1"', 422),
+        ("PUT", "label:piles", {"recurring": 1}, '"v1"', 422),
+        ("PUT", "label:piles", {}, '"v1"', 422),
+        ("PUT", "food:pas-un-uuid", {"recurring": True}, '"v1"', 422),
+    ],
+)
+async def test_a_malformed_removal_or_mark_is_refused(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    method: str,
+    path: str,
+    body: dict[str, object] | None,
+    if_match: str | None,
+    status: int,
+) -> None:
+    sam = _member(fabrique)
+    headers = sam.headers | WRITE | ({"If-Match": if_match} if if_match else {})
+    url = _line_url(path) if method == "DELETE" else _recurring_url(path)
+
+    response = await application.request(method, url, json=body, headers=headers)
+
+    assert response.status_code == status, response.text
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix", "body"), [("DELETE", "", None), ("PUT", "/recurring", {"recurring": True})]
+)
+async def test_a_person_without_a_household_cannot_remove_or_mark(
+    application: httpx.AsyncClient, fabrique: Fabrique, method: str, suffix: str, body: dict[str, bool] | None
+) -> None:
+    account = fabrique.compte()
+
+    response = await application.request(
+        method,
+        _line_url("label:piles") + suffix,
+        json=body,
+        headers=cookie(fabrique.session(account)) | WRITE | {"If-Match": '"v1"'},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "aucun_foyer"

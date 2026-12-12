@@ -486,6 +486,25 @@ def _ligne_deja_decochee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["outcome"] == "already_done"
 
 
+def _ligne_retiree(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "removed"
+    assert reponse.json()["shopping_list"]["aisles"] == []
+
+
+def _ligne_absente_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma ligne n'existe pas pour l'autre foyer : il n'a rien à retirer, et lit sa propre liste, vide.
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "already_done"
+    assert reponse.json()["shopping_list"]["aisles"] == []
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _ligne_remise_a_chaque_fois(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "set"
+
+
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
     assert reponse.status_code == 409
@@ -1043,6 +1062,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/taken",
         _ligne_deja_decochee,
         _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/shopping-lines/{line_key}"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}",
+        _ligne_retiree,
+        _ligne_absente_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/recurring"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/recurring",
+        _ligne_remise_a_chaque_fois,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"recurring": True},
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
 }
