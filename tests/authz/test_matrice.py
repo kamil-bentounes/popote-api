@@ -79,6 +79,7 @@ class Monde:
     part: UUID  # cette part, version 1
     dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
     version_du_dejeuner: int
+    geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
 
 
 @dataclass(frozen=True)
@@ -434,6 +435,48 @@ def _plat_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "introuvable"
     assert str(monde.plat) not in reponse.text
+
+
+def _ma_part(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "parts": [{"portion_id": str(monde.part), "version": 1}]}
+
+
+def _ma_part_sans_lacher(monde: Monde) -> dict[str, Any]:
+    return _ma_part(monde) | {"release_planned": False}
+
+
+def _part_jetee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    assert reponse.json()["dish"] is None  # sa seule part jetée, le plat n'a plus rien à montrer
+
+
+def _part_pas_sortie_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # La part est au frigo : la route a lu mon plat, et dit pourquoi elle ne la sort pas.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
+
+
+def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
+
+
+def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le plat d'un autre foyer se lit comme un plat inconnu : rien de lui, ni de sa part.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    for trace in (monde.part, monde.plat, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _geste_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"dish": None, "restored": [], "not_restored": []}
+
+
+def _geste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste d'un autre foyer se lit comme un geste inconnu.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _yaourt_du_jour(monde: Monde) -> dict[str, Any]:
@@ -1070,6 +1113,34 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _parts_choisies_chez_moi,
         _plat_introuvable,
     ),
+    ("POST", "/api/v1/dishes/{dish_id}/discards"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/discards",
+        _part_jetee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/take-outs"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/take-outs",
+        _part_pas_sortie_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/freezings"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/freezings",
+        _part_congelee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_sans_lacher,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/gestures/{gesture_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/gestures/{monde.geste}/cancellations",
+        _geste_annule_chez_moi,
+        _geste_introuvable,
+        corps=lambda _: {},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/me/meal-entries"): Cas(
         lambda _: "/api/v1/me/meal-entries",
         _repas_note_chez_moi,
@@ -1507,6 +1578,12 @@ def monde(fabrique: Fabrique) -> Monde:
         "select version from public.meal_slot where id = %s", (case[0],)
     ).fetchone()
     assert version_du_dejeuner is not None
+    geste = uuid4()
+    fabrique.admin.execute(
+        "insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)"
+        " values (%s, %s, %s, 'discard', %s, public.maintenant())",
+        (geste, moi.foyer_id, moi.id, hashlib.sha256(geste.bytes).digest()),
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1527,6 +1604,7 @@ def monde(fabrique: Fabrique) -> Monde:
         part=part[1],
         dejeuner=dejeuner,
         version_du_dejeuner=version_du_dejeuner[0],
+        geste=geste,
     )
 
 
