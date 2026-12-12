@@ -1998,3 +1998,20 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   par `id`, ou la ligne du foyer) ; l'arrivée et le changement de foyer posent la couleur sous le même verrou, déjà tenu
   par le seul `before insert` de `user_profile`. Deux poses de la même couleur passent l'une après l'autre : l'une `ok`,
   l'autre `couleur_prise`, jamais `23505` ni `40P01`.
+
+### 4.51 Renommer le foyer et choisir les couleurs, les routes (Foyer et réglages G6, `api/foyer.py`)
+
+- **Le nom est jugé avant la base** (`domain/household_name.py`) : la règle du domaine `nom_de_foyer` (§ 4.50), après NFC et
+  sans blancs autour, rend un `422` qui désigne `/custom_name` ; un test d'intégration la compare au domaine sur chaque
+  caractère du plan multilingue de base. Elle refuse aussi le NUL et les substituts isolés, qu'un `text` ne peut pas
+  porter : arrivés jusqu'à la base, ils finiraient en `500`. Le HTML est gardé tel quel : il s'échappe à l'affichage.
+- **Une seule comparaison de version** : `renomme_le_foyer` compare `name_version` sous le verrou du foyer ; la route ne
+  relit rien avant. Deux renommages partis de la même version : l'un `200`, l'autre `412` avec le nom courant. La
+  version est celle du nom seul : une couleur changée par l'autre ne fait pas échouer un renommage.
+- **Le foyer est celui de la session** : les deux fonctions cadrent par `current_household()` ; un `member_id` d'un autre
+  foyer rend le même `404 membre_introuvable` qu'un identifiant inconnu (matrice d'autorisation). Une personne partie
+  entre la lecture de son profil et l'appel rend `403 aucun_foyer`.
+- **Le nom ne sort pas du foyer** (E-A4) : il ne figure dans aucun mail. Un test d'architecture refuse un champ qui le
+  nomme dans les messages de `infra/mails.py`, toute mention du nom (`custom_name`, `household.name`…) dans les modules des
+  mails, et toute variable des gabarits d'Auth hors de `.ConfirmationURL`, `.Email`, `.NewEmail` et `.Token` ; un test
+  d'intégration vérifie qu'une invitation partie d'un foyer renommé ne porte pas son nom.

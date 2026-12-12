@@ -184,6 +184,32 @@ def _depart_d_une_personne_seule(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _foyer_renomme_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["custom_name"] == "Matrice"
+    assert reponse.json()["name_version"] == 2
+
+
+def _foyer_renomme_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de son foyer » : l'autre foyer renomme le sien ; rien de `moi` n'est nommé.
+    assert reponse.status_code == 200
+    assert reponse.json()["custom_name"] == "Matrice"
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _couleur_choisie_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["colors"] == [{"member_id": str(monde.moi.id), "color_slot": 3}]
+
+
+def _couleur_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Un membre d'un autre foyer vaut un membre inconnu : rien ne dit qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "membre_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _retrait_de_soi(monde: Monde, reponse: httpx.Response) -> None:
     # `moi` est seul dans son foyer : il ne peut viser que lui-même ; le retrait chez deux est éprouvé par
     # `tests/integration/test_retrait_http.py`.
@@ -816,6 +842,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
+    ),
+    ("PATCH", "/api/v1/household"): Cas(
+        lambda _: "/api/v1/household",
+        _foyer_renomme_chez_moi,
+        _foyer_renomme_chez_un_autre_foyer,
+        lambda _: {"custom_name": "Matrice"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("PUT", "/api/v1/household/members/{member_id}/color"): Cas(
+        lambda monde: f"/api/v1/household/members/{monde.moi.id}/color",
+        _couleur_choisie_chez_moi,
+        _couleur_chez_un_autre_foyer,
+        lambda _: {"color_slot": 3},
+        avec_cle_d_idempotence=True,
     ),
     ("DELETE", "/api/v1/household/members/{member_id}"): Cas(
         lambda monde: f"/api/v1/household/members/{monde.moi.id}",

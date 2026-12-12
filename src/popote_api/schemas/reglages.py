@@ -25,8 +25,17 @@ class GoalsCard(Sortie):
     pending: PendingGoals | None = Field(description="Le changement encore à venir ; nul sinon.")
 
 
+class HouseholdCard(Sortie):
+    state: Literal["two", "alone"] = Field(description="`alone` tant qu'une place du foyer est libre.")
+
+
 class SettingsCards(Sortie):
-    goals: GoalsCard | None = Field(None, description="Nulle si la route ne change pas les objectifs.")
+    goals: GoalsCard | None = Field(
+        default=None, description="Nulle si la route ne change pas les objectifs."
+    )
+    household: HouseholdCard | None = Field(
+        default=None, description="Nulle si la route ne change pas le foyer."
+    )
 
 
 class SettingsPatch(Sortie):

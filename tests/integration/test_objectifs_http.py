@@ -348,7 +348,7 @@ async def test_le_premier_objectif_vaut_des_aujourdhui(
 
     assert (reponse.status_code, reponse.headers["Location"]) == (201, MES_OBJECTIFS)
     corps = reponse.json()
-    assert sans_l_heure(corps["patch"]) == {"cards": {"goals": carte(2200, 160, None)}}
+    assert sans_l_heure(corps["patch"]) == {"cards": {"goals": carte(2200, 160, None), "household": None}}
     assert (corps["outcome"], corps["effective_from"]) == ("done", aujourdhui.isoformat())
     lus = (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json()
     en_vigueur = {"energy_kcal": 2200, "protein_g": 160, "effective_from": aujourdhui.isoformat()}
@@ -425,7 +425,7 @@ async def test_une_date_d_effet_perimee_rend_409_avec_la_bonne_et_l_etat_a_jour(
     corps = reponse.json()
     assert (corps["code"], corps["effective_from"]) == ("date_d_effet_changee", attendue.isoformat())
     etat = carte(2200, 160, None) if deja_un_objectif else carte(None, None, None)
-    assert sans_l_heure(corps["settings"]) == {"cards": {"goals": etat}}
+    assert sans_l_heure(corps["settings"]) == {"cards": {"goals": etat, "household": None}}
     assert (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json() == avant
 
 

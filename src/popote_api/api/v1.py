@@ -43,6 +43,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.routeur_du_prenom,
     aujourdhui.router,
     foyer.router,
+    foyer.routeur_des_reglages,
     foyer.routeur_du_depart,
     objectifs.router,
     objectifs.member_router,
