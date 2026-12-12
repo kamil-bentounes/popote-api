@@ -12,3 +12,5 @@ d6784627eb019c0896c335748b9ba329b1261cd3:docs/normes-api.md:generic-api-key:102
 8c5266363e3b5be8eacd2f68cc72398af9b7ad01:tests/unit/test_rfc8291.py:generic-api-key:10
 # Une adresse de service de push factice d'un test d'en-têtes (`…/x/abcdefghij`), prise pour une clé d'API.
 7cf2c75766e9f982f961dafd48046cabbf679c3d:tests/unit/test_push_envoi.py:generic-api-key:369
+# Le mot de passe factice du test de la preuve Supavisor (« mot-de-passe-de-test-… »), jamais un vrai.
+accd1b11adf96da236e38d85ba04cb96bd5bcf0b:tests/unit/test_preuve_supavisor_checkpointer.py:generic-api-key:18
