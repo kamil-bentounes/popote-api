@@ -1,0 +1,33 @@
+name: CodeQL
+# Remplace la configuration CodeQL par défaut du dépôt, qui lançait trois jobs à chaque poussée, brouillons compris :
+# ici un seul job analyse les trois langages, et pas sur un brouillon (docs/ci.md). Ne marche qu'une fois la
+# configuration par défaut désactivée : GitHub refuse les analyses d'un workflow tant qu'elle est active.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "17 4 * * 1"
+permissions: {}
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  analyse:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write # dépose les résultats dans l'onglet « Code scanning »
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          # Mêmes langages et même suite de requêtes que la configuration par défaut. Aucun ne se compile : un seul
+          # job les analyse l'un après l'autre, sans étape de construction.
+          languages: actions, javascript-typescript, python
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

@@ -6,15 +6,19 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 
 ## Ce qui tourne, et quand
 
-| Job (`ci.yml`, `workflows.yml`) | Brouillon | Prête, `main` |
+| Job (`ci.yml`, `workflows.yml`, `codeql.yml`) | Brouillon | Prête, `main` |
 |---|---|---|
 | `python` : ruff, mypy, tests unitaires (`-n auto`), pip-audit | oui | oui |
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
 | `base` : pile Supabase, tests d'intégration (en série), Vitest | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
+| `analyse` (CodeQL : actions, JavaScript et TypeScript, Python ; aussi chaque lundi) | non | oui |
 | `migre-essai`, `deploie-essai` | non | `main` seulement |
 
 Le passage en prêt (`ready_for_review`) lance la CI complète et annule celle du brouillon (`concurrency`).
+CodeQL tourne dans `codeql.yml`, un seul job pour les trois langages, et plus dans la configuration par défaut
+du dépôt : elle lançait trois jobs à chaque poussée, brouillons compris (2,9 minutes-jobs). Les deux ne
+coexistent pas : GitHub refuse les analyses d'un workflow tant que la configuration par défaut est active.
 Les workflows de sauvegarde, de restauration et de réveil de l'essai ne changent pas.
 
 ## Pourquoi un brouillon ne peut pas être fusionné sans la CI complète
@@ -41,7 +45,7 @@ Avant : les 50 derniers runs de chaque workflow au matin du 12/12. Après : les 
 | Par poussée | Avant | Après, brouillon | Après, prête ou `main` |
 |---|---|---|---|
 | `ci.yml` + `workflows.yml` | 20,1 min-jobs, 8 jobs | 2,5 min-jobs, 2 jobs | 18,8 min-jobs, 8 jobs |
-| CodeQL (configuration par défaut) | 2,9 min-jobs, 3 jobs | inchangé | inchangé |
+| CodeQL | 2,9 min-jobs, 3 jobs | rien | 1 job (durée à relever au premier run) |
 
 | Job ou étape (médiane, minutes) | Avant | Après |
 |---|---|---|
@@ -55,8 +59,7 @@ Avant : les 50 derniers runs de chaque workflow au matin du 12/12. Après : les 
 | `workflows`, `dependances` | 0,2 ; 0,1 | identiques |
 
 94 des 100 derniers runs de `ci.yml` venaient d'un brouillon : une poussée coûte en moyenne
-0,94 × 5,4 + 0,06 × 21,7 ≈ 6,4 minutes-jobs, CodeQL compris, au lieu de 23 ; 3,6 si CodeQL ne tournait plus sur
-les brouillons.
+0,94 × 2,5 + 0,06 × 21,7 ≈ 3,7 minutes-jobs, CodeQL compris, au lieu de 23.
 
 Tests d'intégration sous `-n 4` (essai du 12/12) : 5,1 minutes au lieu de 8,5, mais dix-neuf tests tombent ; ils
 comptent des lignes de toute la base (départs, mails sortants, plafond de défis vivants) et voient celles des
@@ -73,9 +76,6 @@ dure plus que `python` (mesuré : `base` est entré dans la file 36 minutes apr�
 - **Regrouper les petits jobs** (`contrat`, `image`, `semgrep`, `secrets`, `workflows`, `dependances`) en
   un seul : six places de moins par run complet, mais les noms des contrôles requis changent ; c'est un
   réglage de la protection, à décider par Kamil.
-- **CodeQL sur les brouillons** : la configuration par défaut (réglage du dépôt) lance trois jobs à chaque
-  poussée, brouillons compris (2,9 minutes-jobs). L'en sortir demande de la désactiver dans les réglages, puis
-  un workflow avancé d'un seul job ; c'est aussi à décider par Kamil.
 - **Cache des images Docker de Supabase** : le démarrage prend 1,2 minute et tire de `ghcr.io` ; un cache de
   plusieurs gigaoctets se restaure à peine plus vite et chasse les caches `uv` et `npm` (10 Go par dépôt).
 - **uv, npm, ruff, mypy** : déjà en cache, chaque étape dure moins de 5 secondes.
