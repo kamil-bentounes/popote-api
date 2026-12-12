@@ -38,22 +38,40 @@ Trois candidats sont toujours essayés :
 - l'ordre du menu, avec tous les cuisiniers ;
 - l'ordre du plan précédent, s'il y en a un, avec ses fusions.
 
-Puis vient un nombre fixé d'essais, jamais borné par l'horloge : `TRIALS_PER_STEP_AND_COOK` par étape et
-par cuisinier, au plus `MAX_TRIALS`. Les premiers (`RANDOM_SHARE`) tirent les fusions et un ordre : le plus
-long chemin restant d'abord, plus un bruit d'au plus `NOISE_SHARE` du plus long chemin. Les autres échangent
-deux étapes voisines du meilleur plan trouvé, toujours depuis le meilleur.
+Puis viennent les essais, bornés par un budget d'unités de travail et jamais par l'horloge : une unité est un
+début essayé pour une étape par le générateur, et un essai qui a un plan précédent paie en plus une unité par
+étape pour compter ses changements. Le budget vaut `UNITS_PER_STEP` par étape, pour au plus `MAX_TRIALS`
+essais. Les premiers essais, jusqu'à la part `RANDOM_SHARE` des essais permis ou des unités, tirent les
+fusions et un ordre : le plus long chemin restant d'abord, plus un bruit d'au plus `NOISE_SHARE` du plus long
+chemin. Les autres échangent deux étapes voisines du meilleur plan trouvé, toujours depuis le meilleur. Un
+essai abandonne dès qu'un groupe posé retient un cuisinier au-delà du `leave` du meilleur plan : il ne
+pourrait plus gagner. Les candidats obligatoires ne dépensent pas d'unités et ne sont jamais abandonnés : le
+plan rendu n'est jamais plus long que le leur, quel que soit le budget.
+
+Seuls le plan retenu et le plan d'un seul cuisinier passent par `validate` ; les tests font juger chaque plan
+offert (`check_every_plan`).
 
 L'appelant donne la graine (voir « La version et la graine ») : les mêmes entrées et la même graine rendent
 le même plan, quel que soit le processus.
 
 | Constante | Valeur |
 |---|---|
-| `TRIALS_PER_STEP_AND_COOK` | 20 |
+| `UNITS_PER_STEP` | 2 000 |
 | `MAX_TRIALS` | 600 |
 | `RANDOM_SHARE` | 0,6 |
 | `NOISE_SHARE` | 0,5 |
+| `ATTEMPTS_PER_STEP` (un appel du générateur) | 1 000 |
 
 Ce sont des valeurs de départ : la mesure du pire cas les fixe.
+
+### Les propriétés
+
+`tests/unit/test_plan_properties.py` tire 500 menus à graine fixe (de 1 à 6 recettes, de 1 à 4 cuisiniers,
+un four et de 0 à 3 autres appareils) et vérifie sur chacun : chaque plan offert est valide ; deux appels
+rendent le même résultat ; le plan ne passe sous aucune borne basse ; il n'est jamais plus long que celui
+d'un seul cuisinier. Le même menu, où une étape s'intercale entre les deux bouts d'un lien et dure plus que
+son écart permis, n'a aucun plan. Qu'un cuisinier de plus n'allonge pas le plan n'est qu'une tendance : la
+recherche n'est pas exacte. Ces propriétés valent pour tout budget : le test en prend de petits.
 
 ## La recherche exacte
 

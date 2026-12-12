@@ -9,8 +9,8 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from popote_api.domain.plan import generator
-from popote_api.domain.plan.generator import generate
-from popote_api.domain.plan.model import Dependency, Instance, Placement, Plan, Step
+from popote_api.domain.plan.generator import Budget, generate
+from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Placement, Plan, Step
 from popote_api.domain.plan.scaling import Recipe, retain
 from popote_api.domain.plan.validation import validate
 
@@ -246,6 +246,58 @@ def test_the_search_gives_up_beyond_its_budget(monkeypatch: pytest.MonkeyPatch) 
     assert generate(instance, in_menu_order(instance)) is None
     monkeypatch.setattr(generator, "ATTEMPTS_PER_STEP", 10)
     assert generate(instance, in_menu_order(instance)) is not None
+
+
+def test_the_attempts_are_charged_to_the_budget_that_bounds_them() -> None:
+    instance = retain([(lasagna(), 4), (curry(), 4), (gratin(), 2)], cooks=(0, 1), appliances=KITCHEN)
+    order = in_menu_order(instance)
+    plan = generate(instance, order)
+    budget = Budget(10**6)
+    assert generate(instance, order, budget=budget) == plan
+    spent = 10**6 - budget.left
+    assert spent >= len(instance.steps)
+    assert generate(instance, order, budget=Budget(spent)) == plan
+    short = Budget(spent - 1)
+    assert generate(instance, order, budget=short) is None
+    assert short.left <= 0
+
+
+def test_a_plan_that_holds_a_cook_past_the_limit_is_given_up_early() -> None:
+    instance = retain([(lasagna(), 4), (curry(), 4), (gratin(), 2)], cooks=(0, 1), appliances=KITCHEN)
+    order = in_menu_order(instance)
+    plan = generate(instance, order)
+    assert plan is not None
+    leave = max(placement.end for placement in plan.placements if placement.cook is not None)
+    assert generate(instance, order, leave_limit=leave) == plan
+    whole, pruned = Budget(10**6), Budget(10**6)
+    generate(instance, order, budget=whole)
+    assert generate(instance, order, leave_limit=leave - 1, budget=pruned) is None
+    assert pruned.left > whole.left
+
+
+def test_a_start_given_up_leaves_no_minutes_on_its_cook() -> None:
+    """Le geste qui lance la cuisson essaie le cuisinier 1 aux minutes 0 à 3, où le four est pris : à la
+    minute 5, ce cuisinier n'a fait que sortir le premier plat et passe avant le cuisinier 0."""
+
+    def exit_of(step_id: str) -> Step:
+        return Step(f"{step_id}:exit", (step_id,), "exit_take_out", HANDS, 1, None, None, 0)
+
+    steps = (
+        Step("first", ("first",), None, HANDS, 5, None, None, 0),
+        Step("oven", ("oven",), None, ALONE, 10, "four", 180, 1),
+        exit_of("oven"),
+        Step("launch", ("dish",), None, HANDS, 5, None, None, 0),
+        Step("dish", ("dish",), None, ALONE, 3, "four", 180, 1),
+        exit_of("dish"),
+    )
+    links = (
+        Link("oven", "oven:exit", LinkKind.EXIT, 2),
+        Link("launch", "dish", LinkKind.LAUNCH, 0),
+        Link("dish", "dish:exit", LinkKind.EXIT, 2),
+    )
+    placements = generated(Instance(steps, links, (), cooks=(0, 1), appliances={"four": 1}, chain_gap=2))
+    assert placements["first"].cook == 0 and placements["oven:exit"].cook == 1
+    assert placements["launch"] == Placement("launch", 1, 5, 10)
 
 
 def test_a_cycle_is_a_bug_not_a_missing_plan() -> None:

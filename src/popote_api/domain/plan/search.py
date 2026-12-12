@@ -3,8 +3,9 @@ et des fusions, la recherche garde le meilleur plan.
 
 Trois candidats sont toujours essayés : le plan d'un seul cuisinier, l'ordre du menu et, s'il y en a un,
 l'ordre du plan précédent avec ses fusions. Le plan rendu n'est donc jamais plus long que celui d'un seul
-cuisinier. Puis viennent des essais en nombre fixé, jamais bornés par l'horloge : des fusions et des ordres
-tirés au hasard, puis l'échange de deux étapes voisines du meilleur plan. L'appelant sème le hasard : les
+cuisinier. Puis viennent des essais, bornés par un budget d'unités de travail et jamais par l'horloge : des
+fusions et des ordres tirés au hasard, puis l'échange de deux étapes voisines du meilleur plan. Un essai
+abandonne dès qu'il retient un cuisinier plus longtemps que le meilleur plan. L'appelant sème le hasard : les
 mêmes entrées et la même graine rendent le même plan. Un petit menu passe enfin par la recherche exacte, qui
 cherche un plan plus court que le meilleur ou, faute de plan, dit si elle a prouvé qu'il n'y en a pas.
 """
@@ -18,14 +19,15 @@ from typing import Final
 
 from popote_api.domain.plan.exact import HORIZON, MAX_BLOCKS, NoPlanReason, exact_plan
 from popote_api.domain.plan.fusion import merge, merge_candidates, merged_id
-from popote_api.domain.plan.generator import generate
+from popote_api.domain.plan.generator import Budget, generate
 from popote_api.domain.plan.model import Instance, Placement, Plan, precedences
 from popote_api.domain.plan.validation import Violation, validate
 
 # Valeurs de départ (décision D1, amendement A6), que la mesure du pire cas remplace.
-TRIALS_PER_STEP_AND_COOK: Final = 20
+UNITS_PER_STEP: Final = 2000
 MAX_TRIALS: Final = 600
-# La part des essais tirés au hasard ; le reste échange deux étapes voisines du meilleur plan.
+# La part des essais permis et des unités que prennent les essais au hasard ; le reste échange deux étapes
+# voisines du meilleur plan.
 RANDOM_SHARE: Final = 0.6
 # Le bruit d'une priorité va jusqu'à la moitié du plus long chemin : il départage les chemins proches sans
 # faire passer un chemin court devant le plus long.
@@ -60,16 +62,23 @@ class InvalidPlan(Exception):
 
 
 def search(
-    instance: Instance, *, seed: int, previous: Plan | None = None, trials: int | None = None
+    instance: Instance,
+    *,
+    seed: int,
+    previous: Plan | None = None,
+    units: int | None = None,
+    check_every_plan: bool = False,
 ) -> SearchResult:
-    """`trials` : les essais après les candidats obligatoires ; par défaut, proportionnels aux étapes et aux
-    cuisiniers, plafonnés."""
-    if trials is None:
-        trials = min(MAX_TRIALS, TRIALS_PER_STEP_AND_COOK * len(instance.steps) * max(1, len(instance.cooks)))
+    """`units` : le budget des essais ; par défaut, proportionnel aux étapes. Les candidats obligatoires ne
+    le dépensent pas et ne sont jamais abandonnés : le plan rendu n'est jamais plus long que le leur, quel
+    que soit le budget. `check_every_plan` (les tests) : juger chaque plan offert, pas seulement les deux
+    plans rendus."""
+    budget = Budget(UNITS_PER_STEP * len(instance.steps) if units is None else units)
+    units_for_swaps = budget.left * (1 - RANDOM_SHARE)
     rng = Random(seed)  # noqa: S311 : un hasard semé, pour rendre la recherche rejouable
     groups = merge_candidates(instance)
     menu_order = [step.id for step in instance.steps]
-    best = _Best(previous)
+    best = _Best(previous, check_every_plan)
     sequential = generate(instance, menu_order, restricted_to=frozenset(instance.cooks[:1]))
     best.offer(sequential)
     best.offer(generate(instance, menu_order))
@@ -79,16 +88,24 @@ def search(
         merges = [merged_id(group) in previous_steps for group in groups]
         best.offer(generate(_merged(instance, groups, merges), _order(previous)))
         evaluations += 1
-    random_trials = int(trials * RANDOM_SHARE)
-    for trial in range(trials):
-        if trial < random_trials or best.plan is None or len(best.plan.placements) < 2:
+    trials = 0
+    while trials < MAX_TRIALS and budget.left > 0:
+        leave_limit = None if best.plan is None else score(best.plan).leave
+        at_random = trials < int(MAX_TRIALS * RANDOM_SHARE) and budget.left > units_for_swaps
+        if at_random or best.plan is None or len(best.plan.placements) < 2:
             candidate = _merged(instance, groups, [rng.random() < 0.5 for _ in groups])
-            best.offer(generate(candidate, _noisy_priority(candidate, rng)))
+            plan = generate(
+                candidate, _noisy_priority(candidate, rng), leave_limit=leave_limit, budget=budget
+            )
         else:
             order = _order(best.plan)
             index = rng.randrange(len(order) - 1)
             order[index], order[index + 1] = order[index + 1], order[index]
-            best.offer(generate(best.plan.instance, order))
+            plan = generate(best.plan.instance, order, leave_limit=leave_limit, budget=budget)
+        if previous is not None and plan is not None:
+            budget.left -= len(plan.placements)  # le coût de `changed`, qui parcourt les étapes du plan
+        best.offer(plan)
+        trials += 1
     for plan in (best.plan, sequential):
         if plan is not None and (violations := validate(plan)):
             raise InvalidPlan(violations)
@@ -125,14 +142,17 @@ def score(plan: Plan, previous: Plan | None = None) -> Score:
 class _Best:
     """Le meilleur plan offert jusqu'ici ; à score égal, le premier reste."""
 
-    def __init__(self, previous: Plan | None) -> None:
+    def __init__(self, previous: Plan | None, check_every_plan: bool) -> None:
         self._previous = previous
+        self._check_every_plan = check_every_plan
         self._score: Score | None = None
         self.plan: Plan | None = None
 
     def offer(self, plan: Plan | None) -> None:
         if plan is None:
             return
+        if self._check_every_plan and (violations := validate(plan)):
+            raise InvalidPlan(violations)
         candidate = score(plan, self._previous)
         if self._score is None or candidate < self._score:
             self.plan, self._score = plan, candidate
