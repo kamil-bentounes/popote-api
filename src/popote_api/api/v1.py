@@ -42,6 +42,7 @@ from popote_api.api import (
     recipes,
     repas,
     retention,
+    semaine,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
 
@@ -51,6 +52,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.routeur_du_prenom,
     aujourdhui.router,
     repas.router,
+    semaine.router,
     choses.router,
     aliments.router,
     aliments.routeur_de_l_apprentissage,
