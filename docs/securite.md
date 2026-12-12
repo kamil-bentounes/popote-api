@@ -1650,3 +1650,16 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   job `departs-releve` (04 h 41 UTC) recopie le statut. `depart_passe` : RLS forcée, aucun droit, 120 jours.
 - **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.30) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
   cours d'envoi, paramètres vidés : la personne revenue dans un foyer ne reçoit pas l'annonce d'un effacement qui n'aura pas lieu.
+
+### 4.32 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
+
+- **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
+  chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
+  ses rôles ; aucune table, colonne ni séquence de `private` ne donne de droit effectif à un rôle applicatif). Une fonction créée sans
+  `revoke` naîtrait exécutable par `public` (défaut de PostgreSQL, qu'un privilège par défaut propre au schéma ne peut pas retirer) : ce test
+  la refuse.
+- **Effacement avec Auth en panne (E-A6)** : `efface_mes_donnees` supprime le profil, pas `auth.users`, donc la cascade depuis `auth.users` ne
+  suffit pas. Chaque table des réglages inscrit sa colonne de personne dans `private.efface_registre` par `private.inscrit_a_efface`
+  (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`) ; `private.efface_les_donnees_reglages(p_person)` supprime ses lignes
+  colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
+  désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
