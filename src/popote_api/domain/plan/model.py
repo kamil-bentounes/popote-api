@@ -75,11 +75,17 @@ class Plan:
     placements: tuple[Placement, ...]
 
 
+def precedences(instance: Instance) -> list[tuple[str, str]]:
+    """Chaque contrainte d'ordre, lien ou dépendance, en paire (avant, après)."""
+    return [(link.before, link.after) for link in instance.links] + [
+        (dependency.before, dependency.after) for dependency in instance.dependencies
+    ]
+
+
 def steps_in_cycles(instance: Instance) -> list[Step]:
     """Les étapes prises dans une boucle, dans l'ordre de l'instance : ce qui reste quand on retire de
     proche en proche les étapes sans prédécesseur, puis celles sans successeur (Kahn dans les deux sens)."""
-    edges = [(link.before, link.after) for link in instance.links]
-    edges += [(dependency.before, dependency.after) for dependency in instance.dependencies]
+    edges = precedences(instance)
     remaining = {step.id for step in instance.steps}
     for forward in (True, False):
         pending = {step: 0 for step in remaining}
