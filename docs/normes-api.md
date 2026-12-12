@@ -414,6 +414,17 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `semaine_changee`, `repas_note` (`person_ids`) et `plus_de_part` (`person_ids`, `dish_id`) portent `week_patch` ;
   `422 trop_tard` (`dish_id`, `due_on`), `422 repas_passe`, `422 cible_impossible` (au-delà d'aujourd'hui + 6, ou vider un
   repas où rien n'est prévu) ; un convive d'un autre foyer ou inconnu : `404 introuvable`.
+- **Déplacer un repas** (plan « Semaine et Frigo » W12c, `api/repas_semaine.py`) : `POST /api/v1/meal-moves`,
+  `Idempotency-Key` obligatoire. `{id, from, to}` : deux repas `{day, meal, persons}`, les mêmes 1 ou 2 convives des deux
+  côtés, chacun une fois, avec la version lue de sa case (`slot_version`, 0 pour une case qui n'existe pas encore).
+  `public.deplace_un_repas` (0282) échange ce qui est prévu au départ et à l'arrivée pour chaque convive, ou rien, et rend
+  `201` `{outcome: done, meals: [départ, arrivée], consequences, week_patch}` ; `consequences` : `take_out_needed`
+  (`dish_id`, `day`, `meal`, `take_out_on`) pour une part congelée qui change de jour pour un repas d'après aujourd'hui.
+  Le même `id` renvoyé : `200` `already_done`, sans conséquences ; pris par un autre contenu :
+  `409 identifiant_deja_utilise`. Les `409` `semaine_changee` et `repas_note` (`person_ids` : un des deux repas noté ou
+  « pas là ») portent `week_patch` ; `422 trop_tard` (`dish_id`, `due_on`), `422 repas_passe`, `422 cible_impossible`
+  (le même repas, au-delà d'aujourd'hui + 6, ou rien de prévu au départ) ; un convive d'un autre foyer ou inconnu :
+  `404 introuvable`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de

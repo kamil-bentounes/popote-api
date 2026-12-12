@@ -3,8 +3,9 @@
 Aucun texte rédigé : des codes, des nombres, des jours, et pour seules chaînes libres le nom d'un plat et le
 libellé d'« Autre chose ». Le front compose les phrases (« À sortir lundi soir », « encore congelée »).
 
-Les bornes de la feuille sont celles de `public.change_un_repas` (0281), qui les vérifie de nouveau : la route
-refuse d'abord, pour qu'un corps hors contrat soit un `422` lisible.
+Les bornes de la feuille sont celles de `public.change_un_repas` (0281), celles d'un déplacement celles de
+`public.deplace_un_repas` (0282), qui les vérifient de nouveau : la route refuse d'abord, pour qu'un corps
+hors contrat soit un `422` lisible.
 """
 
 import unicodedata
@@ -154,16 +155,64 @@ class MealChanged(Sortie):
     week_patch: WeekPatch
 
 
+class MovingGuest(Entree):
+    person_id: UUID
+    slot_version: int = Field(ge=0, description="Celle de sa case à ce repas, lue ; 0 si elle n'existe pas.")
+
+
+class MealMoveEnd(Entree):
+    day: date
+    meal: Repas
+    persons: list[MovingGuest] = Field(
+        min_length=1, max_length=GUESTS_MAX, description="Chaque convive de la carte, une fois."
+    )
+
+    @model_validator(mode="after")
+    def _distinct(self) -> Self:
+        if len({guest.person_id for guest in self.persons}) < len(self.persons):
+            raise ValeurRefusee("Un convive se donne une fois.")
+        return self
+
+
+class MealMove(Entree):
+    id: UUID = Field(description="Créé par le client : le même `id` renvoyé ne déplace rien de plus.")
+    from_: MealMoveEnd = Field(alias="from", description="Le repas de la carte.")
+    to: MealMoveEnd = Field(description="Le repas visé : ce qui y est prévu prend la place de la carte.")
+
+    @model_validator(mode="after")
+    def _same_guests(self) -> Self:
+        if {g.person_id for g in self.from_.persons} != {g.person_id for g in self.to.persons}:
+            raise ValeurRefusee("Une carte se déplace pour ses convives, les mêmes des deux côtés.")
+        return self
+
+
+class MealMoved(Sortie):
+    outcome: Literal["done", "already_done"] = Field(description="`already_done` : le même `id` renvoyé.")
+    meals: list[MealMoment] = Field(description="Le repas de départ, puis celui d'arrivée.")
+    consequences: list[TakeOutNeeded] = Field(
+        description="Une part congelée qui change de jour pour un repas d'après aujourd'hui ; vide pour "
+        "`already_done`."
+    )
+    week_patch: WeekPatch
+
+
 class ProblemeDuChangement(ProblemDetails, Sortie):
-    """Un `409` porte la semaine relue, à montrer sans relire ; `422 trop_tard`, la date de la part."""
+    """Un `409` porte la semaine relue, à montrer sans relire ; `422 trop_tard`, la date de la part.
+
+    Le même pour un changement et pour un déplacement.
+    """
 
     week_patch: WeekPatch | None = Field(
         None, description="Pour `semaine_changee`, `repas_note` et `plus_de_part`."
     )
     person_ids: list[UUID] | None = Field(
-        None, description="Pour `repas_note` (les convives notés) et `plus_de_part` (ceux sans part)."
+        None,
+        description="Pour `repas_note` (les convives dont un repas est noté, ou « pas là » au "
+        "déplacement) et `plus_de_part` (ceux sans part).",
     )
     dish_id: UUID | None = Field(None, description="Pour `plus_de_part` et `trop_tard`.")
     due_on: date | None = Field(
-        None, description="Pour `trop_tard` : la plus tardive des dates des parts libres de ce plat."
+        None,
+        description="Pour `trop_tard` : au changement, la plus tardive des dates des parts libres de ce "
+        "plat ; au déplacement, celle de la part.",
     )

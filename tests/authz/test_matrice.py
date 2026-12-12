@@ -16,7 +16,7 @@ import hashlib
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -77,6 +77,8 @@ class Monde:
     aliment: UUID  # un aliment du foyer de `moi`
     plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
     part: UUID  # cette part, version 1
+    dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
+    version_du_dejeuner: int
 
 
 @dataclass(frozen=True)
@@ -521,6 +523,23 @@ def _repas_d_un_autre_foyer_inchange(monde: Monde, reponse: httpx.Response) -> N
     assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
     for trace in (monde.part, monde.moi.foyer_id):
         assert str(trace) not in reponse.text
+
+
+def _mon_dejeuner_vers_le_soir(monde: Monde) -> dict[str, Any]:
+    def bout(meal: str, version: int) -> dict[str, Any]:
+        convive = {"person_id": str(monde.moi.id), "slot_version": version}
+        return {"day": monde.dejeuner.isoformat(), "meal": meal, "persons": [convive]}
+
+    return {"id": str(uuid4()), "from": bout("lunch", monde.version_du_dejeuner), "to": bout("dinner", 0)}
+
+
+def _repas_deplace_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    jour = next(j for j in reponse.json()["week_patch"]["days"] if j["day"] == monde.dejeuner.isoformat())
+    assert [repas["slots"][0]["plan"] for repas in jour["meals"]] == [
+        None,
+        {"kind": "other", "label": "Resto"},
+    ]
 
 
 def _je_le_fais(monde: Monde) -> dict[str, Any]:
@@ -1033,6 +1052,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_mon_plat_demain_soir,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/meal-moves"): Cas(
+        lambda _: "/api/v1/meal-moves",
+        _repas_deplace_chez_moi,
+        _repas_d_un_autre_foyer_inchange,
+        corps=_mon_dejeuner_vers_le_soir,
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/fridge"): Cas(
         lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer
     ),
@@ -1465,6 +1491,22 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.foyer_id,),
     ).fetchone()
     assert part is not None
+    dejeuner = datetime.now(PARIS).date() + timedelta(days=3)
+    case = fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state)"
+        " values (%s, %s, %s, 'dejeuner', 'prevu') returning id",
+        (moi.foyer_id, moi.id, dejeuner),
+    ).fetchone()
+    assert case is not None
+    fabrique.admin.execute(
+        "insert into public.meal_extra (household_id, meal_slot_id, label, planifie)"
+        " values (%s, %s, 'Resto', true)",
+        (moi.foyer_id, case[0]),
+    )
+    version_du_dejeuner = fabrique.admin.execute(
+        "select version from public.meal_slot where id = %s", (case[0],)
+    ).fetchone()
+    assert version_du_dejeuner is not None
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1483,6 +1525,8 @@ def monde(fabrique: Fabrique) -> Monde:
         aliment=aliment[0],
         plat=part[0],
         part=part[1],
+        dejeuner=dejeuner,
+        version_du_dejeuner=version_du_dejeuner[0],
     )
 
 
