@@ -173,6 +173,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "trace d'un appel de l'assistant : des identifiants et des nombres sans contenu, détachée au départ et"
     " avec le compte ; la section `assistant_usage` (I11b) l'exportera",
     (
+        "ia_cache_resultat",
+        "person_id",
+    ): "lecture de l'assistant gardée 10 minutes ou 30 jours (une copie de ce que la personne a déjà dans ses"
+    " recettes), effacée au départ et avec le compte ; sa place dans l'export se décide en I11b",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
