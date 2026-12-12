@@ -1544,6 +1544,22 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - `announced_at` n'est écrit que sous le réglage `annonce` que la fonction pose et retire dans sa transaction ; la table n'a aucun droit d'écriture pour une personne. « C'est fait » n'est pas une preuve : le virement ne devient `received` que par la reconnaissance du compte joint (C7b), et il n'est jamais reçu par la parole de la personne.
 - Un rappel n'écrit que le jour de Paris (`nudged_on`) : au plus un par virement et par jour, jamais pour son propre virement, jamais pour une place sans personne ni sans accord. La réponse et la ligne n'ont aucun montant.
 
+### La reprise de l'ancien budget (voie Cœur C13, migration 0224 ; code : `ops/reprend_l_ancien_budget.py`)
+
+- `public.budget_reprend_l_ancien()` est `security definer`, à `authenticated` seul ; ses trois aides de `private` ne s'exécutent par
+  aucun rôle. Le foyer vient de `current_household()`, l'auteur d'un brouillon créé de `auth.uid()` ; aucun argument. La date est celle de
+  la base (`public.aujourdhui()`, B19) : personne ne choisit quel revenu « daté au plus tard aujourd'hui » est repris.
+- Les anciennes tables (`revenu`, `regle_partage`, `charge`, `charge_participant`) sont lues par le propriétaire de la fonction, donc sans
+  leur RLS : chaque lecture est bornée explicitement à `household_id = current_household()`, et un participant ne compte que s'il a une
+  place dans **ce** brouillon. Écart au plan, qui disait « par la RLS ». Aucune ancienne table n'est écrite (un test compare leurs lignes).
+- Sous le verrou du foyer, comme toute écriture du brouillon (§ 4.14) ; chaque charge passe par la même validation que la pose
+  (`private.budget_refus_de_charge`) : un montant ou un libellé hors bornes est écarté (`skipped`), jamais écrit. Un budget posé ou en
+  pause n'est pas touché (`plan_non_modifiable`).
+- La réponse et le bilan du script ne portent que des nombres. Le script lit sa chaîne de connexion dans l'environnement seul, ne l'affiche
+  jamais, et pose `lock_timeout` et `statement_timeout` dans chaque transaction de foyer.
+- Une charge sans échéance ne vit qu'au brouillon (deux déclencheurs) : les calculs d'un mois posé ne la rencontrent jamais.
+- Tests : `test_budget_reprise_ancien.py`, `test_budget_partage_http.py`, `test_surface.py`.
+
 ### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
 
 - **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
