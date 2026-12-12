@@ -537,9 +537,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
-    # La saisie (0230) : les gardes, déclencheurs seulement.
-    "private.garde_la_saisie()": set(),
-    "private.garde_la_ligne_de_saisie()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
