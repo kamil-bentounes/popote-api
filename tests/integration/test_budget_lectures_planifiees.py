@@ -28,10 +28,12 @@ def paris(quand: str) -> datetime:
     return datetime.fromisoformat(quand).replace(tzinfo=PARIS)
 
 
-def connectee(scene: Scene, personne: UUID, *, usage: str = "joint", comptes: int = 1) -> UUID:
+def connectee(
+    scene: Scene, personne: UUID, *, usage: str = "joint", comptes: int = 1, premier: int = 10
+) -> UUID:
     """Une connexion qui a déjà lu une fois (`connected`), sans lecture gardée."""
-    # Les empreintes du joint (ordinal 0) et des perso (10 et plus) ne se croisent jamais.
-    proposes = [compte(0)] if usage == "joint" else [compte(10 + n) for n in range(comptes)]
+    # Les empreintes du joint (ordinal 0) et des perso (`premier` et suivants) ne se croisent jamais.
+    proposes = [compte(0)] if usage == "joint" else [compte(premier + n) for n in range(comptes)]
     connexion, _ = scene.branche(personne, usage=usage, comptes=proposes)
     scene.un(
         "update public.budget_bank_connection set state = 'connected', version = version + 1"
@@ -546,3 +548,58 @@ def test_les_jobs_sont_planifies(scene: Scene) -> None:
         ("budget-banque-purge", "35 * * * *", "select private.budget_purge_la_banque()"),
         ("budget-lecture", "5 * * * *", "select private.budget_reveille_la_lecture()"),
     ]
+
+
+# ── Le bilan de la passe ──────────────────────────────────────────────────────────────────────────────
+def bilan(scene: Scene, instant: datetime) -> tuple[int, int]:
+    scene.en_tant_que("service_role")
+    ligne = scene.cx.execute("select * from public.budget_bilan_des_lectures(%s)", (instant,)).fetchone()
+    assert ligne is not None
+    return ligne[0], ligne[1]
+
+
+def test_le_bilan_compte_le_travail_du_qui_n_est_pas_pris(seule: Scene) -> None:
+    t = paris("2026-12-02T07:05")
+    connectee(seule, seule.f.sam)
+    connectee(seule, seule.f.lea, usage="personal")
+    prise = fermeture(seule, attendue=t - timedelta(minutes=6), purge=t + timedelta(days=7))
+    fermeture(seule, attendue=t - timedelta(minutes=5), purge=t + timedelta(days=7))
+    fermeture(seule, attendue=t + timedelta(minutes=5), purge=t + timedelta(days=7))
+    assert prises(seule, t, 1) == [prise]
+
+    assert bilan(seule, t)[0] == 3
+
+
+def test_le_bilan_compte_les_consentements_sans_lecture_reussie_depuis_48_heures(seule: Scene) -> None:
+    t = paris("2026-12-02T14:00")
+    muette = connectee(seule, seule.f.sam)
+    lue_a_temps = connectee(seule, seule.f.lea, usage="personal")
+    arretee = connectee(seule, seule.f.sam, usage="personal", premier=20)
+    seule.un(
+        "update public.budget_bank_connection set last_ok_read_at = %s where id = %s returning id",
+        t - timedelta(hours=48),
+        muette,
+    )
+    seule.un(
+        "update public.budget_bank_connection set last_ok_read_at = %s where id = %s returning id",
+        t - timedelta(hours=47),
+        lue_a_temps,
+    )
+    seule.un(
+        "update public.budget_bank_connection set state = 'expired', version = version + 1,"
+        " last_ok_read_at = %s where id = %s returning id",
+        t - timedelta(days=5),
+        arretee,
+    )
+
+    assert bilan(seule, t)[1] == 1
+
+
+def test_un_consentement_jamais_lu_compte_depuis_son_branchement(seule: Scene) -> None:
+    connexion = connectee(seule, seule.f.sam)
+    ligne = seule.un("select created_at from public.budget_bank_connection where id = %s", connexion)
+    assert ligne is not None
+    branche_le: datetime = ligne[0]
+
+    assert bilan(seule, branche_le + timedelta(hours=47))[1] == 0
+    assert bilan(seule, branche_le + timedelta(hours=48))[1] == 1

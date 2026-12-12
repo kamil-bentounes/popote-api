@@ -11,6 +11,7 @@
 --   `public.budget_prend_les_fermetures(p_now, p_limite)` (service_role)  les sessions à fermer chez la banque, prises pour 2 minutes ;
 --   `public.budget_note_la_fermeture(p_closure, p_ok, p_now)` (service_role)  succès : `done_at` ; échec : reprise à 1 h, 6 h, 24 h, puis plus rien ;
 --   `public.budget_etat_du_reveil()` (service_role)  l'état du réveil, que la route rend (`cron_alive`) ;
+--   `public.budget_bilan_des_lectures(p_now)` (service_role)  le travail encore dû et les consentements sans lecture réussie depuis 48 h ;
 --   `private.budget_reveille_la_lecture()`  `pg_cron`, à la minute 5 de chaque heure : appelle `POST /internal/budget/readings` par `pg_net`,
 --                                           seulement s'il y a une lecture due ou une fermeture échue ;
 --   `private.budget_purge_la_banque()`  `pg_cron`, chaque heure : à `purge_at`, la session s'efface, fermée ou non (le consentement expire seul).
@@ -25,6 +26,7 @@
 -- RETOUR ARRIÈRE :
 --   select cron.unschedule('budget-lecture'); select cron.unschedule('budget-banque-purge');   -- si pg_cron est là
 --   drop function public.budget_etat_du_reveil(), private.budget_reveille_la_lecture(), private.budget_purge_la_banque(),
+--     public.budget_bilan_des_lectures(timestamptz),
 --     public.budget_note_la_fermeture(uuid, boolean, timestamptz), public.budget_prend_les_fermetures(timestamptz, int),
 --     public.budget_lectures_du_jour(timestamptz, int), private.budget_travail_du_depuis(timestamptz),
 --     private.budget_lectures_dues(timestamptz), private.budget_creneau(timestamptz);
@@ -132,6 +134,17 @@ language sql volatile security definer set search_path = '' as $$
            else purge_at
          end
    where id = p_closure and done_at is null and p_ok is not null and p_now is not null $$;
+
+-- Le bilan rendu après une passe : le travail encore dû (une fermeture prise ne l'est plus), et les consentements lisibles sans lecture
+-- réussie depuis 48 heures, ou depuis leur branchement s'ils n'en ont jamais eu (le workflow de veille échoue sur l'un comme sur l'autre).
+create function public.budget_bilan_des_lectures(p_now timestamptz) returns table (remaining integer, stale integer)
+language sql stable security definer set search_path = '' as $$
+  select ((select count(*) from private.budget_lectures_dues(p_now))
+          + (select count(*) from public.budget_bank_closure f
+              where f.done_at is null and f.next_attempt_at <= p_now and f.purge_at > p_now))::integer,
+         (select count(*) from public.budget_bank_connection c
+           where c.state in ('connected', 'unreachable')
+             and coalesce(c.last_ok_read_at, c.created_at) <= p_now - interval '48 hours')::integer $$;
 
 -- L'instant depuis lequel du travail attend le réveil, `null` s'il n'y en a pas.
 create function private.budget_travail_du_depuis(p_now timestamptz) returns timestamptz
@@ -252,6 +265,7 @@ revoke all on function
   public.budget_lectures_du_jour(timestamptz, int),
   public.budget_prend_les_fermetures(timestamptz, int),
   public.budget_note_la_fermeture(uuid, boolean, timestamptz),
+  public.budget_bilan_des_lectures(timestamptz),
   private.budget_travail_du_depuis(timestamptz),
   private.budget_reveille_la_lecture(),
   public.budget_etat_du_reveil(),
@@ -261,6 +275,7 @@ grant execute on function
   public.budget_lectures_du_jour(timestamptz, int),
   public.budget_prend_les_fermetures(timestamptz, int),
   public.budget_note_la_fermeture(uuid, boolean, timestamptz),
+  public.budget_bilan_des_lectures(timestamptz),
   public.budget_etat_du_reveil()
   to service_role;
 
