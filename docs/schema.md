@@ -690,4 +690,5 @@ contenu, sinon `habitude_existe` avec son `habit_id`. Refus : `aliment_inconnu` 
 de la première ligne fautive, `energie_hors_domaine`, `donnees_invalides`, `aucun_foyer`. `note_un_repas` accepte une
 habitude à moi seulement, la garde dans `meal_entry.habit_id` (sans clé étrangère : la garde la fige) et, pour un repas
 noté, compte un usage (`times_used + 1`, `last_used_at`). `export_my_data()` rend les habitudes de la personne avec leurs
-lignes (`habits`). Retour arrière : en tête de la migration.
+lignes (`habits`). Retour arrière : en tête de la migration. **0244** greffe la même section sur la copie de départ
+(`private.export_de_la_personne`, section `habit`) : les habitudes partent avec le profil.
