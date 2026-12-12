@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from popote_api.api import (
     about,
+    aliments,
     appareils,
     aujourdhui,
     budget_avances,
@@ -41,6 +42,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     aujourdhui.router,
     repas.router,
     choses.router,
+    aliments.router,
+    aliments.routeur_de_l_apprentissage,
     foyer.router,
     foyer.routeur_du_depart,
     appareils.router,

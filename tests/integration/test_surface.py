@@ -480,6 +480,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
     "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
     "public.annule_un_jete(uuid, date, text)": {"authenticated"},
+    # Apprendre un aliment (0240).
+    "public.apprend_un_aliment(uuid, text, text, numeric, numeric, numeric, numeric, numeric, numeric, text,"
+    " text)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
