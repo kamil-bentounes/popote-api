@@ -1796,9 +1796,9 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Un rejeu.** Une requête signée rejouée dans la fenêtre de 300 s ne renvoie rien : l'état de chaque ligne est relu en base sous `skip locked`.
 - **L'interrupteur.** `POPOTE_PUSH_ACTIF=false` coupe l'envoi : la route rend `503 push_indisponible` sans rien prendre.
 
-### 4.28 Le réveil de la file push par `pg_cron` (notifications N6a ; migration 0192)
+### 4.39 Le réveil de la file push par `pg_cron` (notifications N6a ; migration 0192)
 
 - **Le signataire n'est pas un oracle.** `private.signe_un_appel_interne` lit le secret interne du coffre et signe ce qu'on lui donne : elle et `private.reveille_le_push` ne sont exécutables par aucun rôle (`public`, `anon`, `authenticated`, `service_role`, `popote_api`, `popote_internal`) ; seul le job `pg_cron` du propriétaire les appelle, pour un seul chemin et le corps `{}`. La signature est vérifiée par l'API comme toute autre (§ 3.10 des normes) : un secret faux rend `404`.
 - **Rien de secret hors du coffre.** L'adresse du conteneur et le secret sont dans Vault (`popote_internal_base_url`, `popote_internal_secret`) ; la migration n'en écrit aucun ; `private.push_passe` ne garde que l'instant, un statut et l'identifiant de la requête `pg_net`. La table n'est lisible par aucun rôle d'application.
-- **Pas d'appel inutile ni d'avalanche.** Le réveil n'appelle que s'il y a du travail échu, jamais deux fois en 55 s, et attend 5 minutes après un appel refusé ou sans réponse ; la route, elle, ne fait qu'une passe à la fois (§ 4.27).
+- **Pas d'appel inutile ni d'avalanche.** Le réveil n'appelle que s'il y a du travail échu, jamais deux fois en 55 s, et attend 5 minutes après un appel refusé ou sans réponse ; la route, elle, ne fait qu'une passe à la fois (§ 4.38).
 - **Une panne se voit.** Un secret absent, une extension absente ou un appel refusé laissent une trace (`push_passe`) ; `public.etat_du_reveil_push()` (pour `popote_api` seul) en tire l'état, et la route le rend dans `cron_alive`, relevé avant sa passe : une passe à la main qui vide la file ne masque pas un réveil en panne.
