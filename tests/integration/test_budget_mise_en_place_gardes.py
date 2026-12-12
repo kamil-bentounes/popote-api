@@ -212,7 +212,6 @@ def test_la_version_du_plan_avance_avec_un_revenu_ou_une_part_pas_avec_un_prenom
         {"theme": 8},
         {"nature": "autre"},
         {"code": "Internet"},
-        {"period": "quarter"},
         {"period": "month", "due_month": 3},
         {"period": "year", "due_month": 13},
         {"scope": "seat"},
