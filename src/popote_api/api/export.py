@@ -4,7 +4,7 @@ L'index compte chaque section ; une section se lit par pages complètes et indé
 fonction SQL cadrée sur `auth.uid()` (migration 0253) : la route ne passe jamais l'identifiant de la personne.
 Le curseur porte la clé native de la dernière ligne lue (`TriCompose`) : une page en erreur se redemande avec
 le même curseur, et une ligne écrite entre deux pages ne décale pas les suivantes. Il n'est pas signé : il ne
-déplace la lecture que parmi les lignes de la personne (`docs/securite.md` § 4.29).
+déplace la lecture que parmi les lignes de la personne (`docs/securite.md` § 4.36).
 
 Aucune page ne se lit sans une preuve de moins de 5 minutes (E-A1) : le front la refait et reprend au même
 curseur. Une lecture n'écrit aucun événement (spec § 3.6). Ouvert sans foyer : une personne partie y lit la
