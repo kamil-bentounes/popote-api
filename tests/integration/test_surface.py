@@ -496,6 +496,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_effectifs(uuid, date, date, timestamptz)": set(),
     "private.repas_a_rattraper(uuid, timestamptz)": set(),
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
+    # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
+    "public.semaine_etat()": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
@@ -565,6 +567,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
+    "private.ia_nom_du_repas(text)": {"authenticated"},
+    "private.ia_jour_lisible(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date)": {"authenticated"},
+    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_contexte()": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
