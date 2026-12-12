@@ -548,6 +548,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_couleur_garde()": set(),
     "public.renomme_le_foyer(text, integer)": {"authenticated"},
     "public.regle_la_couleur(uuid, integer)": {"authenticated"},
+    "private.nettoie_le_texte(text)": set(),
+    "public.cree_un_signalement(uuid, text, text, text, text[], uuid)": {"authenticated"},
+    "public.mes_signalements(integer, timestamptz, uuid)": {"authenticated"},
+    "public.un_signalement(uuid)": {"authenticated"},
+    "private.tg_signalement_garde()": set(),
+    "private.tg_mot_garde()": set(),
+    "private.purge_signalements()": set(),
+    "public.ajoute_un_mot(uuid, uuid, text)": {"authenticated"},
+    "public.marque_les_signalements_vus()": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par

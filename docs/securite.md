@@ -2015,3 +2015,36 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   nomme dans les messages de `infra/mails.py`, toute mention du nom (`custom_name`, `household.name`…) dans les modules des
   mails, et toute variable des gabarits d'Auth hors de `.ConfirmationURL`, `.Email`, `.NewEmail` et `.Token` ; un test
   d'intégration vérifie qu'une invitation partie d'un foyer renommé ne porte pas son nom.
+### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
+
+- **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
+  la personne qui l'a quitté n'y lisent ce qui n'est pas à eux. `authenticated` n'a que `select` ; toute écriture passe par
+  `cree_un_signalement` (`security definer`, exécutable par `authenticated` seul). La clé étrangère composée `(report_id, person_id)`
+  empêche un mot de vivre sous une autre personne que celle de son signalement.
+- **Le texte d'un tiers est une donnée** : `private.nettoie_le_texte` retire à l'entrée ce qui trompe un terminal ou un lecteur
+  (séquences ANSI, caractères de contrôle autres que la fin de ligne, C1, marques bidi, espaces de largeur nulle) et range en NFC ;
+  le HTML et les phrases d'injection restent tels quels, le rendu ne les interprète jamais. Les bornes de longueur se lisent après
+  nettoyage. Écran, version et références d'erreur sont bornés par des `check` stricts (422 à la frontière).
+- **Abus** : dix signalements par jour de Paris (horloge de Popote, changement d'heure compris) et cinq ouverts au plus, comptés sous
+  `private.verrouille_la_personne` : deux appareils ne passent pas le dixième ensemble. Le rejeu (même identifiant, même contenu
+  nettoyé) rend `already_done` sans rien créer, même au-delà des bornes ; un identifiant déjà pris, par la personne ou par une
+  autre, rend `identifiant_deja_utilise` sans rien révéler de l'autre signalement.
+- **L'appareil vient de la session** (`login_session.os` et `browser`, verrouillée `for no key update`) : le corps ne le fixe pas, et
+  une session close ou d'une autre personne ne signale rien (`session_inconnue`).
+- **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
+  `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
+- **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+
+### 4.47 Les signalements : la garde des passages, les mots, la purge (Foyer et réglages G14b, migration 0300 ; R9)
+
+- **La RLS ne compare pas l'avant et l'après, le déclencheur si** : `bug_report_garde` gèle ce qui a été envoyé (identifiant, personne,
+  écran, version, références, appareil, date) et n'admet que les passages Reçu → Vu → Réparé ou Fermé (Vu facultatif) ; Réparé et
+  Fermé sont définitifs. `version` et `state_at` ne changent qu'avec l'état, `fixed_seen_at` une fois et sur un réparé. Une fonction
+  du propriétaire (G17) fautive est arrêtée par la base, pas par sa propre prudence. `bug_report_message_garde` fait de même pour un mot.
+- **Un mot n'arrive jamais après la clôture** : `ajoute_un_mot` prend la ligne du signalement `for no key update` avant de lire son état,
+  et le passage du propriétaire attend la même ligne ; deux mots simultanés ne passent pas le vingtième. Le corps est nettoyé comme le
+  texte (§ 4.46). Un signalement inconnu et celui d'un autre rendent le même `signalement_introuvable`.
+- **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
+  sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
+  `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+

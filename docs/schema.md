@@ -751,3 +751,33 @@ Retour arrière : en tête de la migration.
 `aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
+## Les signalements de bug (migration 0299, Foyer et réglages G14a)
+
+Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle
+du foyer ; l'autre membre n'en lit rien, même après un départ. Ce n'est pas `aide_signalement` (0118), lisible par le foyer
+et sans état. `authenticated` lit sous RLS et n'écrit rien : tout passe par les fonctions ci-dessous. Les deux tables sont
+inscrites à `private.efface_registre` (l'effacement du compte les emporte, même si `auth.users` reste).
+
+| Table | Ce qu'elle porte |
+|---|---|
+| `bug_report` | `person_id` (→ `auth.users`, cascade), `text` (5 à 1 000 caractères **après nettoyage**, `null` une fois effacé), `screen` (`^[a-z0-9_/-]{1,60}$`), `app_version` (`^[0-9A-Za-z._+-]{1,30}$`), `error_refs` (au plus trois références de 32 caractères hexadécimaux), `device_os` et `device_browser` (copiés de la session, jamais du corps), `state` (`received`, `seen`, `fixed`, `closed`), `version`, `state_at`, `fixed_seen_at`, `created_at` (horloge de Popote). |
+| `bug_report_message` | Les mots d'un échange : `author` (`person` ou `owner`), `body` (1 à 1 000 caractères), `created_at`. La clé étrangère `(report_id, person_id)` interdit un mot rangé sous une autre personne que celle du signalement. |
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `private.nettoie_le_texte(text)` | Retire séquences ANSI (CSI, OSC, autres échappements), caractères de contrôle sauf la fin de ligne (`\r\n` et `\r` deviennent `\n`), C1, marques de sens d'écriture et espaces de largeur nulle ; garde ZWJ et ZWNJ (écritures et émojis) ; NFC, puis rogne. Le HTML et les phrases d'injection restent tels quels. |
+| `public.cree_un_signalement(p_id, p_text, p_screen, p_app_version, p_error_refs, p_session)` | Sous le verrou de la personne, puis la session vivante : rejeu (`already_done`, ou `identifiant_deja_utilise` si le contenu nettoyé diffère ou si l'identifiant est à un autre), dix par jour de Paris (`quota_signalements`, `o_retry_at` = minuit de Paris), cinq ouverts au plus (`trop_de_signalements_ouverts`), sinon `done`. Rend `(o_status, o_retry_at)`. |
+| `public.mes_signalements(p_limit, p_after_created, p_after_id)` | La liste du plus récent au plus ancien, par pages (1 à 101 lignes) : début du texte (80 caractères), état, dates, point vert (`fixed` pas encore vu). |
+| `public.un_signalement(p_id)` | L'envoi et ses mots dans l'ordre (`o_messages`, `[]` sans mot) ; rien pour un identifiant inconnu ou d'un autre. |
+
+Retour arrière : en tête de la migration.
+
+### La garde, les mots, le point vert et la purge (migration 0300, G14b)
+
+| Objet | Ce qu'il fait |
+|---|---|
+| `bug_report_garde` (`private.tg_signalement_garde`) | Avant toute mise à jour : l'envoi est gelé (identifiant, personne, écran, version, références, appareil, date), le texte ne peut que passer à `null`, l'état suit `received → seen → fixed \| closed` ou `received → fixed \| closed` (`fixed` et `closed` définitifs, sinon `check_violation`) ; chaque passage incrémente `version` et date `state_at` (horloge de Popote), qui ne bougent jamais seuls ; `fixed_seen_at` se pose une fois, sur un signalement réparé. Un gel violé lève `insufficient_privilege`. |
+| `bug_report_message_garde` (`private.tg_mot_garde`) | Un mot ne change pas, sauf `body` qui passe à `null` (la purge) ; `body` est nullable depuis 0300. |
+| `public.ajoute_un_mot(p_report_id, p_id, p_body)` | Sous la ligne du signalement `for no key update` : rejeu (`already_done`, même après la clôture ; `identifiant_deja_utilise` sinon), `signalement_introuvable` (inconnu ou d'un autre, le même), `signalement_clos`, vingt mots **de la personne** au plus (`trop_de_mots`), sinon `done`. Corps nettoyé comme le texte, 1 à 1 000 caractères. |
+| `public.marque_les_signalements_vus()` | Pose `fixed_seen_at` sur les signalements réparés de la personne pas encore vus ; rend leur nombre. |
+| `private.purge_signalements()` | 90 jours après `fixed` ou `closed` (`state_at`), `text` et les `body` passent à `null` ; l'état et les dates restent. Job `pg_cron` `signalements-purge`, 03 h 23 UTC (tolérant). |
