@@ -72,6 +72,7 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     recette: UUID  # une recette privée du foyer de `moi`
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
+    calcul: UUID  # un calcul de plan échoué de la session `cuisine`
 
 
 @dataclass(frozen=True)
@@ -459,6 +460,28 @@ def _equipage_pose(monde: Monde, reponse: httpx.Response) -> None:
 def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "session_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _plan_hors_des_courses(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "session_etat_incompatible"
+    assert reponse.json()["state"] == "menu"
+
+
+def _calcul_echoue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {
+        "id": str(monde.calcul),
+        "state": "failed",
+        "error_code": "trop_gros",
+        "plan_version": None,
+    }
+
+
+def _calcul_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "travail_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -995,6 +1018,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"cooks": [{"name": "Max"}], "appliances": []},
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("POST", "/api/v1/cooking-sessions/{id}/plans"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans",
+        _plan_hors_des_courses,
+        _session_de_cuisine_introuvable,
+        lambda _: {"job_id": "8f6b2c4e-1d3a-4e5f-9a7b-0c1d2e3f4a5b"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plan-jobs/{monde.calcul}",
+        _calcul_echoue,
+        _calcul_introuvable,
+    ),
 }
 
 
@@ -1106,6 +1141,19 @@ def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
     return session
 
 
+def _calcul_echoue_de(fabrique: Fabrique, session: UUID) -> UUID:
+    """Un calcul de plan échoué : la lecture ne le relance pas."""
+    job = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_job"
+        " (id, session_id, household_id, kind, inputs_epoch, state, error_code, finished_at)"
+        " select %s, s.id, s.household_id, 'plan', s.inputs_epoch, 'failed', 'trop_gros', now()"
+        " from public.cook_session s where s.id = %s",
+        (job, session),
+    )
+    return job
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -1127,6 +1175,7 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    cuisine = _session_de_cuisine(fabrique, moi)
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1141,7 +1190,8 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
-        cuisine=_session_de_cuisine(fabrique, moi),
+        cuisine=cuisine,
+        calcul=_calcul_echoue_de(fabrique, cuisine),
     )
 
 

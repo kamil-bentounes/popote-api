@@ -61,3 +61,36 @@ class Crew(Sortie):
     )
     cooks: list[CrewCook]
     appliances: list[CrewAppliance]
+
+
+JobState = Literal["queued", "running", "done", "failed", "superseded"]
+JobErrorCode = Literal["trop_gros", "calcul_abandonne", "calcul_trop_long", "entree_invalide"]
+
+
+class PlanRequest(Entree):
+    job_id: UUID = Field(
+        description=(
+            "L'identifiant du travail, choisi par le client : renvoyer la demande avec le même identifiant "
+            "désigne le même travail."
+        )
+    )
+
+
+class PlanJob(Sortie):
+    """Un calcul de plan : en file, en cours, fini, échoué, ou remplacé par celui d'entrées plus récentes."""
+
+    id: UUID
+    state: JobState = Field(
+        description=(
+            "`superseded` : le menu ou l'équipage a changé pendant le calcul ; une nouvelle demande "
+            "le refait."
+        )
+    )
+    error_code: JobErrorCode | None = Field(description="La raison d'un travail `failed` ; nul sinon.")
+    plan_version: str | None = Field(description="La version du plan posé par un travail `done` ; nul sinon.")
+
+
+class CurrentPlan(Sortie):
+    """Le plan courant répond déjà aux entrées de la session : aucun calcul n'est lancé."""
+
+    plan_version: str

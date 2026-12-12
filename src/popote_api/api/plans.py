@@ -1,22 +1,39 @@
-"""`/api/v1/cooking-sessions/{id}/crew` : qui cuisine, avec quoi (spec Cuisiner § 10.1, K9).
+"""`/api/v1/cooking-sessions/{id}/crew`, `…/plans` et `…/plan-jobs` : qui cuisine, avec quoi, et le calcul du
+plan (spec Cuisiner § 10.1, K9).
 
 L'écran s'ouvre sur l'équipage de la session ; sans lui, sur celui de la dernière session du foyer, sans les
 membres partis ; sans elle, sur la personne seule avec le four et les plaques. L'écriture appelle
 `public.cuisiner_pose_l_equipage`, qui valide tout ; le corps n'est validé ici que pour le contrat.
+
+La demande de plan met un travail en file et le lance une fois la transaction validée (`BackgroundTasks`) :
+lancé plus tôt, le travailleur ne le verrait pas encore. La lecture qui le suit relance un travail resté en
+file ou dont le bail est échu : le conteneur qui s'était endormi en plein calcul le termine ainsi.
 """
 
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
+from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.schemas.plans import Crew, CrewAppliance, CrewChange, CrewCook, CrewSource
+from popote_api.schemas.plans import (
+    Crew,
+    CrewAppliance,
+    CrewChange,
+    CrewCook,
+    CrewSource,
+    CurrentPlan,
+    PlanJob,
+    PlanRequest,
+)
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
+requests_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
 DEFAULT_APPLIANCES: Final = frozenset({"four", "plaques"})
 
@@ -50,8 +67,19 @@ select a.code, coalesce(c.places, a.default_capacity) as places, c.available
  order by a.code collate "C"
 """
 SET_CREW: Final[LiteralString] = "select public.cuisiner_pose_l_equipage(%s, %s, %s, %s) as result"
+EPOCH: Final[LiteralString] = "select inputs_epoch from public.cook_session where id = %s"
+REQUEST_PLAN: Final[LiteralString] = "select public.cuisiner_demande_un_plan(%s, %s, %s) as result"
+# `locked_until` n'est posé que pendant le calcul : un bail échu est celui d'un calcul mort ou endormi.
+JOB: Final[LiteralString] = """
+select j.id, j.state, j.error_code, p.version as plan_version,
+       (j.state = 'queued' or j.locked_until <= now()) is true as to_start
+  from public.cook_job j
+  left join public.cook_plan p on p.id = j.result_plan_id
+ where j.id = %s and j.session_id = %s
+"""
 
 NOT_FOUND: Final = Probleme(404, "session_introuvable", "Cette session n'existe pas.")
+JOB_NOT_FOUND: Final = Probleme(404, "travail_introuvable", "Ce calcul de plan n'existe pas.")
 REFUSALS: Final[dict[str, Probleme]] = {
     "session_introuvable": NOT_FOUND,
     "parametre_invalide": Probleme(
@@ -183,3 +211,113 @@ async def _set_crew(member: MembreDuFoyer, parameters: tuple[Any, ...]) -> dict[
         msg = f"Statut inattendu de la base : {status}."
         raise RuntimeError(msg)
     return result
+
+
+@requests_router.post(
+    "/{id}/plans",
+    operation_id="request_cooking_plan",
+    summary="Demander le plan",
+    description=(
+        "Pendant les courses ou une fois la session prête : met en file le calcul du plan des entrées "
+        "actuelles (menu, équipage) et rend `202` avec le travail et son adresse (`Location`), à relire "
+        "jusqu'à `done`. Une demande pendant qu'un calcul des mêmes entrées est en file ou en cours rend ce "
+        "travail-là. Si le plan courant répond déjà aux entrées : `200` avec sa version, sans calcul. "
+        "`409 session_etat_incompatible` (avec `state`) hors des courses et de la session prête ; "
+        "`409 entrees_perimees` si le menu ou l'équipage change pendant la demande ; `409 identifiant_pris` "
+        "pour un `job_id` qui désigne un autre travail."
+    ),
+    status_code=202,
+    response_model=PlanJob,
+    responses={
+        200: {"model": CurrentPlan, "description": "Le plan courant répond déjà aux entrées."},
+        202: {
+            "description": "Le calcul est en file ou en cours.",
+            "headers": {"Location": {"description": "Le travail, à relire.", "schema": {"type": "string"}}},
+        },
+        **reponses_erreur(403, 404, 409, 422),
+    },
+)
+async def request_cooking_plan(
+    request: Request,
+    response: Response,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    demand: PlanRequest,
+) -> PlanJob | JSONResponse:
+    curseur = member.personne.curseur
+    await curseur.execute(EPOCH, (session_id,))
+    session = await curseur.fetchone()
+    if session is None:
+        raise NOT_FOUND
+    await curseur.execute(REQUEST_PLAN, (demand.job_id, session_id, session["inputs_epoch"]))
+    row = await curseur.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    status = result["status"]
+    if status == "plan_a_jour":
+        return JSONResponse(CurrentPlan(plan_version=result["version"]).model_dump(mode="json"))
+    if status not in {"ok", "replay"}:
+        raise _plan_refused(result)
+    job = await _job(request, background, member, session_id, UUID(result["job"]["id"]))
+    response.headers["Location"] = f"/api/v1/cooking-sessions/{session_id}/plan-jobs/{job.id}"
+    return job
+
+
+@router.get(
+    "/{id}/plan-jobs/{job_id}",
+    operation_id="get_cooking_plan_job",
+    summary="Suivre le calcul du plan",
+    description=(
+        "L'état du calcul, à relire chaque seconde ou deux jusqu'à `done` (avec `plan_version`), `failed` "
+        "(avec `error_code`) ou `superseded` (les entrées ont changé : redemander le plan). La lecture "
+        "relance un calcul resté en file ou interrompu."
+    ),
+    response_model=PlanJob,
+    responses=reponses_erreur(403, 404, 422),
+)
+async def get_cooking_plan_job(
+    request: Request,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    job_id: UUID,
+) -> PlanJob:
+    return await _job(request, background, member, session_id, job_id)
+
+
+async def _job(
+    request: Request, background: BackgroundTasks, member: MembreDuFoyer, session_id: UUID, job_id: UUID
+) -> PlanJob:
+    curseur = member.personne.curseur
+    await curseur.execute(JOB, (job_id, session_id))
+    row = await curseur.fetchone()
+    if row is None:
+        raise JOB_NOT_FOUND
+    if row.pop("to_start"):
+        background.add_task(request.app.state.plan_worker.start, job_id)
+    return PlanJob(**row)
+
+
+def _plan_refused(result: dict[str, Any]) -> Exception:
+    match result["status"]:
+        case "session_introuvable":
+            # La session lue juste avant vient d'être supprimée.
+            return NOT_FOUND
+        case "session_etat_incompatible":
+            return Probleme(
+                409,
+                "session_etat_incompatible",
+                "Le plan se demande pendant les courses ou une fois la session prête.",
+                extensions={"state": result["state"]},
+            )
+        case "entrees_perimees":
+            return Probleme(
+                409, "entrees_perimees", "Le menu ou l'équipage vient de changer : redemande le plan."
+            )
+        case "identifiant_pris":
+            return Probleme(
+                409, "identifiant_pris", "Cet identifiant désigne un autre calcul : choisis-en un autre."
+            )
+        case status:
+            return RuntimeError(f"Statut inattendu de la base : {status}.")
