@@ -3551,6 +3551,112 @@
         "title": "ContainerWeight",
         "type": "object"
       },
+      "CookingKitchen": {
+        "properties": {
+          "ahead": {
+            "description": "Ses six étapes suivantes au plus, dans l'ordre du plan.",
+            "items": {
+              "$ref": "#/components/schemas/CardAhead"
+            },
+            "title": "Ahead",
+            "type": "array"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentCard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La carte en cours ; nulle quand rien n'est prêt pour lui."
+          },
+          "finish_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fin prévue, décalée des pauses ; nulle avant « C'est parti ! ».",
+            "title": "Finish At"
+          },
+          "others": {
+            "description": "Les autres cuisiniers présents, dans l'ordre de l'équipage.",
+            "items": {
+              "$ref": "#/components/schemas/OtherCook"
+            },
+            "title": "Others",
+            "type": "array"
+          },
+          "others_todo": {
+            "description": "Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan.",
+            "items": {
+              "$ref": "#/components/schemas/OtherTodo"
+            },
+            "title": "Others Todo",
+            "type": "array"
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "server_now": {
+            "description": "L'heure du serveur, pour décompter les minuteurs.",
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          },
+          "session_state": {
+            "enum": [
+              "menu",
+              "shopping",
+              "ready",
+              "cooking",
+              "paused",
+              "to_store",
+              "stored",
+              "stopped",
+              "cancelled"
+            ],
+            "title": "Session State",
+            "type": "string"
+          },
+          "timers": {
+            "description": "Les minuteurs en cours, le premier à finir d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/KitchenTimer"
+            },
+            "title": "Timers",
+            "type": "array"
+          },
+          "waiting_for": {
+            "description": "Sans carte en cours : ce que sa prochaine étape attend encore, dans l'ordre du plan.",
+            "items": {
+              "$ref": "#/components/schemas/Awaited"
+            },
+            "title": "Waiting For",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_state",
+          "current",
+          "waiting_for",
+          "ahead",
+          "progress",
+          "finish_at",
+          "others",
+          "others_todo",
+          "timers",
+          "server_now"
+        ],
+        "title": "CookingKitchen",
+        "type": "object"
+      },
       "CookingPlan": {
         "description": "Le plan courant d'une session tel que le calcul l'a posé : corriger une recette n'y change rien.",
         "properties": {
@@ -6009,6 +6115,37 @@
         "title": "Journey",
         "type": "object"
       },
+      "Kitchen": {
+        "properties": {
+          "highlight": {
+            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "new_session",
+              "suggest",
+              "in_progress"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_day": {
+            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
+            "format": "date",
+            "title": "Suggested Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "highlight",
+          "suggested_day"
+        ],
+        "title": "Kitchen",
+        "type": "object"
+      },
       "KitchenTimer": {
         "properties": {
           "appliance": {
@@ -7919,6 +8056,65 @@
         "title": "OptionsDePartage",
         "type": "object"
       },
+      "OtherCard": {
+        "properties": {
+          "kind": {
+            "const": "other",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "eat_today": "#/components/schemas/CardStateLabel",
+                    "eaten": "#/components/schemas/CardStateLabel",
+                    "still_frozen": "#/components/schemas/CardStateLabel",
+                    "taken_out": "#/components/schemas/CardStateLabel",
+                    "to_take_out": "#/components/schemas/TakeOutLabel"
+                  },
+                  "propertyName": "code"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TakeOutLabel"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CardStateLabel"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "person_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Person Ids",
+            "type": "array"
+          },
+          "text": {
+            "description": "Ce qu'on a écrit pour « autre chose ».",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "person_ids",
+          "text",
+          "label"
+        ],
+        "title": "OtherCard",
+        "type": "object"
+      },
       "OtherCook": {
         "properties": {
           "cook_id": {
@@ -7929,7 +8125,7 @@
           "current": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/popote_api__schemas__kitchen__OtherCard"
+                "$ref": "#/components/schemas/OtherCookCard"
               },
               {
                 "type": "null"
@@ -7970,6 +8166,49 @@
           "current"
         ],
         "title": "OtherCook",
+        "type": "object"
+      },
+      "OtherCookCard": {
+        "properties": {
+          "label_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "light_oven",
+                  "preheat",
+                  "exit_take_out",
+                  "exit_turn_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Code"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "step_id",
+          "label_code",
+          "text"
+        ],
+        "title": "OtherCookCard",
         "type": "object"
       },
       "OtherMember": {
@@ -13996,7 +14235,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
-                  "other": "#/components/schemas/popote_api__schemas__semaine__OtherCard",
+                  "other": "#/components/schemas/OtherCard",
                   "portion": "#/components/schemas/PortionCard"
                 },
                 "propertyName": "kind"
@@ -14006,7 +14245,7 @@
                   "$ref": "#/components/schemas/PortionCard"
                 },
                 {
-                  "$ref": "#/components/schemas/popote_api__schemas__semaine__OtherCard"
+                  "$ref": "#/components/schemas/OtherCard"
                 }
               ]
             },
@@ -14139,7 +14378,7 @@
             "$ref": "#/components/schemas/Fridge"
           },
           "kitchen": {
-            "$ref": "#/components/schemas/popote_api__schemas__aujourdhui__Kitchen"
+            "$ref": "#/components/schemas/Kitchen"
           },
           "week": {
             "discriminator": {
@@ -14167,186 +14406,6 @@
           "kitchen"
         ],
         "title": "Worlds",
-        "type": "object"
-      },
-      "popote_api__schemas__aujourdhui__Kitchen": {
-        "properties": {
-          "highlight": {
-            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
-            "title": "Highlight",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "new_session",
-              "suggest",
-              "in_progress"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "suggested_day": {
-            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
-            "format": "date",
-            "title": "Suggested Day",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "highlight",
-          "suggested_day"
-        ],
-        "title": "Kitchen",
-        "type": "object"
-      },
-      "popote_api__schemas__kitchen__Kitchen": {
-        "properties": {
-          "ahead": {
-            "description": "Ses six étapes suivantes au plus, dans l'ordre du plan.",
-            "items": {
-              "$ref": "#/components/schemas/CardAhead"
-            },
-            "title": "Ahead",
-            "type": "array"
-          },
-          "current": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/CurrentCard"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "La carte en cours ; nulle quand rien n'est prêt pour lui."
-          },
-          "finish_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "La fin prévue, décalée des pauses ; nulle avant « C'est parti ! ».",
-            "title": "Finish At"
-          },
-          "others": {
-            "description": "Les autres cuisiniers présents, dans l'ordre de l'équipage.",
-            "items": {
-              "$ref": "#/components/schemas/OtherCook"
-            },
-            "title": "Others",
-            "type": "array"
-          },
-          "others_todo": {
-            "description": "Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan.",
-            "items": {
-              "$ref": "#/components/schemas/OtherTodo"
-            },
-            "title": "Others Todo",
-            "type": "array"
-          },
-          "progress": {
-            "$ref": "#/components/schemas/Progress"
-          },
-          "server_now": {
-            "description": "L'heure du serveur, pour décompter les minuteurs.",
-            "format": "date-time",
-            "title": "Server Now",
-            "type": "string"
-          },
-          "session_state": {
-            "enum": [
-              "menu",
-              "shopping",
-              "ready",
-              "cooking",
-              "paused",
-              "to_store",
-              "stored",
-              "stopped",
-              "cancelled"
-            ],
-            "title": "Session State",
-            "type": "string"
-          },
-          "timers": {
-            "description": "Les minuteurs en cours, le premier à finir d'abord.",
-            "items": {
-              "$ref": "#/components/schemas/KitchenTimer"
-            },
-            "title": "Timers",
-            "type": "array"
-          },
-          "waiting_for": {
-            "description": "Sans carte en cours : ce que sa prochaine étape attend encore, dans l'ordre du plan.",
-            "items": {
-              "$ref": "#/components/schemas/Awaited"
-            },
-            "title": "Waiting For",
-            "type": "array"
-          }
-        },
-        "required": [
-          "session_state",
-          "current",
-          "waiting_for",
-          "ahead",
-          "progress",
-          "finish_at",
-          "others",
-          "others_todo",
-          "timers",
-          "server_now"
-        ],
-        "title": "Kitchen",
-        "type": "object"
-      },
-      "popote_api__schemas__kitchen__OtherCard": {
-        "properties": {
-          "label_code": {
-            "anyOf": [
-              {
-                "enum": [
-                  "light_oven",
-                  "preheat",
-                  "exit_take_out",
-                  "exit_turn_off"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label Code"
-          },
-          "step_id": {
-            "title": "Step Id",
-            "type": "string"
-          },
-          "text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Text"
-          }
-        },
-        "required": [
-          "step_id",
-          "label_code",
-          "text"
-        ],
-        "title": "OtherCard",
         "type": "object"
       },
       "popote_api__schemas__preferences__PreferenceChange": {
@@ -14387,65 +14446,6 @@
           "kind"
         ],
         "title": "PreferenceChange",
-        "type": "object"
-      },
-      "popote_api__schemas__semaine__OtherCard": {
-        "properties": {
-          "kind": {
-            "const": "other",
-            "title": "Kind",
-            "type": "string"
-          },
-          "label": {
-            "anyOf": [
-              {
-                "discriminator": {
-                  "mapping": {
-                    "eat_today": "#/components/schemas/CardStateLabel",
-                    "eaten": "#/components/schemas/CardStateLabel",
-                    "still_frozen": "#/components/schemas/CardStateLabel",
-                    "taken_out": "#/components/schemas/CardStateLabel",
-                    "to_take_out": "#/components/schemas/TakeOutLabel"
-                  },
-                  "propertyName": "code"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/TakeOutLabel"
-                  },
-                  {
-                    "$ref": "#/components/schemas/CardStateLabel"
-                  }
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
-          },
-          "person_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Person Ids",
-            "type": "array"
-          },
-          "text": {
-            "description": "Ce qu'on a écrit pour « autre chose ».",
-            "title": "Text",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "person_ids",
-          "text",
-          "label"
-        ],
-        "title": "OtherCard",
         "type": "object"
       }
     },
@@ -29835,7 +29835,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/popote_api__schemas__kitchen__Kitchen"
+                  "$ref": "#/components/schemas/CookingKitchen"
                 }
               }
             },

@@ -54,7 +54,7 @@ class Progress(Sortie):
     total: int = Field(description="Les étapes du plan, sans celles d'une recette retirée.")
 
 
-class OtherCard(Sortie):
+class OtherCookCard(Sortie):
     step_id: str
     label_code: StepLabelCode | None
     text: str | None
@@ -66,10 +66,10 @@ class OtherCook(Sortie):
     display_name: str | None = Field(
         description="Le prénom d'un cuisinier sans compte, rendu seulement à qui l'a ajouté ; nul sinon."
     )
-    current: OtherCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
+    current: OtherCookCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
 
 
-class OtherTodo(OtherCard):
+class OtherTodo(OtherCookCard):
     cook_id: UUID = Field(description="Le cuisinier qui l'a dans sa file.")
 
 
@@ -85,7 +85,7 @@ class KitchenTimer(Sortie):
     )
 
 
-class Kitchen(Sortie):
+class CookingKitchen(Sortie):
     session_state: Literal[
         "menu", "shopping", "ready", "cooking", "paused", "to_store", "stored", "stopped", "cancelled"
     ]
