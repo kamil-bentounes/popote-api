@@ -593,6 +593,68 @@ class TestTexte:
             assert interdit not in caplog.text
 
 
+class TestRelanceDesJournees:
+    async def test_plusieurs_jours_vides_partent_en_toutes_lettres_vers_la_semaine(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind="day_reminder")
+        file = FausseFile(
+            [ligne],
+            conditions={ligne.id: True},
+            parametres_rendus={ligne.id: {"forme": "plusieurs", "prenom": "Sam", "jours": 4}},
+        )
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+        [requete] = service.requetes
+        notification = json.loads(abonne.dechiffre(requete.corps))["notification"]
+        assert (
+            notification["body"]
+            == "Quatre journées sont vides dans ton carnet, Sam : on les remplit ensemble ?"
+        )
+        assert notification["navigate"] == f"{ORIGINE}/semaine"
+
+    async def test_a_22_h_de_paris_elle_est_abandonnee_sans_rien_relire(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind="day_reminder")
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service, maintenant=datetime(2026, 11, 16, 21, 0, tzinfo=UTC))
+
+        assert bilan == Bilan(abandoned_night=1)
+        assert (file.conditions_lues, file.parametres_lus, service.requetes) == ([], [], [])
+
+    async def test_les_journees_remplies_depuis_la_mise_en_file_l_ecartent(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind="day_reminder")
+        file = FausseFile([ligne], conditions={ligne.id: False})
+
+        assert await vide(file, vapid, service) == Bilan(dropped=1)
+        assert (file.parametres_lus, service.requetes) == ([], [])
+
+    async def test_la_semaine_coupee_l_ecarte(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        file = FausseFile([ligne_due(service, abonne, kind="day_reminder", reglages={"week": False})])
+
+        assert await vide(file, vapid, service) == Bilan(dropped=1)
+        assert service.requetes == []
+
+    async def test_une_forme_inconnue_est_abandonnee_sans_envoi(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind="day_reminder")
+        file = FausseFile(
+            [ligne],
+            conditions={ligne.id: True},
+            parametres_rendus={ligne.id: {"forme": "demain", "prenom": "Sam", "jours": 4}},
+        )
+
+        assert await vide(file, vapid, service) == Bilan(refused_text=1)
+        assert service.requetes == []
+
+
 class TestBudget:
     async def test_cinquante_reponses_lentes_la_passe_tient_son_budget_sans_rien_perdre_ni_doubler(
         self, vapid: Vapid02

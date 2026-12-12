@@ -224,7 +224,8 @@ async def _traite(
             bilan.dropped += 1
         return
     texte = definition.texte
-    if parametres_du_gabarit(texte):
+    # Un gabarit par forme : la forme est un paramètre, à lire comme les autres.
+    if not isinstance(texte, str) or parametres_du_gabarit(texte):
         try:
             texte = forme_le_texte(texte, await file.parametres(ligne))
         except TexteRefuseError as refus:

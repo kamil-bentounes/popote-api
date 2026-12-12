@@ -18,6 +18,8 @@ from _connexions import DSN_ADMIN, DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from psycopg.types.json import Jsonb
 
+from popote_api.push.types import DEFINITIONS, TypeDePush
+
 pytestmark = pytest.mark.integration
 
 PARIS = ZoneInfo("Europe/Paris")
@@ -277,6 +279,16 @@ def test_la_relance_est_mise_en_file_pour_dix_heures_et_vit_jusqu_a_vingt_deux_h
             demain_a_paris(time(22)),
         )
     ]
+
+
+def test_le_type_et_la_duree_de_vie_mis_en_file_sont_ceux_du_registre_de_la_passe(
+    fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
+) -> None:
+    planifie(essai, demain_a_paris(time(10, 20)))
+
+    [(_, _, envoi, echeance)] = relances(essai, abonnee)
+    definition = DEFINITIONS[TypeDePush(RELANCE)]
+    assert (echeance - envoi).total_seconds() == definition.ttl_s
 
 
 @pytest.mark.parametrize("heure", [time(9, 59, 59), time(11)], ids=["neuf_heures", "onze_heures"])

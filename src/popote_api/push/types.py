@@ -1,8 +1,9 @@
 """Le registre des notifications : tout ce qui est propre à un type. Un type de plus, une entrée de plus."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final, Literal
+from typing import Final, Literal, get_args
 
 
 class Monde(StrEnum):
@@ -24,6 +25,7 @@ MONDE_ACTIF_PAR_DEFAUT: Final[dict[Monde, bool]] = {monde: True for monde in Mon
 class TypeDePush(StrEnum):
     ESSAI = "test"
     FOYER_ARRIVEE = "household_member_joined"
+    RELANCE_DES_JOURNEES = "day_reminder"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -31,13 +33,16 @@ Urgence = Literal["very-low", "low", "normal", "high"]
 SujetDesEnvois = Literal["fridge", "week", "budget", "household", "kitchen", "test"]
 # Due entre 22 h et 8 h (Paris) : elle part quand même, attend 8 h, ou est abandonnée (le moment est passé).
 Conduite = Literal["passer", "differer", "abandonner"]
+# Les formes d'un texte que la base choisit (paramètre `forme`), les seules que sa borne laisse passer (0298).
+Forme = Literal["hier", "un_autre_jour", "plusieurs"]
 
 
 @dataclass(frozen=True, slots=True)
 class DefinitionDePush:
     type: TypeDePush
-    # Constant et sans paramètre : rien d'intime sur l'écran verrouillé.
-    texte: str
+    # Un gabarit (paramètres de `garde_texte.PARAMETRES_AUTORISES`), ou un par forme quand la base la
+    # choisit : rien d'intime sur l'écran verrouillé.
+    texte: str | Mapping[Forme, str]
     # L'écran visé, relatif à l'origine de l'appli.
     chemin: str
     # Durée de vie : au-delà, la notification est abandonnée (60 à 86 400 s).
@@ -54,6 +59,22 @@ class DefinitionDePush:
     # l'envoi : fausse, la ligne est écartée. `None` : le type part sans rien relire.
     condition: str | None = None
 
+    def __post_init__(self) -> None:
+        # Une forme sans gabarit laisserait la passe abandonner chacune de ses lignes : refusée au démarrage.
+        if not isinstance(self.texte, str):
+            manquantes = sorted(set(get_args(Forme)) - set(self.texte))
+            if manquantes:
+                raise ValueError(f"forme du texte sans gabarit : {', '.join(manquantes)}")
+
+
+# Spec Foyer et réglages § 12 ; elle ne donne pas de texte à `un_autre_jour`, qui suit donc `plusieurs`.
+_TEXTES_DE_LA_RELANCE: Final[dict[Forme, str]] = {
+    "hier": (
+        "Hier est tout vide dans ton carnet, {prenom} ! Dis-moi ce que tu as mangé, même si c'était un chili."
+    ),
+    "un_autre_jour": "Une journée est vide dans ton carnet, {prenom} : on la remplit ensemble ?",
+    "plusieurs": "{jours_mot} journées sont vides dans ton carnet, {prenom} : on les remplit ensemble ?",
+}
 
 DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
     TypeDePush.ESSAI: DefinitionDePush(
@@ -78,5 +99,18 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         aux_heures_calmes="differer",
         une_par_jour=False,
         sujet_des_envois="household",
+    ),
+    # Mise en file par la base à 10 h de Paris (0298), jusqu'à 22 h ; une par jour et par appareil.
+    TypeDePush.RELANCE_DES_JOURNEES: DefinitionDePush(
+        type=TypeDePush.RELANCE_DES_JOURNEES,
+        texte=_TEXTES_DE_LA_RELANCE,
+        chemin="/semaine",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.SEMAINE,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="week",
+        condition="relance_des_journees",
     ),
 }

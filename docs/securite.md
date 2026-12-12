@@ -1997,3 +1997,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `push_parametres` (0297), qui ne reçoivent qu'un identifiant de ligne de la file.
 - **Le jour vient de la clé de la ligne, validée** : une clé qui n'est pas `jour:` suivi d'une date réelle rend la condition fausse ; elle ne
   lève pas (une date impossible est refusée par `pg_input_is_valid`, sans exception dans la passe).
+- **La forme choisit un gabarit, jamais un texte** (G13c, `push/types.py`) : la passe lit `forme` comme les autres paramètres et
+  prend le gabarit du registre qui porte ce nom ; une forme absente ou inconnue abandonne la ligne (`forme_inconnue`). Le nombre de
+  jours en lettres (`jours_mot`, de « Deux » à « Sept ») est tiré de `jours` en Python : une valeur `jours_mot` venue de la base est
+  ignorée. Une définition à laquelle manque une forme ne se construit pas : l'appli refuse de démarrer plutôt que d'abandonner
+  chaque relance en silence.

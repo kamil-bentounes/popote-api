@@ -3,6 +3,7 @@
 import pytest
 
 from popote_api.push.garde_texte import (
+    JOURS_EN_LETTRES,
     PARAMETRES_AUTORISES,
     TEXTE_MAX,
     TexteRefuseError,
@@ -54,8 +55,8 @@ def test_les_parametres_d_un_gabarit_sont_ses_noms() -> None:
     assert parametres_du_gabarit("Quelqu'un a rejoint ton foyer.") == frozenset()
 
 
-def test_seuls_prenom_plat_et_jours_sont_autorises() -> None:
-    assert PARAMETRES_AUTORISES == {"prenom", "plat", "jours"}
+def test_seuls_prenom_plat_et_jours_en_chiffres_ou_en_lettres_sont_autorises() -> None:
+    assert PARAMETRES_AUTORISES == {"prenom", "plat", "jours", "jours_mot"}
 
 
 def test_le_gabarit_est_forme_avec_ses_parametres() -> None:
@@ -109,3 +110,58 @@ def test_le_refus_ne_porte_jamais_le_texte() -> None:
         forme_le_texte("{prenom} a posé {plat}.", {"prenom": "Zébulon", "plat": "1 250 €"})
 
     assert "Zébulon" not in repr(refus.value) and "250" not in repr(refus.value)
+
+
+FORMES = {
+    "hier": "Hier, {prenom}.",
+    "un_autre_jour": "Un jour, {prenom}.",
+    "plusieurs": "{jours_mot} jours, {prenom}.",
+}
+
+
+@pytest.mark.parametrize(
+    ("forme", "attendu"),
+    [("hier", "Hier, Sam."), ("un_autre_jour", "Un jour, Sam."), ("plusieurs", "Quatre jours, Sam.")],
+)
+def test_la_forme_rendue_par_la_base_choisit_le_gabarit(forme: str, attendu: str) -> None:
+    assert forme_le_texte(FORMES, {"forme": forme, "prenom": "Sam", "jours": 4}) == attendu
+
+
+@pytest.mark.parametrize(
+    "rendus", [{}, {"forme": "demain"}, {"forme": 3}], ids=["absente", "inconnue", "nombre"]
+)
+def test_une_forme_absente_ou_inconnue_est_refusee(rendus: dict[str, object]) -> None:
+    with pytest.raises(TexteRefuseError) as refus:
+        forme_le_texte(FORMES, {"prenom": "Sam", "jours": 4, **rendus})
+
+    assert str(refus.value) == "forme_inconnue"
+
+
+@pytest.mark.parametrize(
+    ("jours", "mot"), [(2, "Deux"), (3, "Trois"), (4, "Quatre"), (5, "Cinq"), (6, "Six"), (7, "Sept")]
+)
+def test_le_nombre_de_jours_s_ecrit_en_lettres_de_deux_a_sept(jours: int, mot: str) -> None:
+    assert forme_le_texte("{jours_mot} jours.", {"jours": jours}) == f"{mot} jours."
+
+
+def test_les_mots_nombres_sont_ceux_de_deux_a_sept() -> None:
+    assert set(JOURS_EN_LETTRES) == set(range(2, 8))
+
+
+@pytest.mark.parametrize("jours", [1, 8, "3", [3]], ids=["un", "huit", "texte", "liste"])
+def test_hors_de_deux_a_sept_le_mot_nombre_manque_et_le_texte_est_refuse(jours: object) -> None:
+    with pytest.raises(TexteRefuseError) as refus:
+        forme_le_texte("{jours_mot} jours.", {"jours": jours})
+
+    assert str(refus.value) == "parametre_manquant"
+
+
+def test_un_mot_nombre_rendu_par_la_base_est_ignore_au_profit_du_nombre() -> None:
+    assert forme_le_texte("{jours_mot} jours.", {"jours": 3, "jours_mot": "1 250 €"}) == "Trois jours."
+
+
+def test_un_mot_nombre_rendu_par_la_base_ne_comble_jamais_un_nombre_sans_mot() -> None:
+    with pytest.raises(TexteRefuseError) as refus:
+        forme_le_texte("{jours_mot} jours.", {"jours": 1, "jours_mot": "Trois"})
+
+    assert str(refus.value) == "parametre_manquant"
