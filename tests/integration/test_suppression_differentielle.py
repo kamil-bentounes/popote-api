@@ -1,8 +1,9 @@
 """T14a : `delete_my_account()` d'avant et `efface_mes_donnees()` + suppression de `auth.users` laissent les
-MÊMES lignes dans chaque table de `public` (l'appli en ligne appelle `delete_my_account`). Une graine, deux
-transactions annulées : mêmes identifiants, aucune différence due au hasard. Les colonnes d'horodatage sont
-écartées (`now()` diffère d'une transaction à l'autre) ; les tables du journal et des sessions, que seule la
-nouvelle fonction écrit ou vide, sont comparées à part (test_suppression_compte).
+MÊMES lignes dans chaque table de `public`, l'avis de départ de 0.4ter F6 mis à part (l'appli en ligne
+appelle `delete_my_account`). Une graine, deux transactions annulées : mêmes identifiants, aucune différence
+due au hasard. Les colonnes d'horodatage sont écartées (`now()` diffère d'une transaction à l'autre) ; les
+tables du journal et des sessions, que seule la nouvelle fonction écrit ou vide, sont comparées à part
+(test_suppression_compte).
 """
 
 from pathlib import Path
@@ -92,6 +93,9 @@ def test_les_deux_chemins_laissent_les_memes_lignes(fabrique: Fabrique, a_deux: 
     avant = instantane(admin)
     ancienne = joue(admin, graine, qui, ancienne=True)
     nouvelle = joue(admin, graine, qui, ancienne=False)
+    # Seule différence (0.4ter F6) : l'avis de départ à la personne restée, que l'ancienne n'écrivait pas.
+    avis = nouvelle.pop("mail_outbox")[0] - ancienne.pop("mail_outbox")[0]
+    assert avis == (1 if a_deux else 0)
     assert ancienne == nouvelle
     # La comparaison n'est pas vide : la suppression a bien changé quelque chose.
     assert ancienne != avant
