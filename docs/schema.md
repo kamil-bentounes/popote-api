@@ -562,3 +562,17 @@ qu'une fois, sur une saisie finalisée, avec `version + 1`. Une ligne ne porte q
 `export_my_data()` rend les saisies de la personne avec leurs lignes (`meal_entries`). Retour arrière : en tête de la migration.
 **0243** greffe la même section sur la copie de départ (`private.export_de_la_personne`, section `meal_entry`) : les saisies
 partent avec le profil.
+
+## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
+
+Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `journee_de(p_person, p_day)` | La règle R10 de l'ancienne appli à l'identique : sur les cases de la personne, la barquette si la case est `mange`, plus les extras notés (`planifie` faux) ou ceux d'une case `mange`. `energy` et `protein` arrondis une seule fois (demi vers le haut), les sommes exactes, et l'objectif courant de la personne (`goals_set` faux et objectifs nuls sans objectif). Une journée vide vaut 0. |
+| `serie_de(p_person, p_day)` | `days` : les jours d'affilée où la personne a au moins une case `mange`, jusqu'à aujourd'hui, ou jusqu'à hier si aujourd'hui n'en a pas encore ; lecture bornée à 366 jours. `counts_today` : aujourd'hui en fait partie. |
+| `moment_du_repas(p_day, p_meal)` | L'heure du repas à Paris (déjeuner 12 h, dîner 19 h), heure d'été comprise ; nul pour un autre repas. |
+
+`journee_de` et `serie_de` ne rendent **aucune ligne** pour une autre personne que `auth.uid()` ni sans personne connectée, et
+ne lisent que le foyer courant (comme la RLS de l'ancienne appli). Le filtre est écrit dans la fonction : la composition les
+appelle en propriétaire, qui passe outre la RLS. Retour arrière : en tête de la migration.
