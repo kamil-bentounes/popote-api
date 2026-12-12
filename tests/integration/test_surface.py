@@ -541,6 +541,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.congele_les_parts(uuid, uuid, uuid, uuid, jsonb, boolean, timestamptz)": set(),
     "public.sort_des_parts(uuid, uuid, jsonb)": {"authenticated"},
     "public.congele_des_parts(uuid, uuid, jsonb, boolean)": {"authenticated"},
+    # 0285 (Semaine et Frigo, W15c) : corriger et retirer des parts choisies.
+    "private.corrige_les_parts(uuid, uuid, jsonb, jsonb, timestamptz)": set(),
+    "private.retire_les_parts(uuid, uuid, jsonb, text, timestamptz)": set(),
+    "public.corrige_des_parts(uuid, jsonb, jsonb)": {"authenticated"},
+    "public.retire_des_parts(uuid, jsonb, text)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),

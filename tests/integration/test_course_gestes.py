@@ -282,3 +282,33 @@ async def test_poser_une_part_que_l_autre_jette_est_refuse(foyer: Foyer) -> None
     assert (reponse.status_code, reponse.json()["code"]) == (409, "semaine_changee"), reponse.text
     assert foyer.soirs_prevus() == []
     assert foyer.etat(part) == ("frigo", "jetee")
+
+
+@pytest.mark.parametrize(
+    ("route", "fonction", "corps"),
+    [
+        ("corrections", "corrige_des_parts", {"for_person_id": None}),
+        ("removals", "retire_des_parts", {"reason": "fewer"}),
+    ],
+    ids=["corrections", "removals"],
+)
+async def test_corriger_ou_retirer_la_part_que_l_autre_jette_est_refuse(
+    foyer: Foyer, route: str, fonction: str, corps: dict[str, Any]
+) -> None:
+    (part,) = foyer.parts(1)
+    lues = foyer.choisies(part)
+
+    reponse = await foyer.course(
+        foyer.lea,
+        ecriture(
+            "select public.jette_des_parts(%s, %s, %s) ->> 'status'", uuid4(), foyer.plat(part), Jsonb(lues)
+        ),
+        lambda: foyer.ecrit(
+            f"/api/v1/dishes/{foyer.plat(part)}/{route}", foyer.sam, {"parts": lues, **corps}
+        ),
+        fonction,
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees"), reponse.text
+    assert reponse.json()["dish"] is None
+    assert foyer.etat(part) == ("frigo", "jetee")

@@ -1,4 +1,4 @@
-"""Les modèles des gestes de la fiche d'un plat (plan « Semaine et Frigo », W15d, S8 ; spec § 9, § 10 ; D10).
+"""Les modèles des gestes de la fiche d'un plat (« Semaine et Frigo », W15c, W15d, S8 ; spec § 9, § 10 ; D10).
 
 Aucun texte rédigé : des codes, des jours, des identifiants. Le front compose les phrases (« Sortie ! Je la
 mets à demain midi ? », « Annuler »).
@@ -28,10 +28,7 @@ class ChosenPortion(Entree):
     version: int = Field(ge=1, description="Celle que la fiche a donnée.")
 
 
-class PortionGesture(Entree):
-    id: UUID = Field(
-        description="Créé par le client : le même `id` renvoyé ne refait rien ; « Annuler » le désigne."
-    )
+class ChosenPortions(Entree):
     parts: list[ChosenPortion] = Field(
         min_length=1, max_length=PORTIONS_MAX, description="Des parts du plat, chacune une fois."
     )
@@ -43,10 +40,44 @@ class PortionGesture(Entree):
         return self
 
 
+class PortionGesture(ChosenPortions):
+    id: UUID = Field(
+        description="Créé par le client : le même `id` renvoyé ne refait rien ; « Annuler » le désigne."
+    )
+
+
 class Freezing(PortionGesture):
     release_planned: bool = Field(
         description="« Je les retire de lundi soir ? » : `true` lâche les repas prévus de ces parts ; "
         "`false` les y laisse, congelées."
+    )
+
+
+class Correction(ChosenPortions):
+    """Un changement partiel : seuls les champs donnés changent, et il en faut au moins un."""
+
+    cooked_on: date | None = Field(
+        None,
+        description="Le vrai jour de cuisson : pas dans le futur, et jamais plus tard que celui d'une part "
+        "choisie. La date à manger le suit si elle suivait la règle ; une date donnée reste.",
+    )
+    for_person_id: UUID | None = Field(
+        None, description="Un membre du foyer ; `null` : la part est pour vous deux."
+    )
+
+    @model_validator(mode="after")
+    def _changes_something(self) -> Self:
+        if not self.model_fields_set & {"cooked_on", "for_person_id"}:
+            raise ValeurRefusee("Une correction change le jour de cuisson ou la personne.")
+        if "cooked_on" in self.model_fields_set and self.cooked_on is None:
+            raise ValeurRefusee("Le jour de cuisson ne se retire pas.")
+        return self
+
+
+class Removal(ChosenPortions):
+    reason: Literal["fewer", "ate_it"] = Field(
+        description="`fewer` : « Il y en a moins » ; `ate_it` : « Je l'ai mangée », pour une part à jeter "
+        "depuis 7 jours ou plus. Le retrait n'est jamais compté comme jeté."
     )
 
 
@@ -89,6 +120,17 @@ class TakeOutDone(GestureDone):
     )
 
 
+class CorrectionDone(Sortie):
+    dish: DishDetail | None = Field(description=DISH_REREAD)
+    week_patch: WeekPatch = Field(description="La semaine relue après la correction.")
+
+
+class RemovalDone(Sortie):
+    dish: DishDetail | None = Field(description=DISH_REREAD)
+    released_meals: list[ReleasedMeal] = Field(description="Les repas prévus des parts retirées, vidés.")
+    week_patch: WeekPatch = Field(description="La semaine relue après le retrait.")
+
+
 class GestureCancelled(Sortie):
     dish: DishDetail | None = Field(description=DISH_REREAD)
     restored: list[UUID] = Field(
@@ -111,6 +153,7 @@ class IneligiblePortion(Sortie):
         "taken_out",
         "not_freezable",
         "freeze_too_late",
+        "still_notable",
     ]
 
 
