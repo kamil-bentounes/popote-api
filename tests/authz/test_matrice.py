@@ -444,6 +444,24 @@ def _ma_part_sans_lacher(monde: Monde) -> dict[str, Any]:
     return _ma_part(monde) | {"release_planned": False}
 
 
+def _ma_part_pour_nous_deux(monde: Monde) -> dict[str, Any]:
+    return {"parts": [{"portion_id": str(monde.part), "version": 1}], "for_person_id": None}
+
+
+def _ma_part_en_moins(monde: Monde) -> dict[str, Any]:
+    return {"parts": [{"portion_id": str(monde.part), "version": 1}], "reason": "fewer"}
+
+
+def _part_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["dish"]["portions"][0]["for_person_id"] is None
+
+
+def _part_retiree_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["dish"] is None  # sa seule part retirée, le plat n'a plus rien à montrer
+
+
 def _part_jetee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
     assert reponse.json()["dish"] is None  # sa seule part jetée, le plat n'a plus rien à montrer
@@ -1111,6 +1129,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _part_congelee_chez_moi,
         _part_d_un_autre_foyer_introuvable,
         corps=_ma_part_sans_lacher,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/corrections"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/corrections",
+        _part_corrigee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_pour_nous_deux,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/removals"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/removals",
+        _part_retiree_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_en_moins,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/gestures/{gesture_id}/cancellations"): Cas(

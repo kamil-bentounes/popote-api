@@ -101,6 +101,10 @@ const sors = async (dish: string, parts: unknown, { op = randomUUID(), ...appel 
 const congele = async (dish: string, parts: unknown, retire: boolean | null,
   { op = randomUUID(), ...appel }: Appel & { op?: string } = {}) =>
   comme('select public.congele_des_parts($1, $2, $3, $4) as r', [op, dish, JSON.stringify(parts), retire], appel)
+const corrige = (dish: string, parts: unknown, changes: unknown, appel: Appel = {}) =>
+  comme('select public.corrige_des_parts($1, $2, $3) as r', [dish, JSON.stringify(parts), JSON.stringify(changes)], appel)
+const retire = (dish: string, parts: unknown, reason: string | null, appel: Appel = {}) =>
+  comme('select public.retire_des_parts($1, $2, $3) as r', [dish, JSON.stringify(parts), reason], appel)
 
 async function uneRecette(freezable: boolean | null) {
   const { rows: [{ id }] } = await c.query(`insert into public.recipe (title, freezable) values ('Lasagnes', $1)
@@ -669,6 +673,216 @@ describe('congeler des parts choisies', () => {
     }))
 })
 
+describe('corriger des parts choisies', () => {
+  /** Une part qui suit la règle : à manger 4 jours après sa cuisson, `expires_at` (l'ancienne appli) à minuit ce jour-là. */
+  async function aLaRegle(extra: Partial<Part> = {}) {
+    const p = await unePart({ cooked_on: '2026-11-15', due_on: '2026-11-19', ...extra })
+    await c.query(`update public.portion set expires_at = due_on::timestamp at time zone 'Europe/Paris' where id = $1`,
+      [p.id])
+    return p
+  }
+  async function fiches(ids: string[]) {
+    const { rows } = await c.query(`select cooked_on::text, due_on::text, expires_at, for_user_id
+      from public.portion where id = any($1::uuid[]) order by array_position($1::uuid[], id)`, [ids])
+    return rows
+  }
+
+  it('critère 45 : cuite dim. 15, corrigée vers ven. 13 : à manger mar. 17 au lieu de jeu. 19, pour l’ancienne appli aussi',
+    () => dans(async () => {
+      const a = await aLaRegle()
+      const b = await aLaRegle({ dish: a.dish_id })
+
+      const r = await corrige(a.dish_id, await choisies([a.id]), { cooked_on: '2026-11-13' })
+
+      expect(r.status).toBe('ok')
+      expect(idsDuPlat(r).sort()).toEqual([a.id, b.id].sort())
+      expect((await fiches([a.id, b.id])).map(p => [p.cooked_on, p.due_on, instant(p.expires_at)])).toEqual([
+        ['2026-11-13', '2026-11-17', '2026-11-16T23:00:00.000Z'], ['2026-11-15', '2026-11-19', '2026-11-18T23:00:00.000Z']])
+      expect(await gestes()).toEqual([])
+    }))
+
+  it('critère 45 : jamais vers demain (cible_impossible), jamais plus tard qu’elle n’a cuit (correction_non_prudente)',
+    () => dans(async () => {
+      const samedi = await aLaRegle({ cooked_on: '2026-11-14', due_on: '2026-11-18' })
+      const dimanche = await aLaRegle({ dish: samedi.dish_id })
+      const ids = [samedi.id, dimanche.id]
+      const avant = await fiches(ids)
+
+      expect(await corrige(samedi.dish_id, await choisies([dimanche.id]), { cooked_on: '2026-11-16' }))
+        .toEqual({ status: 'cible_impossible' })
+      expect(await corrige(samedi.dish_id, await choisies(ids), { cooked_on: '2026-11-15' }))
+        .toEqual({ status: 'correction_non_prudente' })
+      expect(await fiches(ids)).toEqual(avant)
+      expect((await corrige(samedi.dish_id, await choisies([dimanche.id]), { cooked_on: '2026-11-15' })).status).toBe('ok')
+    }))
+
+  it('une part congelée, sortie ou à la date de l’emballage : le jour de cuisson change l’étiquette, pas sa date', () =>
+    dans(async () => {
+      const congelee = await unePart({ location: 'congelateur', due_on: '2027-01-30' })
+      const sortie = await unePart({ due_on: '2026-11-17', dish: congelee.dish_id })
+      await c.query(`update public.portion set state = 'decongelee', taken_out_on = '2026-11-15' where id = $1`, [sortie.id])
+      const emballee = await unePart({ due_on: '2026-11-25', dish: congelee.dish_id })
+      const ids = [congelee.id, sortie.id, emballee.id]
+      const avant = await fiches(ids)
+
+      expect((await corrige(congelee.dish_id, await choisies(ids), { cooked_on: '2026-11-12' })).status).toBe('ok')
+
+      expect(await fiches(ids)).toEqual(avant.map(p => ({ ...p, cooked_on: '2026-11-12' })))
+    }))
+
+  it('à qui : à Léa, puis à vous deux ; jamais à quelqu’un d’un autre foyer ou d’inconnu', () => dans(async () => {
+    const a = await aLaRegle()
+    const pourLea = await corrige(a.dish_id, await choisies([a.id]), { for_person_id: lea })
+
+    expect(pourLea.status).toBe('ok')
+    expect(pourLea.dish.portions.map((p: R) => p.for_person_id)).toEqual([lea])
+    expect((await corrige(a.dish_id, await choisies([a.id]), { cooked_on: '2026-11-14' })).status).toBe('ok')
+    expect(await fiches([a.id])).toEqual([expect.objectContaining({ cooked_on: '2026-11-14', for_user_id: lea })])
+    expect((await corrige(a.dish_id, await choisies([a.id]), { for_person_id: null })).status).toBe('ok')
+    expect(await fiches([a.id])).toEqual([expect.objectContaining({ cooked_on: '2026-11-14', for_user_id: null })])
+    for (const quelquun of [voisin.userId, orphelin, randomUUID()]) {
+      expect(await corrige(a.dish_id, await choisies([a.id]), { for_person_id: quelquun }))
+        .toEqual({ status: 'donnees_invalides' })
+    }
+    expect((await corrige(a.dish_id, await choisies([a.id]), { cooked_on: '2026-11-13', for_person_id: sam.userId }))
+      .status).toBe('ok')
+    expect(await fiches([a.id])).toEqual([expect.objectContaining({ cooked_on: '2026-11-13', due_on: '2026-11-17',
+      for_user_id: sam.userId })])
+  }))
+
+  it('critère 25 : une part à jeter, mangée ou jetée n’est pas corrigeable : tout est refusé, chacune avec sa raison', () =>
+    dans(async () => {
+      const bonne = await aLaRegle()
+      const perimee = await unePart({ due_on: '2026-11-15', dish: bonne.dish_id })
+      const mangee = await unePart({ state: 'mangee', due_on: '2026-11-19', dish: bonne.dish_id })
+      const jetee = await unePart({ state: 'jetee', due_on: '2026-11-19', dish: bonne.dish_id })
+
+      const r = await corrige(bonne.dish_id, await choisies([bonne.id, perimee.id, mangee.id, jetee.id]),
+        { for_person_id: lea })
+
+      expect(r.status).toBe('part_non_eligible')
+      expect(r.parts).toEqual(parIdentifiant([{ portion_id: perimee.id, reason: 'to_discard' },
+        { portion_id: mangee.id, reason: 'eaten' }, { portion_id: jetee.id, reason: 'discarded' }]))
+      expect(idsDuPlat(r)).toContain(bonne.id)
+      expect((await fiches([bonne.id]))[0].for_user_id).toBeNull()
+    }))
+
+  it('rend donnees_invalides, introuvable, parts_changees (avec le plat relu) ou aucun_foyer sans rien écrire', () =>
+    dans(async () => {
+      const a = await aLaRegle()
+      const ailleurs = await aLaRegle({ label: 'Hachis parmentier' })
+      const envoi = await choisies([a.id])
+      const avant = await fiches([a.id, ailleurs.id])
+
+      for (const changes of [{}, { color: 'red' }, { cooked_on: null }, { cooked_on: '2026-02-30' }, { cooked_on: 13 },
+        { for_person_id: 'Léa' }, { for_person_id: 7 }, [], 'demain', null]) {
+        expect(await corrige(a.dish_id, envoi, changes), JSON.stringify(changes)).toEqual({ status: 'donnees_invalides' })
+      }
+      expect(await corrige(a.dish_id, [], { cooked_on: '2026-11-14' })).toEqual({ status: 'donnees_invalides' })
+      expect(await corrige(a.dish_id, envoi, { cooked_on: '2026-11-14' }, { qui: voisin.userId }))
+        .toEqual({ status: 'introuvable' })
+      expect(await corrige(a.dish_id, envoi, { cooked_on: '2026-11-14' }, { qui: orphelin }))
+        .toEqual({ status: 'aucun_foyer' })
+      const r = await corrige(a.dish_id, await choisies([a.id, ailleurs.id]), { cooked_on: '2026-11-14' })
+      expect(r.status).toBe('parts_changees')
+      expect(idsDuPlat(r)).toEqual([a.id])
+      await c.query('update public.portion set grams = 350 where id = $1', [a.id])
+      expect((await corrige(a.dish_id, envoi, { cooked_on: '2026-11-14' })).status).toBe('parts_changees')
+      expect(await fiches([a.id, ailleurs.id])).toEqual(avant)
+    }))
+})
+
+describe('retirer des parts choisies', () => {
+  it('critère 52 : « Il y en a moins » supprime les parts choisies, lâche leurs repas, même passés, et ne compte rien jeté',
+    () => dans(async () => {
+      const a = await unePart({ due_on: '2026-11-19' })
+      const b = await unePart({ due_on: '2026-11-19', dish: a.dish_id })
+      const reste = await unePart({ due_on: '2026-11-19', dish: a.dish_id })
+      await prevue(a.id, '2026-11-16')
+      await prevue(b.id, '2026-11-14', 'dejeuner', lea)
+
+      const r = await retire(a.dish_id, await choisies([a.id, b.id]), 'fewer')
+
+      expect(r).toMatchObject({ status: 'ok', released_meals: [
+        { day: '2026-11-14', meal: 'lunch', person_id: lea }, { day: '2026-11-16', meal: 'dinner', person_id: sam.userId }] })
+      expect(idsDuPlat(r)).toEqual([reste.id])
+      expect(await parts([a.id, b.id])).toEqual([])
+      expect((await cases()).map(k => k.portion_id)).toEqual([null, null])
+      const { rows } = await c.query(`select 1 from public.portion where household_id = $1 and state = 'jetee'`,
+        [sam.householdId])
+      expect(rows).toEqual([])
+      expect(await gestes()).toEqual([])
+    }))
+
+  it('« Il y en a moins » ne prend qu’une part bonne : à jeter, mangée ou jetée, tout est refusé, chacune avec sa raison',
+    () => dans(async () => {
+      const bonne = await unePart({ due_on: '2026-11-19' })
+      const perimee = await unePart({ due_on: '2026-11-15', dish: bonne.dish_id })
+      const mangee = await unePart({ state: 'mangee', due_on: '2026-11-19', dish: bonne.dish_id })
+      const jetee = await unePart({ state: 'jetee', due_on: '2026-11-19', dish: bonne.dish_id })
+      const ids = [bonne.id, perimee.id, mangee.id, jetee.id]
+
+      const r = await retire(bonne.dish_id, await choisies(ids), 'fewer')
+
+      expect(r.status).toBe('part_non_eligible')
+      expect(r.parts).toEqual(parIdentifiant([{ portion_id: perimee.id, reason: 'to_discard' },
+        { portion_id: mangee.id, reason: 'eaten' }, { portion_id: jetee.id, reason: 'discarded' }]))
+      expect(idsDuPlat(r)).toContain(bonne.id)
+      expect(await parts(ids)).toHaveLength(4)
+    }))
+
+  it('M5 : « Je l’ai mangée » retire une part à jeter depuis 7 jours ; plus récente ou bonne, un repas peut encore la noter',
+    () => dans(async () => {
+      const vieille = await unePart({ due_on: '2026-11-08' })
+      const recente = await unePart({ due_on: '2026-11-09', dish: vieille.dish_id })
+      const bonne = await unePart({ due_on: '2026-11-19', dish: vieille.dish_id })
+      const mangee = await unePart({ state: 'mangee', due_on: '2026-11-01', dish: vieille.dish_id })
+      const jetee = await unePart({ state: 'jetee', due_on: '2026-11-01', dish: vieille.dish_id })
+      const refusees = [recente.id, bonne.id, mangee.id, jetee.id]
+
+      const r = await retire(vieille.dish_id, await choisies(refusees), 'ate_it')
+
+      expect(r.status).toBe('part_non_eligible')
+      expect(r.parts).toEqual(parIdentifiant([{ portion_id: recente.id, reason: 'still_notable' },
+        { portion_id: bonne.id, reason: 'still_notable' }, { portion_id: mangee.id, reason: 'eaten' },
+        { portion_id: jetee.id, reason: 'discarded' }]))
+      expect(await parts(refusees)).toHaveLength(4)
+      expect(await retire(vieille.dish_id, await choisies([vieille.id]), 'ate_it'))
+        .toMatchObject({ status: 'ok', released_meals: [] })
+      expect(await parts([vieille.id])).toEqual([])
+    }))
+
+  it('une part retirée après un geste : l’annuler ne la fait pas revenir (not_restored)', () => dans(async () => {
+    const congelee = await unePart({ location: 'congelateur', due_on: '2027-01-30' })
+    const { gesture_id: geste } = await sors(congelee.dish_id, await choisies([congelee.id]))
+    expect((await retire(congelee.dish_id, await choisies([congelee.id]), 'fewer')).status).toBe('ok')
+
+    expect(await annule(geste, { at: SIX_SECONDES_APRES }))
+      .toMatchObject({ status: 'ok', restored: [], not_restored: [congelee.id] })
+    expect(await parts([congelee.id])).toEqual([])
+  }))
+
+  it('rend donnees_invalides, introuvable, parts_changees (avec le plat relu) ou aucun_foyer sans rien retirer', () =>
+    dans(async () => {
+      const a = await unePart({ due_on: '2026-11-19' })
+      const ailleurs = await unePart({ due_on: '2026-11-19', label: 'Hachis parmentier' })
+      const envoi = await choisies([a.id])
+
+      for (const reason of [null, 'discard', '']) {
+        expect(await retire(a.dish_id, envoi, reason), String(reason)).toEqual({ status: 'donnees_invalides' })
+      }
+      expect(await retire(a.dish_id, [], 'fewer')).toEqual({ status: 'donnees_invalides' })
+      expect(await retire(a.dish_id, envoi, 'fewer', { qui: voisin.userId })).toEqual({ status: 'introuvable' })
+      expect(await retire(a.dish_id, envoi, 'fewer', { qui: orphelin })).toEqual({ status: 'aucun_foyer' })
+      const r = await retire(a.dish_id, await choisies([a.id, ailleurs.id]), 'fewer')
+      expect(r.status).toBe('parts_changees')
+      expect(idsDuPlat(r)).toEqual([a.id])
+      await c.query('update public.portion set grams = 350 where id = $1', [a.id])
+      expect((await retire(a.dish_id, envoi, 'fewer')).status).toBe('parts_changees')
+      expect(await parts([a.id, ailleurs.id])).toHaveLength(2)
+    }))
+})
+
 describe('le déclencheur des jours de la part, sous le drapeau popote.geste', () => {
   it('sans le drapeau, quitter le congélateur décongèle ; avec, la part revient au frais, sans jour de sortie', () =>
     dans(async () => {
@@ -753,11 +967,14 @@ describe('les gestes, la purge, l’export et les droits', () => {
 
   it('les gestes sont ouverts au seul rôle authenticated, leurs cœurs à personne', async () => {
     const enveloppes = ['public.jette_des_parts(uuid, uuid, jsonb)', 'public.sort_des_parts(uuid, uuid, jsonb)',
-      'public.congele_des_parts(uuid, uuid, jsonb, boolean)', 'public.annule_un_geste(uuid)']
+      'public.congele_des_parts(uuid, uuid, jsonb, boolean)', 'public.annule_un_geste(uuid)',
+      'public.corrige_des_parts(uuid, jsonb, jsonb)', 'public.retire_des_parts(uuid, jsonb, text)']
     const coeurs = ['private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)',
       'private.sort_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)',
       'private.congele_les_parts(uuid, uuid, uuid, uuid, jsonb, boolean, timestamptz)',
-      'private.annule_un_geste_core(uuid, uuid, timestamptz)']
+      'private.annule_un_geste_core(uuid, uuid, timestamptz)',
+      'private.corrige_les_parts(uuid, uuid, jsonb, jsonb, timestamptz)',
+      'private.retire_les_parts(uuid, uuid, jsonb, text, timestamptz)']
     const { rows } = await c.query(`select r.rolname, f.signature,
         has_function_privilege(r.rolname, f.signature, 'execute') as execute
       from pg_roles r cross join unnest($1::text[]) as f (signature)
@@ -856,6 +1073,28 @@ describe('les gestes, les verrous : un seul gagnant, jamais 40P01', () => {
     await jeter.query('commit')
     expect((await r.p).rows[0].r).toMatchObject({ status: 'parts_changees' })
     await geste.query('rollback')
+  })
+
+  const corrigeDans = (o: pg.Client, dish: string, envoi: unknown) => o.query(
+    'select public.corrige_des_parts($1, $2, $3) as r', [dish, JSON.stringify(envoi), '{"cooked_on": "2026-11-13"}'])
+  const retireDans = (o: pg.Client, dish: string, envoi: unknown) => o.query(
+    `select public.retire_des_parts($1, $2, 'fewer') as r`, [dish, JSON.stringify(envoi)])
+
+  it.each([
+    ['corrige', 'retire', corrigeDans, retireDans],
+    ['retire', 'corrige', retireDans, corrigeDans],
+  ] as const)('Léa %s une part pendant que Sam la %s : Sam attend, puis parts_changees', async (_, __, premier, second) => {
+    const p = await part()
+    const envoi = await choisies([p.id], proprio)
+    const geste = await ouvre(l)
+    expect((await premier(geste, p.dish_id, envoi)).rows[0].r).toMatchObject({ status: 'ok' })
+    const suivant = await ouvre(s.userId)
+    const r = suivie(second(suivant, p.dish_id, envoi))
+    await attends(300)
+    expect(r.fini, 'Sam n’a pas attendu Léa').toBe(false)
+    await geste.query('commit')
+    expect((await r.p).rows[0].r).toMatchObject({ status: 'parts_changees' })
+    await suivant.query('rollback')
   })
 
   it('Sam et Léa annulent le même geste ensemble : la seconde attend, puis rend la même réponse', async () => {

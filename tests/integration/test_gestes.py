@@ -404,3 +404,227 @@ async def test_le_geste_d_un_autre_foyer_ne_s_annule_pas(foyer: Foyer) -> None:
         assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
         assert LASAGNES not in reponse.text
     assert foyer.etat(part) == ("frigo", "jetee")
+
+
+# ── Corriger et retirer (W15c) : sans identifiant de geste ni annulation ; `Idempotency-Key` rejoue. ──────
+SANS_ANNULER = ("corrections", "removals")
+
+
+def corps_sans_annuler(route: str, parts: list[dict[str, Any]], foyer: Foyer) -> dict[str, Any]:
+    if route == "corrections":
+        return {"parts": parts, "cooked_on": (foyer.aujourdhui() - timedelta(days=1)).isoformat()}
+    return {"parts": parts, "reason": "fewer"}
+
+
+def a_la_regle(foyer: Foyer, part: UUID, *, cuite_il_y_a: int = 0) -> None:
+    """La part suit la règle : cuite il y a `cuite_il_y_a` jours, à manger 4 jours après."""
+    foyer.fabrique.admin.execute(
+        "update public.portion set cooked_on = %s, due_on = %s::date + 4 where id = %s",
+        (
+            foyer.aujourdhui() - timedelta(days=cuite_il_y_a),
+            foyer.aujourdhui() - timedelta(days=cuite_il_y_a),
+            part,
+        ),
+    )
+
+
+async def test_corriger_le_jour_de_cuisson_rapproche_la_date_et_rend_la_fiche_et_la_semaine(
+    foyer: Foyer,
+) -> None:
+    part = foyer.part()
+    a_la_regle(foyer, part)
+    avant_hier = foyer.aujourdhui() - timedelta(days=2)
+    cle = uuid4()
+    corps = {"parts": foyer.choisies(part), "cooked_on": avant_hier.isoformat()}
+
+    reponse = await foyer.geste("corrections", foyer.plat(part), corps, cle=cle)
+    rejouee = await foyer.geste("corrections", foyer.plat(part), corps, cle=cle)
+
+    assert reponse.status_code == 200, reponse.text
+    assert set(reponse.json()) == {"dish", "week_patch"}
+    assert reponse.json()["dish"]["dish"]["cooked_on"] == avant_hier.isoformat()
+    (corrigee,) = reponse.json()["dish"]["portions"]
+    assert corrigee["due_on"] == (avant_hier + timedelta(days=4)).isoformat()
+    assert (rejouee.status_code, rejouee.json()) == (200, reponse.json())
+
+
+async def test_corriger_la_personne_donne_la_part_a_lea_puis_a_vous_deux(foyer: Foyer) -> None:
+    part = foyer.part()
+
+    pour_lea = await foyer.geste(
+        "corrections", foyer.plat(part), {"parts": foyer.choisies(part), "for_person_id": str(foyer.lea)}
+    )
+    pour_vous_deux = await foyer.geste(
+        "corrections", foyer.plat(part), {"parts": foyer.choisies(part), "for_person_id": None}
+    )
+    pour_eve = await foyer.geste(
+        "corrections", foyer.plat(part), {"parts": foyer.choisies(part), "for_person_id": str(foyer.eve)}
+    )
+
+    assert pour_lea.status_code == 200, pour_lea.text
+    assert pour_lea.json()["dish"]["portions"][0]["for_person_id"] == str(foyer.lea)
+    assert pour_vous_deux.status_code == 200, pour_vous_deux.text
+    assert pour_vous_deux.json()["dish"]["portions"][0]["for_person_id"] is None
+    assert (pour_eve.status_code, pour_eve.json()["code"]) == (422, "donnees_invalides")
+
+
+@pytest.mark.parametrize(
+    ("decalage", "code"),
+    [(1, "cible_impossible"), (0, "correction_non_prudente")],
+    ids=["demain", "plus_tard"],
+)
+async def test_corriger_ne_va_ni_vers_le_futur_ni_plus_tard_que_la_cuisson(
+    foyer: Foyer, decalage: int, code: str
+) -> None:
+    part = foyer.part()
+    a_la_regle(foyer, part, cuite_il_y_a=1)
+    corps = {
+        "parts": foyer.choisies(part),
+        "cooked_on": (foyer.aujourdhui() + timedelta(days=decalage)).isoformat(),
+    }
+
+    reponse = await foyer.geste("corrections", foyer.plat(part), corps)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, code)
+    assert foyer.etat(part) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize(
+    "changement",
+    [{}, {"cooked_on": None}, {"cooked_on": "hier"}, {"for_person_id": "Léa"}, {"color": "rouge"}],
+    ids=["rien", "jour_nul", "jour_illisible", "personne_illisible", "champ_inconnu"],
+)
+async def test_une_correction_hors_contrat_est_refusee(foyer: Foyer, changement: dict[str, Any]) -> None:
+    part = foyer.part()
+
+    reponse = await foyer.geste(
+        "corrections", foyer.plat(part), {"parts": foyer.choisies(part), **changement}
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+
+
+async def test_il_y_en_a_moins_supprime_les_parts_et_lache_leurs_repas(foyer: Foyer) -> None:
+    retiree, gardee = foyer.part(), foyer.part()
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    foyer.prevoit(foyer.lea, demain, retiree)
+
+    reponse = await foyer.geste(
+        "removals", foyer.plat(retiree), {"parts": foyer.choisies(retiree), "reason": "fewer"}
+    )
+
+    assert reponse.status_code == 200, reponse.text
+    assert set(reponse.json()) == {"dish", "released_meals", "week_patch"}
+    assert reponse.json()["released_meals"] == [
+        {"day": demain.isoformat(), "meal": "dinner", "person_id": str(foyer.lea)}
+    ]
+    assert [part["portion_id"] for part in reponse.json()["dish"]["portions"]] == [str(gardee)]
+    assert soir_de(reponse, demain, foyer.lea)["plan"] is None
+    assert (
+        foyer.fabrique.admin.execute("select 1 from public.portion where id = %s", (retiree,)).fetchone()
+        is None
+    )
+
+
+@pytest.mark.parametrize(("perimee_depuis", "statut"), [(7, 200), (6, 409)])
+async def test_je_l_ai_mangee_retire_une_part_a_jeter_depuis_7_jours(
+    foyer: Foyer, perimee_depuis: int, statut: int
+) -> None:
+    part = foyer.part()
+    foyer.fabrique.admin.execute(
+        "update public.portion set due_on = %s where id = %s",
+        (foyer.aujourdhui() - timedelta(days=perimee_depuis), part),
+    )
+
+    reponse = await foyer.geste(
+        "removals", foyer.plat(part), {"parts": foyer.choisies(part), "reason": "ate_it"}
+    )
+
+    assert reponse.status_code == statut, reponse.text
+    if statut == 409:
+        assert reponse.json()["code"] == "part_non_eligible"
+        assert reponse.json()["parts"] == [{"portion_id": str(part), "reason": "still_notable"}]
+        assert foyer.etat(part) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize("raison", [None, "discard", "lost"])
+async def test_un_retrait_sans_raison_du_contrat_est_refuse(foyer: Foyer, raison: object) -> None:
+    part = foyer.part()
+
+    reponse = await foyer.geste(
+        "removals", foyer.plat(part), {"parts": foyer.choisies(part), "reason": raison}
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert foyer.etat(part) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize("route", SANS_ANNULER)
+async def test_corriger_ou_retirer_une_part_qui_a_change_rend_la_fiche_relue(
+    foyer: Foyer, route: str
+) -> None:
+    mangee, restee = foyer.part(), foyer.part()
+    lues = foyer.choisies(mangee, restee)
+    foyer.fabrique.admin.execute("update public.portion set state = 'mangee' where id = %s", (mangee,))
+
+    reponse = await foyer.geste(route, foyer.plat(restee), corps_sans_annuler(route, lues, foyer))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert [part["portion_id"] for part in reponse.json()["dish"]["portions"]] == [str(restee)]
+    assert foyer.etat(restee) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize("route", SANS_ANNULER)
+async def test_corriger_ou_retirer_une_part_a_jeter_dit_pourquoi(foyer: Foyer, route: str) -> None:
+    part = foyer.part()
+    foyer.fabrique.admin.execute(
+        "update public.portion set due_on = %s where id = %s", (foyer.aujourdhui(), part)
+    )
+
+    reponse = await foyer.geste(
+        route, foyer.plat(part), corps_sans_annuler(route, foyer.choisies(part), foyer)
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["parts"] == [{"portion_id": str(part), "reason": "to_discard"}]
+    assert foyer.etat(part) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize("route", SANS_ANNULER)
+async def test_corriger_ou_retirer_chez_un_autre_foyer_se_lit_comme_un_plat_inconnu(
+    foyer: Foyer, route: str
+) -> None:
+    chez_eve = foyer.part(foyer=foyer.autre, label="Gratin d'Eve")
+
+    etranger = await foyer.geste(
+        route, foyer.plat(chez_eve), corps_sans_annuler(route, foyer.choisies(chez_eve), foyer)
+    )
+    inconnu = await foyer.geste(route, uuid4(), corps_sans_annuler(route, foyer.choisies(chez_eve), foyer))
+    sans_foyer = await foyer.geste(
+        route,
+        foyer.plat(chez_eve),
+        corps_sans_annuler(route, foyer.choisies(chez_eve), foyer),
+        par=foyer.fabrique.compte(),
+    )
+
+    for reponse in (etranger, inconnu):
+        assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+        assert "Gratin" not in reponse.text
+    assert (sans_foyer.status_code, sans_foyer.json()["code"]) == (403, "aucun_foyer")
+    assert foyer.etat(chez_eve) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize(
+    "parts",
+    [[], _parts(51), _parts(1) * 2, [{"portion_id": str(uuid4()), "version": 0}]],
+    ids=["aucune", "51", "doublon", "version_0"],
+)
+@pytest.mark.parametrize("route", SANS_ANNULER)
+async def test_corriger_ou_retirer_des_parts_hors_contrat_est_refuse(
+    foyer: Foyer, route: str, parts: list[dict[str, Any]]
+) -> None:
+    part = foyer.part()
+
+    reponse = await foyer.geste(route, foyer.plat(part), corps_sans_annuler(route, parts, foyer))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
