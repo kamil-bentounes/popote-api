@@ -88,6 +88,9 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("recipe_preference", "set_by"): TRACE_DU_FOYER,
     ("cook_session", "created_by"): TRACE_DU_FOYER,
     ("cook_session_cook", "added_by"): TRACE_DU_FOYER,
+    ("cook_step_state", "done_by"): TRACE_DU_FOYER,
+    ("cook_timer", "created_by"): TRACE_DU_FOYER,
+    ("cook_gesture", "person_id"): TRACE_DU_FOYER,
     (
         "cook_session_cook",
         "person_id",
