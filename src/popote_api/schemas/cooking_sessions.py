@@ -11,6 +11,7 @@ SessionState = Literal[
     "menu", "shopping", "ready", "cooking", "paused", "to_store", "stored", "stopped", "cancelled"
 ]
 TargetServings = Annotated[int, Field(ge=1, le=40, description="Les parts voulues, de 1 à 40.")]
+RecipeServings = Annotated[int, Field(ge=1, le=20, description="Les parts de cette recette, de 1 à 20.")]
 DAY = "« C'est pour dimanche » : un jour de Paris, pas passé ; nul, la session est pour le jour où elle naît."
 
 
@@ -36,6 +37,17 @@ class SessionChange(Entree):
         if "target_servings" in self.model_fields_set and self.target_servings is None:
             raise ValeurRefusee("Les parts voulues ne se retirent pas.")
         return self
+
+
+class RecipeRetention(Entree):
+    recipe_id: UUID
+    servings: RecipeServings
+
+
+class RecipeServingsChange(Entree):
+    """Le corps d'un `PATCH` (RFC 7396) : les parts, seul champ, ne se retirent pas."""
+
+    servings: RecipeServings
 
 
 class SessionRecipe(Sortie):

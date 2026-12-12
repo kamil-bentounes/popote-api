@@ -72,6 +72,7 @@ class Monde:
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     recette: UUID  # une recette privée du foyer de `moi`
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
+    au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
 
 
 @dataclass(frozen=True)
@@ -394,7 +395,9 @@ def _budget_regle_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 def _recettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [r["id"] for r in reponse.json()["items"]] == [str(monde.recette)]
+    assert sorted(r["id"] for r in reponse.json()["items"]) == sorted(
+        [str(monde.recette), str(monde.au_menu)]
+    )
 
 
 def _recettes_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -450,6 +453,22 @@ def _session_de_cuisine_reglee(monde: Monde, reponse: httpx.Response) -> None:
 def _session_de_cuisine_annulee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["state"] == "cancelled"
+
+
+def _recette_deja_au_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert (reponse.json()["code"], reponse.json()["servings"]) == ("recette_deja_retenue", 4)
+
+
+def _parts_de_la_recette_reglees(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["version"] == 2
+    assert [(r["recipe_id"], r["servings"]) for r in reponse.json()["recipes"]] == [(str(monde.au_menu), 2)]
+
+
+def _recette_retiree_du_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["recipes"]) == (2, [])
 
 
 def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -997,6 +1016,27 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_de_cuisine_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/cooking-sessions/{id}/recipes"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes",
+        _recette_deja_au_menu,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipe_id": str(monde.au_menu), "servings": 2},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes/{monde.au_menu}",
+        _parts_de_la_recette_reglees,
+        _session_de_cuisine_introuvable,
+        lambda _: {"servings": 2},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes/{monde.au_menu}",
+        _recette_retiree_du_menu,
+        _session_de_cuisine_introuvable,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
 }
 
 
@@ -1108,6 +1148,18 @@ def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
     return session
 
 
+def _recette_au_menu(fabrique: Fabrique, moi: Personne, session: UUID) -> UUID:
+    """Une recette du foyer de `moi`, pour 4 parts, retenue pour 4 parts dans la session."""
+    recette = fabrique.recette(moi.foyer_id)
+    fabrique.admin.execute("update public.recipe set yield_servings = 4 where id = %s", (recette,))
+    fabrique.admin.execute(
+        "insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)"
+        " values (%s, %s, 'Au menu', 4, 1)",
+        (session, recette),
+    )
+    return recette
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -1129,6 +1181,7 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    cuisine = _session_de_cuisine(fabrique, moi)
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1143,7 +1196,8 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
-        cuisine=_session_de_cuisine(fabrique, moi),
+        cuisine=cuisine,
+        au_menu=_recette_au_menu(fabrique, moi, cuisine),
     )
 
 
