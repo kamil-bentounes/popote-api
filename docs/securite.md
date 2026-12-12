@@ -1787,7 +1787,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
 
-### 4.37 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
+### 4.38 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
 
 - **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
   chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
@@ -1800,7 +1800,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
 
-### 4.38 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+### 4.39 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
 
 - **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
   davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
@@ -1813,6 +1813,6 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
   écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
   `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
-- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.37) quand Auth est en panne ; « Mains libres »
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
