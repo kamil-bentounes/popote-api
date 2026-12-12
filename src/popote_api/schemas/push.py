@@ -1,7 +1,7 @@
 """Les abonnements push : ce que le navigateur remet (secrets) et ce que l'API en rend (rien de secret)."""
 
 from datetime import datetime
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from pydantic import ConfigDict, Field, StrictBool, field_validator
@@ -89,6 +89,12 @@ class ConfigurationPush(Sortie):
     public_key: str | None = Field(
         description="`applicationServerKey` : la clé publique VAPID en base64url ; `null` sans clés."
     )
+
+
+class EssaiEnFile(Sortie):
+    """L'essai attend son envoi, qui part juste après la réponse."""
+
+    state: Literal["queued"]
 
 
 class ReglagePush(Sortie):
