@@ -123,6 +123,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.reserve_reprise(bytea)": {"service_role"},
     "public.libere_reprise(bytea, uuid)": {"service_role"},
     "public.efface_mes_donnees()": {"authenticated"},
+    "public.efface_mes_donnees_avec_bilan()": {"authenticated"},
     "public.quitte_le_foyer()": {"authenticated"},
     "public.ma_sortie()": {"authenticated"},
     "public.retire_un_membre(bytea, uuid)": {"authenticated"},
