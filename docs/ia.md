@@ -473,6 +473,31 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   ils sont, ce qu'ils gardent, s'ils entraînent, s'ils relisent, et les tâches qui peuvent y partir (l'écran
   « Où vont mes données »).
 
+## Les outils
+
+- **Le registre** (`ia/outils/registre.yaml`, chargé en échec fermé par `registre.py`) couvre les 91 actions
+  de l'inventaire transverse (§ 8 ; T61 et T65 scindées en une part réversible et une part grave) : leur
+  niveau (L lire, N emmener, R écrire réversible, G écrire grave), leur statut (`actif`, `reserve`,
+  `ecran_seul`) et l'outil qui les sert. Une action oubliée ou en double, un outil donné à une écriture ou une
+  action grave hors de l'écran empêchent l'API de démarrer. Un graphe ne voit que ses outils
+  (`Registry.tools_for`) ; aujourd'hui, seul `repondre` en a.
+- **Les lectures** (`lire_ma_journee`, `lire_la_semaine`, `lire_le_frigo`, `lire_les_courses`,
+  `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320, 0321) sous la session
+  de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
+  appel (`test_architecture.py`, point 12). Elles gardent une projection champ par champ, posent un alias de
+  tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
+  de la lecture reste dit). `qui: l_autre` est refusé tant que la journée de l'autre membre ne se lit pas (I22).
+- **`calculer`** fait en décimal exact une somme, une différence, un produit, un quotient ou un arrondi
+  (arrondi au plus proche, demi vers le haut) ; un résultat au-delà de 18 chiffres avant la virgule est refusé.
+- **`proposer_navigation`** propose un écran du catalogue ouvert à la personne, avec le libellé du catalogue et
+  les paramètres qui tiennent (`settle_params`). Un écran `sensitive` (supprimer son compte, partir, retirer
+  l'autre membre, la banque) n'est pas dans son schéma : l'assistant ne le propose jamais, on y va en le
+  demandant (graphe `naviguer`).
+- **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
+  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
+- **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
+  feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche

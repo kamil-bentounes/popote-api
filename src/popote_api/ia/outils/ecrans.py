@@ -179,6 +179,7 @@ class Screen(_Closed):
     open_without_household: bool = False
     owner_only: bool = False
     available: bool = True
+    sensitive: bool = False
 
     @model_validator(mode="after")
     def _segments_are_params(self) -> Self:

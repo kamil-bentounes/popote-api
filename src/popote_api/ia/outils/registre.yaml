@@ -1,0 +1,165 @@
+# Le registre des outils de l'assistant (plan socle 0.5 IA, I6) : chaque action de l'appli inventoriée
+# (inventaire transverse du 13/11, § 8, T1 à T91), son niveau, et l'outil qui la sert. Chargé en échec fermé
+# (`registre.py`) : une action oubliée ou en double, ou un outil donné à une écriture, empêche l'API de démarrer.
+#
+# Niveaux : L lire ; N emmener à un écran ; R écrire, réversible ; G écrire, grave (irréversible, engage l'autre,
+# l'argent, un quota, ou envoie quelque chose dehors). Une action à deux niveaux est scindée (T61, T65).
+# Statut : `actif` (servie par `tool`), `reserve` (pas encore servie ; les écritures R viendront avec un aperçu à
+# valider), `ecran_seul` (G : l'assistant n'y emmène qu'à l'écran, jamais par un outil).
+#
+# `tools` : ce que le modèle voit. `graphs` : les graphes qui le lui donnent ; `rows` : les lignes qu'une liste
+# garde au plus ; `tokens` : ce que tient tout le résultat (au-delà, les listes raccourcissent).
+#
+# Pas encore servies, faute de lecture en base : T11 (la fiche), T12 et T13 (le budget, après C12), T19 (les
+# quotas) ; T26 (les feuilles ne sont pas au catalogue des écrans). T4 se lit avec le congélateur et la semaine.
+
+tools:
+  lire_ma_journee:
+    description: >-
+      Lit une journée de la personne qui parle : ses repas, ses extras, ses totaux d'énergie (kcal) et de
+      protéines (g), et ses objectifs. Aujourd'hui sans jour donné.
+    level: L
+    graphs: [repondre]
+    rows: 10
+    tokens: 1500
+  lire_la_semaine:
+    description: >-
+      Lit sept jours à partir d'un jour : les repas de la personne qui parle, et les plats prévus du foyer
+      avec le nombre de personnes qui les mangent.
+    level: L
+    graphs: [repondre]
+    rows: 5
+    tokens: 2500
+  lire_le_frigo:
+    description: >-
+      Lit ce que le foyer a au frigo, au congélateur et au placard : les plats (parts, sortis du congélateur,
+      jours qui restent pour les manger) et les produits.
+    level: L
+    graphs: [repondre]
+    rows: 20
+    tokens: 2000
+  lire_les_courses:
+    description: Lit la liste de courses ouverte du foyer, ce qui reste à prendre, et combien d'articles sont cochés.
+    level: L
+    graphs: [repondre]
+    rows: 50
+    tokens: 2000
+  chercher_recettes:
+    description: >-
+      Cherche des recettes du foyer par des mots de leur titre. Chaque recette a une référence (`ref`) valable
+      le temps de la réponse.
+    level: L
+    graphs: [repondre]
+    rows: 10
+    tokens: 1200
+  calculer:
+    description: >-
+      Calcule en décimal exact une somme, une différence, un produit, un quotient ou un arrondi. À utiliser
+      pour tout calcul plutôt que de le faire soi-même.
+    level: L
+    graphs: [repondre]
+    rows: 1
+    tokens: 100
+  proposer_navigation:
+    description: >-
+      Propose d'ouvrir un écran de l'appli ; la personne choisit de l'ouvrir ou non. N'emmène nulle part
+      tout seul.
+    level: N
+    graphs: [repondre]
+    rows: 1
+    tokens: 100
+
+actions:
+  - {id: T1, level: L, status: actif, tool: lire_ma_journee, label: "Lire le repas du moment"}
+  - {id: T2, level: L, status: actif, tool: lire_la_semaine, label: "Lire la semaine (jour, repas, pour qui, état)"}
+  - {id: T3, level: L, status: actif, tool: lire_le_frigo, label: "Lire le frigo (plats, ingrédients, péremptions, lieu)"}
+  - {id: T4, level: L, status: actif, tool: lire_le_frigo, label: "Lire ce qu'il faut sortir du congélateur demain"}
+  - {id: T5, level: L, status: actif, tool: lire_les_courses, label: "Lire la liste de courses"}
+  - {id: T6, level: L, status: reserve, label: "Lire l'état du cycle et le prochain geste"}
+  - {id: T7, level: L, status: reserve, label: "Lire le plan de session et l'avancement"}
+  - {id: T8, level: L, status: reserve, label: "Lire le bilan (7 j / mois / 3 mois, kcal, protéines, payé, jeté)"}
+  - {id: T9, level: L, status: actif, tool: lire_ma_journee, label: "Lire mes objectifs et ma journée (kcal, protéines vs objectifs)"}
+  - {id: T10, level: L, status: actif, tool: chercher_recettes, label: "Lire le catalogue de recettes (filtres, « avec ce que j'ai », « jamais essayée »)"}
+  - {id: T11, level: L, status: reserve, label: "Lire une fiche de recette"}
+  - {id: T12, level: L, status: reserve, label: "Lire le budget du mois (reste, catégories, lignes, prévu / déclaré)"}
+  - {id: T13, level: L, status: reserve, label: "Lire les charges (filtres, par personne, mois type)"}
+  - {id: T14, level: L, status: reserve, label: "Lire les factures à confirmer et les relevés annuels"}
+  - {id: T15, level: L, status: reserve, label: "Lire l'épargne (poches, postes, soldes)"}
+  - {id: T16, level: L, status: reserve, label: "Lire les revenus, la règle de partage, les comptes, les parts du foyer"}
+  - {id: T17, level: L, status: reserve, label: "Lire l'état de clôture d'un mois et ce qui le bloque"}
+  - {id: T18, level: L, status: reserve, label: "Lire mes réglages (rappels, magasins, budget des courses, amis)"}
+  - {id: T19, level: L, status: reserve, label: "Lire mes quotas IA restants (par usage)"}
+  - {id: T20, level: L, status: reserve, label: "Lire « nos aliments »"}
+  - {id: T21, level: L, status: reserve, label: "Lire les pesées / poids appris"}
+  - {id: T22, level: L, status: reserve, label: "Lire mon historique de rappels reçus"}
+  - {id: T23, level: L, status: reserve, label: "Lire l'aide (chercher dans le manuel)"}
+  - {id: T24, level: L, status: reserve, label: "Lire les invitations en attente (foyer, ami, session)"}
+  - {id: T25, level: N, status: actif, tool: proposer_navigation, label: "Ouvrir un écran (avec paramètres : jour, repas, mois, catégorie, charge, plat)"}
+  - {id: T26, level: N, status: reserve, label: "Ouvrir une feuille précise (déclarer une dépense sur telle ligne, choisir un repas pour tel jour, sortir telles barquettes)"}
+  - {id: T27, level: R, status: reserve, label: "Choisir un repas (jour, repas, pour qui, quel plat / aliment / « autre chose » / sauter)"}
+  - {id: T28, level: R, status: reserve, label: "Changer un repas"}
+  - {id: T29, level: R, status: reserve, label: "Noter « mangé » (une barquette, un repas)"}
+  - {id: T30, level: R, status: reserve, label: "Annuler un « mangé »"}
+  - {id: T31, level: R, status: reserve, label: "Ajouter un « en plus » / un extra (yaourt, céréales, restaurant)"}
+  - {id: T32, level: R, status: reserve, label: "Sortir du congélateur (barquettes)"}
+  - {id: T33, level: G, status: ecran_seul, label: "Jeter / retirer du frigo (une barquette)"}
+  - {id: T34, level: R, status: reserve, label: "Marquer un ingrédient « fini »"}
+  - {id: T35, level: R, status: reserve, label: "Corriger quantité, lieu, date d'un article du frigo"}
+  - {id: T36, level: R, status: reserve, label: "Ajouter au stock (produit, plat acheté)"}
+  - {id: T37, level: R, status: reserve, label: "Ajouter un article à la liste de courses"}
+  - {id: T38, level: R, status: reserve, label: "Cocher / décocher un article"}
+  - {id: T39, level: R, status: reserve, label: "Retirer un article"}
+  - {id: T40, level: R, status: reserve, label: "Modifier un article (quantité, magasin, prix)"}
+  - {id: T41, level: L, status: reserve, label: "Estimer les prix de la liste"}
+  - {id: T42, level: R, status: reserve, label: "Ouvrir une semaine (cycle) pour le lundi suivant"}
+  - {id: T43, level: R, status: reserve, label: "Ajouter / retirer une recette du cycle ; fixer les parts visées"}
+  - {id: T44, level: R, status: reserve, label: "Faire la liste de courses (génère + passe en courses)"}
+  - {id: T45, level: R, status: reserve, label: "Rentrer des courses (courses → pret)"}
+  - {id: T46, level: R, status: reserve, label: "Enregistrer un ticket lu (après validation)"}
+  - {id: T47, level: R, status: reserve, label: "Peser un aliment"}
+  - {id: T48, level: G, status: ecran_seul, label: "Commencer la session (enregistre le plan, invite les amis, pret → en_cuisine)"}
+  - {id: T49, level: R, status: reserve, label: "Prendre / terminer un geste en cuisine"}
+  - {id: T50, level: G, status: ecran_seul, label: "Interrompre la session"}
+  - {id: T51, level: G, status: ecran_seul, label: "Passer au dressage (« J'ai fini »)"}
+  - {id: T52, level: G, status: ecran_seul, label: "Ranger la session (barquettes, frigo / congélateur, retrait du stock)"}
+  - {id: T53, level: G, status: ecran_seul, label: "Clore la semaine"}
+  - {id: T54, level: R, status: reserve, label: "Ajouter / retirer un convive (foyer ami) à la session"}
+  - {id: T55, level: R, status: reserve, label: "Créer / modifier / retirer un aliment du foyer"}
+  - {id: T56, level: R, status: reserve, label: "Noter une dépense (montant, ligne, jour)"}
+  - {id: T57, level: G, status: ecran_seul, label: "Retirer une dépense"}
+  - {id: T58, level: R, status: reserve, label: "Confirmer une facture au montant habituel / à un autre montant"}
+  - {id: T59, level: G, status: ecran_seul, label: "Retirer / corriger une facture ou un relevé"}
+  - {id: T60, level: R, status: reserve, label: "Ajouter une charge"}
+  - {id: T61a, level: R, status: reserve, label: "Corriger une charge (libellé, périodicité, participants)"}
+  - {id: T61b, level: G, status: ecran_seul, label: "Corriger le montant ou le début d'une charge"}
+  - {id: T62, level: G, status: ecran_seul, label: "Retirer une charge (avec ou sans ses saisies)"}
+  - {id: T63, level: G, status: ecran_seul, label: "Poser / changer mon revenu"}
+  - {id: T64, level: G, status: ecran_seul, label: "Poser la règle de partage"}
+  - {id: T65a, level: R, status: reserve, label: "Poser un compte"}
+  - {id: T65b, level: G, status: ecran_seul, label: "Ranger un compte"}
+  - {id: T66, level: G, status: ecran_seul, label: "Verser dans / retirer d'une poche d'épargne"}
+  - {id: T67, level: R, status: reserve, label: "Créer / modifier une poche ou un poste"}
+  - {id: T68, level: R, status: reserve, label: "Proposer des charges à partir d'une dictée (après validation par ligne)"}
+  - {id: T69, level: L, status: reserve, label: "Vérifier mes charges"}
+  - {id: T70, level: G, status: ecran_seul, label: "Clôturer un mois"}
+  - {id: T71, level: G, status: ecran_seul, label: "Rouvrir un mois clos (« Revenir dessus »)"}
+  - {id: T72, level: R, status: reserve, label: "Ouvrir un mois / rattraper les mois"}
+  - {id: T73, level: R, status: reserve, label: "Importer une recette (texte collé)"}
+  - {id: T74, level: R, status: reserve, label: "Inventer une recette"}
+  - {id: T75, level: R, status: reserve, label: "Lire une photo du frigo"}
+  - {id: T76, level: R, status: reserve, label: "Lire un ticket"}
+  - {id: T77, level: R, status: reserve, label: "Lire une étiquette"}
+  - {id: T78, level: G, status: ecran_seul, label: "Changer la visibilité d'une recette (privée / partagée)"}
+  - {id: T79, level: R, status: reserve, label: "Poser la photo d'un plat"}
+  - {id: T80, level: G, status: ecran_seul, label: "Changer mon prénom / ma date d'arrivée"}
+  - {id: T81, level: R, status: reserve, label: "Fixer mes objectifs nutritionnels"}
+  - {id: T82, level: R, status: reserve, label: "Fixer / retirer le budget des courses"}
+  - {id: T83, level: G, status: ecran_seul, label: "Ajouter / retirer un magasin"}
+  - {id: T84, level: R, status: reserve, label: "Activer / couper un rappel ; envoyer un exemple"}
+  - {id: T85, level: G, status: ecran_seul, label: "Créer une invitation de foyer (lien)"}
+  - {id: T86, level: G, status: ecran_seul, label: "Inviter un foyer ami / accepter / rompre"}
+  - {id: T87, level: G, status: ecran_seul, label: "Changer mon mot de passe"}
+  - {id: T88, level: G, status: ecran_seul, label: "Exporter mes données"}
+  - {id: T89, level: R, status: reserve, label: "Me déconnecter"}
+  - {id: T90, level: G, status: ecran_seul, label: "Supprimer mon compte"}
+  - {id: T91, level: R, status: reserve, label: "Signaler une réponse fausse"}
