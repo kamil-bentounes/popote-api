@@ -4,6 +4,7 @@
 |---|---|
 | [`api.md`](api.md) | Surface d'API : tables, verbes autorisés, fonctions RPC, Edge Functions |
 | [`cycle.md`](cycle.md) | Le cycle : les états, la séquence, ce que produit une session |
+| [`plan-de-cuisine.md`](plan-de-cuisine.md) | Le plan d'une session de cuisine : ce que la recherche cherche, ses candidats, ses essais |
 | [`schema.md`](schema.md) | Modèle de données et règles d'isolation |
 | [`ingestion.md`](ingestion.md) | Remplir le catalogue de recettes |
 | [`llm.md`](llm.md) | Quel modèle, où, ce qu'il voit, ce qu'il coûte |
