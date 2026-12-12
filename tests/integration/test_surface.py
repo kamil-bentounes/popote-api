@@ -33,6 +33,13 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    # Les compteurs de maillon de l'assistant (0312, I4c) : lus et écrits par des fonctions seulement.
+    "public.ia_config_miroir",
+    "public.ia_chaine_maillon",
+    "public.ia_maillon_limite",
+    "public.ia_maillon_etat",
+    "public.ia_maillon_conso",
+    "public.ia_maillon_reservation",
 ]
 
 I7 = ", integer" * 7
@@ -427,6 +434,17 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
     "private.efface_ia_appel(uuid)": set(),
     "private.ia_appel_purge()": set(),
+    # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
+    # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
+    "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},
+    "private.ia_maillon_reserve(text, jsonb)": {"popote_api"},
+    "private.ia_maillon_regle(text, uuid, jsonb)": {"popote_api"},
+    "private.ia_maillon_recale(text, text, text, bigint, timestamptz, text)": {"popote_api"},
+    "private.ia_maillon_marque(text, text, timestamptz, text)": {"popote_api"},
+    "private.ia_maillon_fenetre(text, text, timestamptz)": set(),
+    "private.ia_maillon_quantites(jsonb)": set(),
+    "private.ia_maillon_impute(uuid[], jsonb)": set(),
+    "private.ia_maillon_expire()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.

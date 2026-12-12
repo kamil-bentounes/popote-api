@@ -63,6 +63,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "ia/quota.py",
     # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
     "ia/trace.py",
+    # Publier les chaînes, réserver, régler et recaler un maillon : des noms de maillon et des nombres, aucune
+    # donnée d'un membre (I4c).
+    "ia/maillons.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

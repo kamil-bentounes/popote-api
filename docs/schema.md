@@ -514,3 +514,15 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 ## La trace des appels de l'assistant (migration 0311, plan 0.5 IA I4d)
 
 `ia_appel` : une ligne par appel du routeur, des identifiants et des nombres seulement (liste de colonnes fermée, textes au motif d'un identifiant) ; `palier` est généré depuis `maillon_servi` ; `person_id` mis à `null` au départ (`private.efface_ia_appel`) et à la suppression du compte ; purgée après 90 jours (`private.ia_appel_purge`, pg_cron). Aucun droit de table, RLS forcée ; `private.ia_trace_appel` à `popote_api` seul. Vues `ia_cout_par_noeud` et `ia_repli_total` (`security_invoker`, aucun droit). Le détail : [ia.md](ia.md#la-trace-des-appels).
+
+## Les compteurs de maillon de l'assistant (migration 0312, plan 0.5 IA I4c)
+
+`ia_config_miroir` (une ligne : version et empreinte de la configuration publiée), `ia_chaine_maillon` (tâche,
+rang, maillon, niveau, variante, pire cas en µ$) et `ia_maillon_limite` (maillon ou palier, unité, fenêtre,
+plafond) : le miroir de `llm-config.yaml`, remplacé d'un coup par `private.ia_publie_les_chaines`.
+`ia_maillon_etat` (`ok`, `repos`, `epuise`, `retire`, jusqu'à quand, motif), `ia_maillon_conso` (réservé et
+consommé par maillon ou palier, unité, fenêtre et début, avec la source du dernier recalage) et
+`ia_maillon_reservation` (le pire cas réservé, imputé en entier après 3 minutes par `private.ia_maillon_expire`,
+pg_cron). Aucune colonne de personne ni de foyer. Aucun droit de table, RLS forcée ; `ia_publie_les_chaines`,
+`ia_maillon_reserve`, `ia_maillon_regle`, `ia_maillon_recale` et `ia_maillon_marque` à `popote_api` seul. Le
+détail : [ia.md](ia.md#les-compteurs-de-maillon).
