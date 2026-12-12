@@ -555,6 +555,23 @@
         "title": "AccordRendu",
         "type": "object"
       },
+      "AllFresh": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "all_fresh",
+              "nothing_to_take_out"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "AllFresh",
+        "type": "object"
+      },
       "AllSet": {
         "properties": {
           "covered_until": {
@@ -591,6 +608,56 @@
           "covered_until"
         ],
         "title": "AllSet",
+        "type": "object"
+      },
+      "Allowed": {
+        "properties": {
+          "ate_expired": {
+            "description": "« Je l'ai mangée » d'une part à jeter.",
+            "title": "Ate Expired",
+            "type": "boolean"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "boolean"
+          },
+          "discard": {
+            "title": "Discard",
+            "type": "boolean"
+          },
+          "eat": {
+            "title": "Eat",
+            "type": "boolean"
+          },
+          "freeze": {
+            "description": "`check` : la recette ne dit pas si elle se congèle, à vérifier.",
+            "enum": [
+              "yes",
+              "check",
+              "no"
+            ],
+            "title": "Freeze",
+            "type": "string"
+          },
+          "remove": {
+            "title": "Remove",
+            "type": "boolean"
+          },
+          "take_out": {
+            "title": "Take Out",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "eat",
+          "freeze",
+          "take_out",
+          "discard",
+          "correct",
+          "remove",
+          "ate_expired"
+        ],
+        "title": "Allowed",
         "type": "object"
       },
       "Annonce": {
@@ -710,6 +777,160 @@
           "current"
         ],
         "title": "Appareil",
+        "type": "object"
+      },
+      "AskEaten": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "dish_short_name": {
+            "title": "Dish Short Name",
+            "type": "string"
+          },
+          "kind": {
+            "const": "ask_eaten",
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal": {
+            "$ref": "#/components/schemas/MealMoment",
+            "description": "Le repas passé, pas noté, auquel la part à jeter est encore liée."
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "portion_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Portion Ids",
+            "type": "array"
+          },
+          "slot_version": {
+            "minimum": 1.0,
+            "title": "Slot Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dish_id",
+          "dish_short_name",
+          "portion_ids",
+          "kind",
+          "meal",
+          "person_id",
+          "slot_version"
+        ],
+        "title": "AskEaten",
+        "type": "object"
+      },
+      "AskFate": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "dish_short_name": {
+            "title": "Dish Short Name",
+            "type": "string"
+          },
+          "freeze": {
+            "description": "`check` : la recette ne dit pas si elle se congèle, à vérifier.",
+            "enum": [
+              "yes",
+              "check",
+              "no"
+            ],
+            "title": "Freeze",
+            "type": "string"
+          },
+          "freeze_refusal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "to_discard",
+                  "already_frozen",
+                  "taken_out",
+                  "not_freezable",
+                  "freeze_too_late"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pourquoi « Au congélateur » est éteint ; nul s'il ne l'est pas.",
+            "title": "Freeze Refusal"
+          },
+          "kind": {
+            "const": "ask_fate",
+            "title": "Kind",
+            "type": "string"
+          },
+          "meal": {
+            "$ref": "#/components/schemas/MealMoment",
+            "description": "Le repas qui ne l'a pas mangée."
+          },
+          "noted": {
+            "anyOf": [
+              {
+                "enum": [
+                  "eaten_other",
+                  "nothing_eaten"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce qui a été noté à ce repas ; nul si rien n'y est noté.",
+            "title": "Noted"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "portion_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Portion Ids",
+            "type": "array"
+          },
+          "portion_version": {
+            "minimum": 1.0,
+            "title": "Portion Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dish_id",
+          "dish_short_name",
+          "portion_ids",
+          "kind",
+          "portion_version",
+          "meal",
+          "person_id",
+          "noted",
+          "freeze",
+          "freeze_refusal"
+        ],
+        "title": "AskFate",
         "type": "object"
       },
       "AttributionDeVirement": {
@@ -2501,6 +2722,32 @@
         "title": "CodeDemandeAccepte",
         "type": "object"
       },
+      "ColdPlace": {
+        "properties": {
+          "dishes": {
+            "description": "Une carte par plat, les plus pressés d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/FridgeDish"
+            },
+            "title": "Dishes",
+            "type": "array"
+          },
+          "products": {
+            "description": "Les plus proches de leur date d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "title": "Products",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dishes",
+          "products"
+        ],
+        "title": "ColdPlace",
+        "type": "object"
+      },
       "CompteDuConsentement": {
         "properties": {
           "chosen": {
@@ -2874,6 +3121,30 @@
         "title": "DataRetention",
         "type": "object"
       },
+      "DaysLeft": {
+        "properties": {
+          "code": {
+            "enum": [
+              "days_left",
+              "finish_within"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "days": {
+            "description": "Les jours qui restent, aujourd'hui compris.",
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "days"
+        ],
+        "title": "DaysLeft",
+        "type": "object"
+      },
       "DefiDeCle": {
         "additionalProperties": false,
         "properties": {
@@ -2914,6 +3185,73 @@
           "scheduled_deletion_at"
         ],
         "title": "DepartDuFoyer",
+        "type": "object"
+      },
+      "DiscardChore": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "dish_short_name": {
+            "title": "Dish Short Name",
+            "type": "string"
+          },
+          "due_on": {
+            "description": "Le jour où la plus ancienne a cessé d'être bonne.",
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "kind": {
+            "const": "discard",
+            "title": "Kind",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "taken_out"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "portion_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Portion Ids",
+            "type": "array"
+          },
+          "taken_out_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour des parts sorties : le jour de leur sortie.",
+            "title": "Taken Out On"
+          }
+        },
+        "required": [
+          "dish_id",
+          "dish_short_name",
+          "portion_ids",
+          "kind",
+          "origin",
+          "due_on",
+          "taken_out_on"
+        ],
+        "title": "DiscardChore",
         "type": "object"
       },
       "DiscardThawed": {
@@ -2998,6 +3336,224 @@
         "title": "Dish",
         "type": "object"
       },
+      "DishDetail": {
+        "properties": {
+          "dish": {
+            "$ref": "#/components/schemas/DishSummary"
+          },
+          "portions": {
+            "description": "Ses parts vivantes, les plus pressées d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/DishPortion"
+            },
+            "minItems": 1,
+            "title": "Portions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dish",
+          "portions"
+        ],
+        "title": "DishDetail",
+        "type": "object"
+      },
+      "DishPortion": {
+        "properties": {
+          "allowed": {
+            "$ref": "#/components/schemas/Allowed"
+          },
+          "due_on": {
+            "format": "date",
+            "title": "Due On",
+            "type": "string"
+          },
+          "for_person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le membre pour qui la part a été dressée ; nul pour tous.",
+            "title": "For Person Id"
+          },
+          "grams": {
+            "exclusiveMinimum": 0.0,
+            "title": "Grams",
+            "type": "number"
+          },
+          "kcal": {
+            "minimum": 0.0,
+            "title": "Kcal",
+            "type": "number"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlannedOn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Son premier repas prévu, ou le repas passé pas noté auquel elle est liée ; nul sinon."
+          },
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "protein_g": {
+            "minimum": 0.0,
+            "title": "Protein G",
+            "type": "number"
+          },
+          "state": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "taken_out",
+              "to_discard"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "urgency": {
+            "discriminator": {
+              "mapping": {
+                "days_left": "#/components/schemas/DaysLeft",
+                "eat_today": "#/components/schemas/UrgencyWord",
+                "finish_within": "#/components/schemas/DaysLeft",
+                "freezer_until": "#/components/schemas/FreezerUntil",
+                "last_day_tomorrow": "#/components/schemas/UrgencyWord",
+                "taken_out_today": "#/components/schemas/UrgencyWord",
+                "taken_out_yesterday": "#/components/schemas/UrgencyWord",
+                "to_discard": "#/components/schemas/ToDiscardSince"
+              },
+              "propertyName": "code"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DaysLeft"
+              },
+              {
+                "$ref": "#/components/schemas/ToDiscardSince"
+              },
+              {
+                "$ref": "#/components/schemas/FreezerUntil"
+              },
+              {
+                "$ref": "#/components/schemas/UrgencyWord"
+              }
+            ],
+            "title": "Urgency"
+          },
+          "version": {
+            "description": "À rendre telle quelle à tout geste sur cette part.",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portion_id",
+          "version",
+          "for_person_id",
+          "grams",
+          "kcal",
+          "protein_g",
+          "place",
+          "state",
+          "due_on",
+          "urgency",
+          "planned_on",
+          "allowed"
+        ],
+        "title": "DishPortion",
+        "type": "object"
+      },
+      "DishSummary": {
+        "properties": {
+          "bought": {
+            "description": "Toutes ses parts ont été achetées toutes prêtes.",
+            "title": "Bought",
+            "type": "boolean"
+          },
+          "cooked_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooked On"
+          },
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La recette dont on montre la photo ; nul sans photo.",
+            "title": "Image Id"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dish_id",
+          "label",
+          "short_name",
+          "image_id",
+          "recipe_id",
+          "bought",
+          "cooked_on"
+        ],
+        "title": "DishSummary",
+        "type": "object"
+      },
       "DoublePaiement": {
         "description": "« Payée deux fois ? » : une charge fixe avancée est aussi passée sur le joint le même mois.",
         "properties": {
@@ -3078,6 +3634,42 @@
           "can_answer"
         ],
         "title": "DoublePaiement",
+        "type": "object"
+      },
+      "EatToday": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "dish_short_name": {
+            "title": "Dish Short Name",
+            "type": "string"
+          },
+          "kind": {
+            "const": "eat_today",
+            "title": "Kind",
+            "type": "string"
+          },
+          "portion_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Portion Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dish_id",
+          "dish_short_name",
+          "portion_ids",
+          "kind"
+        ],
+        "title": "EatToday",
         "type": "object"
       },
       "EmptyMealAhead": {
@@ -3719,6 +4311,26 @@
         "title": "Free",
         "type": "object"
       },
+      "FreezerUntil": {
+        "properties": {
+          "code": {
+            "const": "freezer_until",
+            "title": "Code",
+            "type": "string"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "until"
+        ],
+        "title": "FreezerUntil",
+        "type": "object"
+      },
       "FreshPortions": {
         "properties": {
           "count": {
@@ -3794,6 +4406,157 @@
           "single_dish"
         ],
         "title": "Fridge",
+        "type": "object"
+      },
+      "FridgeDish": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "image_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La recette dont on montre la photo ; nul sans photo.",
+            "title": "Image Id"
+          },
+          "portions": {
+            "description": "Les parts encore bonnes, dans ce lieu.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          },
+          "take_out": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TakeOutCount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Au congélateur : les parts à sortir pour leur premier repas prévu ; nul sinon."
+          },
+          "to_discard": {
+            "minimum": 0.0,
+            "title": "To Discard",
+            "type": "integer"
+          },
+          "urgency": {
+            "description": "Celle de la part la plus pressée.",
+            "discriminator": {
+              "mapping": {
+                "days_left": "#/components/schemas/DaysLeft",
+                "eat_today": "#/components/schemas/UrgencyWord",
+                "finish_within": "#/components/schemas/DaysLeft",
+                "freezer_until": "#/components/schemas/FreezerUntil",
+                "last_day_tomorrow": "#/components/schemas/UrgencyWord",
+                "taken_out_today": "#/components/schemas/UrgencyWord",
+                "taken_out_yesterday": "#/components/schemas/UrgencyWord",
+                "to_discard": "#/components/schemas/ToDiscardSince"
+              },
+              "propertyName": "code"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DaysLeft"
+              },
+              {
+                "$ref": "#/components/schemas/ToDiscardSince"
+              },
+              {
+                "$ref": "#/components/schemas/FreezerUntil"
+              },
+              {
+                "$ref": "#/components/schemas/UrgencyWord"
+              }
+            ],
+            "title": "Urgency"
+          }
+        },
+        "required": [
+          "dish_id",
+          "short_name",
+          "image_id",
+          "portions",
+          "to_discard",
+          "urgency",
+          "take_out"
+        ],
+        "title": "FridgeDish",
+        "type": "object"
+      },
+      "FridgeView": {
+        "properties": {
+          "bubble": {
+            "description": "La chose à faire du foyer, sinon le plat du jour, sinon tout va.",
+            "discriminator": {
+              "mapping": {
+                "all_fresh": "#/components/schemas/AllFresh",
+                "ask_eaten": "#/components/schemas/AskEaten",
+                "ask_fate": "#/components/schemas/AskFate",
+                "discard": "#/components/schemas/DiscardChore",
+                "eat_today": "#/components/schemas/EatToday",
+                "nothing_to_take_out": "#/components/schemas/AllFresh",
+                "take_out": "#/components/schemas/TakeOutChore"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AskEaten"
+              },
+              {
+                "$ref": "#/components/schemas/DiscardChore"
+              },
+              {
+                "$ref": "#/components/schemas/TakeOutChore"
+              },
+              {
+                "$ref": "#/components/schemas/AskFate"
+              },
+              {
+                "$ref": "#/components/schemas/EatToday"
+              },
+              {
+                "$ref": "#/components/schemas/AllFresh"
+              }
+            ],
+            "title": "Bubble"
+          },
+          "door": {
+            "$ref": "#/components/schemas/Fridge",
+            "description": "Le mot de la porte : le calcul de la tuile « Frigo » d'« Aujourd'hui »."
+          },
+          "places": {
+            "$ref": "#/components/schemas/Places"
+          },
+          "server_now": {
+            "description": "L'horloge de la base, lue une fois pour toute la réponse.",
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_now",
+          "door",
+          "bubble",
+          "places"
+        ],
+        "title": "FridgeView",
         "type": "object"
       },
       "Gauge": {
@@ -6077,6 +6840,22 @@
         "title": "Page[RegleRetenue]",
         "type": "object"
       },
+      "Pantry": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "title": "Products",
+            "type": "array"
+          }
+        },
+        "required": [
+          "products"
+        ],
+        "title": "Pantry",
+        "type": "object"
+      },
       "ParametreEnCause": {
         "description": "Le paramètre de requête, d'en-tête ou de chemin que la validation a refusé.",
         "properties": {
@@ -6545,6 +7324,26 @@
         "title": "PlaceDemandee",
         "type": "object"
       },
+      "Places": {
+        "properties": {
+          "freezer": {
+            "$ref": "#/components/schemas/ColdPlace"
+          },
+          "fridge": {
+            "$ref": "#/components/schemas/ColdPlace"
+          },
+          "pantry": {
+            "$ref": "#/components/schemas/Pantry"
+          }
+        },
+        "required": [
+          "fridge",
+          "freezer",
+          "pantry"
+        ],
+        "title": "Places",
+        "type": "object"
+      },
       "PlannedDish": {
         "additionalProperties": false,
         "properties": {
@@ -6607,6 +7406,41 @@
           "plan"
         ],
         "title": "PlannedMeal",
+        "type": "object"
+      },
+      "PlannedOn": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "slot_version": {
+            "minimum": 1.0,
+            "title": "Slot Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "meal",
+          "person_id",
+          "slot_version"
+        ],
+        "title": "PlannedOn",
         "type": "object"
       },
       "Point": {
@@ -7521,6 +8355,69 @@
           "draft"
         ],
         "title": "ProblemePlanPerime",
+        "type": "object"
+      },
+      "Product": {
+        "properties": {
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le jour où il cesse d'être bon ; nul sans date.",
+            "title": "Due On"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "to_check": {
+            "description": "Sa date est passée : à vérifier.",
+            "title": "To Check",
+            "type": "boolean"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "product_id",
+          "label",
+          "quantity",
+          "unit",
+          "due_on",
+          "to_check"
+        ],
+        "title": "Product",
         "type": "object"
       },
       "Proposition": {
@@ -8519,6 +9416,44 @@
         "title": "SectionDExport",
         "type": "object"
       },
+      "SelectedPortion": {
+        "properties": {
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portion_id",
+          "version"
+        ],
+        "title": "SelectedPortion",
+        "type": "object"
+      },
+      "Selection": {
+        "properties": {
+          "portions": {
+            "description": "Les parts que le geste prendrait, dans l'ordre ; vide si aucune ne s'y prête.",
+            "items": {
+              "$ref": "#/components/schemas/SelectedPortion"
+            },
+            "maxItems": 50,
+            "title": "Portions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "portions"
+        ],
+        "title": "Selection",
+        "type": "object"
+      },
       "SessionOuverte": {
         "properties": {
           "id": {
@@ -8808,6 +9743,68 @@
         "title": "TakeOut",
         "type": "object"
       },
+      "TakeOutChore": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "dish_short_name": {
+            "title": "Dish Short Name",
+            "type": "string"
+          },
+          "for": {
+            "$ref": "#/components/schemas/MealMoment",
+            "description": "Le repas pour lequel sortir ces parts."
+          },
+          "kind": {
+            "const": "take_out",
+            "title": "Kind",
+            "type": "string"
+          },
+          "portion_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Portion Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dish_id",
+          "dish_short_name",
+          "portion_ids",
+          "kind",
+          "for"
+        ],
+        "title": "TakeOutChore",
+        "type": "object"
+      },
+      "TakeOutCount": {
+        "properties": {
+          "count": {
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "day": {
+            "description": "Le jour où les sortir : la veille de leur premier repas.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "day"
+        ],
+        "title": "TakeOutCount",
+        "type": "object"
+      },
       "TakeOutLabel": {
         "properties": {
           "code": {
@@ -8853,6 +9850,27 @@
           "pastilles"
         ],
         "title": "ThemeDuCatalogue",
+        "type": "object"
+      },
+      "ToDiscardSince": {
+        "properties": {
+          "code": {
+            "const": "to_discard",
+            "title": "Code",
+            "type": "string"
+          },
+          "since": {
+            "description": "Le jour où la part a cessé d'être bonne.",
+            "format": "date",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "since"
+        ],
+        "title": "ToDiscardSince",
         "type": "object"
       },
       "Today": {
@@ -9280,6 +10298,25 @@
           "freezable"
         ],
         "title": "UnplacedPortions",
+        "type": "object"
+      },
+      "UrgencyWord": {
+        "properties": {
+          "code": {
+            "enum": [
+              "last_day_tomorrow",
+              "eat_today",
+              "taken_out_today",
+              "taken_out_yesterday"
+            ],
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "UrgencyWord",
         "type": "object"
       },
       "ValidationDemandee": {
@@ -21332,6 +22369,646 @@
         ]
       }
     },
+    "/api/v1/dishes/{dish_id}": {
+      "get": {
+        "description": "Le plat et chacune de ses parts encore au frigo ou au congélateur : jeton (`version`), lieu, état, date, urgence, premier repas prévu et gestes permis. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
+        "operationId": "get_dish",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dish Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DishDetail"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "La fiche d'un plat : ses parts vivantes, leur repas prévu et les gestes qu'elles permettent",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
+    "/api/v1/dishes/{dish_id}/selections": {
+      "get": {
+        "description": "Les `count` premières parts du plat qui permettent le geste, dans l'ordre du serveur : « Jeter » prend les parts à jeter d'abord ; « En manger », les libres (les miennes d'abord), puis les prévues, le repas le plus lointain d'abord ; les autres gestes, les miennes, puis les plus pressées. Vide si aucune ne s'y prête. `404` pour un plat inconnu, sans part vivante ou d'un autre foyer.",
+        "operationId": "get_dish_selection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dish Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Le geste de la fiche.",
+            "in": "query",
+            "name": "gesture",
+            "required": true,
+            "schema": {
+              "description": "Le geste de la fiche.",
+              "enum": [
+                "eat",
+                "freeze",
+                "take_out",
+                "discard",
+                "correct",
+                "remove"
+              ],
+              "title": "Gesture",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Le nombre de parts choisi sur la fiche.",
+            "in": "query",
+            "name": "count",
+            "required": true,
+            "schema": {
+              "description": "Le nombre de parts choisi sur la fiche.",
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Count",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Selection"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Les parts qu'un geste prendrait par défaut",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
     "/api/v1/household": {
       "get": {
         "description": "Le foyer, ses places et ses membres, le responsable (`owner`) d'abord. `403 aucun_foyer` sans profil.",
@@ -24804,6 +26481,319 @@
         "summary": "Une page d'une section de mes données",
         "tags": [
           "export"
+        ]
+      }
+    },
+    "/api/v1/me/fridge": {
+      "get": {
+        "description": "La porte (le calcul de la tuile « Frigo » d'« Aujourd'hui »), la bulle (la chose à faire du foyer, sinon le plat à manger aujourd'hui, sinon « tout est frais », ou « rien à sortir » à l'arrivée par le rappel), puis les plats et les produits du frigo, du congélateur et du placard. Aucun texte rédigé. L'heure est celle du serveur (`server_now`), hors de l'`ETag`. `403 aucun_foyer` sans foyer.",
+        "operationId": "get_fridge",
+        "parameters": [
+          {
+            "description": "On arrive par le rappel « Sors… » : la bulle peut dire « Rien à sortir ».",
+            "in": "query",
+            "name": "arrival",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "take_out_reminder",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "On arrive par le rappel « Sors… » : la bulle peut dire « Rien à sortir ».",
+              "title": "Arrival"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FridgeView"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "L'écran « Frigo » : la porte, la bulle, les plats et les produits par lieu",
+        "tags": [
+          "frigo"
         ]
       }
     },

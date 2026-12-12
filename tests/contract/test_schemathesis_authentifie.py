@@ -24,7 +24,7 @@ CONTROLES = [
 ]
 
 
-@pytest.mark.parametrize("chemin", ["/api/v1/me", "/api/v1/me/today", "/api/v1/me/week"])
+@pytest.mark.parametrize("chemin", ["/api/v1/me", "/api/v1/me/today", "/api/v1/me/week", "/api/v1/me/fridge"])
 async def test_une_lecture_avec_une_session_respecte_son_contrat_en_200_puis_en_304(
     chemin: str,
     base: Base,  # noqa: F811
