@@ -312,15 +312,17 @@ jobs:
           # Refuse la prod avant tout envoi, avec la liste noire de l'outil de droits.
           python3 -I -c 'import sys; sys.path.insert(0, "ops"); import aligne_droits; aligne_droits.check_target_dsn(open(sys.argv[1]).read())' "$RUNNER_TEMP/essai.url"
           echo "connexion préparée"
+      # `--include-all` : sans lui, la CLI refuse toute migration plus ancienne que la dernière appliquée sur
+      # l'essai. Les tranches de numéros (docs/exploitation.md) font de ce cas la règle, pas l'accident.
       - name: Lister les migrations à appliquer (à blanc)
         run: |
           set -euo pipefail
-          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --dry-run --skip-vault
+          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --dry-run --include-all --skip-vault
       - name: Appliquer les migrations sur l'essai
         run: |
           set -euo pipefail
           # `--yes` : la confirmation ne dépend pas de ce que l'entrée standard d'un job renvoie.
-          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --skip-vault --yes
+          npx supabase db push --db-url "$(cat "$RUNNER_TEMP/essai.url")" --include-all --skip-vault --yes
       # Après l'envoi, même quand il n'y avait rien à appliquer : un projet hébergé neuf ne pose pas les
       # privilèges par défaut de la pile locale, et une migration sans grant explicite y naît sans droits.
       # À blanc, en lecture seule ; le journal nomme les objets divergents, jamais une donnée.
