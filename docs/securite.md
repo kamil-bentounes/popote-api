@@ -1786,3 +1786,18 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Lecture sans écriture** : aucun événement, aucune ligne écrite ; le journal de l'appli ne porte aucun contenu.
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
+
+### 4.37 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
+
+- **Une seule source** : `GET /api/v1/me/data-retention` rend `RETENTIONS` tel quel, en codes. Chaque ligne porte la
+  preuve de sa durée (un test de ce dépôt, que `tests/unit/test_retention.py` retrouve par son nom) ou le plan qui
+  l'annonce tant que la purge n'y est pas : le tableau ne promet aucune durée que rien ne tient. Une purge qui arrive
+  remplace son `announced_by` par sa preuve.
+- **Sauvegardes** : « effacé tout de suite » veut dire de la base tout de suite, puis des sauvegardes chiffrées sous
+  30 jours. `in_backups_days` vaut `null` pour les fichiers de Storage (images, photos), que les sauvegardes de la
+  base n'emportent pas.
+- **Rien de la personne** : le registre et À propos sont les mêmes pour tous, lus avec une session, avec ou sans foyer
+  (une personne partie les lit). Aucune requête en base, aucune écriture ; `ETag` fort et `304`.
+- **À propos** : `api_version` est `POPOTE_VERSION`, l'empreinte de la construction (déjà publique par `/api/healthz`) ;
+  « Quoi de neuf » vient de `news.json`, validé au démarrage (champs fermés, identifiants uniques, du plus récent au
+  plus ancien) : un fichier invalide arrête l'application au lieu de rendre une liste vide.
