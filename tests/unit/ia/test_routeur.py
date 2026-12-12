@@ -49,6 +49,7 @@ from popote_api.ia.adaptateurs.base import (
     Usage,
     reply,
 )
+from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import PayloadRefusedError
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, DatedSetting, LimitUnit, LimitWindow, LlmConfig
@@ -152,6 +153,9 @@ class Magasin:
     )
     soldes_nuls: int = 0
     traces: list[CallTrace] = field(default_factory=list)
+    lectures_gardees: dict[tuple[UUID, str], CachedReading] = field(default_factory=dict)
+    remplacees: list[str | None] = field(default_factory=list)
+    validations: list[tuple[UUID, UUID, CacheToken]] = field(default_factory=list)
 
     async def route_state(self, links: Sequence[str], dated_lines: Sequence[str]) -> RouteState:
         self.lectures += 1
@@ -221,6 +225,26 @@ class Magasin:
 
     async def record(self, call: CallTrace) -> None:
         self.traces.append(call)
+
+    async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
+        return self.lectures_gardees.get((household_id, key))
+
+    async def keep_cached(
+        self,
+        household_id: UUID,
+        person_id: UUID,
+        key: str,
+        task: str,
+        reading: CachedReading,
+        replacing: str | None,
+    ) -> None:
+        self.lectures_gardees[household_id, key] = reading
+        self.remplacees.append(replacing)
+
+    async def validate_cached(self, household_id: UUID, person_id: UUID, token: CacheToken) -> bool:
+        self.validations.append((household_id, person_id, token))
+        kept = self.lectures_gardees.get((household_id, token.key))
+        return kept is not None and kept.fingerprint == token.fingerprint
 
     def tout_est_regle(self) -> bool:
         return not self.maillons_ouverts and not self.depenses_ouvertes
@@ -1054,3 +1078,148 @@ async def test_un_appel_d_outil_sans_texte_est_une_reponse() -> None:
     issue = servi(await routeur(modele, Magasin()).complete(demande()))
 
     assert issue.value.blocks == (appel_d_outil,)
+
+
+# ── Le cache de résultats (I17c) ─────────────────────────────────────────────
+
+DU_LIEN = CacheInput(prompt_version="v1", table_version="t1", normalized_input="https://exemple.fr/r\nabc")
+
+
+class PlatMinute(BaseModel):
+    nom: str
+    portions: int
+    minutes: int = 0
+
+
+def lecteur() -> SimulatedModel:
+    """Chaque maillon de `lire_recette_texte` répond deux fois : seul compte le nombre d'appels."""
+    return SimulatedModel(
+        {entree.link: [reply(PLAT), reply(PLAT)] for entree in CATALOGUE.chains["lire_recette_texte"]}
+    )
+
+
+async def test_la_meme_lecture_deux_fois_n_appelle_le_modele_qu_une_fois() -> None:
+    magasin = Magasin()
+    modele = lecteur()
+    lecture = demande("lire_recette_texte")
+    le_routeur = routeur(modele, magasin)
+
+    premiere = servi(await le_routeur.structure(lecture, Plat, DU_LIEN))
+    lectures_de_l_etat = magasin.lectures
+    seconde = servi(await le_routeur.structure(lecture, Plat, DU_LIEN))
+
+    assert len(modele.sent) == 1
+    assert seconde.value.value == premiere.value.value == Plat(nom="pâtes", portions=4)
+    assert (premiere.cached, seconde.cached) == (False, True)
+    assert seconde.cache_token == premiere.cache_token
+    assert premiere.cache_token == CacheToken(
+        result_key("lire_recette_texte", Plat, DU_LIEN), result_fingerprint({"nom": "pâtes", "portions": 4})
+    )
+    assert (seconde.link, seconde.mode, seconde.attempts) == (premiere.link, premiere.mode, 0)
+    # Servie par le cache : ni l'état des maillons, ni une réservation.
+    assert magasin.lectures == lectures_de_l_etat
+    assert len(magasin.reserves_de_maillon) == 1
+    trace = magasin.traces[-1]
+    assert (trace.cached, trace.attempts, trace.cost_microusd, trace.reserved_microusd, trace.outcome) == (
+        True,
+        0,
+        0,
+        0,
+        "ok",
+    )
+    assert (trace.requested_link, trace.served_link, trace.provider) == (premiere.link, premiere.link, "groq")
+
+
+@pytest.mark.parametrize(
+    ("schema", "entree"),
+    [
+        (
+            Plat,
+            CacheInput(prompt_version="v2", table_version="t1", normalized_input=DU_LIEN.normalized_input),
+        ),
+        (
+            Plat,
+            CacheInput(prompt_version="v1", table_version="t2", normalized_input=DU_LIEN.normalized_input),
+        ),
+        (PlatMinute, DU_LIEN),
+    ],
+    ids=["prompt", "table", "schema"],
+)
+async def test_un_prompt_une_table_ou_un_schema_changes_rappellent_le_modele(
+    schema: type[BaseModel], entree: CacheInput
+) -> None:
+    modele = lecteur()
+    le_routeur = routeur(modele, Magasin())
+    lecture = demande("lire_recette_texte")
+    servi(await le_routeur.structure(lecture, Plat, DU_LIEN))
+
+    assert not servi(await le_routeur.structure(lecture, schema, entree)).cached
+    assert len(modele.sent) == 2
+
+
+async def test_la_lecture_d_un_foyer_ne_sert_pas_un_autre() -> None:
+    modele = lecteur()
+    le_routeur = routeur(modele, Magasin())
+    servi(await le_routeur.structure(demande("lire_recette_texte"), Plat, DU_LIEN))
+
+    assert not servi(await le_routeur.structure(demande("lire_recette_texte"), Plat, DU_LIEN)).cached
+    assert len(modele.sent) == 2
+
+
+async def test_une_lecture_non_servie_n_est_pas_gardee() -> None:
+    magasin = Magasin()
+    modele = SimulatedModel(
+        {entree.link: [RefusalError()] for entree in CATALOGUE.chains["lire_recette_texte"]}
+    )
+
+    issue = await routeur(modele, magasin).structure(demande("lire_recette_texte"), Plat, DU_LIEN)
+
+    assert issue == Declined("lire_recette_texte")
+    assert magasin.lectures_gardees == {}
+
+
+async def test_une_lecture_gardee_qui_ne_suit_plus_son_schema_est_refaite() -> None:
+    magasin = Magasin()
+    lecture = demande("lire_recette_texte")
+    cle = result_key("lire_recette_texte", Plat, DU_LIEN)
+    perimee = CachedReading({"nom": "pâtes"}, result_fingerprint({"nom": "pâtes"}), QWEN, Mode.NORMAL)
+    magasin.lectures_gardees[lecture.household_id, cle] = perimee
+    modele = lecteur()
+
+    issue = servi(await routeur(modele, magasin).structure(lecture, Plat, DU_LIEN))
+
+    assert not issue.cached
+    assert len(modele.sent) == 1
+    assert magasin.lectures_gardees[lecture.household_id, cle].result == {"nom": "pâtes", "portions": 4}
+    # Même validée, la lecture hors de son schéma est celle que la relecture remplace : elle seule.
+    assert magasin.remplacees == [perimee.fingerprint]
+
+
+async def test_une_tache_sans_cache_de_resultat_refuse_une_entree_de_cache() -> None:
+    magasin = Magasin()
+    modele = lecteur()
+
+    with pytest.raises(ValueError, match="aider"):
+        await routeur(modele, magasin).structure(demande("aider"), Plat, DU_LIEN)
+
+    assert (magasin.lectures, modele.sent, magasin.traces) == (0, [], [])
+
+
+async def test_sans_entree_de_cache_rien_n_est_lu_ni_garde() -> None:
+    magasin = Magasin()
+
+    issue = servi(await routeur(lecteur(), magasin).structure(demande("lire_recette_texte"), Plat))
+
+    assert (issue.cached, issue.cache_token, magasin.lectures_gardees) == (False, None, {})
+
+
+async def test_valider_une_lecture_designe_celle_qui_a_ete_rendue() -> None:
+    magasin = Magasin()
+    lecture = demande("lire_recette_texte")
+    le_routeur = routeur(lecteur(), magasin)
+    jeton = servi(await le_routeur.structure(lecture, Plat, DU_LIEN)).cache_token
+    assert jeton is not None
+    assert magasin.remplacees == [None]
+
+    assert await le_routeur.validate_cached(lecture.household_id, lecture.person_id, jeton)
+    assert magasin.validations == [(lecture.household_id, lecture.person_id, jeton)]

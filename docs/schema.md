@@ -533,3 +533,14 @@ illisible) et celles des lignes datées demandées qui sont posées à une date 
 `private.ia_maillon_retablit(maillon)` remet à `ok` un maillon dont le repos ou l'épuisement est échu ;
 `private.ia_solde_nul()` met le solde prépayé à zéro sur un `402`. Les trois à `popote_api` seul. Le détail :
 [ia.md](ia.md#le-routeur).
+
+## Le cache de résultats de l'assistant (migration 0314, plan 0.5 IA I17c)
+
+`ia_cache_resultat (household_id, cle, person_id, tache, maillon, mode, resultat, empreinte, cree_le,
+valide_le, expire_le)` : une lecture déterministe rendue par le modèle, par foyer et par clé SHA-256 (jamais
+l'entrée : ni page, ni image, ni texte) ; 10 minutes, 30 jours une fois validée (au nom de qui valide, et
+seulement si `empreinte` est celle de la lecture vue). Clés étrangères
+vers le foyer et la personne en cascade ; `private.efface_ia_cache(personne)` pour le départ ;
+`private.ia_cache_purge()` chaque heure (pg_cron). Aucun droit de table, RLS forcée ; `private.ia_cache_lit`,
+`ia_cache_garde` et `ia_cache_valide` à `popote_api` seul, qui vérifient l'appartenance au foyer. Le détail :
+[ia.md](ia.md#le-cache-de-résultats).

@@ -91,6 +91,21 @@ def test_chaque_tache_du_routeur_a_sa_chaine(configuration: LlmConfig) -> None:
     assert set(configuration.chains) == TACHES_DU_ROUTEUR
 
 
+def test_la_dictee_les_reponses_et_le_repas_dit_ne_gardent_jamais_leur_lecture(
+    configuration: LlmConfig,
+) -> None:
+    gardees = {nom for nom, tache in configuration.tasks.items() if tache.result_cache}
+
+    assert gardees.isdisjoint({"transcrire", "repondre_directe", "repondre_outils", "repas_dit"})
+    assert {
+        "lire_recette_texte",
+        "lire_recette_photo",
+        "lire_ticket",
+        "lire_etiquette",
+        "lire_frigo",
+    } <= gardees
+
+
 def test_aucun_maillon_n_est_admis_avant_les_rapports(configuration: LlmConfig) -> None:
     assert all(configuration.admitted_chain(tache) == () for tache in TACHES_DU_ROUTEUR)
 
