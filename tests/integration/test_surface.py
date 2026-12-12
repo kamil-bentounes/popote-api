@@ -562,9 +562,23 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "public.cuisiner_recettes(text, text[], jsonb, integer)": {"authenticated"},
+    "public.cuisiner_supprime_une_recette(uuid, integer)": {"authenticated"},
+    "public.cuisiner_cree_une_session(uuid, integer, date, boolean)": {"authenticated"},
+    "public.cuisiner_regle_la_session(uuid, integer, integer, date)": {"authenticated"},
+    "public.cuisiner_annule_la_session(uuid)": {"authenticated"},
+    "public.cuisiner_retient_une_recette(uuid, uuid, uuid, integer)": {"authenticated"},
+    "public.cuisiner_regle_les_parts(uuid, integer, uuid, integer)": {"authenticated"},
+    "public.cuisiner_retire_une_recette(uuid, integer, uuid)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
+    "private.cuisiner_statut_de_session(text, uuid)": set(),
+    "private.cuisiner_derniere_activite(timestamp with time zone)": set(),
+    "private.cuisiner_libere_les_besoins(uuid)": set(),
+    "private.cuisiner_besoins_couverts(uuid)": set(),
+    "private.cuisiner_recalcule_l_etat(uuid)": set(),
+    "private.cuisiner_menu_change(uuid)": set(),
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
@@ -612,6 +626,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
+    "private.ia_nom_du_repas(text)": {"authenticated"},
+    "private.ia_jour_lisible(date)": {"authenticated"},
+    "public.ia_lit_ma_journee(date)": {"authenticated"},
+    "public.ia_lit_la_semaine(date)": {"authenticated"},
+    "public.ia_lit_contexte()": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
