@@ -906,6 +906,27 @@ def _push_essai_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _preferences_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": True}, "device": {"hands_free": False}}
+
+
+def _preferences_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre lit les siennes, jamais celles de `moi` (qui a allumé « Popote parle »).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": False}, "device": {"hands_free": False}}
+
+
+def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
+    # Route « de soi » : chacun règle la sienne ; la réponse ne nomme personne.
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == 200
+        assert (reponse.json()["key"], reponse.json()["enabled"]) == (cle, False)
+        assert str(monde.moi.id) not in reponse.text
+
+    return verifie
+
+
 def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     # `moi` a coupé le Budget (fixture `monde`).
     assert reponse.status_code == 200
@@ -1364,6 +1385,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_essai_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/me/preferences"): Cas(
+        lambda _: "/api/v1/me/preferences", _preferences_chez_moi, _preferences_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/preferences/speak_replies",
+        _preference_reglee("speak_replies"),
+        _preference_reglee("speak_replies"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/device-preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/device-preferences/hands_free",
+        _preference_reglee("hands_free"),
+        _preference_reglee("hands_free"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/me/push-settings"): Cas(
         lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
     ),
@@ -1611,6 +1649,9 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         " (habit_id, position, food_id, name, mode, unit_label, unit_g, usual_quantity) values"
         " (%s, 0, %s, 'Yaourt nature', 'unit', 'pot', 100, 2)",
         (habitude, aliment_du_foyer[0]),
+    )
+    fabrique.admin.execute(
+        "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
     )
     fabrique.admin.execute(
         "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
