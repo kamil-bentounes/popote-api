@@ -70,6 +70,24 @@ l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
 (`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier de `main`).
 
+## Le protocole des modèles et le prix
+
+`ia/adaptateurs/base.py` est ce que le routeur sait d'un modèle, sans aucun SDK : l'appel (`Call`, en blocs
+neutres : texte, appel et résultat d'outil), le résultat (maillon servi, blocs, usage normalisé : entrée hors
+cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` (`stream`, `structure`,
+`transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
+message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
+`refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
+sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
+refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
+les seuls champs `ia_*` du journal, sans contenu.
+
+`ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
+le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
+pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
+estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
+
 ## Ce qui ne sort pas
 
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
