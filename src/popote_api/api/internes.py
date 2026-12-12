@@ -27,6 +27,7 @@ from starlette.requests import ClientDisconnect
 from popote_api.config import Settings
 from popote_api.errors import Probleme
 from popote_api.security import signature
+from popote_api.security.departs import traite_les_departs
 from popote_api.security.signature import RaisonDeRefus, SignatureRefusee
 from popote_api.security.suppressions import termine_les_suppressions
 
@@ -116,3 +117,23 @@ async def termine_les_suppressions_de_compte(request: Request) -> dict[str, int]
     """
     bilan = await termine_les_suppressions(request.app.state.base, request.app.state.auth_admin)
     return {"deleted": bilan.supprimes, "failed": bilan.en_echec}
+
+
+@router.post("/departures/processing")
+async def traite_les_departs_du_jour(request: Request) -> dict[str, int | bool]:
+    """La passe quotidienne des départs (`security/departs.py`). Le corps, `{}` chez `pg_net`, est ignoré.
+
+    Idempotente : l'état se relit en base, et rejouer la passe ne fait rien de plus. La réponse ne porte que
+    des nombres et le drapeau d'effacement, jamais un identifiant ni une adresse.
+    """
+    etat = request.app.state
+    bilan = await traite_les_departs(etat.base, etat.auth_admin, etat.mails)
+    return {
+        "reminders_sent": bilan.rappels,
+        "accounts_erased": bilan.effacements,
+        "remaining": bilan.restants,
+        "abandoned": bilan.abandonnes,
+        "dropped": bilan.ecartes,
+        "armed": bilan.arme,
+        "due": bilan.echus,
+    }

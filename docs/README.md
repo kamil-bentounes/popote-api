@@ -7,6 +7,7 @@
 | [`schema.md`](schema.md) | Modèle de données et règles d'isolation |
 | [`ingestion.md`](ingestion.md) | Remplir le catalogue de recettes |
 | [`llm.md`](llm.md) | Quel modèle, où, ce qu'il voit, ce qu'il coûte |
+| [`ia.md`](ia.md) | L'assistant de la 0.5 : les clés des modèles, ce qui ne sort pas, les licences |
 | [`prix.md`](prix.md) | Le ticket de caisse, le rapprochement, les prix appris |
 | [`suivi.md`](suivi.md) | Le tableau de bord : jours non renseignés, deux graphiques, budget |
 | [`prompts.md`](prompts.md) | Les prompts, le schéma strict, la lecture de photo |

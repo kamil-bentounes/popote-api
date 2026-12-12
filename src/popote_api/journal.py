@@ -26,7 +26,24 @@ journal_acces = logging.getLogger("popote_api.acces")
 # Les seuls champs `extra` qui sortent : tout autre est écarté, pour qu'une valeur ne passe pas par mégarde.
 CHAMPS_AUTORISES = ("method", "route", "status", "duration_ms")
 SANS_ROUTE = "(aucune)"
+MESSAGE_RETIRE = "(message retiré : formé sans modèle)"
 _MARQUE = "_popote_journal"
+# Les journaux des SDK de modèles et de ce qui les porte : à `debug`, ils écrivent le corps des requêtes
+# (consignes, données du foyer) et des réponses ; `httpx` écrit chaque requête à `info`, adresse comprise, et
+# celle de l'API des mots de passe divulgués porte la plage SHA-1 du mot de passe.
+JOURNAUX_REDUITS = (
+    "google_genai",
+    "google.genai",
+    "groq",
+    "cloudflare",
+    "anthropic",
+    "httpx",
+    "httpx2",
+    "httpcore",
+    "langgraph",
+    "langsmith",
+    "langchain_core",
+)
 
 
 # Les identifiants de corrélation que chaque ligne porte, et la `ContextVar` d'où ils viennent.
@@ -92,17 +109,37 @@ class Formateur(logging.Formatter):
         return json.dumps({k: v for k, v in corps.items() if v is not None}, ensure_ascii=False)
 
 
+class Reduction(logging.Filter):
+    """Ne laisse passer de `JOURNAUX_REDUITS` que les avertissements, réduits au modèle du message.
+
+    Leur niveau est relevé à `WARNING`, mais un diagnostic peut le rabaisser : ce filtre, posé sur notre
+    gestionnaire, vaut aussi pour leurs enfants. Le modèle s'arrête au premier `%`, sans ses arguments. Un
+    message sans arguments a pu être formé avant l'appel (langgraph et google-genai écrivent des f-strings,
+    l'état du graphe dedans) : rien ne le distingue d'un texte fixe, il est retiré.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not any(record.name == nom or record.name.startswith(f"{nom}.") for nom in JOURNAUX_REDUITS):
+            return True
+        if record.levelno < logging.WARNING:
+            return False
+        record.msg = str(record.msg).partition("%")[0].rstrip(" :") if record.args else MESSAGE_RETIRE
+        record.args = None
+        return True
+
+
 def configure(flux: TextIO | None = None) -> None:
     """Remplace la configuration d'uvicorn et la racine par le journal JSON. Idempotente.
 
     Uvicorn configure ses journaux avant d'appeler la fabrique, avec son format texte : on lui retire ses
     gestionnaires, et ses lignes passent par la racine. Son journal d'accès, qui écrit le chemin brut et
-    l'adresse IP, est éteint (`--no-access-log` aussi, au lancement), et celui de `httpx` est réduit aux
-    avertissements. Seuls nos propres gestionnaires
-    sont retirés de la racine : ceux d'un autre outil restent.
+    l'adresse IP, est éteint (`--no-access-log` aussi, au lancement), et ceux des SDK de modèles et de
+    `httpx` sont réduits (`Reduction`). Seuls nos propres gestionnaires sont retirés de la racine : ceux d'un
+    autre outil restent.
     """
     gestionnaire = logging.StreamHandler(flux or sys.stdout)
     gestionnaire.setFormatter(Formateur())
+    gestionnaire.addFilter(Reduction())
     setattr(gestionnaire, _MARQUE, True)
     racine = logging.getLogger()
     for ancien in [h for h in racine.handlers if getattr(h, _MARQUE, False)]:
@@ -115,10 +152,9 @@ def configure(flux: TextIO | None = None) -> None:
         logger.propagate = True
         logger.setLevel(logging.NOTSET)
     logging.getLogger("uvicorn.access").disabled = True
-    # httpx écrit chaque requête à INFO, adresse comprise : celle de l'API des mots de passe divulgués
-    # porte la plage SHA-1 du mot de passe. Le silence ne dépend donc pas de l'import de `infra.fuites`.
-    # `httpcore` (son transport) trace l'hôte et le port à DEBUG : fermé aussi, adresse de push comprise.
-    for nom in ("httpx", "httpcore"):
+    # Le silence ne dépend pas de l'import d'un module (`infra.fuites` relève aussi `httpx`) ; `httpcore`
+    # trace l'hôte et le port à DEBUG, adresse de push comprise.
+    for nom in JOURNAUX_REDUITS:
         logging.getLogger(nom).setLevel(logging.WARNING)
 
 

@@ -189,3 +189,21 @@ vert) : une archive chiffrée de 2,2 Mo déposée dans `popote-sauvegardes-essai
 Supabase neuve dans le runner, fichiers des seaux redéposés, **chaque** compte de table égal à celui du
 manifeste. La sauvegarde de la prod part chaque nuit à 02:30 UTC ; sa restauration se fait à la main, chaque
 trimestre, avec la clé de Kamil (`docs/exploitation.md`).
+
+## Preuve 0.4ter F3a : la copie des données d'une personne
+
+Date : 11/12/2026, sur une pile Supabase locale. `private.export_de_la_personne` sur un foyer semé sur trois ans
+(30 charges, leurs lignes et parts de 36 mois, quatre saisies par ligne, trois repas par jour pour deux
+personnes : plus de 8 000 lignes copiées) : **0,21 à 0,26 s** sur trois passages, pour un seuil de 5 s (le
+départ entier, F3b, doit tenir en 15 s sous le délai de 20 s de sa transaction). Le test échoue au-delà :
+`tests/integration/test_export_de_la_personne.py::test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes`.
+Rejouer : `uv run pytest tests/integration/test_export_de_la_personne.py -k trois_ans --durations=1`.
+
+## Preuve 0.4ter F3b : le départ du foyer
+
+Date : 11/12/2026, sur une pile Supabase locale. `public.quitte_le_foyer()` sur le même foyer de trois ans (plus de
+8 000 lignes copiées, verrous, révocation des liens, sortie du foyer, mail et journal) : **0,63 à 1,04 s** sur
+trois passages, pour un seuil de 15 s sous le délai de 20 s de sa transaction. Le test échoue au-delà :
+`tests/integration/test_quitter_le_foyer_sql.py::TestQuitterLeFoyer::test_le_depart_d_un_foyer_de_trois_ans_prend_moins_de_quinze_secondes`.
+Rejouer : `uv run pytest tests/integration/test_quitter_le_foyer_sql.py -k quinze --durations=1` (la durée affichée
+compte aussi la graine).
