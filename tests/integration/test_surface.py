@@ -36,6 +36,7 @@ TABLES = [
     "public.person_setting",
     "private.retenu_genre",
     "private.retenu_oubli",
+    "private.export_tables",
 ]
 
 I7 = ", integer" * 7
@@ -150,6 +151,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_sortie()": {"authenticated"},
     "public.mon_export_compte()": {"authenticated"},
     "public.mon_export_index()": {"authenticated"},
+    "private.inscrit_a_export(regclass, text, name[], text)": set(),
+    "private.requete_d_export(text, integer)": {"authenticated"},
+    "private.comptes_d_export()": {"authenticated"},
+    "public.mon_export_table(text, text, integer)": {"authenticated"},
+    "public.mon_export_index_du_foyer()": {"authenticated"},
+    "public.mon_export_reglages()": {"authenticated"},
     "private.tg_profil_avant_deplacement()": set(),
     "private.tg_profil_avant_insertion()": set(),
     "private.tg_profil_avant_suppression()": set(),
