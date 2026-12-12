@@ -7,6 +7,10 @@ la ligne dans un autre rayon (`public.cuisiner_change_le_rayon`, 0376). Un geste
 clé d'idempotence : le rejouer rend `already_done`. La réponse porte la liste, que l'écran affiche sans la
 relire.
 
+`DELETE /api/v1/shopping-lines/{line_key}` retire la ligne (`public.cuisiner_retire_une_ligne`, 0377) ; un
+article qu'une recette demande ne se retire pas, la réponse nomme ces recettes. `PUT …/recurring` pose ou
+enlève « Le remettre à chaque fois » (`public.cuisiner_remet_a_chaque_fois`, 0377).
+
 `POST /api/v1/shopping-lines` ajoute un article (`public.cuisiner_ajoute_un_article`, 0376) : il crée, donc
 il porte une clé d'idempotence, et rend un accusé (la réponse gardée est bornée), pas la liste.
 """
@@ -26,6 +30,10 @@ from popote_api.schemas.shopping_list import (
     CheckedLine,
     MovedLine,
     NewItem,
+    RecurringChange,
+    RecurringLine,
+    Removal,
+    RemovedLine,
     StaleLine,
     TakenChange,
     UncheckedLine,
@@ -40,6 +48,17 @@ ADD: Final[LiteralString] = "select public.cuisiner_ajoute_un_article(%s, %s, %s
 CHECK: Final[LiteralString] = "select public.cuisiner_coche(%s, %s, %s) as result"
 UNCHECK: Final[LiteralString] = "select public.cuisiner_decoche(%s, %s) as result"
 MOVE: Final[LiteralString] = "select public.cuisiner_change_le_rayon(%s, %s, %s) as result"
+REMOVE: Final[LiteralString] = "select public.cuisiner_retire_une_ligne(%s, %s) as result"
+MARK_RECURRING: Final[LiteralString] = "select public.cuisiner_remet_a_chaque_fois(%s, %s, %s) as result"
+REMOVAL_OUTCOMES: Final[dict[str, Removal]] = {
+    "ok": "removed",
+    "already_done": "already_done",
+    "remove_recipe": "remove_recipe",
+}
+REFUSALS: Final = {
+    "ligne_changee": "Cette ligne a changé depuis que tu as lu la liste : voici la liste à jour.",
+    "pas_a_la_main": "Seul un article ajouté à la main revient à chaque fois : voici la liste à jour.",
+}
 VERSION_HEADER: Final = {"ETag": {"description": "La version de la ligne.", "schema": {"type": "string"}}}
 
 LineKey = Annotated[str, Path(pattern=LINE_KEY_PATTERN, description="La `line_key` lue sur la liste.")]
@@ -175,9 +194,70 @@ async def move_shopping_line(
     )
 
 
+@router.delete(
+    "/{line_key}",
+    operation_id="remove_shopping_line",
+    summary="Retirer une ligne de la liste",
+    description=(
+        "Retire l'article de la liste, coché ou non ; il n'est plus « Toujours ». Un article qu'une recette "
+        "du menu demande ne se retire pas : `200` `remove_recipe` nomme ces recettes, à retirer du menu. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "Une ligne qui n'est plus sur la liste rend `200` `already_done` quelle que soit la version ; une "
+        "version périmée : `409 ligne_changee` avec la liste à jour."
+    ),
+    response_model=RemovedLine,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        409: {"model": StaleLine, "description": "La ligne a changé (`shopping_list`)."},
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def remove_shopping_line(request: Request, member: PersonneDuFoyer, line_key: LineKey) -> RemovedLine:
+    result = await _gesture(member, REMOVE, (line_key, exige_une_version(request)))
+    return RemovedLine(
+        outcome=REMOVAL_OUTCOMES[result["status"]],
+        recipes=result.get("recipes", []),
+        shopping_list=await read_shopping_list(member),
+    )
+
+
+@router.put(
+    "/{line_key}/recurring",
+    operation_id="mark_shopping_line_recurring",
+    summary="Remettre un article à chaque fois",
+    description=(
+        "« Toujours » : coché, l'article revient à acheter 7 jours plus tard, tant qu'on ne l'enlève pas. "
+        "Seul un article ajouté à la main l'accepte (`409 pas_a_la_main`). "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste. La valeur qu\'elle a déjà '
+        "rend `200` `already_done` quelle que soit la version ; une version périmée ou une ligne qui n'est "
+        "plus sur la liste : `409 ligne_changee` avec la liste à jour."
+    ),
+    response_model=RecurringLine,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": VERSION_HEADER},
+        409: {
+            "model": StaleLine,
+            "description": "La ligne a changé (`ligne_changee`) ou n'est pas un article ajouté à la main "
+            "(`pas_a_la_main`) ; la liste à jour dans `shopping_list`.",
+        },
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def mark_shopping_line_recurring(
+    request: Request, response: Response, member: PersonneDuFoyer, line_key: LineKey, change: RecurringChange
+) -> RecurringLine:
+    result = await _gesture(member, MARK_RECURRING, (line_key, change.recurring, exige_une_version(request)))
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return RecurringLine(
+        outcome="set" if result["status"] == "ok" else "already_done",
+        shopping_list=await read_shopping_list(member),
+    )
+
+
 async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[object, ...]) -> dict[str, Any]:
-    """Joue le geste en base ; rend son résultat s'il a eu lieu (`ok`, ou `replay` : le même geste renvoyé)
-    ou l'était déjà (`already_done`).
+    """Joue le geste en base ; rend son résultat s'il a eu lieu (`ok`, ou `replay` : le même geste renvoyé),
+    l'était déjà (`already_done`) ou revient à retirer des recettes (`remove_recipe`).
     """
     curseur = member.personne.curseur
     await curseur.execute(query, params)
@@ -185,14 +265,14 @@ async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[ob
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result: dict[str, Any] = row["result"]
     match result["status"]:
-        case "ok" | "replay" | "already_done":
+        case "ok" | "replay" | "already_done" | "remove_recipe":
             return result
-        case "ligne_changee":
+        case "ligne_changee" | "pas_a_la_main" as refusal:
             shopping_list = await read_shopping_list(member)
             raise Probleme(
                 409,
-                "ligne_changee",
-                "Cette ligne a changé depuis que tu as lu la liste : voici la liste à jour.",
+                refusal,
+                REFUSALS[refusal],
                 extensions={"shopping_list": shopping_list.model_dump(mode="json", by_alias=True)},
             )
         case "aucun_foyer":

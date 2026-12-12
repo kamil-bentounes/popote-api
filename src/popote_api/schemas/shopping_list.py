@@ -212,6 +212,39 @@ class MovedLine(Sortie):
 
 
 class StaleLine(ProblemDetails, Sortie):
-    """Le `409 ligne_changee` : la ligne a changé depuis la lecture, la liste à jour dans `shopping_list`."""
+    """Le `409` d'un geste refusé sur une ligne (`ligne_changee`, `pas_a_la_main`), la liste à jour dans
+    `shopping_list`.
+    """
 
+    shopping_list: ShoppingList
+
+
+class RecipeToRemove(Sortie):
+    session_id: UUID
+    recipe_id: UUID
+    title: str | None = Field(description="Le titre que la session a copié ; nul s'il ne l'a pas été.")
+
+
+Removal = Literal["removed", "already_done", "remove_recipe"]
+
+
+class RemovedLine(Sortie):
+    outcome: Removal = Field(
+        description="`already_done` : la ligne n'était plus sur la liste ; `remove_recipe` : des recettes du "
+        "menu demandent l'article, c'est elles qu'il faut retirer ; rien n'a changé dans ces deux cas."
+    )
+    recipes: list[RecipeToRemove] = Field(
+        description="Pour `remove_recipe`, les recettes qui demandent l'article ; vide sinon."
+    )
+    shopping_list: ShoppingList
+
+
+class RecurringChange(Entree):
+    recurring: bool = Field(strict=True, description="« Le remettre à chaque fois » posé ou enlevé.")
+
+
+class RecurringLine(Sortie):
+    outcome: Literal["set", "already_done"] = Field(
+        description="`already_done` : la ligne l'était déjà, ou ne l'était pas ; rien n'a changé."
+    )
     shopping_list: ShoppingList
