@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from popote_api.api.budget_mise_en_place import IMPOSSIBLES, REFUS, _refuse
+from popote_api.api.budget_suggestions import REFUS_DES_SUGGESTIONS, _refus
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "supabase" / "migrations"
 FONCTIONS = (
@@ -63,3 +64,35 @@ def test_un_statut_que_les_routes_ne_peuvent_pas_provoquer_est_une_faute_de_prog
 ) -> None:
     with pytest.raises(RuntimeError):
         _refuse({"status": statut})
+
+
+# Les fonctions des quatre routes des suggestions ; `budget_note_une_avance` relève de la route des avances.
+SUGGESTIONS = re.compile(
+    r"create function public\.budget_(?:propose_une_charge_perso|valide_une_suggestion|ecarte_une_suggestion"
+    r"|repond_pour_le_foyer)\(.*?end \$\$",
+    re.DOTALL,
+)
+# Les routes ne passent jamais d'identifiant nul ni de réponse hors `yes`/`no` : une faute de programmation.
+IMPOSSIBLES_DES_SUGGESTIONS = frozenset({"parametre_invalide"})
+
+
+def statuts_des_suggestions() -> set[str]:
+    source = (MIGRATIONS / "0218_budget_perso_suggestions.sql").read_text(encoding="utf-8")
+    corps = SUGGESTIONS.findall(source)
+    assert len(corps) == 4
+    return set(re.findall(r"'status', '([a-z_]+)'", "\n".join(corps)))
+
+
+def test_chaque_statut_des_suggestions_a_sa_traduction() -> None:
+    connus = REFUS_DES_SUGGESTIONS.keys() | REFUS.keys() | {"ok"} | IMPOSSIBLES_DES_SUGGESTIONS
+    assert statuts_des_suggestions() - connus == set()
+
+
+def test_une_traduction_des_suggestions_vise_un_statut_de_la_base() -> None:
+    assert set(REFUS_DES_SUGGESTIONS) - statuts_des_suggestions() == set()
+
+
+@pytest.mark.parametrize("statut", sorted(IMPOSSIBLES_DES_SUGGESTIONS))
+def test_un_parametre_invalide_des_suggestions_est_une_faute_de_programmation(statut: str) -> None:
+    with pytest.raises(RuntimeError):
+        _refus({"status": statut})

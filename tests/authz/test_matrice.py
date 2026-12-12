@@ -67,6 +67,8 @@ class Monde:
     charge: UUID  # une charge du budget de son foyer
     regle: UUID  # une règle retenue de son foyer
     operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
+    perso: UUID  # un débit « Pas prévu » du compte perso de `moi`
+    suggestion: UUID  # une suggestion de charge ouverte sur `perso`
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
@@ -295,7 +297,7 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
 
 def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.operation)]
+    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.perso), str(monde.operation)]
 
 
 def _mon_compte_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -417,6 +419,35 @@ def _budget_place_posee(monde: Monde, reponse: httpx.Response) -> None:
 def _budget_revenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["seat_id"] == str(monde.place)
+
+
+def _suggestion_deja_proposee(monde: Monde, reponse: httpx.Response) -> None:
+    # Une suggestion par opération : celle qui existe revient, sous un autre identifiant client.
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["operation_id"]) == (str(monde.suggestion), str(monde.perso))
+
+
+def _suggestion_validee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["suggestion"]["id"] == str(monde.suggestion)
+    assert reponse.json()["operation"]["id"] == str(monde.perso)
+
+
+def _suggestion_ecartee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["state"] == "dismissed"
+
+
+def _suggestion_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une suggestion est à son seul titulaire : hors de lui, introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "suggestion_introuvable"
+    assert str(monde.perso) not in reponse.text
+
+
+def _reponse_pour_le_foyer_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["operation"]["id"] == str(monde.perso)
 
 
 def _budget_place_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -709,6 +740,38 @@ MATRICE: dict[tuple[str, str], Cas] = {
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("POST", "/api/v1/budget/personal-charge-suggestions"): Cas(
+        lambda _: "/api/v1/budget/personal-charge-suggestions",
+        _suggestion_deja_proposee,
+        _operation_introuvable,
+        lambda monde: {"id": str(uuid4()), "operation_id": str(monde.perso)},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/personal-charge-suggestions/{id}/validations"): Cas(
+        lambda monde: f"/api/v1/budget/personal-charge-suggestions/{monde.suggestion}/validations",
+        _suggestion_validee,
+        _suggestion_introuvable,
+        lambda _: {
+            "name": "Pharmacie",
+            "amount": {"amount_cents": 1800, "currency": "EUR"},
+            "period": "month",
+            "theme": 6,
+        },
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/personal-charge-suggestions/{id}/dismissals"): Cas(
+        lambda monde: f"/api/v1/budget/personal-charge-suggestions/{monde.suggestion}/dismissals",
+        _suggestion_ecartee,
+        _suggestion_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/household-answers"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.perso}/household-answers",
+        _reponse_pour_le_foyer_rendue,
+        _operation_introuvable,
+        lambda _: {"answer": "no"},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/budget/operation-validations"): Cas(
         lambda _: "/api/v1/budget/operation-validations",
         _operation_validee,
@@ -977,6 +1040,26 @@ def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     return operation[0]
 
 
+def _perso_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID]:
+    """Un débit « Pas prévu » du perso de `moi`, ce mois-ci, et la suggestion de charge ouverte dessus."""
+    operation = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
+        " label, dedupe_key, state, label_kind, counted_month) values (%s, 'personal', %s,"
+        " public.budget_mois_courant() + 1, -1800, 'PHARMACIE DU CENTRE', %s, 'proposed', 'unplanned',"
+        " public.budget_mois_courant()) returning id",
+        (moi.foyer_id, moi.id, uuid4().bytes * 2),
+    ).fetchone()
+    assert operation is not None
+    suggestion = fabrique.admin.execute(
+        "insert into public.budget_personal_charge_suggestion (id, household_id, owner_person_id,"
+        " operation_id, theme, suggested_code) values (gen_random_uuid(), %s, %s, %s, 6, 'pharmacy')"
+        " returning id",
+        (moi.foyer_id, moi.id, operation[0]),
+    ).fetchone()
+    assert suggestion is not None
+    return operation[0], suggestion[0]
+
+
 def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     """La banque jointe du foyer de `moi`, lue, avec son compte choisi."""
     connexion = uuid4()
@@ -1015,6 +1098,7 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    perso, suggestion = _perso_de(fabrique, moi)
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1025,6 +1109,8 @@ def monde(fabrique: Fabrique) -> Monde:
         charge=charge,
         regle=regle,
         operation=_operation_de(fabrique, moi, charge),
+        perso=perso,
+        suggestion=suggestion,
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],

@@ -142,6 +142,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "owner_person_id",
     ): "règle perso qui range les opérations de son compte perso : effacée au départ (D44), jamais copiée",
     (
+        "budget_personal_charge_suggestion",
+        "owner_person_id",
+    ): "suggestion de charge sur une opération de son perso : effacée au départ avec elle (D44), jamais"
+    " copiée",
+    (
         "budget_advance",
         "payer_seat_id",
     ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"

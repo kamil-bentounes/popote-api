@@ -1,0 +1,208 @@
+"""`/api/v1/budget/personal-charge-suggestions` et `…/household-answers` : deux questions du perso (B15, D43).
+
+« Je l'ajoute à tes charges ? » : une dépense « Pas prévu » de son perso devient une suggestion, puis,
+validée, une charge « à moi » sur laquelle l'opération et les suivantes du même libellé se rangent. « C'était
+pour le foyer ? » : `yes` rend le brouillon du bloc d'avance sans rien écrire, `no` range l'opération pour
+soi. Le titulaire seul répond ; les fonctions SQL (0218) décident sous le verrou du foyer, ce module traduit.
+"""
+
+from typing import Any, Final, LiteralString
+from uuid import UUID
+
+from fastapi import APIRouter, Response
+
+from popote_api.api.budget_mise_en_place import PersonneDuBudget, _appelle, _refus_de_charge
+from popote_api.api.budget_operations import REFUS_DU_RANGEMENT, _lit_une_operation
+from popote_api.domain.budget.catalogue import pastille
+from popote_api.errors import Probleme, reponses_erreur
+from popote_api.formats import Montant
+from popote_api.infra.db import Curseur
+from popote_api.schemas.budget_mise_en_place import Charge, ProblemeChargeExistante
+from popote_api.schemas.budget_suggestions import (
+    BrouillonDAvance,
+    ChargeDeLaSuggestion,
+    ReponsePourLeFoyer,
+    ReponseRendue,
+    Suggestion,
+    SuggestionDemandee,
+    SuggestionValidee,
+)
+from popote_api.security.idempotence import RouteIdempotente
+
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+
+PROPOSE: Final[LiteralString] = (
+    "select public.budget_propose_une_charge_perso(%s::uuid, %s::uuid) as resultat"
+)
+VALIDE: Final[LiteralString] = (
+    "select public.budget_valide_une_suggestion(%s::uuid, %s::text, %s::bigint, %s::text, %s::smallint,"
+    " %s::smallint) as resultat"
+)
+ECARTE: Final[LiteralString] = "select public.budget_ecarte_une_suggestion(%s::uuid) as resultat"
+REPOND: Final[LiteralString] = "select public.budget_repond_pour_le_foyer(%s::uuid, %s::text) as resultat"
+# Sous la RLS : seul le titulaire lit ses suggestions.
+LIT_UNE_SUGGESTION: Final[LiteralString] = (
+    "select id, operation_id, state, theme, suggested_code, charge_id"
+    " from public.budget_personal_charge_suggestion where id = %s"
+)
+
+# Les refus propres aux deux questions ; ceux de la charge posée suivent la mise en place.
+REFUS_DES_SUGGESTIONS: Final[dict[str, tuple[int, str, str]]] = {
+    "introuvable": REFUS_DU_RANGEMENT["introuvable"],
+    "compte_d_un_autre": REFUS_DU_RANGEMENT["compte_d_un_autre"],
+    "mois_clos": REFUS_DU_RANGEMENT["mois_clos"],
+    "etiquette_hors_liste": REFUS_DU_RANGEMENT["etiquette_hors_liste"],
+    "trop_de_regles": REFUS_DU_RANGEMENT["trop_de_regles"],
+    "hors_pas_prevu": (
+        409,
+        "hors_pas_prevu",
+        "Seule une dépense « Pas prévu » de ton compte perso devient une charge.",
+    ),
+    "suggestion_introuvable": (404, "suggestion_introuvable", "Cette suggestion n'existe pas."),
+    "suggestion_close": (409, "suggestion_close", "Cette suggestion est déjà validée ou écartée."),
+    "already_for_household": (
+        409,
+        "deja_pour_le_foyer",
+        "Cette dépense est déjà notée pour le foyer : son avance existe.",
+    ),
+}
+
+
+def _refus(resultat: dict[str, Any]) -> Probleme:
+    statut = resultat["status"]
+    if statut in REFUS_DES_SUGGESTIONS:
+        return Probleme(*REFUS_DES_SUGGESTIONS[statut])
+    return _refus_de_charge(resultat)
+
+
+async def _lit_une_suggestion(curseur: Curseur, suggestion_id: UUID) -> Suggestion:
+    await curseur.execute(LIT_UNE_SUGGESTION, (suggestion_id,))
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # la base vient de la rendre à son titulaire, sous le verrou du foyer
+    du_catalogue = pastille(ligne["suggested_code"]) if ligne["suggested_code"] else None
+    return Suggestion(
+        id=ligne["id"],
+        operation_id=ligne["operation_id"],
+        state=ligne["state"],
+        theme=ligne["theme"],
+        suggested_code=ligne["suggested_code"],
+        suggested_name=du_catalogue.label if du_catalogue else None,
+        charge_id=ligne["charge_id"],
+    )
+
+
+@router.post(
+    "/personal-charge-suggestions",
+    operation_id="create_budget_personal_charge_suggestion",
+    summary="« Je l'ajoute à tes charges ? » : suggérer une charge pour une dépense « Pas prévu »",
+    description=(
+        "Pour un débit « Pas prévu » de ton compte perso (`409 hors_pas_prevu` sinon), par toi seul "
+        "(`403 compte_d_un_autre`). Le thème et le nom viennent de l'enseigne reconnue au catalogue, jamais "
+        "du libellé de la banque ; inconnue : tout est nul (« À nommer »). Rien d'autre n'est écrit avant "
+        "la validation. Une suggestion par opération : `200` rend celle qui existe."
+    ),
+    status_code=201,
+    response_model=Suggestion,
+    responses={
+        200: {"model": Suggestion, "description": "Cette opération a déjà sa suggestion."},
+        **reponses_erreur(403, 404, 409, 422),
+    },
+)
+async def propose_une_charge(
+    corps: SuggestionDemandee, response: Response, personne: PersonneDuBudget
+) -> Suggestion:
+    resultat = await _appelle(personne, PROPOSE, (corps.id, corps.operation_id))
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    if not resultat["created"]:
+        response.status_code = 200
+    return await _lit_une_suggestion(personne.curseur, resultat["id"])
+
+
+@router.post(
+    "/personal-charge-suggestions/{id}/validations",
+    operation_id="validate_budget_personal_charge_suggestion",
+    summary="Valider la suggestion : la charge « à moi », sa règle et l'opération rangée dessus",
+    description=(
+        "D'un bloc : la charge (un poste de ta place, posé comme `POST /budget/charges`), la règle perso du "
+        "libellé (l'opération suivante du même libellé se range dessus) et l'opération validée sur elle "
+        "(`409 trop_de_regles` au-delà de 500 règles : rien n'est écrit). Une charge du même nom et du même "
+        "montant est reprise ; d'un autre montant, `409 charge_existe` avec elle. Rejouée : la même charge."
+    ),
+    response_model=SuggestionValidee,
+    responses={
+        409: {
+            "model": ProblemeChargeExistante,
+            "description": "Autre montant (`charge_existe`), suggestion close, ou déjà pour le foyer.",
+        },
+        **reponses_erreur(403, 404, 422),
+    },
+)
+async def valide_une_suggestion(
+    id: UUID, corps: ChargeDeLaSuggestion, personne: PersonneDuBudget
+) -> SuggestionValidee:
+    resultat = await _appelle(
+        personne,
+        VALIDE,
+        (id, corps.name, corps.amount.amount_cents, corps.period, corps.theme, corps.due_month),
+    )
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    suggestion = await _lit_une_suggestion(personne.curseur, id)
+    return SuggestionValidee(
+        suggestion=suggestion,
+        charge=Charge.depuis_la_base(resultat["charge"]),
+        operation=await _lit_une_operation(personne.curseur, suggestion.operation_id),
+    )
+
+
+@router.post(
+    "/personal-charge-suggestions/{id}/dismissals",
+    operation_id="dismiss_budget_personal_charge_suggestion",
+    summary="« Non, juste cette fois » : écarter la suggestion",
+    description=(
+        "La suggestion se clôt ; l'opération reste « Pas prévu » et la suivante du même libellé sera de "
+        "nouveau suggérée. Rejouée : la même réponse ; déjà validée : `409 suggestion_close`."
+    ),
+    response_model=Suggestion,
+    responses=reponses_erreur(403, 404, 409),
+)
+async def ecarte_une_suggestion(id: UUID, personne: PersonneDuBudget) -> Suggestion:
+    resultat = await _appelle(personne, ECARTE, (id,))
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    return await _lit_une_suggestion(personne.curseur, id)
+
+
+@router.post(
+    "/operations/{id}/household-answers",
+    operation_id="answer_budget_operation_for_household",
+    summary="« C'était pour le foyer ? » : répondre pour un débit de son perso",
+    description=(
+        "`yes` n'écrit rien : il rend le brouillon du bloc d'avance (la charge du foyer que le libellé "
+        "évoque, le montant, le jour, ta place). `no` range l'opération sur une charge « à moi » que son "
+        "libellé désigne, sinon « Pas prévu ». Un débit de ton perso seulement (`422 etiquette_hors_liste` "
+        "pour un crédit), par toi seul ; déjà pour le foyer : `409 deja_pour_le_foyer`."
+    ),
+    response_model=ReponseRendue,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def repond_pour_le_foyer(
+    id: UUID, corps: ReponsePourLeFoyer, personne: PersonneDuBudget
+) -> ReponseRendue:
+    resultat = await _appelle(personne, REPOND, (id, corps.answer))
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    brouillon = resultat.get("advance_draft")
+    return ReponseRendue(
+        operation=await _lit_une_operation(personne.curseur, id),
+        advance_draft=BrouillonDAvance(
+            charge_id=brouillon["charge_id"],
+            kind=brouillon["kind"],
+            amount=Montant(amount_cents=brouillon["amount_cents"], currency="EUR"),
+            incurred_on=brouillon["incurred_on"],
+            payer_seat_id=brouillon["payer_seat_id"],
+        )
+        if brouillon
+        else None,
+    )
