@@ -29,6 +29,21 @@ les déclencheurs ; `version` monte d'un à chaque changement de la ligne, jamai
 écrite par un client ; `reservation_seq` monte quand la part est posée sur une
 case ou la quitte. `expires_at` reste celui de l'ancienne appli.
 
+Depuis 0271, une case (`meal_slot`) porte sa `version`, qui ne monte que si la
+ligne change ; `extras_seq` monte quand un de ses extras est posé, changé, retiré
+ou déplacé (un extra déplacé fait monter ses deux cases). `away` (« pas là ») est
+une prévision, jamais une note, et `catchup_skipped` éteint la carte de
+rattrapage : l'une et l'autre retombent à faux dès que la part ou l'état
+changent. `set_by` dit qui a posé la case. Six tables neuves, lues par leur
+propriétaire et écrites seulement par fonction (RLS forcée, `select` seul pour
+`authenticated`) : `meal_fill_setting` (les repas qu'une personne remplit),
+`placement_state` (la bascule des parts « neuves », par foyer), `week_operation`
+(l'unité du rejeu : un identifiant client et l'empreinte du contenu),
+`part_fate_pending` (« Et ta part ? » en attente, au foyer), `day_not_noted`
+(« Je ne note pas ce jour », à la personne) et `portion_taken_notice` (« Sam a
+mangé ta part », à celui qui perd son repas). `export_my_data` les rend toutes,
+sans l'empreinte.
+
 `recipe_nutrition` fait exception à la traçabilité : elle n'a ni
 `edited_by_household_id` ni garde de classe B, donc une correction des macros du
 catalogue mutualisé y reste anonyme (0039).
@@ -177,6 +192,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_shopping_check` / `tg_shopping_check_apres` | Cocher = rang + ordre des rayons appris + entrée à l'inventaire + habitude retenue. **En base**, parce que deux téléphones cochent la même liste. Pas d’entrée à l’inventaire pour le non-alimentaire : rayons Entretien et Hygiène (0117) ; « Autre », rayon par défaut des libellés inconnus, se range. Pas de fusion avec une ligne de stock existante : décocher défait exactement ce que cocher a fait, par `shopping_item_id`. |
 | `tg_session_task_duree` / `_mesure` | La durée réelle est mesurée entre « je prends » et « c'est fait », jamais demandée. Alimente `duration_observation`. |
 | `tg_meal_slot_consomme` | Une case passée à « mangé » consomme sa barquette. |
+| `private.tg_meal_slot_garde_neuf`, `private.tg_meal_slot_reservation`, `private.tg_meal_extra_version_de_la_case` | 0271, `SECURITY DEFINER` (l'ancienne appli écrit `meal_slot` et `meal_extra` en `authenticated`), fermés à tout rôle. Avant l'écriture d'une case : `away` et `catchup_skipped` retombent, `version` monte si la ligne change. Après : la part prise, lâchée, ou dont la case change d'état monte son `reservation_seq`, une fois par écriture. Un extra fait monter `extras_seq` et `version` de sa case, ou de ses deux cases s'il est déplacé. Ne lèvent jamais, ne prennent aucun verrou explicite : la part se met à jour sous la case, dans l'ordre de `tg_meal_slot_consomme`. |
 | `tables_de_foyer()` | Introspection, rôle de service. Ne liste que des `BASE TABLE` — sinon la vue `price_knowledge` réclamerait un export en plus de la table qu'elle lit. Sert au test qui empêche `export_my_data` de prendre du retard sur le schéma. |
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
@@ -292,6 +308,11 @@ Idempotent : rejouable sans effet de bord, tout passe par des `upsert`.
 **Attribution obligatoire** : ANSES-CIQUAL, Licence Ouverte Etalab.
 La conversion du `.xls` d'origine est un geste ponctuel — `scripts/ciqual-to-json.py`,
 à rejouer seulement si l'ANSES publie une nouvelle table.
+
+**0263 (Cuisiner R9d) : chercher un aliment sans ses accents.** Index GIN `food_name_comparable_search` sur
+`to_tsvector('french', public.nom_comparable(name))`, l'expression que cherche `GET /api/v1/food-references` ;
+l'index de 0002 (`to_tsvector('french', name)`) garde les accents. Un index de plus : compatible avec l'appli
+en ligne. Retour arrière : `drop index public.food_name_comparable_search;`.
 
 ## Un piège à ne pas réintroduire
 
@@ -561,6 +582,8 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 **La prise et la purge** (0191, plan push N3b) : `prend_les_pushs(limite)` (`popote_api` seul, **seule fonction qui rend une adresse**) abandonne les lignes dont l'échéance est passée, écarte (`dropped`) celles dont la session de l'abonné n'est plus active, puis prend les échues sans attendre celles qu'un autre travailleur tient (`skip locked`) : `sending`, un essai de plus, deux minutes pour répondre ; une prise expirée est reprise, sauf à la douzième prise (abandonnée : une ligne qui fait tomber le travailleur ne tourne pas jusqu'à son échéance). Elle rend l'adresse, les clés, les réglages de la personne par monde (`{monde: bool}`) et `ttl_restant_s` (au moins 1) : l'en-tête `TTL` d'une reprise est le temps restant. `classe_le_push(id, essai, état, statut, retry_after_s)` (`essai` est le numéro d'essai rendu par la prise : une prise qu'une autre a reprise depuis rend `perimee` et ne touche rien ; même règle pour `rend_le_push(id, essai)` et `differe_le_push(id, essai, instant)`) : `sent`, `retry` (60, 300, 1800, 7200 s selon l'essai, au moins ce que le service demande, 86 400 s au plus ; `abandoned` si l'échéance ne le permet plus), `abandoned`, `dropped` ; une ligne déjà classée ne bouge plus. `rend_le_push` rend l'essai d'une ligne prise mais non commencée, `differe_le_push` la repousse (heures calmes : l'échéance suit le même décalage, 7 jours d'ici au plus et jamais plus de 7 jours après la création ; une ligne échue n'est pas reportée), `efface_l_abonnement_push` retire un abonnement que le service a refusé. `push_en_retard()` : `due`, `overdue` (plus de 5 minutes), `abandoned_24h`, `dropped_24h`. La colonne `ended_at` dit quand une ligne est devenue terminale (contrainte : posée si et seulement si l'état est terminal). `private.purge_push_outbox()` (nuit, 03 h 41 UTC, `pg_cron` si présent) : `sent` 3 jours, `abandoned` et `dropped` 30 jours, essais 1 jour, abonnements dont la session est échue.
 
 **L'écran Notifications** (0296, Foyer et réglages G11) : deux lectures `security definer` cadrées sur `auth.uid()`, à `authenticated` seul. `public.mon_etat_d_appareil(p_session)` rend `activated` (les abonnements de la personne dont la session est active : une session échue garde le sien jusqu'à la purge sans plus rien recevoir) et `subscription_id`, celui de la session donnée (nul sinon). `public.mes_derniers_envois(p_subscription)` rend, pour un abonnement de la personne, les lignes `sent` des trois derniers jours (`[{sent_at, kind}]`, le plus récent d'abord, 50 au plus) et `null` pour un abonnement inconnu ou d'une autre personne. Ni adresse, ni clé, ni texte. Retour arrière : en tête de la migration.
+
+**La condition, les paramètres et l'arrivée** (0297, Foyer et réglages G12) : `private.push_registre_sql (kind, condition_fn, parametres_fn)` inscrit, par type, le **nom** de deux fonctions de `private` de signature `(uuid, text)` (la personne et la clé de dédoublonnage de la ligne) : la condition rend un booléen, les paramètres un `jsonb`. Le déclencheur d'inscription refuse un nom sans schéma, hors de `private`, d'une autre signature ou d'un autre type rendu, et range la forme canonique (`regproc`). `push_condition_vraie(id)` (`popote_api` seul) exécute la condition inscrite, juste avant l'envoi : vrai pour un type sans condition, faux pour une ligne disparue ou une condition qui rend `null`. `push_parametres(id)` (`popote_api` seul) exécute la fonction des paramètres et n'en garde que `prenom` (premier mot, 40 signes, `rappel_prenom`), `plat` (80 signes) et `jours` (entier de 1 à 7), sans contrôles ni caractères invisibles ; rien n'est écrit, `push_outbox` n'a toujours aucune colonne de contenu. Aucune fonction ne reçoit un nom : seulement l'identifiant d'une ligne. Le déclencheur `user_profile_arrivee` (AFTER INSERT) met en file `household_member_joined` (clé `arrivee:<personne>`, 24 h) pour les **autres** membres du foyer ; une mise en file qui échoue écrit un avertissement (le code d'erreur seul) et laisse l'entrée dans le foyer réussir.
 
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 

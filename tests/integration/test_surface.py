@@ -35,6 +35,7 @@ TABLES = [
     "public.depart_passe",
     "public.person_setting",
     "private.push_passe",
+    "private.push_registre_sql",
 ]
 
 I7 = ", integer" * 7
@@ -91,6 +92,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.rend_le_push(uuid, smallint)": {"popote_api"},
     "public.differe_le_push(uuid, smallint, timestamptz)": {"popote_api"},
     "public.efface_l_abonnement_push(uuid)": {"popote_api"},
+    "private.fonction_de_push_inscrite(text, regtype)": set(),
+    "private.tg_push_registre_valide()": set(),
+    "public.push_condition_vraie(uuid)": {"popote_api"},
+    "private.borne_les_parametres_push(jsonb)": set(),
+    "public.push_parametres(uuid)": {"popote_api"},
+    "private.tg_arrivee_dans_le_foyer()": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
@@ -450,6 +457,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_portion_a_avant_le_donnee()": set(),
     "private.tg_portion_z_avant_le()": set(),
     "private.tg_portion_zz_version()": set(),
+    # 0271 (Semaine et Frigo, MS3) : la case, ses versions, la réservation d'une part, sous leur propriétaire.
+    "private.tg_meal_slot_garde_neuf()": set(),
+    "private.tg_meal_slot_reservation()": set(),
+    "private.tg_meal_extra_version_de_la_case()": set(),
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
