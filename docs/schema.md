@@ -526,3 +526,12 @@ consommé par maillon ou palier, unité, fenêtre et début, avec la source du d
 pg_cron). Aucune colonne de personne ni de foyer. Aucun droit de table, RLS forcée ; `ia_publie_les_chaines`,
 `ia_maillon_reserve`, `ia_maillon_regle`, `ia_maillon_recale` et `ia_maillon_marque` à `popote_api` seul. Le
 détail : [ia.md](ia.md#les-compteurs-de-maillon).
+
+## Le routeur de l'assistant (migration 0313, plan 0.5 IA I17b)
+
+Aucune table. `private.ia_route_etat(maillons, lignes)` lit en une fois l'état et la marge de chaque maillon,
+la fin de son jour, l'heure de la base, les paliers et maillons coupés (`ia_paliers_coupes`, refusé s'il est
+illisible) et celles des lignes datées demandées qui sont posées à une date passée.
+`private.ia_maillon_retablit(maillon)` remet à `ok` un maillon dont le repos ou l'épuisement est échu ;
+`private.ia_solde_nul()` met le solde prépayé à zéro sur un `402`. Les trois à `popote_api` seul. Le détail :
+[ia.md](ia.md#le-routeur).

@@ -6,7 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from popote_api.ia.config import ProviderTier
-from popote_api.ia.llm_config import CONFIG_PATH, ChainEntry, LlmConfig, Task, load_llm_config
+from popote_api.ia.llm_config import CONFIG_PATH, ChainEntry, DatedSetting, LlmConfig, Task, load_llm_config
 
 TACHES_DU_ROUTEUR = {
     "aiguillage",
@@ -96,7 +96,10 @@ def test_aucun_maillon_n_est_admis_avant_les_rapports(configuration: LlmConfig) 
 
 
 def test_le_palier_gratuit_attend_la_decision_datee(configuration: LlmConfig) -> None:
-    assert not configuration.providers[ProviderTier.GEMINI_FREE].active
+    gratuit = configuration.providers[ProviderTier.GEMINI_FREE]
+
+    assert not gratuit.active
+    assert gratuit.activated_by == DatedSetting.FREE_GEMINI_ACCEPTED == "ia_gemini_gratuit_accepte_le"
 
 
 def test_les_noeuds_des_plans_voisins_gardent_leur_nom(configuration: LlmConfig) -> None:

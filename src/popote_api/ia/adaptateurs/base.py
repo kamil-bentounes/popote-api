@@ -8,8 +8,8 @@ gardent leur cause (`raise … from`), jamais son texte : celui du fournisseur p
 import asyncio
 import logging
 import math
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from dataclasses import dataclass, field, replace
+from collections.abc import AsyncIterator, Mapping
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, ClassVar, Protocol
 
@@ -245,23 +245,6 @@ class ModelClient(Protocol):
     async def transcribe(self, call: TranscriptionCall) -> Result: ...
 
 
-async def structure_with_one_retry[T: BaseModel](
-    client: ModelClient, call: Call, schema: type[T], *, before_attempt: Callable[[], Awaitable[None]]
-) -> Structured[T]:
-    """Deux essais au plus sur le même maillon, puis `InvalidOutputError` : jamais une valeur devinée.
-
-    Le second essai dit au modèle ce qui n'allait pas, sans les valeurs. `before_attempt` précède chaque
-    essai : la reprise est un appel de plus, réservé à nouveau au pire cas.
-    """
-    try:
-        await before_attempt()
-        return await client.structure(call, schema)
-    except InvalidOutputError as error:
-        correction = Message(Role.USER, (Text(f"Ta réponse ne suivait pas le schéma : {error.feedback}."),))
-        await before_attempt()
-        return await client.structure(replace(call, messages=(*call.messages, correction)), schema)
-
-
 NO_USAGE = Usage()
 
 
@@ -269,6 +252,8 @@ NO_USAGE = Usage()
 class Reply:
     blocks: tuple[Block, ...]
     usage: Usage = NO_USAGE
+    # Ce que les en-têtes du fournisseur diraient du reste de ses limites.
+    remaining: tuple[Remaining, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -312,7 +297,7 @@ class SimulatedModel:
             raise TransientError() from error
         if isinstance(step, ModelError):
             raise step
-        return Result(call.link, step.blocks, step.usage)
+        return Result(call.link, step.blocks, step.usage, remaining=step.remaining)
 
     async def stream(self, call: Call) -> AsyncIterator[TextDelta | Result]:
         result = await self._play(call)

@@ -9,9 +9,10 @@ dépense refuse, l'appelant rend la réservation de maillon en la réglant à z�
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any, LiteralString
 from uuid import UUID
@@ -27,6 +28,11 @@ RESERVE = "select ok, reservation, cause, retour_a from private.ia_maillon_reser
 SETTLE = "select private.ia_maillon_regle(%s, %s, %s) as settled"
 RECALIBRATE = "select private.ia_maillon_recale(%s, %s, %s, %s, %s, %s) as recalibrated"
 MARK = "select private.ia_maillon_marque(%s, %s, %s, %s) as applied"
+ROUTE_STATE = """
+select maillon, etat, jusqu_a, depuis, motif, marge, fin_du_jour, maintenant, coupes, lignes_posees
+  from private.ia_route_etat(%s, %s)
+"""
+RESTORE = "select private.ia_maillon_retablit(%s) as restored"
 
 
 class PublishOutcome(StrEnum):
@@ -66,6 +72,31 @@ class Refused:
 
     cause: RefusalCause
     back_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LinkStatus:
+    """`until` borne un repos ou un épuisement, `since` dit depuis quand l'état tient ; `margin` est le reste
+    de la limite la plus proche rapporté à son plafond, `None` quand rien ne borne le maillon ; `day_ends_at`
+    est la fin de son jour chez le fournisseur."""
+
+    state: LinkState
+    until: datetime | None
+    since: datetime | None
+    reason: str | None
+    margin: Decimal | None
+    day_ends_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RouteState:
+    """Ce que le routeur lit d'un coup avant un appel : `now` est l'heure de la base, `cut` les paliers ou
+    maillons coupés par `ia_paliers_coupes`, `posed` les lignes datées posées."""
+
+    now: datetime
+    links: Mapping[str, LinkStatus]
+    cut: frozenset[str]
+    posed: frozenset[str]
 
 
 def _chain_rows(config: LlmConfig) -> list[dict[str, Any]]:
@@ -172,3 +203,32 @@ async def mark(base: Base, link: str, state: LinkState, until: datetime | None, 
     """`until` pour un repos ou un épuisement seulement ; `reason` est un identifiant, jamais le texte d'une
     erreur. Faux si une indisponibilité plus longue, ou un retrait, tient déjà le maillon."""
     return bool((await _call(base, MARK, (link, str(state), until, reason)))["applied"])
+
+
+async def route_state(base: Base, links: Sequence[str], dated_lines: Sequence[str]) -> RouteState:
+    """Lève si `ia_paliers_coupes` est illisible : aucun appel ne part tant qu'elle l'est (échec fermé)."""
+    async with base.connexion() as cursor:
+        await cursor.execute(ROUTE_STATE, (list(links), list(dated_lines)))
+        rows = await cursor.fetchall()
+    first = rows[0]
+    return RouteState(
+        now=first["maintenant"],
+        links={
+            row["maillon"]: LinkStatus(
+                state=LinkState(row["etat"]),
+                until=row["jusqu_a"],
+                since=row["depuis"],
+                reason=row["motif"],
+                margin=row["marge"],
+                day_ends_at=row["fin_du_jour"],
+            )
+            for row in rows
+        },
+        cut=frozenset(first["coupes"]),
+        posed=frozenset(first["lignes_posees"]),
+    )
+
+
+async def restore(base: Base, link: str) -> bool:
+    """Remet `ok` un maillon dont le repos ou l'épuisement est échu ; faux sinon (un retrait reste)."""
+    return bool((await _call(base, RESTORE, (link,)))["restored"])

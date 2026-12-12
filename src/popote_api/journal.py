@@ -40,6 +40,9 @@ CHAMPS_AUTORISES = (
     "ia_thinking_tokens",
     "ia_cost_microusd",
     "ia_duration_ms",
+    # Une alerte du routeur : ce qui est arrivé, et à quel palier.
+    "ia_alert",
+    "ia_tier",
 )
 SANS_ROUTE = "(aucune)"
 MESSAGE_RETIRE = "(message retiré : formé sans modèle)"

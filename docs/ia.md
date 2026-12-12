@@ -52,7 +52,10 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
 Une **admission** (`report`, `level`, `date`) cite l'empreinte SHA-256 de son rapport d'évaluation, rangé
 dans `evals/ia/rapports/` ; l'image ne livre pas les rapports, c'est donc un test du dépôt qui vérifie que
 chaque empreinte citée y existe. **Un maillon sans admission est écarté sans erreur** (`admitted_chain`).
-Une clé absente n'est jamais une erreur de chargement : son palier est « absent » à l'exécution.
+Une clé absente n'est jamais une erreur de chargement : son palier est « absent » à l'exécution. Un palier
+inactif peut nommer la ligne datée qui l'ouvre (`activated_by`, une des lignes `ia_*_le`) : le gratuit de
+Gemini attend `ia_gemini_gratuit_accepte_le`, posée quand l'administrateur accepte ses conditions ; un palier
+actif qui en nomme une est refusé.
 
 Écarts au plan : les clés sont en anglais ; l'adaptateur et le secret ne s'écrivent pas, ils découlent du
 palier (une clé ne peut pas partir chez un autre fournisseur) ; les prix (micro-dollars par million de
@@ -78,8 +81,8 @@ cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` 
 `transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
 message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
 `refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
-sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
-refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+sur le même maillon par le routeur, avec ce qui n'allait pas mais sans les valeurs : jamais une valeur
+devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
 appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
 les seuls champs `ia_*` du journal, sans contenu.
 
@@ -246,6 +249,50 @@ saute sans appel un maillon qui ne tient plus, au lieu de provoquer un `429`.
   la même transaction, et aucune fonction de 0312 ne lit les tables de 0310. Aucune donnée de personne ni de
   foyer ; aucun droit de table, RLS forcée ; `popote_api` exécute les cinq fonctions ci-dessus, pas
   l'expiration.
+
+## Le routeur
+
+`ia/routeur.py` (`Router.structure`, `Router.complete`) est **la seule couche de reprise** : les SDK ne
+reprennent pas. Un appel nomme son graphe, son nœud (ou sa tâche), le foyer, la personne, le tour et les
+prénoms du foyer ; il rend `Served` (la valeur, le maillon, le mode, les essais), `Unavailable` (`limite` avec
+l'heure de retour la plus proche, `panne`, `coupe`, `impossible`), `Declined` (le modèle a refusé : aucun autre
+ne rejoue ce refus) ou `Restart` (le maillon gardé par un tour d'outils n'a pas répondu : le nœud repart). Une
+requête invalide, une charge qui porte un prénom et une entrée trop longue lèvent.
+
+- **La sélection, sans lire la base** : un maillon admis, hors lot, dont le palier a une clé, qui a la
+  capacité (la vision pour une photo, les outils s'il en part), le droit sur la donnée (D2 pour une photo, D5
+  pour une contrainte de santé, en plus de la classe de la tâche) et une entrée qui tient dans sa forme
+  d'appel. Une variante n'envoie d'outils que si elle les requiert ; une variante privée d'une capacité de la
+  tâche sert en mode réduit, jamais pour une tâche d'exactitude. Aucun candidat : `impossible`, sans trace.
+- **Une lecture** (`private.ia_route_etat`, migration 0313) : l'état et la marge de chaque candidat (la part
+  restante de sa limite la plus proche), la fin de son jour, l'heure de la base, les paliers et maillons
+  coupés (`ia_paliers_coupes`) et les lignes datées posées. Un palier ou une classe que sa ligne datée n'a
+  pas encore ouverts sont retirés avant l'ordre : le maillon n'est pas « demandé ».
+- **L'ordre** : le gratuit d'abord parmi les équivalents, le réduit en dernier ; dans un groupe
+  d'équivalence, la marge la plus large d'abord, la rotation par l'empreinte du tour départageant les
+  égalités (le même tour rejoue le même ordre).
+- **Un essai** : le maillon est réservé au pire cas, puis la dépense (le gratuit ne passe qu'une fois le
+  kill switch et le garde-fou par personne) ; un refus du maillon le saute sans appel ni essai, un refus de
+  la dépense rend la réservation du maillon. Le kill switch (`coupe`) et le garde-fou par personne
+  (`limite`) arrêtent l'appel ; un plafond payant ferme le payant pour l'appel, la chaîne continue sur le
+  gratuit. Au plus **trois essais** dans une échéance de 23 s : un essai (ou sa reprise) dont le délai ne
+  tient plus ne démarre pas ; après deux pannes du même fournisseur, le troisième va ailleurs. Aucune transaction n'est
+  tenue pendant l'appel.
+- **Ce que l'erreur dit du maillon** (§ 6) : `transitoire` (et un délai dépassé) met au repos (le
+  `retry-after` du fournisseur, sinon 60 s, puis au moins le double du repos précédent jusqu'à 10 minutes ;
+  un repos échu depuis 10 minutes ne compte plus) ; `quota_jour` recale le compteur du jour à zéro et
+  épuise le maillon jusqu'à la fin de son jour ; `solde_nul` met le solde prépayé à zéro
+  (`private.ia_solde_nul`), alerte (critique) et ferme le payant ; `acces_refuse` retire tous les maillons
+  du palier et alerte (critique pour le payant) ; `sortie_invalide` (et une réponse vide) reprend une fois
+  sur le même maillon, puis passe au suivant sans marquer le maillon. Un succès après un repos échu rétablit
+  le maillon (`private.ia_maillon_retablit`) ; ce que les en-têtes disent du reste recale ses compteurs.
+- **Le réglé** : le réel au succès ; une requête et son entrée estimée pour un appel parti en échec, au pire
+  cas de dépense s'il a pu être facturé ; rien pour une charge refusée, qui n'est jamais partie. Un appel
+  annulé (le délai de la requête) ou en panne hors des erreurs du modèle se règle comme une panne
+  transitoire avant de laisser passer l'exception, une réservation de maillon sans dépense est rendue.
+- **Une trace par appel** (`ia_appel`) : le maillon demandé, le servi, le fournisseur, le mode (`repos`
+  quand rien n'a servi), les essais, le motif du premier repli, l'usage, le réservé, le coût. Les alertes
+  sont des lignes du journal sans contenu (`ia_alert`, `ia_tier`).
 
 ## Ce qui ne sort pas
 

@@ -15,6 +15,7 @@ from popote_api.infra.db import Base
 
 RESERVE = "select ok, reservation, cause, retour_a from private.ia_reserve(%s, %s, %s)"
 SETTLE = "select private.ia_regle(%s, %s) as settled"
+ZERO_BALANCE = "select private.ia_solde_nul()"
 
 
 class RefusalCause(StrEnum):
@@ -69,3 +70,9 @@ async def settle(base: Base, reservation_id: UUID, cost_microusd: int) -> bool:
     """Faux si la réservation est déjà réglée ou expirée : un coût n'est jamais compté deux fois."""
     _not_negative(cost_microusd)
     return bool((await _call(base, SETTLE, (reservation_id, cost_microusd)))["settled"])
+
+
+async def zero_balance(base: Base) -> None:
+    """Un `402` : le solde prépayé déclaré n'existe plus ; le payant reste fermé jusqu'à la recharge."""
+    async with base.connexion() as cursor:
+        await cursor.execute(ZERO_BALANCE)
