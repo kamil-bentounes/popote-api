@@ -443,14 +443,20 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   (`entry: null`). `patch` est le morceau d'« Aujourd'hui » du repas **courant** (`meal_row`, `journey`, `streak`, `chore`,
   `worlds.week`, `worlds.fridge`), daté par `server_now` (l'horloge lue une fois), avec `outcome`. Les statuts de la base deviennent un
   `Probleme` avant que la réponse soit gardée : `403 aucun_foyer` ; `422 donnees_invalides`, `cible_impossible`, `aucun_plat_prevu` ;
-  `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans
-  `outcome`).
+  `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `part_non_eligible` (une part à jeter, A-1),
+  `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans `outcome`).
+- **Noter pour un membre du foyer** (plan Semaine et Frigo, W13, A-2, `api/repas.py`) : `POST /api/v1/members/{person_id}/meal-entries`,
+  le corps et les réponses de `POST /me/meal-entries` pour le repas de `person_id` (`public.note_un_repas_pour`, 0286). La saisie
+  est à lui, notée par la personne connectée (`noted_by`) ; l'habitude est celle de qui note ; `patch` et `today` sont le morceau de
+  qui note. `Location` : `/api/v1/members/{person_id}/meal-entries/{id}`. Un membre d'un autre foyer ou inconnu : le même
+  `404 introuvable`, sans `today`.
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
   `restored_planned` est faux quand le plat prévu d'avant n'est plus disponible (ou qu'il n'y en avait pas). La même annulation
   renvoyée sous une autre clé (un autre appareil) rend `200` et la même réponse, sans effet. `patch` est le morceau du repas
-  **courant**, sans `outcome`. Refus : `403 aucun_foyer` ; `404 saisie_introuvable` (inconnue ou d'une autre personne : le même corps) ;
+  **courant**, sans `outcome`. La saisie d'un membre du foyer s'annule aussi (A-2, 0286). Refus : `403 aucun_foyer` ;
+`404 saisie_introuvable` (inconnue ou d'un autre foyer : le même corps) ;
   `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
 - **Régler une chose, annuler un « Jeté »** (parcours « Aujourd'hui » A9, `api/choses.py`) : `POST /api/v1/me/chore-resolutions`,
   `Idempotency-Key` obligatoire, corps `{kind, portion_ids}` (`discard_thawed` ou `take_out`, 1 à 50 identifiants sans doublon,

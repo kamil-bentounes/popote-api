@@ -596,6 +596,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
+    # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb)": set(),
+    "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    "private.rend_le_repas_mange(uuid)": set(),
+    "public.annule_mange(uuid)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
