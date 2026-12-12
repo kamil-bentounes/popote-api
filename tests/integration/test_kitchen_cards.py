@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from _fabrique import Fabrique
-from _plan import one
+from _plan import one, start_cooking
 from test_plan_current_http import pose
 from test_plan_worker import kitchen
 
@@ -26,10 +26,7 @@ def launched(fabrique: Fabrique, cooks: int = 2) -> UUID:
     """Une session en cuisine depuis `STARTED_AT`, sur un plan posé, sans aucune étape copiée."""
     session = kitchen(fabrique, recipes=1, cooks=cooks)
     pose(fabrique, session)
-    fabrique.admin.execute(
-        "update public.cook_session set state = 'cooking', started_at = %s where id = %s",
-        (STARTED_AT, session),
-    )
+    start_cooking(fabrique, session, STARTED_AT)
     return session
 
 

@@ -132,6 +132,10 @@ class TestStart:
                 "temperature": step["temperature"],
                 "depends_on": step["depends_on"],
                 "cook_index": step["cook"],
+                "places": step["places"],
+                "link_before": (step["link"] or {}).get("before"),
+                "link_kind": (step["link"] or {}).get("kind"),
+                "link_max_gap": (step["link"] or {}).get("max_gap"),
             }
             | COPIED
             for rank, step in enumerate(plan["steps"], start=1)
@@ -140,6 +144,24 @@ class TestStart:
         assert len(merged) == 1, "le plan d'un seul cuisinier fusionne les deux émincés"
         assert {"light_oven", "preheat", "exit_take_out"} <= {step["label_code"] for step in plan["steps"]}
         assert any(step["depends_on"] for step in plan["steps"])
+        assert any(step["link"] for step in plan["steps"])
+        assert {step["places"] for step in plan["steps"]} > {1}
+
+    async def test_the_plan_started_counts_its_minutes_from_the_start(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session = kitchen(fabrique)
+        plan = pose(fabrique, session)
+
+        response = await start(application, member_of(fabrique, session), session, plan["version"])
+
+        assert response.status_code == 200, response.text
+        assert one(
+            fabrique,
+            "select p.origin_at = s.started_at as anchored from public.cook_session s"
+            " join public.cook_plan p on p.id = s.current_plan_id where s.id = %s",
+            session,
+        ) == {"anchored": True}
 
     async def test_a_recipe_corrected_once_cooking_has_started_changes_nothing(
         self, application: httpx.AsyncClient, fabrique: Fabrique

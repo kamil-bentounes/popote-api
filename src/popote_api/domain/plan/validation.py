@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
 
-from popote_api.domain.plan.model import LinkKind, Placement, Plan, Step
+from popote_api.domain.plan.model import Instance, LinkKind, Placement, Plan, Step
 from popote_api.domain.plan.scaling import OVEN, TEMPERATURE_GROUP_GAP
 from popote_api.domain.recipes.durations import StepNature
 
@@ -82,16 +82,16 @@ def _orders(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) ->
     return violations
 
 
+def cookings_without_exit(instance: Instance) -> list[str]:
+    """Les cuissons de recette que personne ne sort : ni geste de sortie ni étape enchaînée. Une cuisson en
+    cours n'en demande plus : la cuisine sait qui la sort, sa sortie a pu être passée."""
+    taken_out = {link.before for link in instance.links if link.kind in (LinkKind.EXIT, LinkKind.CHAINED)}
+    taken_out.update(pin.step for pin in instance.pins)
+    return [step.id for step in instance.steps if _is_recipe_cooking(step) and step.id not in taken_out]
+
+
 def _exits(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) -> list[Violation]:
-    """Une cuisson de recette a quelqu'un pour la sortir : un geste de sortie ou l'étape enchaînée."""
-    taken_out = {
-        link.before for link in plan.instance.links if link.kind in (LinkKind.EXIT, LinkKind.CHAINED)
-    }
-    return [
-        Violation(Rule.EXIT, (step.id,))
-        for step in plan.instance.steps
-        if _is_recipe_cooking(step) and step.id not in taken_out
-    ]
+    return [Violation(Rule.EXIT, (step,)) for step in cookings_without_exit(plan.instance)]
 
 
 def _cooks_overlaps(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) -> list[Violation]:

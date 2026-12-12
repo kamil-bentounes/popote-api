@@ -10,7 +10,6 @@ from _plan_recipes import ALONE, HANDS, curry, gratin, lasagna, step
 from test_plan_computation import SESSION, inputs_of
 
 from popote_api.domain.plan.computation import ErrorCode, JobFailure, compute
-from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
 from popote_api.domain.plan.model import Pin
 from popote_api.domain.plan.replan import compute_replan, residual
 from popote_api.domain.plan.scaling import MAX_PLAN_STEPS, Recipe, retain
@@ -123,6 +122,30 @@ def test_a_cooking_under_way_keeps_its_exit_within_the_gap() -> None:
     assert 5 <= replanned[exit_step["id"]][1] <= 5 + posed["chain_gap"]
 
 
+def test_a_cooking_under_way_whose_exit_is_no_longer_to_do_stays_in_the_plan() -> None:
+    posed = first_plan([(curry(), 4)])
+    simmer = next(s for s in posed["steps"] if s["nature"] == "alone" and s["appliance"] == "plaques")
+    exit_step = next(s for s in posed["steps"] if (s["link"] or {}).get("before") == simmer["id"])
+    done = [s["id"] for s in posed["steps"] if s["start"] < simmer["start"]] + [exit_step["id"]]
+
+    replanned = placed(
+        compute_replan(remaining_of(posed, finished=done, under_way={simmer["id"]: (None, 5)}))
+    )
+
+    assert replanned[simmer["id"]] == (None, 0, 5)
+
+
+def test_a_cooking_not_started_whose_exit_is_no_longer_to_do_is_an_invalid_input() -> None:
+    posed = first_plan([(curry(), 4)])
+    simmer = next(s for s in posed["steps"] if s["nature"] == "alone" and s["appliance"] == "plaques")
+    exit_step = next(s for s in posed["steps"] if (s["link"] or {}).get("before") == simmer["id"])
+
+    with pytest.raises(JobFailure) as failure:
+        compute_replan(remaining_of(posed, finished=[exit_step["id"]]))
+
+    assert failure.value.code is ErrorCode.INVALID_INPUT
+
+
 def test_finished_steps_leave_the_plan_and_free_what_waited_for_them() -> None:
     posed = first_plan([(Recipe("salad", 2, (step(1, HANDS, 10), step(2, HANDS, 5))), 2)])
 
@@ -152,18 +175,26 @@ def test_a_step_three_minutes_longer_moves_none_of_the_next_cards() -> None:
     assert next_cards(replanned) == next_cards(posed)
 
 
-def test_the_replan_has_the_version_of_what_remains_and_a_seed_from_both_versions() -> None:
+def test_the_replan_is_the_same_for_the_same_remains_and_has_its_own_version() -> None:
     posed = first_plan()
     inputs = remaining_of(posed, finished=[posed["steps"][0]["id"]])
-    instance, _ = residual(inputs)
 
     replanned = compute_replan(inputs)
 
-    assert replanned["version"] == fingerprint(instance) != posed["version"]
     assert replanned == compute_replan(json.loads(json.dumps(inputs)))
-    assert plan_seed(SESSION, inputs_hash(replanned["version"], posed["version"])) != plan_seed(
-        SESSION, inputs_hash(replanned["version"], None)
-    )
+    assert replanned["version"] != posed["version"]
+
+
+def test_two_replans_of_the_same_remains_that_find_two_plans_have_two_versions() -> None:
+    """La base garde un plan par version : deux recalculs des mêmes restes, partis de plans différents,
+    trouvent deux plans, qui ne peuvent pas porter la même."""
+    inputs = remaining_of(first_plan())
+    swapped = inputs | {"steps": [s | {"cook": 3 - s["cook"]} if s["cook"] else s for s in inputs["steps"]]}
+
+    kept, other = compute_replan(inputs), compute_replan(swapped)
+
+    assert placed(kept) != placed(other)
+    assert kept["version"] != other["version"]
 
 
 def test_the_residual_never_merges_and_pins_only_the_steps_of_present_cooks() -> None:

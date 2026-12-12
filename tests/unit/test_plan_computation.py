@@ -408,7 +408,7 @@ def test_a_computation_past_its_time_stops_as_too_long() -> None:
     handler = signal.getsignal(signal.SIGALRM)
 
     with pytest.raises(JobFailure) as failure:
-        compute_within(inputs_of(heavy, cooks=(1, 2, 3)), 0.05)
+        compute_within(compute, inputs_of(heavy, cooks=(1, 2, 3)), 0.05)
 
     assert failure.value.code is ErrorCode.TOO_LONG
     assert signal.getsignal(signal.SIGALRM) is handler
@@ -417,7 +417,7 @@ def test_a_computation_past_its_time_stops_as_too_long() -> None:
 
 def test_a_computation_in_time_leaves_no_timer_behind() -> None:
     handler = signal.getsignal(signal.SIGALRM)
-    assert compute_within(inputs_of([(curry(), 4)]), 60) == compute(inputs_of([(curry(), 4)]))
+    assert compute_within(compute, inputs_of([(curry(), 4)]), 60) == compute(inputs_of([(curry(), 4)]))
     assert signal.getsignal(signal.SIGALRM) is handler
     assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
 

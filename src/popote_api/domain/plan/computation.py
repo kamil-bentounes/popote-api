@@ -8,7 +8,7 @@ d'abord les menus qu'aucun calcul ne planifierait (`check_before_queueing`).
 
 import signal
 from collections import defaultdict
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from decimal import Decimal
 from enum import StrEnum
@@ -87,10 +87,13 @@ def compute(inputs: Mapping[str, Any]) -> dict[str, Any]:
     return posed(instance, version, seed, search(instance, seed=seed))
 
 
-def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
-    """`compute`, arrêté en `calcul_trop_long` au-delà de `seconds`. La recherche est bornée en essais, pas
-    en temps : la garde ne sert qu'à ne jamais pendre. Elle tient dans le processus du calcul, qui reste
-    utilisable ; elle prend le signal d'alarme, et ne s'appelle donc que du fil principal."""
+def compute_within(
+    computation: Callable[[Mapping[str, Any]], dict[str, Any]], inputs: Mapping[str, Any], seconds: float
+) -> dict[str, Any]:
+    """`computation` (`compute`, ou le recalcul), arrêté en `calcul_trop_long` au-delà de `seconds`. La
+    recherche est bornée en essais, pas en temps : la garde ne sert qu'à ne jamais pendre. Elle tient dans le
+    processus du calcul, qui reste utilisable ; elle prend le signal d'alarme, et ne s'appelle donc que du fil
+    principal."""
 
     def stop(_signal: int, _frame: FrameType | None) -> None:
         raise JobFailure(ErrorCode.TOO_LONG)
@@ -98,7 +101,7 @@ def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
     previous = signal.signal(signal.SIGALRM, stop)
     signal.setitimer(signal.ITIMER_REAL, seconds)
     try:
-        return compute(inputs)
+        return computation(inputs)
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous)

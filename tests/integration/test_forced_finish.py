@@ -17,7 +17,7 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
-from _plan import wait_until_blocked
+from _plan import start_cooking, wait_until_blocked
 from psycopg.types.json import Jsonb
 from test_cooking_end import END, PLANNED_MIN, bilan, cooked, kitchen, session_row, step_row, timer_row
 from test_kitchen_cards import STARTED_AT, step, timer
@@ -39,10 +39,7 @@ def two_dishes(fabrique: Fabrique) -> tuple[UUID, UUID, UUID, UUID]:
     session = ready_kitchen(fabrique, recipes=2)
     pose(fabrique, session)
     member = fabrique.personne(household_of(fabrique, session)).id
-    fabrique.admin.execute(
-        "update public.cook_session set state = 'cooking', started_at = %s where id = %s",
-        (STARTED_AT, session),
-    )
+    start_cooking(fabrique, session, STARTED_AT)
     fabrique.admin.execute(
         "update public.cook_plan p set finish_min = %s from public.cook_session s"
         " where s.id = %s and p.id = s.current_plan_id",

@@ -13,10 +13,11 @@ from typing import Any
 from uuid import UUID
 
 from popote_api.domain.plan.computation import ErrorCode, JobFailure, posed
-from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
+from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed, replan_version
 from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Pin, Placement, Plan, Step
 from popote_api.domain.plan.scaling import DependencyCycle, PlanRefusal, PlanTooBig, check_size
 from popote_api.domain.plan.search import search
+from popote_api.domain.plan.validation import cookings_without_exit
 from popote_api.domain.recipes.durations import StepNature
 
 
@@ -34,12 +35,13 @@ def compute_replan(inputs: Mapping[str, Any]) -> dict[str, Any]:
         raise JobFailure(ErrorCode.INVALID_INPUT) from refusal
     except PlanRefusal as refusal:  # un appareil devenu indisponible, ou trop petit pour ce qui y cuit
         raise JobFailure(ErrorCode.NO_PLAN) from refusal
-    version = fingerprint(instance)
-    seed = plan_seed(UUID(inputs["session_id"]), inputs_hash(version, inputs["previous_version"]))
+    seed = plan_seed(
+        UUID(inputs["session_id"]), inputs_hash(fingerprint(instance), inputs["previous_version"])
+    )
     result = search(instance, seed=seed, previous=previous)
     if result.plan is None:
         raise JobFailure(ErrorCode.NO_PLAN)
-    return posed(instance, version, seed, result)
+    return posed(instance, replan_version(result.plan), seed, result)
 
 
 def residual(inputs: Mapping[str, Any]) -> tuple[Instance, Plan]:
@@ -91,6 +93,9 @@ def residual(inputs: Mapping[str, Any]) -> tuple[Instance, Plan]:
         chain_gap=inputs["chain_gap"],
         pins=tuple(pins.values()),
     )
+    # Une cuisson pas commencée dont la sortie a été passée : aucun plan valide ne la porte.
+    if cookings_without_exit(instance):
+        raise JobFailure(ErrorCode.INVALID_INPUT)
     return instance, Plan(instance, tuple(placements))
 
 

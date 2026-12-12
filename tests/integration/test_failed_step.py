@@ -17,7 +17,7 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique
-from _plan import wait_until_blocked
+from _plan import start_cooking, wait_until_blocked
 from test_cooking_end import session_row
 from test_kitchen_cards import NOW, STARTED_AT, launched, timer
 from test_plan_current_http import household_of, pose
@@ -137,10 +137,7 @@ def two_dishes(fabrique: Fabrique) -> tuple[UUID, UUID, UUID, UUID]:
     tourne), servi ; la salade : lavée (faite), assaisonnée (la carte en cours du cuisinier 2)."""
     session = kitchen(fabrique, recipes=2)
     pose(fabrique, session)
-    fabrique.admin.execute(
-        "update public.cook_session set state = 'cooking', started_at = %s where id = %s",
-        (STARTED_AT, session),
-    )
+    start_cooking(fabrique, session, STARTED_AT)
     member = fabrique.personne(household_of(fabrique, session)).id
     fabrique.admin.execute(
         "update public.cook_session_cook set person_id = %s, display_name = null where session_id = %s"
