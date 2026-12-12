@@ -842,9 +842,9 @@ class TestTheRoutes:
             {"kind": "out", "target_id": "bake"},
             {"kind": "out", "cook_id": str(uuid4())},
             {"kind": "plus5", "at": "2026-11-12T18:40:00+00:00"},
-            {"kind": "skip"},
+            {"kind": "rinse"},
         ],
-        ids=["step id", "cook id", "at", "skip"],
+        ids=["step id", "cook id", "at", "unknown kind"],
     )
     async def test_a_malformed_timer_gesture_is_422(
         self, application: httpx.AsyncClient, fabrique: Fabrique, fields: dict[str, Any]

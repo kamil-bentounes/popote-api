@@ -145,8 +145,10 @@ class StepGesture(Entree):
     key: UUID = Field(
         description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
     )
-    kind: Literal["done"] = Field(description="« Fait » sur la carte en cours.")
-    target_id: str = Field(min_length=1, max_length=200, description="L'étape de la carte en cours.")
+    kind: Literal["done", "skip"] = Field(
+        description="« Fait » sur la carte en cours ; « Passer » remet à plus tard une étape du cuisinier."
+    )
+    target_id: str = Field(min_length=1, max_length=200, description="L'étape.")
     cook_id: UUID | None = Field(
         default=None, description="Un cuisinier sans compte ajouté par la personne ; nul pour elle-même."
     )
@@ -162,7 +164,14 @@ class TimerGesture(Entree):
     target_id: UUID = Field(description="Le minuteur, de `timers`.")
 
 
-Gesture = Annotated[StepGesture | TimerGesture, Field(discriminator="kind")]
+class PauseGesture(Entree):
+    key: UUID = Field(
+        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    kind: Literal["pause"] = Field(description="« Pause » : la session s'arrête pour tout le monde.")
+
+
+Gesture = Annotated[StepGesture | TimerGesture | PauseGesture, Field(discriminator="kind")]
 
 
 class StepDone(Sortie):
@@ -199,7 +208,22 @@ class TimerExtended(Sortie):
     ends_at: datetime | None = Field(description="La nouvelle fin du minuteur ; nulle sans effet.")
 
 
-GestureAcknowledgement = Annotated[StepDone | TimerOut | TimerExtended, Field(discriminator="kind")]
+class StepSkipped(Sortie):
+    kind: Literal["skip"]
+    step_id: str
+
+
+class SessionPaused(Sortie):
+    kind: Literal["pause"]
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : la session était déjà en pause, le geste est sans effet."
+    )
+    paused_at: datetime = Field(description="Le début de la pause en cours.")
+
+
+GestureAcknowledgement = Annotated[
+    StepDone | StepSkipped | TimerOut | TimerExtended | SessionPaused, Field(discriminator="kind")
+]
 
 
 class CustomTimer(Entree):
@@ -259,3 +283,10 @@ class SessionEnded(Sortie):
     finished: CookingEnd | None = Field(
         description="Le bilan d'une session cuite ; nul pour une session arrêtée."
     )
+
+
+class SessionResumed(Sortie):
+    state: Literal["cooking", "to_store"] = Field(
+        description="`to_store` si la dernière étape a fini pendant la pause : la cuisine est finie."
+    )
+    finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
