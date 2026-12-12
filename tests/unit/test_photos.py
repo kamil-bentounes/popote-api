@@ -360,6 +360,16 @@ def test_the_fingerprint_does_not_depend_on_the_metadata_the_photo_loses() -> No
     assert prepare(bare).fingerprint == prepare(tagged).fingerprint
 
 
+def test_the_orientation_turns_the_pixels_so_it_changes_the_fingerprint() -> None:
+    pixels = Image.effect_noise((64, 48), 64).convert("RGB")
+    turned = Image.Exif()
+    turned[ExifTags.Base.Orientation] = 6
+
+    upright, sideways = prepare(encode(pixels, "JPEG")), prepare(encode(pixels, "JPEG", exif=turned))
+
+    assert upright.fingerprint != sideways.fingerprint
+
+
 def test_two_different_photos_have_different_fingerprints() -> None:
     orange = prepare(encode(Image.new("RGB", (64, 48), "orange"), "JPEG"))
     blue = prepare(encode(Image.new("RGB", (64, 48), "blue"), "JPEG"))
