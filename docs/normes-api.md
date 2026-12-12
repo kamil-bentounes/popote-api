@@ -458,6 +458,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `semaine_changee`, `repas_note`, `plus_de_part` (`dish_id`) portent `week_patch` ; `422 cible_impossible` (un repas à
   venir, de plus de 7 jours, ou « Oui, mangé » sans plat prévu) ; une personne d'un autre foyer ou inconnue :
   `404 introuvable`, sans `week_patch`.
+- **Le devenir d'une part prévue** (plan Semaine et Frigo, W13c1, D20) : `part_fate` (`fridge`, `freezer`, `trash`,
+  facultatif) dans le corps de `POST /me/meal-entries`, `/members/{person_id}/meal-entries` et `POST /catch-up-answers` (avec
+  `answer: nothing` seulement, sinon `422`) dit ce que devient la part prévue qu'on ne mange pas ; sans lui, elle attend.
+  Les réponses portent `release_offer` (pour `fridge` : le prochain repas vide avant sa date, « Je te la mets ce soir ? »,
+  accepté par `meal-changes`). Un congélateur refusé n'écrit rien : `409 part_non_eligible` avec `parts`
+  (`[{portion_id, reason}]`). `POST /api/v1/parts/{portion_id}/fates` (`api/plats.py`), `Idempotency-Key` obligatoire,
+  `{id, version, fate}` : la réponse plus tard. `201 {outcome, offer, week_patch}`, rejeu `200` `already_done` ; les `409`
+  `parts_changees` (la part a changé ou n'attend plus) et `part_non_eligible` portent `dish` ; une part d'un autre foyer :
+  `404`. Au rattrapage, aucun `replacement_offers` : une part rattrapée n'est jamais réservée ailleurs.
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;

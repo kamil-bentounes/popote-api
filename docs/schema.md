@@ -683,6 +683,20 @@ les deux repas du jour sont notés. Les deux fonctions publiques sont `security 
 rendu, les refus `semaine_changee`, `repas_note` et `plus_de_part` portent la semaine relue. Retour arrière : en tête de la
 migration.
 
+## Le devenir d'une part prévue qu'on ne mange pas (migration 0288, plan Semaine et Frigo W13c1, D20)
+
+Un repas noté « autre chose » ou « rien » qui portait une part bonne du frigo (ou sortie) ne décide jamais seul de son sort :
+`private.decide_du_devenir` (fermée à tout rôle) suit la réponse donnée. `fridge` la laisse libre, sa date inchangée, et rend
+l'offre du premier repas vide de la personne avant cette date ; `freezer` suit les règles de « Congeler » (0284 : refusé avec sa
+raison, `taken_out` pour une part déjà sortie) ; `trash` la jette. Sans réponse, la part attend dans `part_fate_pending`,
+réservée sans limite de jour ; une part congelée n'a pas de question, une part à jeter est déliée. `private.ecrit_un_repas`,
+`public.note_un_repas_pour` et `public.rattrape_un_repas` (« Rien » seulement) gagnent `p_part_fate` ; un congélateur refusé
+n'écrit rien (`devenir_non_eligible`, ou `part_non_eligible` au rattrapage, avec les parts relues). Les anciennes signatures
+en deviennent les enveloppes, sans devenir. `public.annule_une_saisie` efface aussi l'attente de la part rendue à sa case.
+`public.repond_a_une_part(p_op, p_portion, p_version, p_fate)` répond plus tard (`security definer`, `authenticated` seul) :
+rejeu par `week_operation` (sorte `part_fate`) ; verrous : le repas qui attendait, puis la part ; l'attente relue sous verrou
+(sinon `parts_changees`) ; une part d'un autre foyer ou inconnue : `introuvable`. Retour arrière : en tête de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
