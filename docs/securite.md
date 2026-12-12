@@ -1661,7 +1661,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   pose donc sa ligne avant d'y ranger la copie (écart à l'ordre du plan, sans effet visible : une seule transaction). Les deux tables : RLS
   activée et forcée, aucune politique, **aucun droit** pour aucun rôle ; on n'y accède que par des fonctions du propriétaire.
 - **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
-  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
+  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8), ses changements d'objectif (`goal_change`, 0301), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
   avec leurs lignes (0243), ses habitudes avec leurs lignes (0244), ses rappels, ses
@@ -2074,7 +2074,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Bornes en base aussi** : les bornes et le pas sont vérifiés dans la fonction, pas seulement par la route ; un entier
   extrême rend `hors_bornes`, pas une erreur.
 - **`goal_change` fermée** : aucun droit pour aucun rôle applicatif, RLS forcée sans policy ; elle n'est ni lisible ni
-  modifiable hors de la fonction. Elle grossit d'une ligne par appui accepté : le débit par personne est celui de la route.
+  modifiable hors de la fonction et des deux exports de la personne (`export_my_data`, la copie du départ), qui la rendent
+  comme une donnée qu'elle a écrite. Elle grossit d'une ligne par appui accepté : le débit par personne est celui de la route.
 - **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
