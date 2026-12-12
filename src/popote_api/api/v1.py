@@ -7,6 +7,7 @@ routeur, et s'écrivent dans la liste blanche de `tests/unit/test_routes_fermees
 from fastapi import APIRouter
 
 from popote_api.api import (
+    about,
     appareils,
     budget_avances,
     budget_banque,
@@ -21,23 +22,32 @@ from popote_api.api import (
     budget_regles,
     budget_virements,
     cles,
+    export,
+    food_references,
     foyer,
     invitations_hote,
     moi,
     push_abonnements,
+    push_reglages,
     reauthentification,
+    retention,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
 
 # Les routes de chaque domaine, ajoutées au fil des étapes ; lue à la construction de l'application.
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
+    moi.routeur_du_prenom,
     foyer.router,
     foyer.routeur_du_depart,
     appareils.router,
+    export.router,
+    retention.router,
+    about.router,
     push_abonnements.routeur_de_la_configuration,
     push_abonnements.routeur_de_l_abonnement,
     push_abonnements.router,
+    push_reglages.router,
     reauthentification.routeur_des_codes,
     reauthentification.routeur_de_la_preuve,
     invitations_hote.routeur_de_creation,
@@ -59,6 +69,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_des_defis,
     cles.routeur_des_cles,
     cles.routeur_de_gestion,
+    food_references.router,
 )
 
 
