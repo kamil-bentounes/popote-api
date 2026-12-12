@@ -417,6 +417,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_garde_un_cuisinier()": set(),
     "private.cuisiner_statut_de_session(text, uuid)": set(),
     "private.cuisiner_derniere_activite(timestamp with time zone)": set(),
+    "private.cuisiner_demarre_les_minuteurs(uuid, timestamp with time zone, uuid)": set(),
     "private.cuisiner_libere_les_besoins(uuid)": set(),
     "private.cuisiner_besoins_couverts(uuid)": set(),
     "private.cuisiner_recalcule_l_etat(uuid)": set(),
