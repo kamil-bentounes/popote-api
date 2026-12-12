@@ -1,11 +1,15 @@
-"""`GET /api/v1/cooking-sessions/{id}/kitchen` : l'écran d'un cuisinier (spec § 11.1, § 11.2, K11).
+"""L'écran d'un cuisinier (spec § 11.1, § 11.2, K11) : sa cuisine et ses gestes.
 
-Une requête : `public.cuisiner_cuisine` dérive les cartes des étapes copiées à « C'est parti ! », à l'heure de
-la base. L'écran la relit toutes les 3 s : `ETag` fort sur l'état sans l'heure du serveur, qui change à
-chaque lecture, et `304`.
+`GET …/kitchen` : une requête, `public.cuisiner_cuisine` dérive les cartes des étapes copiées à « C'est
+parti ! », à l'heure de la base. L'écran la relit toutes les 3 s : `ETag` fort sur l'état sans l'heure du
+serveur, qui change à chaque lecture, et `304`.
+
+`POST …/gestures` : le geste et sa clé s'écrivent dans `public.cuisiner_fait`, sous le verrou de la session.
+Il rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour, que l'écran affiche sans
+relecture.
 """
 
-from typing import Annotated, Final, LiteralString
+from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request, Response
@@ -14,12 +18,16 @@ from fastapi.responses import JSONResponse
 from popote_api.api.plans import NOT_FOUND
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
-from popote_api.schemas.kitchen import Kitchen
+from popote_api.infra.db import Curseur
+from popote_api.schemas.kitchen import Gesture, Kitchen, StepDone
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
+gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
 KITCHEN: Final[LiteralString] = "select public.cuisiner_cuisine(%s, %s) as result"
+DONE: Final[LiteralString] = "select public.cuisiner_fait(%s, %s, %s, %s) as result"
 FOREIGN_COOK: Final = Probleme(
     403,
     "geste_d_un_autre_compte",
@@ -62,25 +70,89 @@ async def read_kitchen(
         UUID | None, Query(description="Un cuisinier sans compte ajouté par la personne.")
     ] = None,
 ) -> Response:
+    body = await _kitchen(member.personne.curseur, session_id, cook_id)
+    state = {key: value for key, value in body.items() if key != "server_now"}
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(state).body)), body)
+
+
+@gestures_router.post(
+    "/{id}/gestures",
+    operation_id="post_cooking_gesture",
+    summary="« Fait » sur la carte en cours",
+    description=(
+        "Marque faite la carte en cours du cuisinier, à l'heure du serveur, et démarre les minuteurs des "
+        "étapes qui se font seules qu'elle libère. `key` est l'identifiant du geste : la même clé rejouée "
+        "par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 "
+        "etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas "
+        "la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec "
+        "`state`) hors de la cuisson ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 "
+        "geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; "
+        "`404 session_introuvable` hors du foyer."
+    ),
+    response_model=StepDone,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cooking_gesture(
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    gesture: Gesture,
+) -> StepDone:
     cursor = member.personne.curseur
+    await cursor.execute(DONE, (session_id, gesture.key, gesture.cook_id, gesture.target_id))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    match result["status"]:
+        case "ok":
+            return StepDone(step_id=result["step_id"], done_at=result["done_at"])
+        case "etape_deja_prise":
+            raise Probleme(
+                409,
+                "etape_deja_prise",
+                "Cette étape est à un autre cuisinier.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, gesture.cook_id)},
+            )
+        case "plan_perime":
+            raise Probleme(
+                409,
+                "plan_perime",
+                "Le plan a changé. Regarde ta nouvelle carte.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, gesture.cook_id)},
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "Les gestes se font pendant la cuisson.",
+                extensions={"state": result["state"]},
+            )
+        case "identifiant_pris":
+            raise Probleme(
+                409, "identifiant_pris", "Cet identifiant désigne un autre geste : choisis-en un autre."
+            )
+        case status:
+            raise _refused(status)
+
+
+async def _kitchen(cursor: Curseur, session_id: UUID, cook_id: UUID | None) -> dict[str, Any]:
     await cursor.execute(KITCHEN, (session_id, cook_id))
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result = row["result"]
-    match result["status"]:
-        case "ok":
-            pass
+    if result["status"] != "ok":
+        raise _refused(result["status"])
+    kitchen = Kitchen.model_validate(result["kitchen"] | {"server_now": result["server_now"]})
+    return kitchen.model_dump(mode="json")
+
+
+def _refused(status: str) -> Exception:
+    match status:
         case "session_introuvable":
-            raise NOT_FOUND
+            return NOT_FOUND
         case "geste_d_un_autre_compte":
-            raise FOREIGN_COOK
+            return FOREIGN_COOK
         case "aucun_foyer":
             # La personne a quitté le foyer depuis le contrôle de sa session.
-            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-        case status:
-            raise RuntimeError(f"Statut inattendu de la base : {status}.")
-    body = Kitchen.model_validate(result["kitchen"] | {"server_now": result["server_now"]}).model_dump(
-        mode="json"
-    )
-    state = {key: value for key, value in body.items() if key != "server_now"}
-    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(state).body)), body)
+            return Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+        case _:
+            return RuntimeError(f"Statut inattendu de la base : {status}.")

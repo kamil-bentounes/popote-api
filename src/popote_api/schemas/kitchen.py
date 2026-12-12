@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from popote_api.schemas.base import Sortie
+from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
 
 
@@ -99,3 +99,19 @@ class Kitchen(Sortie):
     others: list[OtherCook] = Field(description="Les autres cuisiniers présents, dans l'ordre de l'équipage.")
     timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
+
+
+class Gesture(Entree):
+    key: UUID = Field(
+        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    kind: Literal["done"] = Field(description="« Fait » sur la carte en cours.")
+    target_id: str = Field(min_length=1, max_length=200, description="L'étape de la carte en cours.")
+    cook_id: UUID | None = Field(
+        default=None, description="Un cuisinier sans compte ajouté par la personne ; nul pour elle-même."
+    )
+
+
+class StepDone(Sortie):
+    step_id: str
+    done_at: datetime = Field(description="L'heure du serveur au geste.")
