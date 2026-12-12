@@ -1783,3 +1783,27 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Rien d'autre ne bouge** : éteindre un appareil n'écrit pas `session_appliance` (l'équipement d'une session déjà planifiée) ;
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
+
+### 4.39 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+
+- **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
+  politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
+  `current_household()`, jamais d'un paramètre : la chose d'un autre foyer est `element_introuvable`, comme une chose inconnue, et
+  son oubli n'écrit aucun instantané. Le genre n'entre dans un nom de fonction (`format('%I')`) qu'après avoir été trouvé au
+  registre ; les fonctions de `private` ne sont exécutables par personne.
+- **Le foyer, pas la personne** : les trois genres de 0294 sont appris du foyer ; les deux membres les lisent et les oublient. Seule
+  l'annulation est à la personne : l'oubli de Sam est `oubli_introuvable` pour Léa, et son identifiant `identifiant_pris`.
+- **L'instantané** est une copie de ce qui vient d'être oublié : il ne vit que 15 s (10 s d'annulation, à l'horloge de la base), est
+  effacé à chaque appel de la personne et chaque nuit, et part avec le compte (registre de l'effacement, 0290). L'export ne le
+  porte pas : ce qu'il copie est déjà dans l'export, ou vient d'être oublié à la demande de la personne.
+- **Annuler n'écrase rien** : si Popote a réappris entre-temps (une pesée, une durée, un rayon, ou une ligne écrite en direct par
+  l'ancienne appli), l'annulation rend `deja_reappris` et ne touche à rien ; un magasin ou un aliment disparus rendent
+  `source_disparue`. Une pesée restaurée perd sa ligne de recette ou son cycle disparus, une durée son appareil retiré du catalogue,
+  comme le ferait leur clé étrangère.
+- **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.
+  Rien d'autre ne bouge : un test compare, avant et après, toutes les tables du foyer et les sessions de la personne.
+- **Verrous** : le foyer (relu sous le verrou : un départ concurrent rend `aucun_foyer`), puis la personne, puis les lignes
+  (`aisle_order` triées, la seule table que l'ancienne appli met à jour en place). Deux croix simultanées sur la même chose : la
+  seconde attend et rend `element_introuvable`.
+- **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
+  la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.

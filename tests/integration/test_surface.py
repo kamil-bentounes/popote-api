@@ -34,6 +34,8 @@ TABLES = [
     "public.account_departure_archive",
     "public.depart_passe",
     "public.person_setting",
+    "private.retenu_genre",
+    "private.retenu_oubli",
 ]
 
 I7 = ", integer" * 7
@@ -415,6 +417,24 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.regle_le_complement(uuid, integer)": {"authenticated"},
     "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
     "public.retire_un_produit(uuid, integer)": {"authenticated"},
+    "private.declare_un_genre_retenu(text, boolean, integer)": set(),
+    "private.contenants()": set(),
+    "private.unite_est_un_contenant(text)": set(),
+    **{
+        signature: set()
+        for genre in ("unit_weight", "step_duration", "aisle_order")
+        for signature in (
+            f"private.retenu_lit_{genre}(uuid, uuid, text, integer)",
+            f"private.retenu_oublie_{genre}(uuid, uuid, uuid)",
+            f"private.retenu_restaure_{genre}(uuid, uuid, jsonb)",
+        )
+    },
+    "private.purge_les_oublis_de(uuid)": set(),
+    "private.purge_retenu_oubli()": set(),
+    "public.retenu_resume()": {"authenticated"},
+    "public.retenu_page(text, text, integer)": {"authenticated"},
+    "public.retenu_oublie(uuid, text, uuid, boolean)": {"authenticated"},
+    "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
