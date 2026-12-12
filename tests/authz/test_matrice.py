@@ -408,6 +408,15 @@ def _fiche_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["id"] == str(monde.recette)
 
 
+def _preference_posee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"kind": "like", "version": 1}
+
+
+def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
@@ -913,6 +922,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/recipes/{id}"): Cas(
         lambda monde: f"/api/v1/recipes/{monde.recette}", _fiche_chez_moi, _recette_introuvable
+    ),
+    ("PUT", "/api/v1/recipes/{id}/preference"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/preference",
+        _preference_posee,
+        _recette_introuvable,
+        lambda _: {"kind": "like"},
+        entetes=lambda _: {"If-Match": '"v0"'},
+    ),
+    ("DELETE", "/api/v1/recipes/{id}"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}",
+        _recette_supprimee,
+        _recette_introuvable,
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
 }
 

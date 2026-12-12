@@ -5,7 +5,8 @@ from pydantic import Field
 
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
 from popote_api.domain.recipes.quantity import LineState
-from popote_api.schemas.base import Sortie
+from popote_api.errors import ProblemDetails
+from popote_api.schemas.base import Entree, Sortie
 
 Provenance = Literal["catalogue", "added", "invented"]
 PROVENANCE = (
@@ -88,9 +89,24 @@ class ValuesUnknown(Sortie):
     count: int = Field(description="Le nombre de lignes qui ont cette raison.")
 
 
+PreferenceKind = Literal["like", "never"]
+
+
 class Preference(Sortie):
-    kind: Literal["like", "never"] | None
+    kind: PreferenceKind | None
     version: int = Field(description="0 tant que le foyer n'a rien dit ; l'`If-Match` qui la change.")
+
+
+class PreferenceChange(Entree):
+    kind: PreferenceKind | None = Field(
+        description="`like` : « On aime » ; `never` : « Plus jamais », hors de la liste ; `null` : retirer."
+    )
+
+
+class StalePreference(ProblemDetails, Sortie):
+    """Le `412` d'une préférence : celle qui est posée est dans `current`, sa version dans l'`ETag`."""
+
+    current: Preference
 
 
 class RecipeSheet(Sortie):

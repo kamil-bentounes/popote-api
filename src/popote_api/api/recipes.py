@@ -16,7 +16,14 @@ from uuid import UUID
 from fastapi import APIRouter, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.conditionnel import (
+    EN_TETES_CONDITIONNELS,
+    REPONSE_304,
+    etag_de_contenu,
+    etag_de_version,
+    exige_une_version,
+    repond_ou_304,
+)
 from popote_api.domain.recipes import list_cursor, nutrition
 from popote_api.domain.recipes.durations import (
     ScaleRule,
@@ -33,12 +40,13 @@ from popote_api.domain.recipes.servings import (
     scaled_quantity,
     step_minutes,
 )
-from popote_api.errors import Probleme, reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.pagination import CurseurInvalide, Page, refus_du_curseur
 from popote_api.schemas.recipes import (
     Amount,
     IngredientFood,
     Preference,
+    PreferenceChange,
     Provenance,
     RecipeItem,
     RecipeSheet,
@@ -46,9 +54,10 @@ from popote_api.schemas.recipes import (
     RecipeTimes,
     ServingValues,
     SheetIngredient,
+    StalePreference,
     ValuesUnknown,
 )
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/recipes", tags=["cuisiner"])
 
@@ -114,6 +123,25 @@ SANS_PARTS: Final = Probleme(
     "recette_sans_parts",
     "Cette recette n'écrit pas ses parts : elle ne se lit que telle qu'elle est écrite.",
 )
+
+PREFER: Final[LiteralString] = "select public.cuisiner_prefere_une_recette(%s, %s, %s) as result"
+DELETE: Final[LiteralString] = "select public.cuisiner_supprime_une_recette(%s, %s) as result"
+# Les refus que la base rend ; tout autre statut que `ok` ou `version_perimee` est une faute de programmation.
+REFUSALS: Final[dict[str, Probleme]] = {
+    "aucun_foyer": Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER),
+    "recette_introuvable": INTROUVABLE,
+    "recette_du_catalogue": Probleme(
+        403,
+        "recette_du_catalogue",
+        "Une recette du catalogue ne se supprime pas : « Plus jamais » la retire de ta liste.",
+    ),
+    "deja_cuisinee": Probleme(
+        409,
+        "recette_deja_cuisinee",
+        "Cette recette a déjà été cuisinée : « Plus jamais » la retire de ta liste sans effacer ce que tu en "
+        "as fait.",
+    ),
+}
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
@@ -376,3 +404,93 @@ async def get_recipe(
     )
     body = sheet.model_dump(mode="json")
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+
+
+async def _call(member: MembreDuFoyer, query: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:
+    curseur = member.personne.curseur
+    await curseur.execute(query, parameters)
+    row = await curseur.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    status = result["status"]
+    if status in REFUSALS:
+        raise REFUSALS[status]
+    if status not in {"ok", "version_perimee"}:
+        msg = f"Statut inattendu de la base : {status}."
+        raise RuntimeError(msg)
+    return result
+
+
+@router.put(
+    "/{id}/preference",
+    operation_id="set_recipe_preference",
+    summary="« On aime », « Plus jamais », ou ni l'un ni l'autre",
+    description=(
+        "Un goût du foyer : `never` retire la recette de la liste, `null` défait ce qui est posé. "
+        '`If-Match: "v<version>"` porte la version lue sur la fiche (`"v0"` tant que rien n\'est posé) ; '
+        "version périmée : `412` avec la préférence à jour (`current`). Redemander ce qui est déjà posé "
+        "rend `200` quelle que soit la version : la réponse perdue d'un premier envoi se rejoue."
+    ),
+    response_model=Preference,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": {"ETag": {"description": "La nouvelle version.", "schema": {"type": "string"}}}},
+        412: {"model": StalePreference, "description": "La préférence a changé (`current`)."},
+        **reponses_erreur(400, 403, 404, 422, 428),
+    },
+)
+async def set_recipe_preference(
+    request: Request,
+    response: Response,
+    member: PersonneDuFoyer,
+    recipe_id: Annotated[UUID, Path(alias="id")],
+    change: PreferenceChange,
+) -> Preference:
+    version = exige_une_version(request)
+    result = await _call(member, PREFER, (recipe_id, change.kind, version))
+    preference = Preference(kind=result["kind"], version=result["version"])
+    etag = etag_de_version(preference.version)
+    if result["status"] == "version_perimee":
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "Ce choix a changé depuis que tu as lu la recette : relis-la avant de réessayer.",
+            headers={"ETag": etag},
+            extensions={"current": preference.model_dump(mode="json")},
+        )
+    response.headers["ETag"] = etag
+    return preference
+
+
+@router.delete(
+    "/{id}",
+    operation_id="delete_recipe",
+    summary="Supprimer une recette du foyer",
+    description=(
+        "Seulement une recette du foyer que rien n'a cuisinée : ni session de cuisine, ni portion, ni cycle "
+        'ne la nomme. `If-Match: "v<version>"` porte la `version` lue sur la fiche ; version périmée : '
+        "`412`. `403 recette_du_catalogue` pour une recette du catalogue ; `409 recette_deja_cuisinee` "
+        "sinon (« Plus jamais » la retire de la liste). Une copie supprimée rend la recette du catalogue "
+        "qu'elle remplaçait. Rejouer rend `404`."
+    ),
+    status_code=204,
+    response_class=Response,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        204: {"description": "La recette est supprimée."},
+        **reponses_erreur(400, 403, 404, 409, 412, 422, 428),
+    },
+)
+async def delete_recipe(
+    request: Request, member: PersonneDuFoyer, recipe_id: Annotated[UUID, Path(alias="id")]
+) -> Response:
+    version = exige_une_version(request)
+    result = await _call(member, DELETE, (recipe_id, version))
+    if result["status"] == "version_perimee":
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "Cette recette a changé depuis que tu l'as lue : relis-la avant de la supprimer.",
+            headers={"ETag": etag_de_version(result["version"])},
+        )
+    return Response(status_code=204)
