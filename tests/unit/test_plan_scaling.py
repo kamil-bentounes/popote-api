@@ -1,0 +1,210 @@
+"""Le plan : recettes mises à l'échelle, étapes ajoutées, refus d'avance (spec Cuisiner § 4.5, § 10.3)."""
+
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, step
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from popote_api.domain.plan.model import Dependency, Link, LinkKind
+from popote_api.domain.plan.scaling import (
+    MAX_PLAN_STEPS,
+    ApplianceTooSmall,
+    DependencyCycle,
+    MissingAppliance,
+    PlanTooBig,
+    Recipe,
+    check_size,
+    group_temperatures,
+    places_taken,
+    retain,
+)
+
+KITCHEN = {"four": 2, "plaques": 4}
+
+
+def test_criterion_29_a_recipe_retained_twice() -> None:
+    instance = retain([(lasagna(), 8)], cooks=(0, 1), appliances=KITCHEN)
+    steps = {s.id: s for s in instance.steps}
+    assert steps["lasagna:2"].duration == 2 * 6  # tes gestes : linéaire
+    assert steps["lasagna:3"].duration == round(10 * 2**0.5)  # à surveiller : racine, 14
+    assert steps["lasagna:5"].duration == 40  # sans toi : ne bouge pas
+    assert steps["lasagna:5"].places == 2  # deux fois la recette : deux places dans le four
+    assert steps["lasagna:3"].places == 2
+    assert steps["lasagna:2"].places == 0
+
+
+@pytest.mark.parametrize(
+    ("factor", "expected"),
+    [("1/2", 1), (1, 1), ("3/2", 1), ("8/5", 2), (2, 2), (3, 2), ("7/2", 3), (14, 10)],
+)
+def test_places_taken_is_one_per_started_time_and_a_half(factor: str | int, expected: int) -> None:
+    assert places_taken(Fraction(factor)) == expected
+
+
+def test_a_learned_duration_replaces_the_estimate_and_is_scaled() -> None:
+    instance = retain([(lasagna(), 8)], cooks=(0,), appliances=KITCHEN, learned={"lasagna:2": Decimal(7)})
+    steps = {s.id: s for s in instance.steps}
+    assert steps["lasagna:2"].duration == 14
+    assert steps["lasagna:1"].duration == 16
+
+
+def test_without_a_written_dependency_each_step_follows_the_previous_one() -> None:
+    instance = retain([(curry(), 4)], cooks=(0,), appliances=KITCHEN)
+    assert Dependency("curry:1", "curry:2") in instance.dependencies
+    assert Dependency("curry:2", "curry:3") in instance.dependencies
+    assert not any(d.after == "curry:1" for d in instance.dependencies)
+
+
+def test_a_written_dependency_replaces_the_previous_step() -> None:
+    recipe = Recipe("soup", 2, (step(1, HANDS, 5), step(2, HANDS, 5), step(3, HANDS, 5, depends_on=(1,))))
+    instance = retain([(recipe, 2)], cooks=(0,), appliances=KITCHEN)
+    assert Dependency("soup:1", "soup:3") in instance.dependencies
+    assert not any(d.before == "soup:2" for d in instance.dependencies)
+
+
+def test_a_cooking_step_is_launched_by_the_gesture_before_it() -> None:
+    instance = retain([(lasagna(), 4), (curry(), 4)], cooks=(0,), appliances=KITCHEN)
+    assert Link("lasagna:4", "lasagna:5", LinkKind.LAUNCH, 0) in instance.links
+    assert Link("curry:3", "curry:4", LinkKind.LAUNCH, 0) in instance.links
+    assert Dependency("lasagna:4", "lasagna:5") not in instance.dependencies
+
+
+def test_a_cooking_step_gets_an_exit_gesture_that_its_successors_wait_for() -> None:
+    instance = retain([(lasagna(), 4), (curry(), 4)], cooks=(0,), appliances=KITCHEN, chain_gap=3)
+    steps = {s.id: s for s in instance.steps}
+    take_out, turn_off = steps["lasagna:5:exit"], steps["curry:4:exit"]
+    assert (take_out.label_code, take_out.nature, take_out.duration) == ("exit_take_out", HANDS, 1)
+    assert (take_out.appliance, take_out.places, take_out.recipes) == (None, 0, ("lasagna",))
+    assert turn_off.label_code == "exit_turn_off"
+    assert Link("lasagna:5", "lasagna:5:exit", LinkKind.EXIT, 3) in instance.links
+    assert Dependency("lasagna:5:exit", "lasagna:6") in instance.dependencies
+    assert Dependency("lasagna:5", "lasagna:6") not in instance.dependencies
+
+
+def test_no_exit_gesture_when_the_next_step_is_chained_to_the_cooking() -> None:
+    instance = retain([(gratin(), 2)], cooks=(0,), appliances=KITCHEN, chain_gap=2)
+    ids = {s.id for s in instance.steps}
+    assert "gratin:1:exit" not in ids
+    assert Link("gratin:1", "gratin:2", LinkKind.CHAINED, 2) in instance.links
+    assert "gratin:4:exit" in ids
+
+
+def test_one_preheat_for_two_dishes_ten_degrees_apart() -> None:
+    instance = retain([(lasagna(), 4), (gratin(185), 2)], cooks=(0,), appliances=KITCHEN)
+    steps = {s.id: s for s in instance.steps}
+    light, heat = steps["oven:185:light"], steps["oven:185:heat"]
+    assert (light.label_code, light.nature, light.duration, light.appliance) == ("light_oven", HANDS, 1, None)
+    assert (heat.label_code, heat.nature, heat.duration) == ("preheat", ALONE, 5)
+    assert (heat.appliance, heat.places, heat.temperature) == ("four", 0, 185)
+    assert heat.recipes == light.recipes == ("gratin", "lasagna")
+    assert Link("oven:185:light", "oven:185:heat", LinkKind.LAUNCH, 0) in instance.links
+    assert Dependency("oven:185:heat", "lasagna:5") in instance.dependencies
+    assert Dependency("oven:185:heat", "gratin:4") in instance.dependencies
+    assert sum(s.label_code == "preheat" for s in instance.steps) == 1
+
+
+def test_two_preheats_for_180_and_220_degrees() -> None:
+    instance = retain([(lasagna(), 4), (gratin(220), 2)], cooks=(0,), appliances=KITCHEN)
+    heats = sorted(s.id for s in instance.steps if s.label_code == "preheat")
+    assert heats == ["oven:180:heat", "oven:220:heat"]
+    assert Dependency("oven:180:heat", "lasagna:5") in instance.dependencies
+    assert Dependency("oven:220:heat", "gratin:4") in instance.dependencies
+
+
+@pytest.mark.parametrize(
+    ("temperatures", "groups"),
+    [
+        ([180, 185], [[180, 185]]),
+        ([150, 220], [[150], [220]]),
+        ([200, 180, 190, 191], [[180, 190], [191, 200]]),
+        ([180, 180], [[180]]),
+    ],
+)
+def test_group_temperatures_within_ten_degrees(temperatures: list[int], groups: list[list[int]]) -> None:
+    assert group_temperatures(temperatures) == groups
+
+
+def test_criterion_54_a_dish_larger_than_the_oven_is_refused_before_any_computation() -> None:
+    instance = retain([(lasagna(), 56)], cooks=(0, 1), appliances={"four": 8, "plaques": 12})  # 14 fois
+    with pytest.raises(ApplianceTooSmall) as refusal:
+        check_size(instance)
+    assert (refusal.value.appliance, refusal.value.needed, refusal.value.places) == ("four", 10, 8)
+
+
+def test_a_switched_off_appliance_names_the_recipes_that_need_it() -> None:
+    instance = retain([(lasagna(), 4), (gratin(), 2), (curry(), 4)], cooks=(0,), appliances={"plaques": 4})
+    with pytest.raises(MissingAppliance) as refusal:
+        check_size(instance)
+    assert (refusal.value.appliance, refusal.value.recipes) == ("four", ("gratin", "lasagna"))
+
+
+def test_a_dependency_loop_names_its_recipe_and_steps() -> None:
+    steps = tuple(step(rank, HANDS, 2) for rank in range(1, 8))
+    looping = (
+        *steps[:3],
+        step(4, HANDS, 2, depends_on=(6,)),
+        steps[4],
+        step(6, HANDS, 2, depends_on=(4,)),
+        steps[6],
+    )
+    instance = retain([(Recipe("loop", 2, looping), 2)], cooks=(0,), appliances=KITCHEN)
+    with pytest.raises(DependencyCycle) as refusal:
+        check_size(instance)
+    assert (refusal.value.recipe, refusal.value.steps) == ("loop", ("loop:4", "loop:6"))
+
+
+def test_a_plan_larger_than_the_limit_is_refused() -> None:
+    longest = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 1)))
+    check_size(retain([(longest, 2)], cooks=(0,), appliances=KITCHEN))
+    too_long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
+    with pytest.raises(PlanTooBig):
+        check_size(retain([(too_long, 2)], cooks=(0,), appliances=KITCHEN))
+
+
+def test_synthetic_steps_count_toward_the_limit() -> None:
+    hands = tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS - 1))
+    baking = step(MAX_PLAN_STEPS - 1, ALONE, 20, appliance="four", temperature=200)
+    cooking = Recipe("big", 2, (*hands, baking))
+    # 199 étapes, plus une sortie et un préchauffage en deux gestes.
+    with pytest.raises(PlanTooBig) as refusal:
+        check_size(retain([(cooking, 2)], cooks=(0,), appliances=KITCHEN))
+    assert refusal.value.max_steps == MAX_PLAN_STEPS
+
+
+@st.composite
+def menus(draw: st.DrawFn) -> list[tuple[Recipe, int]]:
+    recipes = []
+    for index in range(draw(st.integers(1, 4))):
+        steps = []
+        for rank in range(1, draw(st.integers(1, 8)) + 1):
+            nature = draw(st.sampled_from([HANDS, WATCH, ALONE]))
+            appliance = draw(st.sampled_from([None, "four", "plaques"]))
+            steps.append(
+                step(
+                    rank,
+                    nature,
+                    draw(st.integers(1, 90)),
+                    appliance=appliance,
+                    temperature=draw(st.sampled_from([150, 180, 220])) if appliance == "four" else None,
+                    chained=rank > 1 and draw(st.booleans()),
+                )
+            )
+        recipes.append((Recipe(f"r{index}", draw(st.integers(1, 8)), tuple(steps)), draw(st.integers(1, 20))))
+    return recipes
+
+
+@settings(max_examples=300, derandomize=True)
+@given(menus())
+def test_scaling_is_deterministic_and_launches_every_cooking(menu: list[tuple[Recipe, int]]) -> None:
+    instance = retain(menu, cooks=(0, 1), appliances=KITCHEN)
+    assert instance == retain(menu, cooks=(0, 1), appliances=KITCHEN)
+    assert all(s.duration >= 1 for s in instance.steps)
+    launched = {link.after for link in instance.links if link.kind is LinkKind.LAUNCH}
+    for recipe, _ in menu:
+        for recipe_step in recipe.steps:
+            if recipe_step.nature is ALONE and recipe_step.appliance is not None and recipe_step.rank > 1:
+                assert f"{recipe.id}:{recipe_step.rank}" in launched
+    assert len({link.after for link in instance.links}) == len(instance.links)  # au plus un lien entrant
