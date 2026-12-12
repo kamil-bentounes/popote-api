@@ -586,3 +586,12 @@ colonnes à `authenticated` sur ses lignes (ni `jeton` ni `bail_jusqu_a`), aucun
 fonctions de `private` `ia_cree_le_fil`, `ia_ouvre_tour`, `ia_renouvelle_le_bail`, `ia_cree_le_bloc`,
 `ia_modifie_le_bloc`, `ia_prend_la_conclusion`, `ia_ferme_le_tour` et `ia_expire_les_blocs` à `popote_api`
 seul. Le détail : [ia.md](ia.md#létat-en-base).
+
+## L'effacement de l'assistant (migration 0318, plan 0.5 IA I2b)
+
+`ia_effacement (fil_id, efface_le)` : le journal des fils effacés au départ d'une personne, gardé 35 jours pour
+les effacer de nouveau après une restauration (`private.ia_reefface()`). RLS forcée, aucun droit. Le
+déclencheur `user_profile_efface_l_ia` (`before delete`) appelle `private.efface_l_ia_de`, le répartiteur de
+l'effacement de l'assistant. `private.ia_purge()` (cron `ia-purge`, 03:41 UTC) purge les fils échus, les points
+de contrôle orphelins, les blocs à 7 jours, le message des tours à 2 jours et le journal. Toutes ces fonctions,
+à personne. Le détail : [ia.md](ia.md#leffacement-et-la-purge).

@@ -189,8 +189,8 @@ réel. Un appel gratuit réserve 0 : il ne passe que le kill switch et le garde-
   d'autre du schéma `private` ; l'expiration n'est qu'à pg_cron. Les membres lisent `instance_setting`, sauf le
   solde : il baisse à chaque appel réglé et dirait quand les autres foyers se servent de l'assistant.
 - **Le départ** : `private.efface_ia_quota(p_person)` efface les lignes de la personne et la détache de ses
-  réservations, qui se règlent encore sur les lignes du foyer. Le répartiteur `private.efface_l_ia_de` (0.4ter
-  F3, corps en I2b) l'appellera ; la suppression du compte fait de même par les clés étrangères.
+  réservations, qui se règlent encore sur les lignes du foyer. Le répartiteur `private.efface_l_ia_de` (0318)
+  l'appelle à tout départ (voir [L'effacement et la purge](#leffacement-et-la-purge)).
 
 **Avant d'ouvrir le payant** : poser `llm_global_monthly_cap_eur` (sinon tout appel payant est refusé en
 `global`) et déclarer la recharge dans `ia_solde_prepaye_microusd` (0 à la migration). Le plafond du mois d'un
@@ -210,7 +210,7 @@ et coût visé en µ$, durée, issue.
   Une personne supprimée entre l'appel et sa trace est tracée sans personne.
 - **90 jours** : `private.ia_appel_purge()` (pg_cron, chaque jour à 4 h 17). Au départ,
   `private.efface_ia_appel(p_person)` détache la personne de ses traces (le répartiteur `private.efface_l_ia_de`
-  l'appellera) ; la suppression du compte fait de même par la clé étrangère. Les traces restent comptées.
+  l'appelle à tout départ). Les traces restent comptées.
 - **Les métriques sont deux vues** (`security_invoker`, lues par le propriétaire) : `ia_cout_par_noeud` (par jour
   de 6 h, graphe, nœud et tâche : appels, coût total et moyen, coût visé moyen, `au_dela_de_la_reserve`, le nombre
   d'appels dont le coût a dépassé le pire cas réservé) et `ia_repli_total` (par tâche et motif).
@@ -321,6 +321,24 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
   bloc. Un fil d'une autre personne, d'un autre foyer ou échu est introuvable.
 
+## L'effacement et la purge
+
+La migration 0318 efface ce que l'assistant garde d'une personne quand elle part, et purge chaque nuit ce qui a
+fait son temps.
+
+- **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
+  le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
+  le quota, les traces, le cache, puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
+  sa ligne à `efface_l_ia_de`.
+- **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
+  les sauvegardes). Après une restauration, `select private.ia_reefface()` efface de nouveau les fils revenus.
+  Aucun rôle ne le lit.
+- **La purge** (`private.ia_purge()`, `pg_cron` `ia-purge` à 03:41 UTC) : les fils échus et leurs points de
+  contrôle, les points de contrôle orphelins, les blocs 7 jours après leur échéance, le message d'un tour à 2
+  jours (sa réponse reste avec le fil) et le journal à 35 jours. 200 lignes au plus par objet et par nuit, en
+  sautant ce qu'un tour tient. Une échéance n'est pas journalisée : rien à effacer de nouveau.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
@@ -373,7 +391,7 @@ cache pour l'une d'elles lève avant toute lecture).
   switch ne la bloque pas : aucun modèle n'est appelé. Une lecture gardée qui ne suit plus son schéma est
   refaite. Deux lectures simultanées de la même entrée appellent chacune le modèle ; la dernière est gardée.
 - **L'effacement** : `private.efface_ia_cache(personne)` efface les lectures à son nom (le répartiteur
-  `efface_l_ia_de`, 0.4ter F3, l'appellera) ; la suppression du compte ou du foyer les emporte en cascade ;
+  `efface_l_ia_de` l'appelle à tout départ) ; la suppression du foyer les emporte en cascade ;
   `private.ia_cache_purge` (pg_cron, chaque heure) retire les expirées.
 
 ## Le réglage de modèle par tâche
