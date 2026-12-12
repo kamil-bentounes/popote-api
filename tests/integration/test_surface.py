@@ -35,13 +35,14 @@ TABLES = [
     "public.depart_passe",
     "private.push_passe",
     "public.bug_report_image",
+    "private.proprietaire",
 ]
 
 I7 = ", integer" * 7
 # Les fonctions de 0.4 et les rôles qui peuvent les exécuter (rôle COURANT). Une migration en ajoute.
 EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.journalise(text, uuid, uuid, uuid, bytea, bytea, text)": {"popote_api", "service_role"},
-    "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text)": set(),
+    "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text, uuid)": set(),
     "public.cree_session(uuid, bytea, text, text, bytea)": {"popote_api", "service_role"},
     "public.session_courante(bytea)": {"popote_api", "service_role"},
     "public.fait_tourner_session(bytea, bytea)": {"popote_api", "service_role"},
@@ -492,6 +493,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
     "public.l_image_d_un_signalement(uuid)": {"authenticated"},
     "private.tg_signalement_efface_l_image()": set(),
+    "private.verifie_le_proprietaire(uuid)": set(),
+    "private.owner_liste(uuid, boolean)": {"popote_internal"},
+    "private.owner_lit(uuid, uuid)": {"popote_internal"},
+    "private.owner_passe(uuid, uuid, text, integer)": {"popote_internal"},
+    "private.owner_repond(uuid, uuid, uuid, text)": {"popote_internal"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par

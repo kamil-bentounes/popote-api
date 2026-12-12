@@ -1990,3 +1990,26 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   journalisée ni envoyée à un modèle (I-A8, comme le texte).
 - **Effacement** : le passage à Réparé ou Fermé l'efface dans la même transaction (`private.tg_signalement_efface_l_image`, quel que
   soit l'auteur du passage) ; l'effacement du compte l'emporte avec le signalement (cascade).
+
+### 4.55 L'outil du propriétaire (Foyer et réglages G17a, migration 0306 ; script : `ops/signalements.py`)
+
+- **Aucune route** : seul un script local lit les signalements des autres. Il se connecte en `popote_internal`, seul rôle qui exécute
+  `private.owner_liste`, `owner_lit`, `owner_passe` et `owner_repond` ; ni l'API (`popote_api`), ni une personne (`authenticated`), ni
+  `anon`, ni `service_role`. `tests/unit/test_aucune_route_proprietaire.py` vérifie que l'application et `openapi.json` n'ont aucun
+  chemin `owner` ni de `bug-report` hors de `/api/v1/me/`.
+- **Un compte désigné par son UUID** dans `private.proprietaire` (une ligne au plus, aucun droit, RLS forcée), jamais par une adresse
+  (elle se reprend) ni dans `instance_setting` (lisible par tout `authenticated`). Chaque fonction refuse
+  (`insufficient_privilege`) un autre compte que celui-là, et tout compte quand personne n'est désigné. Le compte effacé, la
+  désignation part avec lui. Le mot de passe de `popote_internal` reste la vraie clé : l'UUID n'est qu'une seconde serrure, qui empêche
+  un autre script interne de lire par erreur.
+- **Lire laisse une trace** : la liste ne rend ni le texte ni les mots (l'état, l'écran, la version, les dates, l'image oui ou non,
+  les mots comptés). `owner_lit` rend l'envoi, ses mots et son image, jamais la personne, et écrit `signalement_lu_par_proprietaire`
+  dans la même transaction : `person_id` = le propriétaire, `target_id` = le signalement, aucun texte. Un signalement inconnu ne rend
+  rien et n'écrit rien.
+- **Deux gestes bornés** : passer l'état (Vu, Réparé, Fermé ; la version lue est obligatoire, sinon `transition_refusee` ; Réparé et
+  Fermé sont définitifs, la garde de 0300 le tient aussi) et répondre par un mot (`author = 'owner'`, nettoyé comme celui d'une
+  personne, 1 à 1 000 caractères, vingt au plus, comptés à part des vingt de la personne). Les deux prennent la ligne du signalement
+  `for no key update`, comme `ajoute_un_mot` : un mot n'arrive jamais après la clôture. Réparé ou Fermé efface l'image (0305) et met
+  en file `report_fixed` ou `report_answered` pour l'auteur (clé `signalement:<id>`, un rejeu n'en met pas une seconde).
+- **Rien d'autre** : les fonctions du propriétaire ne nomment que les tables des signalements, `private.proprietaire`, et les aides
+  du journal, de la file push et du nettoyage ; un test relit leurs corps (`pg_get_functiondef`) et échoue sur tout autre objet.

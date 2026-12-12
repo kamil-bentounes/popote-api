@@ -696,3 +696,18 @@ politique : tout passe par les deux fonctions ci-dessous. Retour arrière : en t
 | `public.joint_une_image(p_report_id, p_content_type, p_received_sha256, p_data)` | Sous la ligne du signalement `for no key update` : `signalement_introuvable` (inconnu ou d'un autre, le même), puis une image déjà là (`already_done` si l'empreinte est la même, `image_deja_jointe` sinon), puis `signalement_clos` (Réparé ou Fermé), sinon `done`. `authenticated` seul. |
 | `public.l_image_d_un_signalement(p_report_id)` | `(o_content_type, o_data)` pour un signalement de la personne ; rien sinon. `authenticated` seul. |
 | `bug_report_efface_l_image` (`private.tg_signalement_efface_l_image`) | Après le passage d'un signalement à `fixed` ou `closed`, efface son image dans la même transaction. |
+
+### L'outil du propriétaire (migration 0306, G17a)
+
+Le propriétaire lit et traite les signalements de tous depuis `ops/signalements.py`, connecté en `popote_internal` : aucune route.
+Retour arrière : en tête de la migration.
+
+| Objet | Ce qu'il fait |
+|---|---|
+| `private.proprietaire` | Une ligne au plus (`singleton`) : `person_id` (→ `auth.users`, cascade ; inscrit au registre de l'effacement), `designated_at`. Aucun droit, RLS forcée. |
+| `security_event.target_id` | Ce que l'événement vise (le signalement lu), sans clé étrangère. `private.ecrit_evenement` gagne `p_target` (dernier paramètre, nul par défaut). Nouveau type : `signalement_lu_par_proprietaire`. |
+| `private.verifie_le_proprietaire(p_owner)` | `insufficient_privilege` si `p_owner` n'est pas le compte désigné (ou si aucun ne l'est). Interne. |
+| `private.owner_liste(p_owner, p_all)` | Les signalements ouverts de tous (tous avec `p_all`), du plus récent au plus ancien : identifiant, état, version, écran, version de l'appli, dates, image oui ou non, mots de la personne et du propriétaire comptés. Ni texte ni mots. `popote_internal` seul. |
+| `private.owner_lit(p_owner, p_id)` | L'envoi, ses mots (`o_messages`, jsonb dans l'ordre) et son image, sans la personne ; écrit `signalement_lu_par_proprietaire` quand il est trouvé. `popote_internal` seul. |
+| `private.owner_passe(p_owner, p_id, p_to, p_version)` | `(o_status, o_version)` : `signalement_introuvable`, `already_done` (déjà dans l'état), `transition_refusee` (version périmée ou Réparé, Fermé définitifs), `done` ; Réparé ou Fermé met en file `report_fixed` ou `report_answered` pour l'auteur. `popote_internal` seul. |
+| `private.owner_repond(p_owner, p_id, p_msg_id, p_text)` | Un mot `owner`, comme `ajoute_un_mot` : `done`, `already_done`, `identifiant_deja_utilise`, `signalement_introuvable`, `signalement_clos`, `trop_de_mots` (vingt du propriétaire). `popote_internal` seul. |
