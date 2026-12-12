@@ -740,6 +740,36 @@ version ; ce qui a été mangé « en plus » reste à son repas. Une part conge
 aujourd'hui rend `take_out_needed`. Statut rendu, jamais une exception ; les refus `semaine_changee` et `repas_note`
 portent la semaine relue. Retour arrière : en tête de la migration.
 
+## Jeter des parts choisies, annuler un geste (migration 0283, Semaine et Frigo W15a)
+
+Un geste de la fiche d'un plat (D10 : « Jeter », puis « Sortir » et « Congeler » en W15b) est une ligne `portion_gesture`
+(identifiant créé par le client, foyer, personne, `kind` `discard`, `take_out` ou `freeze`, empreinte SHA-256 de l'envoi,
+`created_at` à l'heure de la base, `undone_at`) et une ligne `portion_gesture_item` par part changée : `before` (lieu, état,
+`frozen_at`, `taken_out_on`, `due_on`, `expires_at`), `version_after` (la version que le geste a laissée) et `restored`
+(nul tant que le geste n'est pas annulé ; la réponse rejouée en vient). `portion_id` n'a pas de clé étrangère : « Il y en a
+moins » supprime la part. Les deux tables sont fermées (RLS forcée, sans politique, aucun droit) ; `export_my_data` rend
+les gestes de la personne (clé `portion_gestures`, sans l'empreinte) ; `private.purge_des_gestes(p_now)` les efface 24 h
+après (job `gestes-purge`, à la 17ᵉ minute de chaque heure).
+
+`public.jette_des_parts(p_gesture, p_dish, p_parts)` (`security definer`, `authenticated` **seul**, cœur
+`private.jette_les_parts`, fermé) jette 1 à 50 parts choisies d'un plat, chacune avec la version lue, tout ou rien. Le geste
+rejoué (même personne, même sorte, même contenu) rend `already_done` sans rien relire ; un autre contenu,
+`identifiant_deja_utilise`. Un plat sans part du foyer : `introuvable`. Verrous dans l'ordre de 0272 : repas des cases qui
+portent les parts, parts, cases, chaque fois triés ; sous eux, une part hors du plat, d'une autre version ou plus vivante
+refuse tout (`parts_changees`, critère 27). Les cases `prevu` qui portaient les parts les lâchent (`released_meals` :
+`day`, `meal` de l'API, `person_id`), une question « Et ta part ? » s'éteint ; une case `mange` garde sa part. Rendu :
+`gesture_id`, `undo_until` (le geste + 30 s, `private.fenetre_annuler_un_geste()`), `released_meals` et le plat relu
+(`public.plat_detail`).
+
+`public.annule_un_geste(p_gesture)` (cœur `private.annule_un_geste_core`) rend à chaque part encore à `version_after` son
+état d'avant (« à jeter » comprise) ; les autres sont dans `not_restored`. Les repas lâchés ne reprennent pas la part.
+Au-delà de 30 s : `annulation_trop_tard` ; un geste d'un autre foyer ou inconnu : `reglement_introuvable` ; déjà annulé :
+la même réponse, même plus tard. Verrou : le geste, puis les parts par la mise à jour, qui relit leur version. Une
+annulation pose le drapeau transactionnel `popote.geste = annule`, sous lequel `private.tg_portion_z_avant_le` remet
+la part qui revient au frigo (une congélation annulée) `au_frais`, sans jour de sortie, au lieu de la décongeler, et
+garde la date d'avant telle quelle, même égale à celle que le geste avait posée ; `tg_portion_peremption` (0047)
+recalcule toutefois `expires_at` quand la part change de lieu, que seule l'ancienne appli lit. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend

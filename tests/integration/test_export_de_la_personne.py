@@ -204,6 +204,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "part_fate_pending",
         "person_id",
     ): "question en attente sur une part du foyer : la part y reste, la question part avec le profil",
+    (
+        "portion_gesture",
+        "person_id",
+    ): "geste annulable 30 s et purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
 }
 
 

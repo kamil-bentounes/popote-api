@@ -34,6 +34,9 @@ TABLES = [
     "public.account_departure_archive",
     "public.depart_passe",
     "private.push_passe",
+    # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
+    "public.portion_gesture",
+    "public.portion_gesture_item",
 ]
 
 I7 = ", integer" * 7
@@ -516,6 +519,20 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0282 (Semaine et Frigo, W12c) : déplacer un repas.
     "private.convives_du_deplacement(jsonb, jsonb)": set(),
     "public.deplace_un_repas(uuid, jsonb, jsonb)": {"authenticated"},
+    # 0283 (Semaine et Frigo, W15a) : jeter des parts choisies, annuler un geste.
+    "private.fenetre_annuler_un_geste()": set(),
+    "private.parts_du_geste(jsonb)": set(),
+    "private.identifiants_du_geste(jsonb)": set(),
+    "private.ouvre_un_geste(uuid, uuid, uuid, text, bytea, timestamptz)": set(),
+    "private.verrouille_les_parts(uuid, uuid[])": set(),
+    "private.avant_des_parts(uuid[])": set(),
+    "private.note_les_parts(uuid, uuid[], jsonb)": set(),
+    "private.lache_les_cases(uuid, uuid[])": set(),
+    "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
+    "private.purge_des_gestes(timestamptz)": set(),
+    "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.annule_un_geste(uuid)": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),

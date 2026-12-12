@@ -85,6 +85,8 @@ describe('RGPD', () => {
       part_fate_pending: 'part_fates_pending', portion_taken_notice: 'portion_taken_notices',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
+      // Les gestes de la fiche d'un plat (0283)
+      portion_gesture: 'portion_gestures',
     }
 
     const oubliees = (tables as { table_name: string }[])
