@@ -93,16 +93,14 @@ jobs:
         run: |
           set -euo pipefail
           git rev-parse --verify --quiet origin/main > /dev/null || { echo "::error::origin/main est absent du dépôt"; exit 1; }
-          # Sur une demande de fusion, le commit vérifié est sa fusion avec main, calculée à l'envoi : la base est
-          # son premier parent. `origin/main`, relu quand le job tourne, a pu avancer pendant l'attente dans la
-          # file : les routes ou le llm-config.yaml fusionnés entre-temps se liraient comme changés par la demande.
+          # Sur une demande de fusion, le commit vérifié est sa fusion avec sa base, calculée à l'envoi. `origin/main`,
+          # relu quand le job tourne, a pu avancer pendant l'attente dans la file : les routes ou le llm-config.yaml
+          # fusionnés entre-temps se liraient comme changés par la demande. On compare donc à l'ancêtre commun avec
+          # main : pour une demande de base main, c'est le premier parent de la fusion (main à l'envoi) ; pour une
+          # demande empilée, c'est le point où la pile a quitté main, et la pile entière est jugée.
           main_compare=origin/main
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            if ! git merge-base --is-ancestor HEAD^1 origin/main 2> /dev/null; then
-              echo "::error::le commit vérifié n'est pas la fusion de la demande avec main"
-              exit 1
-            fi
-            main_compare=$(git rev-parse HEAD^1)
+            main_compare=$(git merge-base HEAD origin/main) || { echo "::error::le commit vérifié n'a aucun ancêtre commun avec main"; exit 1; }
           fi
           echo "MAIN_COMPARE=$main_compare" >> "$GITHUB_ENV"
       - name: Refuser une rupture du contrat par rapport à main, sauf celles que cette demande annonce

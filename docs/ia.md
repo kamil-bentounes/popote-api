@@ -89,8 +89,37 @@ le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la varian
 pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
 estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
 
+## Le protocole des modèles et le prix
+
+`ia/adaptateurs/base.py` est ce que le routeur sait d'un modèle, sans aucun SDK : l'appel (`Call`, en blocs
+neutres : texte, appel et résultat d'outil), le résultat (maillon servi, blocs, usage normalisé : entrée hors
+cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` (`stream`, `structure`,
+`transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
+message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
+`refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
+sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
+refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
+les seuls champs `ia_*` du journal, sans contenu.
+
+`ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
+le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
+pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
+estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
+
 ## Ce qui ne sort pas
 
+- **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
+  (valeurs simples, énumérations de textes ou d'entiers, projections de même provenance) sous leur provenance
+  (`moi`, `foyer`, `autre`, `systeme`) ; une projection ouverte, dont un sérialiseur réécrit les valeurs, ou
+  qui déclare un UUID, un `dict` ou un modèle libre ne se définit pas. Les identifiants partent sous un alias
+  de tour (`r1`, `r2`…), le contenu d'autrui dans un bloc `<donnee origine="…">` où chaque chevron devient `‹`
+  (après NFKC, tronqué à 2000 caractères), les prénoms des membres sous un marqueur `⟦n1⟧` que le serveur
+  remet dans la réponse (un marqueur déjà écrit devient `[n1]`). Puis `GuardedClient`, le seul client que
+  tient le routeur, relit tout l'appel (consignes, messages, outils, leurs résultats et le schéma de réponse)
+  et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y trouve un UUID, même collé ou autrement
+  séparé, une adresse e-mail, un prénom de membre (accents, casse, tirets et invisibles ôtés ; un prénom d'une
+  lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son de la dictée n'a pas de texte à relire.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.
