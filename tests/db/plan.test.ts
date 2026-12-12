@@ -1,10 +1,13 @@
 /**
- * Ce que la migration 0337 doit tenir : les travaux du plan (spec § 10, amendements A9, A23, T3, T12). Demander un
- * plan met en file un travail pour l'époque des entrées que la route a lue ; les mêmes entrées partagent un travail,
- * des entrées plus neuves remplacent les anciens. Le foyer lit ses travaux ; aucun client n'y écrit.
+ * Ce que les migrations 0337 et 0338 doivent tenir : les travaux du plan et les plans (spec § 10, amendements A9, A12,
+ * A23, T3, T12). Demander un plan met en file un travail pour l'époque des entrées que la route a lue ; les mêmes
+ * entrées partagent un travail, des entrées plus neuves remplacent les anciens. Le foyer lit ses travaux et ses plans ;
+ * aucun client n'y écrit. La lecture des entrées et la pose sont testées comme le travailleur les appelle
+ * (`tests/integration/test_plan_pose.py`).
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
+import { PLAN_VERSION, setCurrentPlan } from './helpers/cuisine'
 import { admin, makeActor, type Actor } from './helpers/db'
 import { connexion } from './helpers/pg'
 
@@ -174,9 +177,9 @@ describe('0337 · demander un plan', () => {
 
   it('un plan déjà posé pour ces entrées se rend tout de suite, sans travail', async () => {
     const session = await readySession()
-    await owner.query(`update public.cook_session set plan_version = 'f00dfeed' where id = $1`, [session])
+    await setCurrentPlan(owner, session)
 
-    expect(await ask(cook, session, 0)).toEqual({ status: 'plan_a_jour', version: 'f00dfeed' })
+    expect(await ask(cook, session, 0)).toEqual({ status: 'plan_a_jour', version: PLAN_VERSION })
     expect(await jobsOf(session)).toEqual([])
   })
 
@@ -290,6 +293,60 @@ describe('0337 · la table des travaux', () => {
     expect(error).toBeNull()
     const exported = (data.cook_jobs as { id: string }[]).map(row => row.id)
     expect(exported).toContain(job)
+    expect(exported).not.toContain(theirs)
+  })
+})
+
+describe('0338 · les plans', () => {
+  it('le foyer lit ses plans, le voisin ne les lit pas', async () => {
+    const plan = await setCurrentPlan(owner, await readySession())
+
+    const fromPartner = await partner.client.from('cook_plan').select('id, version').eq('id', plan)
+    expect(fromPartner.data).toEqual([{ id: plan, version: PLAN_VERSION }])
+    const fromNeighbour = await neighbour.client.from('cook_plan').select('id').eq('id', plan)
+    expect(fromNeighbour.error).toBeNull()
+    expect(fromNeighbour.data).toEqual([])
+  })
+
+  it("aucun client n'écrit en direct (42501)", async () => {
+    const session = await readySession()
+    const plan = await setCurrentPlan(owner, session)
+
+    const inserted = await cook.client.from('cook_plan').insert({
+      session_id: session, household_id: cook.householdId, version: 'f'.repeat(32), inputs_epoch: 0, chain_gap: 2,
+      steps: [], phrases: [], no_plan_reason: 'not_found',
+    })
+    expect(inserted.error?.code).toBe('42501')
+    expect((await cook.client.from('cook_plan').update({ chain_gap: 5 }).eq('id', plan)).error?.code).toBe('42501')
+    expect((await cook.client.from('cook_plan').delete().eq('id', plan)).error?.code).toBe('42501')
+  })
+
+  it("seul `authenticated` a un droit, la lecture", async () => {
+    const { rows } = await owner.query(
+      `select r.role, p.privilege
+         from unnest(array['anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal']) r (role)
+         cross join unnest(array['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger']) p (privilege)
+        where has_table_privilege(r.role, 'public.cook_plan', p.privilege)`)
+    expect(rows).toEqual([{ role: 'authenticated', privilege: 'select' }])
+  })
+
+  it.each([
+    ['cuisiner_lit_les_entrees', { p_job: crypto.randomUUID(), p_attempt: 1 }],
+    ['cuisiner_pose_le_plan', { p_job: crypto.randomUUID(), p_attempt: 1, p_plan: {} }],
+  ])("un client n'appelle pas %s, réservée au travailleur (42501)", async (name, parameters) => {
+    const { error } = await cook.client.rpc(name, parameters)
+    expect(error?.code).toBe('42501')
+  })
+
+  it("l'export du foyer porte ses plans, pas ceux du voisin", async () => {
+    const plan = await setCurrentPlan(owner, await readySession())
+    const theirs = await setCurrentPlan(owner, await readySession(neighbour))
+
+    const { data, error } = await partner.client.rpc('export_my_data')
+
+    expect(error).toBeNull()
+    const exported = (data.cook_plans as { id: string }[]).map(row => row.id)
+    expect(exported).toContain(plan)
     expect(exported).not.toContain(theirs)
   })
 })

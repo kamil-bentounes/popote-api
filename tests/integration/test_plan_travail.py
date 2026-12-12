@@ -1,7 +1,6 @@
 """La prise et le bail des travaux du plan (0337), comme le travailleur, `popote_api`, les appelle."""
 
 import threading
-import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -9,25 +8,14 @@ from uuid import UUID, uuid4
 import pytest
 from _connexions import DSN_API, connecte
 from _fabrique import Fabrique
+from _plan import LEASE_S, as_worker, ready_session, take, wait_until_blocked
 from psycopg import errors
 
 pytestmark = pytest.mark.integration
 
-LEASE_S = 90
 LIVE = timedelta(seconds=LEASE_S)
 SHORT = timedelta(seconds=5)
 EXPIRED = timedelta(seconds=-1)
-
-
-def ready_session(fabrique: Fabrique, household: UUID) -> UUID:
-    session = uuid4()
-    fabrique.admin.execute(
-        "insert into public.cook_session (id, household_id, target_servings, created_on)"
-        " values (%s, %s, 4, current_date)",
-        (session, household),
-    )
-    fabrique.admin.execute("update public.cook_session set state = 'ready' where id = %s", (session,))
-    return session
 
 
 def add_job(
@@ -54,21 +42,6 @@ def add_job(
         ),
     )
     return job
-
-
-def as_worker(sql: str, *parameters: object) -> Any:
-    """Un appel du travailleur, qui n'attend pas un verrou plus de 2 s : une attente imprévue échoue."""
-    with connecte(DSN_API) as connection:
-        connection.execute("set local lock_timeout = '2s'")
-        row = connection.execute(sql, parameters).fetchone()
-        connection.commit()
-    assert row is not None
-    return row[0]
-
-
-def take(job: UUID | None = None, lease_s: int = LEASE_S) -> dict[str, Any] | None:
-    taken: dict[str, Any] | None = as_worker("select public.cuisiner_prend_un_travail(%s, %s)", job, lease_s)
-    return taken
 
 
 def renew(job: UUID, attempt: int) -> bool:
@@ -254,17 +227,3 @@ class TestAbandon:
 
         with pytest.raises(errors.InvalidParameterValue):
             abandon(job, 1, code)  # type: ignore[arg-type]
-
-
-def wait_until_blocked(fabrique: Fabrique, function: str) -> None:
-    """Attend qu'une autre connexion attende un verrou dans `function` : l'ordre du test en dépend."""
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        waiting = fabrique.admin.execute(
-            "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query like %s",
-            (f"%{function}%",),
-        ).fetchone()
-        if waiting and waiting[0]:
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"aucune connexion n'attend dans {function}")
