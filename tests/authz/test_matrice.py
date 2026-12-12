@@ -459,6 +459,19 @@ def _liste_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert monde.ligne not in reponse.text
 
 
+def _ligne_cochee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "checked"
+
+
+def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "ligne_changee"
+    assert reponse.json()["shopping_list"]["aisles"] == []
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["charges"]] == [str(monde.charge)]
@@ -982,6 +995,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/shopping-list"): Cas(
         lambda _: "/api/v1/shopping-list", _liste_chez_moi, _liste_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/taken"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/taken",
+        _ligne_cochee,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"taken": [{"amount": 1, "unit": "piece"}]},
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
 }
 
