@@ -1,10 +1,14 @@
 """Le registre des notifications : chaque entrée respecte les bornes de la base et de l'écran verrouillé."""
 
+import json
 import re
+from string import Formatter
 from typing import get_args
 
 import pytest
 
+from popote_api.push.charge import TAILLE_MAX, charge_utile
+from popote_api.push.garde_texte import PARAMETRES_AUTORISES, TEXTE_MAX, verifie_le_texte
 from popote_api.push.types import (
     DEFINITIONS,
     MONDE_ACTIF_PAR_DEFAUT,
@@ -53,11 +57,22 @@ class TestUneDefinition:
         assert chemin.startswith("/") and not chemin.startswith("//")
         assert not any(c in chemin for c in ":\\ \t\n")
 
-    def test_le_texte_ne_dit_rien_d_intime(self, definition: DefinitionDePush) -> None:
+    def test_le_gabarit_ne_dit_rien_d_intime(self, definition: DefinitionDePush) -> None:
         texte = definition.texte
         assert 0 < len(texte) <= 80
-        assert not any(c.isdigit() for c in texte)
-        assert not any(c in texte for c in "{}%")
+        verifie_le_texte(texte)
+
+    def test_le_gabarit_ne_nomme_que_des_parametres_autorises_sans_conversion(
+        self, definition: DefinitionDePush
+    ) -> None:
+        for _, nom, format_, conversion in Formatter().parse(definition.texte):
+            assert nom is None or (nom in PARAMETRES_AUTORISES and not format_ and conversion is None)
+
+    def test_le_plus_long_texte_forme_tient_dans_la_charge(self, definition: DefinitionDePush) -> None:
+        # Quatre octets par signe, la borne du texte formé : aucun paramètre ne peut faire déborder la charge.
+        charge = charge_utile("\U0001f600" * TEXTE_MAX, definition.chemin, "https://" + "x" * 60 + ".fr")
+        assert len(charge) <= TAILLE_MAX
+        assert json.loads(charge)["notification"]["body"] == "\U0001f600" * TEXTE_MAX
 
     def test_l_urgence_est_connue(self, definition: DefinitionDePush) -> None:
         assert definition.urgence in {"very-low", "low", "normal", "high"}

@@ -1981,3 +1981,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   à chaque prise (reprise et sortie de report comprises), après les heures calmes : fausse ou ligne disparue, la ligne est écartée
   (`dropped`), jamais décalée. Les conditions déclarées en Python et celles inscrites en base sont comparées par un test d'intégration :
   une condition déclarée mais non inscrite laisserait tout partir.
+- **Le garde-fou du texte formé** (G13b, `push/garde_texte.py`) : la passe ne lit les paramètres que pour un gabarit qui en
+  nomme, ne garde que `prenom`, `plat` et `jours`, forme le texte en mémoire (une valeur n'est jamais relue comme un gabarit) et
+  le refuse s'il porte un montant (un chiffre et une monnaie, dans un sens ou dans l'autre, chiffres pleine chasse et espaces
+  insécables compris), s'il lui manque un paramètre ou s'il dépasse 200 signes (la charge utile reste sous 1 024 octets) : la
+  ligne est abandonnée, jamais envoyée avec un trou, et le journal ne dit que le type et la raison. Un test d'introspection
+  échoue si une fonction de paramètres inscrite cite une table du Budget : aucun libellé de banque n'y entre par construction.

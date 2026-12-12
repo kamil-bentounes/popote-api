@@ -112,6 +112,12 @@ class FilePush:
         resultat = await self._une_ligne("select public.push_condition_vraie(%s) as vraie", (ligne.id,))
         return bool(resultat["vraie"])
 
+    async def parametres(self, ligne: LigneDue) -> Mapping[str, object]:
+        """Vide pour une ligne disparue : le gabarit qui en attend ne se formera pas."""
+        resultat = await self._une_ligne("select public.push_parametres(%s) as parametres", (ligne.id,))
+        parametres: Mapping[str, object] | None = resultat["parametres"]
+        return parametres or {}
+
     async def efface_l_abonnement(self, abonnement: UUID) -> bool:
         resultat = await self._une_ligne(
             "select public.efface_l_abonnement_push(%s) as efface", (abonnement,)

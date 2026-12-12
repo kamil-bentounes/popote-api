@@ -3,8 +3,10 @@
 import asyncio
 import base64
 import dataclasses
+import json
+import logging
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -47,6 +49,9 @@ class FausseFile:
     # La condition de chaque ligne à l'envoi ; une ligne absente n'a pas à être interrogée.
     conditions: dict[UUID, bool] = field(default_factory=dict)
     conditions_lues: list[UUID] = field(default_factory=list)
+    # Ce que `public.push_parametres` rendrait pour chaque ligne ; une ligne absente n'a pas à être lue.
+    parametres_rendus: dict[UUID, dict[str, object]] = field(default_factory=dict)
+    parametres_lus: list[UUID] = field(default_factory=list)
     etats: dict[UUID, str] = field(init=False)
     # En file mais pas encore échues : reprise ou report, comme `next_attempt_at` dans la base.
     plus_tard: set[UUID] = field(default_factory=set)
@@ -115,6 +120,10 @@ class FausseFile:
     async def condition_vraie(self, ligne: LigneDue) -> bool:
         self.conditions_lues.append(ligne.id)
         return self.conditions[ligne.id]
+
+    async def parametres(self, ligne: LigneDue) -> Mapping[str, object]:
+        self.parametres_lus.append(ligne.id)
+        return self.parametres_rendus[ligne.id]
 
     async def efface_l_abonnement(self, abonnement: UUID) -> bool:
         siennes = [ligne.id for ligne in self.lignes if ligne.subscription_id == abonnement]
@@ -511,6 +520,77 @@ class TestCondition:
 
         assert await vide(file, vapid, service, maintenant=NUIT) == Bilan(deferred=1)
         assert file.conditions_lues == []
+
+
+class TestTexte:
+    async def test_le_texte_est_forme_avec_les_parametres_lus_a_l_envoi(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, texte="{prenom}, ton essai est là.")
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne], parametres_rendus={ligne.id: {"prenom": "Sam", "montant": "1 250 €"}})
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+        [requete] = service.requetes
+        assert json.loads(abonne.dechiffre(requete.corps))["notification"]["body"] == "Sam, ton essai est là."
+
+    async def test_un_texte_sans_parametre_ne_les_lit_jamais(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        file = FausseFile([ligne_due(service, abonne)])
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+        assert file.parametres_lus == []
+
+    @pytest.mark.parametrize("rendus", [{"prenom": "Le 1 250 €"}, {}], ids=["montant", "parametre_absent"])
+    async def test_un_texte_refuse_abandonne_la_ligne_sans_envoi(
+        self,
+        rendus: dict[str, object],
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        regle_l_essai(monkeypatch, texte="{prenom}, ton essai est là.")
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne], parametres_rendus={ligne.id: rendus})
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(refused_text=1)
+        assert file.classements[ligne.id] == ("abandoned", None, None)
+        assert service.requetes == []
+
+    async def test_les_parametres_ne_sont_pas_lus_quand_la_condition_est_fausse(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, texte="{prenom}, ton essai est là.", condition="essai")
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne], conditions={ligne.id: False})
+
+        assert await vide(file, vapid, service) == Bilan(dropped=1)
+        assert file.parametres_lus == []
+
+    async def test_ni_le_prenom_ni_le_plat_ne_sont_journalises(
+        self,
+        service: FauxService,
+        vapid: Vapid02,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        regle_l_essai(monkeypatch, texte="{prenom}, sors {plat} ce soir.")
+        envoyee, refusee = ligne_due(service, Abonne()), ligne_due(service, Abonne())
+        rendus = {
+            envoyee.id: {"prenom": "Zébulon", "plat": "la tartiflette"},
+            refusee.id: {"prenom": "Philomène", "plat": "le gratin à 12 €"},
+        }
+        file = FausseFile([envoyee, refusee], parametres_rendus=rendus)
+        caplog.set_level(logging.DEBUG)
+
+        assert await vide(file, vapid, service) == Bilan(sent=1, refused_text=1)
+        assert "Texte push refusé (test) : montant" in caplog.messages
+        for interdit in ("Zébulon", "tartiflette", "Philomène", "gratin", "12 €"):
+            assert interdit not in caplog.text
 
 
 class TestBudget:

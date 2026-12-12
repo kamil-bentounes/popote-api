@@ -205,3 +205,15 @@ async def test_la_condition_d_une_ligne_est_lue_dans_la_base(
     # L'essai ne déclare aucune condition : vraie ; une ligne disparue (effacée, purgée) : fausse.
     assert await FilePush(base).condition_vraie(prise) is True
     assert await FilePush(base).condition_vraie(dataclasses.replace(prise, id=uuid4())) is False
+
+
+async def test_les_parametres_d_une_ligne_sont_lus_dans_la_base(
+    base: Base, fabrique: Fabrique, sam: Personne
+) -> None:
+    abonne(fabrique, sam, Abonne())
+    identifiant = met_en_file(fabrique, sam)
+    [prise] = [ligne for ligne in await FilePush(base).prend(50) if ligne.id == identifiant]
+
+    # L'essai n'a pas de fonction de paramètres : un objet vide ; une ligne disparue (`null`) : vide aussi.
+    assert await FilePush(base).parametres(prise) == {}
+    assert await FilePush(base).parametres(dataclasses.replace(prise, id=uuid4())) == {}
