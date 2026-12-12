@@ -2,7 +2,9 @@
 
 `GET …/kitchen` : une requête, `public.cuisiner_cuisine` dérive les cartes des étapes copiées à « C'est
 parti ! », à l'heure de la base. L'écran la relit toutes les 3 s : `ETag` fort sur l'état sans l'heure du
-serveur, qui change à chaque lecture, et `304`.
+serveur, qui change à chaque lecture, et `304`. Elle lance aussi le recalcul qui attend (S13c) : un geste
+qui défait le plan le met en file dans sa transaction, et l'écran qui relit sa cuisine le fait partir sans
+attendre la reprise de `pg_cron`.
 
 `POST …/gestures` : le geste et sa clé s'écrivent sous le verrou de la session, « Fait » dans
 `public.cuisiner_fait`, « Passer » dans `public.cuisiner_passe`, « Sorti » et « + 5 min » dans
@@ -22,7 +24,7 @@ from datetime import datetime
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
@@ -66,6 +68,10 @@ router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
 KITCHEN: Final[LiteralString] = "select public.cuisiner_cuisine(%s, %s) as result"
+WAITING_REPLANS: Final[LiteralString] = (
+    "select j.id from public.cook_job j"
+    " where j.session_id = %s and j.kind = 'replan' and (j.state = 'queued' or j.locked_until <= now())"
+)
 DONE: Final[LiteralString] = "select public.cuisiner_fait(%s, %s, %s, %s) as result"
 SKIP: Final[LiteralString] = "select public.cuisiner_passe(%s, %s, %s, %s) as result"
 PAUSE: Final[LiteralString] = "select public.cuisiner_met_en_pause(%s, %s) as result"
@@ -107,9 +113,9 @@ FOREIGN_COOK: Final = Probleme(
         "ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce "
         "qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans "
         "compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session "
-        "sans carte. Une fois la dernière étape finie, `finished` porte le bilan. À relire toutes les 3 s "
-        "avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 "
-        "session_introuvable` hors du foyer."
+        "sans carte. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le "
+        "recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 "
+        "geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer."
     ),
     response_model=Kitchen,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -128,6 +134,7 @@ FOREIGN_COOK: Final = Probleme(
 )
 async def read_kitchen(
     request: Request,
+    background: BackgroundTasks,
     member: PersonneDuFoyer,
     session_id: Annotated[UUID, Path(alias="id")],
     cook_id: Annotated[
@@ -135,6 +142,10 @@ async def read_kitchen(
     ] = None,
 ) -> Response:
     body = await _kitchen(request, member, session_id, cook_id)
+    curseur = member.personne.curseur
+    await curseur.execute(WAITING_REPLANS, (session_id,))
+    for row in await curseur.fetchall():
+        background.add_task(request.app.state.plan_worker.start, row["id"])
     state = {key: value for key, value in body.items() if key not in {"server_now", "sync_token"}}
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(state).body)), body)
 

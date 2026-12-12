@@ -93,17 +93,26 @@ def kitchen_step(
 
 
 def current_plan(
-    fabrique: Fabrique, session: UUID, starts: dict[str, int], *, version: str = VERSION
+    fabrique: Fabrique,
+    session: UUID,
+    starts: dict[str, int],
+    *,
+    version: str = VERSION,
+    durations: dict[str, int] | None = None,
 ) -> UUID:
-    """Pose en direct le plan du départ, ses étapes commençant à `starts` ; les autres champs sont neutres. Il
-    remplace le plan posé : un seul est ancré au départ."""
+    """Pose en direct le plan du départ, ses étapes commençant à `starts` et durant `durations` ; les autres
+    champs sont neutres. Il remplace le plan posé : un seul est ancré au départ."""
+    steps = [
+        {"id": step, "start": start, "duration": (durations or {}).get(step)}
+        for step, start in starts.items()
+    ]
     plan = uuid4()
     fabrique.admin.execute(
         "insert into public.cook_plan (id, session_id, household_id, version, inputs_epoch, chain_gap,"
         " leave_min, finish_min, sequential_min, steps, phrases, bounds, origin_at)"
         " select %s, s.id, s.household_id, %s, s.inputs_epoch, 2, 60, 70, null, %s, '[]', '{}', s.started_at"
         " from public.cook_session s where s.id = %s",
-        (plan, version, Jsonb([{"id": step, "start": start} for step, start in starts.items()]), session),
+        (plan, version, Jsonb(steps), session),
     )
     fabrique.admin.execute(
         "update public.cook_session set current_plan_id = %s, plan_version = %s where id = %s",
@@ -416,6 +425,11 @@ class TestThePoseOfAReplan:
 
         assert job_state(fabrique, job)["state"] == "superseded"
         assert queued_replans(fabrique, session) == [1]
+        assert one(
+            fabrique,
+            "select replan_reason from public.cook_job where session_id = %s and state = 'queued'",
+            session,
+        ) == {"replan_reason": "perimee"}
         assert one(fabrique, "select plan_version from public.cook_session where id = %s", session) == {
             "plan_version": VERSION
         }
@@ -623,7 +637,9 @@ class TestTheWorker:
             " and appliance_code = 'plaques'",
             (session,),
         )
-        job = replan_job(fabrique, session)
+        job = one(
+            fabrique, "select id from public.cook_job where session_id = %s and kind = 'replan'", session
+        )["id"]
 
         await worker.run(job)
 
