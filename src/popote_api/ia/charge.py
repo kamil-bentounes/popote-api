@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict
 from popote_api.ia.adaptateurs.base import (
     Block,
     Call,
+    Image,
     ModelClient,
     ModelError,
     Result,
@@ -276,6 +277,8 @@ class Pseudonyms:
                 return ToolCall(name, self._mask_value(arguments))
             case ToolResult(name, content):
                 return ToolResult(name, self.mask(content))
+            case Image():
+                return block
             case _:
                 assert_never(block)
 
@@ -337,6 +340,9 @@ def _payload_strings(call: Call) -> Iterator[str]:
                     yield from _strings(arguments)
                 case ToolResult(name, content):
                     yield from (name, content)
+                case Image():
+                    # Une photo ne se lit pas ici : c'est la classe de données D2 qui décide où elle part.
+                    pass
                 case _:
                     assert_never(block)
     for tool in call.tools:

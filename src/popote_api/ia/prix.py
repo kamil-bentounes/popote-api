@@ -7,14 +7,16 @@ micro-dollar supérieur : un coût n'est jamais compté sous le réel, une rése
 import json
 import math
 from fractions import Fraction
-from typing import Any
+from typing import Any, assert_never
 
-from popote_api.ia.adaptateurs.base import Call, InputTooLongError, Text, ToolCall, ToolResult, Usage
+from popote_api.ia.adaptateurs.base import Call, Image, InputTooLongError, Text, ToolCall, ToolResult, Usage
 from popote_api.ia.llm_config import ChainEntry, Link, LlmConfig, Prices
 
 MILLION = 1_000_000
 # Le français compte environ 4 octets par jeton : 3 compte large, sans appel au fournisseur pour compter.
 BYTES_PER_TOKEN = 3
+# Le plafond d'une image chez Gemini, à sa résolution par défaut, quel que soit le poids de la photo.
+IMAGE_TOKENS = 1120
 
 
 def _token_prices(prices: Prices, *, batch: bool) -> tuple[int, int, int]:
@@ -54,6 +56,7 @@ def worst_case_microusd(config: LlmConfig, task_name: str, entry: ChainEntry) ->
 def estimate_input_tokens(call: Call) -> int:
     """Compte tout ce qui part : consignes, messages, appels et résultats d'outils, outils déclarés."""
     parts: list[Any] = [call.system]
+    image_tokens = 0
     for message in call.messages:
         for block in message.blocks:
             match block:
@@ -63,8 +66,12 @@ def estimate_input_tokens(call: Call) -> int:
                     parts.append([name, arguments])
                 case ToolResult(name, content):
                     parts.append([name, content])
+                case Image():
+                    image_tokens += IMAGE_TOKENS
+                case _:
+                    assert_never(block)
     parts += [[tool.name, tool.description, tool.parameters] for tool in call.tools]
-    return math.ceil(len(json.dumps(parts, ensure_ascii=False).encode()) / BYTES_PER_TOKEN)
+    return math.ceil(len(json.dumps(parts, ensure_ascii=False).encode()) / BYTES_PER_TOKEN) + image_tokens
 
 
 def ensure_input_within(call: Call, max_input_tokens: int) -> None:

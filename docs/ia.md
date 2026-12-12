@@ -86,7 +86,8 @@ les seuls champs `ia_*` du journal, sans contenu.
 `ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
 le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
 pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
-estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
+estimée (3 octets par jeton, large pour le français ; 1120 jetons par photo, le plafond de Gemini à sa
+résolution par défaut) dépasse le plafond ne part pas.
 
 ## L'adaptateur Gemini
 
@@ -109,6 +110,32 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   `401`, `403`, `400 FAILED_PRECONDITION` et le `400` d'une clé fausse ou expirée (`API_KEY_INVALID`) →
   `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
   bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
+- **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
+
+## L'adaptateur Groq
+
+`ia/adaptateurs/groq.py` : un client si `POPOTE_GROQ_API_KEY` existe, qui refuse un maillon d'un autre
+fournisseur. La reconnaissance du SDK et ses hypothèses sont dans [preuves-0.5.md](preuves-0.5.md).
+
+- **Une seule requête** (`max_retries=0`), l'adresse de l'API fixée (une variable `GROQ_BASE_URL` de l'hôte
+  est ignorée), jamais de `temperature`, le raisonnement retiré de la réponse (`include_reasoning=False`).
+  Le client refuse de se construire si l'hôte pose `GROQ_CUSTOM_HEADERS` : le SDK placerait ces en-têtes
+  après la clé.
+- **Les restes** : chaque réponse rend dans `Result.remaining` ce que disent ses en-têtes, les requêtes du
+  jour et les jetons de la minute, avec leur remise à zéro ; un en-tête illisible est ignoré.
+- **Aucun modèle Groq ne voit** : une photo lève avant tout envoi, même si le routeur se trompait.
+- **La sortie structurée** part en JSON strict, sans flux ni outil (Groq ne les combine pas) : chaque objet
+  du schéma est fermé et chaque propriété requise, une valeur absente s'écrit `null` ; Pydantic revalide.
+- **Le tour d'outils** : nos blocs ne gardent pas l'identifiant d'un appel ; l'adaptateur en donne un à
+  chaque appel du modèle et le rend au premier résultat du même outil, dans l'ordre.
+- **La dictée** : 25 Mo au plus (`entree_trop_longue` sans envoi), `verbose_json` pour la durée, 10 s
+  comptées au moins.
+- **Les erreurs** : `429` → `quota_jour` si les requêtes du jour sont à zéro ou si le message nomme une
+  limite du jour, sinon `transitoire` avec `retry-after` ; `401`, `403` → `acces_refuse` ; schéma ou outil
+  rejeté par Groq (`json_validate_failed`, `tool_use_failed`) → `sortie_invalide` ; `408`, `413` d'une
+  requête plus grosse que la minute, `498` (capacité pleine), `5xx`, délai, coupure, erreur au milieu du
+  flux, réponse illisible ou flux sans raison d'arrêt → `transitoire` ; autre `4xx` → `requete` ;
+  `content_filter` → `refus`.
 
 ## Ce qui ne sort pas
 
