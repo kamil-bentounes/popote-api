@@ -27,7 +27,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -47,8 +47,8 @@ VERSION_CURSEUR = 1
 # Bornes du `bigint` de Postgres : une clé entière au-delà ferait échouer la requête.
 ENTIER_MIN, ENTIER_MAX = -(2**63), 2**63 - 1
 
-TypeCle = Literal["texte", "entier", "instant", "uuid"]
-CleDeTri = str | int | datetime | UUID
+TypeCle = Literal["texte", "entier", "instant", "jour", "uuid"]
+CleDeTri = str | int | datetime | date | UUID
 
 _ALPHABET_CURSEUR = re.compile(r"[A-Za-z0-9_-]+")
 _NOM_SQL = re.compile(r"[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?")
@@ -124,6 +124,10 @@ def _valide_cle(type_cle: TypeCle, cle: object) -> CleDeTri:
         case "instant":
             if isinstance(cle, datetime) and cle.utcoffset() is not None:
                 return cle
+        case "jour":
+            # Un `datetime` est aussi une `date` : il comparerait autrement qu'un jour dans Postgres.
+            if type(cle) is date:
+                return cle
         case "uuid":
             if isinstance(cle, UUID):
                 return cle
@@ -141,21 +145,25 @@ def _est_utf8(texte: str) -> bool:
 def _json_de_la_cle(cle: CleDeTri) -> str | int:
     if isinstance(cle, datetime):
         return cle.astimezone(UTC).isoformat(timespec="microseconds")
+    if isinstance(cle, date):
+        return cle.isoformat()
     if isinstance(cle, UUID):
         return str(cle)
     return cle
 
 
 def _cle_du_json(type_cle: TypeCle, valeur: object) -> CleDeTri:
-    if type_cle in ("instant", "uuid") and not isinstance(valeur, str):
-        raise CurseurInvalide("Un instant ou un UUID s'écrit en texte.")
+    if type_cle in ("instant", "jour", "uuid") and not isinstance(valeur, str):
+        raise CurseurInvalide("Un instant, un jour ou un UUID s'écrit en texte.")
     try:
         if type_cle == "instant":
             valeur = datetime.fromisoformat(str(valeur))
+        elif type_cle == "jour":
+            valeur = date.fromisoformat(str(valeur))
         elif type_cle == "uuid":
             valeur = UUID(str(valeur))
     except ValueError as erreur:
-        raise CurseurInvalide("Instant ou UUID illisible.") from erreur
+        raise CurseurInvalide("Instant, jour ou UUID illisible.") from erreur
     return _valide_cle(type_cle, valeur)
 
 

@@ -4,7 +4,7 @@ Tout le foyer lit tout. Une règle se retire (`DELETE`) ; elle ne se corrige pas
 personne en retient une autre pour le même motif. Un motif est une donnée : rendu tel quel, jamais journalisé.
 """
 
-from typing import Annotated, Final, LiteralString
+from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -12,6 +12,7 @@ from psycopg import sql
 
 from popote_api.api.budget_mise_en_place import PersonneDuBudget, _appelle, _refuse
 from popote_api.errors import reponses_erreur
+from popote_api.infra.db import Curseur
 from popote_api.pagination import (
     Page,
     Parametres,
@@ -40,6 +41,34 @@ LIT_LES_REGLES: Final[LiteralString] = """
       left join public.user_profile u on u.id = s.person_id
       left join public.user_profile a on a.id = r.created_by
 """
+LIT_UNE_REGLE: Final[LiteralString] = LIT_LES_REGLES + " where r.id = %s"
+
+
+def regle_de_la_ligne(ligne: dict[str, Any]) -> RegleRetenue:
+    return RegleRetenue(
+        id=ligne["id"],
+        pattern=ligne["pattern"],
+        target=CibleDeRegle(
+            kind=ligne["target_kind"],
+            charge_id=ligne["charge_id"],
+            charge_label=ligne["charge_label"],
+            seat_id=ligne["seat_id"],
+            seat_name=ligne["seat_name"],
+        ),
+        source=ligne["source"],
+        created_at=ligne["created_at"],
+        created_by=PersonneNommee(first_name=ligne["author_name"], is_me=ligne["is_me"])
+        if ligne["created_by"]
+        else None,
+    )
+
+
+async def lit_une_regle(curseur: Curseur, regle_id: UUID) -> RegleRetenue:
+    """Une règle du foyer, lue sous la RLS de la personne."""
+    await curseur.execute(LIT_UNE_REGLE, (regle_id,))
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # la règle vient d'être retenue, dans la même transaction
+    return regle_de_la_ligne(ligne)
 
 
 @router.get(
@@ -62,25 +91,7 @@ async def liste_les_regles(
     )
     await personne.curseur.execute(requete, (*parametres, page.limit + 1))
     lignes = await personne.curseur.fetchall()
-    regles = [
-        RegleRetenue(
-            id=ligne["id"],
-            pattern=ligne["pattern"],
-            target=CibleDeRegle(
-                kind=ligne["target_kind"],
-                charge_id=ligne["charge_id"],
-                charge_label=ligne["charge_label"],
-                seat_id=ligne["seat_id"],
-                seat_name=ligne["seat_name"],
-            ),
-            source=ligne["source"],
-            created_at=ligne["created_at"],
-            created_by=PersonneNommee(first_name=ligne["author_name"], is_me=ligne["is_me"])
-            if ligne["created_by"]
-            else None,
-        )
-        for ligne in lignes
-    ]
+    regles = [regle_de_la_ligne(ligne) for ligne in lignes]
     positions = {ligne["id"]: Position(ligne["created_at"], ligne["id"]) for ligne in lignes}
     return construit_page(regles, page.limit, TRI_DES_REGLES, lambda regle: positions[regle.id])
 

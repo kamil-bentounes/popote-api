@@ -4,7 +4,7 @@ import base64
 import json
 import random
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -47,6 +47,7 @@ TRI_ENTIER = Tri(nom="mois.rang", cle="rang", type_cle="entier", descendant=True
 TRI_INSTANT = Tri(
     nom="depenses.date", cle="d.cree_le", type_cle="instant", descendant=True, identifiant="d.id"
 )
+TRI_JOUR = Tri(nom="operations.jour", cle="op_date", type_cle="jour", descendant=True)
 
 
 def fabrique(charge: object, *, brut: bytes | None = None) -> str:
@@ -145,6 +146,9 @@ async def test_un_curseur_altere_rend_400_et_non_422(client: httpx.AsyncClient, 
         (TRI_INSTANT, datetime(2026, 11, 12, 10, 0, 0, 123456, tzinfo=UTC)),
         (TRI_INSTANT, datetime(2026, 3, 29, 3, 30, tzinfo=PARIS_ETE)),
         (TRI_INSTANT, datetime(2026, 1, 1, tzinfo=timezone(timedelta(hours=-5, minutes=-30)))),
+        (TRI_JOUR, date(2026, 11, 1)),
+        (TRI_JOUR, date(1, 1, 1)),
+        (TRI_JOUR, date(9999, 12, 31)),
     ],
 )
 def test_un_curseur_se_decode_en_la_position_qui_l_a_produit(tri: Tri, cle: object) -> None:
@@ -263,6 +267,25 @@ def test_un_curseur_instant_n_accepte_que_l_ecriture_canonique(cle: object) -> N
         decode_curseur(TRI_INSTANT, fabrique({"v": 1, "t": TRI_INSTANT.nom, "k": cle, "i": str(IDENTIFIANT)}))
 
 
+@pytest.mark.parametrize(
+    "cle",
+    [
+        20261112,
+        None,
+        "20261112",  # lisible par `date.fromisoformat`, mais pas l'écriture canonique
+        "2026-W46-4",
+        "2026-11-12T00:00:00",
+        "2026-11-12T00:00:00.000000+00:00",
+        "2026-1-2",
+        "2026-02-30",
+        "n'importe quoi",
+    ],
+)
+def test_un_curseur_jour_n_accepte_que_l_ecriture_canonique(cle: object) -> None:
+    with pytest.raises(CurseurInvalide):
+        decode_curseur(TRI_JOUR, fabrique({"v": 1, "t": TRI_JOUR.nom, "k": cle, "i": str(IDENTIFIANT)}))
+
+
 def test_un_curseur_d_une_autre_liste_est_refuse_meme_au_bon_type() -> None:
     autre = Tri(nom="aliments.nom", cle="nom", type_cle="texte")
     curseur = encode_curseur(autre, Position("tarte", IDENTIFIANT))
@@ -334,6 +357,8 @@ def test_des_cles_au_hasard_font_l_aller_retour() -> None:
         (TRI_TEXTE, 5),
         (TRI_TEXTE, "a" * 201),
         (TRI_INSTANT, datetime(2026, 1, 1)),
+        (TRI_JOUR, datetime(2026, 1, 1, tzinfo=UTC)),
+        (TRI_JOUR, "2026-01-01"),
     ],
 )
 def test_encoder_une_cle_que_postgres_refuserait_est_une_erreur_de_programmation(
@@ -377,10 +402,16 @@ def test_sans_position_la_clause_ne_filtre_rien() -> None:
         (TRI_TEXTE, '("titre", "id") > (%s, %s)'),
         (TRI_ENTIER, '("rang", "id") < (%s, %s)'),
         (TRI_INSTANT, '("d"."cree_le", "d"."id") < (%s, %s)'),
+        (TRI_JOUR, '("op_date", "id") < (%s, %s)'),
     ],
 )
 def test_la_clause_compare_la_paire_cle_identifiant_dans_le_sens_du_tri(tri: Tri, attendu: str) -> None:
-    cle: object = {"texte": "x", "entier": 3, "instant": datetime(2026, 1, 1, tzinfo=UTC)}[tri.type_cle]
+    cle: object = {
+        "texte": "x",
+        "entier": 3,
+        "instant": datetime(2026, 1, 1, tzinfo=UTC),
+        "jour": date(2026, 1, 1),
+    }[tri.type_cle]
     clause, parametres = clause_apres(tri, Position(cle, IDENTIFIANT))  # type: ignore[arg-type]
     assert clause.as_string() == attendu
     assert parametres == (cle, IDENTIFIANT)
