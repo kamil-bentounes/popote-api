@@ -146,7 +146,12 @@ class TestIdentifiantWebauthn:
         autre = fabrique.personne(fabrique.foyer())
         assert identifiant_de(moi.id) != identifiant_de(autre.id)
 
-    @pytest.mark.parametrize("candidat", [None, b"", token_bytes(63), token_bytes(65)])
+    # Identifiants fixes : les octets tirés changent à chaque collecte ; xdist veut la même liste partout.
+    @pytest.mark.parametrize(
+        "candidat",
+        [None, b"", token_bytes(63), token_bytes(65)],
+        ids=["absent", "vide", "63-octets", "65-octets"],
+    )
     def test_un_candidat_qui_n_a_pas_64_octets_est_refuse(
         self, moi: Personne, candidat: bytes | None
     ) -> None:
@@ -247,7 +252,10 @@ class TestDefi:
             assert cle_a(admin, moi.id, session, maintenant)[0] == "creee"
         assert a_l_etat(admin, moi.id, session, token_bytes(32), maintenant) == "trop_de_cles"
 
-    @pytest.mark.parametrize("defi", [None, token_bytes(31), token_bytes(33)])
+    # Identifiants fixes : les octets tirés changent à chaque collecte ; xdist veut la même liste partout.
+    @pytest.mark.parametrize(
+        "defi", [None, token_bytes(31), token_bytes(33)], ids=["absent", "31-octets", "33-octets"]
+    )
     def test_un_defi_qui_n_a_pas_32_octets_est_refuse(
         self, fabrique: Fabrique, moi: Personne, admin: psycopg.Connection[Ligne], defi: bytes | None
     ) -> None:
@@ -467,6 +475,7 @@ class TestEnregistrementEnBase:
             == 10
         )
 
+    # Identifiants fixes : les octets tirés changent à chaque collecte ; xdist veut la même liste partout.
     @pytest.mark.parametrize(
         ("colonne", "valeur"),
         [
@@ -478,6 +487,16 @@ class TestEnregistrementEnBase:
             ("sign_count", 4294967296),
             ("name", ""),
             ("name", "x" * 41),
+        ],
+        ids=[
+            "transports-inconnu",
+            "credential_id-15-octets",
+            "credential_id-1024-octets",
+            "public_key-vide",
+            "sign_count-negatif",
+            "sign_count-2-puissance-32",
+            "name-vide",
+            "name-41-caracteres",
         ],
     )
     def test_les_contraintes_de_la_table_refusent_une_valeur_hors_borne(
