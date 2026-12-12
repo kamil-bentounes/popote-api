@@ -28,11 +28,24 @@
 -- `security invoker`, appelée par les fonctions `security definer` de la liste et du menu : exécutable par aucun rôle
 -- de l'application. Elle lit le foyer passé en paramètre, que ces fonctions tiennent de `current_household()`.
 -- VERROUS : aucun, une lecture.
--- COMPATIBLE avec l'appli en ligne : une fonction neuve que rien n'appelle encore.
--- RETOUR ARRIÈRE : `drop function private.cuisiner_besoins(uuid, jsonb);`
+-- `private.cuisiner_en_unite_de_liste(quantité, unité)` : la table des mesures, que le placard lit aussi (C2c).
+-- COMPATIBLE avec l'appli en ligne : des fonctions neuves que rien n'appelle encore.
+-- RETOUR ARRIÈRE : `drop function private.cuisiner_besoins(uuid, jsonb);
+--   drop function private.cuisiner_en_unite_de_liste(numeric, text);`
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
 set local statement_timeout = '30s';
+
+-- Une quantité dans l'unité de la liste ; aucune ligne pour une unité sans mesure (« pot », « boîte »).
+create function private.cuisiner_en_unite_de_liste(p_amount numeric, p_unit text)
+returns table (amount numeric, unit text)
+language sql immutable set search_path = '' as $$
+  select p_amount * measure.factor, measure.unit
+    from (values ('mg', 0.001, 'g'), ('g', 1, 'g'), ('kg', 1000, 'g'),
+                 ('ml', 0.1, 'cl'), ('cl', 1, 'cl'), ('dl', 10, 'cl'), ('l', 100, 'cl'),
+                 ('u', 1, 'piece')) as measure (label, factor, unit)
+   where measure.label = coalesce(p_unit, 'u')
+$$;
 
 create function private.cuisiner_besoins(p_household uuid, p_hypothese jsonb default null)
 returns table (session_id uuid, rank int, food_id uuid, amount numeric, unit text, recipe_ids uuid[])
@@ -73,16 +86,13 @@ language sql stable set search_path = '' as $$
                           and (r.owner_household_id is null or r.owner_household_id = p_household)
       join public.recipe_ingredient i on i.recipe_id = r.id
       join public.food f on f.id = i.food_id
-      left join (values ('mg', 0.001, 'g'), ('g', 1, 'g'), ('kg', 1000, 'g'),
-                        ('ml', 0.1, 'cl'), ('cl', 1, 'cl'), ('dl', 10, 'cl'), ('l', 100, 'cl'),
-                        ('u', 1, 'piece')) as measure (label, factor, unit) on measure.label = i.unit
+      left join lateral private.cuisiner_en_unite_de_liste(i.qty, i.unit) measure on true
      cross join lateral (
-       -- La première lecture qui donne une quantité : la mesure, la pièce, les grammes de référence, le compte.
+       -- La première lecture qui donne une quantité : la mesure ou la pièce, les grammes de référence, le compte.
        select candidate.amount * m.servings / coalesce(r.yield_servings, m.servings) as amount, candidate.unit
-         from (values (1, i.qty * measure.factor, measure.unit),
-                      (2, case when i.unit is null then i.qty end, 'piece'),
-                      (3, i.grams_reference, 'g'),
-                      (4, i.qty, 'piece')) as candidate (priority, amount, unit)
+         from (values (1, measure.amount, measure.unit),
+                      (2, i.grams_reference, 'g'),
+                      (3, i.qty, 'piece')) as candidate (priority, amount, unit)
         where candidate.amount > 0
         order by candidate.priority
         limit 1
@@ -117,5 +127,5 @@ language sql stable set search_path = '' as $$
    group by n.session_id, r.rank, n.food_id, n.unit
 $$;
 
-revoke all on function private.cuisiner_besoins(uuid, jsonb)
+revoke all on function private.cuisiner_besoins(uuid, jsonb), private.cuisiner_en_unite_de_liste(numeric, text)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
