@@ -434,5 +434,6 @@ class TestTheWholeSession:
             "progress": {"done": 0, "total": 0},
             "finish_at": None,
             "others": [],
+            "others_todo": [],
             "timers": [],
         }
