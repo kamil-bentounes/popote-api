@@ -32,6 +32,7 @@ TABLES = [
     "public.compte_a_supprimer",
     "public.account_departure",
     "public.account_departure_archive",
+    "public.depart_passe",
 ]
 
 I7 = ", integer" * 7
@@ -140,6 +141,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_profil_promeut_le_suivant()": set(),
     "private.tg_profil_controle_un_owner()": set(),
     "public.comptes_a_supprimer(integer)": {"service_role"},
+    "public.departs_a_traiter(integer)": {"service_role"},
+    "public.met_en_file_le_rappel_de_depart(uuid)": {"service_role"},
+    "public.efface_un_compte_expire(uuid)": {"service_role"},
+    "public.etat_des_departs()": {"service_role"},
+    "public.etat_de_la_file()": {"service_role"},
+    "public.appelle_les_departs()": set(),
+    "private.efface_les_departs_arme()": set(),
+    "private.signe_interne(text, text, bytea, text, bigint)": set(),
+    "private.releve_les_departs()": set(),
     "public.lit_une_invitation(bytea)": {"service_role"},
     "private.lit_une_invitation(bytea, timestamptz)": set(),
     "public.demande_un_code_d_invitation(bytea, uuid, bytea, bytea)": {"service_role"},
