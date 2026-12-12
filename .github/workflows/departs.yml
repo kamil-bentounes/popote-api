@@ -1,0 +1,37 @@
+name: Départs quotidiens
+# Le doublon de `pg_cron` (job `departs-quotidiens`, 04:11 UTC, migration 0186) : la même passe, idempotente,
+# appelée une heure plus tard. Le run échoue si la passe n'a pas répondu, si des comptes échus existent encore,
+# si des comptes restent à traiter ou si des mails sont abandonnés (`ops/traite_les_departs.py`) ; GitHub
+# prévient par mail. Voir docs/exploitation.md, « Les départs quotidiens ».
+on:
+  schedule:
+    - cron: "7 5 * * *" # chaque jour à 05:07 UTC, hors des heures rondes
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: departs
+  cancel-in-progress: false
+jobs:
+  essai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: essai # porte la variable POPOTE_API_URL et le secret POPOTE_INTERNAL_SECRET
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # Même version que `required-version` du pyproject et que l'image.
+          version: 0.10.7
+          # Un job qui porte un secret ne restaure pas un cache qu'un autre run a pu écrire.
+          enable-cache: false
+      # Les dépendances s'installent avant que le secret n'entre dans l'environnement.
+      - run: uv sync --frozen
+      - name: Lancer la passe des départs
+        env:
+          POPOTE_API_URL: ${{ vars.POPOTE_API_URL }}
+          POPOTE_INTERNAL_SECRET: ${{ secrets.POPOTE_INTERNAL_SECRET }}
+        run: uv run --frozen python ops/traite_les_departs.py "$POPOTE_API_URL"
