@@ -6,6 +6,9 @@ calcul. Le bail, pris quand le calcul commence, est renouvelé tant qu'il dure ;
 (processus tué, conteneur endormi), le travail reste en cours jusqu'à l'échéance de son bail, puis il est
 repris : le calcul est déterministe, il donne le même plan. Le journal ne dit que l'identifiant du travail
 et un code.
+
+La reprise vide la file avec un vidage par processus. Ces vidages appartiennent au travailleur, pas à la
+requête qui les lance : elle les attend un temps borné, puis ils continuent sans elle.
 """
 
 import asyncio
@@ -29,6 +32,8 @@ LEASE_S = 90
 RENEW_EVERY_S = 30
 # Le calcul est borné en essais, pas en temps : la garde ne sert qu'à ne jamais pendre.
 JOB_MAX_S = 60
+# Sous le délai de 25 s des requêtes : la route de la reprise rend la main avant d'être coupée.
+RESUME_WAIT_S = 20
 
 
 class PlanWorker:
@@ -38,9 +43,23 @@ class PlanWorker:
         # Un travail n'est pris que lorsqu'un processus est libre : attendre sa place n'use ni bail ni essai.
         self._free = asyncio.Semaphore(self._workers)
         self._pool = self._new_pool()
+        self._draining: set[asyncio.Task[None]] = set()
 
-    def close(self) -> None:
+    async def close(self) -> None:
+        for drain in self._draining:
+            drain.cancel()
+        await asyncio.gather(*self._draining, return_exceptions=True)
         self._pool.shutdown(wait=False, cancel_futures=True)
+
+    async def resume(self) -> int:
+        """Vide la file, un vidage par processus en plus de ceux qui tournent déjà ; rend le nombre de
+        vidages encore en cours après l'attente."""
+        for _ in range(self._workers - len(self._draining)):
+            drain = asyncio.create_task(self._drain())
+            self._draining.add(drain)
+            drain.add_done_callback(self._draining.discard)
+        _, pending = await asyncio.wait(self._draining, timeout=RESUME_WAIT_S)
+        return len(pending)
 
     async def run(self, job: UUID | None = None) -> bool:
         """Mène au bout ce travail, ou le plus ancien en attente ; faux s'il n'y avait rien à prendre."""
@@ -75,6 +94,15 @@ class PlanWorker:
                     "select public.cuisiner_pose_le_plan(%s, %s, %s) as result", job_id, attempt, Jsonb(plan)
                 )
             return True
+
+    async def _drain(self) -> None:
+        try:
+            while await self.run():
+                pass
+        except Exception as error:
+            # Personne n'attend ce vidage : son erreur se dit ici, par son seul type (le message peut citer
+            # une donnée).
+            journal.warning("Reprise des travaux de plan arrêtée : %s", type(error).__name__)
 
     async def _compute(self, inputs: dict[str, Any]) -> dict[str, Any] | None:
         """Le plan, ou rien si le processus du calcul est mort : le bail échu, le travail sera repris."""

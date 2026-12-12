@@ -28,6 +28,7 @@ from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.mails import cree_envoi_mail
+from popote_api.infra.plan_worker import PlanWorker
 from popote_api.routes_publiques import ROUTES_PUBLIQUES
 from popote_api.security import retour_banque
 from popote_api.security.debit import Debit, LimiteParAdresse
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     empreintes = Empreintes.depuis(settings)
     auth_admin = cree_auth_admin(settings)
     mails = cree_envoi_mail(settings)
+    plan_worker = PlanWorker(base)
 
     @asynccontextmanager
     async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
@@ -97,6 +99,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             yield
         finally:
             await retour_banque.laisse_finir_les_echanges()
+            await plan_worker.close()
             await base.ferme()
 
     # Le contrat n'est publié ni en prod, ni sous une forme interactive. Pas de redirection de
@@ -125,6 +128,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.sonde = SondeBase(base.repond if settings.database_url else None)
     app.state.auth_admin = auth_admin
     app.state.mails = mails
+    app.state.plan_worker = plan_worker
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()

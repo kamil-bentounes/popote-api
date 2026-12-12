@@ -33,7 +33,7 @@ async def worker(base: Base) -> AsyncIterator[PlanWorker]:
     try:
         yield worker
     finally:
-        worker.close()
+        await worker.close()
 
 
 def recipe(fabrique: Fabrique, household: UUID, steps: int) -> UUID:
@@ -189,7 +189,7 @@ class TestRun:
             assert await running is True
             assert await waiting is True
         finally:
-            worker.close()
+            await worker.close()
         assert job_state(fabrique, second)["state"] == "done"
 
 
