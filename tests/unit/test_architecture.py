@@ -15,6 +15,12 @@
    pas de `show_locals`, de `rich.traceback`, de `capture_locals=True`, et `sentry_sdk.init`
    n'est appelé qu'avec
    `include_local_variables=False`, `send_default_pii=False` et `max_request_body_size="never"`.
+8. Les SDK des fournisseurs de modèles ne s'importent que dans `ia/adaptateurs/`, et aucun module n'importe
+   `langchain*` (plan 0.5 IA) : le reste du code ne voit que le protocole `Modele`.
+9. Le jeton de déploiement Cloudflare n'est jamais lu à l'exécution : ni le code, ni l'image, ni les
+   workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
+10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
+   (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
 """
 
 import ast
@@ -27,15 +33,24 @@ import pytest
 SRC = Path(__file__).parents[2] / "src" / "popote_api"
 # La liste fermée : chaque tâche qui ajoute un usage de `service()` ajoute son module ici, relu en revue.
 # À venir : les routes internes (T10), l'acceptation d'une invitation et les purges.
-APPELANTS_DU_SERVICE: set[str] = {"security/acceptation_invitation.py", "security/suppressions.py"}
-# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
+APPELANTS_DU_SERVICE: set[str] = {
+    "security/acceptation_invitation.py",
+    "security/suppressions.py",
+    # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
+    "security/departs.py",
+}
+# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
+# la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
+    "infra/push_file.py",
     "security/connexion.py",
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # La demande de nouveau lien est publique : `demande_un_renouvellement` est réservée à `popote_api`.
+    "security/renouvellement_de_lien.py",
     # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
     "infra/file_d_envoi.py",
     # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
@@ -741,3 +756,204 @@ def test_le_controle_attrape_un_client_de_banque_qui_suit_lit_ou_paie(source: st
 
 def test_le_controle_laisse_passer_un_client_de_banque_sobre() -> None:
     assert fautes_du_client_banque("httpx.AsyncClient(follow_redirects=False, trust_env=False)") == []
+
+
+# --- Les fournisseurs de modèles (plan 0.5 IA, I1) -------------------------------------------------------
+
+RACINE = Path(__file__).parents[2]
+ADAPTATEURS = "ia/adaptateurs/"
+SDK_DES_FOURNISSEURS = re.compile(r"^(google\.genai|groq|cloudflare|anthropic)(\.|$)")
+LANGCHAIN = re.compile(r"^langchain(_[a-z]+)?(\.|$)")
+# Les seuls chemins qui appellent `orjson`, sans correctif de ses failles : voir `test_orjson_inutilise.py`.
+CHEMINS_D_ORJSON = re.compile(
+    r"^(orjson|langgraph_sdk|langgraph\.pregel\.remote|langgraph\.store\.postgres)(\.|$)"
+)
+JETON_DE_DEPLOIEMENT_CLOUDFLARE = re.compile(r"cloudflare_api_token", re.IGNORECASE)
+
+
+IMPORTS_DYNAMIQUES = frozenset({"__import__", "import_module"})
+
+
+def modules_importes(source: str) -> Iterator[str]:
+    """Chaque module importé, y compris `google.genai` dans `from google import genai` et un nom littéral
+    passé à `__import__` ou `importlib.import_module`."""
+    for noeud in ast.walk(ast.parse(source)):
+        if isinstance(noeud, ast.Import):
+            yield from (alias.name for alias in noeud.names)
+        elif isinstance(noeud, ast.ImportFrom) and noeud.module and noeud.level == 0:
+            yield noeud.module
+            yield from (f"{noeud.module}.{alias.name}" for alias in noeud.names)
+        elif (
+            isinstance(noeud, ast.Call)
+            and getattr(noeud.func, "id", getattr(noeud.func, "attr", None)) in IMPORTS_DYNAMIQUES
+            and noeud.args
+            and isinstance(noeud.args[0], ast.Constant)
+            and isinstance(noeud.args[0].value, str)
+        ):
+            yield noeud.args[0].value
+
+
+def imports_interdits(source: str, motif: re.Pattern[str]) -> list[str]:
+    return [module for module in modules_importes(source) if motif.match(module)]
+
+
+def test_les_sdk_des_fournisseurs_ne_s_importent_que_dans_les_adaptateurs() -> None:
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in fichiers_source()
+        if not chemin.relative_to(SRC).as_posix().startswith(ADAPTATEURS)
+        and (imports := imports_interdits(chemin.read_text(), SDK_DES_FOURNISSEURS))
+    }
+    assert fautes == {}
+
+
+def test_aucun_module_n_importe_langchain() -> None:
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in fichiers_source()
+        if (imports := imports_interdits(chemin.read_text(), LANGCHAIN))
+    }
+    assert fautes == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import groq",
+        "from groq import AsyncGroq",
+        "from google import genai",
+        "from google.genai import types",
+        "import cloudflare.types",
+        "from anthropic import AsyncAnthropic",
+        'importlib.import_module("groq")',
+        '__import__("google.genai")',
+    ],
+)
+def test_le_controle_attrape_un_import_de_sdk_de_fournisseur(source: str) -> None:
+    assert imports_interdits(source, SDK_DES_FOURNISSEURS) != []
+
+
+@pytest.mark.parametrize("source", ["import langchain", "from langchain_core.messages import AIMessage"])
+def test_le_controle_attrape_un_import_de_langchain(source: str) -> None:
+    assert imports_interdits(source, LANGCHAIN) != []
+
+
+def test_aucun_module_n_atteint_orjson() -> None:
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in fichiers_source()
+        if (imports := imports_interdits(chemin.read_text(), CHEMINS_D_ORJSON))
+    }
+    assert fautes == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import orjson",
+        "from langgraph_sdk import get_client",
+        "from langgraph.pregel.remote import RemoteGraph",
+        "from langgraph.store.postgres import AsyncPostgresStore",
+    ],
+)
+def test_le_controle_attrape_un_chemin_vers_orjson(source: str) -> None:
+    assert imports_interdits(source, CHEMINS_D_ORJSON) != []
+
+
+def test_le_controle_laisse_passer_les_voisins_d_un_sdk() -> None:
+    source = "import groqueur\nfrom google import auth\nfrom langgraph.graph import StateGraph"
+    assert imports_interdits(source, SDK_DES_FOURNISSEURS) == []
+    assert imports_interdits(source, LANGCHAIN) == []
+    assert imports_interdits(source, CHEMINS_D_ORJSON) == []
+
+
+def fichiers_qui_nomment_le_jeton_de_deploiement() -> list[str]:
+    candidats = [
+        *(c for c in SRC.rglob("*") if c.is_file() and "__pycache__" not in c.parts),
+        RACINE / "Dockerfile",
+        *(RACINE / ".github" / "workflows").glob("*.yml"),
+    ]
+    return sorted(
+        str(c.relative_to(RACINE)) for c in candidats if JETON_DE_DEPLOIEMENT_CLOUDFLARE.search(c.read_text())
+    )
+
+
+def test_le_jeton_de_deploiement_cloudflare_n_est_jamais_nomme_a_l_execution() -> None:
+    assert fichiers_qui_nomment_le_jeton_de_deploiement() == []
+
+
+# ── 10. L'horloge de Semaine et Frigo (plan Semaine et Frigo, règles d'exécution) ──
+
+# Les migrations du plan : leurs fonctions lisent `public.maintenant()` (ou `p_now` pour un helper), que
+# les tests règlent ; jamais l'heure du début de la transaction (la fenêtre d'annulation de 30 s en
+# dépend), ni une autre horloge que les tests ne règlent pas.
+TRANCHE_SEMAINE_ET_FRIGO = range(270, 290)
+UNE_AUTRE_HORLOGE = re.compile(
+    r"\b(?:now|transaction_timestamp|statement_timestamp|clock_timestamp)\s*\("
+    r"|\b(?:current_date|current_time|current_timestamp|localtime|localtimestamp)\b",
+    re.IGNORECASE,
+)
+
+
+def migrations_semaine_et_frigo() -> list[Path]:
+    return [c for c in sorted(MIGRATIONS.glob("*.sql")) if int(c.name[:4]) in TRANCHE_SEMAINE_ET_FRIGO]
+
+
+def lit_une_autre_horloge(source: str) -> bool:
+    return any(UNE_AUTRE_HORLOGE.search(texte) for texte in fonctions_sql([source]).values())
+
+
+def test_les_fonctions_de_semaine_et_frigo_ne_lisent_que_l_horloge_de_popote() -> None:
+    chemins = migrations_semaine_et_frigo()
+    assert chemins, "aucune migration de la tranche : le contrôle passerait à vide"
+    assert [c.name for c in chemins if lit_une_autre_horloge(c.read_text())] == []
+
+
+@pytest.mark.parametrize(
+    "horloge", ["now()", "pg_catalog.now ()", "current_date", "CURRENT_TIMESTAMP", "clock_timestamp()"]
+)
+def test_le_controle_attrape_une_autre_horloge(horloge: str) -> None:
+    assert lit_une_autre_horloge(
+        f"create function private.f() returns date language sql as $$ select {horloge} $$;"
+    )
+
+
+def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
+    source = (
+        "create function private.f(p_now timestamptz) returns date language sql as $$\n"
+        "  select public.aujourdhui(), public.maintenant(), p_now, private.jour_de_paris(p_now)\n"
+        "$$;"
+    )
+    assert not lit_une_autre_horloge(source)
+
+
+# ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
+
+# Chaque pile ajoute ses types au journal. Sur l'essai et en prod, une migration de numéro plus petit peut
+# passer APRÈS une autre : en réécrivant la liste, elle retirerait les types de celle-ci. Elle la lit donc et
+# la complète (0185, 0203). Jusqu'à 0182, on la réécrivait ; ces migrations, fusionnées, ne changent plus.
+DERNIERE_REECRITURE_DU_JOURNAL = 182
+REECRIT_LE_JOURNAL = re.compile(
+    r"add\s+constraint\s+security_event_kind_check\s+check\s*\(\s*kind\s+in\s*\(\s*'", re.IGNORECASE
+)
+
+
+def reecrivent_le_journal(sources: dict[str, str]) -> list[str]:
+    return sorted(
+        nom
+        for nom, source in sources.items()
+        if int(nom[:4]) > DERNIERE_REECRITURE_DU_JOURNAL and REECRIT_LE_JOURNAL.search(nettoie(source))
+    )
+
+
+def test_aucune_migration_recente_ne_reecrit_la_liste_des_types_du_journal() -> None:
+    assert (
+        reecrivent_le_journal({chemin.name: chemin.read_text() for chemin in MIGRATIONS.glob("*.sql")}) == []
+    )
+
+
+def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
+    reecriture = (
+        "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
+    )
+    assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]

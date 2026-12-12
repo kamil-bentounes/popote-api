@@ -1,19 +1,23 @@
-"""`GET /api/v1/me` de bout en bout : session, RLS, e-mail par fonction `security definer`, ETag, 304.
+"""`/api/v1/me` de bout en bout : session, RLS, e-mail par fonction `security definer`, ETag, 304 ; le
+prénom changé par `PATCH`.
 
 Données inventées seulement (la fabrique). Base locale par défaut ; `POPOTE_TEST_DSN_API` et
 `POPOTE_TEST_DSN_ADMIN` les rejouent sur un autre serveur.
 """
 
+import asyncio
 import json
 from datetime import timedelta
+from typing import Any
 from uuid import uuid4
 
 import httpx
 import psycopg
 import pytest
 from _client import application_de_test, client_de, cookie
-from _connexions import DSN_API, connecte
-from _fabrique import Fabrique
+from _connexions import DSN_ADMIN, DSN_API, connecte
+from _course import attend_un_verrou
+from _fabrique import Fabrique, SessionDeTest
 from psycopg import sql
 
 from popote_api.conditionnel import etag_de_contenu
@@ -332,3 +336,178 @@ async def test_head_n_est_pas_servi_sur_me_meme_avec_une_session(
     reponse = await application.head(URL, headers=entetes)
     assert reponse.status_code == 401
     assert "allow" not in reponse.headers
+
+
+# --- changer son prénom : `PATCH /me` ---
+
+ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+MERGE_PATCH = {"Content-Type": "application/merge-patch+json"}
+
+
+async def change_mon_prenom(
+    application: httpx.AsyncClient, session: SessionDeTest, corps: Any, cle: str | None = None
+) -> httpx.Response:
+    return await application.patch(
+        URL,
+        json=corps,
+        headers=cookie(session) | ECRITURE | MERGE_PATCH | {"Idempotency-Key": f'"{cle or uuid4()}"'},
+    )
+
+
+def prenom_de(fabrique: Fabrique, personne_id: object) -> str:
+    return prenom_et_foyer(fabrique, personne_id)[0]
+
+
+class TestChangerMonPrenom:
+    async def test_le_prenom_change_et_la_reponse_est_ma_fiche(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        session = fabrique.session(personne.id)
+        reponse = await change_mon_prenom(application, session, {"display_name": "  Léa-Marie  "})
+        assert reponse.status_code == 200, reponse.text
+        assert prenom_de(fabrique, personne.id) == "Léa-Marie"
+        assert reponse.json() == (await application.get(URL, headers=cookie(session))).json()
+        assert reponse.json()["display_name"] == "Léa-Marie"
+        assert reponse.headers["cache-control"] == "no-store"
+
+    async def test_l_autre_membre_voit_le_nouveau_prenom_et_garde_le_sien(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        foyer = fabrique.foyer()
+        moi, autre = fabrique.personne(foyer), fabrique.personne(foyer)
+        prenom_de_l_autre = prenom_de(fabrique, autre.id)
+        reponse = await change_mon_prenom(application, fabrique.session(moi.id), {"display_name": "Sam"})
+        assert reponse.status_code == 200
+        assert prenom_de(fabrique, autre.id) == prenom_de_l_autre
+        membres = (
+            await application.get("/api/v1/household", headers=cookie(fabrique.session(autre.id)))
+        ).json()["members"]
+        assert {m["id"]: m["first_name"] for m in membres}[str(moi.id)] == "Sam"
+
+    async def test_un_corps_vide_ne_change_rien(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        prenom = prenom_de(fabrique, personne.id)
+        reponse = await change_mon_prenom(application, fabrique.session(personne.id), {})
+        assert reponse.status_code == 200
+        assert reponse.json()["display_name"] == prenom == prenom_de(fabrique, personne.id)
+
+    async def test_le_prenom_est_rendu_en_nfc_et_compte_apres(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        session = fabrique.session(personne.id)
+        reponse = await change_mon_prenom(application, session, {"display_name": "e\u0301" * 30})
+        assert reponse.status_code == 200, reponse.text
+        assert prenom_de(fabrique, personne.id) == "é" * 30
+        assert (await change_mon_prenom(application, session, {"display_name": "é" * 31})).status_code == 422
+
+    @pytest.mark.parametrize(
+        "corps",
+        [
+            {"display_name": ""},
+            {"display_name": "   "},
+            {"display_name": None},
+            {"display_name": 12},
+            {"display_name": "Sam2"},
+            {"display_name": "<b>Sam</b>"},
+            {"display_name": "Sam\nSupport"},
+            {"display_name": "Marc\u3164Support"},
+            {"display_name": "P\u03bfp\u03bfte"},  # omicrons grecs dans un mot latin
+            {"display_name": "Sam", "role": "owner"},
+            {"display_name": "Sam", "household_id": str(uuid4())},
+            {"email": "autre@exemple.test"},
+        ],
+    )
+    async def test_un_corps_refuse_ne_change_rien(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, corps: dict[str, Any]
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        avant = fabrique.admin.execute(
+            "select display_name, role, household_id from public.user_profile where id = %s", (personne.id,)
+        ).fetchone()
+        reponse = await change_mon_prenom(application, fabrique.session(personne.id), corps)
+        assert reponse.status_code == 422, reponse.text
+        apres = fabrique.admin.execute(
+            "select display_name, role, household_id from public.user_profile where id = %s", (personne.id,)
+        ).fetchone()
+        assert apres == avant
+
+    async def test_sans_cle_d_idempotence_le_prenom_reste(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        prenom = prenom_de(fabrique, personne.id)
+        reponse = await application.patch(
+            URL,
+            json={"display_name": "Sam"},
+            headers=cookie(fabrique.session(personne.id)) | ECRITURE | MERGE_PATCH,
+        )
+        assert reponse.status_code == 400
+        assert prenom_de(fabrique, personne.id) == prenom
+
+    async def test_le_rejeu_rend_la_meme_reponse_sans_reecrire(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        session, cle = fabrique.session(personne.id), str(uuid4())
+        premier = await change_mon_prenom(application, session, {"display_name": "Sam"}, cle)
+        fabrique.admin.execute(
+            "update public.user_profile set display_name = 'Ailleurs' where id = %s", (personne.id,)
+        )
+        rejeu = await change_mon_prenom(application, session, {"display_name": "Sam"}, cle)
+        assert (premier.status_code, rejeu.status_code) == (200, 200)
+        assert rejeu.json() == premier.json()
+        assert prenom_de(fabrique, personne.id) == "Ailleurs"
+
+    async def test_sans_profil_rend_403_aucun_foyer(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        fabrique.admin.execute("delete from public.user_profile where id = %s", (personne.id,))
+        reponse = await change_mon_prenom(application, fabrique.session(personne.id), {"display_name": "Sam"})
+        assert (reponse.status_code, reponse.json()["code"]) == (403, "aucun_foyer")
+
+    async def test_un_depart_concurrent_rend_403_et_aucune_fiche_vide(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        """La personne sort du foyer (profil supprimé) entre la lecture de son profil et l'écriture : la
+        mise à jour attend la suppression, ne trouve plus de ligne, et la route le dit au lieu de rendre
+        une fiche sans prénom."""
+        personne = fabrique.personne(fabrique.foyer())
+        session = fabrique.session(personne.id)
+        with connecte(DSN_ADMIN) as depart:
+            depart.execute("delete from public.user_profile where id = %s", (personne.id,))
+            tache = asyncio.create_task(change_mon_prenom(application, session, {"display_name": "Sam"}))
+            try:
+                await attend_un_verrou(fabrique.admin, "update public.user_profile", depart.info.backend_pid)
+            except BaseException:
+                tache.cancel()
+                depart.rollback()
+                await asyncio.gather(tache, return_exceptions=True)
+                raise
+            depart.commit()
+            reponse = await tache
+        assert (reponse.status_code, reponse.json()["code"]) == (403, "aucun_foyer")
+
+    async def test_sans_session_rend_401(self, application: httpx.AsyncClient) -> None:
+        reponse = await application.patch(
+            URL, json={"display_name": "Sam"}, headers=ECRITURE | MERGE_PATCH | {"Idempotency-Key": '"x"'}
+        )
+        assert reponse.status_code == 401
+
+    async def test_ni_le_nouveau_ni_l_ancien_prenom_ne_sont_journalises(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        personne = fabrique.personne(fabrique.foyer())
+        ancien = prenom_de(fabrique, personne.id)
+        with caplog.at_level(0):
+            await change_mon_prenom(
+                application, fabrique.session(personne.id), {"display_name": "Prénomrare"}
+            )
+            await change_mon_prenom(application, fabrique.session(personne.id), {"display_name": "Rare9"})
+        assert ancien not in caplog.text
+        assert "Prénomrare" not in caplog.text
+        assert "Rare9" not in caplog.text
