@@ -188,6 +188,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "qui a changé le réglage de modèle du foyer, et quand : le journal du foyer, mis à null avec le"
     " compte ; sa place dans l'export se décide en I11b",
     (
+        "ia_fil",
+        "person_id",
+    ): "fil de conversation avec l'assistant, effacé avec le profil ; la section `assistant_fils` (I11b)"
+    " l'exportera",
+    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui (I11b)",
+    (
+        "ia_bloc",
+        "person_id",
+    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui (I11b)",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"

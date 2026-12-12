@@ -480,6 +480,17 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_cout_evalue(text)": set(),
     "private.ia_recharge(bigint)": set(),
     "private.ia_remet_le_maillon(text)": set(),
+    # L'état de l'assistant (0317, I2a) : le fil, ses tours et ses blocs ne s'écrivent que par l'API, avec la
+    # personne et le foyer de la session ; l'aide qui tient le fil, à personne.
+    "private.ia_fil_du_membre(uuid, uuid, uuid)": set(),
+    "private.ia_cree_le_fil(uuid, uuid)": {"popote_api"},
+    "private.ia_ouvre_tour(uuid, uuid, uuid, uuid, text, text)": {"popote_api"},
+    "private.ia_renouvelle_le_bail(uuid, uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_cree_le_bloc(uuid, uuid, uuid, uuid, text, jsonb, boolean)": {"popote_api"},
+    "private.ia_modifie_le_bloc(uuid, uuid, uuid, uuid, integer, jsonb, boolean, text)": {"popote_api"},
+    "private.ia_prend_la_conclusion(uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_ferme_le_tour(uuid, uuid, uuid, uuid, uuid, text, text, jsonb, uuid)": {"popote_api"},
+    "private.ia_expire_les_blocs()": {"popote_api"},
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.

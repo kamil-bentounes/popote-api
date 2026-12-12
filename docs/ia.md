@@ -296,6 +296,31 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   d'un appel qui a touché un modèle, la surveillance du solde et du coût de sa tâche (ci-dessous). Une charge
   refusée reste une ligne du journal à chaque fois (`ia_alert`, `ia_tier`) : c'est un défaut du code.
 
+## L'état en base
+
+Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la base (migration 0317).
+
+- **Le checkpointer** : l'`AsyncPostgresSaver` officiel, en mode pipeline, derrière Supavisor en mode
+  transaction (`prepare_threshold=None` ; la preuve : `docs/preuves-0.5.md`). Ses tables sont créées par
+  migration, jamais par `setup()` : le rôle de l'API ne crée rien. Le `thread_id` (`<fil>.<génération>`) est
+  construit par le serveur après avoir lu le fil sous la RLS de la personne.
+- **Le bail** : `private.ia_ouvre_tour` prend le fil par compare-and-swap (`en_cours`, un jeton neuf, 90
+  secondes) ; l'API le renouvelle (`ia_renouvelle_le_bail`) et présente le jeton à chaque écriture du tour. Le
+  verrou est obligatoire : deux reprises simultanées d'un même point écriraient deux fois. Un fil tenu rend
+  `fil_occupe`.
+- **La reprise** : un bail expiré se reprend ; le tour coupé devient `interrompu` (`bail_expire`) et le fil
+  passe à la génération suivante, repartie de `dernier_point_complet` (et de la génération où il vit). Le
+  message coupé est rendu une seule fois au tour suivant d'un autre `turn_id` (`texte_repris`), jamais au
+  rejeu du même.
+- **L'idempotence** : un `turn_id` déjà fini rend sa réponse gardée (`rejeu`) ; le même `turn_id` avec un
+  autre contenu (empreinte SHA-256) rend `cle_idempotence_reutilisee`.
+- **Les blocs** : `ia_cree_le_bloc` remplace le bloc en attente (l'ancien est `abandonne`) ;
+  `ia_modifie_le_bloc` en fait la version suivante, la version servant de contrôle de concurrence
+  (`bloc_version_perimee`) ; un bloc échoit à minuit de son jour (`bloc_expire`, `ia_expire_les_blocs` par
+  lots de 200 fils, en sautant les fils tenus). Aucune fonction d'ici ne valide un bloc.
+- **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
+  bloc. Un fil d'une autre personne, d'un autre foyer ou échu est introuvable.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
