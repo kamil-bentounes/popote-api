@@ -31,10 +31,14 @@ jobs:
       - run: uv run pytest -m "not integration and not oasdiff" -q
       # On audite le verrou (`uv.lock`), pas l'environnement : le projet lui-même, installé en
       # mode éditable, n'existe pas sur PyPI et ferait échouer `--strict`.
+      # Les quatre failles d'`orjson` 3.13.0, sans version corrigée : langgraph l'importe, rien ne l'appelle
+      # (tests/unit/ia/test_orjson_inutilise.py, test_architecture.py). À retirer avec le correctif.
       - name: Auditer les dépendances
         run: |
           uv export --frozen --no-emit-project --quiet -o "$RUNNER_TEMP/requirements.txt"
-          uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict --progress-spinner off
+          uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict --progress-spinner off \
+            --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 \
+            --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
   contrat:
     # Le contrat OpenAPI vient du code : il est régénéré, comparé au fichier versionné, puis à `main`.
     runs-on: ubuntu-24.04
