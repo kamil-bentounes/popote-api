@@ -1929,3 +1929,24 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`) ; `private.efface_les_donnees_reglages(p_person)` supprime ses lignes
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
+
+### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
+
+- **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
+  la personne qui l'a quitté n'y lisent ce qui n'est pas à eux. `authenticated` n'a que `select` ; toute écriture passe par
+  `cree_un_signalement` (`security definer`, exécutable par `authenticated` seul). La clé étrangère composée `(report_id, person_id)`
+  empêche un mot de vivre sous une autre personne que celle de son signalement.
+- **Le texte d'un tiers est une donnée** : `private.nettoie_le_texte` retire à l'entrée ce qui trompe un terminal ou un lecteur
+  (séquences ANSI, caractères de contrôle autres que la fin de ligne, C1, marques bidi, espaces de largeur nulle) et range en NFC ;
+  le HTML et les phrases d'injection restent tels quels, le rendu ne les interprète jamais. Les bornes de longueur se lisent après
+  nettoyage. Écran, version et références d'erreur sont bornés par des `check` stricts (422 à la frontière).
+- **Abus** : dix signalements par jour de Paris (horloge de Popote, changement d'heure compris) et cinq ouverts au plus, comptés sous
+  `private.verrouille_la_personne` : deux appareils ne passent pas le dixième ensemble. Le rejeu (même identifiant, même contenu
+  nettoyé) rend `already_done` sans rien créer, même au-delà des bornes ; un identifiant déjà pris, par la personne ou par une
+  autre, rend `identifiant_deja_utilise` sans rien révéler de l'autre signalement.
+- **L'appareil vient de la session** (`login_session.os` et `browser`, verrouillée `for no key update`) : le corps ne le fixe pas, et
+  une session close ou d'une autre personne ne signale rien (`session_inconnue`).
+- **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
+  `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
+- **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+

@@ -479,6 +479,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.nettoie_le_texte(text)": set(),
+    "public.cree_un_signalement(uuid, text, text, text, text[], uuid)": {"authenticated"},
+    "public.mes_signalements(integer, timestamptz, uuid)": {"authenticated"},
+    "public.un_signalement(uuid)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
