@@ -454,6 +454,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.parts_a_jeter_liees(uuid, timestamptz)": set(),
     "private.parts_a_sortir(uuid, timestamptz)": set(),
     "private.parts_a_manger_aujourdhui(uuid, timestamptz)": set(),
+    # 0273 (Semaine et Frigo, MS4a1) : les repas de la semaine, le rattrapage, les repas à remplir.
+    "private.repas_effectifs(uuid, date, date, timestamptz)": set(),
+    "private.repas_a_rattraper(uuid, timestamptz)": set(),
+    "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
