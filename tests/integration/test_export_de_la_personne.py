@@ -69,6 +69,7 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("meal_fill_setting", "person_id"): "meal_fill_setting",
     ("day_not_noted", "person_id"): "day_not_noted",
     ("portion_taken_notice", "owner_id"): "portion_taken_notice",
+    ("goal_change", "person_id"): "goal_change",
 }
 
 TRACE_DU_FOYER = (
@@ -333,6 +334,11 @@ def seme_les_donnees_de(
         " carb_g, fat_g, valid_from) values (%s, %s, %s, 90, 30, 250, 70, '2026-03-28 23:30:00+00')",
         (foyer, personne.id, marques.kcal),
     )
+    admin.execute(
+        "insert into public.goal_change (id, person_id, effective_on, energy_kcal, protein_g)"
+        " values (gen_random_uuid(), %s, '2026-03-29', %s, 90)",
+        (personne.id, marques.kcal),
+    )
     siege = admin.execute(
         "insert into public.budget_seat (household_id, slot, person_id, display_name, income_cents)"
         " values (%s, %s, %s, %s, %s) returning id",
@@ -545,6 +551,9 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
     assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
         ("2026-09-01", "diner", None)
+    ]
+    assert [(r["effective_on"], r["energy_kcal"], r["replaced_by"]) for r in sections["goal_change"]] == [
+        ("2026-03-29", MARQUES_A.kcal, None)
     ]
 
 

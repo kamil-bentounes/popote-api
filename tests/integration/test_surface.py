@@ -42,6 +42,7 @@ TABLES = [
     "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
+    "public.goal_change",
 ]
 
 I7 = ", integer" * 7
@@ -639,6 +640,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    # Les objectifs datés (0301) : la personne règle et lit les siens par deux fonctions, rien d'autre.
+    "private.bornes_des_objectifs()": set(),
+    "private.jour_d_effet(timestamptz, boolean)": set(),
+    "private.objectif_de(uuid, date)": set(),
+    "public.mes_objectifs()": {"authenticated"},
+    "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
