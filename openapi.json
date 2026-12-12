@@ -674,6 +674,25 @@
         "title": "Appareil",
         "type": "object"
       },
+      "AppareilsNotifies": {
+        "properties": {
+          "activated": {
+            "description": "Les appareils de la personne qui reçoivent, celui-ci compris.",
+            "minimum": 0.0,
+            "title": "Activated",
+            "type": "integer"
+          },
+          "this_device": {
+            "$ref": "#/components/schemas/CetAppareil"
+          }
+        },
+        "required": [
+          "activated",
+          "this_device"
+        ],
+        "title": "AppareilsNotifies",
+        "type": "object"
+      },
       "AttributionDeVirement": {
         "additionalProperties": false,
         "properties": {
@@ -1325,6 +1344,34 @@
           "forgotten"
         ],
         "title": "Catalogue",
+        "type": "object"
+      },
+      "CetAppareil": {
+        "description": "Des faits seulement : l'état affiché se compose dans le navigateur avec `Notification.permission`.",
+        "properties": {
+          "subscribed": {
+            "description": "Vrai : la session de cette requête a un abonnement.",
+            "title": "Subscribed",
+            "type": "boolean"
+          },
+          "subscription_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subscription Id"
+          }
+        },
+        "required": [
+          "subscribed",
+          "subscription_id"
+        ],
+        "title": "CetAppareil",
         "type": "object"
       },
       "ChangementDEtiquette": {
@@ -2985,6 +3032,50 @@
         "title": "EnregistrementDeCle",
         "type": "object"
       },
+      "EnvoiPush": {
+        "properties": {
+          "sent_at": {
+            "format": "date-time",
+            "title": "Sent At",
+            "type": "string"
+          },
+          "subject": {
+            "enum": [
+              "fridge",
+              "week",
+              "budget",
+              "household",
+              "kitchen",
+              "test"
+            ],
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sent_at",
+          "subject"
+        ],
+        "title": "EnvoiPush",
+        "type": "object"
+      },
+      "EnvoisPush": {
+        "description": "Les envois réussis des trois derniers jours, le plus récent d'abord ; cinquante au plus, sans page.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EnvoiPush"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "EnvoisPush",
+        "type": "object"
+      },
       "ErreurDeChamp": {
         "description": "Une erreur de validation (`422`) : `pointer` pour le corps, `parameter` pour le reste.",
         "properties": {
@@ -3511,6 +3602,43 @@
           "name"
         ],
         "title": "GroupeDeBanques",
+        "type": "object"
+      },
+      "HeuresCalmes": {
+        "description": "Fixes : aucune route ne les règle.",
+        "properties": {
+          "fixed": {
+            "const": true,
+            "title": "Fixed",
+            "type": "boolean"
+          },
+          "from": {
+            "examples": [
+              "22:00"
+            ],
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "examples": [
+              "08:00"
+            ],
+            "title": "To",
+            "type": "string"
+          },
+          "tz": {
+            "const": "Europe/Paris",
+            "title": "Tz",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "tz",
+          "fixed"
+        ],
+        "title": "HeuresCalmes",
         "type": "object"
       },
       "IndexDExport": {
@@ -4335,11 +4463,11 @@
         "type": "object"
       },
       "Monde": {
-        "description": "Un interrupteur par monde et par personne ; la valeur est la clé de `push_setting.world`.",
+        "description": "Un interrupteur par monde et par personne ; la valeur est la clé de `push_setting.world`.\n\nL'ordre est celui de l'écran Notifications (spec Foyer et réglages § 6).",
         "enum": [
-          "budget",
           "fridge",
           "week",
+          "budget",
           "household"
         ],
         "title": "Monde",
@@ -6424,8 +6552,62 @@
         "title": "ReglagePush",
         "type": "object"
       },
+      "ReglagePushPose": {
+        "description": "Le réglage posé ; aucune carte de « Réglages » ne montre un sujet, `patch.cards` est vide.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/SettingsPatch"
+          },
+          "world": {
+            "$ref": "#/components/schemas/Monde"
+          }
+        },
+        "required": [
+          "world",
+          "enabled",
+          "patch"
+        ],
+        "title": "ReglagePushPose",
+        "type": "object"
+      },
+      "ReglagesDeNotification": {
+        "properties": {
+          "devices": {
+            "$ref": "#/components/schemas/AppareilsNotifies"
+          },
+          "kitchen_always": {
+            "const": true,
+            "description": "La cuisine en session prévient toujours, sans interrupteur.",
+            "title": "Kitchen Always",
+            "type": "boolean"
+          },
+          "quiet_hours": {
+            "$ref": "#/components/schemas/HeuresCalmes"
+          },
+          "subjects": {
+            "description": "Les quatre sujets, toujours, dans l'ordre de l'écran.",
+            "items": {
+              "$ref": "#/components/schemas/SujetDeNotification"
+            },
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subjects",
+          "devices",
+          "quiet_hours",
+          "kitchen_always"
+        ],
+        "title": "ReglagesDeNotification",
+        "type": "object"
+      },
       "ReglagesPush": {
-        "description": "Un interrupteur par monde qui gouverne au moins une notification ; une liste courte, sans page.",
+        "description": "Un interrupteur par monde, les quatre toujours, dans l'ordre de l'écran ; une liste courte.",
         "properties": {
           "items": {
             "items": {
@@ -7253,6 +7435,24 @@
           "forgotten"
         ],
         "title": "Setup",
+        "type": "object"
+      },
+      "SujetDeNotification": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/Monde",
+            "description": "`household` s'affiche « Popote et le foyer »."
+          }
+        },
+        "required": [
+          "subject",
+          "enabled"
+        ],
+        "title": "SujetDeNotification",
         "type": "object"
       },
       "ThemeDuCatalogue": {
@@ -24543,6 +24743,282 @@
         ]
       }
     },
+    "/api/v1/me/notification-settings": {
+      "get": {
+        "description": "Les quatre sujets, cet appareil (celui de la session qui fait la requête) et le nombre d'appareils qui reçoivent, les heures calmes (fixes) ; la cuisine en session prévient toujours. Une personne partie du foyer y accède.",
+        "operationId": "get_my_notification_settings",
+        "parameters": [
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReglagesDeNotification"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "L'écran Notifications",
+        "tags": [
+          "push"
+        ]
+      }
+    },
     "/api/v1/me/passkey-challenges": {
       "post": {
         "description": "`registration` : rend les options de `navigator.credentials.create()` : défi de 32 octets valable 10 minutes, clé découvrable, vérification de l'utilisateur exigée, attestation `none`, clés déjà enregistrées exclues. Exige une preuve de moins de 5 minutes (`403 reauthentification_requise`). Dix clés au plus par personne (`409 trop_de_cles`). `reauthentication` : rend les options de `navigator.credentials.get()` pour les clés de la personne (`409 aucune_cle` si elle n'en a pas : le code reste sa preuve), à présenter à `POST /me/reauthentication`. Dans les deux cas, une page de Popote dont l'adresse admet les clés d'accès (`403 cle_origine_non_admise` : les aperçus de fusion n'offrent que le code). Sans `Idempotency-Key` : le défi est à usage unique, rejouer en crée un autre.",
@@ -26310,7 +26786,7 @@
     },
     "/api/v1/me/push-settings": {
       "get": {
-        "description": "Un interrupteur par monde qui gouverne au moins une notification : le choix de la personne, ou la valeur par défaut du monde. Les notifications sans monde (l'essai) n'y figurent pas.",
+        "description": "Les quatre mondes, toujours : le choix de la personne, ou la valeur par défaut du monde.",
         "operationId": "list_my_push_settings",
         "responses": {
           "200": {
@@ -26465,16 +26941,16 @@
     },
     "/api/v1/me/push-settings/{world}": {
       "put": {
-        "description": "`404 monde_push_introuvable` pour un monde inconnu ou qui ne gouverne aucune notification. Sans `Idempotency-Key` ni `If-Match` : poser deux fois la même valeur rend le même résultat.",
+        "description": "`404 monde_push_introuvable` hors des quatre mondes. Sans `Idempotency-Key` ni `If-Match` : poser deux fois la même valeur rend le même résultat. `patch.cards` est vide : aucune carte de « Réglages » ne montre un sujet.",
         "operationId": "set_my_push_setting",
         "parameters": [
           {
-            "description": "Le monde : `budget`, `fridge`, `week` ou `household`.",
+            "description": "Le monde : `fridge`, `week`, `budget` ou `household`.",
             "in": "path",
             "name": "world",
             "required": true,
             "schema": {
-              "description": "Le monde : `budget`, `fridge`, `week` ou `household`.",
+              "description": "Le monde : `fridge`, `week`, `budget` ou `household`.",
               "title": "World",
               "type": "string"
             }
@@ -26495,7 +26971,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ReglagePush"
+                  "$ref": "#/components/schemas/ReglagePushPose"
                 }
               }
             },
@@ -27416,6 +27892,294 @@
           }
         ],
         "summary": "Retirer un appareil des notifications",
+        "tags": [
+          "push"
+        ]
+      }
+    },
+    "/api/v1/me/push-subscriptions/{id}/deliveries": {
+      "get": {
+        "description": "Les envois réussis des trois derniers jours, le plus récent d'abord, cinquante au plus : la date et le sujet, jamais le texte. Un abonnement d'une autre personne ou inconnu est un `404`.",
+        "operationId": "list_my_push_deliveries",
+        "parameters": [
+          {
+            "description": "UUID de l'abonnement.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "UUID de l'abonnement.",
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvoisPush"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Les derniers envois vers un appareil",
         "tags": [
           "push"
         ]

@@ -79,6 +79,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_mon_abonnement_push(text, text, text, uuid)": {"authenticated"},
     "public.mes_abonnements_push(integer, timestamptz, uuid)": {"authenticated"},
     "public.retire_mon_abonnement_push(uuid)": {"authenticated"},
+    "public.mon_etat_d_appareil(uuid)": {"authenticated"},
+    "public.mes_derniers_envois(uuid)": {"authenticated"},
     "private.met_en_file_push(text, uuid, text, timestamptz, integer, uuid)": set(),
     "private.cle_du_jour(timestamptz)": set(),
     "private.push_deja_du_jour(uuid, text)": set(),

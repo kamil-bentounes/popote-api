@@ -1945,3 +1945,20 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
+
+### 4.43 L'écran Notifications (Foyer et réglages G11, migration 0296 ; code : `api/push_reglages.py`, `api/push_abonnements.py`)
+
+- **Lire sans droit de table** : `push_subscription`, `push_outbox` et `login_session` restent fermées à `authenticated` ; les deux
+  fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête ou l'identifiant d'un
+  abonnement. Elles ne rendent ni adresse, ni clé, ni texte : la date d'un envoi et son type, que la route traduit en sujet du registre
+  (`sujet_des_envois`) ; un type retiré du registre n'est pas montré.
+- **L'abonnement d'un autre** : `mes_derniers_envois` filtre sur la personne avant toute lecture de la file et rend `null` pour un
+  abonnement inconnu ou d'une autre personne : `404 abonnement_push_introuvable`, la même réponse dans les deux cas. La file est lue
+  par `subscription_id` ET `person_id` (la clé étrangère composite de 0190 les lie déjà).
+- **Cet appareil** : seul l'abonnement de la session de la requête est désigné ; le nombre d'appareils ne compte que les sessions
+  actives (une session échue ne reçoit plus rien, `prend_les_pushs` l'écarte).
+- **Les heures calmes** sont des constantes du code (`push/calme.py`) : aucune route ne les écrit, un test parcourt le contrat
+  (`tests/unit/test_push_calme.py`).
+- **Les quatre interrupteurs se règlent toujours** (P-A5), même un monde qui ne gouverne encore aucun type : la valeur est gardée et
+  appliquée par la passe dès qu'un type de ce monde existe. `kitchen` et `test` ne sont pas des interrupteurs (`404`).
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession` ; une personne partie lit et règle encore les siennes.

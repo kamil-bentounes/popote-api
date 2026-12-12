@@ -1,17 +1,19 @@
 """Le registre des notifications : tout ce qui est propre à un type. Un type de plus, une entrée de plus."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Literal
 
 
 class Monde(StrEnum):
-    """Un interrupteur par monde et par personne ; la valeur est la clé de `push_setting.world`."""
+    """Un interrupteur par monde et par personne ; la valeur est la clé de `push_setting.world`.
 
-    BUDGET = "budget"
+    L'ordre est celui de l'écran Notifications (spec Foyer et réglages § 6).
+    """
+
     FRIGO = "fridge"
     SEMAINE = "week"
+    BUDGET = "budget"
     FOYER = "household"
 
 
@@ -24,6 +26,8 @@ class TypeDePush(StrEnum):
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
+# Le sujet sous lequel « Les derniers envois » rangent un type : son monde, la cuisine ou l'essai.
+SujetDesEnvois = Literal["fridge", "week", "budget", "household", "kitchen", "test"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +46,7 @@ class DefinitionDePush:
     heures_calmes: bool
     # Vrai : au plus une par personne et par jour (clé `private.cle_du_jour()`).
     une_par_jour: bool
+    sujet_des_envois: SujetDesEnvois
 
 
 DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
@@ -54,11 +59,6 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         monde=None,
         heures_calmes=False,
         une_par_jour=False,
+        sujet_des_envois="test",
     ),
 }
-
-
-def mondes_reglables(definitions: Iterable[DefinitionDePush]) -> list[Monde]:
-    """Les mondes qui gouvernent au moins un type, dans l'ordre des mondes : seuls ceux-là se règlent."""
-    gouvernes = {definition.monde for definition in definitions}
-    return [monde for monde in Monde if monde in gouvernes]

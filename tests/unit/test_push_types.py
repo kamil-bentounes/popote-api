@@ -1,7 +1,6 @@
 """Le registre des notifications : chaque entrée respecte les bornes de la base et de l'écran verrouillé."""
 
 import re
-from dataclasses import replace
 
 import pytest
 
@@ -11,7 +10,6 @@ from popote_api.push.types import (
     DefinitionDePush,
     Monde,
     TypeDePush,
-    mondes_reglables,
 )
 
 FORME_DU_TYPE = re.compile(r"[a-z][a-z0-9_]{2,40}")
@@ -60,6 +58,11 @@ class TestUneDefinition:
     def test_l_urgence_est_connue(self, definition: DefinitionDePush) -> None:
         assert definition.urgence in {"very-low", "low", "normal", "high"}
 
+    def test_le_sujet_des_envois_d_un_type_regle_est_son_monde(self, definition: DefinitionDePush) -> None:
+        # Hors d'un monde : la cuisine (jamais coupée) ou l'essai (demandé).
+        attendu = {definition.monde.value} if definition.monde else {"kitchen", "test"}
+        assert definition.sujet_des_envois in attendu
+
 
 def test_l_essai_part_toujours_et_tout_de_suite() -> None:
     essai = DEFINITIONS[TypeDePush.ESSAI]
@@ -68,25 +71,3 @@ def test_l_essai_part_toujours_et_tout_de_suite() -> None:
 
 def test_aucun_type_du_budget_du_frigo_de_la_semaine_ou_du_foyer_n_est_encore_la() -> None:
     assert [t.value for t in TypeDePush] == ["test"]
-
-
-class TestLesMondesReglables:
-    ESSAI = DEFINITIONS[TypeDePush.ESSAI]
-
-    def test_un_monde_est_reglable_des_qu_il_gouverne_un_type_et_une_seule_fois(self) -> None:
-        registre = [
-            replace(self.ESSAI, monde=Monde.BUDGET),
-            replace(self.ESSAI, monde=Monde.BUDGET),
-            self.ESSAI,
-        ]
-        assert mondes_reglables(registre) == [Monde.BUDGET]
-
-    def test_un_type_sans_monde_n_est_jamais_reglable(self) -> None:
-        assert mondes_reglables([self.ESSAI]) == []
-
-    def test_l_ordre_est_celui_des_mondes_et_non_celui_du_registre(self) -> None:
-        registre = [replace(self.ESSAI, monde=Monde.FOYER), replace(self.ESSAI, monde=Monde.BUDGET)]
-        assert mondes_reglables(registre) == [Monde.BUDGET, Monde.FOYER]
-
-    def test_le_registre_livre_n_a_aucun_monde_reglable(self) -> None:
-        assert mondes_reglables(DEFINITIONS.values()) == []

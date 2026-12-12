@@ -3,7 +3,8 @@
 Contexte « personne » : les fonctions SQL (0179) lisent `auth.uid()` ; la route passe la session de la
 requête, jamais l'identifiant de la personne. L'adresse et les clés d'un abonnement sont des secrets : aucune
 réponse, aucun journal ni aucune erreur de validation ne les répète (le `422` ne cite que le chemin du
-champ). Seul le `POST` est à clé d'idempotence ; `GET` et `DELETE` le sont par nature.
+champ). Seul le `POST` est à clé d'idempotence ; `GET` et `DELETE` le sont par nature. « Les derniers envois »
+d'un appareil disent la date et le sujet, jamais le texte : il n'est pas gardé (0190).
 """
 
 from typing import Annotated, Final, LiteralString
@@ -11,7 +12,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import (
     DEFI_D_AUTHENTIFICATION,
     PAS_DE_SESSION,
@@ -29,7 +32,15 @@ from popote_api.pagination import (
     parametres_de_page,
 )
 from popote_api.push.adresse import adresse_push_valide
-from popote_api.schemas.push import AbonnementCree, AbonnementDemande, AbonnementPush, ConfigurationPush
+from popote_api.push.types import DEFINITIONS
+from popote_api.schemas.push import (
+    AbonnementCree,
+    AbonnementDemande,
+    AbonnementPush,
+    ConfigurationPush,
+    EnvoiPush,
+    EnvoisPush,
+)
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDeLaSession
 
@@ -47,6 +58,7 @@ LISTE: Final[LiteralString] = (
     "select id, session_id, created_at, browser, os from public.mes_abonnements_push(%s, %s, %s)"
 )
 RETRAIT: Final[LiteralString] = "select public.retire_mon_abonnement_push(%s) as retire"
+ENVOIS: Final[LiteralString] = "select public.mes_derniers_envois(%s) as envois"
 ADRESSE_REFUSEE: Final = "Cette adresse n'est pas celle d'un service de notifications connu."
 
 
@@ -179,3 +191,43 @@ async def retire_un_abonnement(
     if not ligne["retire"]:
         raise Probleme(404, "abonnement_push_introuvable", "Cet abonnement n'existe pas.")
     return Response(status_code=204)
+
+
+@router.get(
+    "/{id}/deliveries",
+    operation_id="list_my_push_deliveries",
+    summary="Les derniers envois vers un appareil",
+    description=(
+        "Les envois réussis des trois derniers jours, le plus récent d'abord, cinquante au plus : la date "
+        "et le sujet, jamais le texte. Un abonnement d'une autre personne ou inconnu est un `404`."
+    ),
+    response_model=EnvoisPush,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {
+            "headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}
+        },
+        304: REPONSE_304,
+        **reponses_erreur(400, 404, 412, 422),
+    },
+)
+async def lit_les_derniers_envois(
+    request: Request,
+    personne: PersonneDeLaSession,
+    id: Annotated[UUID, Path(description="UUID de l'abonnement.")],
+) -> Response:
+    await personne.curseur.execute(ENVOIS, (id,))
+    ligne = await personne.curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    if ligne["envois"] is None:
+        raise Probleme(404, "abonnement_push_introuvable", "Cet abonnement n'existe pas.")
+    sujets = {type_.value: definition.sujet_des_envois for type_, definition in DEFINITIONS.items()}
+    # Un type retiré du registre n'a plus de sujet : sa ligne, de trois jours au plus, n'est pas montrée.
+    body = EnvoisPush(
+        items=[
+            EnvoiPush(sent_at=envoi["sent_at"], subject=sujets[envoi["kind"]])
+            for envoi in ligne["envois"]
+            if envoi["kind"] in sujets
+        ]
+    ).model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
