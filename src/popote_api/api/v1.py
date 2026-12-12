@@ -33,6 +33,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
     aujourdhui.router,
     foyer.router,
+    foyer.routeur_du_depart,
     appareils.router,
     push_abonnements.routeur_de_la_configuration,
     push_abonnements.routeur_de_l_abonnement,
