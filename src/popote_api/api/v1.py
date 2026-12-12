@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from popote_api.api import (
     about,
+    aliments,
     appareils,
     aujourdhui,
     budget_avances,
@@ -22,10 +23,12 @@ from popote_api.api import (
     budget_propositions,
     budget_regles,
     budget_virements,
+    choses,
     cles,
     export,
     food_references,
     foyer,
+    habitudes,
     household_learning,
     invitations_hote,
     moi,
@@ -33,6 +36,7 @@ from popote_api.api import (
     push_abonnements,
     push_reglages,
     reauthentification,
+    repas,
     retention,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
@@ -42,6 +46,12 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
     moi.routeur_du_prenom,
     aujourdhui.router,
+    repas.router,
+    choses.router,
+    aliments.router,
+    aliments.routeur_de_l_apprentissage,
+    habitudes.router,
+    habitudes.routeur_de_l_enregistrement,
     foyer.router,
     foyer.routeur_du_depart,
     appareils.router,
