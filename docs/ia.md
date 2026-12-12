@@ -88,6 +88,28 @@ le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la varian
 pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
 estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
 
+## L'adaptateur Gemini
+
+`ia/adaptateurs/gemini.py` : un client par palier (`gemini_gratuit`, `gemini_payant`) dont la clé existe, qui
+refuse un maillon d'un autre palier. Ce qu'il fixe :
+
+- **Une seule requête** (`attempts=1`, et `automatic_continuation` coupé : le SDK relancerait seul, facturée
+  à chaque fois, une réponse qui finit par `CONTINUATION`) : les reprises sont au routeur. **La boucle
+  d'outils est la nôtre** (`automatic_function_calling` désactivé) ; jamais de `temperature` ; l'API Gemini,
+  jamais Vertex, quelle que soit la variable `GOOGLE_GENAI_USE_VERTEXAI` de l'hôte.
+- **Le délai de l'appel** borne chaque attente du fournisseur, jamais le temps que l'appelant met à lire le
+  flux. Un flux abandonné ou trop lent **ferme sa réponse HTTP** sur-le-champ : le SDK ne le fait qu'au
+  passage du ramasse-miettes, et la génération facturée continuerait d'ici là.
+- **Les signatures de réflexion** (`thought_signature`) reviennent telles que reçues dans le tour d'outils, par
+  `Result.as_message()` ; `Message.signatures` vit le temps du tour, jamais dans l'état du graphe.
+- **L'usage** : entrée hors cache et hors son (le son se paie à la minute, compté à 32 jetons par seconde),
+  jetons d'outils compris ; une pensée n'est jamais rendue.
+- **Les erreurs**, par le code et le statut : `429` → `quota_jour` seulement si Google nomme un quota du jour
+  (`QuotaFailure`, `quotaId` en `PerDay`), sinon `transitoire` avec le `RetryInfo` ; `402` → `solde_nul` ;
+  `401`, `403`, `400 FAILED_PRECONDITION` et le `400` d'une clé fausse ou expirée (`API_KEY_INVALID`) →
+  `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
+  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche

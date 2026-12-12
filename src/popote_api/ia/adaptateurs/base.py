@@ -44,10 +44,23 @@ class ToolResult:
 type Block = Text | ToolCall | ToolResult
 
 
+def _check_signatures(blocks: tuple[Block, ...], signatures: tuple[bytes | None, ...]) -> None:
+    if signatures and len(signatures) != len(blocks):
+        raise ValueError(
+            f"{len(signatures)} signatures pour {len(blocks)} blocs : une signature va avec un bloc"
+        )
+
+
 @dataclass(frozen=True)
 class Message:
     role: Role
     blocks: tuple[Block, ...]
+    # Les signatures de réflexion d'un message du modèle, une par bloc ou aucune : opaques, rendues telles
+    # quelles au fournisseur dans le tour d'outils, jamais gardées dans l'état du graphe.
+    signatures: tuple[bytes | None, ...] = field(default=(), repr=False)
+
+    def __post_init__(self) -> None:
+        _check_signatures(self.blocks, self.signatures)
 
 
 @dataclass(frozen=True)
@@ -92,10 +105,18 @@ class Result:
     link: str
     blocks: tuple[Block, ...]
     usage: Usage
+    signatures: tuple[bytes | None, ...] = field(default=(), repr=False)
+
+    def __post_init__(self) -> None:
+        _check_signatures(self.blocks, self.signatures)
 
     @property
     def text(self) -> str:
         return "".join(block.text for block in self.blocks if isinstance(block, Text))
+
+    def as_message(self) -> Message:
+        """Le tour du modèle, à renvoyer avec les résultats de ses outils."""
+        return Message(Role.MODEL, self.blocks, self.signatures)
 
 
 @dataclass(frozen=True)
