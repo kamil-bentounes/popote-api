@@ -491,6 +491,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_prend_la_conclusion(uuid, uuid, uuid)": {"popote_api"},
     "private.ia_ferme_le_tour(uuid, uuid, uuid, uuid, uuid, text, text, jsonb, uuid)": {"popote_api"},
     "private.ia_expire_les_blocs()": {"popote_api"},
+    # L'effacement et la purge de l'assistant (0318, I2b) : le départ, la nuit et la restauration, à personne.
+    "private.ia_efface_les_fils(uuid[])": set(),
+    "private.efface_l_ia_de(uuid)": set(),
+    "private.efface_l_ia_du_profil()": set(),
+    "private.ia_reefface()": set(),
+    "private.ia_purge()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : `popote_api` depuis 0310 (le quota de l'assistant). Ce qu'il y
 # exécute est la liste ci-dessus : l'usage du schéma ne donne aucun droit sur une fonction.
