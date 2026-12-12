@@ -211,7 +211,7 @@ def test_les_autres_depenses_et_les_operations_perso_ou_hors_mois(duo: Foyers) -
     courses = commence_avec_les_courses(duo)
     passe_les_charges_fixes(duo)
     operation(duo, -1990, "2026-11-09", genre="other")
-    operation(duo, -9000, "2026-11-10", genre="post", charge_id=courses, titulaire=duo.lea)
+    operation(duo, -9000, "2026-11-10", genre="other", titulaire=duo.lea)
     operation(duo, -5000, "2026-11-11", genre="post", charge_id=courses, etat="proposed")
     operation(duo, -7000, "2026-12-01", genre="post", charge_id=courses)
     operation(duo, -3000, "2026-11-13", genre="not_shared")
