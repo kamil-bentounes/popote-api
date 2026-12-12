@@ -9,7 +9,7 @@ le plus grand total qu'un menu atteint. À note égale, les plus petits `recipe_
 
 import heapq
 import math
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
@@ -127,9 +127,11 @@ class Menu:
 class _Recipe:
     candidate: Candidate
     pantry: tuple[tuple[int, float], ...]  # (aliment du placard, son poids selon sa date)
+    foods: frozenset[int]  # les aliments de `pantry`
     main_food: int | None
     own_score: float  # ce qui ne dépend que d'elle : temps, « On aime », trois semaines
     goals: float
+    freezable: bool
     sizes: tuple[int, ...]
 
 
@@ -165,7 +167,7 @@ def rank_menus(candidates: Iterable[Candidate], context: MenuContext, target: in
     prepared = (_prepare(candidate, context) for candidate in candidates)
     offered = sorted((recipe for recipe in prepared if recipe), key=lambda recipe: recipe.candidate.recipe_id)
     singles = heapq.nsmallest(
-        SHORTLIST, ((-_score(_EMPTY, recipe, beyond_fresh), index) for index, recipe in enumerate(offered))
+        SHORTLIST, ((-score, index) for score, index in _extensions(_EMPTY, offered, beyond_fresh))
     )
     shortlist = [offered[index] for index in sorted(index for _, index in singles)]
     fewest, most = (1, 1) if target < 4 else (2, 8 if target > 30 else 5)
@@ -173,12 +175,12 @@ def rank_menus(candidates: Iterable[Candidate], context: MenuContext, target: in
     finished: list[_Draft] = []
     for size in range(1, most + 1):
         options = (
-            (-_score(draft, shortlist[index], beyond_fresh), draft.members, index, draft)
+            (-score, draft.members, index, draft)
             for draft in level
-            for index in range(draft.members[-1] + 1 if draft.members else 0, len(shortlist))
+            for score, index in _extensions(draft, shortlist, beyond_fresh)
         )
         kept = heapq.nsmallest(BEAM_WIDTH, options)
-        level = [_grow(draft, index, shortlist[index], beyond_fresh) for _, _, index, draft in kept]
+        level = [_grow(draft, index, shortlist[index], -negative) for negative, _, index, draft in kept]
         if size >= fewest:
             finished += level
     reached = [(draft, _reachable(draft, shortlist, target)) for draft in finished]
@@ -209,12 +211,15 @@ def _prepare(candidate: Candidate, context: MenuContext) -> _Recipe | None:
         - MENU_WEIGHTS.variety * recent
         - MENU_WEIGHTS.time * candidate.minutes / (60 * context.cooks)
     )
+    pantry = tuple((food.food_id.int, _pantry_weight(food, context.today)) for food in candidate.stock)
     return _Recipe(
         candidate=candidate,
-        pantry=tuple((food.food_id.int, _pantry_weight(food, context.today)) for food in candidate.stock),
+        pantry=pantry,
+        foods=frozenset(food for food, _ in pantry),
         main_food=None if candidate.main_food is None else candidate.main_food.int,
         own_score=own_score,
         goals=_goals(candidate, context),
+        freezable=candidate.freezable is True,
         sizes=tuple(size for size in SERVING_SIZES if size <= MAX_BATCHES * servings),
     )
 
@@ -236,41 +241,47 @@ def _goals(candidate: Candidate, context: MenuContext) -> float:
     return sum(known) / len(known) if known else 0.0
 
 
-def _grow(draft: _Draft, index: int, recipe: _Recipe, beyond_fresh: bool) -> _Draft:
+def _grow(draft: _Draft, index: int, recipe: _Recipe, score: float) -> _Draft:
+    """Le menu `draft` complété de `recipe`, dont la note `score` est déjà calculée."""
     return _Draft(
         members=(*draft.members, index),
-        foods=draft.foods.union(food for food, _ in recipe.pantry),
+        foods=draft.foods | recipe.foods,
         main_foods=draft.main_foods if recipe.main_food is None else draft.main_foods | {recipe.main_food},
-        pantry=draft.pantry + _pantry_gain(draft, recipe),
-        duplicates=draft.duplicates + _repeats_main_food(draft, recipe),
+        pantry=draft.pantry + _pantry_gain(draft.foods, recipe),
+        duplicates=draft.duplicates + (recipe.main_food in draft.main_foods),
         own_score=draft.own_score + recipe.own_score,
         goals=draft.goals + recipe.goals,
-        frozen=draft.frozen + (recipe.candidate.freezable is True),
-        score=_score(draft, recipe, beyond_fresh),
+        frozen=draft.frozen + recipe.freezable,
+        score=score,
     )
 
 
-def _score(draft: _Draft, recipe: _Recipe, beyond_fresh: bool) -> float:
-    """La note du menu `draft` complété de `recipe`, noté comme un tout."""
+def _extensions(draft: _Draft, recipes: list[_Recipe], beyond_fresh: bool) -> Iterator[tuple[float, int]]:
+    """La note du menu `draft` complété de chaque recette rangée après sa dernière, notée comme un tout, et
+    l'indice de cette recette. Le plus chaud du classement : ce qui ne tient qu'au menu se lit une fois."""
     count = len(draft.members) + 1
-    frozen = draft.frozen + (recipe.candidate.freezable is True)
-    score = (
-        draft.own_score
-        + recipe.own_score
-        + MENU_WEIGHTS.pantry * (draft.pantry + _pantry_gain(draft, recipe))
-        + MENU_WEIGHTS.goals * (draft.goals + recipe.goals) / count
-        - MENU_WEIGHTS.variety * (draft.duplicates + _repeats_main_food(draft, recipe))
-        + (MENU_WEIGHTS.freezable * frozen / count if beyond_fresh else 0.0)
-    )
-    return round(score, SCORE_DIGITS)
+    own_score, pantry, foods, goals = draft.own_score, draft.pantry, draft.foods, draft.goals
+    duplicates, main_foods, frozen = draft.duplicates, draft.main_foods, draft.frozen
+    for index in range(draft.members[-1] + 1 if draft.members else 0, len(recipes)):
+        recipe = recipes[index]
+        score = (
+            own_score
+            + recipe.own_score
+            + MENU_WEIGHTS.pantry * (pantry + _pantry_gain(foods, recipe))
+            + MENU_WEIGHTS.goals * (goals + recipe.goals) / count
+            - MENU_WEIGHTS.variety * (duplicates + (recipe.main_food in main_foods))
+            + (MENU_WEIGHTS.freezable * (frozen + recipe.freezable) / count if beyond_fresh else 0.0)
+        )
+        yield round(score, SCORE_DIGITS), index
 
 
-def _pantry_gain(draft: _Draft, recipe: _Recipe) -> float:
-    return sum(weight for food, weight in recipe.pantry if food not in draft.foods)
-
-
-def _repeats_main_food(draft: _Draft, recipe: _Recipe) -> bool:
-    return recipe.main_food in draft.main_foods
+def _pantry_gain(foods: frozenset[int], recipe: _Recipe) -> float:
+    """Le poids des aliments du placard que `recipe` ajoute à un menu qui a déjà `foods`."""
+    gain = 0.0
+    for food, weight in recipe.pantry:
+        if food not in foods:
+            gain += weight
+    return gain
 
 
 def _rank(draft: _Draft) -> tuple[float, tuple[int, ...]]:
@@ -297,7 +308,7 @@ def _menu(draft: _Draft, recipes: list[_Recipe], total: int, context: MenuContex
             for recipe, size in zip(chosen, servings, strict=True)
         ),
         servings=total,
-        all_freeze=all(recipe.candidate.freezable is True for recipe in chosen),
+        all_freeze=all(recipe.freezable for recipe in chosen),
     )
 
 
