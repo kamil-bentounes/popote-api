@@ -42,6 +42,8 @@ class Retard:
     overdue: int
     abandoned_24h: int
     dropped_24h: int
+    # L'état du réveil par `pg_cron` (`etat_du_reveil_push`, 0192), relevé avec la file qu'il doit vider.
+    reveil: str
 
 
 class FilePush:
@@ -114,7 +116,9 @@ class FilePush:
     async def retard(self) -> Retard:
         try:
             async with asyncio.timeout(RELEVE_S):
-                ligne = await self._une_ligne("select * from public.push_en_retard()", ())
+                ligne = await self._une_ligne(
+                    "select r.*, public.etat_du_reveil_push() as reveil from public.push_en_retard() r", ()
+                )
         except TimeoutError as erreur:
             raise BaseIndisponibleError from erreur
         return Retard(
@@ -122,4 +126,5 @@ class FilePush:
             overdue=ligne["overdue"],
             abandoned_24h=ligne["abandoned_24h"],
             dropped_24h=ligne["dropped_24h"],
+            reveil=ligne["reveil"],
         )
