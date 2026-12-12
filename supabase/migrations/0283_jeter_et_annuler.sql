@@ -418,12 +418,14 @@ begin
 end $$;
 
 -- ── 7. L'export de la personne : ses gestes et ce qu'ils ont changé, sans l'empreinte ─────────────────────────
--- `export_my_data` est `security definer` : les droits des tables ne comptent pas ici.
+-- `export_my_data` est `security definer` : les droits des tables ne comptent pas ici. Son dernier `jsonb_build_object`
+-- est plein (100 arguments au plus, une fois les réponses de 0211 greffées) : la clé ouvre un objet concaténé, où les
+-- greffes suivantes, qui visent la même fin, s'ajoutent.
 do $migration$
 declare
   v_corps text := pg_get_functiondef('public.export_my_data()'::regprocedure);
   v_fin constant text := E'  )\n$function$';
-  v_ajout constant text := $ajout$    ,
+  v_ajout constant text := $ajout$  ) || jsonb_build_object(
     'portion_gestures', (select coalesce(jsonb_agg(jsonb_build_object(
                                   'id', g.id, 'kind', g.kind, 'created_at', g.created_at, 'undone_at', g.undone_at,
                                   'portions', (select jsonb_agg(jsonb_build_object(
