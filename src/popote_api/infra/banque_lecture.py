@@ -122,10 +122,14 @@ class _Compteur:
         self.pages = 0
         self.maximum = maximum
 
+    @property
+    def epuise(self) -> bool:
+        return self.maximum is not None and self.requetes >= self.maximum
+
 
 async def _appelle[T](compteur: _Compteur, appel: Awaitable[T]) -> T:
     """Un appel à la banque, compté, dont l'échec devient l'issue de la lecture."""
-    if compteur.maximum is not None and compteur.requetes >= compteur.maximum:
+    if compteur.epuise:
         appel.close()  # type: ignore[attr-defined]
         raise _Interrompue("partial")
     compteur.requetes += 1
@@ -157,7 +161,10 @@ async def _lit_les_operations(
     compteur: _Compteur,
     restantes: int,
 ) -> tuple[list[OperationLue], int, bool]:
-    """Les opérations d'un compte, page par page : (opérations, en attente, coupée si des pages restaient)."""
+    """Les opérations d'un compte, page par page : (opérations, en attente, coupée si des pages restaient).
+
+    Coupée à `restantes` pages ou au budget de requêtes, la lecture garde ce qu'elle a lu.
+    """
     operations: list[OperationLue] = []
     en_attente = 0
     cle: str | None = None
@@ -173,6 +180,8 @@ async def _lit_les_operations(
         if cle in vues:
             raise _Interrompue("failed")
         vues.add(cle)
+        if compteur.epuise:
+            break  # sans la personne, la page lue est gardée : la suivante attend une autre lecture
     return operations, en_attente, True
 
 
