@@ -821,7 +821,7 @@ code, profil, session, événements. `429` + `Retry-After`.
   écrits après l'effacement (reconnexion avant la suppression d'`auth.users`) gardent leurs clés. Les objets de Storage ne
   sont pas touchés ici.
 - **`DELETE /api/v1/me`** (T14b) : session + réauthentification de moins de 5 minutes (`403 reauthentification_requise`
-  sinon, rien n'est touché). Deux transactions, dans cet ordre : (1) `efface_mes_donnees()` (depuis 0.4ter F6 : `efface_mes_donnees_avec_bilan()`, § 4.31) sous la RLS de la personne, dans
+  sinon, rien n'est touché). Deux transactions, dans cet ordre : (1) `efface_mes_donnees()` (depuis 0.4ter F6 : `efface_mes_donnees_avec_bilan()`, § 4.35) sous la RLS de la personne, dans
   SA transaction, validée AVANT (2) `supprime_compte` (client d'administration d'Auth) ; `204` + cookie vidé (`Max-Age=0`,
   mêmes attributs que la pose). Pourquoi deux : Auth supprime `auth.users`, que le profil référence ; tant que l'effacement
   n'est pas validé, cette suppression l'attendrait, et lui attendrait Auth. Écart assumé à B4 (une transaction par
@@ -1728,11 +1728,11 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   personne (rien ne s'y écrit) : fermée juste après, elle l'est après le retrait qu'elle a autorisé.
 - Tests : `test_retirer_un_membre_sql.py`, `test_course_retrait.py`, `test_retrait_http.py`, `test_parite_des_departs.py`, la matrice.
 
-### 4.31 Supprimer son compte : la personne qui reste garde le foyer et est prévenue (0.4ter F6, R6, migration 0251)
+### 4.35 Supprimer son compte : la personne qui reste garde le foyer et est prévenue (0.4ter F6, R6, migration 0251)
 
 - **`public.efface_mes_donnees_avec_bilan()`** (`security definer`, `execute` à `authenticated` seul) : les verrous et les effets de
   `efface_mes_donnees()` (§ 4.11, S14 : foyer, invitation du foyer, personne ; liens révoqués, `sort_du_foyer`, `efface_le_compte`). La
-  personne restée se lit **sous les verrous**, dans l'ordre de `quitte_le_foyer` (§ 4.28). Le rôle passe à elle par le déclencheur de 0182
+  personne restée se lit **sous les verrous**, dans l'ordre de `quitte_le_foyer` (§ 4.30). Le rôle passe à elle par le déclencheur de 0182
   (§ 4.24), quel que soit le rôle de la personne qui part ; les charges communes encore à régler passent à elle (`sort_du_foyer`, test de
   parité des trois chemins). Bilan rendu, **sans adresse** : `restant_id`, `partant_first_name`, `seule` (nul sans foyer).
   `efface_mes_donnees()` garde sa signature et ses droits (`delete_my_account` de l'appli en ligne) : elle appelle la nouvelle et jette le
