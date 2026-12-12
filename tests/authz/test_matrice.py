@@ -383,7 +383,9 @@ def _yaourt_du_jour(monde: Monde) -> dict[str, Any]:
         "id": str(uuid4()),
         "day": datetime.now(PARIS).date().isoformat(),
         "meal": "lunch",
-        "items": [{"type": "food", "food_id": str(monde.aliment_du_foyer), "quantity": {"amount": 1, "unit": "pot"}}],
+        "items": [
+            {"type": "food", "food_id": str(monde.aliment_du_foyer), "quantity": {"amount": 1, "unit": "pot"}}
+        ],
     }
 
 
