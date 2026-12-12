@@ -1,0 +1,158 @@
+"""Le classeur SQL (0210) rend ce que rend `domain/budget/classement.py` : mêmes mots, même étiquette.
+
+La lecture classe dans sa transaction, en SQL ; le domaine Python reste la référence lisible. Ces tirages
+comparent les deux sur des libellés quelconques (accents, ligatures, dates, références) et sur des foyers
+tirés au hasard (règles, charges, virements attendus).
+"""
+
+from collections.abc import Iterator
+from typing import Any
+from uuid import UUID
+
+import psycopg
+import pytest
+from _connexions import DSN_ADMIN, connecte
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+from psycopg.types.json import Jsonb
+
+from popote_api.domain.budget.classement import (
+    MOTS_SANS_SENS,
+    ChargeDuFoyer,
+    Classement,
+    Operation,
+    Regle,
+    VirementAttendu,
+    classe,
+    motif,
+    normalise,
+)
+from popote_api.domain.budget.commercants import COMMERCANTS
+
+pytestmark = pytest.mark.integration
+
+REGLAGES = settings(max_examples=400, deadline=None)
+CLASSE = "select private.budget_classe(%s, %s, %s, %s, %s)"
+# Des morceaux de libellés de banque : ce qui doit tomber (dates, références, longs nombres) et ce qui reste.
+MORCEAUX = [
+    "CB", "PRLV", "SEPA", "EDF", "Électricité", "CARREFOUR", "MARKET", "MC", "DONALD'S", "Burger", "EXPRESS",
+    "VIR", "Sam", "Léa", "œuvre", "ÆON", "12/11", "1/2/345", "2026-11-13", "13-11-2026", "0423", "x12345",
+    "ab1c2d3", "ﬁn", "Ⅻ", "²", "straße", "loyer", "free", "kfc", "-", "/", "_",
+]  # fmt: skip
+textes = st.text(st.characters(exclude_categories=("Cs",), exclude_characters="\x00"), max_size=140)
+libelles = st.one_of(textes, st.lists(st.sampled_from(MORCEAUX), max_size=8).map(" ".join))
+MOTS = ["edf", "electricite", "carrefour", "mc", "donald", "burger", "express", "sam", "lea", "loyer", "kfc"]
+CENTIMES = [-6901, -6900, -6899, -1490, 0, 1490, 53200, 53201]
+
+
+def _sans_null(valeur: Any) -> Any:
+    return None if valeur is None else str(valeur)
+
+
+@st.composite
+def foyers(draw: st.DrawFn) -> tuple[list[Regle], list[ChargeDuFoyer], list[VirementAttendu]]:
+    """Un foyer tiré : peu de mots et de montants, pour que règles, charges et virements se rencontrent."""
+    charges = [
+        ChargeDuFoyer(
+            draw(st.uuids()),
+            " ".join(draw(st.lists(st.sampled_from(MOTS), min_size=1, max_size=3))),
+            draw(st.sampled_from([None, "", "groceries", "fast_food"])),
+            draw(st.sampled_from(["fixed", "post"])),
+            draw(st.sampled_from([6900, 1490, 6901])),
+        )
+        for _ in range(draw(st.integers(0, 4)))
+    ]
+    places = draw(st.lists(st.uuids(), min_size=1, max_size=2))
+    virements = [
+        VirementAttendu(
+            draw(st.sampled_from(places)),
+            draw(st.sampled_from(["Sam", "Léa", "Lea", ""])),
+            draw(st.sampled_from([53200, 1490])),
+        )
+        for _ in range(draw(st.integers(0, 3)))
+    ]
+    regles = []
+    for _ in range(draw(st.integers(0, 4))):
+        genre = draw(st.sampled_from(["post", "fixed", "transfer", "advance_refund", "not_shared", "other"]))
+        connues = [c.id for c in charges] if genre in {"post", "fixed"} else places
+        cible = draw(st.sampled_from([*connues, draw(st.uuids())]))
+        regles.append(
+            Regle(
+                draw(st.uuids()),
+                " ".join(draw(st.lists(st.sampled_from(MOTS), min_size=1, max_size=2))),
+                genre,
+                cible if genre in {"post", "fixed"} else None,
+                cible if genre == "transfer" else None,
+            )
+        )
+    return regles, charges, virements
+
+
+@pytest.fixture(scope="module")
+def admin() -> Iterator[psycopg.Connection[Any]]:
+    with connecte(DSN_ADMIN) as connexion:
+        connexion.autocommit = True
+        yield connexion
+
+
+def sql_classe(
+    admin: psycopg.Connection[Any], operation: Operation, foyer: tuple[Any, Any, Any]
+) -> Classement:
+    regles, charges, virements = foyer
+    ligne = admin.execute(
+        CLASSE,
+        (
+            operation.label, operation.amount_cents,
+            Jsonb([{"id": str(r.id), "pattern": r.pattern, "target_kind": r.target_kind,
+                    "charge_id": _sans_null(r.charge_id), "seat_id": _sans_null(r.seat_id)} for r in regles]),
+            Jsonb([{"id": str(c.id), "label": c.label, "code": c.code, "nature": c.nature,
+                    "amount_cents": c.amount_cents} for c in charges]),
+            Jsonb([{"seat_id": str(v.seat_id), "seat_name": v.seat_name, "remaining_cents": v.remaining_cents}
+                   for v in virements]),
+        ),
+    ).fetchone()  # fmt: skip
+    assert ligne is not None
+    rendu: dict[str, Any] = ligne[0]
+    return Classement(
+        rendu["kind"],
+        UUID(rendu["ref"]) if rendu.get("ref") else None,
+        rendu.get("estimated", False),
+        UUID(rendu["rule_id"]) if rendu.get("rule_id") else None,
+        rendu.get("question"),
+    )
+
+
+@REGLAGES
+@given(libelles)
+@example("CB CAFÉ ŒUF 12/11/26 réf AB12C34 0423 Ⅻ ﬁn straße 2026-11-13 1/2/345 ²")
+@example("12345-12-12 7/8/9 1/123")
+def test_la_normalisation_et_le_motif_sql_sont_ceux_du_domaine(
+    admin: psycopg.Connection[Any], libelle: str
+) -> None:
+    ligne = admin.execute("select private.budget_normalise(%s), private.budget_motif(%s)", (libelle, libelle))
+    assert ligne.fetchone() == (normalise(libelle), motif(libelle))
+
+
+def test_le_dictionnaire_et_les_mots_sans_sens_sont_ceux_du_domaine(admin: psycopg.Connection[Any]) -> None:
+    enseignes = admin.execute("select code, enseigne from private.budget_enseignes()").fetchall()
+    assert sorted(enseignes) == sorted((code, e) for code, liste in COMMERCANTS.items() for e in liste)
+    mots = " ".join(sorted(MOTS_SANS_SENS)) + " sel"
+    assert admin.execute("select private.budget_mots_utiles(%s)", (mots,)).fetchone() == (["sel"],)
+
+
+@REGLAGES
+@given(libelles, st.sampled_from(CENTIMES), foyers())
+def test_le_classement_sql_est_celui_du_domaine(
+    admin: psycopg.Connection[Any], libelle: str, centimes: int, foyer: tuple[Any, Any, Any]
+) -> None:
+    operation = Operation(libelle, centimes)
+    assert sql_classe(admin, operation, foyer) == classe(operation, *foyer)
+
+
+@REGLAGES
+@given(st.lists(st.sampled_from(MOTS), max_size=6).map(" ".join), st.sampled_from(CENTIMES), foyers())
+def test_le_classement_sql_est_celui_du_domaine_sur_des_libelles_qui_se_rencontrent(
+    admin: psycopg.Connection[Any], libelle: str, centimes: int, foyer: tuple[Any, Any, Any]
+) -> None:
+    operation = Operation(libelle.upper(), centimes)
+    assert sql_classe(admin, operation, foyer) == classe(operation, *foyer)
