@@ -34,6 +34,8 @@ TABLES = [
     "public.account_departure_archive",
     "public.depart_passe",
     "public.person_setting",
+    "public.chore_resolution",
+    "public.chore_resolution_portion",
     "private.push_passe",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
@@ -339,6 +341,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_classe_le_perso(uuid, uuid, uuid[])": set(),
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_mon_compte(uuid, date)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -504,6 +507,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "private.cuisiner_garde_la_session()": set(),
+    "private.cuisiner_garde_une_recette_retenue()": set(),
+    "private.cuisiner_garde_un_cuisinier()": set(),
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
@@ -533,6 +539,24 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.morceau_d_aujourdhui(date, text)": set(),
+    "private.ligne_de_repas(jsonb)": set(),
+    "private.extra_d_un_aliment(jsonb, aliment)": set(),
+    "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
+    "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
+    # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
+    "private.oublie_le_jete()": set(),
+    "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
+    "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
+    "public.annule_un_jete(uuid, date, text)": {"authenticated"},
+    # Apprendre un aliment (0240).
+    "public.apprend_un_aliment(uuid, text, text, numeric, numeric, numeric, numeric, numeric, numeric, text,"
+    " text)": {"authenticated"},
+    # Les habitudes (0241).
+    "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
+    # Le dosage d'une habitude (0242).
+    "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

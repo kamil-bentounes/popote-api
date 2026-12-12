@@ -20,6 +20,8 @@ PAS_AU_GRAMME = Decimal(5)
 GRAMMES_MAX = Decimal(200)
 PIECES_MAX = 20
 LIGNES_MAX = 6
+# La borne de l'enregistrement (0241), que la lecture (0242) redit : elle borne aussi la durée du calcul.
+ENERGIE_MAX = 10_000
 
 ModeDeLigne = Literal["gram", "unit"]
 ModeDeDosage = Literal["usual", "adjusted", "minimum"]
@@ -87,7 +89,10 @@ def dose(lignes: Sequence[LigneHabitude], reste_energie: int | None) -> Dosage:
     if not 1 <= len(lignes) <= LIGNES_MAX:
         raise ValueError(f"Une habitude a de 1 à {LIGNES_MAX} lignes.")
     habitude = tuple(ligne.usual_steps for ligne in lignes)
-    if reste_energie is None or reste_energie <= 0 or _energie(lignes, habitude) <= reste_energie:
+    energie_habituelle = _energie(lignes, habitude)
+    if energie_habituelle > ENERGIE_MAX:
+        raise ValueError("Une habitude fait au plus 10 000 kcal.")
+    if reste_energie is None or reste_energie <= 0 or energie_habituelle <= reste_energie:
         return _dosage("usual", lignes, habitude, reste_energie)
     minimum = (1,) * len(lignes)
     if _energie(lignes, minimum) > reste_energie:
