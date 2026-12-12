@@ -9,11 +9,13 @@
 -- COMPATIBLE avec l'appli en ligne : colonnes à défaut constant (pas de réécriture de la table) ; une case `away` est pour elle une case
 -- `prevu` vide, et le déclencheur remet `away` à faux dès qu'elle y pose une barquette ou change l'état ; les déclencheurs ne lèvent jamais,
 -- ne prennent aucun verrou à eux et sont `security definer` (elle écrit `meal_slot` et `meal_extra` en `authenticated`) ;
--- `public.export_my_data()` gagne six clés, la copie du départ (`private.export_de_la_personne`) trois sections.
+-- `public.export_my_data()` gagne six clés, la copie du départ (`private.export_de_la_personne`) trois sections, dont deux sans `id`
+-- auxquelles `private.cle_d_export` (0253) donne une clé.
 --
 -- Retour arrière (sans perte pour l'ancienne appli, qui ne lit rien de neuf) :
 --   `create or replace public.export_my_data()` avec la définition d'avant (sans les six clés de la semaine).
 --   `create or replace private.export_de_la_personne(uuid)` avec la définition d'avant (sans les trois sections de la semaine).
+--   `create or replace private.cle_d_export(text, jsonb)` avec la définition de 0253.
 --   drop trigger meal_extra_version_de_la_case on public.meal_extra; drop trigger meal_slot_reservation on public.meal_slot;
 --   drop trigger meal_slot_garde_neuf on public.meal_slot;
 --   drop function private.tg_meal_extra_version_de_la_case(), private.tg_meal_slot_reservation(), private.tg_meal_slot_garde_neuf();
@@ -256,6 +258,23 @@ begin
     v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
     if v_corps not like '%''day_not_noted''%' then
       raise exception 'export_de_la_personne : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
+
+-- L'export par sections (0253) clé chaque ligne par sa clé primaire : le réglage est unique par personne, un jour non
+-- noté l'est par son jour.
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('private.cle_d_export(text, jsonb)'::regprocedure);
+  v_avant constant text := E'    when ''rappel_reglage'' then';
+  v_ajout constant text := E'    when ''meal_fill_setting'' then ''''\n    when ''day_not_noted'' then p_payload ->> ''day''\n';
+begin
+  if v_corps not like '%''day_not_noted''%' then
+    v_corps := replace(v_corps, v_avant, v_ajout || v_avant);
+    if v_corps not like '%''day_not_noted''%' then
+      raise exception 'cle_d_export : le cas des rappels n''a pas été reconnu';
     end if;
     execute v_corps;
   end if;
