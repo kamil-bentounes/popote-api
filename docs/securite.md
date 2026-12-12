@@ -1911,18 +1911,23 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Ce qui sort** : après les sections de § 4.36, `reglages` (`person_setting`, `push_setting` de la personne, qu'aucune
   section ne servait ; ils survivent au départ) puis une section `foyer.<table>` par table rangée au foyer dans le
   registre de § 4.43 : tout ce que la personne lit du foyer dans l'appli, l'autre membre compris (ses repas, ses
-  objectifs et leur date d'effet `effective_on`, jour à Paris), et rien de ce qui est personnel à l'autre (adresse,
-  réglages, sessions : ce sont des sections « de soi »). Sans foyer, aucune section du foyer : ni dans l'index, ni en
-  lecture (`404 section_introuvable`).
+  objectifs et leur date d'effet `effective_on`, jour à Paris, ses questions d'aide, ses revenus, sa place au Budget et
+  la banque qu'il a branchée : le foyer les lit dans l'appli, l'amendement E-A2 les range au foyer). Rien de ce qui
+  n'est qu'à l'autre : son adresse, ses réglages, ses sessions et ses clés restent dans ses sections « de soi ». Sans
+  foyer, aucune section du foyer : ni dans l'index, ni en lecture (`404 section_introuvable`).
 - **Sous la RLS de la personne** : `public.mon_export_table` est `security invoker`. Une section sort exactement les
   lignes et les colonnes que `authenticated` lit, moins ce que la condition de la table écarte : les recettes publiques
   ou des amis, que la RLS laisse lire, ne sortent pas ; ni les comptes proposés par l'autre et non choisis, ni
   l'historique bancaire d'avant la mise en place (`history`), que la RLS cache ; ni `foyer_ami.jeton`, masqué par la
-  liste. Test : pour chaque table, les clés exportées égalent celles que la personne lit elle-même, moins celles que lit
-  un foyer étranger, et les champs égalent ses colonnes lisibles (le test échoue si la fonction passe en `definer`).
+  liste. Test, pour chacun des deux membres et chaque table : les clés exportées égalent celles que la personne lit
+  elle-même, moins celles que lit aussi un foyer étranger ou ami (sauf les liens entre les deux), et les champs égalent
+  ses colonnes lisibles. Le monde sème, sous chaque condition qui passe par un parent, des lignes qu'un autre foyer lit
+  (enfants d'une recette publique ou partagée, tâches d'une session rejointe) : le test échoue si l'une de ces
+  conditions devient `true`, ou si la fonction passe en `definer`.
 - **Liste blanche, aucun texte de la route dans le SQL** : `private.export_tables` (aucun rôle) porte chaque table, sa
   condition, ses colonnes masquées et ses champs ajoutés ; une table n'y entre que par `private.inscrit_a_export`
-  (migrations seules), qui exige une table avec clé primaire, RLS, et une clé lisible par `authenticated`, et compile la
+  (migrations seules), qui exige une table avec clé primaire, RLS, et une clé lisible par `authenticated` faite d'uuid,
+  de texte ou d'entiers (le texte d'un instant suit le fuseau de la session et déplacerait le curseur), et compile la
   condition. `private.requete_d_export` (definer, pour lire la liste) écrit la requête à partir du catalogue et de la
   liste seuls : le nom de section se compare à la liste (`22023` sinon), le curseur passe en paramètre. Un test compare
   la liste au registre de l'API dans les deux sens. Les deux fonctions qui écrivent la requête passent par
@@ -1934,6 +1939,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
   sections de § 4.36. Les sentinelles du plan sur les signalements d'aide de l'autre, ses faits « moi », ses habitudes
   et le fil attendent les plans Aide et IA (leurs tables n'existent pas encore) ; `aide_signalement` sort comme la RLS le
-  lit aujourd'hui.
+  lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
+  nulle part : question posée.
 - **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
   mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.

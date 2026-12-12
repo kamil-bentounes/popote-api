@@ -91,6 +91,18 @@ begin
   ) then
     raise exception 'La personne ne lit pas la clé de %.', p_tab using errcode = 'insufficient_privilege';
   end if;
+  -- L'empreinte de la clé hache son texte : celui d'un instant ou d'une date suit le fuseau et le style de la
+  -- session, et déplacerait le curseur d'une page à l'autre.
+  if exists (
+    select from pg_catalog.pg_index i join pg_catalog.pg_attribute a
+        on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
+     where i.indrelid = p_tab and i.indisprimary
+       and a.atttypid not in
+         ('uuid'::regtype, 'text'::regtype, 'int2'::regtype, 'int4'::regtype, 'int8'::regtype)
+  ) then
+    raise exception 'La clé de % n''est pas faite d''uuid, de texte ou d''entiers.', p_tab
+      using errcode = 'datatype_mismatch';
+  end if;
   foreach v_masquee in array p_hidden_columns loop
     if not exists (
       select from pg_catalog.pg_attribute a

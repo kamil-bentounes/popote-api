@@ -1,10 +1,10 @@
 """G20b (GM8) : les sections du foyer de l'export, une par table rangée au foyer (amendement E-A2).
 
 La personne reçoit tout ce qu'elle lit du foyer dans l'appli, l'autre membre compris (ses repas, ses objectifs
-et leur date d'effet), et rien de ce qui est personnel à l'autre (son adresse, ses réglages, ses sessions).
+et leur date d'effet), et rien de ce qui n'est qu'à l'autre (son adresse, ses réglages, ses sessions).
 Chaque section se lit sous la RLS et les droits de colonne de la personne : la base de référence est donc ce
-que la personne lit elle-même, moins ce qu'un foyer étranger lit aussi (les recettes publiques). Données
-inventées.
+que la personne lit elle-même, moins ce qu'un foyer étranger ou ami lit aussi (les recettes publiques ou
+partagées, la session rejointe). Données inventées.
 """
 
 import json
@@ -38,6 +38,8 @@ SECTIONS_DU_FOYER = [f"foyer.{table}" for table in HOUSEHOLD_TABLES]
 AJOUTS = {"nutrition_target": {"effective_on"}}
 OPERATION_CACHEE = "Historique de Sam"
 MASQUEES = {"foyer_ami": {"jeton"}}
+# Les liens entre deux foyers : l'ami les lit aussi, ils sont à chacun des deux.
+ENTRE_FOYERS = {"foyer_ami", "session_convive"}
 
 MARQUES_SAM = Marques(
     412_301, 1_877, "Question de Sam", "Tarte de Sam", "Livret de Sam", "Club de Sam", "Sam",
@@ -58,6 +60,7 @@ class Monde:
     sam: Personne
     lea: Personne
     dehors: Personne
+    ami: Personne
 
 
 @pytest.fixture
@@ -84,10 +87,17 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
             (dehors.foyer_id,),
         ).rowcount
     assert publiees > 0
-    admin.execute(
-        "insert into public.foyer_ami (invite_par, accepte_par, accepte_le) values (%s, %s, now())",
-        (sam.foyer_id, fabrique.foyer()),
-    )
+    ami = fabrique.personne(fabrique.foyer())
+    with admin.transaction():
+        # Hors `service_role`, le trigger de pose efface l'acceptation : le lien ne serait qu'une invitation.
+        admin.execute("set local role service_role")
+        admin.execute(
+            "insert into public.foyer_ami (invite_par, accepte_par, accepte_le) values (%s, %s, now())",
+            (sam.foyer_id, ami.foyer_id),
+        )
+    seme_les_recettes(fabrique, sam, dehors, ami)
+    seme_les_sessions(admin, sam, ami)
+    seme_la_banque(admin, sam)
     # L'historique bancaire d'avant la mise en place : dans le foyer, mais que la RLS cache à ses membres.
     for etat, libelle in [("history", OPERATION_CACHEE), ("proposed", "Carte de Sam")]:
         admin.execute(
@@ -105,7 +115,96 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
             (personne.id,),
         )
         fabrique.session(personne.id, vue_il_y_a=timedelta(days=2))
-    yield Monde(sam, lea, dehors)
+    yield Monde(sam, lea, dehors, ami)
+
+
+def seme_les_recettes(fabrique: Fabrique, sam: Personne, dehors: Personne, ami: Personne) -> None:
+    """Ingrédients, étapes, dépendance et nutrition sous les recettes du foyer, sous celle que publie le foyer
+    étranger et sous celle que l'ami partage : Sam lit les trois, seules les premières sont au foyer."""
+    admin = fabrique.admin
+    partagee = fabrique.recette(ami.foyer_id, titre="Tajine de l'ami")
+    with admin.transaction():
+        en_tant_que(admin, ami.id)
+        admin.execute("update public.recipe set visibility = 'partagee' where id = %s", (partagee,))
+    for foyer in (sam.foyer_id, dehors.foyer_id, ami.foyer_id):
+        for (recette,) in admin.execute(
+            "select id from public.recipe where owner_household_id = %s", (foyer,)
+        ).fetchall():
+            admin.execute(
+                "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text)"
+                " values (%s, 1, '2 oignons')",
+                (recette,),
+            )
+            etapes = [
+                admin.execute(
+                    "insert into public.recipe_step (recipe_id, ordinal, text)"
+                    " values (%s, %s, %s) returning id",
+                    (recette, rang, f"Étape {rang}"),
+                ).fetchall()[0][0]
+                for rang in (1, 2)
+            ]
+            admin.execute(
+                "insert into public.recipe_step_dependency (before_id, after_id) values (%s, %s)", etapes
+            )
+            admin.execute(
+                "insert into public.recipe_nutrition"
+                " (recipe_id, grams, kcal, protein_g, fiber_g, carb_g, fat_g, coverage)"
+                " values (%s, 400, 520, 21, 6, 48, 19, 1)",
+                (recette,),
+            )
+
+
+def seme_les_sessions(admin: psycopg.Connection[Ligne], sam: Personne, ami: Personne) -> None:
+    """Une session du foyer, et une de l'ami que le foyer a rejointe : Sam lit ses tâches, l'ami aussi."""
+    for foyer, etat in [(sam.foyer_id, "selection"), (ami.foyer_id, "pret")]:
+        cycle = admin.execute(
+            "insert into public.cycle (household_id, week_of, state)"
+            " values (%s, '2026-11-02', %s) returning id",
+            (foyer, etat),
+        ).fetchone()
+        assert cycle is not None
+        admin.execute(
+            "insert into public.session_task (cycle_id, household_id, label, duration_min, planned_start_min)"
+            " values (%s, %s, 'Éplucher', 10, 0)",
+            (cycle[0], foyer),
+        )
+        if foyer == ami.foyer_id:
+            with admin.transaction():
+                en_tant_que(admin, ami.id)
+                admin.execute(
+                    "insert into public.session_convive (cycle_id, invite_id) values (%s, %s)",
+                    (cycle[0], sam.foyer_id),
+                )
+            admin.execute("update public.session_convive set rejoint_le = now() where cycle_id = %s", cycle)
+
+
+def seme_la_banque(admin: psycopg.Connection[Ligne], sam: Personne) -> None:
+    """Une banque branchée par Sam : un compte choisi, et un autre, pas choisi, que Léa ne lit pas."""
+    connexion = admin.execute(
+        "insert into public.budget_bank_connection"
+        " (id, household_id, account_use, aspsp_name, aspsp_country, state, granted_by)"
+        " values (gen_random_uuid(), %s, 'joint', 'Banque inventée', 'FR', 'connected', %s) returning id",
+        (sam.foyer_id, sam.id),
+    ).fetchone()
+    assert connexion is not None
+    admin.execute(
+        "insert into public.budget_bank_read (id, connection_id, kind, with_psu)"
+        " values (gen_random_uuid(), %s, 'morning', false)",
+        (connexion[0],),
+    )
+    for rang, choisi in [(0, True), (1, False)]:
+        compte = admin.execute(
+            "insert into public.budget_bank_account"
+            " (id, connection_id, account_use, ordinal, last4, identity_hmac, kind, chosen)"
+            " values (gen_random_uuid(), %s, 'joint', %s, %s, %s, 'CACC', %s) returning id",
+            (connexion[0], rang, f"000{rang}", uuid4().bytes * 2, choisi),
+        ).fetchone()
+        assert compte is not None
+        admin.execute(
+            "insert into public.budget_balance (account_id, balance_cents, balance_kind, read_at)"
+            " values (%s, 120000, 'CLBD', now())",
+            (compte[0],),
+        )
 
 
 def cle_primaire(admin: psycopg.Connection[Ligne], table: str) -> list[str]:
@@ -155,11 +254,12 @@ async def toutes_les_sections(client: httpx.AsyncClient, session: SessionDeTest)
 
 
 def test_la_base_inscrit_exactement_les_tables_du_foyer_du_registre(fabrique: Fabrique) -> None:
+    # Jointure gauche : une ligne dont la table a disparu (un `regclass` pendant) sort en nul et fait échouer.
     inscrites = {
         str(ligne[0])
         for ligne in fabrique.admin.execute(
             "select n.nspname || '.' || c.relname from private.export_tables e"
-            " join pg_class c on c.oid = e.tab join pg_namespace n on n.oid = c.relnamespace"
+            " left join pg_class c on c.oid = e.tab left join pg_namespace n on n.oid = c.relnamespace"
         )
     }
     attendues = {f"public.{table}" for table in HOUSEHOLD_TABLES}
@@ -170,21 +270,26 @@ def test_la_base_inscrit_exactement_les_tables_du_foyer_du_registre(fabrique: Fa
 # ── Ce qui sort, table par table ──────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("membre", ["sam", "lea"])
 async def test_chaque_table_du_foyer_sort_entiere_et_rien_d_ailleurs(
-    client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde
+    client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde, membre: str
 ) -> None:
-    """Pour chaque table du registre : les lignes que Sam lit sous sa RLS, moins celles que lit aussi un foyer
-    étranger (les recettes publiques), et rien d'autre ; chaque ligne avec les colonnes qu'il lit, moins les
-    masquées, plus les ajouts."""
+    """Pour chaque table du registre : les lignes que le membre lit sous sa RLS, moins celles que lit aussi
+    un foyer étranger (les recettes publiques) ou le foyer ami (ses recettes partagées, sa session rejointe),
+    sauf les liens entre les deux foyers, qui sont à chacun ; et rien d'autre. Chaque ligne avec les colonnes
+    qu'il lit, moins les masquées, plus les ajouts."""
     admin = fabrique.admin
-    session = fabrique.session(monde.sam.id)
+    personne = getattr(monde, membre)
+    session = fabrique.session(personne.id)
     ecarts: dict[str, object] = {}
     remplies = set()
     for table in HOUSEHOLD_TABLES:
         elements = await section_entiere(client, session, f"foyer.{table}", limit=2)
         cle = cle_primaire(admin, table)
         sorties = [tuple(str(element[c]) for c in cle) for element in elements]
-        attendues = cles_lues_par(admin, monde.sam.id, table) - cles_lues_par(admin, monde.dehors.id, table)
+        attendues = cles_lues_par(admin, personne.id, table) - cles_lues_par(admin, monde.dehors.id, table)
+        if table not in ENTRE_FOYERS:
+            attendues -= cles_lues_par(admin, monde.ami.id, table)
         if len(sorties) != len(set(sorties)) or set(sorties) != attendues:
             ecarts[table] = {"en trop": set(sorties) - attendues, "manquantes": attendues - set(sorties)}
         champs = colonnes_lisibles(admin, table) - MASQUEES.get(table, set()) | AJOUTS.get(table, set())
@@ -197,7 +302,10 @@ async def test_chaque_table_du_foyer_sort_entiere_et_rien_d_ailleurs(
     assert {
         "household", "meal_slot", "meal_extra", "nutrition_target", "recipe", "aide_signalement", "revenu",
         "budget_seat", "budget_charge", "budget_transfer", "compte", "charge", "charge_participant",
-        "versement_epargne", "poche_epargne", "foyer_ami", "budget_operation",
+        "versement_epargne", "poche_epargne", "foyer_ami", "budget_operation", "recipe_ingredient",
+        "recipe_step", "recipe_step_dependency", "recipe_nutrition", "cycle", "session_task",
+        "session_convive", "budget_bank_connection", "budget_bank_read", "budget_bank_account",
+        "budget_balance",
     } <= remplies  # fmt: skip
 
 
@@ -429,6 +537,7 @@ LISIBLE = f"{SOUS_RLS} grant select on public.essai_export to authenticated"
         (LISIBLE, ", p_hidden_columns => '{absente}'", psycopg.errors.UndefinedColumn),
         (LISIBLE, ", p_hidden_columns => '{id}'", psycopg.errors.InvalidParameterValue),
         (LISIBLE, ", p_extra_fields => '1'", psycopg.errors.UndefinedFunction),
+        (LISIBLE.replace("id int", "id timestamptz"), "", psycopg.errors.DatatypeMismatch),
     ],
 )  # fmt: skip
 def test_l_inscription_refuse_une_table_qu_elle_ne_saurait_pas_lire(
@@ -436,7 +545,7 @@ def test_l_inscription_refuse_une_table_qu_elle_ne_saurait_pas_lire(
 ) -> None:
     """Une vue ; une table sans clé primaire, sans RLS, que la personne ne lit pas ou dont elle ne lit pas
     la clé ; une condition qui ne compile pas ; une colonne masquée absente ou de la clé ; un ajout pas en
-    JSON."""
+    JSON ; une clé dont le texte dépend de la session (le fuseau d'un instant), qui déplacerait le curseur."""
     admin = fabrique.admin
     with pytest.raises(erreur), admin.transaction(force_rollback=True):
         admin.execute(definition)
