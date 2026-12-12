@@ -480,6 +480,14 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `/items` au-delà de 10 000 kcal). `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris aux mêmes lignes (l'existante) ;
   `409 habitude_existe` qui porte l'existante (`habit`) ; `409 identifiant_deja_utilise`, le même pour l'`id` d'une autre
   personne. **Écart écrit** : pas de `Location`, une habitude se relit dans la liste.
+- **Corriger et supprimer une habitude** (Foyer et réglages G10b, `api/habitudes.py`) : chaque habitude porte sa `version`.
+  `PATCH /api/v1/me/habits/{habit_id}` (JSON Merge Patch, `Idempotency-Key` et `If-Match: "v<version>"` obligatoires), corps
+  `{name?, items?}` : une clé absente ne change rien, `null` est refusé (rien ne s'efface) ; `items` remplace toutes les lignes,
+  jugées et pointées comme au `POST`, recopiées de l'aliment tel qu'il est. `200` avec l'habitude et son `ETag` ; ce qui ne
+  change rien garde la version ; `409 habitude_existe` avec l'autre habitude de ce nom (`habit`).
+  `DELETE /api/v1/me/habits/{habit_id}` (`If-Match`, sans `Idempotency-Key`) : `204`. Pour les deux : `404
+  habitude_introuvable`, le même pour l'habitude d'une autre personne ; `412 precondition_echouee` avec l'habitude à jour
+  (`current`) ; `428` sans `If-Match`. Un repas qui reprend l'habitude ne change pas sa version.
 - **Le dosage d'une habitude** (parcours « Aujourd'hui » A10d, `api/habitudes.py`) : `GET /api/v1/me/habits/{habit_id}/dosage`
   calcule sans IA ni écriture (`domain/dosage.py`) sur le jour du serveur, rendu dans `day`, ce que
   `public.dosage_d_une_habitude` (0242) lit : les lignes avec les valeurs de l'aliment maintenant, la journée et les objectifs.
