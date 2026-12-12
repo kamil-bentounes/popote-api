@@ -467,6 +467,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.morceau_d_aujourdhui(date, text)": set(),
+    "private.ligne_de_repas(jsonb)": set(),
+    "private.lignes_rendues(uuid, jsonb, text)": set(),
+    "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
