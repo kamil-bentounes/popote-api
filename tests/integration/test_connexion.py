@@ -49,7 +49,7 @@ class Banc:
         self.fabrique, self.comptes = fabrique, comptes
         self.empreintes = Empreintes.depuis(self.reglages)
         self.ip = f"203.0.113.{random.randint(1, 254)}"  # une IP de test par banc
-        self.cles: list[bytes] = []
+        self.cles: list[bytes] = [self.empreintes.cle_ip_requise(self.ip)]
 
     def suit(self, email: str, ip: str | None = None) -> bytes:
         """Note les clés (IP, couple) d'un essai pour les retirer à la fin ; rend la clé du couple."""
@@ -144,7 +144,8 @@ class Banc:
     def nettoie(self) -> None:
         self.fabrique.admin.execute("delete from public.login_throttle where key = any(%s)", (self.cles,))
         self.fabrique.admin.execute(
-            "delete from public.security_event where account_key = any(%s)", (self.cles,)
+            "delete from public.security_event where account_key = any(%s) or ip_hash = any(%s)",
+            (self.cles, self.cles),
         )
         self.fabrique.admin.execute("delete from public.login_code where account_key = any(%s)", (self.cles,))
 
@@ -752,7 +753,20 @@ async def test_un_blocage_d_ip_marque_l_ip_et_pas_le_compte_vise(banc_avec: Call
         )
         == []
     )
-    banc.fabrique.admin.execute("delete from public.security_event where ip_hash = %s", (cle_ip,))
+
+
+async def test_un_banc_ne_laisse_aucun_evenement_de_son_ip(banc_avec: Callable[..., Banc]) -> None:
+    """Les IP de test sont tirées au hasard : un événement resté en base ferait compter double le banc suivant
+    qui tire la même."""
+    banc = banc_avec(connexion_essais_par_couple=1000, connexion_essais_compte_entier=10000)
+    personne, email = banc.personne()
+    for _ in range(25):
+        await banc.connecte_par_code(email, personne, faux=True)
+    cle_ip = banc.empreintes.cle_ip_requise(banc.ip)
+    requete = "select count(*) from public.security_event where ip_hash = %s"
+    assert banc.lignes(requete, cle_ip)[0][0] > 0
+    banc.nettoie()
+    assert banc.lignes(requete, cle_ip)[0][0] == 0
 
 
 async def test_un_substitut_isole_dans_l_adresse_donne_422_et_non_500(banc: Banc) -> None:

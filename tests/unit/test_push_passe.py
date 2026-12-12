@@ -1,0 +1,554 @@
+"""La passe d'envoi : une fausse file en mémoire, un faux service local, jamais le réseau ni la base."""
+
+import asyncio
+import base64
+import dataclasses
+import time
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
+import pytest
+from _abonne import Abonne
+from _vapid import paire_vapid
+from faux_service_push import FauxService
+from py_vapid import Vapid02
+
+from popote_api.infra.push_file import EtatVoulu, LigneDue
+from popote_api.push import passe
+from popote_api.push.envoi import nouveau_client
+from popote_api.push.passe import Bilan, Expediteur, vide_la_file
+from popote_api.push.types import DEFINITIONS, MONDE_ACTIF_PAR_DEFAUT, Monde, TypeDePush
+
+SUJET = "mailto:essai@notre-popote.test"
+ORIGINE = "https://notre-popote.fr"
+# Midi à Paris, hors des heures calmes.
+MIDI = datetime(2026, 11, 16, 11, 0, tzinfo=UTC)
+# 23 h à Paris, dans les heures calmes.
+NUIT = datetime(2026, 11, 16, 22, 0, tzinfo=UTC)
+# La borne externe d'une passe : le budget, plus une marge pour l'ordonnancement.
+MARGE_S = 1.5
+
+
+@dataclass
+class FausseFile:
+    """La file telle que la passe la voit, réglable : lenteurs, refus de report, panne de la base."""
+
+    lignes: list[LigneDue]
+    prend_dort_s: float = 0.0
+    differe_dort_s: float = 0.0
+    differe_accepte: bool = True
+    # Une durée par appel de `rend`, dans l'ordre ; au-delà, aucune attente.
+    rend_dort_s: list[float] = field(default_factory=list)
+    classe_leve: Exception | None = None
+    etats: dict[UUID, str] = field(init=False)
+    # En file mais pas encore échues : reprise ou report, comme `next_attempt_at` dans la base.
+    plus_tard: set[UUID] = field(default_factory=set)
+    limites: set[int] = field(default_factory=set)
+    prises: int = 0
+    classements: dict[UUID, tuple[EtatVoulu, int | None, int | None]] = field(default_factory=dict)
+    rendues: list[UUID] = field(default_factory=list)
+    differees: dict[UUID, datetime] = field(default_factory=dict)
+    abonnements_effaces: list[UUID] = field(default_factory=list)
+    rends_en_cours: int = 0
+    rends_finis: int = 0
+
+    def __post_init__(self) -> None:
+        self.etats = {ligne.id: "queued" for ligne in self.lignes}
+
+    async def prend(self, limite: int) -> list[LigneDue]:
+        self.limites.add(limite)
+        await asyncio.sleep(self.prend_dort_s)
+        dues = [ligne for ligne in self.lignes if ligne.id not in self.plus_tard]
+        prises = [ligne for ligne in dues if self.etats.get(ligne.id) == "queued"][:limite]
+        for ligne in prises:
+            self.etats[ligne.id] = "sending"
+        self.prises += len(prises)
+        return prises
+
+    async def classe(
+        self,
+        ligne: LigneDue,
+        etat: EtatVoulu,
+        statut: int | None = None,
+        reessayer_apres_s: int | None = None,
+    ) -> str:
+        if self.classe_leve is not None:
+            raise self.classe_leve
+        actuel = self.etats.get(ligne.id)
+        if actuel is None:
+            return "inconnue"
+        if actuel != "sending":
+            return actuel
+        self.classements[ligne.id] = (etat, statut, reessayer_apres_s)
+        self.etats[ligne.id] = "queued" if etat == "retry" else etat
+        if etat == "retry":
+            self.plus_tard.add(ligne.id)
+        return self.etats[ligne.id]
+
+    async def rend(self, ligne: LigneDue) -> bool:
+        self.rends_en_cours += 1
+        try:
+            await asyncio.sleep(self.rend_dort_s.pop(0) if self.rend_dort_s else 0.0)
+            self.etats[ligne.id] = "queued"
+            self.rendues.append(ligne.id)
+            self.rends_finis += 1
+            return True
+        finally:
+            self.rends_en_cours -= 1
+
+    async def differe(self, ligne: LigneDue, jusqua: datetime) -> bool:
+        await asyncio.sleep(self.differe_dort_s)
+        if not self.differe_accepte:
+            return False
+        self.etats[ligne.id] = "queued"
+        self.plus_tard.add(ligne.id)
+        self.differees[ligne.id] = jusqua
+        return True
+
+    async def efface_l_abonnement(self, abonnement: UUID) -> bool:
+        siennes = [ligne.id for ligne in self.lignes if ligne.subscription_id == abonnement]
+        existait = any(identifiant in self.etats for identifiant in siennes)
+        for identifiant in siennes:
+            self.etats.pop(identifiant, None)
+        self.abonnements_effaces.append(abonnement)
+        return existait
+
+    def dans_l_etat(self, etat: str) -> list[UUID]:
+        return [identifiant for identifiant, actuel in self.etats.items() if actuel == etat]
+
+
+def ligne_due(
+    service: FauxService,
+    abonne: Abonne,
+    *,
+    kind: str = "test",
+    reglages: dict[str, bool] | None = None,
+    ttl_restant_s: int = 300,
+    p256dh: str | None = None,
+) -> LigneDue:
+    identifiant = uuid4()
+    return LigneDue(
+        id=identifiant,
+        kind=kind,
+        subscription_id=uuid4(),
+        essai=1,
+        reglages=reglages or {},
+        ttl_restant_s=ttl_restant_s,
+        endpoint=service.adresse(f"/push/{identifiant.hex}"),
+        p256dh=p256dh or abonne.p256dh,
+        auth=abonne.auth,
+    )
+
+
+def lignes_dues(service: FauxService, nombre: int, **reglages: Any) -> list[LigneDue]:
+    return [ligne_due(service, Abonne(), **reglages) for _ in range(nombre)]
+
+
+def chemin(ligne: LigneDue) -> str:
+    return f"/push/{ligne.id.hex}"
+
+
+@pytest.fixture
+def vapid() -> Vapid02:
+    return Vapid02.from_raw(paire_vapid()[0].encode())
+
+
+@pytest.fixture
+def service() -> Iterator[FauxService]:
+    with FauxService() as faux:
+        yield faux
+
+
+@pytest.fixture
+def abonne() -> Abonne:
+    return Abonne()
+
+
+@pytest.fixture
+def budget_court(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un budget de 4 s, dont 1,5 s de nettoyage : les mêmes règles, des tests plus courts."""
+    monkeypatch.setattr(passe, "BUDGET_S", 4.0)
+    monkeypatch.setattr(passe, "NETTOYAGE_S", 1.5)
+
+
+def regle_l_essai(monkeypatch: pytest.MonkeyPatch, **champs: Any) -> None:
+    """Le registre n'a qu'un type : on lui prête un monde ou des heures calmes le temps d'un test."""
+    essai = DEFINITIONS[TypeDePush.ESSAI]
+    monkeypatch.setitem(DEFINITIONS, TypeDePush.ESSAI, dataclasses.replace(essai, **champs))
+
+
+async def vide(
+    file: FausseFile,
+    vapid: Vapid02,
+    *services: FauxService,
+    maintenant: datetime = MIDI,
+) -> Bilan:
+    expediteur = Expediteur(
+        vapid=vapid,
+        sujet=SUJET,
+        origine=ORIGINE,
+        hotes_de_test=tuple(service.hote() for service in services),
+    )
+    async with nouveau_client() as client:
+        return await vide_la_file(file, client, expediteur, maintenant=lambda: maintenant)
+
+
+async def lance_puis_annule(
+    file: FausseFile,
+    vapid: Vapid02,
+    service: FauxService,
+    *,
+    apres_s: float,
+    fois: int = 1,
+    maintenant: datetime = MIDI,
+) -> None:
+    """Annule la passe `fois` fois, à 0,2 s d'écart ; elle rend la main en propageant l'annulation."""
+    tache = asyncio.create_task(vide(file, vapid, service, maintenant=maintenant))
+    await asyncio.sleep(apres_s)
+    for _ in range(fois):
+        tache.cancel()
+        await asyncio.sleep(0.2)
+    with pytest.raises(asyncio.CancelledError):
+        await tache
+
+
+class TestClassement:
+    async def test_une_ligne_envoyee_est_sent_avec_le_temps_restant_comme_ttl(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        ligne = ligne_due(service, abonne, ttl_restant_s=123)
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(sent=1)
+        assert file.classements == {ligne.id: ("sent", 201, None)}
+        [requete] = service.requetes
+        assert requete.chemin == chemin(ligne)
+        assert requete.en_tetes["ttl"] == "123"
+        assert abonne.dechiffre(requete.corps)
+
+    async def test_un_abonnement_disparu_est_efface_et_aucun_autre(
+        self, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        with FauxService(statut=410) as disparu, FauxService() as present:
+            perdue, gardee = ligne_due(disparu, abonne), ligne_due(present, Abonne())
+            file = FausseFile([perdue, gardee])
+
+            bilan = await vide(file, vapid, disparu, present)
+
+        assert bilan == Bilan(sent=1, expired=1)
+        assert file.abonnements_effaces == [perdue.subscription_id]
+        assert file.etats == {gardee.id: "sent"}
+
+    @pytest.mark.parametrize(
+        ("statut", "en_tetes", "attendu"),
+        [(429, {"Retry-After": "120"}, ("retry", 429, 120)), (500, {}, ("retry", 500, None))],
+    )
+    async def test_un_service_qui_demande_d_attendre_remet_la_ligne_en_reprise(
+        self,
+        vapid: Vapid02,
+        abonne: Abonne,
+        statut: int,
+        en_tetes: dict[str, str],
+        attendu: tuple[str, int, int | None],
+    ) -> None:
+        with FauxService(statut=statut, en_tetes_de_reponse=en_tetes) as service:
+            ligne = ligne_due(service, abonne)
+            file = FausseFile([ligne])
+
+            bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(retrying=1)
+        assert file.classements[ligne.id] == attendu
+        assert file.abonnements_effaces == []
+
+    async def test_une_redirection_est_un_refus_definitif(self, vapid: Vapid02, abonne: Abonne) -> None:
+        with FauxService() as ailleurs, FauxService(redirige_vers=ailleurs) as service:
+            ligne = ligne_due(service, abonne)
+            file = FausseFile([ligne])
+
+            bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(refused=1)
+        assert file.classements[ligne.id] == ("abandoned", 302, None)
+        assert ailleurs.requetes == []
+
+    async def test_un_type_inconnu_du_registre_est_abandonne_sans_envoi(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind="disparu_du_registre")
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(abandoned=1)
+        assert file.classements[ligne.id] == ("abandoned", None, None)
+        assert service.requetes == []
+
+    async def test_une_signature_vapid_qui_echoue_remet_en_reprise_sans_effacer(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def signature_en_panne(*_: object, **__: object) -> dict[str, str]:
+            raise RuntimeError("clé VAPID illisible")
+
+        monkeypatch.setattr(vapid, "sign", signature_en_panne)
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(retrying=1)
+        assert file.classements[ligne.id] == ("retry", None, None)
+        assert file.abonnements_effaces == []
+        assert service.requetes == []
+
+    async def test_un_abonnement_empoisonne_est_efface_et_la_passe_va_au_bout(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        hors_courbe = base64.urlsafe_b64encode(b"\x04" + b"\x01" * 64).decode().rstrip("=")
+        empoisonnee = ligne_due(service, abonne, p256dh=hors_courbe)
+        saine = ligne_due(service, Abonne())
+        file = FausseFile([empoisonnee, saine])
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(sent=1, expired=1)
+        assert file.abonnements_effaces == [empoisonnee.subscription_id]
+        assert [requete.chemin for requete in service.requetes] == [chemin(saine)]
+
+
+class TestReglagesEtHeuresCalmes:
+    async def test_un_monde_coupe_ecarte_la_ligne_sans_envoi(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET)
+        ligne = ligne_due(service, abonne, reglages={"budget": False, "fridge": True})
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(dropped=1)
+        assert file.classements[ligne.id] == ("dropped", None, None)
+        assert service.requetes == []
+
+    @pytest.mark.parametrize(("par_defaut", "attendu"), [(True, Bilan(sent=1)), (False, Bilan(dropped=1))])
+    async def test_un_monde_sans_reglage_suit_sa_valeur_par_defaut(
+        self,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        monkeypatch: pytest.MonkeyPatch,
+        par_defaut: bool,
+        attendu: Bilan,
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET)
+        monkeypatch.setitem(MONDE_ACTIF_PAR_DEFAUT, Monde.BUDGET, par_defaut)
+        file = FausseFile([ligne_due(service, abonne, reglages={"fridge": False})])
+
+        assert await vide(file, vapid, service) == attendu
+
+    async def test_un_type_sans_monde_part_meme_si_tous_les_mondes_sont_coupes(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        tout_coupe = {monde.value: False for monde in Monde}
+        file = FausseFile([ligne_due(service, abonne, reglages=tout_coupe)])
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+
+    async def test_a_23_h_de_paris_une_ligne_aux_heures_calmes_est_differee_a_8_h(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service, maintenant=NUIT)
+
+        assert bilan == Bilan(deferred=1)
+        assert file.differees == {ligne.id: datetime(2026, 11, 17, 7, 0, tzinfo=UTC)}
+        assert service.requetes == []
+
+    async def test_a_8_h_pile_elle_part(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        file = FausseFile([ligne_due(service, abonne)])
+
+        bilan = await vide(file, vapid, service, maintenant=datetime(2026, 11, 17, 7, 0, tzinfo=UTC))
+
+        assert bilan == Bilan(sent=1)
+
+    async def test_un_type_sans_heures_calmes_part_a_3_h_du_matin(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=False)
+        file = FausseFile([ligne_due(service, abonne)])
+
+        bilan = await vide(file, vapid, service, maintenant=datetime(2026, 11, 17, 2, 0, tzinfo=UTC))
+
+        assert bilan == Bilan(sent=1)
+
+    async def test_un_report_imminent_est_pousse_d_une_minute_pour_rester_futur_pour_la_base(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne])
+        juste_avant_8_h = datetime(2026, 11, 17, 6, 59, 59, 900_000, tzinfo=UTC)
+
+        await vide(file, vapid, service, maintenant=juste_avant_8_h)
+
+        assert file.differees == {ligne.id: juste_avant_8_h + timedelta(minutes=1)}
+
+    async def test_une_ligne_que_la_base_ne_peut_plus_differer_est_abandonnee(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne], differe_accepte=False)
+
+        bilan = await vide(file, vapid, service, maintenant=NUIT)
+
+        assert bilan == Bilan(abandoned=1)
+        assert file.classements[ligne.id] == ("abandoned", None, None)
+        assert service.requetes == []
+
+
+class TestBudget:
+    async def test_cinquante_reponses_lentes_la_passe_tient_son_budget_sans_rien_perdre_ni_doubler(
+        self, vapid: Vapid02
+    ) -> None:
+        # 2,5 s par réponse : chaque travailleur en finit quatre, la cinquième est en vol à l'échéance (12 s).
+        with FauxService(dort_s=2.5) as service:
+            file = FausseFile(lignes_dues(service, 50))
+            debut = time.monotonic()
+
+            bilan = await vide(file, vapid, service)
+
+            duree = time.monotonic() - debut
+        print(f"passe de 50 réponses lentes : {duree:.2f} s")  # la marge mesurée, pour la voir dériver
+
+        assert duree < passe.BUDGET_S + MARGE_S
+        assert service.simultanees_max <= passe.TRAVAILLEURS
+        chemins = [requete.chemin for requete in service.requetes]
+        assert len(chemins) == len(set(chemins))
+        # Envoyée sans réponse : l'essai est consommé, la ligne repart en reprise, jamais rendue comme neuve.
+        assert bilan == Bilan(sent=20, retrying=5)
+        assert file.rendues == []
+        assert file.dans_l_etat("sending") == []
+        assert len(file.dans_l_etat("queued")) == 30
+        assert file.limites == {1}
+
+    async def test_jamais_plus_de_cinquante_lignes_prises_par_passe(
+        self, service: FauxService, vapid: Vapid02
+    ) -> None:
+        file = FausseFile(lignes_dues(service, 200))
+
+        bilan = await vide(file, vapid, service)
+
+        assert file.prises == passe.LIGNES_MAX
+        assert bilan == Bilan(sent=passe.LIGNES_MAX)
+        assert service.simultanees_max <= passe.TRAVAILLEURS
+
+    @pytest.mark.usefixtures("budget_court")
+    async def test_une_prise_lente_est_coupee_a_l_echeance(
+        self, service: FauxService, vapid: Vapid02
+    ) -> None:
+        file = FausseFile(lignes_dues(service, 3), prend_dort_s=20)
+        debut = time.monotonic()
+
+        bilan = await vide(file, vapid, service)
+
+        assert time.monotonic() - debut < passe.BUDGET_S + MARGE_S
+        assert bilan == Bilan()
+        assert service.requetes == []
+
+    @pytest.mark.usefixtures("budget_court")
+    async def test_une_ligne_coupee_avant_l_envoi_est_rendue_et_un_rendu_lent_est_borne(
+        self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        file = FausseFile(lignes_dues(service, 1), differe_dort_s=60, rend_dort_s=[4.0])
+        debut = time.monotonic()
+
+        await vide(file, vapid, service, maintenant=NUIT)
+
+        duree = time.monotonic() - debut
+        assert passe.BUDGET_S - 0.2 < duree < passe.BUDGET_S + MARGE_S
+        # Coupé au bout de `NETTOYAGE_S` : la ligne reste prise, la base la reprendra.
+        assert file.rends_finis == 0
+        assert file.rends_en_cours == 0
+
+    @pytest.mark.usefixtures("budget_court")
+    async def test_la_passe_attend_ses_cinq_nettoyages_sans_depasser_le_budget(
+        self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        file = FausseFile(lignes_dues(service, 5), differe_dort_s=60, rend_dort_s=[0.1, 0.5, 1.0, 1.2, 4.0])
+        debut = time.monotonic()
+
+        await vide(file, vapid, service, maintenant=NUIT)
+
+        assert time.monotonic() - debut < passe.BUDGET_S + MARGE_S
+        assert file.rends_finis == 4
+        assert file.rends_en_cours == 0
+        assert len(file.dans_l_etat("queued")) == 4
+
+
+class TestAnnulationEtPanne:
+    async def test_une_annulation_avant_l_envoi_rend_la_ligne(
+        self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        [ligne] = lignes_dues(service, 1)
+        file = FausseFile([ligne], differe_dort_s=60)
+
+        await lance_puis_annule(file, vapid, service, apres_s=0.3, maintenant=NUIT)
+
+        assert file.rendues == [ligne.id]
+        assert file.etats[ligne.id] == "queued"
+
+    async def test_une_annulation_pendant_l_envoi_remet_la_ligne_en_reprise(self, vapid: Vapid02) -> None:
+        with FauxService(dort_s=2) as service:
+            [ligne] = lignes_dues(service, 1)
+            file = FausseFile([ligne])
+
+            await lance_puis_annule(file, vapid, service, apres_s=0.5)
+
+        assert file.classements[ligne.id] == ("retry", None, None)
+        assert file.rendues == []
+
+    @pytest.mark.usefixtures("budget_court")
+    async def test_une_annulation_pendant_les_nettoyages_attend_le_dernier(
+        self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        file = FausseFile(lignes_dues(service, 5), differe_dort_s=60, rend_dort_s=[1.0] * 5)
+        # L'échéance lance cinq nettoyages d'une seconde ; les annulations tombent en plein milieu.
+        pendant_les_nettoyages_s = passe.BUDGET_S - passe.NETTOYAGE_S + 0.3
+
+        await lance_puis_annule(
+            file, vapid, service, apres_s=pendant_les_nettoyages_s, fois=2, maintenant=NUIT
+        )
+
+        assert file.rends_en_cours == 0
+        assert file.rends_finis == 5
+
+    async def test_une_panne_de_la_base_arrete_la_passe_et_remonte_telle_quelle(
+        self, service: FauxService, vapid: Vapid02
+    ) -> None:
+        panne = psycopg.OperationalError("la base ne répond plus")
+        file = FausseFile(lignes_dues(service, 20), classe_leve=panne)
+
+        with pytest.raises(psycopg.OperationalError) as erreur:
+            await vide(file, vapid, service)
+
+        assert erreur.value is panne
+        # Chaque travailleur s'arrête à sa première panne : aucune ligne n'est prise après.
+        assert file.prises <= passe.TRAVAILLEURS
+        assert len(file.dans_l_etat("queued")) >= 20 - passe.TRAVAILLEURS
