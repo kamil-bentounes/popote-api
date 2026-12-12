@@ -29,6 +29,21 @@ les déclencheurs ; `version` monte d'un à chaque changement de la ligne, jamai
 écrite par un client ; `reservation_seq` monte quand la part est posée sur une
 case ou la quitte. `expires_at` reste celui de l'ancienne appli.
 
+Depuis 0271, une case (`meal_slot`) porte sa `version`, qui ne monte que si la
+ligne change ; `extras_seq` monte quand un de ses extras est posé, changé, retiré
+ou déplacé (un extra déplacé fait monter ses deux cases). `away` (« pas là ») est
+une prévision, jamais une note, et `catchup_skipped` éteint la carte de
+rattrapage : l'une et l'autre retombent à faux dès que la part ou l'état
+changent. `set_by` dit qui a posé la case. Six tables neuves, lues par leur
+propriétaire et écrites seulement par fonction (RLS forcée, `select` seul pour
+`authenticated`) : `meal_fill_setting` (les repas qu'une personne remplit),
+`placement_state` (la bascule des parts « neuves », par foyer), `week_operation`
+(l'unité du rejeu : un identifiant client et l'empreinte du contenu),
+`part_fate_pending` (« Et ta part ? » en attente, au foyer), `day_not_noted`
+(« Je ne note pas ce jour », à la personne) et `portion_taken_notice` (« Sam a
+mangé ta part », à celui qui perd son repas). `export_my_data` les rend toutes,
+sans l'empreinte.
+
 `recipe_nutrition` fait exception à la traçabilité : elle n'a ni
 `edited_by_household_id` ni garde de classe B, donc une correction des macros du
 catalogue mutualisé y reste anonyme (0039).
@@ -170,6 +185,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_shopping_check` / `tg_shopping_check_apres` | Cocher = rang + ordre des rayons appris + entrée à l'inventaire + habitude retenue. **En base**, parce que deux téléphones cochent la même liste. Pas d’entrée à l’inventaire pour le non-alimentaire : rayons Entretien et Hygiène (0117) ; « Autre », rayon par défaut des libellés inconnus, se range. Pas de fusion avec une ligne de stock existante : décocher défait exactement ce que cocher a fait, par `shopping_item_id`. |
 | `tg_session_task_duree` / `_mesure` | La durée réelle est mesurée entre « je prends » et « c'est fait », jamais demandée. Alimente `duration_observation`. |
 | `tg_meal_slot_consomme` | Une case passée à « mangé » consomme sa barquette. |
+| `private.tg_meal_slot_garde_neuf`, `private.tg_meal_slot_reservation`, `private.tg_meal_extra_version_de_la_case` | 0271, `SECURITY DEFINER` (l'ancienne appli écrit `meal_slot` et `meal_extra` en `authenticated`), fermés à tout rôle. Avant l'écriture d'une case : `away` et `catchup_skipped` retombent, `version` monte si la ligne change. Après : la part prise, lâchée, ou dont la case change d'état monte son `reservation_seq`, une fois par écriture. Un extra fait monter `extras_seq` et `version` de sa case, ou de ses deux cases s'il est déplacé. Ne lèvent jamais, ne prennent aucun verrou explicite : la part se met à jour sous la case, dans l'ordre de `tg_meal_slot_consomme`. |
 | `tables_de_foyer()` | Introspection, rôle de service. Ne liste que des `BASE TABLE` — sinon la vue `price_knowledge` réclamerait un export en plus de la table qu'elle lit. Sert au test qui empêche `export_my_data` de prendre du retard sur le schéma. |
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |

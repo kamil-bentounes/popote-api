@@ -65,6 +65,9 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("rappel_envoye", "user_id"): "rappel_envoye",
     ("aide_signalement", "user_profile_id"): "aide_signalement",
     ("recipe", "created_by"): "recipe",
+    ("meal_fill_setting", "person_id"): "meal_fill_setting",
+    ("day_not_noted", "person_id"): "day_not_noted",
+    ("portion_taken_notice", "owner_id"): "portion_taken_notice",
 }
 
 TRACE_DU_FOYER = (
@@ -189,6 +192,19 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): ACCES + " ; sans sa clé publique, lue par `GET /me/export` (section `cles`)",
     ("webauthn_challenge", "person_id"): ACCES,
+    (
+        "meal_slot",
+        "set_by",
+    ): "qui a rempli la case : souvent l'autre ; la case est copiée dans `meal_slot`, sans cet identifiant",
+    ("portion_taken_notice", "taken_by"): "la personne qui a mangé la part : une donnée de l'autre",
+    (
+        "week_operation",
+        "person_id",
+    ): "unité du rejeu de la semaine : un type et une empreinte, rien de lisible ; effacée avec le profil",
+    (
+        "part_fate_pending",
+        "person_id",
+    ): "question en attente sur une part du foyer : la part y reste, la question part avec le profil",
 }
 
 
@@ -356,6 +372,31 @@ def seme_les_donnees_de(
         (foyer, poche[0], personne.id, marques.kcal),
     )
     fabrique.recette(foyer, titre=marques.recette, auteur=personne.id)
+    seme_la_semaine_de(admin, foyer, personne, place)
+
+
+def seme_la_semaine_de(admin: psycopg.Connection[Ligne], foyer: UUID, personne: Personne, place: int) -> None:
+    """Ses réglages de remplissage, un jour non noté, l'avis d'une part mangée par l'autre (0271)."""
+    admin.execute(
+        "insert into public.meal_fill_setting (person_id, household_id, lunch, dinner)"
+        " values (%s, %s, true, false)",
+        (personne.id, foyer),
+    )
+    admin.execute(
+        "insert into public.day_not_noted (person_id, day, created_at)"
+        " values (%s, make_date(2026, 9, %s), now())",
+        (personne.id, place),
+    )
+    autre = admin.execute(
+        "select id from public.user_profile where household_id = %s and id <> %s", (foyer, personne.id)
+    ).fetchone()
+    assert autre is not None
+    admin.execute(
+        "insert into public.portion_taken_notice (id, household_id, owner_id, taken_by, dish_id, day, meal,"
+        " created_at) values (gen_random_uuid(), %s, %s, %s, gen_random_uuid(), make_date(2026, 9, %s),"
+        " 'diner', now())",
+        (foyer, personne.id, autre[0], place),
+    )
 
 
 def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID, cents: int) -> None:
@@ -437,6 +478,11 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["amount_cents"] for r in sections["budget_transfer"]] == [MARQUES_A.virement_cents]
     assert [r["amount_cents"] for r in sections["budget_transfer_deduction"]] == [
         MARQUES_A.virement_cents + 1
+    ]
+    assert [(r["lunch"], r["dinner"]) for r in sections["meal_fill_setting"]] == [(True, False)]
+    assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
+    assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
+        ("2026-09-01", "diner", None)
     ]
 
 
