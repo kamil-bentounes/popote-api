@@ -1072,6 +1072,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"helped_cook_id": str(uuid4())},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/cooking-sessions/{id}/forced-finishes"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/forced-finishes",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"cooked": {}},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/cooking-sessions/{id}/starts"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/starts",
         _session_au_menu_refusee,
