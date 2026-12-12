@@ -65,6 +65,7 @@ strict_config = true
 markers = [
   "integration: demande la base Supabase locale",
   "oasdiff: demande le binaire oasdiff (variable OASDIFF) ; tourne dans le job contrat de la CI",
+  "perf: mesure une durée sur un gros volume ; toujours avec `integration` (`-m perf` la joue seule)",
 ]
 
 [tool.ruff]

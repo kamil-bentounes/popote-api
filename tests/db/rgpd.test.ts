@@ -149,7 +149,7 @@ describe('RGPD', () => {
          values ($1, $3, $4, '2026-11-20', 'dejeuner', 'addition', true, $6),
                 ($2, $3, $5, '2026-11-20', 'dejeuner', 'meal', true, $6)`,
         [sienne, autre, alice.householdId, alice.userId, bob.userId, '\\x' + 'ab'.repeat(32)])
-      await pg.query('insert into public.meal_entry_line (entry_id, extra_id, estimated) values ($1, $2, true)',
+      await pg.query('insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated) values ($1, $2, 0, true)',
         [sienne, extra!.id])
 
       const { data, error } = await alice.client.rpc('export_my_data')

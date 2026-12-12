@@ -561,7 +561,7 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 | Objet | Ce qu'il porte |
 |---|---|
 | `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
-| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`. Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
+| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
 | `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
 
 **RLS par personne** (données de santé au sens large) : la personne lit ses saisies et leurs lignes, l'autre membre du foyer
@@ -586,3 +586,116 @@ Trois lectures dans `private`, que seul leur propriétaire exécute (la composit
 `journee_de` et `serie_de` ne rendent **aucune ligne** pour une autre personne que `auth.uid()` ni sans personne connectée, et
 ne lisent que le foyer courant (comme la RLS de l'ancienne appli). Le filtre est écrit dans la fonction : la composition les
 appelle en propriétaire, qui passe outre la RLS. Retour arrière : en tête de la migration.
+
+## L'état des mondes : la semaine, le frigo et la chose à faire (migration 0232, parcours « Aujourd'hui » A5a)
+
+Des lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, 0233). Les mondes partagent la
+signature `(p_person, p_household, p_now, p_day, p_meal)` et rendent un `jsonb` de codes et de nombres : un monde change de
+règles en remplaçant sa fonction (`create or replace`, même signature), jamais l'écran. Le Budget a déjà la sienne (0169).
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `repas_de_l_api(p_meal)`, `repas_de_la_base(p_meal)` | La seule conversion SQL des repas : `dejeuner` ↔ `lunch`, `diner` ↔ `dinner` ; nul pour le petit-déjeuner, la collation ou un code inconnu. |
+| `nom_court(p_label)` | Le nom court d'un plat, la règle `nomCourt` de l'ancienne appli à l'identique (« Lasagnes aux légumes » → « Lasagnes légumes »). |
+| `seuils_du_frigo()` | Les seuils **provisoires** (C5) : sortir 24 h avant le repas, jeter une part décongelée dès son échéance. Aucune autre fonction ne les écrit. |
+| `parts_du_frigo(p_household, p_now, p_day)` | Les parts au frigo et au congélateur du foyer : le plat (la recette, ou le libellé sans recette), à jeter ou non, le premier repas prévu qui demande de la sortir. |
+| `etat_monde_semaine(…)` | `upcoming` et les deux prochains repas prévus du foyer avec barquette, strictement après celui du moment (`day`, `meal` de l'API, `short_name`) ; à deux plats pour un repas, celui que le plus de personnes mangent, puis le libellé ; sinon `nothing_planned`. |
+| `etat_monde_frigo(…)` | `state` (`empty`, `to_discard`, `to_take_out`, `ok`, dans cet ordre), `portions` (encore à manger, part sortie comprise, part à jeter exclue), `dishes`, `to_take_out`, `to_discard`, `single_dish` (`short_name`, `portions`) quand il n'y a qu'un plat. |
+| `chose_a_faire(…)` | La chose que la bulle propose, ou nul : `discard_thawed` (le plat dont des parts décongelées sont échues, `thawed_on` = le jour de Paris de la dernière décongélation écrite, sinon de la pose) avant toute autre chose, puis `take_out` (un plat à sortir pour le prochain repas, `for` = jour et repas). Ordre : priorité, échéance, identifiant de part ; 50 parts au plus. |
+
+Seuls le déjeuner et le dîner comptent. « À sortir » ne vise qu'un repas d'aujourd'hui ou plus tard : une case restée
+`prevu` un jour passé ne demande plus rien. Une part du frigo périmée sans avoir été décongelée n'est pas signalée (limite
+provisoire, que le parcours du frigo reprendra). Le foyer passé en paramètre borne chaque lecture. Retour arrière : en tête
+de la migration.
+
+## L'écran « Aujourd'hui » en une lecture (migration 0233, parcours « Aujourd'hui » A5b)
+
+`public.aujourdhui_etat(p_day, p_meal)` rend tout l'écran en un `jsonb` de codes et de nombres, par une seule requête :
+`person` (`first_name`, `color_slot` = rang d'ancienneté dans le foyer), `streak`, `meal_row`, `journey`, `chore`, `worlds`
+(`week`, `fridge`, `budget` de 0169, `kitchen`) et `popote`. `security definer` (`private` est fermé aux clients, comme
+`budget_etat`), `search_path = public, pg_temp`, exécutable par `authenticated` **seul** ; elle se borne à `auth.uid()` et à
+son foyer, et rend nul sans l'un ou l'autre. Le jour et le repas (`dejeuner` ou `diner`, sinon `22023`) viennent de la route ;
+l'instant est `public.maintenant()`, jamais un paramètre (B19).
+
+| Fonction (`private`) | Ce qu'elle rend |
+|---|---|
+| `etats_de_session_en_cours()` | Les états de cycle **provisoires** qui font une session en cours (de `selection` à `dressage`). |
+| `case_du_repas(p_person, p_household, p_day, p_meal)` | Toujours une ligne : `planned` (case `prevu` avec barquette), `eaten` (`mange` avec barquette), `other_noted` (`mange` sans barquette), sinon `nothing_planned` (aucune case, une case `prevu` sans barquette, une case `saute`) ; la case et sa barquette. |
+| `etat_monde_cuisine(…)` | `in_progress` si un cycle du foyer est en cours ; sinon `suggest` (`highlight` vrai) quand ma case est `nothing_planned` et la semaine aussi ; sinon `new_session`. `suggested_day` : le prochain jour, aujourd'hui compris, du jour de semaine (Paris) de la dernière session, dimanche par défaut. |
+| `disponibilite_de_popote(p_household, p_now)` | L'interface avec le plan IA, signature figée par un test : `(available, back_at)`. Bouchon : toujours disponible. |
+| `popote_disponible(p_household, p_now)` | La seule porte vers la précédente : sa première ligne ; `(true, null)` si elle n'en rend aucune ou lève (avertissement avec le seul code d'erreur). |
+
+`meal_row` se lit sur la case de la personne, jamais sur celle de l'autre : `dish` (`name`, `short_name`, `image_id` =
+la recette si elle a une photo, `portion_id`) vient de la barquette, ou pour `other_noted` du premier aliment noté ;
+`last_entry` est la dernière saisie finalisée et non annulée de ce repas (`estimated` : une de ses lignes l'est).
+`other_ate_planned` (`first_name`) est le seul fait de l'autre membre : quand mon plat est prévu, il a mangé à ce repas la
+même recette, ou sans recette le même libellé. Retour arrière : en tête de la migration.
+
+## La semaine en une lecture (migration 0274, Semaine et Frigo W7b)
+
+`public.semaine_etat()` rend tout l'écran « Semaine » en un `jsonb` de codes, de nombres et de noms de plats, par une seule
+requête, avec les mêmes gardes que `aujourdhui_etat` : `security definer`, `authenticated` **seul**, bornée à `auth.uid()`
+et à son foyer, nulle sans l'un ou l'autre, l'instant de `public.maintenant()` (rendu dans `server_now`).
+
+- `people` : les membres, `color_slot` = rang d'arrivée dans le foyer (l'ordre des cases et des cartes).
+- `days` : 14 jours, de 7 jours avant aujourd'hui à 6 jours après ; `marked` : **mon** jour marqué « je ne note pas ce
+  jour ». Chaque repas (`lunch`, `dinner`) dit s'il est passé (`private.fin_du_repas`), ses cases (une par membre, d'après
+  `private.repas_effectifs` : `state`, `version`, `needs_noting`, `plan`, `set_by`, `skipped`) et ses cartes : les membres
+  qui mangent le même plat avec la même étiquette font une carte (`from_other` : ceux dont la part a été dressée pour un
+  autre). Étiquette : `eaten`, sinon pour une part congelée `to_take_out` (la veille) ou `still_frozen` (aujourd'hui),
+  sinon `eat_today` (dernier jour, repas d'aujourd'hui pas passé), sinon `taken_out` (sortie).
+- `fresh` : les parts vivantes, pas à jeter, créées depuis `placement_state.answered_at` (toutes sans réponse), réservées
+  ou non ; `cursor` est l'instant de la plus récente, brut (la route le rend opaque).
+- `bubble` : la première qui s'applique de `part_taken` (mes avis non lus dont le repas est encore vide, avec une part
+  libre à proposer, du même plat d'abord, puis du frigo, puis la plus pressée, qui tienne jusqu'au premier repas perdu),
+  `fresh_portions`, `unplaced_portions` (le plat du frigo, libre et bon, le plus pressé dont le dernier jour tombe avant
+  aujourd'hui + 6), `uncaught_meals` (`private.repas_a_rattraper`), `empty_meal_ahead` (mon premier repas à remplir vide,
+  d'ici demain soir) et `all_set` (mon prochain repas prévu ; `covered_until`, le dernier repas couvert avant le premier
+  vide). `valid_until` (le prochain changement d'horaire) est calculé par la route. Retour arrière : en tête de la migration.
+
+## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
+
+`public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
+un `jsonb` à statut (seul un `p_today_*` illisible lève `moment_invalide`, `22023` : c'est la route qui se trompe) : `ok` (`replay`, `outcome` `done` ou `already_done`, `entry` ou nul, `lines` avec
+pour chaque ligne `index`, `result` `noted` ou `already_noted` et les valeurs de la part, `today`), sinon `aucun_foyer`,
+`donnees_invalides`, `cible_impossible`, ou, avec `today`, `identifiant_deja_utilise`, `aucun_plat_prevu`, `repas_change`,
+`part_plus_disponible`. `security definer`, `search_path = public, pg_temp`, exécutable par `authenticated` **seul**.
+`p_day`/`p_meal` sont la cible (`dejeuner` ou `diner`, ni future ni de plus de 7 jours, au jour de Paris de
+`public.maintenant()`) ; `p_today_*` le moment de l'écran, dont `today` reprend les clés que la saisie change (`meal_row`,
+`journey`, `streak`, `chore`, `worlds.fridge`, `worlds.week`). Aucun instant n'entre (B19). Cette tranche ne prend qu'une
+ligne `planned_dish` ; une habitude est refusée jusqu'à A10.
+
+Verrous, dans l'ordre de `mange_une_part` : la personne et le repas (`pg_advisory_xact_lock(hashtext('repas'), …)`), les parts
+triées par identifiant, ma case. La saisie provisoire est insérée avant tout effet : même personne et même contenu (empreinte
+du jour, du repas, de l'habitude et des lignes), c'est un rejeu, sans nouvel effet ; sinon `identifiant_deja_utilise`, un seul
+statut quel que soit le propriétaire de l'identifiant. Un repas déjà noté (ma case `mange` ou une saisie de repas vivante) rend
+`already_noted` et la saisie devient une pierre tombale (finie puis annulée, `version = 2`). Sinon ma case prévue doit porter
+la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas, plafonnée à maintenant), le
+déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus annule la sous-transaction, puis
+`today` est relu sur l'état propre. Retour arrière : en tête de la migration.
+
+## Noter un repas : un plat du stock (migration 0235, parcours « Aujourd'hui » A7a2)
+
+`public.note_un_repas` prend aussi une ligne `stock_dish` (`dish` : `recipe_id` ou nul, `label`, `location`, `state`, le
+plat comme l'écran regroupe les parts) ; une seule ligne de plat par saisie. Le serveur choisit la part, parmi celles du
+plat verrouillées : de mon foyer, encore à manger, qu'aucune autre case prévue ne réclame (ni d'un autre membre, ni la
+mienne d'un autre repas), destinée à moi ou à personne sauf si ma case la porte déjà ; ordre : celle de ma case, la mienne,
+celle de personne, la plus pressée, l'identifiant. Aucune : `part_plus_disponible`. Ma case, créée au besoin
+(`slot_created`), passe à `mange` avec cette part ; la saisie garde ce qu'elle portait (`prev_portion_id`, `prev_state`).
+Sur un repas déjà noté : `repas_deja_note` (rien n'est écrasé ni consommé). `private.lignes_rendues` prend la part mangée en
+paramètre. Retour arrière : en tête de la migration.
+
+## Noter un repas : des aliments et des lignes libres (migration 0236, parcours « Aujourd'hui » A7b)
+
+`public.note_un_repas` prend aussi des lignes `food` (`food_id` d'un aliment de « Nos produits » du foyer, `quantity`
+`{amount, unit}` : `unit = 'g'` et 0,1 à 5 000 au dixième, ou l'unité de l'aliment et 1 à 20 pièces) et `free` (`label` 1 à 80
+caractères sans caractère de contrôle, `kcal` entier 0 à 5 000, `protein_g` 0 à 500 au dixième, `grams` nul ou 0,1 à 5 000 au
+dixième, `estimated`) ; au plus une ligne de plat, et plus forcément une. Chaque ligne devient un extra de ma case
+(`planifie = false`) et une ligne de saisie (`item_index`, `estimated`). Les valeurs d'un aliment sont calculées par
+`private.extra_d_un_aliment` (R15, jamais reçues : kcal à l'unité, le reste au dixième, demi vers le haut ; libellé
+« Yaourt nature × 2 pots » ou « Granola, 30 g », coupé dans le nom pour tenir en 80 caractères ; au plus 5 000 g) ; un aliment
+inconnu ou d'un autre foyer, une autre unité : `donnees_invalides`. Les aliments sont pris en partage de clé après ma case.
+Un repas pas encore noté que seuls des aliments décrivent est posé par eux (case `mange` sans part, saisie `meal`) ; sur un
+repas déjà noté, la saisie est un ajout (`addition`), le plat prévu y dit `already_noted` et `outcome` vaut `partly_done`.
+`private.lignes_rendues` rend aussi les valeurs des extras de la saisie (nulles s'ils ont disparu). Retour arrière : en tête
+de la migration.

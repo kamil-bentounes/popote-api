@@ -352,6 +352,23 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   Pour les deux écritures : `404 connexion_introuvable` hors du foyer, `403 compte_d_un_autre` pour l'autre membre, `428`, `400`, `412 precondition_echouee` avec
   `current` et l'`ETag` courant. `confirmation` est une valeur et non deux booléens : elle suit `p_confirm` de la base et ne peut pas être incohérente. Sans
   `Idempotency-Key` (`PUT` et `DELETE`). Détail : `docs/securite.md`, « La banque : choisir les comptes et débrancher ».
+- **L'écran « Aujourd'hui »** (parcours « Aujourd'hui » A6, `api/aujourdhui.py`) : `GET /api/v1/me/today` (`ETag` fort, `304`, `no-store`,
+  `403 aucun_foyer`) : `day`, `meal` (`lunch` jusqu'à 15 h à Paris, `dinner` ensuite), `greeting`, `valid_until` (le prochain changement :
+  le front relit alors) viennent de `domain/moment.py` sur l'horloge de l'application, et la route les passe à la base (codes `dejeuner`
+  et `diner` par `REPAS_BASE`) : la base ne dérive jamais le repas de sa propre heure. Le reste vient d'une requête
+  (`public.aujourdhui_etat`, 0233) : `person`, `streak`, `meal_row`, `journey`, `chore` (union par `kind`), `worlds` (`week` union par
+  `state`, `fridge`, `budget` = la tuile de `GET /me/budget`, `kitchen`) et `popote`. Aucun texte rédigé ; de l'autre membre, seul son
+  prénom sort, dans `meal_row.other_ate_planned`.
+- **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
+  `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
+  au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
+  contrôle hors du libellé libre aussi (la base rend en `500` un `\u0000` dans du JSON) ; le libellé libre en est nettoyé. Les valeurs
+  d'un aliment sont calculées par la base. `201` + `Location` au premier envoi ; `200` au rejeu de l'`id` ou quand tout est déjà noté
+  (`entry: null`). `patch` est le morceau d'« Aujourd'hui » du repas **courant** (`meal_row`, `journey`, `streak`, `chore`,
+  `worlds.week`, `worlds.fridge`), daté par `server_now` (l'horloge lue une fois), avec `outcome`. Les statuts de la base deviennent un
+  `Probleme` avant que la réponse soit gardée : `403 aucun_foyer` ; `422 donnees_invalides`, `cible_impossible`, `aucun_plat_prevu` ;
+  `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans
+  `outcome`).
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Changer son prénom** (`PATCH /api/v1/me`, 0.4ter, parcours Entrer E6) : merge-patch `{display_name}` (le seul champ ; filtré par `prenom_valide` : 30 caractères au plus, lettres, espaces, tirets, apostrophes, une seule écriture, rendu en NFC ; `422` à `/display_name`, `null` compris : le prénom ne se retire pas ; un corps vide ne change rien) ; `200` et la fiche de `GET /me` ; `403 aucun_foyer` sans profil ou si un départ l'emporte pendant la requête. `Idempotency-Key` obligatoire (§ 3.5) ; pas d'`If-Match` : seule la personne change son prénom, le dernier écrit gagne.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. Depuis 0.4ter F6, la personne restée dans le foyer en devient responsable et reçoit le mail « départ de l'autre » après la réponse (après un `503`, par la tâche quotidienne ; `docs/securite.md` § 4.35). **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.

@@ -103,7 +103,7 @@ describe('les droits : lecture seule, et par personne', () => {
   it('Sam lit ses saisies et leurs lignes ; Léa, du même foyer, ne lit ni les unes ni les autres', async () => {
     await sansSaisie(sam)
     const id = await saisie()
-    await proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id) values ($1, $2)',
+    await proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id, item_index) values ($1, $2, 0)',
       [id, await extraSur(await caseDe(sam))])
 
     expect((await sam.client.from('meal_entry').select('id').eq('id', id)).data).toEqual([{ id }])
@@ -123,7 +123,7 @@ describe('les droits : lecture seule, et par personne', () => {
           values (gen_random_uuid(), $1, $2, '2026-11-25', 'diner', 'meal', '\\x00')`, [sam.householdId, sam.userId]],
         ['update public.meal_entry set cancelled_at = now(), version = version + 1 where id = $1', [id]],
         ['delete from public.meal_entry where id = $1', [id]],
-        ['insert into public.meal_entry_line (entry_id, extra_id) values ($1, $2)', [id, extra]],
+        ['insert into public.meal_entry_line (entry_id, extra_id, item_index) values ($1, $2, 0)', [id, extra]],
         ['delete from public.meal_entry_line where entry_id = $1', [id]],
       ] as const
       for (const [requete, parametres] of essais) {
@@ -210,7 +210,7 @@ describe('les gardes de la saisie', () => {
 
 describe('une ligne de saisie ne porte qu’un extra de la case de sa saisie', () => {
   const ligne = (entry: string, extra: string) =>
-    proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id) values ($1, $2)', [entry, extra])
+    proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id, item_index) values ($1, $2, 0)', [entry, extra])
 
   it('accepte un extra de la même personne, du même jour et du même repas', async () => {
     await sansSaisie(sam)
@@ -246,7 +246,7 @@ describe('la saisie suit la personne', () => {
       .insert({ household_id: marc.householdId, user_profile_id: marc.userId, day: JOUR, meal: 'dejeuner' }).select().single()
     const { data: extra } = await db.from('meal_extra')
       .insert({ household_id: marc.householdId, meal_slot_id: slot!.id, label: 'pain', kcal: 80 }).select().single()
-    await proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id) values ($1, $2)', [id, extra!.id])
+    await proprietaire.query('insert into public.meal_entry_line (entry_id, extra_id, item_index) values ($1, $2, 0)', [id, extra!.id])
 
     expect((await db.from('user_profile').delete().eq('id', marc.userId)).error).toBeNull()
     const { rows } = await proprietaire.query(

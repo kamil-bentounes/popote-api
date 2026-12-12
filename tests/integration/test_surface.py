@@ -429,6 +429,33 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    # La saisie (0230) : les gardes, déclencheurs seulement.
+    "private.garde_la_saisie()": set(),
+    "private.garde_la_ligne_de_saisie()": set(),
+    # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
+    "private.journee_de(uuid, date)": set(),
+    "private.serie_de(uuid, date)": set(),
+    "private.moment_du_repas(date, text)": set(),
+    # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
+    "private.repas_de_l_api(text)": set(),
+    "private.repas_de_la_base(text)": set(),
+    "private.nom_court(text)": set(),
+    "private.seuils_du_frigo()": set(),
+    "private.parts_du_frigo(uuid, timestamptz, date)": set(),
+    "private.etat_monde_semaine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
+    "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
+    "private.etats_de_session_en_cours()": set(),
+    "private.case_du_repas(uuid, uuid, date, text)": set(),
+    "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.disponibilite_de_popote(uuid, timestamptz)": set(),
+    "private.popote_disponible(uuid, timestamptz)": set(),
+    "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.morceau_d_aujourdhui(date, text)": set(),
+    "private.ligne_de_repas(jsonb)": set(),
+    "private.extra_d_un_aliment(jsonb, aliment)": set(),
+    "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
+    "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),
@@ -458,16 +485,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_effectifs(uuid, date, date, timestamptz)": set(),
     "private.repas_a_rattraper(uuid, timestamptz)": set(),
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
+    # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
+    "public.semaine_etat()": {"authenticated"},
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
-    # La saisie (0230) : les gardes, déclencheurs seulement.
-    "private.garde_la_saisie()": set(),
-    "private.garde_la_ligne_de_saisie()": set(),
-    # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
-    "private.journee_de(uuid, date)": set(),
-    "private.serie_de(uuid, date)": set(),
-    "private.moment_du_repas(date, text)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
