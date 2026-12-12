@@ -13,6 +13,7 @@ import pytest
 import uvicorn.config
 from _commun import appeler, reglages
 from fastapi import FastAPI
+from groq import Groq
 from psycopg import errors
 from psycopg.pq import DiagnosticField
 from pydantic import BaseModel, ValidationError
@@ -37,7 +38,7 @@ def etat_du_journal() -> Iterator[None]:
     avant_racine = (list(racine.handlers), racine.level)
     avant = {
         n: (list(logging.getLogger(n).handlers), logging.getLogger(n).propagate, logging.getLogger(n).level)
-        for n in NOMS_UVICORN
+        for n in (*NOMS_UVICORN, *journal.JOURNAUX_REDUITS)
     }
     desactive = logging.getLogger("uvicorn.access").disabled
     yield
@@ -283,6 +284,65 @@ def test_configure_tait_le_journal_de_httpx_sans_que_fuites_soit_importe(
 ) -> None:
     journal.configure()
     assert logging.getLogger("httpx").getEffectiveLevel() == logging.WARNING
+
+
+def test_configure_releve_le_niveau_des_journaux_des_sdk(etat_du_journal: None) -> None:
+    journal.configure()
+
+    assert {logging.getLogger(nom).level for nom in journal.JOURNAUX_REDUITS} == {logging.WARNING}
+
+
+def reponse_du_modele(_requete: httpx.Request) -> httpx.Response:
+    message = {"role": "assistant", "content": DONNEE}
+    return httpx.Response(
+        200,
+        json={
+            "id": "reponse",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "modele",
+            "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        },
+    )
+
+
+def test_un_sdk_de_modele_mis_a_debug_n_ecrit_ni_corps_ni_adresse(
+    etat_du_journal: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journal.configure()
+    # Le temps d'un diagnostic, quelqu'un rabaisse le niveau : à `debug`, le SDK écrit le corps de la requête.
+    logging.getLogger("groq").setLevel(logging.DEBUG)
+    client = Groq(api_key="cle", http_client=httpx.Client(transport=httpx.MockTransport(reponse_du_modele)))
+
+    client.chat.completions.create(model="modele", messages=[{"role": "user", "content": DONNEE}])
+
+    sortie = capsys.readouterr().out
+    assert DONNEE not in sortie
+    assert "api.groq.com" not in sortie
+
+
+def test_un_avertissement_d_un_sdk_est_reduit_au_modele_du_message(
+    etat_du_journal: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journal.configure()
+
+    logging.getLogger("google_genai._api_client").warning("Réponse inattendue : %s", DONNEE)
+
+    assert [ligne["msg"] for ligne in lignes(capsys.readouterr().out)] == ["Réponse inattendue"]
+
+
+def test_un_avertissement_d_un_sdk_deja_interpole_est_retire(
+    etat_du_journal: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    journal.configure()
+
+    # Comme langgraph et google-genai : le message arrive déjà formé, la donnée dedans.
+    logging.getLogger("langgraph.pregel").warning(f"Input channel absent de {{'consigne': '{DONNEE}'}}")
+
+    assert [(ligne["logger"], ligne["msg"]) for ligne in lignes(capsys.readouterr().out)] == [
+        ("langgraph.pregel", journal.MESSAGE_RETIRE)
+    ]
 
 
 def test_configure_est_idempotente(etat_du_journal: None, capsys: pytest.CaptureFixture[str]) -> None:
