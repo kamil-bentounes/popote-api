@@ -366,7 +366,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   trois listes de codes tirées du registre de l'export (`personal` : `profile`, `email_address`, `settings`, … ;
   `household` : `household`, `meals`, `goals`, …, `budget` ; `never_other` : les contenus de `personal` que l'autre
   membre ne lit pas dans l'appli). Session, ouverte sans foyer et sans preuve récente, `ETag` et `304`. Détail :
-  `docs/securite.md` § 4.43.
+  `docs/securite.md` § 4.44.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
