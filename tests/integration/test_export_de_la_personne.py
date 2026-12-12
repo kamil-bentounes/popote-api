@@ -71,11 +71,16 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("portion_taken_notice", "owner_id"): "portion_taken_notice",
     ("bug_report", "person_id"): "bug_report",
     ("bug_report_message", "person_id"): "bug_report_message",
+    ("goal_change", "person_id"): "goal_change",
 }
 
 TRACE_DU_FOYER = (
     "trace d'un geste sur une donnée du foyer : la ligne est au foyer (exportée avec lui, F10), l'identifiant"
     " passe à null quand le profil part"
+)
+POINT_DU_FOYER = (
+    "qui a décidé ou validé le point du mois : le point est au foyer (exporté avec lui, `budget_reviews`), sa"
+    " place devient anonyme quand le profil part"
 )
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
@@ -161,6 +166,8 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "opération du compte joint rangée comme le virement d'une place : la ligne est au foyer, le virement"
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
+    ("budget_review", "decided_by_seat_id"): POINT_DU_FOYER,
+    ("budget_review", "validated_by_seat_id"): POINT_DU_FOYER,
     (
         "budget_label_rule",
         "owner_person_id",
@@ -337,6 +344,11 @@ def seme_les_donnees_de(
         "insert into public.nutrition_target (household_id, user_profile_id, kcal, protein_g, fiber_g,"
         " carb_g, fat_g, valid_from) values (%s, %s, %s, 90, 30, 250, 70, '2026-03-28 23:30:00+00')",
         (foyer, personne.id, marques.kcal),
+    )
+    admin.execute(
+        "insert into public.goal_change (id, person_id, effective_on, energy_kcal, protein_g)"
+        " values (gen_random_uuid(), %s, '2026-03-29', %s, 90)",
+        (personne.id, marques.kcal),
     )
     siege = admin.execute(
         "insert into public.budget_seat (household_id, slot, person_id, display_name, income_cents)"
@@ -570,6 +582,9 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     ]
     assert [(r["text"], r["state"]) for r in sections["bug_report"]] == [(MARQUES_A.signalement, "received")]
     assert [(r["author"], r["body"]) for r in sections["bug_report_message"]] == [("owner", "Réparé.")]
+    assert [(r["effective_on"], r["energy_kcal"], r["replaced_by"]) for r in sections["goal_change"]] == [
+        ("2026-03-29", MARQUES_A.kcal, None)
+    ]
 
 
 def nombres_de(valeur: object) -> Iterator[int | float]:
