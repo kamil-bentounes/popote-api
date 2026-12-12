@@ -666,7 +666,7 @@ async def test_ranger_son_perso_se_fait_dans_sa_liste_et_retient_une_regle_a_soi
     assert choix.status_code == 200
     assert [(c["kind"], c["charge_id"], c["charge_label"]) for c in choix.json()["choices"]] == [
         ("post", str(restos), "Mes restos"), ("fixed", str(salle), "Salle de sport"),
-        ("unplanned", None, None), ("other", None, None),
+        ("unplanned", None, None), ("transfer_to_joint", None, None), ("other", None, None),
     ]  # fmt: skip
     for etiquette in ({"kind": "post", "charge_id": str(foyer.courses)}, {"kind": "not_shared"}):
         refus = await monde.sam.ecrit(
@@ -1029,6 +1029,93 @@ async def test_pour_le_foyer_refuse_l_autre_un_credit_et_une_reponse_hors_liste(
     assert foyer.version(debit) == 1
 
 
+# ── Le virement vers le joint (C15c) ──────────────────────────────────────────────────────────────────
+
+
+def liens(operation: UUID) -> str:
+    return f"{OPERATIONS}/{operation}/transfer-link-answers"
+
+
+def sortie_vers_le_joint(foyer: Foyer, jour: date, *, attend: bool = False) -> UUID:
+    """Un débit du perso de Sam qui porte « C'est ton virement vers le joint ? » ; `attend` : le crédit."""
+    operation = foyer.operation(
+        jour.isoformat(),
+        -69100,
+        "VIREMENT PERMANENT 0423",
+        question="transfer_to_joint",
+        titulaire=foyer.monde.sam,
+    )
+    if attend:
+        foyer.monde.fabrique.admin.execute(
+            "update public.budget_operation set link_state = 'waiting_credit' where id = %s", (operation,)
+        )
+    return operation
+
+
+def aujourd_hui() -> date:
+    return datetime.now(ZoneInfo("Europe/Paris")).date()
+
+
+async def test_un_debit_qui_attend_le_credit_reste_hors_de_la_liste_trois_jours(foyer: Foyer) -> None:
+    monde = foyer.monde
+    attend = sortie_vers_le_joint(foyer, aujourd_hui() - timedelta(days=2), attend=True)
+    echue = sortie_vers_le_joint(foyer, aujourd_hui() - timedelta(days=3), attend=True)
+
+    for requete in ("", "?status=to_sort", "?scope=personal"):
+        assert ids(await monde.sam.lit(f"{OPERATIONS}{requete}")) == [str(echue)]
+    assert str(attend) not in ids(await monde.lea.lit(f"{OPERATIONS}?scope=personal&owner=partner"))
+    [question] = (await monde.sam.lit(OPERATIONS)).json()["items"]
+    assert (question["status"], question["label"], question["question"]) == (
+        "to_sort", None, "transfer_to_joint",
+    )  # fmt: skip
+
+
+async def test_oui_range_le_debit_en_virement_vers_le_joint_sans_rien_journaliser(
+    foyer: Foyer, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    operation = sortie_vers_le_joint(foyer, aujourd_hui())
+
+    oui = await foyer.monde.sam.ecrit("POST", liens(operation), {"answer": "yes"})
+
+    assert oui.status_code == 200
+    rangee = oui.json()
+    assert (rangee["version"], rangee["status"], rangee["label"]["kind"], rangee["question"]) == (
+        2, "to_sort", "transfer_to_joint", None,
+    )  # fmt: skip
+    assert "VIREMENT PERMANENT" not in caplog.text
+    assert "69100" not in caplog.text
+
+
+async def test_non_range_le_debit_pour_soi(foyer: Foyer) -> None:
+    operation = sortie_vers_le_joint(foyer, aujourd_hui())
+
+    non = await foyer.monde.sam.ecrit("POST", liens(operation), {"answer": "no"})
+
+    assert non.status_code == 200
+    rangee = non.json()
+    assert (rangee["version"], rangee["label"]["kind"], rangee["question"]) == (2, "unplanned", None)
+    deja = await foyer.monde.sam.ecrit("POST", liens(operation), {"answer": "yes"})
+    assert (deja.status_code, deja.json()["code"]) == (409, "question_close")
+
+
+async def test_le_lien_refuse_l_autre_un_credit_et_une_reponse_hors_liste(foyer: Foyer) -> None:
+    monde = foyer.monde
+    debit = sortie_vers_le_joint(foyer, aujourd_hui())
+    credit = foyer.operation(_mois_courant().isoformat(), 2000, "VIR REMBOURSEMENT", titulaire=monde.sam)
+    for qui, operation, corps, attendu in (
+        (monde.lea, debit, {"answer": "yes"}, (403, "compte_d_un_autre")),
+        (monde.eve, debit, {"answer": "yes"}, (404, "operation_introuvable")),
+        (monde.sam, uuid4(), {"answer": "yes"}, (404, "operation_introuvable")),
+        (monde.sam, credit, {"answer": "no"}, (422, "etiquette_hors_liste")),
+        (monde.sam, pharmacie(foyer), {"answer": "yes"}, (409, "question_close")),
+        (monde.sam, debit, {"answer": "maybe"}, (422, "donnees_invalides")),
+    ):
+        refus = await qui.ecrit("POST", liens(operation), corps)
+        assert (refus.status_code, refus.json()["code"]) == attendu
+    assert foyer.version(debit) == 1
+
+
 @pytest.mark.parametrize(
     ("chemin", "corps"),
     [
@@ -1036,6 +1123,7 @@ async def test_pour_le_foyer_refuse_l_autre_un_credit_et_une_reponse_hors_liste(
         (f"{SUGGESTIONS}/{uuid4()}/validations", charge_pharmacie()),
         (f"{SUGGESTIONS}/{uuid4()}/dismissals", None),
         (reponses(uuid4()), {"answer": "no"}),
+        (liens(uuid4()), {"answer": "no"}),
     ],
 )
 async def test_les_suggestions_sans_foyer_rendent_403(foyer: Foyer, chemin: str, corps: Any) -> None:
