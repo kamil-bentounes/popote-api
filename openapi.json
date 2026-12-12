@@ -3071,6 +3071,24 @@
         "title": "DataRetention",
         "type": "object"
       },
+      "DayAfter": {
+        "properties": {
+          "energy": {
+            "$ref": "#/components/schemas/Gauge",
+            "description": "En kcal."
+          },
+          "protein": {
+            "$ref": "#/components/schemas/Gauge",
+            "description": "En grammes."
+          }
+        },
+        "required": [
+          "energy",
+          "protein"
+        ],
+        "title": "DayAfter",
+        "type": "object"
+      },
       "DefiDeCle": {
         "additionalProperties": false,
         "properties": {
@@ -3213,6 +3231,84 @@
           "portion_id"
         ],
         "title": "Dish",
+        "type": "object"
+      },
+      "DosageTotals": {
+        "properties": {
+          "kcal": {
+            "title": "Kcal",
+            "type": "integer"
+          },
+          "protein_g": {
+            "description": "La somme des lignes arrondies, en grammes.",
+            "title": "Protein G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kcal",
+          "protein_g"
+        ],
+        "title": "DosageTotals",
+        "type": "object"
+      },
+      "DosedItem": {
+        "properties": {
+          "food_id": {
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "kcal": {
+            "description": "Arrondies par ligne : ce que la journée additionnera.",
+            "title": "Kcal",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Le nom de la ligne à l'enregistrement.",
+            "title": "Name",
+            "type": "string"
+          },
+          "protein_g": {
+            "description": "En grammes, au dixième, arrondis par ligne.",
+            "title": "Protein G",
+            "type": "number"
+          },
+          "quantity": {
+            "description": "Entre un pas et la quantité habituelle.",
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "step": {
+            "description": "Le pas de la quantité : 5 g, ou une pièce.",
+            "enum": [
+              1,
+              5
+            ],
+            "title": "Step",
+            "type": "integer"
+          },
+          "unit": {
+            "description": "`g`, ou l'unité de l'aliment (`pot`).",
+            "title": "Unit",
+            "type": "string"
+          },
+          "usual_quantity": {
+            "title": "Usual Quantity",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "food_id",
+          "name",
+          "unit",
+          "step",
+          "usual_quantity",
+          "quantity",
+          "kcal",
+          "protein_g"
+        ],
+        "title": "DosedItem",
         "type": "object"
       },
       "DoublePaiement": {
@@ -4148,6 +4244,69 @@
           "last_used_at"
         ],
         "title": "Habit",
+        "type": "object"
+      },
+      "HabitDosage": {
+        "properties": {
+          "day": {
+            "description": "Le jour de Paris, celui du serveur, dont les repas comptent.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "day_after": {
+            "$ref": "#/components/schemas/DayAfter",
+            "description": "La journée avec ce dosage, arrondie une fois depuis les sommes exactes, comme `/me/today`."
+          },
+          "fits": {
+            "description": "Faux quand le total dépasse le reste : rien n'est interdit.",
+            "title": "Fits",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DosedItem"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Items",
+            "type": "array"
+          },
+          "mode": {
+            "description": "`usual` : les quantités habituelles (sans objectifs, sans reste, ou quand l'habitude tient) ; `adjusted` : au moins une ligne baisse ; `minimum` : un pas par ligne dépasse déjà le reste.",
+            "enum": [
+              "usual",
+              "adjusted",
+              "minimum"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "remaining_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RemainingBefore"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les objectifs moins la journée, avant ce dosage ; nul tant que les objectifs ne sont pas réglés."
+          },
+          "totals": {
+            "$ref": "#/components/schemas/DosageTotals"
+          }
+        },
+        "required": [
+          "day",
+          "mode",
+          "fits",
+          "items",
+          "totals",
+          "day_after",
+          "remaining_before"
+        ],
+        "title": "HabitDosage",
         "type": "object"
       },
       "HabitItem": {
@@ -7121,6 +7280,76 @@
         "title": "Popote",
         "type": "object"
       },
+      "PopoteResting": {
+        "description": "`popote_au_repos` dit quand Popote revient : sans elle, pas de dosage proposé.",
+        "properties": {
+          "back_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `popote_au_repos` seulement : quand Popote revient ; nul si on ne le sait pas.",
+            "title": "Back At"
+          },
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "PopoteResting",
+        "type": "object"
+      },
       "Poste": {
         "properties": {
           "charge_id": {
@@ -8297,6 +8526,26 @@
           "created_by"
         ],
         "title": "RegleRetenue",
+        "type": "object"
+      },
+      "RemainingBefore": {
+        "properties": {
+          "energy": {
+            "description": "En kcal ; négatif une fois l'objectif dépassé.",
+            "title": "Energy",
+            "type": "integer"
+          },
+          "protein": {
+            "description": "En grammes ; négatif une fois l'objectif dépassé.",
+            "title": "Protein",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "energy",
+          "protein"
+        ],
+        "title": "RemainingBefore",
         "type": "object"
       },
       "RenouvellementDemande": {
@@ -26541,6 +26790,227 @@
           }
         ],
         "summary": "Enregistrer une habitude",
+        "tags": [
+          "aujourdhui"
+        ]
+      }
+    },
+    "/api/v1/me/habits/{habit_id}/dosage": {
+      "get": {
+        "description": "Les quantités de l'habitude ajustées au reste du jour (l'objectif d'énergie moins ce qui est noté), sur le jour du serveur (`day`) : chaque ligne entre un pas et sa quantité habituelle, l'énergie au plus près du reste sans le dépasser, à égalité la plus riche en protéines. Sans IA et sans rien écrire ; les valeurs de l'aliment sont lues maintenant. `404 habitude_introuvable` pour une habitude inconnue ou d'une autre personne (le même corps) ; `409 habitude_obsolete` quand un aliment a été retiré, a changé d'unité ou de poids, ou que ses valeurs portent l'habitude au-delà de 10 000 kcal ; `409 popote_au_repos` (avec `back_at`) quand Popote se repose, même pour une habitude obsolète.",
+        "operationId": "get_my_habit_dosage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "habit_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Habit Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HabitDosage"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PopoteResting"
+                }
+              }
+            },
+            "description": "Un aliment a changé (`habitude_obsolete`), ou Popote se repose (`popote_au_repos`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Doser une habitude",
         "tags": [
           "aujourdhui"
         ]
