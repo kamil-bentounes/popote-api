@@ -2543,6 +2543,63 @@
         "title": "ConsentementBancaire",
         "type": "object"
       },
+      "CookingPlan": {
+        "description": "Le plan courant d'une session tel que le calcul l'a posé : corriger une recette n'y change rien.",
+        "properties": {
+          "exits": {
+            "description": "Sans plan, les issues que la session peut prendre : un cuisinier de plus (moins de quatre), 5 minutes d'écart entre deux étapes enchaînées ; vide avec un plan.",
+            "items": {
+              "enum": [
+                "add_cook",
+                "gap_5"
+              ],
+              "type": "string"
+            },
+            "title": "Exits",
+            "type": "array"
+          },
+          "no_plan_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "proved_impossible",
+                  "not_found"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sans plan : `proved_impossible` (aucun plan n'existe) ou `not_found` (aucun trouvé dans le budget d'essais) ; l'écran dit la même chose dans les deux cas.",
+            "title": "No Plan Reason"
+          },
+          "plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanTimeline"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul quand aucun plan ne tient le menu."
+          },
+          "version": {
+            "description": "L'empreinte des entrées du plan, aussi rendue en `ETag`.",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "plan",
+          "no_plan_reason",
+          "exits"
+        ],
+        "title": "CookingPlan",
+        "type": "object"
+      },
       "Crew": {
         "description": "Qui cuisine et avec quoi : le catalogue entier des appareils, allumés ou non.",
         "properties": {
@@ -2734,6 +2791,33 @@
           "scheduled_deletion_at"
         ],
         "title": "DepartDuFoyer",
+        "type": "object"
+      },
+      "DuringCookingPhrase": {
+        "description": "Une recette se prépare pendant qu'une autre cuit.",
+        "properties": {
+          "code": {
+            "const": "during_cooking",
+            "title": "Code",
+            "type": "string"
+          },
+          "cooking_recipe_id": {
+            "format": "uuid",
+            "title": "Cooking Recipe Id",
+            "type": "string"
+          },
+          "working_recipe_id": {
+            "format": "uuid",
+            "title": "Working Recipe Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "cooking_recipe_id",
+          "working_recipe_id"
+        ],
+        "title": "DuringCookingPhrase",
         "type": "object"
       },
       "EnregistrementDeCle": {
@@ -3753,6 +3837,27 @@
         "title": "LineState",
         "type": "string"
       },
+      "LongestFirstPhrase": {
+        "description": "La recette la plus longue commence d'abord.",
+        "properties": {
+          "code": {
+            "const": "longest_first",
+            "title": "Code",
+            "type": "string"
+          },
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "recipe_id"
+        ],
+        "title": "LongestFirstPhrase",
+        "type": "object"
+      },
       "MaPart": {
         "properties": {
           "amount": {
@@ -3861,6 +3966,40 @@
           "is_me"
         ],
         "title": "MembreDuFoyerLu",
+        "type": "object"
+      },
+      "MergedPhrase": {
+        "description": "Un même geste fait une fois pour plusieurs recettes.",
+        "properties": {
+          "code": {
+            "const": "merged",
+            "title": "Code",
+            "type": "string"
+          },
+          "food": {
+            "title": "Food",
+            "type": "string"
+          },
+          "gesture": {
+            "title": "Gesture",
+            "type": "string"
+          },
+          "recipe_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "recipe_ids",
+          "gesture",
+          "food"
+        ],
+        "title": "MergedPhrase",
         "type": "object"
       },
       "MisDeCote": {
@@ -4419,6 +4558,30 @@
           "annual_first"
         ],
         "title": "Oubli",
+        "type": "object"
+      },
+      "OvenChainPhrase": {
+        "description": "Deux plats au four l'un après l'autre, sans le rallumer.",
+        "properties": {
+          "code": {
+            "const": "oven_chain",
+            "title": "Code",
+            "type": "string"
+          },
+          "recipe_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "recipe_ids"
+        ],
+        "title": "OvenChainPhrase",
         "type": "object"
       },
       "Page_AbonnementPush_": {
@@ -5077,6 +5240,90 @@
         "title": "PlaceDemandee",
         "type": "object"
       },
+      "PlanBottleneck": {
+        "description": "L'appareil qui retient le plan : avec `places_plus_one` places, il finirait `gain_minutes` plus tôt.",
+        "properties": {
+          "appliance": {
+            "title": "Appliance",
+            "type": "string"
+          },
+          "gain_minutes": {
+            "title": "Gain Minutes",
+            "type": "integer"
+          },
+          "places": {
+            "title": "Places",
+            "type": "integer"
+          },
+          "places_plus_one": {
+            "title": "Places Plus One",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "appliance",
+          "places",
+          "places_plus_one",
+          "gain_minutes"
+        ],
+        "title": "PlanBottleneck",
+        "type": "object"
+      },
+      "PlanBounds": {
+        "properties": {
+          "gap": {
+            "description": "Les minutes que le meilleur plan gagnerait au plus : `leave_min` moins la borne basse.",
+            "title": "Gap",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "gap"
+        ],
+        "title": "PlanBounds",
+        "type": "object"
+      },
+      "PlanCook": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le prénom d'un cuisinier sans compte ; nul pour un membre.",
+            "title": "Name"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le membre du foyer ; nul pour un cuisinier sans compte ou un membre parti du foyer.",
+            "title": "Person Id"
+          },
+          "ref": {
+            "description": "Le rang du cuisinier dans la session, que portent `cook_ref` et `cook_refs`.",
+            "title": "Ref",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ref",
+          "person_id",
+          "name"
+        ],
+        "title": "PlanCook",
+        "type": "object"
+      },
       "PlanJob": {
         "description": "Un calcul de plan : en file, en cours, fini, échoué, ou remplacé par celui d'entrées plus récentes.",
         "properties": {
@@ -5151,6 +5398,213 @@
           "job_id"
         ],
         "title": "PlanRequest",
+        "type": "object"
+      },
+      "PlanStep": {
+        "properties": {
+          "appliance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Appliance"
+          },
+          "cook_ref": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Son cuisinier (`ref`) ; nul pour une étape qui se fait seule.",
+            "title": "Cook Ref"
+          },
+          "duration_min": {
+            "title": "Duration Min",
+            "type": "integer"
+          },
+          "label_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "exit_take_out",
+                  "exit_turn_off"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le geste de sortie que le plan ajoute après une cuisson ; nul pour une étape de recette.",
+            "title": "Label Code"
+          },
+          "nature": {
+            "enum": [
+              "hands",
+              "watch",
+              "alone"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "recipe_ids": {
+            "description": "Ses recettes : plusieurs pour une étape fusionnée.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          },
+          "start_min": {
+            "description": "Son début, en minutes depuis « C'est parti ! ».",
+            "title": "Start Min",
+            "type": "integer"
+          },
+          "step_id": {
+            "description": "L'étape, la même d'une lecture à l'autre du plan ; à ne pas décomposer.",
+            "title": "Step Id",
+            "type": "string"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "En degrés Celsius.",
+            "title": "Temperature"
+          }
+        },
+        "required": [
+          "step_id",
+          "recipe_ids",
+          "label_code",
+          "cook_ref",
+          "start_min",
+          "duration_min",
+          "nature",
+          "appliance",
+          "temperature"
+        ],
+        "title": "PlanStep",
+        "type": "object"
+      },
+      "PlanTimeline": {
+        "properties": {
+          "bottleneck": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanBottleneck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bounds": {
+            "$ref": "#/components/schemas/PlanBounds"
+          },
+          "cooks": {
+            "items": {
+              "$ref": "#/components/schemas/PlanCook"
+            },
+            "title": "Cooks",
+            "type": "array"
+          },
+          "finish_at": {
+            "description": "L'heure de fin si la cuisine commence maintenant, à l'heure du serveur.",
+            "format": "date-time",
+            "title": "Finish At",
+            "type": "string"
+          },
+          "finish_min": {
+            "description": "Les minutes jusqu'à la fin de la dernière cuisson.",
+            "title": "Finish Min",
+            "type": "integer"
+          },
+          "leave_min": {
+            "description": "Les minutes en cuisine, du début au dernier geste.",
+            "title": "Leave Min",
+            "type": "integer"
+          },
+          "phrases": {
+            "description": "Ce que le plan a gagné, trois au plus ; l'écran compose le texte.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "during_cooking": "#/components/schemas/DuringCookingPhrase",
+                  "longest_first": "#/components/schemas/LongestFirstPhrase",
+                  "merged": "#/components/schemas/MergedPhrase",
+                  "oven_chain": "#/components/schemas/OvenChainPhrase",
+                  "shared_work": "#/components/schemas/SharedWorkPhrase"
+                },
+                "propertyName": "code"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MergedPhrase"
+                },
+                {
+                  "$ref": "#/components/schemas/OvenChainPhrase"
+                },
+                {
+                  "$ref": "#/components/schemas/DuringCookingPhrase"
+                },
+                {
+                  "$ref": "#/components/schemas/SharedWorkPhrase"
+                },
+                {
+                  "$ref": "#/components/schemas/LongestFirstPhrase"
+                }
+              ]
+            },
+            "title": "Phrases",
+            "type": "array"
+          },
+          "sequential_min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le temps « l'une après l'autre », s'il vaut d'être comparé ; nul sinon.",
+            "title": "Sequential Min"
+          },
+          "steps": {
+            "description": "Par début, puis par cuisinier.",
+            "items": {
+              "$ref": "#/components/schemas/PlanStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "leave_min",
+          "finish_min",
+          "sequential_min",
+          "finish_at",
+          "cooks",
+          "steps",
+          "phrases",
+          "bottleneck",
+          "bounds"
+        ],
+        "title": "PlanTimeline",
         "type": "object"
       },
       "Point": {
@@ -7128,6 +7582,37 @@
           "forgotten"
         ],
         "title": "Setup",
+        "type": "object"
+      },
+      "SharedWorkPhrase": {
+        "description": "Les minutes de gestes de chaque cuisinier, dans l'ordre de `cook_refs`.",
+        "properties": {
+          "code": {
+            "const": "shared_work",
+            "title": "Code",
+            "type": "string"
+          },
+          "cook_refs": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cook Refs",
+            "type": "array"
+          },
+          "minutes": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Minutes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "cook_refs",
+          "minutes"
+        ],
+        "title": "SharedWorkPhrase",
         "type": "object"
       },
       "SheetIngredient": {
@@ -18501,6 +18986,215 @@
           }
         ],
         "summary": "Demander le plan",
+        "tags": [
+          "cuisiner"
+        ]
+      }
+    },
+    "/api/v1/cooking-sessions/{id}/plans/current": {
+      "get": {
+        "description": "Le plan courant tel que le calcul l'a posé : une recette corrigée depuis n'y change rien. Les étapes portent le rang de leur cuisinier (`cook_ref`), que `cooks` nomme ; `finish_at` est l'heure de fin si la cuisine commence maintenant. Sans plan possible : `plan` nul, `no_plan_reason` et les `exits` que la session peut prendre. L'`ETag` porte `version`, sans `304` : `finish_at` avance. `404 plan_introuvable` quand le plan n'a pas été calculé depuis le dernier changement du menu ou de l'équipage.",
+        "operationId": "get_cooking_plan",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CookingPlan"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "La version du plan.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Lire le plan",
         "tags": [
           "cuisiner"
         ]
