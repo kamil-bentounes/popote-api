@@ -82,6 +82,8 @@ describe('RGPD', () => {
       household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
       // La session de cuisine (0330) ; ses recettes, cuisiniers et appareils la suivent sous leurs propres clés.
       cook_session: 'cook_sessions', cook_job: 'cook_jobs', cook_plan: 'cook_plans',
+      // La liste du foyer (0370) ; remplacements et « Je les ai » suivent la session sous leurs propres clés.
+      shopping_line: 'shopping_lines',
     }
 
     const oubliees = (tables as { table_name: string }[])
