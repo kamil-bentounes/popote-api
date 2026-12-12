@@ -640,6 +640,23 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     }
 
 
+def _modeles_du_foyer(preset: str) -> Callable[[Monde, httpx.Response], None]:
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        # Un réglage « de son foyer » : chacun lit et règle le sien, rien de l'autre foyer n'y paraît.
+        assert reponse.status_code == 200
+        assert reponse.json()["preset"] == preset
+        assert str(monde.moi.id) not in reponse.text
+        assert str(monde.moi.foyer_id) not in reponse.text
+
+    return verifie
+
+
+def _services_des_donnees(_: Monde, reponse: httpx.Response) -> None:
+    # Lue de la configuration, la même pour tous.
+    assert reponse.status_code == 200
+    assert reponse.json()["services"]
+
+
 MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
@@ -945,6 +962,24 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
         _revoque_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/assistant/modeles"): Cas(
+        lambda _: "/api/v1/assistant/modeles", _modeles_du_foyer("equilibre"), _modeles_du_foyer("equilibre")
+    ),
+    ("PUT", "/api/v1/assistant/modeles"): Cas(
+        lambda _: "/api/v1/assistant/modeles",
+        _modeles_du_foyer("econome"),
+        _modeles_du_foyer("econome"),
+        lambda _: {"preset": "econome"},
+    ),
+    ("PUT", "/api/v1/assistant/modeles/{task}"): Cas(
+        lambda _: "/api/v1/assistant/modeles/aider",
+        _modeles_du_foyer("equilibre"),
+        _modeles_du_foyer("equilibre"),
+        lambda _: {"first": None},
+    ),
+    ("GET", "/api/v1/assistant/services"): Cas(
+        lambda _: "/api/v1/assistant/services", _services_des_donnees, _services_des_donnees
     ),
 }
 

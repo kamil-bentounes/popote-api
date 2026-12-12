@@ -8,6 +8,7 @@ from fastapi import APIRouter
 
 from popote_api.api import (
     appareils,
+    assistant,
     budget_banque,
     budget_banque_choix,
     budget_etat,
@@ -57,6 +58,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_des_defis,
     cles.routeur_des_cles,
     cles.routeur_de_gestion,
+    assistant.router,
 )
 
 

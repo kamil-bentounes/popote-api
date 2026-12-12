@@ -18,6 +18,7 @@ from pydantic import (
     Field,
     NonNegativeFloat,
     NonNegativeInt,
+    PositiveFloat,
     PositiveInt,
     StringConstraints,
     model_validator,
@@ -115,6 +116,8 @@ class Limit(_Closed):
 
 
 class Provider(_Closed):
+    # Le nom que l'écran montre : aucun nom de fournisseur n'est écrit dans le code.
+    label: str
     location: str
     keeps: str
     trains: bool
@@ -126,6 +129,11 @@ class Provider(_Closed):
     dated_classes: dict[DataClass, DatedSetting] = Field(default_factory=dict)
     # Les limites partagées par tous les maillons du palier (le pool de neurones de Cloudflare).
     limits: tuple[Limit, ...] = ()
+
+    @property
+    def dormant(self) -> bool:
+        """Inactif sans ligne datée qui l'ouvre : aucun de ses maillons ne sert."""
+        return not self.active and self.activated_by is None
 
 
 class Model(_Closed):
@@ -176,6 +184,15 @@ class Variant(_Closed):
     required_capabilities: frozenset[Capability]
 
 
+class Estimate(_Closed):
+    """Un appel ordinaire de la tâche et leur nombre par jour pour un foyer : le coût annoncé à l'écran."""
+
+    calls_per_day: PositiveFloat
+    input_tokens: PositiveInt
+    output_tokens: PositiveInt
+    thinking_tokens: NonNegativeInt = 0
+
+
 class Task(_Closed):
     data_class: DataClass
     # Une tâche d'exactitude ne se sert jamais en mode réduit.
@@ -190,6 +207,7 @@ class Task(_Closed):
     target_cost_microusd: NonNegativeInt
     result_cache: bool
     variants: dict[Name, Variant] = Field(default_factory=dict)
+    estimate: Estimate | None = None
 
 
 class Admission(_Closed):
@@ -215,7 +233,9 @@ class PresetChoice(_Closed):
 
 
 class Preset(_Closed):
-    tasks: dict[Name, PresetChoice]
+    # Le gratuit avant le payant même en mode réduit : le routeur ordonne d'abord par le prix.
+    paid_last: bool = False
+    tasks: dict[Name, PresetChoice] = Field(default_factory=dict)
 
 
 class Caps(_Closed):
@@ -245,6 +265,28 @@ class LlmConfig(_Closed):
     def admitted_chain(self, task: str) -> tuple[ChainEntry, ...]:
         """Les maillons admis par un rapport, dans l'ordre ; un maillon pas encore admis est écarté."""
         return tuple(entry for entry in self.chains.get(task, ()) if entry.admission is not None)
+
+    def is_reduced(self, task_name: str, entry: ChainEntry) -> bool:
+        """Sous le niveau de la tâche : admis `reduit`, ou une variante privée d'une capacité de la tâche."""
+        task = self.tasks[task_name]
+        variant = task.variants[entry.variant] if entry.variant is not None else None
+        return (entry.admission is not None and entry.admission.level == AdmissionLevel.REDUCED) or (
+            variant is not None and not task.required_capabilities <= variant.required_capabilities
+        )
+
+    def selectable_chain(self, task_name: str) -> tuple[ChainEntry, ...]:
+        """Les maillons admis qui peuvent servir la tâche quel que soit l'appel : appelés sans attendre (pas
+        en lot), d'un palier qui peut s'ouvrir, à son niveau si elle exige l'exactitude. La capacité et le
+        droit sur la donnée de la tâche, la validation les garantit à chaque maillon de sa chaîne ; le routeur
+        y ajoute ce que l'appel demande."""
+        task = self.tasks[task_name]
+        return tuple(
+            entry
+            for entry in self.admitted_chain(task_name)
+            if not entry.batch
+            and not self.providers[ProviderTier(tier_of(entry.link))].dormant
+            and not (task.exactness and self.is_reduced(task_name, entry))
+        )
 
     @model_validator(mode="after")
     def _check(self) -> Self:

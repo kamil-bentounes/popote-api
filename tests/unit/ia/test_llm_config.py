@@ -29,6 +29,7 @@ def fournisseur(
     classes: list[str], *, entraine: bool = False, datees: dict[str, str] | None = None
 ) -> dict[str, Any]:
     return {
+        "label": "Un fournisseur",
         "location": "n'importe quel pays",
         "keeps": "rien",
         "trains": entraine,
