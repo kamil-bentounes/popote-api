@@ -1,4 +1,6 @@
-"""Les corps du rangement des opérations du joint : la liste, les choix, l'étiquette, « Tout valider »."""
+"""Les corps du rangement des opérations du joint : la liste, les choix, l'étiquette, « C'est le tien ? »,
+« Tout valider ».
+"""
 
 from datetime import datetime
 from typing import Annotated, Literal, Self
@@ -32,6 +34,14 @@ class Etiquette(Sortie):
     seat_name: str | None
 
 
+class ReponseDeVirement(Sortie):
+    """Une réponse à « C'est le tien ? », ou la correction du virement d'un crédit : qui, et quand."""
+
+    person: PersonneNommee
+    seat_id: UUID | None = Field(description="La place dont c'est le virement ; nulle : « pas le mien ».")
+    answered_at: datetime
+
+
 class Operation(Sortie):
     id: UUID
     version: int = Field(description='La version, pour `If-Match: "v<version>"`.')
@@ -59,6 +69,9 @@ class Operation(Sortie):
     )
     validated_at: datetime | None
     validated_by: PersonneNommee | None
+    transfer_answers: list[ReponseDeVirement] = Field(
+        description="Pour un crédit : les réponses à « C'est le tien ? » et les corrections de son virement."
+    )
 
 
 class ProblemeOperationPerimee(ProblemDetails, Sortie):
@@ -106,6 +119,20 @@ class ReponseAuDoublePaiement(Entree):
 class EtiquettePosee(Sortie):
     operation: Operation
     retained_rule: RegleRetenue | None = Field(description="La règle retenue ; nulle sans `remember_rule`.")
+
+
+class AttributionDeVirement(Entree):
+    seat_id: UUID | None = Field(description="Sa propre place : « le mien » ; nulle : « pas le mien ».")
+
+
+class VirementAttribue(Sortie):
+    outcome: Literal["attributed", "waiting", "contested"] = Field(
+        description=(
+            "`attributed` : les réponses s'accordent, le crédit est le virement d'une place ; `waiting` : "
+            "l'autre n'a pas répondu ; `contested` : les réponses se contredisent, la question reste."
+        )
+    )
+    operation: Operation
 
 
 class ChoixDEtiquettes(Sortie):
