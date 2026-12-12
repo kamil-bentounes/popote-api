@@ -1787,7 +1787,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
 
-### 4.37 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
+### 4.38 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
 
 - **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
   chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
@@ -1800,7 +1800,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
 
-### 4.38 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+### 4.39 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
 
 - **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
   davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
@@ -1813,11 +1813,11 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
   écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
   `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
-- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.37) quand Auth est en panne ; « Mains libres »
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
 
-### 4.39 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
+### 4.40 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
 
 - **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
   du foyer (`household_id = current_household()`, forcée). Les quatre écritures sont `security definer`, tiennent le foyer de
@@ -1843,7 +1843,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
-### 4.41 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+### 4.42 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
   politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
@@ -1870,11 +1870,11 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
 
-### 4.42 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
+### 4.43 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
 
 - **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings` et
   `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y compris pour qui vient de le quitter) et
-  n'appellent que les fonctions de 0294 (§ 4.41) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
+  n'appellent que les fonctions de 0294 (§ 4.42) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
   un champ de plus est un `422`. La matrice d'autorisation couvre les quatre routes : l'autre foyer lit un résumé vide, `404` pour
   ma chose et pour mon oubli.
 - **Le genre est une liste fermée côté API** : un genre que l'API ne décrit pas est `404 genre_inconnu` avant la base, et n'apparaît
@@ -1883,7 +1883,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Le curseur** est celui des autres listes (`pagination.py`) : lié à son genre (un curseur d'un autre genre rend
   `400 curseur_invalide`), sa clé bornée à 200 caractères par la base ; la base ne fait que comparer la clé, jamais l'exécuter.
 - **Oublier** exige `Idempotency-Key` (`RouteIdempotente`) : le double appui n'oublie qu'une fois, et le rejeu tardif est reconnu
-  au-delà des 15 s de l'instantané (§ 4.41). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
+  au-delà des 15 s de l'instantané (§ 4.42). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
 - **Annuler** n'a pas de clé : l'effet est idempotent (un oubli déjà annulé rend encore `204` tant que son instantané vit).
   L'oubli d'une autre personne, même du foyer, est `404 oubli_introuvable`, comme un oubli inconnu.
 - **Ce qui est rendu tel quel** : les noms de produits et de magasins sont du texte du foyer, jamais interprété ; le front les
