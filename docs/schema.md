@@ -19,6 +19,16 @@ congélateur, mais elle ne s'applique plus que faute de mieux : une date donnée
 l'insertion — celle imprimée sur un emballage — est respectée (0047). Elle était
 écrasée en silence.
 
+Depuis 0270, une part se compte en **jours de Paris**, jamais en heures : `due_on`
+est le jour AVANT lequel elle se mange (exclu) — cuisson + 4 au frigo, mise au
+froid + 90 au congélateur, sortie (`taken_out_on`) + 2 ; une date donnée est
+inclusive (« jusqu'au 20/11 » : `due_on` 21/11). Les durées vivent dans
+`private.durees_de_garde()` et nulle part ailleurs. `cooked_on`, `dish_id` (les
+parts d'une même cuisson), `discarded_at` et `state_before_discard` sont posés par
+les déclencheurs ; `version` monte d'un à chaque changement de la ligne, jamais
+écrite par un client ; `reservation_seq` monte quand la part est posée sur une
+case ou la quitte. `expires_at` reste celui de l'ancienne appli.
+
 `recipe_nutrition` fait exception à la traçabilité : elle n'a ni
 `edited_by_household_id` ni garde de classe B, donc une correction des macros du
 catalogue mutualisé y reste anonyme (0039).
@@ -43,6 +53,18 @@ caractères au plus) : la photo du site, en lien, écrite par le rôle de servic
 même sur les recettes du catalogue (`tg_recipe_source`) : le crawler de photos se fie à
 `source_url`, la changer ferait écrire par le service la photo de la page de son choix.
 Une recette de foyer garde sa source modifiable par son foyer.
+
+Les colonnes du monde Cuisiner (0260), toutes nulles ou à défaut : l'appli en ligne
+écrit sans les connaître. `recipe_ingredient.state` (`recognized` · `to_confirm` ·
+`how_much` · `seasoning` · `no_quantity` · `not_recognized`) et `container_g` (le poids
+d'un contenant écrit par la recette, `> 0`) ; `recipe_step.scale_rule` (`linear` ·
+`sqrt` · `fixed`), `chained`, `needs_check`, `time_origin` (`written` · `estimated` ·
+`said` · `learned`), `food_id` et `cut` (ce que l'étape découpe : nuls, pas de fusion) ;
+`recipe.servings_origin` (`written` · `assumed`). Sur les recettes déjà là elles restent
+nulles, et `domain/recipes` les dérive à la lecture (`grams_reference` et `confidence`,
+`load_type`, `duration_source`) : `tg_class_b_guard` refuserait un rattrapage des lignes
+sûres. `recipe.version` sert l'`ETag` de la fiche et l'`If-Match` qui la corrige ; seuls
+les déclencheurs l'écrivent (voir ci-dessous).
 | **C — foyer** | RLS stricte, trois formes de prédicat. | `household`, `user_profile`, `nutrition_target`, `invitation`, `llm_usage`, `foyer_ami`, `session_convive` + les 18 tables du lot 1 et les 6 des lots 0c et 5 (ci-dessous) |
 
 Deux tables ouvrent une brèche *nommée* dans la classe C, et une seule à la fois :
@@ -132,6 +154,9 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_derive_household` | Générique. Dérive `household_id` du parent (`TG_ARGV`) : RLS empêche d'écrire au nom d'un autre foyer, pas de s'accrocher à SON cycle. |
 | `tg_portion_peremption` | Pose `expires_at` selon le lieu : frigo 4 j, congélateur 90 j, décongelée **24 h**. Sortir du congélateur *est* une décongélation. |
 | `tg_portion_journal` | `AFTER` : écrit `portion_event`. Le journal n'a ni `INSERT`, ni `UPDATE`, ni `DELETE` pour personne. |
+| `private.tg_portion_a_avant_le_donnee`, `private.tg_portion_z_avant_le`, `private.tg_portion_zz_version` | 0270, `SECURITY DEFINER` (l'ancienne appli écrit `portion` en `authenticated`, à qui `private` est fermé), fermés à tout rôle. L'ordre des noms est l'ordre d'exécution : la date **donnée** à l'insertion est retenue avant que `tg_portion_peremption` ne comble `expires_at` ; puis les jours, le plat, la sortie et le jet ; puis la version, sur la ligne finie. Ne lèvent jamais, ne prennent aucun verrou. |
+| `private.jour_de_paris`, `durees_de_garde`, `jour_limite`, `plat_par_defaut` | 0270, fermés à tout rôle : les règles des jours d'une part, une seule définition. |
+| `private.cuisson_acceptable(p_cooked_on)`, `private.congelabilite_du_plat(p_recipe, p_cooked_on, p_today)`, `private.recette_se_congele(p_recipe)` | 0270, fermés à tout rôle : les gardes de « Tout ranger » (Cuisiner). « Cuit le » au plus 3 jours en arrière ; « Congeler » jusqu'à la cuisson + 2 jours (`yes`, `no`, `check` : la recette ne dit pas, ou pas de recette). |
 | `tg_shopping_check` / `tg_shopping_check_apres` | Cocher = rang + ordre des rayons appris + entrée à l'inventaire + habitude retenue. **En base**, parce que deux téléphones cochent la même liste. Pas d’entrée à l’inventaire pour le non-alimentaire : rayons Entretien et Hygiène (0117) ; « Autre », rayon par défaut des libellés inconnus, se range. Pas de fusion avec une ligne de stock existante : décocher défait exactement ce que cocher a fait, par `shopping_item_id`. |
 | `tg_session_task_duree` / `_mesure` | La durée réelle est mesurée entre « je prends » et « c'est fait », jamais demandée. Alimente `duration_observation`. |
 | `tg_meal_slot_consomme` | Une case passée à « mangé » consomme sa barquette. |
@@ -139,6 +164,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
+| `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
 | `recettes_faisables()` | `STABLE`, `SECURITY INVOKER`, ids **triés** (`order by r.id`). Les recettes planifiables dont tous les ingrédients reconnus sont au placard du foyer, et qui en ont au moins un. La RLS de `recipe` et de `stock_item` s'applique telle quelle. `authenticated` seul (`revoke … from public, anon`). Voir [`api.md`](api.md) |
 | `tg_receipt_line_apprend` | `AFTER INSERT` sur `receipt_line` : apprend le prix (ramené au kilo ou au litre, **médiane mobile**) et reporte `paid_price_eur`. ⚠️ `SECURITY DEFINER`, donc il **vérifie lui-même** le foyer de l'article et du magasin — la RLS ne le protège pas. |
 | `tg_pesee_apprend` | `AFTER INSERT/UPDATE/DELETE` sur `weighing` : rejette les aberrantes hors `[0,4× ; 2,5×]` la référence, retient la **médiane**, active à 3 observations (5 sans référence). Repart des observations à chaque fois — une médiane incrémentale serait fausse dès la première suppression. |
@@ -461,7 +487,7 @@ publiques pour `popote_api` seul (`cree_un_defi_anonyme`, `consomme_un_defi_anon
 `p_now` et `private.purge_defis_anonymes` dans `private` (pg_cron `webauthn-defis-anonymes-purge`, chaque heure). Objets neufs, trois `CHECK` élargis, une colonne nulle : compatible avec
 l'appli en ligne. Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.17.
 
-## Le Budget neuf (migrations 0156 à 0159, 0162, 0163, 0165, 0166, 0169, 0170, 0178)
+## Le Budget neuf (migrations 0156 à 0159, 0162, 0163, 0165, 0166, 0169, 0170, 0178, 0224)
 
 Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (qui reste jusqu'à la bascule).
 
@@ -495,6 +521,8 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **Les gestes sur un virement** (0178, voie Cœur C7a) : `public.budget_annonce_le_virement(p_transfer, p_version)` (« C'est fait » : `announced_at`, seulement la personne de la place, refusée si sa part n'est pas acceptée, si le virement est reçu ou si la version est périmée ; rejouée : `outcome: already_done`), `public.budget_retire_l_annonce(p_transfer, p_version)` (« Pas encore fait » : tant que rien n'est reçu) et `public.budget_rappelle_le_virement(p_transfer)` (« Lui rappeler » : le virement de l'autre, un par jour de Paris, écrit `nudged_on`). `announced_at` ne s'écrit que sous le réglage `annonce` ; un rappel ne change pas la `version` du virement (`budget_transfer_rappel`, qui défait le compte de `budget_transfer_garde`). Chaque réponse rend le virement tel que B1 le lit (`private.budget_virement_lu`). Le rappel n'envoie pas encore de notification : C11d l'ajoute dans la même fonction. La reconnaissance d'un crédit du compte joint (C7b) attend la table des opérations.
 
+**La reprise de l'ancien budget** (0224, voie Cœur C13, décision D13) : `public.budget_reprend_l_ancien()` pose dans le brouillon du foyer de l'appelant ce que l'ancien budget savait : le dernier revenu daté de chaque membre (sur une place qui n'en a pas), la règle de partage (`prorata` → `income`, `moitie` → `half`, si le brouillon n'en a pas) et les charges non archivées et pas finies (deux participants ou plus : à deux ; un seul : à sa place ; `au_fil` : un poste ; la catégorie devient un thème par `private.budget_theme_de_l_ancien`). Rejouée, elle ne double rien (une charge déjà là, même portée, même place, même nom comparable, est comptée `already_there`) ; un budget posé est refusé (`plan_non_modifiable`). Les anciennes tables ne sont que lues. L'ancien modèle n'a pas d'échéance : `budget_charge_echeance` permet désormais une charge non mensuelle sans `due_month`, mais seulement au brouillon (déclencheur `budget_charge_echeance_du_brouillon`), le plan n'en sort pas tant qu'il en reste une (`budget_plan_echeances`), et `private.budget_ce_qui_manque` rend `echeance_manquante` : la personne la donne par la correction de la charge. Le script de bascule : `ops/reprend_l_ancien_budget.py` (`docs/exploitation.md` § 11).
+
 **L'état du Budget** (0169, voie Cœur C5) : `public.budget_etat()` rend en un appel tout ce que l'écran Budget lit (B1) : le plan, ma part à confirmer, la proposition à accepter, la bulle, « pour finir le mois », les virements du mois et du suivant, le calendrier du 29, les postes, les charges fixes, la tuile. Elle ouvre le mois courant s'il ne l'est pas (la première lecture du mois écrit, les suivantes non) et prépare le mois suivant si le calendrier a manqué le jour de préparation. Le calcul est fait une fois par `private.budget_etat_calcule` (stable), qui ne trie rien : la bulle (`private.budget_la_bulle`) et la tuile (`private.budget_la_tuile`, dix états) sont des fonctions pures sur des faits. `private.etat_monde_budget(p_person, p_household, p_now, p_day, p_meal)` (I6) rend la tuile seule, en lecture seule : un mois pas encore ouvert se lit dans la prévision, jamais dans une ligne de mois. Six crochets neutres, que les tâches qui possèdent les tables remplacent par `create or replace` à signature et forme égales : `budget_etat_banque` (K3, K5), `budget_etat_operations` (C6), `budget_etat_avances` (C8), `budget_etat_du_point` (C9), `budget_etat_du_reste` (C16), `budget_etat_du_perso` (C15a). L'acceptation d'office d'un changement du plan compare aussi, sur douze mois, le manque d'échéance de l'autre place (`private.budget_change_l_autre`).
 
 ## Les notifications push (migrations 0179 et suivantes)
@@ -506,3 +534,34 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 **La file d'envoi** (0190, plan push N3a) : `push_outbox` : une ligne par abonné et par notification, écrite par `private.met_en_file_push` DANS la transaction de l'effet (une annulation n'en laisse aucune), sans aucun contenu (`kind`, `dedupe_key`, `state`, des instants, `attempts` : le texte est rédigé par le code à l'envoi). La clé étrangère composite `(subscription_id, person_id)` interdit d'appliquer les réglages d'une personne à l'adresse d'une autre ; supprimer l'abonnement emporte ses lignes. Une ligne par abonné actif (session non échue) ; durée de vie 60 s à 24 h ; la même `(abonné, type, clé)` ne s'écrit qu'une fois. `private.cle_du_jour()` est la clé d'un jour **de Paris** (« une notification par jour au plus ») et `private.push_deja_du_jour` dit si c'est déjà fait. `push_essai` garde les essais (5 par heure glissante, `met_en_file_mon_essai_push`, `introuvable`, `quota` + `retry_after_s`) hors de la file : se désabonner puis se réabonner ne remet pas le compteur à zéro. `met_en_file_une_notification` est la porte de `popote_api` seul ; `private.met_en_file_push` n'est ouverte à aucun rôle d'API. `private.efface_les_donnees_push` efface aussi les essais. La prise, le classement et la purge : voir ci-dessous.
 
 **La prise et la purge** (0191, plan push N3b) : `prend_les_pushs(limite)` (`popote_api` seul, **seule fonction qui rend une adresse**) abandonne les lignes dont l'échéance est passée, écarte (`dropped`) celles dont la session de l'abonné n'est plus active, puis prend les échues sans attendre celles qu'un autre travailleur tient (`skip locked`) : `sending`, un essai de plus, deux minutes pour répondre ; une prise expirée est reprise, sauf à la douzième prise (abandonnée : une ligne qui fait tomber le travailleur ne tourne pas jusqu'à son échéance). Elle rend l'adresse, les clés, les réglages de la personne par monde (`{monde: bool}`) et `ttl_restant_s` (au moins 1) : l'en-tête `TTL` d'une reprise est le temps restant. `classe_le_push(id, essai, état, statut, retry_after_s)` (`essai` est le numéro d'essai rendu par la prise : une prise qu'une autre a reprise depuis rend `perimee` et ne touche rien ; même règle pour `rend_le_push(id, essai)` et `differe_le_push(id, essai, instant)`) : `sent`, `retry` (60, 300, 1800, 7200 s selon l'essai, au moins ce que le service demande, 86 400 s au plus ; `abandoned` si l'échéance ne le permet plus), `abandoned`, `dropped` ; une ligne déjà classée ne bouge plus. `rend_le_push` rend l'essai d'une ligne prise mais non commencée, `differe_le_push` la repousse (heures calmes : l'échéance suit le même décalage, 7 jours d'ici au plus et jamais plus de 7 jours après la création ; une ligne échue n'est pas reportée), `efface_l_abonnement_push` retire un abonnement que le service a refusé. `push_en_retard()` : `due`, `overdue` (plus de 5 minutes), `abandoned_24h`, `dropped_24h`. La colonne `ended_at` dit quand une ligne est devenue terminale (contrainte : posée si et seulement si l'état est terminal). `private.purge_push_outbox()` (nuit, 03 h 41 UTC, `pg_cron` si présent) : `sent` 3 jours, `abandoned` et `dropped` 30 jours, essais 1 jour, abonnements dont la session est échue.
+
+## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
+
+| Objet | Ce qu'il porte |
+|---|---|
+| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
+| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`. Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
+| `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
+
+**RLS par personne** (données de santé au sens large) : la personne lit ses saisies et leurs lignes, l'autre membre du foyer
+rien. `authenticated` n'a que `select` ; aucun rôle n'écrit : les fonctions `security definer` des écritures (A7, A8) seules.
+Les gardes tiennent quel que soit le rôle (`42501`) : l'identité d'une saisie est figée ; la fonction d'écriture la finalise tant
+que `finalisee` est faux, puis tout est figé (une part qui disparaît met seulement sa colonne à nul) ; l'annulation ne se pose
+qu'une fois, sur une saisie finalisée, avec `version + 1`. Une ligne ne porte qu'un extra de la case de sa saisie (`23514`).
+`export_my_data()` rend les saisies de la personne avec leurs lignes (`meal_entries`). Retour arrière : en tête de la migration.
+**0243** greffe la même section sur la copie de départ (`private.export_de_la_personne`, section `meal_entry`) : les saisies
+partent avec le profil.
+
+## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
+
+Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `journee_de(p_person, p_day)` | La règle R10 de l'ancienne appli à l'identique : sur les cases de la personne, la barquette si la case est `mange`, plus les extras notés (`planifie` faux) ou ceux d'une case `mange`. `energy` et `protein` arrondis une seule fois (demi vers le haut), les sommes exactes, et l'objectif courant de la personne (`goals_set` faux et objectifs nuls sans objectif). Une journée vide vaut 0. |
+| `serie_de(p_person, p_day)` | `days` : les jours d'affilée où la personne a au moins une case `mange`, jusqu'à aujourd'hui, ou jusqu'à hier si aujourd'hui n'en a pas encore ; lecture bornée à 366 jours. `counts_today` : aujourd'hui en fait partie. |
+| `moment_du_repas(p_day, p_meal)` | L'heure du repas à Paris (déjeuner 12 h, dîner 19 h), heure d'été comprise ; nul pour un autre repas. |
+
+`journee_de` et `serie_de` ne rendent **aucune ligne** pour une autre personne que `auth.uid()` ni sans personne connectée, et
+ne lisent que le foyer courant (comme la RLS de l'ancienne appli). Le filtre est écrit dans la fonction : la composition les
+appelle en propriétaire, qui passe outre la RLS. Retour arrière : en tête de la migration.

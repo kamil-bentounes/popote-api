@@ -24,6 +24,10 @@ dependencies = [
   "google-genai==2.33.0",
   "groq==1.7.0",
   "cloudflare==5.9.0",
+  # Les photos d'une recette : décodées en mémoire, ré-encodées en JPEG sans leurs métadonnées.
+  "pillow==13.0.0",
+  # Le corps multipart de ces photos, lu par flux dans des tampons en mémoire (jamais `UploadFile`).
+  "python-multipart==0.0.32",
   "pyyaml==6.0.3",
 ]
 
