@@ -397,6 +397,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # Apprendre un aliment (0240).
     "public.apprend_un_aliment(uuid, text, text, numeric, numeric, numeric, numeric, numeric, numeric, text,"
     " text)": {"authenticated"},
+    # Les habitudes (0241).
+    "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

@@ -353,7 +353,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   prénom sort, dans `meal_row.other_ate_planned`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
-  au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
+  au plus ; `habit_id`, une habitude de la personne (`422 donnees_invalides` sinon, 0241), compte un usage quand le repas est noté.
+  Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
   contrôle hors du libellé libre aussi (la base rend en `500` un `\u0000` dans du JSON) ; le libellé libre en est nettoyé. Les valeurs
   d'un aliment sont calculées par la base. `201` + `Location` au premier envoi ; `200` au rejeu de l'`id` ou quand tout est déjà noté
   (`entry: null`). `patch` est le morceau d'« Aujourd'hui » du repas **courant** (`meal_row`, `journey`, `streak`, `chore`,
