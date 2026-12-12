@@ -28,8 +28,8 @@
 --   delete from private.push_registre_sql where kind = 'day_reminder';
 --   create or replace private.borne_les_parametres_push(jsonb) avec le corps de 0297 ;
 --   drop function private.planifie_la_relance_des_journees(timestamptz), private.envoi_de_la_relance(timestamptz),
---     private.parametres_relance_des_journees(uuid, text), private.condition_relance_des_journees(uuid, text),
---     private.jour_de_la_cle(text), private.jours_vides(uuid, date);
+--     private.push_parametres_relance_des_journees(uuid, text),
+--     private.push_condition_relance_des_journees(uuid, text), private.jour_de_la_cle(text), private.jours_vides(uuid, date);
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '5s';
 set local statement_timeout = '30s';
@@ -64,13 +64,13 @@ language sql stable set search_path = '' as $$
      and pg_catalog.pg_input_is_valid(pg_catalog.substr(p_dedupe_key, 6), 'date');
 $$;
 
-create function private.condition_relance_des_journees(p_person uuid, p_dedupe_key text) returns boolean
+create function private.push_condition_relance_des_journees(p_person uuid, p_dedupe_key text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from private.jours_vides(p_person, private.jour_de_la_cle(p_dedupe_key)));
 $$;
 
 -- Le prénom est rendu brut : la borne (0297) le coupe au premier mot, à 40 signes.
-create function private.parametres_relance_des_journees(p_person uuid, p_dedupe_key text) returns jsonb
+create function private.push_parametres_relance_des_journees(p_person uuid, p_dedupe_key text) returns jsonb
 language sql stable security definer set search_path = '' as $$
   select pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
            'prenom', (select p.display_name from public.user_profile p where p.id = p_person),
@@ -141,12 +141,12 @@ begin
 end $$;
 
 revoke all on function private.jours_vides(uuid, date), private.jour_de_la_cle(text),
-  private.condition_relance_des_journees(uuid, text), private.parametres_relance_des_journees(uuid, text),
+  private.push_condition_relance_des_journees(uuid, text), private.push_parametres_relance_des_journees(uuid, text),
   private.envoi_de_la_relance(timestamptz), private.planifie_la_relance_des_journees(timestamptz)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
 
 insert into private.push_registre_sql (kind, condition_fn, parametres_fn)
-values ('day_reminder', 'private.condition_relance_des_journees', 'private.parametres_relance_des_journees');
+values ('day_reminder', 'private.push_condition_relance_des_journees', 'private.push_parametres_relance_des_journees');
 
 /* Planification gardée comme 0191 : sans `pg_cron`, la migration passe et un avertissement le dit. */
 do $$

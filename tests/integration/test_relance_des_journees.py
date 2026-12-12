@@ -341,7 +341,10 @@ def test_la_relance_est_inscrite_avec_sa_condition_et_ses_parametres(essai: psyc
         "select condition_fn, parametres_fn from private.push_registre_sql where kind = %s", (RELANCE,)
     ).fetchone()
 
-    assert ligne == ("private.condition_relance_des_journees", "private.parametres_relance_des_journees")
+    assert ligne == (
+        "private.push_condition_relance_des_journees",
+        "private.push_parametres_relance_des_journees",
+    )
 
 
 def test_la_condition_tombe_des_que_le_dernier_jour_vide_est_note(
