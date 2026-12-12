@@ -17530,6 +17530,18 @@
               "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
               "title": "If-Match"
             }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
           }
         ],
         "requestBody": {

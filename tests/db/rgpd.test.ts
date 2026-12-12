@@ -82,6 +82,9 @@ describe('RGPD', () => {
       budget_advance: 'budget_advances',
       // Les points du mois (0214)
       budget_review: 'budget_reviews',
+      // Ce que le foyer garde de ses recettes (0261)
+      recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
+      household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
     }
