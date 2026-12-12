@@ -33,6 +33,7 @@ from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, R
 # Les routes de chaque domaine, ajoutées au fil des étapes ; lue à la construction de l'application.
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
+    moi.routeur_du_prenom,
     aujourdhui.router,
     repas.router,
     foyer.router,
