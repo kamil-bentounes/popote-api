@@ -144,6 +144,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
     (
+        "budget_label_rule",
+        "owner_person_id",
+    ): "règle perso qui range les opérations de son compte perso : effacée au départ (D44), jamais copiée",
+    (
         "budget_advance",
         "payer_seat_id",
     ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"

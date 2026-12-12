@@ -7,8 +7,10 @@ opérations sont écrites telles qu'une lecture du joint les aurait classées (l
 
 import logging
 from dataclasses import dataclass
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from _budget_http import INJECTION, Acteur, Monde
@@ -141,7 +143,7 @@ async def test_la_liste_rend_les_operations_du_joint_la_plus_recente_d_abord(foy
         valideur=monde.lea,
     )
     foyer.operation("2026-10-30", -1000, "HISTORIQUE", etat="history")
-    foyer.operation("2026-12-04", -700, "CB PERSO", titulaire=monde.sam)
+    foyer.operation("2026-12-04", -700, "CB PERSO DE LEA", titulaire=monde.lea)
     foyer.operation("2026-12-05", -800, "CB EVE", foyer=_foyer_de(monde, monde.eve))
 
     tout = await monde.sam.lit(OPERATIONS)
@@ -167,6 +169,8 @@ async def test_la_liste_rend_les_operations_du_joint_la_plus_recente_d_abord(foy
         "question": None,
         "validated_at": validee["validated_at"],
         "validated_by": {"first_name": "Léa", "is_me": False},
+        "scope": "household",
+        "owner": None,
         "transfer_answers": [],
     }  # fmt: skip
     a_dire = tout.json()["items"][0]
@@ -390,9 +394,8 @@ async def test_une_operation_d_ailleurs_ne_se_corrige_pas(foyer: Foyer) -> None:
     monde = foyer.monde
     await monde.eve.brouillon()
     d_eve = foyer.operation("2026-12-01", -800, "CB", foyer=_foyer_de(monde, monde.eve))
-    perso = foyer.operation("2026-12-01", -800, "CB", titulaire=monde.sam)
     historique = foyer.operation("2026-10-01", -800, "CB", etat="history")
-    for operation in (d_eve, perso, historique, uuid4()):
+    for operation in (d_eve, historique, uuid4()):
         reponse = await monde.sam.ecrit(
             "PATCH",
             f"{OPERATIONS}/{operation}",
@@ -400,7 +403,7 @@ async def test_une_operation_d_ailleurs_ne_se_corrige_pas(foyer: Foyer) -> None:
             **si_match(1),
         )
         assert (reponse.status_code, reponse.json()["code"]) == (404, "operation_introuvable")
-    assert (foyer.version(d_eve), foyer.version(perso), foyer.version(historique)) == (1, 1, 1)
+    assert (foyer.version(d_eve), foyer.version(historique)) == (1, 1)
 
 
 async def test_cinq_cents_regles_retenues_refusent_d_en_retenir_une_de_plus(foyer: Foyer) -> None:
@@ -594,3 +597,155 @@ async def test_valider_ne_touche_pas_aux_operations_d_un_autre_foyer(foyer: Foye
     reponse = await monde.sam.ecrit("POST", VALIDATIONS, {"operations": [{"id": str(d_eve), "version": 1}]})
     assert reponse.json()["results"] == [{"id": str(d_eve), "result": "not_found", "version": None}]
     assert foyer.version(d_eve) == 1
+
+
+# ── Le perso (C15a) ───────────────────────────────────────────────────────────────────────────────────
+
+
+def _charge_a_moi(monde: Monde, foyer: UUID, place: UUID, libelle: str, nature: str) -> UUID:
+    ligne = monde.fabrique.admin.execute(
+        "insert into public.budget_charge (id, household_id, scope, owner_seat_id, label, theme,"
+        " amount_cents, period, nature, natural_key)"
+        " values (gen_random_uuid(), %s, 'seat', %s, %s, 4, 2990, 'month', %s, %s)"
+        " returning id",
+        (foyer, place, libelle, nature, libelle.lower()),
+    ).fetchone()
+    assert ligne is not None
+    return ligne[0]  # type: ignore[no-any-return]
+
+
+def _mois_courant() -> date:
+    return datetime.now(ZoneInfo("Europe/Paris")).date().replace(day=1)
+
+
+async def test_la_liste_rend_le_joint_et_mon_perso_et_celui_de_l_autre_sur_demande(foyer: Foyer) -> None:
+    monde = foyer.monde
+    joint = foyer.operation("2026-12-01", -6900, "PRLV EDF", etat="proposed", genre="fixed", cible=foyer.edf)
+    a_sam = foyer.operation(
+        "2026-12-02", -1490, "CB ZARA", etat="proposed", genre="unplanned", titulaire=monde.sam
+    )
+    a_lea = foyer.operation("2026-12-03", -800, "CB FNAC", titulaire=monde.lea)
+
+    assert ids(await monde.sam.lit(OPERATIONS)) == [str(a_sam), str(joint)]
+    assert ids(await monde.sam.lit(f"{OPERATIONS}?status=to_sort")) == [str(a_sam), str(joint)]
+    assert ids(await monde.lea.lit(OPERATIONS)) == [str(a_lea), str(joint)]
+    assert ids(await monde.sam.lit(f"{OPERATIONS}?scope=household")) == [str(joint)]
+    assert ids(await monde.sam.lit(f"{OPERATIONS}?scope=personal")) == [str(a_sam)]
+    assert ids(await monde.sam.lit(f"{OPERATIONS}?scope=personal&owner=me")) == [str(a_sam)]
+    [de_lea] = (await monde.sam.lit(f"{OPERATIONS}?scope=personal&owner=partner")).json()["items"]
+    assert (de_lea["id"], de_lea["scope"], de_lea["owner"]) == (
+        str(a_lea),
+        "personal",
+        {"first_name": "Léa", "is_me": False},
+    )
+    [mienne, du_joint] = (await monde.sam.lit(OPERATIONS)).json()["items"]
+    assert (mienne["scope"], mienne["owner"], mienne["label"]["kind"]) == (
+        "personal",
+        {"first_name": "Sam", "is_me": True},
+        "unplanned",
+    )
+    assert (du_joint["scope"], du_joint["owner"]) == ("household", None)
+
+
+@pytest.mark.parametrize(
+    "requete", ["owner=partner", "owner=me", "scope=household&owner=partner", "scope=all"]
+)
+async def test_owner_ne_se_dit_que_d_un_perso(foyer: Foyer, requete: str) -> None:
+    reponse = await foyer.monde.sam.lit(f"{OPERATIONS}?{requete}")
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+
+
+async def test_ranger_son_perso_se_fait_dans_sa_liste_et_retient_une_regle_a_soi(foyer: Foyer) -> None:
+    monde = foyer.monde
+    restos = _charge_a_moi(monde, foyer.id, foyer.place_sam, "Mes restos", "post")
+    salle = _charge_a_moi(monde, foyer.id, foyer.place_sam, "Salle de sport", "fixed")
+    _charge_a_moi(monde, foyer.id, foyer.place_lea, "Restos", "post")
+    operation = foyer.operation("2026-12-02", -1490, "CB BURGER EXPRESS 0423", titulaire=monde.sam)
+
+    choix = await monde.sam.lit(f"{CHOIX}?operation_id={operation}")
+    assert choix.status_code == 200
+    assert [(c["kind"], c["charge_id"], c["charge_label"]) for c in choix.json()["choices"]] == [
+        ("post", str(restos), "Mes restos"), ("fixed", str(salle), "Salle de sport"),
+        ("unplanned", None, None), ("other", None, None),
+    ]  # fmt: skip
+    for etiquette in ({"kind": "post", "charge_id": str(foyer.courses)}, {"kind": "not_shared"}):
+        refus = await monde.sam.ecrit(
+            "PATCH", f"{OPERATIONS}/{operation}", {"label": etiquette, "remember_rule": True}, **si_match(1)
+        )
+        assert (refus.status_code, refus.json()["code"]) == (422, "etiquette_hors_liste")
+
+    reponse = await monde.sam.ecrit(
+        "PATCH",
+        f"{OPERATIONS}/{operation}",
+        {"label": {"kind": "post", "charge_id": str(restos)}, "remember_rule": True},
+        **si_match(1),
+    )
+    assert reponse.status_code == 200
+    assert reponse.headers["etag"] == '"v2"'
+    corps = reponse.json()
+    assert (corps["operation"]["scope"], corps["operation"]["label"]["charge_label"]) == (
+        "personal",
+        "Mes restos",
+    )
+    regle = corps["retained_rule"]
+    assert (regle["pattern"], regle["scope"], regle["target"]["charge_id"]) == (
+        "cb burger express",
+        "personal",
+        str(restos),
+    )
+    validation = await monde.sam.ecrit(
+        "POST", VALIDATIONS, {"operations": [{"id": str(operation), "version": 2}]}
+    )
+    assert validation.json()["results"] == [{"id": str(operation), "result": "validated", "version": 3}]
+
+
+async def test_l_autre_lit_mon_perso_sans_rien_y_toucher(foyer: Foyer) -> None:
+    monde = foyer.monde
+    operation = foyer.operation(
+        "2026-12-02", -1490, "CB ZARA", etat="proposed", genre="unplanned", titulaire=monde.sam
+    )
+
+    choix = await monde.lea.lit(f"{CHOIX}?operation_id={operation}")
+    assert (choix.status_code, choix.json()["code"]) == (403, "compte_d_un_autre")
+    etiquette = await monde.lea.ecrit(
+        "PATCH",
+        f"{OPERATIONS}/{operation}",
+        {"label": {"kind": "other"}, "remember_rule": True},
+        **si_match(1),
+    )
+    assert (etiquette.status_code, etiquette.json()["code"]) == (403, "compte_d_un_autre")
+    validation = await monde.lea.ecrit(
+        "POST", VALIDATIONS, {"operations": [{"id": str(operation), "version": 1}]}
+    )
+    assert validation.json()["results"] == [{"id": str(operation), "result": "forbidden", "version": None}]
+    assert foyer.version(operation) == 1
+    assert (await monde.lea.lit("/api/v1/budget/label-rules")).json()["items"] == []
+
+
+async def test_une_validee_du_perso_se_corrige_dans_le_mois_courant_seulement(foyer: Foyer) -> None:
+    monde = foyer.monde
+    courant = _mois_courant()
+    de_ce_mois = foyer.operation(
+        courant.isoformat(), -1490, "CB ZARA", etat="validated", genre="unplanned", valideur=monde.sam,
+        titulaire=monde.sam,
+    )  # fmt: skip
+    d_avant = foyer.operation(
+        (courant - timedelta(days=1)).isoformat(), -1490, "CB ZARA", etat="validated", genre="unplanned",
+        valideur=monde.sam, titulaire=monde.sam,
+    )  # fmt: skip
+    a_dire_d_avant = foyer.operation(
+        (courant - timedelta(days=1)).isoformat(), -800, "CB FNAC", titulaire=monde.sam
+    )
+    corps = {"label": {"kind": "other"}, "remember_rule": False}
+
+    ok = await monde.sam.ecrit("PATCH", f"{OPERATIONS}/{de_ce_mois}", corps, **si_match(1))
+    assert (ok.status_code, ok.json()["operation"]["status"]) == (200, "validated")
+    clos = await monde.sam.ecrit("PATCH", f"{OPERATIONS}/{d_avant}", corps, **si_match(1))
+    assert (clos.status_code, clos.json()["code"]) == (409, "mois_clos")
+    assert foyer.version(d_avant) == 1
+    rangee = await monde.sam.ecrit("PATCH", f"{OPERATIONS}/{a_dire_d_avant}", corps, **si_match(1))
+    assert rangee.status_code == 200
+    validation = await monde.sam.ecrit(
+        "POST", VALIDATIONS, {"operations": [{"id": str(a_dire_d_avant), "version": 2}]}
+    )
+    assert validation.json()["results"] == [{"id": str(a_dire_d_avant), "result": "validated", "version": 3}]

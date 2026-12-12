@@ -5,6 +5,11 @@ par un mot de son libellé ; (3) un virement attendu ; (4) le dictionnaire publi
 (5) « À toi de dire ». Un libellé est une donnée : il sert à comparer des mots, jamais à décider autre chose,
 jamais à être journalisé. Le sens compte (D31) : un poste ou une charge fixe ne rangent qu'un débit, un
 virement qu'un crédit.
+
+Un compte perso (D41) se classe par `classe_le_perso` : les mêmes étages sur les règles et les charges
+« à moi » de son titulaire ; un débit qu'aucune n'explique mais qui ressemble à une dépense du foyer reçoit
+la question « C'était pour le foyer ? » sans étiquette ; une enseigne du dictionnaire sans poste « à moi »
+est « Pas prévu ».
 """
 
 import re
@@ -27,8 +32,10 @@ _MOT: Final = re.compile(r"[a-z0-9]+")
 _DATE: Final = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?")
 _NOMBRE_LONG: Final = re.compile(r"\d{4,}")
 
-Genre = Literal["post", "fixed", "transfer", "advance_refund", "not_shared", "other"]
-Resultat = Literal["post", "fixed", "transfer", "advance_refund", "not_shared", "other", "to_tell"]
+Genre = Literal["post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other"]
+Resultat = Literal[
+    "post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other", "to_tell"
+]
 
 
 @dataclass(frozen=True)
@@ -70,10 +77,11 @@ class Classement:
     ref: UUID | None = None
     estimated: bool = False
     rule_id: UUID | None = None
-    question: Literal["whose_transfer"] | None = None
+    question: Literal["whose_transfer", "for_household"] | None = None
 
 
 A_TOI_DE_DIRE: Final = Classement("to_tell")
+POUR_LE_FOYER: Final = Classement("to_tell", question="for_household")
 
 
 def normalise(libelle: str) -> str:
@@ -199,3 +207,26 @@ def _par_le_dictionnaire(mots: list[str], charges: list[ChargeDuFoyer]) -> Class
     }
     meilleurs = [code for code, n in trouves.items() if n == max(trouves.values())]
     return Classement("post", postes[meilleurs[0]], estimated=True) if len(meilleurs) == 1 else None
+
+
+def classe_le_perso(
+    operation: Operation,
+    regles: list[Regle],
+    charges: list[ChargeDuFoyer],
+    regles_du_foyer: list[Regle],
+    charges_du_foyer: list[ChargeDuFoyer],
+) -> Classement:
+    """Propose l'étiquette d'une opération perso d'après les règles et les charges de son titulaire.
+
+    Celles du foyer ne sont lues que pour poser la question « C'était pour le foyer ? », jamais pour ranger.
+    """
+    propre = classe(operation, regles, charges, [])
+    if propre != A_TOI_DE_DIRE or operation.amount_cents >= 0:
+        return propre
+    vers_une_charge = [r for r in regles_du_foyer if r.target_kind in {"post", "fixed"}]
+    if classe(operation, vers_une_charge, charges_du_foyer, []).kind in {"post", "fixed"}:
+        return POUR_LE_FOYER
+    mots = normalise(operation.label).split()
+    if any(_contient(mots, e.split()) for enseignes in COMMERCANTS.values() for e in enseignes):
+        return Classement("unplanned", estimated=True)
+    return A_TOI_DE_DIRE

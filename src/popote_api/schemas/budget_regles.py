@@ -9,8 +9,9 @@ from pydantic import Field
 from popote_api.schemas.base import Sortie
 from popote_api.schemas.budget_etat import PersonneNommee
 
-GenreDeRegle = Literal["post", "fixed", "transfer", "advance_refund", "not_shared", "other"]
+GenreDeRegle = Literal["post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other"]
 OrigineDeRegle = Literal["history", "correction", "model"]
+Perimetre = Literal["household", "personal"]
 
 
 class CibleDeRegle(Sortie):
@@ -27,6 +28,9 @@ class RegleRetenue(Sortie):
         description="Le libellé normalisé : minuscules, sans accent, sans date ni référence."
     )
     target: CibleDeRegle
+    scope: Perimetre = Field(
+        description="`household` : elle range le joint ; `personal` : ton compte perso, et lui seul."
+    )
     source: OrigineDeRegle = Field(
         description="D'où vient la règle : l'historique, une correction, un modèle."
     )
