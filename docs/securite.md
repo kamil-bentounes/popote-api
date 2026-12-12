@@ -579,6 +579,34 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   d'origine copiées une fois dans le seau, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF
   ouvert). Cache côté navigateur par `ETag`, pas de cache disque dans le conteneur.
 
+### 6.3 Lecture du lien d'une recette
+
+Le lien vient d'une personne et le serveur va le lire : `infra/link_reading.py` ne doit jamais atteindre
+un réseau interne (API7).
+
+- **L'adresse, sans résolution** : `https`, port 443, sans identifiants, ASCII imprimable, 2048 caractères
+  au plus, et un **nom** public. Tout hôte numérique est refusé (décimal, octal, hexadécimal, court, IPv6),
+  comme les noms internes (`localhost`, `.local`, `.internal`…). Le front envoie l'adresse que `new URL()`
+  rend, déjà en punycode et en encodage pourcent.
+- **Une seule résolution, par nous** : chaque adresse rendue est vérifiée. Il faut une adresse publique
+  unicast hors des réseaux spéciaux (partagé, NAT64, 6to4, Teredo, multidiffusion, site local, zone IPv6) ;
+  une IPv4 enveloppée dans une IPv6 est jugée comme l'IPv4. **Une seule adresse refusée refuse le nom
+  entier**, ce qui ferme le rebinding mixte.
+- **La connexion part vers l'IP vérifiée**, jamais vers le nom (pas de seconde résolution, donc pas de
+  rebinding). Le nom ne sert qu'au SNI, à la vérification du certificat et à l'en-tête `Host`. L'IPv4
+  passe d'abord ; si la connexion échoue, l'adresse vérifiée suivante est essayée.
+- **Trois redirections au plus**, chacune vérifiée comme une adresse neuve puis résolue de nouveau. Un
+  client neuf sert à chaque saut : aucun cookie, aucune connexion ouverte ne passe d'un nom à l'autre.
+  Aucun mandataire de l'environnement n'est suivi, et aucun en-tête `Authorization` n'est envoyé.
+- **Bornes** :
+  - 10 s pour toute la chaîne, résolution comprise ;
+  - un statut `200` seulement ;
+  - `text/html` en clair, `gzip` ou `deflate` (pas de `br`) ;
+  - 2 Mio reçus **et** 2 Mio après décompression. Le corps brut est décompressé ici par morceaux bornés,
+    donc une bombe s'arrête au premier octet de trop sans gonfler en mémoire.
+- **Journaux** : ni l'adresse ni le contenu n'y passent. `journal.configure()` réduit `httpx` aux
+  avertissements, et une exception ne s'écrit que par son type et sa pile.
+
 ## 7. Sécurité
 
 ### 7.1 Le Top 10 OWASP des API (2023), point par point
@@ -591,7 +619,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 | API4 Consommation sans limite | Débit, tailles, pagination plafonnée, quotas atomiques, plafond en euros, délais |
 | API5 Autorisation au niveau fonction | Routes `/internal/*` signées à part, contexte service en liste fermée (§ 5.1) |
 | API6 Flux métier sensibles | Connexion, réinitialisation, invitations et appels au modèle freinés |
-| API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés |
+| API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés (§ 6.3) |
 | API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` tant que la session n'est pas validée (`normes-api.md` § 3.10) |
 | API9 Inventaire | Le contrat OpenAPI est l'inventaire ; essai et prod séparés ; Edge Functions et clés historiques supprimées à la bascule |
 | API10 Consommation d'API tierces | Réponses des modèles et des fournisseurs validées par schéma, délais, coupe-circuit ; une sortie de modèle ne décide jamais d'un droit ni d'une requête |
