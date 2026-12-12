@@ -338,6 +338,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_classe_le_perso(uuid, uuid, uuid[])": set(),
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_mon_compte(uuid, date)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -490,6 +491,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_version_par_ses_arcs()": set(),
     "private.tg_remplacement_garde_ses_recettes()": set(),
     "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
+    "private.cuisiner_garde_la_session()": set(),
+    "private.cuisiner_garde_une_recette_retenue()": set(),
+    "private.cuisiner_garde_un_cuisinier()": set(),
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
@@ -519,6 +523,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.morceau_d_aujourdhui(date, text)": set(),
+    "private.ligne_de_repas(jsonb)": set(),
+    "private.lignes_rendues(uuid, jsonb, text)": set(),
+    "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
