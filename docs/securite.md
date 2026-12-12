@@ -554,12 +554,19 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 
 ### 6.1 Photos du frigo, des tickets, des étiquettes
 
-- Aujourd'hui : des `data:` URL jusqu'à 6 Mo, jusqu'à 3 par appel, dans le JSON. Demain : le navigateur
-  réduit chaque photo à 2 Mo au plus (déjà la limite du seau), l'envoie à l'API en `multipart/form-data`
-  (3 photos et 8 Mo au plus pour ces routes), l'API la range dans un seau privé avec la clé secrète, puis
-  l'envoie au modèle de vision.
-- Une photo de saisie est effacée au bout de 30 jours, sauf si elle illustre une barquette ou une recette ; la
-  suppression du compte efface les siennes.
+- Une lecture de recette ou de ticket (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`) reçoit ses
+  photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`, qui le lit en entier
+  avant la route), 3 photos de 4 Mio au plus, refusées avant tout décodage (`infra/photos.py`). Les parties sont lues
+  par flux dans des tampons en mémoire, jamais dans un `UploadFile` (qui déborde sur le disque au-delà de
+  1 Mio) : **une photo lue n'est jamais écrite**, ni sur le disque ni dans le seau.
+- Le type annoncé d'une partie est ignoré : seules les signatures JPEG, PNG et WEBP sont décodées. La taille
+  annoncée (25 Mpx au plus) et le nombre de passes d'un JPEG progressif (100 au plus) sont contrôlés avant le
+  décodage : une bombe de pixels ou de passes est refusée sans être allouée ni parcourue. Deux photos au plus
+  se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
+  JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
+  survivent pas, avant tout envoi au modèle.
+- Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
+  sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
 ### 6.2 Images des recettes
 
