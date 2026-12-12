@@ -143,6 +143,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"
     " retire du virement est dans `budget_transfer`",
     ("budget_advance", "created_by"): TRACE_DU_FOYER,
+    (
+        "budget_transfer_claim",
+        "seat_id",
+    ): "réponse « c'est mon virement » sur une opération du joint : la ligne est au foyer, sa place devient"
+    " anonyme quand le profil part ; le virement lui-même est dans `budget_transfer`",
+    (
+        "budget_transfer_claim",
+        "author_seat_id",
+    ): "la place qui a répondu sur une opération du joint : la ligne est au foyer, sa place devient anonyme"
+    " quand le profil part",
     ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
     (
         "push_outbox",
