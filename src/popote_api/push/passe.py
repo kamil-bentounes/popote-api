@@ -9,7 +9,7 @@ import logging
 from collections.abc import Callable, Collection, Coroutine, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, assert_never
 from uuid import UUID
 
 import httpx
@@ -48,6 +48,8 @@ class File(Protocol):
 
     async def differe(self, ligne: LigneDue, jusqua: datetime) -> bool: ...
 
+    async def condition_vraie(self, ligne: LigneDue) -> bool: ...
+
     async def efface_l_abonnement(self, abonnement: UUID) -> bool: ...
 
 
@@ -70,6 +72,7 @@ class Bilan:
     dropped: int = 0
     deferred: int = 0
     abandoned: int = 0
+    abandoned_night: int = 0
 
 
 @dataclass(slots=True)
@@ -194,12 +197,27 @@ async def _traite(
         if await file.classe(ligne, "dropped") == "dropped":
             bilan.dropped += 1
         return
-    reprise = reprise_apres_les_heures_calmes(maintenant) if definition.heures_calmes else None
+    reprise = reprise_apres_les_heures_calmes(maintenant)
     if reprise is not None:
-        if await file.differe(ligne, max(reprise, maintenant + REPORT_MIN)):
-            bilan.deferred += 1
-        elif await file.classe(ligne, "abandoned") == "abandoned":
-            bilan.abandoned += 1
+        match definition.aux_heures_calmes:
+            case "differer":
+                if await file.differe(ligne, max(reprise, maintenant + REPORT_MIN)):
+                    bilan.deferred += 1
+                elif await file.classe(ligne, "abandoned") == "abandoned":
+                    bilan.abandoned += 1
+                return
+            case "abandonner":
+                if await file.classe(ligne, "abandoned") == "abandoned":
+                    bilan.abandoned_night += 1
+                return
+            case "passer":
+                pass
+            case autre:
+                assert_never(autre)
+    # Relue à chaque prise, y compris au sortir d'un report : ce qui était vrai la veille a pu cesser.
+    if definition.condition is not None and not await file.condition_vraie(ligne):
+        if await file.classe(ligne, "dropped") == "dropped":
+            bilan.dropped += 1
         return
     en_cours.envoi_commence = True
     en_cours.resultat = await envoie(

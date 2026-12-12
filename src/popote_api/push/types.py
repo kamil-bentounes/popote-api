@@ -23,11 +23,14 @@ MONDE_ACTIF_PAR_DEFAUT: Final[dict[Monde, bool]] = {monde: True for monde in Mon
 
 class TypeDePush(StrEnum):
     ESSAI = "test"
+    FOYER_ARRIVEE = "household_member_joined"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
 # Le sujet sous lequel « Les derniers envois » rangent un type : son monde, la cuisine ou l'essai.
 SujetDesEnvois = Literal["fridge", "week", "budget", "household", "kitchen", "test"]
+# Due entre 22 h et 8 h (Paris) : elle part quand même, attend 8 h, ou est abandonnée (le moment est passé).
+Conduite = Literal["passer", "differer", "abandonner"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,11 +45,14 @@ class DefinitionDePush:
     urgence: Urgence
     # L'interrupteur qui la gouverne ; `None` : aucun (l'essai part toujours, on le demande).
     monde: Monde | None
-    # Vrai : due entre 22 h et 8 h (Paris), elle part à 8 h.
-    heures_calmes: bool
+    # Sans valeur par défaut : chaque type la choisit, une définition qui l'oublie ne se construit pas.
+    aux_heures_calmes: Conduite
     # Vrai : au plus une par personne et par jour (clé `private.cle_du_jour()`).
     une_par_jour: bool
     sujet_des_envois: SujetDesEnvois
+    # `<nom>` de `private.push_condition_<nom>`, inscrite à `private.push_registre_sql` et relue juste avant
+    # l'envoi : fausse, la ligne est écartée. `None` : le type part sans rien relire.
+    condition: str | None = None
 
 
 DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
@@ -57,8 +63,20 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         ttl_s=300,
         urgence="normal",
         monde=None,
-        heures_calmes=False,
+        aux_heures_calmes="passer",
         une_par_jour=False,
         sujet_des_envois="test",
+    ),
+    # Mise en file par la base à l'arrivée d'un membre (0297), pour les autres membres.
+    TypeDePush.FOYER_ARRIVEE: DefinitionDePush(
+        type=TypeDePush.FOYER_ARRIVEE,
+        texte="Quelqu'un a rejoint ton foyer.",
+        chemin="/foyer",
+        ttl_s=86400,
+        urgence="normal",
+        monde=Monde.FOYER,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="household",
     ),
 }

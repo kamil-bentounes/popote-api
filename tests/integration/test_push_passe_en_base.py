@@ -1,5 +1,6 @@
 """La passe d'envoi contre la base locale : la vraie file (`0191`), un service de push simulé par `httpx`."""
 
+import dataclasses
 import json
 from collections import Counter
 from collections.abc import Awaitable, Callable
@@ -192,3 +193,15 @@ async def test_le_retard_compte_les_lignes_echues(base: Base, fabrique: Fabrique
 
     assert retard.due >= 1
     assert retard.overdue >= 1
+
+
+async def test_la_condition_d_une_ligne_est_lue_dans_la_base(
+    base: Base, fabrique: Fabrique, sam: Personne
+) -> None:
+    abonne(fabrique, sam, Abonne())
+    identifiant = met_en_file(fabrique, sam)
+    [prise] = [ligne for ligne in await FilePush(base).prend(50) if ligne.id == identifiant]
+
+    # L'essai ne déclare aucune condition : vraie ; une ligne disparue (effacée, purgée) : fausse.
+    assert await FilePush(base).condition_vraie(prise) is True
+    assert await FilePush(base).condition_vraie(dataclasses.replace(prise, id=uuid4())) is False

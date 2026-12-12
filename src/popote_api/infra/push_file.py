@@ -107,6 +107,11 @@ class FilePush:
         )
         return bool(resultat["differee"])
 
+    async def condition_vraie(self, ligne: LigneDue) -> bool:
+        """Faux aussi pour une ligne disparue : il n'y a plus rien à envoyer."""
+        resultat = await self._une_ligne("select public.push_condition_vraie(%s) as vraie", (ligne.id,))
+        return bool(resultat["vraie"])
+
     async def efface_l_abonnement(self, abonnement: UUID) -> bool:
         resultat = await self._une_ligne(
             "select public.efface_l_abonnement_push(%s) as efface", (abonnement,)

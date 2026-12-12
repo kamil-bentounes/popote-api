@@ -1977,3 +1977,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
 - **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
   avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
+- **La condition relue avant chaque envoi** (G13a, `push/passe.py`) : la passe la lit pour toute ligne d'un type qui en déclare une,
+  à chaque prise (reprise et sortie de report comprises), après les heures calmes : fausse ou ligne disparue, la ligne est écartée
+  (`dropped`), jamais décalée. Les conditions déclarées en Python et celles inscrites en base sont comparées par un test d'intégration :
+  une condition déclarée mais non inscrite laisserait tout partir.

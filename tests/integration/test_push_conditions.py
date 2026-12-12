@@ -18,6 +18,8 @@ from _connexions import DSN_ADMIN, DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from psycopg import errors
 
+from popote_api.push.types import DEFINITIONS
+
 pytestmark = pytest.mark.integration
 
 LOT = "Z" * 87
@@ -297,6 +299,23 @@ def test_le_registre_n_est_lisible_ni_modifiable_par_aucun_role_applicatif(fabri
                 "select has_table_privilege(%s, 'private.push_registre_sql', %s)", (role, privilege)
             ).fetchone()
             assert ligne == (False,), f"{role} a {privilege}"
+
+
+def test_les_conditions_du_registre_python_sont_celles_inscrites_en_base(fabrique: Fabrique) -> None:
+    # Déclarée sans inscription, une condition rend toujours vrai ; inscrite sans déclaration, la passe ne
+    # la lit jamais : elle n'interroge la base que pour un type qui en déclare une.
+    inscrites = dict(
+        fabrique.admin.execute(
+            "select kind, condition_fn from private.push_registre_sql where condition_fn is not null"
+        ).fetchall()
+    )
+    declarees = {
+        type_.value: f"private.push_condition_{definition.condition}"
+        for type_, definition in DEFINITIONS.items()
+        if definition.condition is not None
+    }
+
+    assert inscrites == declarees
 
 
 def test_l_arrivee_notifie_les_autres_membres_et_pas_la_personne_arrivee(fabrique: Fabrique) -> None:

@@ -44,6 +44,9 @@ class FausseFile:
     # Une durée par appel de `rend`, dans l'ordre ; au-delà, aucune attente.
     rend_dort_s: list[float] = field(default_factory=list)
     classe_leve: Exception | None = None
+    # La condition de chaque ligne à l'envoi ; une ligne absente n'a pas à être interrogée.
+    conditions: dict[UUID, bool] = field(default_factory=dict)
+    conditions_lues: list[UUID] = field(default_factory=list)
     etats: dict[UUID, str] = field(init=False)
     # En file mais pas encore échues : reprise ou report, comme `next_attempt_at` dans la base.
     plus_tard: set[UUID] = field(default_factory=set)
@@ -108,6 +111,10 @@ class FausseFile:
         self.plus_tard.add(ligne.id)
         self.differees[ligne.id] = jusqua
         return True
+
+    async def condition_vraie(self, ligne: LigneDue) -> bool:
+        self.conditions_lues.append(ligne.id)
+        return self.conditions[ligne.id]
 
     async def efface_l_abonnement(self, abonnement: UUID) -> bool:
         siennes = [ligne.id for ligne in self.lignes if ligne.subscription_id == abonnement]
@@ -176,7 +183,7 @@ def budget_court(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def regle_l_essai(monkeypatch: pytest.MonkeyPatch, **champs: Any) -> None:
-    """Le registre n'a qu'un type : on lui prête un monde ou des heures calmes le temps d'un test."""
+    """On prête à l'essai un monde, une conduite aux heures calmes ou une condition le temps d'un test."""
     essai = DEFINITIONS[TypeDePush.ESSAI]
     monkeypatch.setitem(DEFINITIONS, TypeDePush.ESSAI, dataclasses.replace(essai, **champs))
 
@@ -360,10 +367,10 @@ class TestReglagesEtHeuresCalmes:
 
         assert await vide(file, vapid, service) == Bilan(sent=1)
 
-    async def test_a_23_h_de_paris_une_ligne_aux_heures_calmes_est_differee_a_8_h(
+    async def test_a_23_h_de_paris_une_ligne_a_differer_l_est_a_8_h(
         self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         ligne = ligne_due(service, abonne)
         file = FausseFile([ligne])
 
@@ -376,17 +383,17 @@ class TestReglagesEtHeuresCalmes:
     async def test_a_8_h_pile_elle_part(
         self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         file = FausseFile([ligne_due(service, abonne)])
 
         bilan = await vide(file, vapid, service, maintenant=datetime(2026, 11, 17, 7, 0, tzinfo=UTC))
 
         assert bilan == Bilan(sent=1)
 
-    async def test_un_type_sans_heures_calmes_part_a_3_h_du_matin(
+    async def test_un_type_qui_passe_part_a_3_h_du_matin(
         self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=False)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="passer")
         file = FausseFile([ligne_due(service, abonne)])
 
         bilan = await vide(file, vapid, service, maintenant=datetime(2026, 11, 17, 2, 0, tzinfo=UTC))
@@ -396,7 +403,7 @@ class TestReglagesEtHeuresCalmes:
     async def test_un_report_imminent_est_pousse_d_une_minute_pour_rester_futur_pour_la_base(
         self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         ligne = ligne_due(service, abonne)
         file = FausseFile([ligne])
         juste_avant_8_h = datetime(2026, 11, 17, 6, 59, 59, 900_000, tzinfo=UTC)
@@ -408,7 +415,7 @@ class TestReglagesEtHeuresCalmes:
     async def test_une_ligne_que_la_base_ne_peut_plus_differer_est_abandonnee(
         self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         ligne = ligne_due(service, abonne)
         file = FausseFile([ligne], differe_accepte=False)
 
@@ -417,6 +424,93 @@ class TestReglagesEtHeuresCalmes:
         assert bilan == Bilan(abandoned=1)
         assert file.classements[ligne.id] == ("abandoned", None, None)
         assert service.requetes == []
+
+
+class TestAbandonLaNuit:
+    @pytest.mark.parametrize(
+        "instant",
+        [datetime(2026, 11, 16, 21, 0, tzinfo=UTC), datetime(2026, 11, 17, 6, 59, tzinfo=UTC)],
+        ids=["paris_22_h_00", "paris_7_h_59"],
+    )
+    async def test_aux_heures_calmes_la_ligne_est_abandonnee_sans_envoi(
+        self,
+        instant: datetime,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.FRIGO, aux_heures_calmes="abandonner")
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne])
+
+        bilan = await vide(file, vapid, service, maintenant=instant)
+
+        assert bilan == Bilan(abandoned_night=1)
+        assert file.classements[ligne.id] == ("abandoned", None, None)
+        assert file.differees == {}
+        assert service.requetes == []
+
+    @pytest.mark.parametrize(
+        "instant",
+        [datetime(2026, 11, 16, 20, 59, tzinfo=UTC), datetime(2026, 11, 17, 7, 0, tzinfo=UTC)],
+        ids=["paris_21_h_59", "paris_8_h_00"],
+    )
+    async def test_hors_des_heures_calmes_la_ligne_part(
+        self,
+        instant: datetime,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        regle_l_essai(monkeypatch, monde=Monde.FRIGO, aux_heures_calmes="abandonner")
+        file = FausseFile([ligne_due(service, abonne)])
+
+        assert await vide(file, vapid, service, maintenant=instant) == Bilan(sent=1)
+
+
+class TestCondition:
+    async def test_une_condition_fausse_a_l_envoi_ecarte_la_ligne_sans_envoi(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, condition="essai")
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne], conditions={ligne.id: False})
+
+        bilan = await vide(file, vapid, service)
+
+        assert bilan == Bilan(dropped=1)
+        assert file.classements[ligne.id] == ("dropped", None, None)
+        assert service.requetes == []
+
+    async def test_une_condition_vraie_a_l_envoi_laisse_partir_la_ligne(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        regle_l_essai(monkeypatch, condition="essai")
+        ligne = ligne_due(service, abonne)
+        file = FausseFile([ligne], conditions={ligne.id: True})
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+        assert file.conditions_lues == [ligne.id]
+
+    async def test_un_type_sans_condition_ne_l_interroge_jamais(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne
+    ) -> None:
+        file = FausseFile([ligne_due(service, abonne)])
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+        assert file.conditions_lues == []
+
+    async def test_la_condition_n_est_pas_lue_pour_une_ligne_differee(
+        self, service: FauxService, vapid: Vapid02, abonne: Abonne, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Elle le sera à 8 h, quand la ligne partira : c'est alors qu'elle compte.
+        regle_l_essai(monkeypatch, aux_heures_calmes="differer", condition="essai")
+        file = FausseFile([ligne_due(service, abonne)])
+
+        assert await vide(file, vapid, service, maintenant=NUIT) == Bilan(deferred=1)
+        assert file.conditions_lues == []
 
 
 class TestBudget:
@@ -472,7 +566,7 @@ class TestBudget:
     async def test_une_ligne_coupee_avant_l_envoi_est_rendue_et_un_rendu_lent_est_borne(
         self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         file = FausseFile(lignes_dues(service, 1), differe_dort_s=60, rend_dort_s=[4.0])
         debut = time.monotonic()
 
@@ -488,7 +582,7 @@ class TestBudget:
     async def test_la_passe_attend_ses_cinq_nettoyages_sans_depasser_le_budget(
         self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         file = FausseFile(lignes_dues(service, 5), differe_dort_s=60, rend_dort_s=[0.1, 0.5, 1.0, 1.2, 4.0])
         debut = time.monotonic()
 
@@ -504,7 +598,7 @@ class TestAnnulationEtPanne:
     async def test_une_annulation_avant_l_envoi_rend_la_ligne(
         self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         [ligne] = lignes_dues(service, 1)
         file = FausseFile([ligne], differe_dort_s=60)
 
@@ -527,7 +621,7 @@ class TestAnnulationEtPanne:
     async def test_une_annulation_pendant_les_nettoyages_attend_le_dernier(
         self, service: FauxService, vapid: Vapid02, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        regle_l_essai(monkeypatch, monde=Monde.BUDGET, heures_calmes=True)
+        regle_l_essai(monkeypatch, monde=Monde.BUDGET, aux_heures_calmes="differer")
         file = FausseFile(lignes_dues(service, 5), differe_dort_s=60, rend_dort_s=[1.0] * 5)
         # L'échéance lance cinq nettoyages d'une seconde ; les annulations tombent en plein milieu.
         pendant_les_nettoyages_s = passe.BUDGET_S - passe.NETTOYAGE_S + 0.3
