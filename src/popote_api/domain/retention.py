@@ -93,7 +93,7 @@ class Retention:
 
 
 _DELETION = Proof(
-    "tests/integration/test_retention.py",
+    "tests/integration/test_retention_au_depart.py",
     "test_supprimer_son_compte_efface_ses_repas_ses_objectifs_et_ses_reglages",
 )
 _NOTIFICATIONS = Proof(
@@ -164,7 +164,8 @@ RETENTIONS: tuple[Retention, ...] = (
         OnAccountDeletion.STAYS_WITH_HOUSEHOLD,
         BACKUP_DAYS,
         proof=Proof(
-            "tests/integration/test_retention.py", "test_ce_qu_elle_a_ecrit_pour_le_foyer_reste_au_foyer"
+            "tests/integration/test_retention_au_depart.py",
+            "test_ce_qu_elle_a_ecrit_pour_le_foyer_reste_au_foyer",
         ),
     ),
     Retention(
