@@ -1843,7 +1843,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
-### 4.39 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+### 4.41 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
   politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
