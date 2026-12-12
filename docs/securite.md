@@ -1946,3 +1946,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
+
+### 4.44 Les fonctions d'un type de notification, exécutées par nom (Foyer et réglages G12, migration 0297)
+
+- **Un nom inscrit, jamais un nom reçu** : `push_condition_vraie` et `push_parametres` exécutent par `execute format('select %s($1, $2)')`
+  le nom rangé dans `private.push_registre_sql` pour le type de la ligne ; elles ne reçoivent que l'identifiant de la ligne. Le registre
+  n'est lisible ni modifiable par aucun rôle applicatif (RLS forcée, aucun droit) : seules les migrations l'écrivent.
+- **Validé et canonique à l'inscription** : le déclencheur résout le nom avec un chemin de recherche vide (un nom sans schéma n'est pas
+  résolu), exige une fonction de `private`, de signature `(uuid, text)`, qui rend `boolean` (condition) ou `jsonb` (paramètres), et range
+  la forme de `regproc` (identifiants cités) ; un nom mal formé, une injection comprise, est refusé (`invalid_parameter_value`).
+- **Aucun contenu stocké, trois clés bornées** : les paramètres sont calculés à l'envoi ; toute autre clé que `prenom`, `plat`, `jours`
+  (un montant, un libellé de banque) est retirée ; les contrôles et les caractères invisibles (largeur nulle, sens de lecture) sont
+  retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
+- **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
+  avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
