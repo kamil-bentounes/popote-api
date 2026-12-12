@@ -1,5 +1,6 @@
 """`POST /api/v1/cooking-sessions/{id}/menu-proposals` et `…/menu-confirmations` de bout en bout : Popote
-propose un menu, « Autre menu », « Ça me va » (spec Cuisiner § 6.2, K3).
+propose un menu, « Autre menu », « Changer », « J'en propose », « Ça me va » (spec Cuisiner § 6.2 et § 6.3,
+K3).
 
 Données inventées ; chaque cas a son foyer neuf, qui a dit « Plus jamais » à tout le catalogue : seules ses
 propres recettes peuvent sortir.
@@ -165,6 +166,19 @@ async def _every_menu(application: httpx.AsyncClient, member: Member, session: U
             return menus
         assert response.status_code == 200, response.text
         menus.append(response.json())
+
+
+def _retain(fabrique: Fabrique, session: UUID, recipe: UUID, servings: int, *, dropped: bool = False) -> None:
+    fabrique.admin.execute(
+        "insert into public.cook_session_recipe"
+        " (session_id, recipe_id, title_copy, servings, position, dropped_at)"
+        " values (%s, %s, 'Retenue', %s, 1, case when %s then now() end)",
+        (session, recipe, servings, dropped),
+    )
+
+
+def _lines(menu: dict[str, Any]) -> dict[str, int]:
+    return {item["recipe_id"]: item["servings"] for item in menu["menu"]}
 
 
 def _retained(fabrique: Fabrique, session: UUID) -> dict[str, int]:
@@ -463,3 +477,193 @@ async def test_a_proposal_is_read_only_within_its_household(
 
     assert seen == {member.person: 1, stranger.person: 0}
     assert confirmed_elsewhere.status_code == 404
+
+
+async def test_changing_a_card_gives_the_next_recipe_outside_the_menu_with_the_same_servings(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    recipes = {str(kitchen.recipe(member.household, f"Plat {index}")) for index in range(3)}
+    session = kitchen.session(member.household, servings=10)
+    menu = await _menu(application, member, session)
+    [card, kept] = sorted(_lines(menu), key=lambda recipe: _lines(menu)[recipe])
+
+    changed = await _menu(application, member, session, mode="change", menu_hash=menu["menu_hash"], card=card)
+    confirmed = await _confirm(application, member, session, changed["menu_hash"], uuid4())
+
+    [newcomer] = recipes - set(_lines(menu))
+    assert _lines(changed) == {kept: _lines(menu)[kept], newcomer: _lines(menu)[card]}
+    assert changed["rank"] is None
+    assert changed["summary"]["servings"] == 10
+    assert changed["menu_hash"] != menu["menu_hash"]
+    assert confirmed.status_code == 200, confirmed.text
+    assert _retained(fabrique, session) == _lines(changed)
+
+
+async def test_changing_again_goes_down_the_ranking_until_there_is_no_more(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    recipes = [kitchen.recipe(member.household, f"Plat {index}") for index in range(3)]
+    session = kitchen.session(member.household, servings=3)
+    menu = await _menu(application, member, session)
+    seen = [next(iter(_lines(menu)))]
+
+    for _ in range(4):
+        response = await _propose(
+            application, member, session, mode="change", menu_hash=menu["menu_hash"], card=seen[-1]
+        )
+        if response.status_code != 200:
+            break
+        menu = response.json()
+        seen.append(next(iter(_lines(menu))))
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "plus_de_menu"
+    assert seen == sorted(str(recipe) for recipe in recipes)
+
+
+async def test_changing_a_card_of_a_stale_expired_or_unknown_menu_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    for index in range(3):
+        kitchen.recipe(member.household, f"Plat {index}")
+    session = kitchen.session(member.household, servings=10)
+    stale = await _menu(application, member, session)
+    fabrique.admin.execute(
+        "update public.cook_session set inputs_epoch = inputs_epoch + 1 where id = %s", (session,)
+    )
+    expired = await _menu(application, member, session)
+    fabrique.admin.execute(
+        "update public.cook_menu_proposal set expires_at = now() - interval '1 second'"
+        " where session_id = %s and hash = %s",
+        (session, expired["menu_hash"]),
+    )
+
+    responses = [
+        await _propose(application, member, session, mode="change", menu_hash=menu_hash, card=card)
+        for menu_hash, card in (
+            (stale["menu_hash"], next(iter(_lines(stale)))),
+            (expired["menu_hash"], next(iter(_lines(expired)))),
+            ("0" * 64, str(uuid4())),
+        )
+    ]
+
+    assert [(response.status_code, response.json()["code"]) for response in responses] == [
+        (409, "menu_perime")
+    ] * 3
+
+
+async def test_a_card_outside_the_menu_cannot_be_changed(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    recipes = {str(kitchen.recipe(member.household, f"Plat {index}")) for index in range(3)}
+    session = kitchen.session(member.household, servings=10)
+    menu = await _menu(application, member, session)
+    [outside] = recipes - set(_lines(menu))
+
+    response = await _propose(
+        application, member, session, mode="change", menu_hash=menu["menu_hash"], card=outside
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "carte_hors_du_menu"
+
+
+async def test_the_menu_of_another_household_cannot_be_changed(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    stranger = kitchen.member()
+    kitchen.recipe(stranger.household)
+    session = kitchen.session(member.household, servings=3)
+    theirs = kitchen.session(stranger.household, servings=3)
+    menu = await _menu(application, stranger, theirs)
+    card = next(iter(_lines(menu)))
+
+    elsewhere = await _propose(
+        application, member, theirs, mode="change", menu_hash=menu["menu_hash"], card=card
+    )
+    borrowed = await _propose(
+        application, member, session, mode="change", menu_hash=menu["menu_hash"], card=card
+    )
+
+    assert elsewhere.status_code == 404
+    assert borrowed.status_code == 409
+    assert borrowed.json()["code"] == "menu_perime"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"mode": "change", "card": "00000000-0000-0000-0000-000000000001"},
+        {"mode": "change", "menu_hash": "0" * 64},
+        {"mode": "change", "menu_hash": "0" * 64, "card": "00000000-0000-0000-0000-000000000001", "rank": 0},
+        {"mode": "change", "menu_hash": "zz", "card": "00000000-0000-0000-0000-000000000001"},
+        {"mode": "propose", "card": "00000000-0000-0000-0000-000000000001"},
+        {"mode": "another", "rank": 0, "menu_hash": "0" * 64},
+        {"mode": "complete", "card": "00000000-0000-0000-0000-000000000001"},
+    ],
+    ids=["no hash", "no card", "rank", "bad hash", "propose card", "another hash", "complete card"],
+)
+async def test_each_mode_takes_its_own_fields(
+    application: httpx.AsyncClient, kitchen: Kitchen, body: dict[str, Any]
+) -> None:
+    member = kitchen.member()
+    session = kitchen.session(member.household)
+
+    response = await _propose(application, member, session, **body)
+
+    assert response.status_code == 422
+
+
+async def test_completing_keeps_the_retained_recipes_and_fills_what_is_missing(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    chosen = kitchen.recipe(member.household, "Choisie", servings=2)
+    gone = kitchen.recipe(member.household, "Retirée", servings=1)
+    for index in range(3):
+        kitchen.recipe(member.household, f"Plat {index}")
+    session = kitchen.session(member.household, servings=10)
+    _retain(fabrique, session, chosen, 5)
+    _retain(fabrique, session, gone, 4, dropped=True)
+
+    completed = await _menu(application, member, session, mode="complete")
+    following = await _menu(application, member, session, mode="complete", rank=completed["rank"])
+    confirmed = await _confirm(application, member, session, completed["menu_hash"], uuid4())
+
+    for menu in (completed, following):
+        assert _lines(menu)[str(chosen)] == 5
+        assert menu["summary"]["servings"] == 10
+        assert _lines(menu).get(str(gone), 0) <= 3
+    assert completed["rank"] == 0
+    assert following["rank"] == 1
+    assert _lines(following) != _lines(completed)
+    assert confirmed.status_code == 200, confirmed.text
+    assert _retained(fabrique, session) == _lines(completed)
+
+
+async def test_nothing_to_complete_when_nothing_is_missing_or_a_retained_recipe_is_out(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    plenty = kitchen.recipe(member.household, "Beaucoup")
+    never = kitchen.recipe(member.household, "Plus jamais")
+    kitchen.recipe(member.household, "Plat")
+    full = kitchen.session(member.household, servings=6)
+    _retain(fabrique, full, plenty, 6)
+    refused = kitchen.session(member.household, servings=10)
+    _retain(fabrique, refused, never, 4)
+    fabrique.admin.execute(
+        "insert into public.recipe_preference (household_id, recipe_id, kind) values (%s, %s, 'never')",
+        (member.household, never),
+    )
+
+    responses = [await _propose(application, member, session, mode="complete") for session in (full, refused)]
+
+    assert [(response.status_code, response.json()["code"]) for response in responses] == [
+        (409, "plus_de_menu")
+    ] * 2

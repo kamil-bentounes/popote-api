@@ -4842,11 +4842,39 @@
       "MenuDemand": {
         "additionalProperties": false,
         "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La recette à changer : avec `change` seulement.",
+            "title": "Card"
+          },
+          "menu_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le menu affiché : avec `change` seulement.",
+            "title": "Menu Hash"
+          },
           "mode": {
-            "description": "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank`.",
+            "description": "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : le menu `menu_hash` où la recette `card` cède sa place ; `complete` : les recettes retenues, complétées jusqu'à la cible (avec `rank`, la complétion qui suit).",
             "enum": [
               "propose",
-              "another"
+              "another",
+              "change",
+              "complete"
             ],
             "title": "Mode",
             "type": "string"
@@ -4862,7 +4890,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le rang du menu affiché, rendu par la proposition : avec `another` seulement.",
+            "description": "Le rang du menu affiché : avec `another`, ou `complete` pour la complétion suivante.",
             "title": "Rank"
           }
         },
@@ -4987,9 +5015,16 @@
             "type": "string"
           },
           "rank": {
-            "description": "Le rang du menu dans le classement, de 0 à 9 ; « Autre menu » le renvoie.",
-            "title": "Rank",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le rang du menu dans le classement, de 0 à 9, que « Autre menu » renvoie ; nul quand « Changer » a remplacé une carte : « Autre menu » repart alors du rang affiché avant.",
+            "title": "Rank"
           },
           "reduced_to": {
             "anyOf": [
@@ -22931,7 +22966,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-proposals": {
       "post": {
-        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au-delà du classement ou sans recette à proposer ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
+        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
         "operationId": "propose_cooking_menu",
         "parameters": [
           {

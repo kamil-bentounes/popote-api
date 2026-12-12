@@ -1,9 +1,11 @@
 """`/api/v1/cooking-sessions/{id}/menu-proposals` et `…/menu-confirmations` : Popote propose un menu, « Autre
-menu », « Ça me va » (spec Cuisiner § 6.2, K3).
+menu », « Changer » une carte, « J'en propose », « Ça me va » (spec Cuisiner § 6.2 et § 6.3, K3).
 
 La base rend les entrées du menu (`cuisiner_entrees_du_menu`) ; le classement, pur et déterministe, les range
-ici ; la base garde le menu proposé sous l'empreinte qu'elle calcule, sans toucher à la session. « Ça me va »
-relit le menu par son empreinte et le retient en une écriture (`cuisiner_valide_un_menu`).
+ici ; la base garde le menu proposé sous l'empreinte qu'elle calcule, sans toucher à la session.
+« Changer » relit le menu affiché par son empreinte, et « J'en propose » les recettes retenues, sous la
+sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte et le retient en une écriture
+(`cuisiner_valide_un_menu`). Un menu proposé sur des entrées que la session a dépassées depuis est refusé.
 
 `minutes_two` attend le calcul d'un plan d'essai, et `estimate_cents` l'estimation des courses : nuls pour
 l'instant, ce que le contrat permet (« affichée seulement quand elle est connue »).
@@ -20,11 +22,13 @@ from popote_api.domain.menu import (
     FreezesWell,
     Liked,
     Menu,
+    MenuLine,
     NeverTried,
     Protein,
     Quick,
     Reason,
     WithStock,
+    change_recipe,
     rank_menus,
 )
 from popote_api.domain.menu_proposal import MenuInputs, read_inputs
@@ -53,12 +57,21 @@ router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=Ro
 INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_du_menu(%s) as result"
 PROPOSE: Final[LiteralString] = "select public.cuisiner_propose_un_menu(%s, %s, %s) as result"
 CONFIRM: Final[LiteralString] = "select public.cuisiner_valide_un_menu(%s, %s, %s) as result"
+SHOWN: Final[LiteralString] = (
+    "select menu from public.cook_menu_proposal"
+    " where session_id = %s and hash = %s and inputs_epoch = %s and expires_at > public.maintenant()"
+)
+RETAINED: Final[LiteralString] = (
+    "select recipe_id, servings from public.cook_session_recipe"
+    " where session_id = %s and dropped_at is null order by recipe_id"
+)
 
 NOT_FOUND: Final = Probleme(404, "session_introuvable", "Cette session n'existe pas.")
 NO_MORE_MENU: Final = Probleme(
     409, "plus_de_menu", "Je n'ai pas d'autre menu à te proposer : choisis les recettes toi-même."
 )
 STALE_MENU: Final = Probleme(409, "menu_perime", "Ce menu n'est plus à jour : demande-m'en un autre.")
+CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'est pas dans le menu affiché.")
 
 
 @router.post(
@@ -67,12 +80,17 @@ STALE_MENU: Final = Probleme(409, "menu_perime", "Ce menu n'est plus à jour : d
     summary="Proposer un menu",
     description=(
         "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du "
-        "classement (`another`, avec le `rank` du menu affiché). Les mêmes entrées redonnent le même menu. "
-        "Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le "
-        "désigne une heure pour « Ça me va ». `reduced_to` quand la cible ne se fait pas ; `allergy_notice: "
-        "unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au-delà du "
-        "classement ou sans recette à proposer ; `409 session_etat_incompatible` (avec `state`) une fois la "
-        "cuisine lancée."
+        "classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` "
+        "du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la "
+        "suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les "
+        "recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées "
+        "redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas "
+        "retenu : `menu_hash` le désigne une heure pour « Ça me va ». `reduced_to` quand la cible ne se fait "
+        "pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 "
+        "plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une "
+        "recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de "
+        "plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 "
+        "session_etat_incompatible` (avec `state`) une fois la cuisine lancée."
     ),
     response_model=MenuProposal,
     responses=reponses_erreur(403, 404, 409, 422),
@@ -82,11 +100,22 @@ async def propose_cooking_menu(
 ) -> MenuProposal:
     curseur = member.personne.curseur
     inputs = read_inputs(_checked(await _call(curseur, INPUTS, session_id)))
-    rank = 0 if demand.rank is None else demand.rank + 1
-    menus = rank_menus(inputs.candidates, inputs.context, inputs.target)
-    if rank >= len(menus):
-        raise NO_MORE_MENU
-    menu = menus[rank]
+    rank: int | None = None
+    if demand.menu_hash is not None and demand.card is not None:  # `change` : le modèle les lui réserve
+        shown = await _shown(curseur, session_id, demand.menu_hash, inputs.epoch)
+        if all(line.recipe_id != demand.card for line in shown):
+            raise CARD_NOT_IN_MENU
+        changed = change_recipe(inputs.candidates, inputs.context, inputs.target, shown, demand.card)
+        if changed is None:
+            raise NO_MORE_MENU
+        menu = changed
+    else:
+        kept = await _retained(curseur, session_id) if demand.mode == "complete" else ()
+        rank = 0 if demand.rank is None else demand.rank + 1
+        menus = rank_menus(inputs.candidates, inputs.context, inputs.target, kept)
+        if rank >= len(menus):
+            raise NO_MORE_MENU
+        menu = menus[rank]
     lines = [{"recipe_id": str(item.recipe_id), "servings": item.servings} for item in menu.recipes]
     proposed = _checked(await _call(curseur, PROPOSE, session_id, inputs.epoch, Jsonb(lines)))
     return _proposal(proposed["hash"], rank, menu, inputs)
@@ -130,6 +159,20 @@ async def _call(curseur: Curseur, query: LiteralString, *parameters: object) -> 
     return result
 
 
+async def _shown(curseur: Curseur, session_id: UUID, menu_hash: str, epoch: int) -> list[MenuLine]:
+    """Le menu affiché, tant qu'il vaut pour les entrées du moment."""
+    await curseur.execute(SHOWN, (session_id, menu_hash, epoch))
+    row = await curseur.fetchone()
+    if row is None:
+        raise STALE_MENU
+    return [MenuLine(UUID(line["recipe_id"]), line["servings"]) for line in row["menu"]]
+
+
+async def _retained(curseur: Curseur, session_id: UUID) -> list[MenuLine]:
+    await curseur.execute(RETAINED, (session_id,))
+    return [MenuLine(row["recipe_id"], row["servings"]) for row in await curseur.fetchall()]
+
+
 def _checked(result: dict[str, Any]) -> dict[str, Any]:
     status = result["status"]
     if status in {"ok", "replay"}:
@@ -149,7 +192,7 @@ def _checked(result: dict[str, Any]) -> dict[str, Any]:
     raise RuntimeError(msg)
 
 
-def _proposal(menu_hash: str, rank: int, menu: Menu, inputs: MenuInputs) -> MenuProposal:
+def _proposal(menu_hash: str, rank: int | None, menu: Menu, inputs: MenuInputs) -> MenuProposal:
     return MenuProposal(
         menu_hash=menu_hash,
         rank=rank,

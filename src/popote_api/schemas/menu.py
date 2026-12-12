@@ -11,20 +11,35 @@ from popote_api.schemas.cooking_sessions import SessionState
 
 
 class MenuDemand(Entree):
-    mode: Literal["propose", "another"] = Field(
-        description="`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank`."
+    mode: Literal["propose", "another", "change", "complete"] = Field(
+        description=(
+            "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : "
+            "le menu `menu_hash` où la recette `card` cède sa place ; `complete` : les recettes retenues, "
+            "complétées jusqu'à la cible (avec `rank`, la complétion qui suit)."
+        )
     )
     rank: int | None = Field(
         default=None,
         ge=0,
         lt=MENU_COUNT,
-        description="Le rang du menu affiché, rendu par la proposition : avec `another` seulement.",
+        description="Le rang du menu affiché : avec `another`, ou `complete` pour la complétion suivante.",
     )
+    menu_hash: str | None = Field(
+        default=None, pattern="^[0-9a-f]{64}$", description="Le menu affiché : avec `change` seulement."
+    )
+    card: UUID | None = Field(default=None, description="La recette à changer : avec `change` seulement.")
 
     @model_validator(mode="after")
-    def _rank_follows_the_mode(self) -> Self:
-        if (self.mode == "another") != (self.rank is not None):
-            msg = "`rank` accompagne `another`, et lui seul"
+    def _fields_follow_the_mode(self) -> Self:
+        changing = self.mode == "change"
+        if self.mode == "another" and self.rank is None:
+            msg = "`another` demande `rank`"
+            raise ValueError(msg)
+        if self.mode in {"propose", "change"} and self.rank is not None:
+            msg = "`rank` accompagne `another` ou `complete`"
+            raise ValueError(msg)
+        if changing != (self.menu_hash is not None) or changing != (self.card is not None):
+            msg = "`menu_hash` et `card` accompagnent `change`, et lui seul"
             raise ValueError(msg)
         return self
 
@@ -96,7 +111,12 @@ class MenuSummary(Sortie):
 
 class MenuProposal(Sortie):
     menu_hash: str = Field(description="L'empreinte du menu, à rendre pour le valider (« Ça me va »).")
-    rank: int = Field(description="Le rang du menu dans le classement, de 0 à 9 ; « Autre menu » le renvoie.")
+    rank: int | None = Field(
+        description=(
+            "Le rang du menu dans le classement, de 0 à 9, que « Autre menu » renvoie ; nul quand "
+            "« Changer » a remplacé une carte : « Autre menu » repart alors du rang affiché avant."
+        )
+    )
     menu: list[MenuItem] = Field(description="Rangées par `recipe_id`.")
     summary: MenuSummary
     reduced_to: int | None = Field(
