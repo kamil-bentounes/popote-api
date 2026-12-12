@@ -23,8 +23,10 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _commun import reglages
+from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from _routes import routes_de_l_api
+from _suppression import en_tant_que
 from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -70,6 +72,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
 
 
 @dataclass(frozen=True)
@@ -621,6 +624,47 @@ def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
     return verifie
 
 
+def _cuisine_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["supplement"]["food_id"]) == (1, str(monde.complement))
+
+
+def _cuisine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « du foyer » : l'autre lit la cuisine du sien, jamais la mienne.
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["supplement"]) == (0, None)
+    assert str(monde.complement) not in reponse.text
+
+
+def _appareil_regle(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    four = next(a for a in reponse.json()["appliances"] if a["code"] == "four")
+    assert (reponse.json()["version"], four["owned"]) == (2, False)
+
+
+def _appareil_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Sa version est jugée sur la cuisine de son foyer (0), pas sur la mienne (1) : `412` avec la sienne.
+    assert reponse.status_code == 412
+    assert reponse.json()["current"]["version"] == 0
+    assert str(monde.complement) not in reponse.text
+
+
+def _complement_choisi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["supplement"]["food_id"] == str(monde.complement)
+
+
+def _complement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit de mon foyer n'existe pas pour l'autre, avant même sa version.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "produit_introuvable"
+    assert str(monde.complement) not in reponse.text
+
+
+def _version_de_la_cuisine(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -946,6 +990,25 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"enabled": False},
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/household/kitchen"): Cas(
+        lambda _: "/api/v1/household/kitchen", _cuisine_chez_moi, _cuisine_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/household/kitchen/appliances/{code}"): Cas(
+        lambda _: "/api/v1/household/kitchen/appliances/four",
+        _appareil_regle,
+        _appareil_chez_un_autre_foyer,
+        lambda _: {"owned": False},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_la_cuisine,
+    ),
+    ("PUT", "/api/v1/household/kitchen/supplement"): Cas(
+        lambda _: "/api/v1/household/kitchen/supplement",
+        _complement_choisi,
+        _complement_introuvable,
+        lambda monde: {"food_id": str(monde.complement)},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_la_cuisine,
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -1051,6 +1114,23 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _cuisine_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """La cuisine du foyer de `moi`, réglée par `moi` (version 1) avec un complément : rend le complément."""
+    ligne = fabrique.admin.execute(
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite, unite_g)"
+        " values (%s, 'Skyr', 95, 12, 'pot', 125) returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert ligne is not None
+    with connecte(DSN_API) as cx:
+        en_tant_que(cx, moi.id)
+        assert cx.execute("select etat from public.regle_le_complement(%s, 0)", (ligne[0],)).fetchone() == (
+            "ok",
+        )
+        cx.commit()
+    return UUID(str(ligne[0]))
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -1075,6 +1155,7 @@ def monde(fabrique: Fabrique) -> Monde:
     fabrique.admin.execute(
         "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
     )
+    complement = _cuisine_de(fabrique, moi)
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1088,6 +1169,7 @@ def monde(fabrique: Fabrique) -> Monde:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        complement=complement,
     )
 
 

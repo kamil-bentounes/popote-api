@@ -1782,3 +1782,16 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Rien d'autre ne bouge** : éteindre un appareil n'écrit pas `session_appliance` (l'équipement d'une session déjà planifiée) ;
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
+
+### 4.38 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
+
+- **Foyer exigé** : les trois routes prennent `PersonneDuFoyer` (`403 aucun_foyer`) ; un départ pendant l'écriture, que la fonction
+  voit sous le verrou du foyer, rend aussi `403 aucun_foyer` et n'écrit rien. Le foyer n'est jamais un paramètre : l'autre foyer lit
+  et règle sa propre cuisine, et un produit de mon foyer lui est `404 produit_introuvable` (matrice d'autorisation).
+- **Version** : l'`ETag` du `GET` et de chaque `200` est `"v<version>"` ; une écriture exige `If-Match` sous cette forme (`428`
+  absent, `400` sous une autre forme, `*` compris). La base juge la version sous le verrou du foyer : de deux écritures sur la même
+  version, une seule passe ; l'autre reçoit `412` avec la cuisine à jour (`current`) et sa version (`ETag`).
+- **Idempotence** : les écritures passent par `RouteIdempotente` ; chaque refus est levé en `Probleme` avant que la réponse soit
+  gardée, et un rejeu rend la même réponse, `ETag` compris, sans refaire l'effet.
+- **Corps** : `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
+  `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
