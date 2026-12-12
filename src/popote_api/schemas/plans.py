@@ -223,3 +223,18 @@ class CookingPlan(Sortie):
             "5 minutes d'écart entre deux étapes enchaînées ; vide avec un plan."
         )
     )
+
+
+class SessionStart(Entree):
+    plan_version: str = Field(
+        pattern=r"^[0-9a-f]{32}$", description="La version du plan lu, que la cuisine va suivre."
+    )
+
+
+class StartedSession(Sortie):
+    """La session en cuisine, ou plus loin quand un autre téléphone l'a lancée d'abord."""
+
+    id: UUID
+    version: int = Field(description='La version de la session, à rendre dans `If-Match: "v<version>"`.')
+    state: Literal["cooking", "paused", "to_store", "stored", "stopped"]
+    started_at: datetime = Field(description="L'heure du serveur à « C'est parti ! ».")

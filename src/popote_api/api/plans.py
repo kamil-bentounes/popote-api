@@ -1,5 +1,5 @@
-"""`/api/v1/cooking-sessions/{id}/crew`, `…/plans` et `…/plan-jobs` : qui cuisine, avec quoi, le calcul du
-plan et sa lecture (spec Cuisiner § 10.1, § 10.2, K9).
+"""`/api/v1/cooking-sessions/{id}/crew`, `…/plans`, `…/plan-jobs` et `…/starts` : qui cuisine, avec quoi, le
+calcul du plan, sa lecture et le lancement de la cuisine (spec Cuisiner § 10.1, § 10.2, § 10.4, K9, K10).
 
 L'écran s'ouvre sur l'équipage de la session ; sans lui, sur celui de la dernière session du foyer, sans les
 membres partis ; sans elle, sur la personne seule avec le four et les plaques. L'écriture appelle
@@ -13,6 +13,10 @@ le conteneur qui s'était endormi en plein calcul le termine ainsi.
 
 Le plan se lit tel que le calcul l'a posé, sans relire les recettes : un instantané que l'équipage complète,
 lu dans la même requête.
+
+« C'est parti ! » relit les entrées et recalcule la version du plan qu'elles donnent : une recette corrigée
+depuis la pose rend le plan périmé. La base compare cette version au plan lu et au plan courant, sous le
+verrou de la session, puis copie le plan pour la cuisine.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -25,7 +29,13 @@ from pydantic import TypeAdapter
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain.plan.bounds import Bounds
-from popote_api.domain.plan.computation import MissingDurations, MissingRecipes, check_before_queueing
+from popote_api.domain.plan.computation import (
+    MissingDurations,
+    MissingRecipes,
+    check_before_queueing,
+    missing_recipes,
+    plan_version,
+)
 from popote_api.domain.plan.scaling import (
     ApplianceTooSmall,
     DependencyCycle,
@@ -53,6 +63,8 @@ from popote_api.schemas.plans import (
     PlanRequest,
     PlanStep,
     PlanTimeline,
+    SessionStart,
+    StartedSession,
 )
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
@@ -95,6 +107,7 @@ SET_CREW: Final[LiteralString] = "select public.cuisiner_pose_l_equipage(%s, %s,
 EPOCH: Final[LiteralString] = "select inputs_epoch from public.cook_session where id = %s"
 REQUEST_PLAN: Final[LiteralString] = "select public.cuisiner_demande_un_plan(%s, %s, %s) as result"
 INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_de_la_session(%s) as inputs"
+START: Final[LiteralString] = "select public.cuisiner_lance_la_session(%s, %s, %s) as result"
 # `locked_until` n'est posé que pendant le calcul : un bail échu est celui d'un calcul mort ou endormi.
 JOB: Final[LiteralString] = """
 select j.id, j.state, j.error_code, p.version as plan_version,
@@ -397,6 +410,53 @@ async def get_cooking_plan(
     return CookingPlan(version=row["version"], plan=_timeline(row), no_plan_reason=None, exits=[])
 
 
+@requests_router.post(
+    "/{id}/starts",
+    operation_id="start_cooking_session",
+    summary="« C'est parti ! »",
+    description=(
+        "Lance une session prête, à l'heure du serveur, sur le plan lu (`plan_version`) : la cuisine suit la "
+        "copie de ce plan, qu'une recette corrigée ensuite ne change pas. Une session déjà lancée rend `200` "
+        "et son état : deux téléphones qui lancent ensemble ne lancent qu'une fois. `409 "
+        "session_etat_incompatible` (avec `state`) pour une session qui n'est pas prête ; `409 "
+        "autre_session_en_cuisine` (avec l'`id` de celle qui est en cuisine, en pause ou à ranger) ; `409 "
+        "plan_perime` quand le plan lu n'est plus le plan courant, ou que le menu, l'équipage ou une "
+        "recette a changé depuis qu'il a été calculé ; `409 recette_introuvable` (avec les `recipe_ids` qui "
+        "n'existent plus) ; `409 aucun_plan` quand aucun plan ne tient le menu."
+    ),
+    response_model=StartedSession,
+    responses={
+        200: {
+            "headers": {"ETag": {"description": "La version de la session.", "schema": {"type": "string"}}}
+        },
+        **reponses_erreur(403, 404, 409, 422),
+    },
+)
+async def start_cooking_session(
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    demand: SessionStart,
+) -> StartedSession:
+    curseur = member.personne.curseur
+    await curseur.execute(INPUTS, (session_id,))
+    row = await curseur.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    inputs: dict[str, Any] | None = row["inputs"]
+    if inputs is None:
+        raise NOT_FOUND
+    await curseur.execute(START, (session_id, demand.plan_version, plan_version(inputs)))
+    row = await curseur.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    if result["status"] not in {"ok", "replay"}:
+        raise _start_refused(result, inputs)
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return StartedSession(
+        id=result["id"], version=result["version"], state=result["state"], started_at=result["started_at"]
+    )
+
+
 def _timeline(row: dict[str, Any]) -> PlanTimeline:
     return PlanTimeline(
         leave_min=row["leave_min"],
@@ -524,6 +584,39 @@ def _plan_refused(result: dict[str, Any]) -> Exception:
         case "identifiant_pris":
             return Probleme(
                 409, "identifiant_pris", "Cet identifiant désigne un autre calcul : choisis-en un autre."
+            )
+        case status:
+            return RuntimeError(f"Statut inattendu de la base : {status}.")
+
+
+def _start_refused(result: dict[str, Any], inputs: dict[str, Any]) -> Exception:
+    match result["status"]:
+        case "session_introuvable":
+            # La session lue juste avant vient d'être supprimée.
+            return NOT_FOUND
+        case "session_etat_incompatible":
+            return Probleme(
+                409,
+                "session_etat_incompatible",
+                "Seule une session prête se lance.",
+                extensions={"state": result["state"]},
+            )
+        case "autre_session_en_cuisine":
+            return Probleme(
+                409,
+                "autre_session_en_cuisine",
+                "Une autre session est déjà en cuisine : termine-la d'abord.",
+                extensions={"id": result["id"]},
+            )
+        case "plan_perime":
+            if gone := missing_recipes(inputs):
+                return _unplannable(MissingRecipes(gone))
+            return Probleme(
+                409, "plan_perime", "Le menu, l'équipage ou une recette a changé depuis ce plan : relis-le."
+            )
+        case "aucun_plan":
+            return Probleme(
+                409, "aucun_plan", "Aucun plan ne tient ce menu : ajoute un cuisinier ou change le menu."
             )
         case status:
             return RuntimeError(f"Statut inattendu de la base : {status}.")

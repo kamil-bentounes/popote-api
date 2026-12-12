@@ -3,7 +3,7 @@
 import pytest
 from _plan_recipes import ALONE, HANDS, WATCH, curry, lasagna, step
 
-from popote_api.domain.plan.fusion import merge, merge_candidates, merged_duration
+from popote_api.domain.plan.fusion import merge, merge_candidates, merged_duration, merged_from, merged_id
 from popote_api.domain.plan.model import Dependency, Link, LinkKind
 from popote_api.domain.plan.scaling import Recipe, RecipeStep, retain
 
@@ -113,3 +113,17 @@ def test_the_links_of_a_merged_step_follow_it() -> None:
     assert Link("first:1", fused, LinkKind.CHAINED, 2) in merged.links
     assert Link(fused, "second:2", LinkKind.LAUNCH, 0) in merged.links
     assert Dependency(fused, "first:3") in merged.dependencies
+
+
+@pytest.mark.parametrize(
+    ("step_id", "origins"),
+    [
+        pytest.param(merged_id(("lasagna:1", "curry:1")), ("curry:1", "lasagna:1"), id="fusion de deux"),
+        pytest.param(merged_id(("c:1", "a:1", "b:1")), ("a:1", "b:1", "c:1"), id="fusion de trois"),
+        pytest.param("curry:1", ("curry:1",), id="étape de recette"),
+        pytest.param("curry:4:exit", ("curry:4:exit",), id="sortie"),
+        pytest.param("oven:180:heat", ("oven:180:heat",), id="préchauffage"),
+    ],
+)
+def test_a_step_names_the_steps_it_was_made_of(step_id: str, origins: tuple[str, ...]) -> None:
+    assert merged_from(step_id) == origins

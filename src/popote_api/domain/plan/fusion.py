@@ -32,8 +32,16 @@ def merge_candidates(instance: Instance) -> list[tuple[str, ...]]:
     return [tuple(sorted(group.values())) for group in groups.values() if len(group) > 1]
 
 
+_MERGED_PREFIX: Final = "fusion:"
+
+
 def merged_id(group: tuple[str, ...]) -> str:
-    return "fusion:" + "+".join(sorted(group))
+    return _MERGED_PREFIX + "+".join(sorted(group))
+
+
+def merged_from(step_id: str) -> tuple[str, ...]:
+    """Les étapes dont une étape est faite : celles d'une fusion, triées, ou l'étape elle-même."""
+    return tuple(step_id.removeprefix(_MERGED_PREFIX).split("+"))
 
 
 def merge(instance: Instance, group: tuple[str, ...]) -> Instance | None:
