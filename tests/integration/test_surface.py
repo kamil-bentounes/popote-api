@@ -433,6 +433,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_pose_l_equipage(uuid, integer, jsonb, jsonb)": {"authenticated"},
     "private.cuisiner_equipage_lu(jsonb, jsonb)": set(),
     "private.cuisiner_equipage_de(uuid)": set(),
+    "public.cuisiner_entrees_de_la_session(uuid)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
