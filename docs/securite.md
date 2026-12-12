@@ -1793,11 +1793,14 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   registre ; les fonctions de `private` ne sont exécutables par personne.
 - **Le foyer, pas la personne** : les trois genres de 0294 sont appris du foyer ; les deux membres les lisent et les oublient. Seule
   l'annulation est à la personne : l'oubli de Sam est `oubli_introuvable` pour Léa, et son identifiant `identifiant_pris`.
+  La base ne reconnaît le rejeu que tant que l'instantané vit (15 s) ; au-delà, la route (`POST /me/forgettings`, G10) le
+  reconnaît par `RouteIdempotente`, qui garde la réponse 24 h : un rejeu tardif ne refait pas un oubli annulé.
 - **L'instantané** est une copie de ce qui vient d'être oublié : il ne vit que 15 s (10 s d'annulation, à l'horloge de la base), est
   effacé à chaque appel de la personne et chaque nuit, et part avec le compte (registre de l'effacement, 0290). L'export ne le
   porte pas : ce qu'il copie est déjà dans l'export, ou vient d'être oublié à la demande de la personne.
 - **Annuler n'écrase rien** : si Popote a réappris entre-temps (une pesée, une durée, un rayon, ou une ligne écrite en direct par
-  l'ancienne appli), l'annulation rend `deja_reappris` et ne touche à rien ; un magasin ou un aliment disparus rendent
+  l'ancienne appli, même un rayon qu'elle apprend pendant l'annulation, sans le verrou du foyer), l'annulation rend
+  `deja_reappris` et ne touche à rien ; un magasin ou un aliment disparus rendent
   `source_disparue`. Une pesée restaurée perd sa ligne de recette ou son cycle disparus, une durée son appareil retiré du catalogue,
   comme le ferait leur clé étrangère.
 - **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.

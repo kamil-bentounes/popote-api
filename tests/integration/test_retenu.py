@@ -14,8 +14,8 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from _connexions import DSN_API, connecte
-from _course import course
+from _connexions import DSN_ADMIN, DSN_API, connecte
+from _course import attend_un_verrou, course
 from _fabrique import Fabrique, Personne
 from _suppression import en_tant_que, nombre, seme_foyer
 from psycopg import errors, sql
@@ -205,6 +205,24 @@ def test_un_poids_dit_piece_ou_contenant_et_garde_le_nom_tel_quel(
     }
     # Une pesée seule n'est pas encore utilisée (seuil de 0025), mais Popote la garde : elle se voit.
     assert un_seul(items, food_id=str(yaourt))["kind"] == "container"
+
+
+@pytest.mark.parametrize(
+    ("unite", "contenant"),
+    [
+        ("Pots de crème", True),
+        ("bocaux de confiture", True),
+        ("Boites de thon", True),
+        ("boîte", True),
+        ("oignon", False),
+        ("gousses", False),
+    ],
+)
+def test_un_contenant_se_reconnait_au_pluriel_et_sans_accent(
+    fabrique: Fabrique, unite: str, contenant: bool
+) -> None:
+    ligne = fabrique.admin.execute("select private.unite_est_un_contenant(%s)", (unite,)).fetchone()
+    assert ligne == (contenant,)
 
 
 def test_la_page_suit_son_curseur_sans_doublon_ni_trou(
@@ -728,3 +746,29 @@ async def test_un_depart_pendant_l_oubli_rend_aucun_foyer(fabrique: Fabrique) ->
 
     assert await course(fabrique.admin, a, b, "retenu_oublie") == ("aucun_foyer", None, None)
     assert len(lignes(fabrique.admin, "aisle_order", graine.foyer_id)) == 1
+
+
+async def test_un_rayon_appris_pendant_l_annulation_rend_deja_reappris(
+    fabrique: Fabrique, sam: Personne
+) -> None:
+    marche = magasin(fabrique.admin, sam.foyer_id, "Le marché", "Frais")
+    t0 = maintenant()
+    oubli = uuid4()
+    oublie(sam.id, oubli, "aisle_order", marche, a=t0)
+    # L'ancienne appli apprend un rayon en cochant, sans le verrou du foyer : l'annulation bute sur sa ligne.
+    with connecte(DSN_ADMIN) as appli:
+        appli.execute(
+            "insert into public.aisle_order (household_id, store_id, aisle, position)"
+            " values (%s, %s, 'Frais', 1)",
+            (sam.foyer_id, marche),
+        )
+        tache = asyncio.create_task(asyncio.to_thread(annule, sam.id, oubli, a=t0 + timedelta(seconds=1)))
+        try:
+            await attend_un_verrou(fabrique.admin, "retenu_annule_l_oubli", appli.info.backend_pid)
+        except BaseException:
+            appli.rollback()
+            await asyncio.gather(tache, return_exceptions=True)
+            raise
+        appli.commit()
+    assert await tache == "deja_reappris"
+    assert [r["position"] for r in lignes(fabrique.admin, "aisle_order", sam.foyer_id)] == [1]

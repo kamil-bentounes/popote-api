@@ -116,15 +116,20 @@ end $$;
 create function private.contenants()
 returns text[]
 language sql immutable set search_path = '' as $$
-  select array['barquette', 'bocal', 'boîte', 'bouteille', 'brique', 'canette', 'conserve', 'flacon', 'pack',
+  select array['barquette', 'bocal', 'boite', 'bouteille', 'brique', 'canette', 'conserve', 'flacon', 'pack',
                'paquet', 'pot', 'sachet', 'tube']::text[]
 $$;
 
--- Le premier mot, au singulier : « Pots de crème » est un contenant.
+-- Le premier mot, sans accent et au singulier : « Pots de crème », « bocaux », « boites » sont des contenants.
 create function private.unite_est_un_contenant(p_unit text)
 returns boolean
 language sql immutable set search_path = '' as $$
-  select pg_catalog.regexp_replace(pg_catalog.lower(pg_catalog.split_part(pg_catalog.btrim(p_unit), ' ', 1)), 's$', '')
+  select pg_catalog.regexp_replace(
+           pg_catalog.regexp_replace(
+             pg_catalog.translate(pg_catalog.lower(pg_catalog.split_part(pg_catalog.btrim(p_unit), ' ', 1)),
+                                  'àâäçéèêëîïôöùûü', 'aaaceeeeiioouuu'),
+             'aux$', 'al'),
+           's$', '')
     = any (private.contenants())
 $$;
 
@@ -334,10 +339,16 @@ begin
       return 'deja_reappris';
     end if;
   end loop;
-  insert into public.aisle_order (id, household_id, store_id, aisle, position, updated_at)
-  select a.id, p_household, a.store_id, a.aisle, a.position, a.updated_at
-  from pg_catalog.jsonb_array_elements(p_payload) e,
-       pg_catalog.jsonb_populate_recordset(null::public.aisle_order, e.value -> 'aisles') a;
+  -- L'ancienne appli apprend un rayon en cochant, sans le verrou du foyer : sa ligne peut naître après le test
+  -- ci-dessus. Le sous-bloc défait alors toute la restauration.
+  begin
+    insert into public.aisle_order (id, household_id, store_id, aisle, position, updated_at)
+    select a.id, p_household, a.store_id, a.aisle, a.position, a.updated_at
+    from pg_catalog.jsonb_array_elements(p_payload) e,
+         pg_catalog.jsonb_populate_recordset(null::public.aisle_order, e.value -> 'aisles') a;
+  exception when unique_violation then
+    return 'deja_reappris';
+  end;
   return 'ok';
 end $$;
 
