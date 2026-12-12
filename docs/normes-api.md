@@ -359,6 +359,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   (`public.aujourdhui_etat`, 0233) : `person`, `streak`, `meal_row`, `journey`, `chore` (union par `kind`), `worlds` (`week` union par
   `state`, `fridge`, `budget` = la tuile de `GET /me/budget`, `kitchen`) et `popote`. Aucun texte rédigé ; de l'autre membre, seul son
   prénom sort, dans `meal_row.other_ate_planned`.
+- **L'écran « Semaine »** (plan « Semaine et Frigo » W7c, `api/semaine.py`) : `GET /api/v1/me/week` (`ETag` fort calculé sans
+  `server_now`, `304`, `no-store`, `403 aucun_foyer`). Une requête (`public.semaine_etat`, 0274) rend tout à l'heure **de la base**,
+  rendue dans `server_now` ; la route en tire `valid_until` (`domain/meal_schedule.next_change` : 15 h, 17 h, minuit à Paris), jamais
+  de l'horloge de l'application. `people`, 14 `days` (de J-7 à J+6 ; chaque repas : une case par membre, `plan` union par `kind`, et
+  ses `cards`, union par `kind`, `label` union par `code`), `bubble` (union par `kind`, six situations) et `fresh` : `cursor` est
+  opaque (l'instant de la base encodé), à rendre tel quel en `fresh_cursor` au placement. Aucun texte rédigé ; de l'autre membre,
+  ni ses jours marqués ni ses avis. `private.fin_du_repas` et `meal_schedule.meal_end` sont liés par `test_horaires_sql.py`.
 - **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
   `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
   au plus. Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
