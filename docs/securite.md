@@ -1753,6 +1753,6 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
   écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
   `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
-- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.33) quand Auth est en panne ; « Mains libres »
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.35) quand Auth est en panne ; « Mains libres »
   part avec la session.
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
