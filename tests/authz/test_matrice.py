@@ -1408,12 +1408,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _modeles_du_foyer("econome"),
         _modeles_du_foyer("econome"),
         lambda _: {"preset": "econome"},
+        avec_cle_d_idempotence=True,
     ),
     ("PUT", "/api/v1/assistant/modeles/{task}"): Cas(
         lambda _: "/api/v1/assistant/modeles/aider",
         _modeles_du_foyer("equilibre"),
         _modeles_du_foyer("equilibre"),
         lambda _: {"first": None},
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/assistant/services"): Cas(
         lambda _: "/api/v1/assistant/services", _services_des_donnees, _services_des_donnees

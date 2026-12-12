@@ -3,8 +3,8 @@ données peuvent partir (§ 13) et les écrans que la palette propose sans modè
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
-données de tout le foyer. Les `PUT` posent un état : les rejouer ne change rien, d'où aucune
-`Idempotency-Key`.
+données de tout le foyer. Comme toute écriture d'un connecté, chaque `PUT` exige `Idempotency-Key`
+(spec § 3.5).
 """
 
 from datetime import UTC, datetime
@@ -32,10 +32,11 @@ from popote_api.schemas.assistant import (
     Screens,
     TaskSetting,
 )
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
 from popote_api.security.session import PersonneDeLaSession, PersonneDuFoyer
 
-router = APIRouter(prefix="/assistant", tags=["assistant"])
+router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=RouteIdempotente)
 
 READ_DESCRIPTION = (
     "Les coûts sont en euros au taux du jour, au centime supérieur. La liste ne montre que les tâches qui "
