@@ -4,10 +4,11 @@ from datetime import datetime
 from typing import Annotated, Final
 from uuid import UUID
 
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, StrictBool, field_validator
 
 from popote_api.errors import ValeurRefusee
 from popote_api.push.cles import CleInvalide, decode_auth, decode_p256dh
+from popote_api.push.types import Monde
 from popote_api.schemas.appareils import Navigateur, Systeme
 from popote_api.schemas.base import Entree, Sortie
 
@@ -87,4 +88,24 @@ class ConfigurationPush(Sortie):
     enabled: bool = Field(description="Faux : le serveur n'envoie pas (clés absentes ou interrupteur coupé).")
     public_key: str | None = Field(
         description="`applicationServerKey` : la clé publique VAPID en base64url ; `null` sans clés."
+    )
+
+
+class ReglagePush(Sortie):
+    """L'interrupteur d'un monde pour la personne : son choix, ou la valeur par défaut du monde."""
+
+    world: Monde
+    enabled: bool
+
+
+class ReglagesPush(Sortie):
+    """Un interrupteur par monde qui gouverne au moins une notification ; une liste courte, sans page."""
+
+    items: list[ReglagePush]
+
+
+class ReglageDemande(Entree):
+    # Strict : `"false"` ou `0` ne valent pas un booléen, ils sont refusés (`422`).
+    enabled: StrictBool = Field(
+        description="Faux : aucune notification de ce monde ne part vers la personne."
     )
