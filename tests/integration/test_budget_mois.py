@@ -442,7 +442,12 @@ def test_le_calendrier_prepare_des_le_29_a_zero_heure_ouvre_le_1er_et_se_rattrap
     pose_et_accepte(duo)
     assert calendrier(duo, "2026-11-28 23:59:00+01")["prepared"] == 0
     assert transferts(duo, DECEMBRE) == []
-    assert calendrier(duo, "2026-11-29 00:00:00+01") == {"prepared": 1, "opened": 0, "failed": 0}
+    assert calendrier(duo, "2026-11-29 00:00:00+01") == {
+        "prepared": 1,
+        "opened": 0,
+        "reviews": 0,
+        "failed": 0,
+    }
     assert len(transferts(duo, DECEMBRE)) == 2
     assert calendrier(duo, "2026-11-29 05:00:00+01")["prepared"] == 0
     assert calendrier(duo, "2026-12-01 03:00:00+01")["opened"] == 1
@@ -549,7 +554,9 @@ def test_un_virement_annonce_ou_recu_ne_bouge_plus_meme_sous_le_reglage(duo: Foy
     with comme(duo.admin, None, garde=True) as curseur:
         curseur.execute("select private.budget_autorise('annonce', true)")
         curseur.execute(
-            "update public.budget_transfer set announced_at = now() where id = %s", (identifiant,)
+            "update public.budget_transfer set announced_at = now(), announced_source = 'declared'"
+            " where id = %s",
+            (identifiant,),
         )
     with (
         pytest.raises(errors.CheckViolation, match="virement_annonce_ou_recu"),
@@ -703,7 +710,9 @@ def test_le_prochain_virement_est_le_premier_ni_annonce_ni_recu(duo: Foyers) -> 
     with comme(duo.admin, None, garde=True) as curseur:
         curseur.execute("select private.budget_autorise('annonce', true)")
         curseur.execute(
-            "update public.budget_transfer set announced_at = now() where id = %s", (decembre[0][1],)
+            "update public.budget_transfer set announced_at = now(), announced_source = 'declared'"
+            " where id = %s",
+            (decembre[0][1],),
         )
     assert [(str(m), t, p) for m, t, p in prochain(duo.sam, duo.place_sam, DECEMBRE)] == [
         (JANVIER, None, False)
@@ -850,7 +859,7 @@ def test_apres_un_depart_rien_n_est_prevu_et_rien_ne_se_prepare(duo: Foyers) -> 
 def test_un_budget_en_pause_n_est_pas_touche_par_le_calendrier(duo: Foyers) -> None:
     pose_et_accepte(duo)
     duo.admin.execute("update public.budget_plan set state = 'paused' where household_id = %s", (duo.a,))
-    assert calendrier(duo, LE_29_A_ZERO_HEURE) == {"prepared": 0, "opened": 0, "failed": 0}
+    assert calendrier(duo, LE_29_A_ZERO_HEURE) == {"prepared": 0, "opened": 0, "reviews": 0, "failed": 0}
 
 
 def test_une_deduction_de_signe_plus_s_ajoute_au_virement(duo: Foyers) -> None:
