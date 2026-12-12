@@ -203,10 +203,12 @@ class Probleme(Exception):
         detail: str,
         headers: Mapping[str, str] | None = None,
         extensions: Mapping[str, Any] | None = None,
+        errors: list[dict[str, Any]] | None = None,
     ) -> None:
+        """`errors` : pour un `422` métier, le champ ou le paramètre en cause, comme ceux de la validation."""
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
-        self.extensions = extensions
+        self.extensions, self.errors = extensions, errors
 
 
 def _identifiant(request: Request) -> str:
@@ -335,7 +337,13 @@ def installe(app: FastAPI) -> None:
     @app.exception_handler(Probleme)
     async def _probleme(request: Request, exc: Probleme) -> JSONResponse:
         return reponse(
-            request, exc.status, exc.code, exc.detail, headers=exc.headers, extensions=exc.extensions
+            request,
+            exc.status,
+            exc.code,
+            exc.detail,
+            errors=exc.errors,
+            headers=exc.headers,
+            extensions=exc.extensions,
         )
 
     @app.exception_handler(AuthIndisponible)

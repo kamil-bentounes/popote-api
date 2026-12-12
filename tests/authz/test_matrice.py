@@ -44,6 +44,7 @@ VAPID = {
     "vapid_subject": "mailto:essai@notre-popote.test",
 }
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+OBJECTIF_DE_MOI = 2150  # kcal par jour
 # Le registre livré n'a aucun monde réglable : la matrice en pose un, pour que les réglages aient un objet.
 REGISTRE_AVEC_LE_BUDGET = {TypeDePush.ESSAI: replace(DEFINITIONS[TypeDePush.ESSAI], monde=MondeDePush.BUDGET)}
 
@@ -369,6 +370,30 @@ def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> No
     assert reponse.json()["person"]["first_name"] == f"personne-{monde.autre.id.hex[:6]}"
     assert f"personne-{monde.moi.id.hex[:6]}" not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _objectifs_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["current"]["energy_kcal"] == OBJECTIF_DE_MOI
+
+
+def _objectifs_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit les siens (aucun), jamais les miens.
+    assert reponse.status_code == 200
+    assert reponse.json()["current"] is None
+    assert reponse.json()["first_time"] is True
+
+
+def _apercu_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"per_meal": {"energy_kcal": 770, "protein_g": 56}}
+
+
+def _objectifs_d_un_membre_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` est seul dans son foyer : chez moi, il ne vise que lui-même, qui n'est pas « l'autre » ; chez un
+    # autre foyer, un étranger. La lecture de l'autre membre est éprouvée par `test_objectifs_http.py`.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "membre_introuvable"
 
 
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -872,6 +897,19 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/today"): Cas(
         lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/me/goals"): Cas(
+        lambda _: "/api/v1/me/goals", _objectifs_chez_moi, _objectifs_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/goals/preview"): Cas(
+        lambda _: "/api/v1/me/goals/preview?energy_kcal=2200&protein_g=160",
+        _apercu_le_meme_pour_tous,
+        _apercu_le_meme_pour_tous,
+    ),
+    ("GET", "/api/v1/household/members/{member_id}/goals"): Cas(
+        lambda monde: f"/api/v1/household/members/{monde.moi.id}/goals",
+        _objectifs_d_un_membre_introuvable,
+        _objectifs_d_un_membre_introuvable,
+    ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
     ),
@@ -1323,6 +1361,11 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         (f"matrice-{uuid4().hex}",),
     ).fetchone()
     assert aliment is not None
+    fabrique.admin.execute(
+        "insert into public.nutrition_target (user_profile_id, household_id, kcal, protein_g, fiber_g,"
+        " carb_g, fat_g) values (%s, %s, %s, 160, 30, 250, 70)",
+        (moi.id, moi.foyer_id, OBJECTIF_DE_MOI),
+    )
     yield Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),

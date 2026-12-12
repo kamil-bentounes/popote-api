@@ -1,8 +1,9 @@
-"""Les lectures « de soi » (`/me`, `/me/today`) avec une session : leurs 200 et 304, sur la base locale.
+"""Les lectures « de soi » (`/me`, `/me/today`, `/me/goals`) avec une session : leurs 200 et 304.
 
-`test_schemathesis.py` n'atteint que leur `401` (pas de cookie, pas de base). Ici la fabrique pose une
-vraie session ; la requête passe par httpx, dans la boucle du test (le pool de la base y reste),
-et Schemathesis valide la réponse contre le contrat : statut documenté, type de contenu, schéma, en-têtes.
+Sur la base locale. `test_schemathesis.py` n'atteint que leur `401` (pas de cookie, pas de base). Ici la
+fabrique pose une vraie session ; la requête passe par httpx, dans la boucle du test (le pool de la base y
+reste), et Schemathesis valide la réponse contre le contrat : statut documenté, type de contenu, schéma,
+en-têtes.
 """
 
 import pytest
@@ -24,7 +25,7 @@ CONTROLES = [
 ]
 
 
-@pytest.mark.parametrize("chemin", ["/api/v1/me", "/api/v1/me/today"])
+@pytest.mark.parametrize("chemin", ["/api/v1/me", "/api/v1/me/today", "/api/v1/me/goals"])
 async def test_une_lecture_avec_une_session_respecte_son_contrat_en_200_puis_en_304(
     chemin: str,
     base: Base,  # noqa: F811
