@@ -42,6 +42,8 @@ TABLES = [
     "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
+    # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
+    "public.meal_entry_portion",
 ]
 
 I7 = ", integer" * 7
@@ -633,6 +635,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.jours_a_renseigner(uuid, timestamptz)": set(),
     "private.prend_la_part_des_autres(uuid, uuid, uuid, timestamptz)": set(),
     "public.lit_les_parts_prises(uuid[])": {"authenticated"},
+    # Les parts mangées en plus et les repas qui les perdent (0450, D23).
+    "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

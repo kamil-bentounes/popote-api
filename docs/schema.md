@@ -711,6 +711,23 @@ verrouillée quand les cases la lâchent : l'ordre de 0272. `public.lit_les_part
 50 avis sans doublon) les marque lus ; un avis qui n'est pas à la personne : `introuvable`, et rien n'est lu. Retour
 arrière : en tête de la migration.
 
+## Manger une part en plus d'un repas (migration 0450, plan Semaine et Frigo W14b, D23)
+
+| Table | Rôle |
+|---|---|
+| `meal_entry_portion` | Les parts qu'une saisie a mangées en plus : `entry_id` (cascade avec la saisie), `portion_id` (cascade avec la part), `before` (lieu, état et dates d'avant, de quoi la rendre), `version_after` (la version de la part juste après la saisie : l'annulation ne rend qu'une part restée telle). Clé (`entry_id`, `portion_id`). RLS forcée, aucun droit : seules les fonctions l'écrivent et la lisent. |
+
+Une ligne `chosen_portion` (`{portion_id, portion_version, expired_ok}`, `private.ligne_de_repas`) mange une part du foyer
+en plus de ce que le repas prévoit : `private.ecrit_un_repas` la verrouille avec les autres, dans l'ordre des
+identifiants, puis refuse une part disparue (`part_plus_disponible`), d'une autre version (`parts_changees`) ou qui ne se
+mange pas (`part_non_eligible` avec `parts` : déjà mangée, jetée, ou à jeter sans `expired_ok` sur un repas passé). Sur un
+repas prévu, la case reste prévue (`kind = 'addition'`) ; sinon la saisie note le repas. Une part du congélateur sort au
+frigo, la part devient `mangee`, sa question de devenir tombe, et `private.prend_la_part_des_autres` la retire des repas
+qui la portaient : il rend ces repas perdus (`lost_meals`), et `private.offres_de_remplacement` (fermée) propose, pour
+chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, avant sa date. `public.annule_une_saisie`
+rend chaque part à son état d'avant (« sortie » si elle venait du congélateur), ou refuse `part_plus_disponible` si elle a
+changé depuis ; les repas perdus ne reviennent pas. Retour arrière : en tête de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
