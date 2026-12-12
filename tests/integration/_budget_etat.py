@@ -94,7 +94,8 @@ def annonce(duo: Foyers, slot: int) -> None:
     with admin_a(duo, VENDREDI_13) as curseur:
         curseur.execute("select private.budget_autorise('annonce', true)")
         curseur.execute(
-            "update public.budget_transfer t set announced_at = '2026-11-02 08:10:00+01'"
+            "update public.budget_transfer t"
+            " set announced_at = '2026-11-02 08:10:00+01', announced_source = 'declared'"
             " from public.budget_seat s"
             " where s.id = t.seat_id and s.slot = %s and t.household_id = %s and t.month = '2026-11-01'",
             (slot, duo.a),

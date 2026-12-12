@@ -1016,3 +1016,22 @@ passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni
 `user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Projection provisoire :
 I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
 de la migration.
+
+## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
+
+Un objectif changé vaut le **lendemain** (jour de Paris) ; le tout premier vaut dès aujourd'hui ; un second changement le
+même jour remplace le premier ; un jour d'avant le premier objectif n'est jugé contre rien. Chaque ligne de
+`nutrition_target` écrite par l'API commence à minuit de Paris.
+
+| Objet | Rôle |
+|---|---|
+| `private.objectif_de(p_person, p_day)` | Le **seul** lecteur de l'objectif d'un jour : la ligne la plus récente qui a pris effet au plus tard ce jour-là. Ne rend rien pour une autre personne que `auth.uid()` ni hors de son foyer courant. `journee_de` (0231) le prend désormais : chaque jour est jugé contre l'objectif de ce jour, plus contre le dernier. |
+| `private.bornes_des_objectifs()`, `private.jour_d_effet(p_instant, p_first_time)` | Les bornes et le pas (énergie 1200–4000 par 50, protéines 40–250 par 5) et le jour d'effet, les mêmes que `popote_api.domain.goals` ; `tests/integration/test_objectifs_alignement.py` les aligne. |
+| `public.goal_change` | Une ligne par appui accepté (`id` = identifiant de l'appui, `effective_on`, les deux valeurs, `replaced_by` quand un appui du même jour l'a remplacé). Aucun droit, RLS forcée : seule `regle_mes_objectifs` l'écrit ; `export_my_data` et la copie du départ la rendent (`goal_changes`). Effacée avec le compte (registre de 0290). |
+| `public.regle_mes_objectifs(p_id, p_energy, p_protein, p_effective_on)` | Écrit un changement ; rend `(outcome, effective_from)` : `ok`, `already_done` (rejeu du même appui, même remplacé), `identifiant_deja_utilise` (même identifiant, autre corps ou autre personne), `hors_bornes`, `date_d_effet_changee` (minuit est passé depuis l'aperçu : rien n'est écrit, la bonne date revient), `aucun_foyer`. Remplace toute ligne future, y compris celles de l'ancienne appli ; fibres, glucides et lipides suivent la ligne d'avant. |
+| `public.mes_objectifs()` | L'objectif courant (`current_*`, `current_from`), celui en attente (`pending_*`, `pending_from`), `first_time`, `effective_from_next` (la date d'effet d'un changement fait maintenant) et `version` (change avec l'une ou l'autre ligne). Aucune ligne sans foyer. |
+| `public.nutrition_target_courante` | La vue de l'ancienne appli ne rend plus une ligne qui n'a pas encore pris effet (`valid_from <= maintenant()`). |
+
+Les deux fonctions publiques sont `security definer`, exécutables par `authenticated` seul, et se bornent à `auth.uid()` et
+à son foyer ; l'instant est `public.maintenant()`, jamais un paramètre. Voir `docs/securite.md` § 4.49. Retour arrière : en
+tête de la migration.
