@@ -621,7 +621,11 @@ async def test_a_preference_needs_a_version_and_a_known_kind(
         await _prefer(application, member, recipe, "like", value) for value in ("*", 'W/"v0"', '"0"')
     ]
     invalid = [
-        await application.put(path, json=body, headers=member.headers | WRITE | {"If-Match": '"v0"'})
+        await application.put(
+            path,
+            json=body,
+            headers=member.headers | WRITE | {"If-Match": '"v0"', "Idempotency-Key": f'"{uuid4()}"'},
+        )
         for body in ({"kind": "love"}, {}, {"kind": "like", "version": 0})
     ]
 
