@@ -1,10 +1,10 @@
 """La liste de courses telle que l'écran la lit, et les gestes sur une ligne (spec Cuisiner § 9.2, § 13)."""
 
 from datetime import datetime
-from typing import Final, Literal, Self
+from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from popote_api.errors import ProblemDetails
 from popote_api.schemas.base import Entree, Sortie
@@ -27,6 +27,7 @@ LINE_KEY_PATTERN: Final = (
 )
 # Au-delà, une faute de frappe : 100 kg, 100 l, mille pièces (les mêmes bornes en base, 0374).
 TAKEN_LIMITS: Final[dict[str, int]] = {"g": 100_000, "cl": 10_000, "piece": 1_000}
+ITEM_NAME_MAX_LENGTH: Final = 80
 
 
 class Quantity(Sortie):
@@ -141,6 +142,44 @@ class TakenChange(Entree):
         return self
 
 
+def _list_name(name: str) -> str:
+    """Le nom tel que la base le range : espaces resserrés (les blancs de son `\\s`), de 1 à 80 caractères."""
+    squeezed = " ".join(name.split())
+    if not 1 <= len(squeezed) <= ITEM_NAME_MAX_LENGTH:
+        msg = f"De 1 à {ITEM_NAME_MAX_LENGTH} caractères, espaces resserrés."
+        raise ValueError(msg)
+    # Un NUL ou un substitut isolé ferait lever le pilote de la base : un 500 au lieu d'un refus.
+    if any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in squeezed):
+        msg = "Nom illisible."
+        raise ValueError(msg)
+    return squeezed
+
+
+class NewItem(Entree):
+    id: UUID = Field(
+        description="L'identifiant du geste, choisi par l'écran : renvoyé, il n'ajoute rien de plus."
+    )
+    name: Annotated[str, AfterValidator(_list_name)] = Field(
+        description="Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères."
+    )
+    quantity: TakenQuantity | None = Field(
+        default=None, description="Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."
+    )
+
+
+class AddedLine(Sortie):
+    outcome: Literal["added", "already_on_list"] = Field(
+        description="`already_on_list` : l'article était déjà à acheter, sous ce nom ou un autre qui donne "
+        "la même ligne (« sopalin » et « Essuie-tout ») ; rien n'a changé."
+    )
+    line_key: str = Field(description="La ligne de l'article : `label:<nom sans accent ni ponctuation>`.")
+    version: int
+
+
+class AisleChange(Entree):
+    aisle: Aisle
+
+
 class CheckedLine(Sortie):
     outcome: Literal["checked", "already_done"] = Field(
         description="`already_done` : la ligne l'était déjà, de la même quantité ; rien n'a changé."
@@ -161,6 +200,13 @@ class UncheckedLine(Sortie):
     kept: list[Quantity] = Field(
         description="Ce que le placard n'avait plus (déjà utilisé), par unité de la quantité prise : rien "
         "n'en sort. L'entretien et l'hygiène, jamais entrés au placard, n'ont ni l'un ni l'autre."
+    )
+    shopping_list: ShoppingList
+
+
+class MovedLine(Sortie):
+    outcome: Literal["moved", "already_done"] = Field(
+        description="`already_done` : la ligne était déjà dans ce rayon ; rien n'a changé."
     )
     shopping_list: ShoppingList
 
