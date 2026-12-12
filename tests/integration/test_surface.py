@@ -422,6 +422,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_retire_une_ligne(text, integer)": {"authenticated"},
     "public.cuisiner_remet_a_chaque_fois(text, boolean, integer)": {"authenticated"},
     "public.cuisiner_sort_du_placard(text, integer)": {"authenticated"},
+    "public.cuisiner_pas_trouve(text, text, integer)": {"authenticated"},
+    "public.cuisiner_remplace(text, uuid, integer)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
@@ -452,6 +454,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_devine_l_article(text)": set(),
     "private.cuisiner_cle_d_un_libelle(text)": set(),
     "private.cuisiner_remet_les_habituelles(timestamp with time zone)": set(),
+    "private.cuisiner_voisins()": set(),
+    "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
+    "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_remplacants(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_ingredient_mineur(uuid, uuid)": set(),
+    "private.cuisiner_prise_n_est_plus_a_reprendre()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

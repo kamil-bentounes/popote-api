@@ -256,3 +256,57 @@ class AtHomeOut(Sortie):
     )
     line_key: str
     version: int = Field(description="La version de la ligne, que le geste n'écrit pas.")
+
+
+class NotFoundChoice(Entree):
+    choice: Literal["replace", "later", "without"] = Field(
+        description="`replace` : un remplaçant ; `later` : « Je repasserai » ; `without` : « On fait sans »."
+    )
+
+
+class Proposal(Sortie):
+    food_id: UUID = Field(description="À rendre à `POST …/substitutions` pour dire « D'accord ».")
+    name: str
+    aisle: Aisle
+    quantities: list[Quantity] = Field(
+        description="Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment "
+        "remplacé."
+    )
+
+
+NotFoundOutcome = Literal["proposed", "resume_later", "removed", "remove_recipe", "already_done"]
+
+
+class NotFoundLine(Sortie):
+    outcome: NotFoundOutcome = Field(
+        description="`proposed` : la réponse à `replace`, rien n'a changé ; `resume_later` : la ligne "
+        "est « à reprendre » ; `removed` : la ligne a quitté la liste ; `remove_recipe` : l'article "
+        "compte dans des recettes, c'est elles qu'il faut retirer, rien n'a changé ; `already_done` : "
+        "c'était déjà fait."
+    )
+    proposal: Proposal | None = Field(
+        description="Pour `proposed`, le remplaçant sûr ; nul sans voisin sûr (« Je n'ai pas de remplaçant "
+        "sûr ») et hors de `replace`."
+    )
+    allergies_known: bool | None = Field(
+        description="Pour `proposed` : `false` tant que le foyer n'a pas dit ses allergies, le remplaçant "
+        "n'a pas pu en tenir compte ; nul hors de `replace`."
+    )
+    recipes: list[RecipeToRemove] = Field(
+        description="Pour `remove_recipe`, les recettes où l'article compte ; vide sinon."
+    )
+    ready_sessions: list[UUID] = Field(
+        description="Pour `removed`, les sessions que « On fait sans » a rendues prêtes ; vide sinon."
+    )
+
+
+class SubstitutionChoice(Entree):
+    food_id: UUID = Field(description="Le remplaçant proposé par `not-found`.")
+
+
+class SubstitutedLine(Sortie):
+    outcome: Literal["replaced"]
+    line_key: str = Field(description="La ligne du remplaçant, qui prend la place de l'article.")
+    ready_sessions: list[UUID] = Field(
+        description="Les sessions que le remplaçant, déjà au placard, a rendues prêtes."
+    )

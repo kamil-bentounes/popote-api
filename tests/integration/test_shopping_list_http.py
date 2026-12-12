@@ -1089,3 +1089,209 @@ async def test_a_person_without_a_household_cannot_say_there_is_none_left(
 
     assert response.status_code == 403
     assert response.json()["code"] == "aucun_foyer"
+
+
+def _not_found_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/not-found"
+
+
+def _substitutions_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/substitutions"
+
+
+def _ciqual(fabrique: Fabrique, code: str) -> UUID:
+    row = fabrique.admin.execute(
+        "select id from public.food where source = 'ciqual' and source_code = %s", (code,)
+    ).fetchone()
+    assert row is not None, f"le référentiel CIQUAL n'a pas l'aliment {code} : lancer `npm run seed`"
+    return row[0]  # type: ignore[return-value]
+
+
+async def test_sam_finds_no_fresh_broccoli_and_takes_the_frozen_one(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    fresh, frozen = _ciqual(fabrique, "20057"), _ciqual(fabrique, "20204")
+    _, session = shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+    asked = sam.headers | _once() | {"If-Match": '"v0"'}
+
+    proposed = await application.post(_not_found_url(key), json={"choice": "replace"}, headers=asked)
+    replayed = await application.post(_not_found_url(key), json={"choice": "replace"}, headers=asked)
+    accepted = await application.post(
+        _substitutions_url(key),
+        json={"food_id": str(frozen)},
+        headers=lea.headers | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert proposed.status_code == 200, proposed.text
+    assert proposed.json() == {
+        "outcome": "proposed",
+        "proposal": {
+            "food_id": str(frozen),
+            "name": proposed.json()["proposal"]["name"],
+            "aisle": "frozen",
+            "quantities": [{"amount": 400.0, "unit": "g"}],
+        },
+        "allergies_known": False,
+        "recipes": [],
+        "ready_sessions": [],
+    }
+    assert (replayed.status_code, replayed.json()) == (200, proposed.json())
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json() == {"outcome": "replaced", "line_key": f"food:{frozen}", "ready_sessions": []}
+    lines = _lines((await application.get(URL, headers=sam.headers)).json())
+    assert key not in lines
+    assert lines[f"food:{frozen}"][1]["to_buy"] == [{"amount": 400.0, "unit": "g"}]
+    assert [need["session_id"] for need in lines[f"food:{frozen}"][1]["needs"]] == [str(session)]
+
+
+async def test_sam_will_come_back_for_the_broccoli(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh = _ciqual(fabrique, "20057")
+    shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    later = await application.post(
+        _not_found_url(key), json={"choice": "later"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+    again = await application.post(
+        _not_found_url(key), json={"choice": "later"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+
+    assert later.status_code == 200, later.text
+    assert later.json() == {
+        "outcome": "resume_later",
+        "proposal": None,
+        "allergies_known": None,
+        "recipes": [],
+        "ready_sessions": [],
+    }
+    assert again.status_code == 200, again.text
+    assert again.json()["outcome"] == "already_done"
+    assert _lines((await application.get(URL, headers=sam.headers)).json())[key][1]["state"] == "to_resume"
+
+
+async def test_doing_without_an_ingredient_that_counts_asks_to_remove_the_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh = _ciqual(fabrique, "20057")
+    recipe, session = shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    response = await application.post(
+        _not_found_url(key), json={"choice": "without"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "outcome": "remove_recipe",
+        "proposal": None,
+        "allergies_known": None,
+        "recipes": [{"session_id": str(session), "recipe_id": str(recipe), "title": "Gratin"}],
+        "ready_sessions": [],
+    }
+    assert key in _lines((await application.get(URL, headers=sam.headers)).json())
+
+
+async def test_doing_without_an_item_added_by_hand_removes_it(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    await _add(application, sam, "Piles")
+    headers = sam.headers | _once() | {"If-Match": '"v1"'}
+
+    removed = await application.post(
+        _not_found_url("label:piles"), json={"choice": "without"}, headers=headers
+    )
+    again = await application.post(
+        _not_found_url("label:piles"),
+        json={"choice": "without"},
+        headers=sam.headers | _once() | {"If-Match": '"v1"'},
+    )
+
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["outcome"] == "removed"
+    assert again.status_code == 200, again.text
+    assert again.json()["outcome"] == "already_done"
+    assert "label:piles" not in _lines((await application.get(URL, headers=sam.headers)).json())
+
+
+async def test_a_food_that_is_not_a_safe_neighbour_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh, carrot = _ciqual(fabrique, "20057"), _ciqual(fabrique, "20009")
+    _, session = shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    refused = await application.post(
+        _substitutions_url(key),
+        json={"food_id": str(carrot)},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
+    )
+    stale = await application.post(
+        _not_found_url(key), json={"choice": "later"}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "remplacant_refuse"
+    assert key in _lines(refused.json()["shopping_list"])
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "ligne_changee"
+    rows = fabrique.admin.execute(
+        "select count(*) from public.cook_substitution where session_id = %s", (session,)
+    ).fetchone()
+    assert rows == (0,)
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "headers", "status"),
+    [
+        ("not-found", {"choice": "later"}, {"If-Match": '"v0"'}, 400),
+        ("not-found", {"choice": "later"}, {"Idempotency-Key": "ONCE"}, 428),
+        ("not-found", {"choice": "plus tard"}, {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422),
+        ("not-found", {}, {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422),
+        ("substitutions", {"food_id": str(uuid4())}, {"If-Match": '"v0"'}, 400),
+        ("substitutions", {"food_id": str(uuid4())}, {"Idempotency-Key": "ONCE"}, 428),
+        ("substitutions", {"food_id": "brocoli"}, {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422),
+    ],
+)
+async def test_a_malformed_not_found_or_substitution_is_refused(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    path: str,
+    body: dict[str, str],
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    sam = _member(fabrique)
+    sent = {name: _once()[name] if value == "ONCE" else value for name, value in headers.items()}
+
+    response = await application.post(
+        f"/api/v1/shopping-lines/label:piles/{path}", json=body, headers=sam.headers | WRITE | sent
+    )
+
+    assert response.status_code == status, response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "body"), [("not-found", {"choice": "later"}), ("substitutions", {"food_id": str(uuid4())})]
+)
+async def test_a_person_without_a_household_cannot_say_not_found(
+    application: httpx.AsyncClient, fabrique: Fabrique, path: str, body: dict[str, str]
+) -> None:
+    account = fabrique.compte()
+
+    response = await application.post(
+        f"/api/v1/shopping-lines/label:piles/{path}",
+        json=body,
+        headers=cookie(fabrique.session(account)) | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "aucun_foyer"

@@ -511,6 +511,18 @@ def _ligne_deja_sortie_du_placard(monde: Monde, reponse: httpx.Response) -> None
     assert reponse.json() == {"outcome": "already_done", "line_key": monde.ligne, "version": 1}
 
 
+def _ligne_a_reprendre(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "resume_later"
+
+
+def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : un aliment inventé n'en est pas un remplaçant sûr.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "remplacant_refuse"
+    assert monde.ligne in reponse.text
+
+
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
     assert reponse.status_code == 409
@@ -1087,6 +1099,22 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home-outs",
         _ligne_deja_sortie_du_placard,
         _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/not-found"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/not-found",
+        _ligne_a_reprendre,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"choice": "later"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/substitutions"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/substitutions",
+        _remplacant_refuse_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"food_id": str(uuid4())},
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
