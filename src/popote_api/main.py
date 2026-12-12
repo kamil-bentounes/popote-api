@@ -24,6 +24,8 @@ from popote_api.api import (
 )
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
+from popote_api.ia.llm_config import load_llm_config
+from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
 from popote_api.infra.banque_fabrique import construit_la_banque
@@ -51,6 +53,9 @@ def _secret(valeur: SecretStr | None) -> str | None:
 def create_app(settings: Settings | None = None, *, horloge: Callable[[], float] = time.monotonic) -> FastAPI:
     # POPOTE_ENV et les autres réglages viennent de l'environnement du processus.
     settings = settings or Settings()  # type: ignore[call-arg]
+    cut_telemetry()
+    # Avant tout le reste : une configuration des modèles refusée empêche de démarrer.
+    llm_config = load_llm_config()
     if settings.json_logs:
         journal.configure()
     base = Base.depuis_dsn(
@@ -97,6 +102,12 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             avertissements.warning(
                 "POPOTE_INTERNAL_SECRET absente : toute route /internal/* répond 404 (fermée par défaut)."
             )
+        if not settings.ai.assistant_available:
+            avertissements.warning("Assistant indisponible : aucune clé de modèle.")
+        elif settings.ai.absent_tiers:
+            avertissements.warning(
+                "Clé de modèle absente, palier écarté : %s.", ", ".join(settings.ai.absent_tiers)
+            )
         try:
             await base.ouvre()  # sans attendre de connexion : le démarrage ne dépend pas de la base
             yield
@@ -119,6 +130,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
         dependencies=[Depends(garde_origine)],
     )
     app.state.settings = settings
+    app.state.llm_config = llm_config
     app.state.base = base
     app.state.empreintes = empreintes
     app.state.debit = Debit(horloge)
