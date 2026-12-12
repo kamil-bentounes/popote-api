@@ -429,6 +429,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    "private.allergies_du_foyer(uuid)": set(),
+    "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),
@@ -447,6 +449,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
+    "private.tg_remplacement_garde_ses_recettes()": set(),
+    "public.cuisiner_prefere_une_recette(uuid, text, integer)": {"authenticated"},
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
@@ -454,6 +458,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
+    # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
+    "private.repas_de_l_api(text)": set(),
+    "private.repas_de_la_base(text)": set(),
+    "private.nom_court(text)": set(),
+    "private.seuils_du_frigo()": set(),
+    "private.parts_du_frigo(uuid, timestamptz, date)": set(),
+    "private.etat_monde_semaine(uuid, uuid, timestamptz, date, text)": set(),
+    "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
+    "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

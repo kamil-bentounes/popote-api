@@ -30,9 +30,9 @@ from popote_api.schemas.budget_partage import (
     RegleDePartage,
     ValidationDemandee,
 )
-from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.idempotence import RouteIdempotenteSaufPut
 
-router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotenteSaufPut)
 
 LIT_LES_OPTIONS: Final[LiteralString] = "select public.budget_options_de_partage(%s::int) as resultat"
 CHOISIT_LE_PARTAGE: Final[LiteralString] = (
