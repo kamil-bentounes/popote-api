@@ -1554,11 +1554,15 @@ def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
 
 
 def _perso_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID]:
-    """Un débit « Pas prévu » du perso de `moi`, ce mois-ci, et la suggestion de charge ouverte dessus."""
+    """Un débit « Pas prévu » du perso de `moi`, ce mois-ci, et la suggestion de charge ouverte dessus.
+
+    Daté du 3 : après le virement du 2 décembre 2026, pour que la liste ne départage pas les deux
+    par leur identifiant tiré au hasard.
+    """
     operation = fabrique.admin.execute(
         "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
         " label, dedupe_key, state, label_kind, counted_month) values (%s, 'personal', %s,"
-        " public.budget_mois_courant() + 1, -1800, 'PHARMACIE DU CENTRE', %s, 'proposed', 'unplanned',"
+        " public.budget_mois_courant() + 2, -1800, 'PHARMACIE DU CENTRE', %s, 'proposed', 'unplanned',"
         " public.budget_mois_courant()) returning id",
         (moi.foyer_id, moi.id, uuid4().bytes * 2),
     ).fetchone()
