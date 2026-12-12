@@ -6,6 +6,7 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
+import { setCurrentPlan } from './helpers/cuisine'
 import { admin, makeActor, makeOrphan, type Actor } from './helpers/db'
 import { attends, commeLui, connexion, suivie } from './helpers/pg'
 
@@ -186,8 +187,7 @@ describe('0334 · créer une session', () => {
 describe('0334 · régler une session', () => {
   it('change la cible et le jour, avance la version et l\'époque, oublie le plan', async () => {
     const id = await created()
-    await owner.query(
-      `update public.cook_session set plan_version = 'p1', current_plan_id = gen_random_uuid() where id = $1`, [id])
+    await setCurrentPlan(owner, id)
     const before = await session(id)
     const day = await today(2)
 
