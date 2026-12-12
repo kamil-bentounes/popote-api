@@ -405,14 +405,27 @@ def test_l_ancienne_appli_qui_corrige_un_produit_monte_sa_version(fabrique: Fabr
     skyr = produit(fabrique.admin, sam.foyer_id, "Skyr")
     comme(sam.id, "update public.aliment set kcal_100g = 60 where id = %s returning id", skyr)
     assert version_du_produit(fabrique.admin, skyr) == 2
-    # Une version écrite à la main ne recule pas : un `If-Match: 1` déjà périmé le reste.
-    comme(sam.id, "update public.aliment set version = 1 where id = %s returning id", skyr)
-    assert version_du_produit(fabrique.admin, skyr) == 2
     comme(sam.id, "update public.aliment set kcal_100g = 60 where id = %s returning id", skyr)
     assert version_du_produit(fabrique.admin, skyr) == 2
     # Une version écrite à la main ne recule pas : un `If-Match: 1` déjà périmé le reste.
     comme(sam.id, "update public.aliment set version = 1 where id = %s returning id", skyr)
     assert version_du_produit(fabrique.admin, skyr) == 2
+    # Ni ne saute : à la borne de `integer`, plus aucune correction ne passerait.
+    comme(sam.id, "update public.aliment set version = 2147483647 where id = %s returning id", skyr)
+    assert version_du_produit(fabrique.admin, skyr) == 3
+    assert corrige_un_produit(sam.id, skyr, {"kcal_100g": 70}, 3) == ("ok", 4)
+
+
+def test_l_ancienne_appli_qui_ajoute_un_produit_ne_choisit_pas_sa_version(
+    fabrique: Fabrique, sam: Personne
+) -> None:
+    [(skyr,)] = comme(
+        sam.id,
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite, unite_g, version)"
+        " values (%s, 'Skyr', 95, 12, 'pot', 125, 2147483647) returning id",
+        sam.foyer_id,
+    )
+    assert version_du_produit(fabrique.admin, skyr) == 1
 
 
 def test_corriger_le_produit_d_un_autre_foyer_est_introuvable(fabrique: Fabrique, sam: Personne) -> None:
@@ -595,6 +608,28 @@ async def test_le_produit_choisi_comme_complement_pendant_que_l_ancienne_appli_l
 
     assert await course(fabrique.admin, a, b, "regle_le_complement") == ("produit_introuvable", None)
     assert cuisine(sam.id)["version"] == 1
+
+
+async def test_choisir_le_complement_prend_le_produit_avant_la_cuisine(
+    fabrique: Fabrique, sam: Personne
+) -> None:
+    """L'ancienne appli qui supprime le complément tient le produit, puis sa clé étrangère écrit la cuisine :
+    tenir la cuisine en attendant le produit s'interbloquerait avec elle."""
+    skyr = produit(fabrique.admin, sam.foyer_id, "Skyr")
+    assert regle_le_complement(sam.id, skyr, 0) == ("ok", 1)
+    with connecte(DSN_API) as produit_tenu:
+        ouvre_comme(sam.id, "select id from public.aliment where id = %s for update", skyr)(produit_tenu)
+        choisit = asyncio.create_task(asyncio.to_thread(regle_le_complement, sam.id, skyr, 1))
+        try:
+            await attend_un_verrou(fabrique.admin, "regle_le_complement", produit_tenu.info.backend_pid)
+            # La cuisine reste libre pendant que le choix attend le produit.
+            fabrique.admin.execute(
+                "select 1 from public.household_kitchen where household_id = %s for update nowait",
+                (sam.foyer_id,),
+            )
+        finally:
+            produit_tenu.rollback()
+    assert await choisit == ("ok", 1)
 
 
 async def test_un_depart_pendant_le_reglage_rend_aucun_foyer(fabrique: Fabrique) -> None:

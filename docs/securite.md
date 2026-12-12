@@ -1765,14 +1765,15 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Correction d'un produit** : `p_patch` n'accepte que huit colonnes (`label`, `unite` en texte sans caractère de contrôle ; les
   valeurs pour 100 g et `unite_g` en nombres) ; toute autre clé (`household_id`, `version`, `code_barres`) ou un autre type est refusé
   avant le verrou. Les bornes sont les `CHECK` de 0124 ; un nom déjà pris dans le foyer rend `aliment_existe`.
-- **Version** : `If-Match` porte sur `household_kitchen.version` (0 sans cuisine) ou `aliment.version`. Un déclencheur la monte à
-  chaque changement, y compris par l'ancienne appli qui écrit `aliment` en direct, et l'empêche de reculer : une écriture directe
-  `version = 1` ne rouvre pas une précondition déjà passée.
+- **Version** : `If-Match` porte sur `household_kitchen.version` (0 sans cuisine) ou `aliment.version`. Un déclencheur la monte d'un
+  pas à chaque changement, y compris par l'ancienne appli qui écrit `aliment` en direct, sans suivre la valeur écrite : une écriture
+  directe `version = 1` ne rouvre pas une précondition déjà passée, `version = 2147483647` ne bloque pas les corrections suivantes,
+  et un produit inséré en direct naît à la version 1.
 - **Verrous** : le foyer (`verrou_du_foyer`, relu sous le verrou : un départ concurrent rend `aucun_foyer`, un foyer changé `40001`),
   puis le produit, puis la cuisine, puis ses appareils. Le produit passe avant la cuisine, à rebours de l'ordre du plan : l'ancienne
   appli supprime un produit sans le verrou du foyer, tient sa ligne, puis la clé étrangère `on delete set null` écrit la cuisine ;
   l'ordre inverse s'interbloquerait avec elle quand on choisit ce produit comme complément. Les courses sont prouvées dans les deux
-  ordres (`tests/integration/test_cuisine_du_foyer.py`).
+  ordres, et l'ordre lui-même par un test qui tient le produit et trouve la cuisine libre (`tests/integration/test_cuisine_du_foyer.py`).
 - **Le complément** : `produit_complement` est rendu avant toute suppression par `retire_un_produit` ; l'ancienne appli, elle, peut
   encore supprimer ce produit : la cuisine perd son complément et change de version. Elle peut aussi mettre ses protéines à zéro en
   direct : `corrige_un_produit` le refuse (`complement_sans_proteines`), pas l'écriture directe, qui disparaît avec l'ancienne appli.

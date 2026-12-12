@@ -9,9 +9,9 @@
 -- son équipement (`session_appliance`) : rien ici ne l'écrit.
 --
 -- La version (`If-Match`) : une cuisine absente a la version 0. Elle naît à 0 et la même écriture la porte à 1, sinon un
--- premier `If-Match: 0` serait périmé. `aliment` gagne la sienne. Un déclencheur la monte quand une autre colonne
--- change et ne la laisse jamais reculer : l'ancienne appli écrit encore `aliment` directement, et la suppression
--- d'un produit choisi comme complément remet `supplement_food_id` à null par la clé étrangère.
+-- premier `If-Match: 0` serait périmé. `aliment` gagne la sienne. Un déclencheur la monte d'un pas quand une autre
+-- colonne change, sans jamais suivre la valeur écrite : l'ancienne appli écrit encore `aliment` directement, et la
+-- suppression d'un produit choisi comme complément remet `supplement_food_id` à null par la clé étrangère.
 --
 -- Les repas à remplir ne sont pas ici : ils sont à la personne (amendement transverse n° 1, plan Semaine-frigo).
 --
@@ -44,22 +44,30 @@ set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 
 -- ── 1. La version ───────────────────────────────────────────────────────────────────────────────────────────
--- Les colonnes `version` et `updated_at` sont écartées de la comparaison : `updated_at` bouge à chaque écriture.
+-- Seul le contenu la fait monter, d'un pas : l'ancienne appli écrit `aliment` en direct, et une valeur choisie par
+-- l'appelant la ferait reculer (une précondition passée redeviendrait valable) ou sauter à la borne de `integer`
+-- (plus aucune écriture ne passerait). Une écriture qui ne demande qu'une version plus haute la monte aussi d'un :
+-- c'est ainsi qu'un changement d'appareil monte la cuisine. `version` et `updated_at` sont écartées de la
+-- comparaison : `updated_at` bouge à chaque écriture. À l'insertion, la version initiale vient du déclencheur.
 create function private.tg_monte_la_version()
 returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  new.version := greatest(
-    new.version,
-    old.version + case
-      when (pg_catalog.to_jsonb(new) - array['version', 'updated_at']) <> (pg_catalog.to_jsonb(old) - array['version', 'updated_at'])
-        then 1 else 0 end);
+  if tg_op = 'INSERT' then
+    new.version := tg_argv[0]::integer;
+  else
+    new.version := old.version + case
+      when new.version > old.version
+        or (pg_catalog.to_jsonb(new) - array['version', 'updated_at'])
+           <> (pg_catalog.to_jsonb(old) - array['version', 'updated_at'])
+        then 1 else 0 end;
+  end if;
   return new;
 end $$;
 
 alter table public.aliment add column version integer not null default 1;
-create trigger aliment_version before update on public.aliment
-  for each row execute function private.tg_monte_la_version();
+create trigger aliment_version before insert or update on public.aliment
+  for each row execute function private.tg_monte_la_version('1');
 
 -- ── 2. Les données ──────────────────────────────────────────────────────────────────────────────────────────
 create table public.household_kitchen (
@@ -71,8 +79,8 @@ create table public.household_kitchen (
 create index household_kitchen_supplement_food_id on public.household_kitchen (supplement_food_id);
 create trigger household_kitchen_touch before update on public.household_kitchen
   for each row execute function public.tg_touch_updated_at();
-create trigger household_kitchen_version before update on public.household_kitchen
-  for each row execute function private.tg_monte_la_version();
+create trigger household_kitchen_version before insert or update on public.household_kitchen
+  for each row execute function private.tg_monte_la_version('0');
 
 create table public.household_appliance (
   household_id uuid not null references public.household_kitchen (household_id) on delete cascade,
