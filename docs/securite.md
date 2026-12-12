@@ -1788,7 +1788,44 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
 
-### 4.37 « Aujourd'hui » : la portée de la personne, la clé naturelle, la cible explicite (plan « Aujourd'hui », A3 à A10, migrations 0230 à 0244)
+### 4.37 Redemander un lien d'invitation : `POST /api/v1/invitations/renewal-requests` (0.4ter F9, R1 et R8, migration 0252 ; code : `security/renouvellement_de_lien.py`)
+
+L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route est publique (`ROUTES_PUBLIQUES`) et sans
+`Idempotency-Key` (exemption écrite : sans personne il n'y a pas de clé, et rejouer ne met aucun mail de plus).
+
+- **Une seule réponse.** `202 {"message": "Si ce lien existe, la personne qui t'a invité le sait."}` pour tout jeton :
+  éligible, inconnu, mal formé, accepté, annulé, sans adresse, dont l'hôte est parti, échu depuis plus de sept jours.
+  Mêmes en-têtes, même corps ; seuls `422` (corps invalide, jeton de plus de 256 caractères), `403` (origine), `429` et
+  `503` (sans poivre) diffèrent, et aucun ne dépend du lien.
+- **Les limites avant toute lecture.** `demande_un_renouvellement` (`popote_api` seul, un seul appel) prend d'abord le
+  créneau `renouvellement_ip` (10 par 15 minutes, IPv6 par /64), puis `renouvellement_lien` (3 par 15 minutes). La clé de
+  la seconde est un HMAC du jeton **envoyé**, tel quel (`popote/renouvellement/v1`), jamais de l'identifiant du lien : un
+  jeton inconnu compte comme un vrai, et la ligne de limite ne dit pas si le lien existe. Sans escalade : le créneau de trop
+  attend la fin de la fenêtre.
+- **Éligible.** Relu sous le verrou d'invitation du foyer (celui du renvoi et du retrait, § 4.21) puis de la ligne : la même
+  empreinte (un renvoi passé entre-temps a tué l'ancien jeton), ni accepté ni annulé, `created_by` présent (quelqu'un à
+  prévenir), adresse gardée (sans elle rien ne se renvoie : la purge l'efface sept jours après l'échéance), échéance plus
+  sept jours dans le futur. Un lien encore valable est éligible : l'invité peut l'avoir perdu. Un lien de plus de 49 jours
+  ou aux trois renvois faits est éligible aussi, sans être renvoyable (§ 4.21) : l'hôte donne un lien de secours, ou
+  retire l'invitation et en crée une autre.
+- **Au plus un mail par lien et par 24 heures glissantes.** `renewal_requested_at` est posé à chaque demande (l'hôte le lit
+  dans `GET /me/invitations`, tant que l'invitation n'est pas acceptée). Le mail `demande_de_lien` part par la file
+  (§ 4.25), mis en file **dans la transaction** de la demande, seulement si `renewal_mail_queued_at` date de 24 heures ou
+  plus ; la date se lit et s'écrit sous le verrou de la ligne : dix demandes simultanées ne mettent qu'un mail. Clé `<invitation>:<instant>`, échéance utile 24 heures.
+  Le mail ne porte que le prénom saisi par l'hôte et un bouton vers `/foyer` : ni lien, ni jeton, ni adresse. Le renvoi,
+  le lien de secours et le retrait effacent `renewal_requested_at` ; aucun ne remet `renewal_mail_queued_at` à zéro (un
+  renvoi ne rouvre pas la fenêtre des mails). La file est prise après la réponse, la ligne écrite en tête ; un processus
+  qui meurt avant laisse la ligne en file, reprise par la tâche quotidienne (F8).
+- **Le journal.** Un événement `renouvellement_demande` (l'hôte, l'invitation, la clé d'IP) par demande éligible ; aucun
+  pour un autre jeton : une IP ne remplit pas le journal. Au plus trois par jeton et par 15 minutes.
+- **La durée.** Un jeton non éligible fait une écriture de même forme (la ligne de limite du jeton) : les deux chemins
+  écrivent et valident une transaction. L'écart qui reste (la ligne du lien, l'événement, le mail en file) ne se
+  mesure qu'en répétant, et le créneau par jeton le borne à trois mesures par 15 minutes ; il ne dit d'ailleurs que si
+  un jeton qu'on détient déjà est éligible.
+- **Rien du jeton n'est gardé.** Il voyage dans le corps (`repr=False`), jamais dans l'adresse ; ni lui ni son empreinte
+  n'entrent dans un journal, dans `mail_outbox`, `security_event` ou `login_throttle` (seul le HMAC du poivre y est).
+
+### 4.38 « Aujourd'hui » : la portée de la personne, la clé naturelle, la cible explicite (plan « Aujourd'hui », A3 à A10, migrations 0230 à 0244)
 
 - **Portée de la personne.** Ce qu'une personne mange est une donnée de santé au sens large : les saisies (`meal_entry`,
   `meal_entry_line`) et les habitudes (`habit`, `habit_item`) ont une RLS **par personne**, pas au foyer ; l'autre membre n'en lit
