@@ -668,6 +668,21 @@ d'« Aujourd'hui » rendu est celui de qui note. `public.annule_une_saisie` annu
 saisie d'un autre foyer reste `saisie_introuvable`. Le repas mangé se défait par `private.rend_le_repas_mange` (fermée à tout
 rôle), le cœur de `annule_mange` (0129), qui garde sa garde « ma case ».
 
+## Rattraper un repas (migration 0287, plan Semaine et Frigo W13, MS7b)
+
+`public.repas_a_rattraper_de(p_person)` rend les cartes de rattrapage d'un membre du foyer (soi par défaut ; une autre
+personne : `introuvable`) : les repas de `private.repas_a_rattraper` (0273), du plus ancien au plus récent, chacun avec ce
+qui était prévu (`kind` : `planned_portion`, `planned_other`, `away`, `empty`), le plat et la part d'origine (`to_discard`,
+`still_there`). `public.rattrape_un_repas(p_op, p_person, p_day, p_meal, p_slot_version, p_answer)` répond à une carte, pour
+soi ou un membre du foyer, à la version lue de la case : `eaten_planned` écrit par `private.ecrit_un_repas` (0286) la part
+d'origine si elle est encore là, même à jeter (B2), sinon une part libre et bonne du même plat posée sur la case, sinon
+`plus_de_part` ; `nothing` écrit une saisie `nothing` et saute la case, la part bonne du frigo attendant son devenir
+(`part_fate_pending`, D20) ; `skip` pose `catchup_skipped`. L'opération (`week_operation`, sorte `catch_up`) est la trace du
+rejeu. Verrous : le repas de la personne, les parts triées, la case (l'ordre de 0272). `private.jour_complet` (fermée) dit si
+les deux repas du jour sont notés. Les deux fonctions publiques sont `security definer`, `authenticated` **seul** ; statut
+rendu, les refus `semaine_changee`, `repas_note` et `plus_de_part` portent la semaine relue. Retour arrière : en tête de la
+migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :

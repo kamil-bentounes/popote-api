@@ -161,7 +161,7 @@ async def read_meal_choices(
 )
 async def change_meal(body: MealChange, response: Response, member: PersonneDuFoyer) -> MealChanged:
     persons = [guest.model_dump(mode="json") for guest in body.persons]
-    result = await _write(
+    result = await write_to_week(
         member, WRITE_CHANGE, (body.id, body.day, body.meal, Jsonb(persons)), CHANGE_REFUSALS, response
     )
     return MealChanged.model_validate(result)
@@ -203,11 +203,11 @@ async def change_meal(body: MealChange, response: Response, member: PersonneDuFo
 )
 async def move_meal(body: MealMove, response: Response, member: PersonneDuFoyer) -> MealMoved:
     ends = (Jsonb(body.from_.model_dump(mode="json")), Jsonb(body.to.model_dump(mode="json")))
-    result = await _write(member, WRITE_MOVE, (body.id, *ends), MOVE_REFUSALS, response)
+    result = await write_to_week(member, WRITE_MOVE, (body.id, *ends), MOVE_REFUSALS, response)
     return MealMoved.model_validate(result)
 
 
-async def _write(
+async def write_to_week(
     member: MembreDuFoyer,
     query: LiteralString,
     params: tuple[object, ...],

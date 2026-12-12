@@ -118,8 +118,9 @@ class NewMealEntry(Entree):
 class MealEntry(Sortie):
     id: UUID
     version: int = Field(ge=1, description="La version qu'« Annuler » envoie.")
-    kind: Literal["meal", "addition"] = Field(
-        description="`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté."
+    kind: Literal["meal", "addition", "nothing"] = Field(
+        description="`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté, "
+        "`nothing` si elle l'a noté « rien » (au rattrapage)."
     )
     day: date
     meal: Repas

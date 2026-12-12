@@ -651,10 +651,32 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _rien_pour_hier_soir(monde: Monde) -> dict[str, Any]:
+    hier = datetime.now(PARIS).date() - timedelta(days=1)
+    return {
+        "id": str(uuid4()),
+        "person_id": str(monde.moi.id),
+        "day": hier.isoformat(),
+        "meal": "dinner",
+        "slot_version": 0,
+        "answer": "nothing",
+    }
+
+
+def _cartes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert isinstance(reponse.json()["meals"], list)
+
+
+def _rattrapage_repondu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+
+
 def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
-    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    # Une personne d'un autre foyer se lit et s'écrit comme une inconnue : rien d'elle ni de son foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
     assert "today" not in reponse.json()
+    assert "week_patch" not in reponse.json()
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -1437,6 +1459,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _repas_note_chez_moi,
         _personne_introuvable,
         corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/catch-up"): Cas(
+        lambda monde: f"/api/v1/me/catch-up?for_person_id={monde.moi.id}",
+        _cartes_chez_moi,
+        _personne_introuvable,
+    ),
+    ("POST", "/api/v1/catch-up-answers"): Cas(
+        lambda _: "/api/v1/catch-up-answers",
+        _rattrapage_repondu_chez_moi,
+        _personne_introuvable,
+        _rien_pour_hier_soir,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(

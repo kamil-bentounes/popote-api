@@ -450,6 +450,14 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   est à lui, notée par la personne connectée (`noted_by`) ; l'habitude est celle de qui note ; `patch` et `today` sont le morceau de
   qui note. `Location` : `/api/v1/members/{person_id}/meal-entries/{id}`. Un membre d'un autre foyer ou inconnu : le même
   `404 introuvable`, sans `today`.
+- **Rattraper un repas** (plan Semaine et Frigo, W13, `api/rattrapage.py`) : `GET /api/v1/me/catch-up?for_person_id=`
+  (les cartes d'un membre du foyer, soi par défaut, `public.repas_a_rattraper_de`, 0287 ; `ETag` fort, `304`) et
+  `POST /api/v1/catch-up-answers`, `Idempotency-Key` obligatoire, `{id, person_id, day, meal, slot_version, answer}`
+  (`eaten_planned`, `nothing`, `skip`) : `201 {outcome: done, day_complete, week_patch}` ; le même `id` renvoyé : `200`
+  `already_done` ; pris par un autre contenu ou une autre personne : `409 identifiant_deja_utilise`. Les `409`
+  `semaine_changee`, `repas_note`, `plus_de_part` (`dish_id`) portent `week_patch` ; `422 cible_impossible` (un repas à
+  venir, de plus de 7 jours, ou « Oui, mangé » sans plat prévu) ; une personne d'un autre foyer ou inconnue :
+  `404 introuvable`, sans `week_patch`.
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;

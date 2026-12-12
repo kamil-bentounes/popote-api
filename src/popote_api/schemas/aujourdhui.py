@@ -41,7 +41,7 @@ class LastEntry(Sortie):
 
     id: UUID
     version: int = Field(ge=1)
-    kind: Literal["meal", "addition"]
+    kind: Literal["meal", "addition", "nothing"]
     estimated: bool
 
 
