@@ -40,15 +40,16 @@ export async function addRecipe(owner: pg.Client, household: string | null, ingr
 
 /** Une session du foyer menée jusqu'à `state` par les transitions permises, avec son menu. */
 export async function addSession(owner: pg.Client, household: string, state: SessionState,
-  menu: { recipe: string; servings: number; dropped?: boolean }[], createdAt = new Date()) {
+  menu: { recipe: string; servings: number; dropped?: boolean; title?: string }[], createdAt = new Date()) {
   const { rows } = await owner.query(
     `insert into public.cook_session (id, household_id, target_servings, created_on, created_at)
      values (gen_random_uuid(), $1, 4, current_date, $2) returning id`, [household, createdAt])
   const session = rows[0].id as string
-  for (const [position, { recipe, servings, dropped }] of menu.entries())
+  for (const [position, { recipe, servings, dropped, title }] of menu.entries())
     await owner.query(
-      `insert into public.cook_session_recipe (session_id, recipe_id, servings, position, dropped_at)
-       values ($1, $2, $3, $4, $5)`, [session, recipe, servings, position + 1, dropped ? new Date() : null])
+      `insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position, dropped_at)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [session, recipe, title ?? null, servings, position + 1, dropped ? new Date() : null])
   for (const next of PATH_FROM_MENU[state])
     await owner.query('update public.cook_session set state = $2 where id = $1', [session, next])
   return session

@@ -1,0 +1,321 @@
+/**
+ * Ce que la migration 0373 doit tenir : `private.cuisiner_estimation`, ce que coûtera la liste d'après les derniers
+ * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2). Chaque cas
+ * joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type pg from 'pg'
+import { admin, makeActor, makeOrphan, type Actor } from './helpers/db'
+import { addFood, addRecipe, addSession } from './helpers/courses'
+import { connexion } from './helpers/pg'
+
+type Article = { food_id: string; to_buy: Record<string, number>; piece_grams?: number | null }
+type Price = { food: string | null; unit: 'kg' | 'l' | 'u'; euros: number; seenAt?: Date; household?: string }
+type Quantity = { amount: number; unit: string }
+/** Une ligne cochée : celle d'un aliment, entrée au placard comme le fait cocher, ou une ligne détachée sans aliment. */
+type CheckedLine = { food: string | null; name: string; taken: Quantity[]; by: string; at: Date; aisle?: string }
+
+const NOW = new Date('2026-11-20T12:00:00Z')
+const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000)
+const CEREALS = 'produits céréaliers'
+
+let sam: Actor
+let neighbour: Actor
+let lea: string
+let stranger: string
+let owner: pg.Client
+
+async function estimate(articles: Article[], household = sam.householdId): Promise<number | null> {
+  const { rows } = await owner.query('select private.cuisiner_estimation($1, $2) as cents',
+    [household, JSON.stringify(articles.map(article => ({ piece_grams: null, ...article })))])
+  return rows[0].cents
+}
+
+async function price({ food, unit, euros, seenAt = hoursAgo(24), household = sam.householdId }: Price) {
+  await owner.query(
+    `insert into public.household_price (household_id, label, food_id, unit, avg_price_eur, last_price_eur,
+                                         last_seen_at)
+     values ($1, $2, $3, $4, $5, $5, $6)`, [household, `prix ${crypto.randomUUID()}`, food, unit, euros, seenAt])
+}
+
+/** Lit la liste comme le client : rôle `authenticated`, `auth.uid()` = cette personne. */
+async function readAs(person: string) {
+  await owner.query(`select set_config('request.jwt.claims', $1, true)`,
+    [JSON.stringify({ sub: person, role: 'authenticated' })])
+  await owner.query('set local role authenticated')
+  try {
+    const { rows } = await owner.query('select public.cuisiner_lit_la_liste() as list')
+    return rows[0].list
+  } finally {
+    await owner.query('reset role')
+  }
+}
+
+async function check({ food, name, taken, by, at, aisle }: CheckedLine) {
+  await owner.query(
+    `insert into public.shopping_line (household_id, line_key, food_id, label, aisle, taken, checked_by, checked_at,
+                                       detached)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [sam.householdId, food ? `food:${food}` : `label:${name.toLowerCase()}`, food, name, aisle ?? null,
+      JSON.stringify(taken), by, at, food === null])
+  if (food)
+    for (const { amount, unit } of taken) await stock(food, amount, unit === 'piece' ? 'u' : unit)
+}
+
+async function stock(food: string, quantity: number, unit: string) {
+  await owner.query(
+    `insert into public.stock_item (household_id, label, food_id, quantity, unit, location)
+     values ($1, 'au placard', $2, $3, $4, 'placard')`, [sam.householdId, food, quantity, unit])
+}
+
+/** Une session de Sam au menu d'une recette nommée, qui demande ces quantités (sans unité : des pièces). */
+async function menu(title: string, ingredients: { food: string; qty: number; unit?: string }[]) {
+  const recipe = await addRecipe(owner, sam.householdId, ingredients)
+  const session = await addSession(owner, sam.householdId, 'menu', [{ recipe, servings: 4, title }], hoursAgo(1))
+  return { recipe, session }
+}
+
+/** Joue `body` dans une transaction annulée à la fin, à l'heure `NOW`. */
+const rolledBack = (body: () => Promise<void>) => async () => {
+  await owner.query('begin')
+  try {
+    await owner.query(`select set_config('popote.maintenant', $1, true)`, [NOW.toISOString()])
+    await body()
+  } finally {
+    await owner.query('rollback')
+  }
+}
+
+beforeAll(async () => {
+  sam = await makeActor('sam-lecture-0373')
+  neighbour = await makeActor('voisin-lecture-0373')
+  lea = (await makeOrphan()).userId
+  stranger = (await makeOrphan()).userId
+  owner = await connexion()
+  await owner.query(`insert into public.user_profile (id, household_id, display_name) values ($1, $2, 'Léa')`,
+    [lea, sam.householdId])
+})
+
+afterAll(async () => {
+  const check = (what: string, error: { message: string } | null) => {
+    if (error) throw new Error(`le banc n’a pas rendu ${what} : ${error.message}`)
+  }
+  for (const user of [sam.userId, neighbour.userId, lea, stranger])
+    check(`le compte ${user}`, (await admin().auth.admin.deleteUser(user)).error)
+  check('les foyers', (await admin().from('household').delete()
+    .in('id', [sam.householdId, neighbour.householdId])).error)
+  await owner.end()
+})
+
+describe('l’estimation (§ 13)', () => {
+  it('ramène le dernier prix de chaque aliment à la quantité à acheter', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    const milk = await addFood(owner, 'Lait')
+    const egg = await addFood(owner, 'Œuf')
+    await price({ food: rice, unit: 'kg', euros: 2.4 })
+    await price({ food: milk, unit: 'l', euros: 1.1 })
+    await price({ food: egg, unit: 'u', euros: 0.25 })
+    expect(await estimate([
+      { food_id: rice, to_buy: { g: 300 } }, { food_id: milk, to_buy: { cl: 50 } },
+      { food_id: egg, to_buy: { piece: 6 } }])).toBe(72 + 55 + 150)
+  }))
+
+  it('compte une pièce au kilo, et des grammes à la pièce, par le poids d’une pièce', rolledBack(async () => {
+    const zucchini = await addFood(owner, 'Courgette')
+    const tomato = await addFood(owner, 'Tomate')
+    await price({ food: zucchini, unit: 'kg', euros: 3 })
+    await price({ food: tomato, unit: 'u', euros: 0.4 })
+    expect(await estimate([
+      { food_id: zucchini, to_buy: { piece: 2 }, piece_grams: 150 },
+      { food_id: tomato, to_buy: { g: 300 }, piece_grams: 100 }])).toBe(90 + 120)
+  }))
+
+  it('chaque quantité d’un article a son prix : des grammes et des pièces', rolledBack(async () => {
+    const zucchini = await addFood(owner, 'Courgette')
+    await price({ food: zucchini, unit: 'kg', euros: 3 })
+    expect(await estimate([{ food_id: zucchini, to_buy: { g: 300, piece: 2 } }])).toBeNull()
+    await price({ food: zucchini, unit: 'u', euros: 0.8, seenAt: hoursAgo(48) })
+    expect(await estimate([{ food_id: zucchini, to_buy: { g: 300, piece: 2 } }])).toBe(90 + 160)
+  }))
+
+  it('arrondit la somme une seule fois', rolledBack(async () => {
+    const foods = [await addFood(owner, 'Sel'), await addFood(owner, 'Poivre'), await addFood(owner, 'Cumin')]
+    for (const food of foods) await price({ food, unit: 'kg', euros: 0.5 })
+    expect(await estimate(foods.map(food => ({ food_id: food, to_buy: { g: 10 } })))).toBe(2)
+  }))
+
+  it('sans prix pour un article alimentaire, pas d’estimation', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    const onion = await addFood(owner, 'Oignon')
+    await price({ food: rice, unit: 'kg', euros: 2.4 })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 300 } }, { food_id: onion, to_buy: { piece: 3 } }]))
+      .toBeNull()
+  }))
+
+  it('sans conversion possible, pas d’estimation', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    const milk = await addFood(owner, 'Lait')
+    await price({ food: rice, unit: 'u', euros: 1.9 })
+    await price({ food: milk, unit: 'kg', euros: 1.1 })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 300 } }])).toBeNull()
+    expect(await estimate([{ food_id: milk, to_buy: { cl: 50 } }])).toBeNull()
+  }))
+
+  it('un prix vu il y a 12 mois ou plus ne compte plus', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    await price({ food: rice, unit: 'kg', euros: 2.4, seenAt: new Date('2025-11-20T12:00:00Z') })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 300 } }])).toBeNull()
+    await price({ food: rice, unit: 'kg', euros: 3, seenAt: new Date('2025-11-20T12:00:01Z') })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 300 } }])).toBe(90)
+  }))
+
+  it('le prix vu le plus récemment l’emporte, parmi ceux qui se convertissent', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    await price({ food: rice, unit: 'kg', euros: 2, seenAt: hoursAgo(24 * 90) })
+    await price({ food: rice, unit: 'kg', euros: 3, seenAt: hoursAgo(24 * 30) })
+    await price({ food: rice, unit: 'u', euros: 9.99, seenAt: hoursAgo(1) })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 300 } }])).toBe(90)
+  }))
+
+  it('seuls les prix du foyer, rattachés à l’aliment, comptent', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    await price({ food: rice, unit: 'kg', euros: 2.4, household: neighbour.householdId })
+    await price({ food: null, unit: 'kg', euros: 2.4 })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 300 } }])).toBeNull()
+  }))
+
+  it('un article sans quantité, ou rien à acheter : pas d’estimation', rolledBack(async () => {
+    const milk = await addFood(owner, 'Lait')
+    await price({ food: milk, unit: 'l', euros: 1.1 })
+    expect(await estimate([{ food_id: milk, to_buy: {} }])).toBeNull()
+    expect(await estimate([])).toBeNull()
+  }))
+
+  // Rien ne borne une quantité (une substitution, une recette mal lue) : la liste doit rester lisible.
+  it('une somme hors de l’entier n’est pas une estimation', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz')
+    await price({ food: rice, unit: 'kg', euros: 10 })
+    expect(await estimate([{ food_id: rice, to_buy: { g: 2_147_483_647 } }])).toBe(2_147_483_647)
+    expect(await estimate([{ food_id: rice, to_buy: { g: 2_147_483_648 } }])).toBeNull()
+  }))
+})
+
+describe('la liste lue par l’écran (§ 9.2)', () => {
+  it('rend les rayons, « déjà chez toi », les compteurs et l’estimation', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    const onion = await addFood(owner, 'Oignon', 'légumes')
+    const { recipe, session } = await menu('Risotto', [{ food: rice, qty: 300, unit: 'g' }, { food: onion, qty: 3 }])
+    await stock(rice, 100, 'g')
+    await stock(onion, 5, 'u')
+    await price({ food: rice, unit: 'kg', euros: 2.4 })
+    const forRisotto = { recipes: [{ recipe_id: recipe, title: 'Risotto' }], manual: false }
+    expect(await readAs(sam.userId)).toEqual({
+      aisles: [{
+        aisle: 'dry_savory',
+        lines: [{
+          line_key: `food:${rice}`, name: 'Riz', state: 'to_buy', to_buy: [{ amount: 200, unit: 'g' }],
+          at_home: [{ amount: 100, unit: 'g' }], at_home_unknown: false, taken: null, checked_by: null,
+          needs: [{ session_id: session, amount: 300, unit: 'g' }], for: forRisotto, recurring: false, version: 0,
+        }],
+      }],
+      at_home: [{
+        line_key: `food:${onion}`, name: 'Oignon', state: 'at_home', to_buy: [], at_home: [{ amount: 5, unit: 'piece' }],
+        at_home_unknown: false, taken: null, checked_by: null, needs: [{ session_id: session, amount: 3, unit: 'piece' }],
+        for: forRisotto, recurring: false, version: 0,
+      }],
+      counts: { done: 0, total: 1 },
+      estimate_cents: 48,
+      checked_by: {},
+      last_aisle_of_other: null,
+    })
+  }))
+
+  it('range les rayons dans l’ordre du magasin, et une ligne cochée en bas de son rayon', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    const zucchini = await addFood(owner, 'Courgette', 'légumes')
+    const garlic = await addFood(owner, 'Ail', 'légumes')
+    const butter = await addFood(owner, 'Beurre', 'beurres')
+    await menu('Gratin', [{ food: rice, qty: 300, unit: 'g' }, { food: zucchini, qty: 2 }, { food: garlic, qty: 1 },
+      { food: butter, qty: 50, unit: 'g' }])
+    await check({ food: garlic, name: 'Ail', taken: [{ amount: 1, unit: 'piece' }], by: lea, at: hoursAgo(1) })
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, label, aisle, detached)
+       values ($1, 'label:essuie-tout', 'Essuie-tout', 'cleaning', true)`, [sam.householdId])
+    const list = await readAs(sam.userId)
+    expect(list.aisles.map((aisle: { aisle: string; lines: { name: string }[] }) =>
+      [aisle.aisle, aisle.lines.map(line => line.name)])).toEqual([
+      ['produce', ['Courgette', 'Ail']], ['chilled', ['Beurre']], ['dry_savory', ['Riz']], ['cleaning', ['Essuie-tout']]])
+    expect(list.counts).toEqual({ done: 1, total: 5 })
+  }))
+
+  it('dit qui a coché, et le rayon où l’autre a coché en dernier', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    const zucchini = await addFood(owner, 'Courgette', 'légumes')
+    const butter = await addFood(owner, 'Beurre', 'beurres')
+    await menu('Gratin', [{ food: rice, qty: 300, unit: 'g' }, { food: zucchini, qty: 2 },
+      { food: butter, qty: 50, unit: 'g' }])
+    await check({ food: zucchini, name: 'Courgette', taken: [{ amount: 2, unit: 'piece' }], by: lea, at: hoursAgo(2) })
+    await check({ food: butter, name: 'Beurre', taken: [{ amount: 50, unit: 'g' }], by: lea, at: hoursAgo(1) })
+    await check({ food: rice, name: 'Riz', taken: [{ amount: 300, unit: 'g' }], by: sam.userId, at: hoursAgo(0.1) })
+    const forSam = await readAs(sam.userId)
+    expect(forSam.checked_by).toEqual({ [lea]: { name: 'Léa' }, [sam.userId]: { name: 'sam-lecture-0373' } })
+    expect(forSam.last_aisle_of_other).toEqual({ person_id: lea, aisle: 'chilled', checked_at: hoursAgo(1).toISOString()
+      .replace('.000Z', '+00:00') })
+    const butterLine = forSam.aisles.find((aisle: { aisle: string }) => aisle.aisle === 'chilled').lines[0]
+    expect(butterLine).toMatchObject({ state: 'checked', checked_by: lea, taken: [{ amount: 50, unit: 'g' }] })
+    expect((await readAs(lea)).last_aisle_of_other).toMatchObject({ person_id: sam.userId, aisle: 'dry_savory' })
+  }))
+
+  it('une coche qui ne compte plus ne dit pas où est l’autre', rolledBack(async () => {
+    await check({ food: null, name: 'Essuie-tout', taken: [{ amount: 1, unit: 'piece' }], by: lea, at: hoursAgo(30),
+      aisle: 'cleaning' })
+    expect(await readAs(sam.userId)).toMatchObject({ aisles: [], checked_by: {}, last_aisle_of_other: null })
+  }))
+
+  it('une ligne ajoutée à la main le dit ; sans aliment, elle n’entre pas dans l’estimation', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    await menu('Riz blanc', [{ food: rice, qty: 300, unit: 'g' }])
+    await price({ food: rice, unit: 'kg', euros: 2.4 })
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, label, aisle, detached, detached_amount, detached_unit)
+       values ($1, 'label:essuie-tout', 'Essuie-tout', 'cleaning', true, 2, 'piece')`, [sam.householdId])
+    const list = await readAs(sam.userId)
+    expect(list.aisles[1].lines[0]).toMatchObject({
+      name: 'Essuie-tout', to_buy: [{ amount: 2, unit: 'piece' }], for: { recipes: [], manual: true } })
+    expect(list.estimate_cents).toBe(72)
+  }))
+
+  it('un aliment ajouté à la main sans quantité retire l’estimation', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    const milk = await addFood(owner, 'Lait', null, 'produits laitiers et assimilés')
+    await menu('Riz blanc', [{ food: rice, qty: 300, unit: 'g' }])
+    await price({ food: rice, unit: 'kg', euros: 2.4 })
+    await price({ food: milk, unit: 'l', euros: 1.1 })
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, food_id, label, detached)
+       values ($1, $2, $3, 'Lait', true)`, [sam.householdId, `food:${milk}`, milk])
+    expect((await readAs(sam.userId)).estimate_cents).toBeNull()
+  }))
+
+  it('rend les unités dans l’ordre grammes, centilitres, pièces', rolledBack(async () => {
+    const zucchini = await addFood(owner, 'Courgette', 'légumes')
+    await menu('Tian', [{ food: zucchini, qty: 2 }])
+    await menu('Soupe', [{ food: zucchini, qty: 300, unit: 'g' }])
+    const [line] = (await readAs(sam.userId)).aisles[0].lines
+    expect(line.to_buy).toEqual([{ amount: 300, unit: 'g' }, { amount: 2, unit: 'piece' }])
+    expect(line.for.recipes.map((recipe: { title: string }) => recipe.title).sort()).toEqual(['Soupe', 'Tian'])
+  }))
+
+  it('un foyer ne lit que sa liste', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    await menu('Riz blanc', [{ food: rice, qty: 300, unit: 'g' }])
+    expect(await readAs(neighbour.userId)).toEqual({
+      aisles: [], at_home: [], counts: { done: 0, total: 0 }, estimate_cents: null, checked_by: {},
+      last_aisle_of_other: null,
+    })
+  }))
+
+  it('sans foyer, rien à lire', rolledBack(async () => {
+    expect(await readAs(stranger)).toBeNull()
+  }))
+})

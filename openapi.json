@@ -508,6 +508,40 @@
         "title": "AccordRendu",
         "type": "object"
       },
+      "AisleLines": {
+        "properties": {
+          "aisle": {
+            "enum": [
+              "produce",
+              "butcher_fish",
+              "chilled",
+              "frozen",
+              "dry_savory",
+              "dry_sweet",
+              "drinks",
+              "cleaning",
+              "hygiene",
+              "other"
+            ],
+            "title": "Aisle",
+            "type": "string"
+          },
+          "lines": {
+            "description": "Les lignes cochées en bas, puis par nom.",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "aisle",
+          "lines"
+        ],
+        "title": "AisleLines",
+        "type": "object"
+      },
       "Amount": {
         "properties": {
           "high": {
@@ -1832,6 +1866,19 @@
         "title": "ChargesFixes",
         "type": "object"
       },
+      "CheckingPerson": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CheckingPerson",
+        "type": "object"
+      },
       "ChoixDEtiquettes": {
         "properties": {
           "choices": {
@@ -2510,6 +2557,26 @@
           "read_state"
         ],
         "title": "ConsentementBancaire",
+        "type": "object"
+      },
+      "Counts": {
+        "properties": {
+          "done": {
+            "description": "Les lignes cochées.",
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Les lignes des rayons, cochées comprises.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "total"
+        ],
+        "title": "Counts",
         "type": "object"
       },
       "DefiDeCle": {
@@ -3387,6 +3454,44 @@
         "title": "InvitationInspectee",
         "type": "object"
       },
+      "LastAisleOfOther": {
+        "description": "Où est l'autre : le rayon de la dernière ligne cochée par une autre personne que soi.",
+        "properties": {
+          "aisle": {
+            "enum": [
+              "produce",
+              "butcher_fish",
+              "chilled",
+              "frozen",
+              "dry_savory",
+              "dry_sweet",
+              "drinks",
+              "cleaning",
+              "hygiene",
+              "other"
+            ],
+            "title": "Aisle",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "aisle",
+          "checked_at"
+        ],
+        "title": "LastAisleOfOther",
+        "type": "object"
+      },
       "LectureDemandee": {
         "additionalProperties": false,
         "properties": {
@@ -3539,6 +3644,56 @@
           "expires_at"
         ],
         "title": "LienDeSecours",
+        "type": "object"
+      },
+      "LinePurpose": {
+        "properties": {
+          "manual": {
+            "description": "Une ligne ajoutée à la main, ou gardée par « Je repasserai ».",
+            "title": "Manual",
+            "type": "boolean"
+          },
+          "recipes": {
+            "description": "Les recettes des sessions qui demandent l'article.",
+            "items": {
+              "$ref": "#/components/schemas/LineRecipe"
+            },
+            "title": "Recipes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recipes",
+          "manual"
+        ],
+        "title": "LinePurpose",
+        "type": "object"
+      },
+      "LineRecipe": {
+        "properties": {
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre que la session a copié ; nul s'il ne l'a pas été.",
+            "title": "Title"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "title"
+        ],
+        "title": "LineRecipe",
         "type": "object"
       },
       "LineState": {
@@ -5750,6 +5905,29 @@
         "title": "PropositionRepondue",
         "type": "object"
       },
+      "Quantity": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "cl",
+              "piece"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "title": "Quantity",
+        "type": "object"
+      },
       "RappelPose": {
         "properties": {
           "reminded_on": {
@@ -6722,6 +6900,36 @@
         "title": "ServingValues",
         "type": "object"
       },
+      "SessionNeed": {
+        "description": "Ce qu'une session demande de l'article, avant le placard.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "number"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "g",
+              "cl",
+              "piece"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "amount",
+          "unit"
+        ],
+        "title": "SessionNeed",
+        "type": "object"
+      },
       "SessionOuverte": {
         "properties": {
           "id": {
@@ -6897,6 +7105,183 @@
           "food"
         ],
         "title": "SheetIngredient",
+        "type": "object"
+      },
+      "ShoppingLine": {
+        "properties": {
+          "at_home": {
+            "description": "Ce que le placard couvre (« tu en as 300 g »).",
+            "items": {
+              "$ref": "#/components/schemas/Quantity"
+            },
+            "title": "At Home",
+            "type": "array"
+          },
+          "at_home_unknown": {
+            "description": "Un article du placard sans quantité comparable (« un pot »).",
+            "title": "At Home Unknown",
+            "type": "boolean"
+          },
+          "checked_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La personne qui l'a cochée ; son nom est dans `checked_by`.",
+            "title": "Checked By"
+          },
+          "for": {
+            "$ref": "#/components/schemas/LinePurpose",
+            "description": "Pour quoi l'article est là."
+          },
+          "line_key": {
+            "description": "`food:<aliment>` ou `label:<nom>` : ce que vise un geste sur la ligne.",
+            "title": "Line Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "needs": {
+            "items": {
+              "$ref": "#/components/schemas/SessionNeed"
+            },
+            "title": "Needs",
+            "type": "array"
+          },
+          "recurring": {
+            "description": "« Le remettre à chaque fois ».",
+            "title": "Recurring",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence.",
+            "enum": [
+              "to_buy",
+              "to_resume",
+              "partly",
+              "checked",
+              "at_home"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "taken": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Quantity"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La quantité prise en cochant ; nulle sans coche qui compte.",
+            "title": "Taken"
+          },
+          "to_buy": {
+            "description": "Ce qui reste à acheter, en g, cl puis pièces ; vide : rien.",
+            "items": {
+              "$ref": "#/components/schemas/Quantity"
+            },
+            "title": "To Buy",
+            "type": "array"
+          },
+          "version": {
+            "description": "À rendre dans `If-Match: \"v<version>\"` pour un geste sur la ligne ; 0 : jamais écrite.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "line_key",
+          "name",
+          "state",
+          "to_buy",
+          "taken",
+          "at_home",
+          "at_home_unknown",
+          "checked_by",
+          "needs",
+          "for",
+          "recurring",
+          "version"
+        ],
+        "title": "ShoppingLine",
+        "type": "object"
+      },
+      "ShoppingList": {
+        "properties": {
+          "aisles": {
+            "description": "Dans l'ordre du magasin ; un rayon vide n'y est pas.",
+            "items": {
+              "$ref": "#/components/schemas/AisleLines"
+            },
+            "title": "Aisles",
+            "type": "array"
+          },
+          "at_home": {
+            "description": "« Déjà chez toi » : ce que le placard couvre entièrement.",
+            "items": {
+              "$ref": "#/components/schemas/ShoppingLine"
+            },
+            "title": "At Home",
+            "type": "array"
+          },
+          "checked_by": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CheckingPerson"
+            },
+            "description": "Le nom de chaque personne qui a coché une ligne.",
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Checked By",
+            "type": "object"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/Counts"
+          },
+          "estimate_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que coûteront les articles à acheter, d'après les derniers prix du foyer (moins de 12 mois) ; nulle dès qu'un article alimentaire n'a pas de prix.",
+            "title": "Estimate Cents"
+          },
+          "last_aisle_of_other": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastAisleOfOther"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "aisles",
+          "at_home",
+          "counts",
+          "estimate_cents",
+          "checked_by",
+          "last_aisle_of_other"
+        ],
+        "title": "ShoppingList",
         "type": "object"
       },
       "StalePreference": {
@@ -25813,6 +26198,300 @@
         "summary": "Se connecter par le code reçu par mail ou par une clé d'accès",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/api/v1/shopping-list": {
+      "get": {
+        "description": "Les articles à acheter, par rayon dans l'ordre du magasin (une ligne cochée en bas de son rayon), puis « déjà chez toi ». Chaque ligne dit pour quelles recettes elle est là et ce que chaque session en demande. Les compteurs, l'estimation (`estimate_cents`, nulle dès qu'un article alimentaire n'a pas de prix connu), qui a coché, et le rayon où une autre personne a coché en dernier. Tout le foyer lit la même liste.",
+        "operationId": "get_shopping_list",
+        "parameters": [
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoppingList"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "La liste de courses du foyer",
+        "tags": [
+          "cuisiner"
         ]
       }
     }
