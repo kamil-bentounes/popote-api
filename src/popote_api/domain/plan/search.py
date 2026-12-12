@@ -17,13 +17,13 @@ from dataclasses import dataclass
 from random import Random
 from typing import Final
 
-from popote_api.domain.plan.exact import HORIZON, MAX_BLOCKS, NoPlanReason, exact_plan
+from popote_api.domain.plan.exact import HORIZON, MAX_BLOCKS, MAX_EXACT_STEPS, NoPlanReason, exact_plan
 from popote_api.domain.plan.fusion import merge, merge_candidates, merged_id
 from popote_api.domain.plan.generator import Budget, generate
 from popote_api.domain.plan.model import Instance, Placement, Plan, precedences
 from popote_api.domain.plan.validation import Violation, validate
 
-# Valeurs de départ (décision D1, amendement A6), que la mesure du pire cas remplace.
+# Fixés par la mesure du pire cas (docs/plan-de-cuisine.md, « Le pire cas »).
 UNITS_PER_STEP: Final = 2000
 MAX_TRIALS: Final = 600
 # La part des essais permis et des unités que prennent les essais au hasard ; le reste échange deux étapes
@@ -110,7 +110,7 @@ def search(
         if plan is not None and (violations := validate(plan)):
             raise InvalidPlan(violations)
     proved_impossible = False
-    if len(instance.steps) - len(instance.links) <= MAX_BLOCKS:
+    if len(instance.steps) <= MAX_EXACT_STEPS and len(instance.steps) - len(instance.links) <= MAX_BLOCKS:
         exact = exact_plan(instance, leave_limit=HORIZON if best.plan is None else score(best.plan).leave - 1)
         best.offer(exact.plan)
         proved_impossible = exact.exhausted

@@ -11,8 +11,8 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
 3. `search.search` essaie des ordres et des fusions, et garde le meilleur plan ; `validation.validate` juge le
    plan retenu et le plan d'un seul cuisinier. Un plan refusé lève `InvalidPlan` : une erreur, jamais un
    « aucun plan ».
-4. `exact.exact_plan` reprend les menus d'au plus six blocs : un plan plus court, ou la preuve qu'il n'y en
-   a pas.
+4. `exact.exact_plan` reprend les menus d'au plus six blocs et 24 étapes : un plan plus court, ou la preuve
+   qu'il n'y en a pas.
 
 ## Ce que la recherche cherche
 
@@ -62,7 +62,7 @@ le même plan, quel que soit le processus.
 | `NOISE_SHARE` | 0,5 |
 | `ATTEMPTS_PER_STEP` (un appel du générateur) | 1 000 |
 
-Ce sont des valeurs de départ : la mesure du pire cas les fixe.
+La mesure du pire cas fixe `UNITS_PER_STEP` (voir « Le pire cas »).
 
 ### Les propriétés
 
@@ -80,23 +80,26 @@ plans où une étape attend une minute de plus pour laisser passer le geste d'un
 cuisinier émince en 3 minutes pendant que le riz cuit, si la sortie du riz attend une minute ; posés au plus
 tôt, les deux blocs prennent 15 minutes au lieu de 13.
 
-Sur un menu d'au plus `MAX_BLOCKS` blocs, la recherche exacte essaie, sous chaque choix de fusions, chaque
+Sur un menu d'au plus `MAX_BLOCKS` blocs et `MAX_EXACT_STEPS` étapes, la recherche exacte essaie, sous chaque choix de fusions, chaque
 minute de début et chaque cuisinier de chaque étape, et fait juger chaque plan complet par `validate`. Elle
 coupe ce qui ne peut plus passer sous sa limite : le meilleur `leave` moins une minute, ou `HORIZON` quand
 la recherche n'a rien trouvé. Un budget de `UNITS` unités (un début et un cuisinier essayés, ou un plan
-jugé) la borne sans horloge.
+jugé) la borne sans horloge. Une unité coûte d'autant plus que le menu a d'étapes : le budget prend environ
+5 s sur 10 étapes et 50 s sur 144. `MAX_EXACT_STEPS` garde la recherche exacte sous le pire cas mesuré ; les
+cas de référence qu'elle améliore ont au plus 10 étapes.
 
 Sans plan, la réponse dit pourquoi :
 
 - `proved_impossible` : la recherche exacte a tout essayé, aucun plan ne tient en `HORIZON` minutes ;
-- `not_found` : elle s'est arrêtée au bout de son budget, ou le menu a plus de `MAX_BLOCKS` blocs. Ce n'est
-  jamais présenté comme une preuve.
+- `not_found` : elle s'est arrêtée au bout de son budget, ou le menu a trop de blocs ou d'étapes pour elle. Ce
+  n'est jamais présenté comme une preuve.
 
 | Constante | Valeur |
 |---|---|
 | `MAX_BLOCKS` | 6 |
+| `MAX_EXACT_STEPS` | 24 |
 | `HORIZON` | 120 minutes |
-| `UNITS` | 250 000 (environ 1,3 s) |
+| `UNITS` | 250 000 |
 
 ## Les cas de référence
 
@@ -114,6 +117,46 @@ qui fait échouer la recherche reste dans la liste. Deux oracles, propres aux te
 
 `UNITS` vient de ces cas : sur l'un d'eux, les essais du générateur restent à 56 minutes quand 52 sont
 possibles, et seule la recherche exacte, avec 133 000 unités, trouve les 52.
+
+## Le pire cas
+
+Le calcul d'un plan est la recherche, puis les bornes, les phrases et le goulot, qui rejoue la recherche avec
+une place de plus. Règle : le pire cas mesuré sur le conteneur d'essai tient en 30 s. Sinon, `UNITS_PER_STEP`
+baisse d'abord (les cas de référence revérifient la qualité), puis `MAX_PLAN_STEPS`.
+
+`uv run python ops/measure_plan.py` mesure, à graine fixe, avec 4 cuisiniers et 3 appareils :
+
+- le menu maximal de la spec (8 recettes de 40 étapes), coupé à 50, 100, 150, 200 et 320 étapes de recette ;
+- le plus long de ses débuts que `check_size` accepte ;
+- six recettes de gestes enchaînés, `MAX_EXACT_STEPS` étapes en six blocs, où la recherche exacte va au bout
+  de son budget.
+
+Le script sort en erreur si un menu accepté dépasse 30 s ; `uv run pytest -m perf` le lance (pas en CI).
+`tests/unit/test_measure_plan.py` épingle les limites sur ce tableau : en changer une fait échouer le test
+jusqu'à ce que la mesure suive.
+
+| Limite | Valeur |
+|---|---|
+| `MAX_PLAN_STEPS` (gestes ajoutés compris) | 150 |
+| `UNITS_PER_STEP` | 2 000 |
+| `MAX_EXACT_STEPS` | 24 |
+| `UNITS` (recherche exacte) | 250 000 |
+
+Mesure locale (Intel Core Ultra 7 165H, Python 3.13) :
+
+| Menu | Étapes du plan | Blocs | Accepté | Durée | Essais |
+|---|---|---|---|---|---|
+| 50 étapes de recette | 61 | 29 | oui | 1,6 s | 602 |
+| 100 étapes de recette | 120 | 53 | oui | 4,2 s | 602 |
+| 150 étapes de recette | 176 | 85 | non | 5,8 s | 380 |
+| 200 étapes de recette | 236 | 111 | non | 6,7 s | 270 |
+| 320 étapes de recette | 374 | 180 | non | 9,4 s | 137 |
+| le plus grand accepté | 150 | 70 | oui | 2,9 s | 159 |
+| recherche exacte | 24 | 6 | oui | 8,1 s | 353 |
+
+Le pire cas accepté est celui de la recherche exacte : 8,1 s, soit une marge de 3,7 pour un processeur plus
+lent. `MAX_PLAN_STEPS` est le repli « 5 recettes » de la décision D1. Le menu maximal de la spec tient en
+9,4 s ici : si la mesure sur le conteneur d'essai le confirme, la limite peut monter jusqu'à lui.
 
 ## Les bornes basses
 

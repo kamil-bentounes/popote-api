@@ -16,8 +16,9 @@ from typing import Final
 from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Step, steps_in_cycles
 from popote_api.domain.recipes.durations import ScaleRule, StepNature, scaled_duration
 
-# Recettes et gestes ajoutés compris. Valeur de départ (décision D1), remplacée par la mesure du pire cas.
-MAX_PLAN_STEPS: Final = 200
+# Recettes et gestes ajoutés compris : le repli « 5 recettes » de la décision D1, que seule une mesure du pire
+# cas sur le conteneur d'essai peut relever (docs/plan-de-cuisine.md, « Le pire cas »).
+MAX_PLAN_STEPS: Final = 150
 OVEN: Final = "four"
 PREHEAT_MINUTES: Final = 5
 # Deux plats dont les températures s'écartent de 10 °C au plus partagent le four et son préchauffage.
