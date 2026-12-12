@@ -532,16 +532,12 @@ class TestTwoPhones:
             phone.join(10)
 
         assert sorted(result["outcome"] for result in results.values()) == ["already_done", "applied"]
-        assert (
-            (
-                one(
-                    fabrique,
-                    "select count(*) as n from public.cook_timer where session_id = %s and step_id = 'rest'",
-                    session,
-                )["n"]
-            )
-            == 1
+        rests = one(
+            fabrique,
+            "select count(*) as n from public.cook_timer where session_id = %s and step_id = 'rest'",
+            session,
         )
+        assert rests["n"] == 1
 
 
 class TestCustomTimer:
