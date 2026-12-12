@@ -381,8 +381,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
-  pour la personne connectée seule (`public.regle_mes_repas_a_remplir`, 0277) et le rend en `200`. Un `PUT` : sans
-  `Idempotency-Key`, le rejouer ne change rien.
+  pour la personne connectée seule (`public.regle_mes_repas_a_remplir`, 0277) et le rend en `200`. `Idempotency-Key`
+  obligatoire, comme tout `PUT` d'un `RouteIdempotente` (§ 3.5) ; rejouer le même réglage ne change rien.
 - **La proposition de placement** (plan « Semaine et Frigo » W11b, `api/placement.py`) :
   `GET /api/v1/me/placement-proposal?dish_id=` (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`, `422` sur un `dish_id`
   qui n'est pas un UUID) n'écrit rien. Une requête (`public.placement_etat`, 0278) rend les faits du foyer à l'heure de la
