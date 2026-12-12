@@ -193,6 +193,25 @@ réel. Un appel gratuit réserve 0 : il ne passe que le kill switch et le garde-
 `global`) et déclarer la recharge dans `ia_solde_prepaye_microusd` (0 à la migration). Le plafond du mois d'un
 foyer est celui qu'il a choisi (5 € par défaut), borné par `ia_plafond_foyer_max_eur` (15 €).
 
+## La trace des appels
+
+Migration 0311, `ia/trace.py` (`record`, par `base.connexion()`). Une ligne `ia_appel` par appel du routeur :
+graphe, nœud, tâche, maillon demandé et servi (le palier s'en déduit), fournisseur, mode (`normal`, `reduced`,
+`rest`), cache, tentatives (0 à 3), motif de repli, jetons (entrée, cache, sortie, réflexion), réserve, coût réel
+et coût visé en µ$, durée, issue.
+
+- **Aucun contenu** : la liste des colonnes est fermée (`tests/db/ia-appel.test.ts` la compare), et chaque texte
+  suit le motif d'un identifiant de `llm_config.py` (`Name`, `LinkId`), borné en longueur. Un message, une erreur
+  du fournisseur ou un prénom est refusé par la base (`check_violation`).
+- **Personne ne lit la table** : RLS forcée, aucun droit ; `popote_api` n'exécute que `private.ia_trace_appel`.
+  Une personne supprimée entre l'appel et sa trace est tracée sans personne.
+- **90 jours** : `private.ia_appel_purge()` (pg_cron, chaque jour à 4 h 17). Au départ,
+  `private.efface_ia_appel(p_person)` détache la personne de ses traces (le répartiteur `private.efface_l_ia_de`
+  l'appellera) ; la suppression du compte fait de même par la clé étrangère. Les traces restent comptées.
+- **Les métriques sont deux vues** (`security_invoker`, lues par le propriétaire) : `ia_cout_par_noeud` (par jour
+  de 6 h, graphe, nœud et tâche : appels, coût total et moyen, coût visé moyen, `au_dela_de_la_reserve`, le nombre
+  d'appels dont le coût a dépassé le pire cas réservé) et `ia_repli_total` (par tâche et motif).
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche

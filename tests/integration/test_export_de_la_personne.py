@@ -160,6 +160,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "réservation d'un appel de l'assistant : un montant sans contenu, détachée de la personne au départ et"
     " avec le compte",
     (
+        "ia_appel",
+        "person_id",
+    ): "trace d'un appel de l'assistant : des identifiants et des nombres sans contenu, détachée au départ et"
+    " avec le compte ; la section `assistant_usage` (I11b) l'exportera",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
