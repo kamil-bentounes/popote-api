@@ -409,6 +409,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `outcome`).
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. Depuis 0.4ter F6, la personne restée dans le foyer en devient responsable et reçoit le mail « départ de l'autre » après la réponse (après un `503`, par la tâche quotidienne ; `docs/securite.md` § 4.35). **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
+- **Télécharger ses données** (`GET /api/v1/me/export`, 0.4ter F10a) : l'index `{sections: [{name, count, href}],
+  exported_at, format_version: 1}` + `Content-Disposition: attachment; filename="popote-mes-donnees-AAAA-MM-JJ.json"` (jour
+  à Paris) ; puis `GET /api/v1/me/export/{section}?limit=&cursor=` (`limit` de 1 à 500, 500 par défaut) rend
+  `{section, items, next_cursor}`. Sections, dans l'ordre : `donnees` (`{table, data}`, vivantes ou la copie du départ),
+  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte` ; `sortie` et `compte` tiennent en une page (un curseur y
+  est un `400`). Le curseur porte la clé native de la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
+  ci-dessus) : une page se redemande au même curseur. `400 curseur_invalide` ; `404 section_introuvable` ; `422` ;
+  `403 reauthentification_requise` sur les deux routes (preuve de plus de 5 minutes, E-A1 : la refaire puis reprendre
+  au même curseur). Ouvertes sans foyer. Aucune écriture, aucun événement. Détail : `docs/securite.md` § 4.36.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
