@@ -1,18 +1,22 @@
 name: Workflows
 # Les workflows eux-mêmes : syntaxe (actionlint), sécurité (zizmor), et dépendances nouvelles d'une demande
-# de fusion (dependency-review). Fichier à part : il ne dépend pas de `ci.yml`.
+# de fusion (dependency-review). Fichier à part : il ne dépend pas de `ci.yml`. Comme les jobs complets de
+# `ci.yml`, ils attendent le passage en prêt, et portent un autre nom sur un brouillon (docs/ci.md).
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions: {}
 concurrency:
   group: workflows-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   workflows:
+    name: ${{ github.event.pull_request.draft && 'workflows (au passage en prêt)' || 'workflows' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     env:
@@ -48,10 +52,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: zizmor --format plain .github
   dependances:
-    # Seulement sur une demande de fusion : l'action compare la base et la tête.
-    if: github.event_name == 'pull_request'
+    name: ${{ github.event.pull_request.draft && 'dependances (au passage en prêt)' || 'dependances' }}
+    # Seulement sur une demande de fusion prête : l'action compare la base et la tête.
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:

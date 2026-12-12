@@ -1,8 +1,13 @@
 name: Contrôles
+# Sur une demande de fusion en brouillon, seuls `python` et `secrets` tournent ; le reste tourne au passage en prêt,
+# sur une demande prête et sur main (docs/ci.md). Un job sauté par `if:` compte comme réussi pour la protection de
+# branche : sur un brouillon, les jobs sautés portent donc un autre nom, et les contrôles requis (`base`, `contrat`…)
+# restent absents tant que la CI complète n'a pas tourné sur le dernier commit, ce qui bloque la fusion.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions: {}
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,7 +16,7 @@ concurrency:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: read
     steps:
@@ -28,7 +33,9 @@ jobs:
       - run: uv run ruff check
       - run: uv run mypy
       # Les tests `oasdiff` tournent dans le job `contrat`, qui installe le binaire figé.
-      - run: uv run pytest -m "not integration and not oasdiff" -q
+      # `worksteal` : les deux tests schemathesis durent chacun près d'une minute et demie, les autres quelques
+      # millisecondes ; un processus libre reprend le travail d'un autre.
+      - run: uv run pytest -m "not integration and not oasdiff" -q -n auto --dist worksteal
       # On audite le verrou (`uv.lock`), pas l'environnement : le projet lui-même, installé en
       # mode éditable, n'existe pas sur PyPI et ferait échouer `--strict`.
       - name: Auditer les dépendances
@@ -37,8 +44,10 @@ jobs:
           uv run pip-audit -r "$RUNNER_TEMP/requirements.txt" --no-deps --disable-pip --strict --progress-spinner off
   contrat:
     # Le contrat OpenAPI vient du code : il est régénéré, comparé au fichier versionné, puis à `main`.
+    name: ${{ github.event.pull_request.draft && 'contrat (au passage en prêt)' || 'contrat' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     env:
@@ -95,8 +104,13 @@ jobs:
             --base "$RUNNER_TEMP/openapi-main.json" --revision openapi.json \
             --autorisees "$RUPTURES_ADMISES_AUTORISEES"
   base:
+    name: ${{ github.event.pull_request.draft && 'base (au passage en prêt)' || 'base' }}
+    # Le job le plus long ne démarre que si les contrôles rapides passent : un échec de `python` ne coûte pas
+    # un quart d'heure de pile Supabase.
+    needs: python
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     env:
       # public.ecr.aws limite les tirages anonymes depuis les runners partagés (toomanyrequests).
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
@@ -149,13 +163,15 @@ jobs:
           # Même version que `required-version` du pyproject et que l'image.
           version: 0.10.7
           enable-cache: true
-      - run: uv sync --frozen && uv run pytest -m integration -q
+      - run: uv sync --frozen && uv run pytest -m integration -q -n 4 --dist worksteal
       - name: Journal des fonctions
         if: failure()
         run: cat "$RUNNER_TEMP/functions.log" || true
   image:
+    name: ${{ github.event.pull_request.draft && 'image (au passage en prêt)' || 'image' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -199,8 +215,9 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   secrets:
+    # Aussi sur un brouillon : le dépôt est public, un secret poussé est exposé tout de suite.
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read # l'action liste les commits de la demande de fusion
@@ -217,8 +234,10 @@ jobs:
           # même version qu'en local et que dans popote-web.
           GITLEAKS_VERSION: "8.30.1"
   semgrep:
+    name: ${{ github.event.pull_request.draft && 'semgrep (au passage en prêt)' || 'semgrep' }}
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     permissions:
       contents: read
     container:
