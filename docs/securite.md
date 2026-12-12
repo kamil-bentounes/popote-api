@@ -1493,6 +1493,14 @@ qui efface l'historique validé d'un foyer : elle refuse tant qu'un accès est o
 qu'une session coupée n'est pas fermée chez la banque (`fermeture_en_cours`) ; la session d'une candidate abandonnée n'a plus de
 connexion qui la relie au foyer : le script de K9 vérifie sa fermeture chez la banque.
 
+### Le reste du mois (voie Cœur C16a, migration 0221)
+
+Le reste d'un mois naît dans `public.budget_valide_le_point`, sous le verrou du foyer, une fois : une validation rejouée ne compte rien
+et le versement au coussin a pour clé d'idempotence l'identifiant du reste. `budget_leftover` se lit par le foyer seul (RLS) et ne
+s'écrit que par ces fonctions ; une seule question ouverte par foyer (index unique partiel), et un déclencheur fige le montant d'un reste
+proposé (l'autre accepte ce qu'il a lu) et tout reste appliqué. `public.budget_reste_courant` (`authenticated` seul) ne lit que le foyer
+de l'appelant et refuse sans place (`409 aucune_place`).
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
