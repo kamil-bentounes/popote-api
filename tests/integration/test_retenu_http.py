@@ -301,6 +301,22 @@ async def test_un_double_appui_n_oublie_qu_une_fois(
     )
 
 
+async def test_un_rejeu_tardif_rend_la_reponse_gardee(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne
+) -> None:
+    """Passé les 15 s de l'instantané, la base a oublié l'oubli : seule la clé reconnaît le rejeu."""
+    session = fabrique.session(sam.id)
+    marche = magasin(fabrique.admin, sam.foyer_id, "Le marché", "Frais")
+    oubli, idempotence = uuid4(), cle()
+    premiere = await oublie(client, session, "aisle_order", marche, oubli=oubli, idempotence=idempotence)
+    recule(fabrique.admin, oubli, 16)
+    await lis(client, session)  # chaque appel de la personne purge ses instantanés
+    rejeu = await oublie(client, session, "aisle_order", marche, oubli=oubli, idempotence=idempotence)
+    assert (rejeu.status_code, rejeu.json()) == (201, premiere.json())
+    reessai = await oublie(client, session, "aisle_order", marche, oubli=oubli)
+    assert refus(reessai) == (404, "element_introuvable")
+
+
 async def test_tout_oublier_d_un_genre_qui_le_permet(
     client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, aliment: Callable[[str], UUID]
 ) -> None:

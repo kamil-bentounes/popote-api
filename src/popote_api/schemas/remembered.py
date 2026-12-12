@@ -74,7 +74,7 @@ class RememberedPage(Page[RememberedItem], Sortie):
 
 class ForgettingRequest(Entree):
     id: UUID = Field(
-        description="Choisi par le client : c'est lui qu'on annule ; rejoué, il rend le même oubli."
+        description="Choisi par le client : c'est lui qu'on annule ; rejoué dans les 15 s, le même oubli."
     )
     genre: str = Field(pattern=GENRE_PATTERN)
     item_id: UUID | None = Field(

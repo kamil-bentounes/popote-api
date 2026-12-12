@@ -154,9 +154,10 @@ async def list_my_remembered(
     summary="Oublier une chose retenue, ou tout un genre",
     description=(
         "`item_id: null` oublie tout le genre (`422 oubli_total_impossible` s'il ne le permet pas). "
-        "L'oubli s'annule pendant 10 s par `DELETE` sur son `Location`. `id` est choisi par le client : "
-        "rejoué, il rend le même oubli ; pris par un autre oubli, `409 identifiant_pris`. Une chose d'un "
-        "autre foyer est `404 element_introuvable`."
+        "L'oubli s'annule pendant 10 s par `DELETE` sur son `Location`. `id` est choisi par le client ; "
+        "pris par un autre oubli, `409 identifiant_pris`. Le rejeu se reconnaît à la même `Idempotency-Key` "
+        "(24 h) ; au même `id` seulement pendant 15 s. Une chose d'un autre foyer est "
+        "`404 element_introuvable`."
     ),
     status_code=201,
     response_model=Forgetting,
@@ -185,10 +186,10 @@ async def create_my_forgetting(
     operation_id="undo_my_forgetting",
     summary="Annuler un oubli",
     description=(
-        "Remet ce qui vient d'être oublié, pendant 10 s ; un oubli déjà annulé le reste (`204`). Pas "
-        "d'`Idempotency-Key` : l'effet est idempotent. `409 deja_reappris` si Popote l'a réappris "
-        "entre-temps, `409 source_disparue` si ce qu'il fallait remettre n'existe plus. L'oubli d'une autre "
-        "personne est un `404`."
+        "Remet ce qui vient d'être oublié, pendant 10 s ; un oubli déjà annulé le reste (`204` pendant "
+        "15 s, `404` ensuite). Pas d'`Idempotency-Key` : l'effet est idempotent. `409 deja_reappris` si "
+        "Popote l'a réappris entre-temps, `409 source_disparue` si ce qu'il fallait remettre n'existe plus. "
+        "L'oubli d'une autre personne est un `404`."
     ),
     status_code=204,
     response_class=Response,
