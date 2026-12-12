@@ -1962,4 +1962,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
   sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
   `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+- **Les routes (G15, `api/signalements.py`)** : elles passent la session de la requête et jamais l'identifiant de la personne ; aucune
+  ne change l'état d'un signalement. Le corps refuse tout champ que le serveur possède (`device_os`, `person_id`, `state`...) ; une autre
+  personne, même du foyer, reçoit pour le signalement de Sam le même `404 signalement_introuvable` que pour un inconnu, et une liste
+  vide. Le texte ressort tel quel en `application/json`, n'est ni journalisé ni envoyé ailleurs (un test vérifie qu'aucun appel réseau
+  ne part). Le refus du onzième du jour est levé avant l'idempotence : rien n'est gardé, la même clé repasse une fois la place libre.
 
