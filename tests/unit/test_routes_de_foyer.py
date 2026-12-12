@@ -14,6 +14,7 @@ DE_SOI = "route de soi : sans profil, elle rend une fiche sans foyer (`GET`) ou 
 DE_COMPTE = "route de compte : une personne sans foyer ouvre des sessions, se réauthentifie et gère ses clés"
 DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mêmes (Budget, invitations)"
 DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
+DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
 
@@ -40,6 +41,8 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
     ("DELETE", "/api/v1/me/push-subscriptions/{id}"): DE_L_APPAREIL,
+    ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
+    ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
     ("POST", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/me/invitations/{id}/deliveries"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/me/invitations/{id}/links"): DU_BUDGET_OU_DES_INVITATIONS,
