@@ -33,6 +33,9 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
+    "public.portion_gesture",
+    "public.portion_gesture_item",
 ]
 
 I7 = ", integer" * 7
@@ -500,6 +503,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0282 (Semaine et Frigo, W12c) : déplacer un repas.
     "private.convives_du_deplacement(jsonb, jsonb)": set(),
     "public.deplace_un_repas(uuid, jsonb, jsonb)": {"authenticated"},
+    # 0283 (Semaine et Frigo, W15a) : jeter des parts choisies, annuler un geste.
+    "private.fenetre_annuler_un_geste()": set(),
+    "private.parts_du_geste(jsonb)": set(),
+    "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
+    "private.purge_des_gestes(timestamptz)": set(),
+    "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.annule_un_geste(uuid)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
