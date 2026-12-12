@@ -106,3 +106,25 @@ def test_l_arrivee_dans_le_foyer_attend_le_matin_sous_le_sujet_du_foyer() -> Non
     assert arrivee.ttl_s == 86400
     assert (arrivee.monde, arrivee.sujet_des_envois) == (Monde.FOYER, "household")
     assert (arrivee.aux_heures_calmes, arrivee.une_par_jour, arrivee.condition) == ("differer", False, None)
+
+
+@pytest.mark.parametrize(
+    ("type_", "texte"),
+    [
+        ("report_fixed", "Un bug que tu as signalé est réparé."),
+        ("report_answered", "Ton signalement a une réponse."),
+    ],
+)
+def test_les_nouvelles_d_un_signalement_attendent_le_matin_sous_le_sujet_du_foyer(
+    type_: str, texte: str
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.texte, definition.chemin) == (texte, "/reglages/aide")
+    # La durée de vie qu'en donne la mise en file (`owner_passe`, 0306) : un jour.
+    assert definition.ttl_s == 86400
+    assert (definition.monde, definition.sujet_des_envois) == (Monde.FOYER, "household")
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "differer",
+        False,
+        None,
+    )

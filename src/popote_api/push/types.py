@@ -24,6 +24,8 @@ MONDE_ACTIF_PAR_DEFAUT: Final[dict[Monde, bool]] = {monde: True for monde in Mon
 class TypeDePush(StrEnum):
     ESSAI = "test"
     FOYER_ARRIVEE = "household_member_joined"
+    SIGNALEMENT_REPARE = "report_fixed"
+    SIGNALEMENT_REPONDU = "report_answered"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -72,6 +74,29 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         type=TypeDePush.FOYER_ARRIVEE,
         texte="Quelqu'un a rejoint ton foyer.",
         chemin="/foyer",
+        ttl_s=86400,
+        urgence="normal",
+        monde=Monde.FOYER,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="household",
+    ),
+    # Mises en file par le propriétaire (`owner_passe`, 0306) pour l'auteur du signalement.
+    TypeDePush.SIGNALEMENT_REPARE: DefinitionDePush(
+        type=TypeDePush.SIGNALEMENT_REPARE,
+        texte="Un bug que tu as signalé est réparé.",
+        chemin="/reglages/aide",
+        ttl_s=86400,
+        urgence="normal",
+        monde=Monde.FOYER,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="household",
+    ),
+    TypeDePush.SIGNALEMENT_REPONDU: DefinitionDePush(
+        type=TypeDePush.SIGNALEMENT_REPONDU,
+        texte="Ton signalement a une réponse.",
+        chemin="/reglages/aide",
         ttl_s=86400,
         urgence="normal",
         monde=Monde.FOYER,
