@@ -1,7 +1,7 @@
 """« Quoi de neuf » d'À propos : les nouveautés écrites à la main dans `news.json`, la plus récente d'abord.
 
-Le fichier est lu une fois, au démarrage : un fichier invalide arrête l'application plutôt que de rendre une
-liste vide sans que personne le voie.
+Le fichier est lu une fois, au démarrage : un fichier invalide arrête l'application au lieu de se replier en
+silence sur une liste vide. Un fichier valide peut en avoir moins de trois, ou aucune.
 """
 
 from datetime import date

@@ -1789,10 +1789,11 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 
 ### 4.37 Ce que Popote garde, et À propos (G19, R10 ; code : `domain/retention.py`, `api/retention.py`, `api/about.py`)
 
-- **Une seule source** : `GET /api/v1/me/data-retention` rend `RETENTIONS` tel quel, en codes. Chaque ligne porte la
-  preuve de sa durée (un test de ce dépôt, que `tests/unit/test_retention.py` retrouve par son nom) ou le plan qui
-  l'annonce tant que la purge n'y est pas : le tableau ne promet aucune durée que rien ne tient. Une purge qui arrive
-  remplace son `announced_by` par sa preuve.
+- **Une seule source** : `GET /api/v1/me/data-retention` rend `RETENTIONS` tel quel, en codes. Chaque ligne cite le
+  test de ce dépôt qui borne sa durée (`tests/unit/test_retention.py` vérifie qu'il existe) ou le plan qui l'annonce
+  tant que la purge n'y est pas. Que le test borne la même valeur que la ligne, c'est la relecture qui le garde :
+  changer une durée, c'est changer la ligne et sa purge ensemble. Une purge qui arrive remplace son `announced_by` par
+  sa preuve. `stays_with_household` veut dire : reste à l'autre membre ; le dernier membre emporte le foyer.
 - **Sauvegardes** : « effacé tout de suite » veut dire de la base tout de suite, puis des sauvegardes chiffrées sous
   30 jours. `in_backups_days` vaut `null` pour les fichiers de Storage (images, photos), que les sauvegardes de la
   base n'emportent pas.

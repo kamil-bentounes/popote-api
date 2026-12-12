@@ -1,8 +1,9 @@
 """Ce que Popote garde, combien de temps, et ce qui arrive si la personne supprime son compte (spec § 11, I3).
 
-Une seule source : la route `GET /me/data-retention` le rend tel quel, et chaque ligne porte la preuve de sa
-durée, soit le test de ce dépôt qui la borne, soit le plan qui l'annonce tant que sa purge n'y est pas. Le
-tableau ne dit donc jamais une durée que rien ne tient (`tests/unit/test_retention.py`).
+Une seule source : la route `GET /me/data-retention` le rend tel quel, et chaque ligne cite le test du dépôt
+qui borne sa durée, ou le plan qui l'annonce tant que sa purge n'y est pas. `tests/unit/test_retention.py`
+vérifie que le test cité existe ; qu'il borne la même valeur que la ligne, c'est la relecture qui le garde :
+changer une durée, ici ou dans sa purge, c'est changer les deux.
 """
 
 from dataclasses import dataclass
@@ -50,6 +51,7 @@ class OnAccountDeletion(StrEnum):
     ERASED_NOW = "erased_now"
     # La ligne reste, mais plus rien n'y mène à la personne (le journal des appels au modèle, le compteur).
     ANONYMISED = "anonymised"
+    # Reste à l'autre membre ; le dernier membre qui supprime son compte emporte le foyer et tout ce qu'il a.
     STAYS_WITH_HOUSEHOLD = "stays_with_household"
     NOT_APPLICABLE = "not_applicable"
 
@@ -179,6 +181,7 @@ RETENTIONS: tuple[Retention, ...] = (
         None,
         announced_by="spec Cuisiner, § 8.6",
     ),
+    # Une photo qui illustre une barquette ou une recette n'est plus une photo de saisie : elle suit le foyer.
     Retention(
         RetainedThing.CAPTURE_PHOTOS,
         Duration(RetentionUnit.DAYS, 30),

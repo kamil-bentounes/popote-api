@@ -18,7 +18,9 @@ class RetentionDuration(Sortie):
 class RetentionItem(Sortie):
     thing: RetainedThing
     duration: RetentionDuration
-    on_account_deletion: OnAccountDeletion
+    on_account_deletion: OnAccountDeletion = Field(
+        description="`stays_with_household` : reste à l'autre membre ; le dernier membre emporte le foyer."
+    )
     in_backups_days: Literal[30] | None = Field(
         description="Après l'effacement, sortie des sauvegardes chiffrées ; `null` : jamais dedans."
     )
