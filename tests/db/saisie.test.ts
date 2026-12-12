@@ -170,7 +170,8 @@ describe('les gardes de la saisie', () => {
     await sansSaisie(sam)
     const id = await saisie({ kind: 'addition' })
     for (const affectation of [
-      `kind = 'meal'`, 'slot_created = true', `prev_state = 'saute'`, 'habit_id = gen_random_uuid()', 'finalisee = false',
+      `kind = 'meal'`, 'slot_created = true', `prev_state = 'saute'`, 'habit_id = gen_random_uuid()', 'tombstone = true',
+      'finalisee = false',
     ]) {
       await refus(change(id, affectation), '42501')
     }
@@ -188,6 +189,15 @@ describe('les gardes de la saisie', () => {
 
     const enCours = await saisie({ day: '2026-11-22', finalisee: false })
     await refus(change(enCours, 'cancelled_at = now(), version = version + 1'), '42501')
+  })
+
+  it('ne laissent dire si le plat prévu est revenu qu’avec l’annulation, puis le figent', async () => {
+    await sansSaisie(sam)
+    const id = await saisie()
+    await refus(change(id, 'restored_planned = true'), '42501')
+    await change(id, 'cancelled_at = now(), version = version + 1, restored_planned = false')
+    await refus(change(id, 'restored_planned = true'), '42501')
+    await refus(change(id, 'restored_planned = null'), '42501')
   })
 
   it('laissent la base effacer la part d’une saisie finalisée (clé étrangère `set null`)', async () => {

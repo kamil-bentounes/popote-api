@@ -1,45 +1,29 @@
-"""Les modèles de `POST /me/meal-entries` : noter un repas, ou y ajouter (plan API « Aujourd'hui », P3, P4).
+"""Les modèles de `/me/meal-entries` : noter un repas, y ajouter, annuler une saisie (plan « Aujourd'hui »).
 
 Les bornes sont celles de `private.ligne_de_repas` (0236), qui les vérifie de nouveau : la route refuse
 d'abord, pour qu'un corps hors contrat soit un `422` lisible, et qu'un caractère que la base refuse dans du
 JSON (`\\u0000`) ne devienne jamais une erreur de la base.
 """
 
-import unicodedata
 from datetime import date, datetime
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, BeforeValidator, Field, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, model_validator
 
 from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Chore, Fridge, Journey, MealRow, Streak, Week
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.valeurs import SANS_CONTROLE, au_dixieme, sans_controle
 
 LIGNES_MAX: Final = 20
 GRAMMES_MAX: Final = 5000
 PIECES_MAX: Final = 20
 
-# Aucun caractère de contrôle (catégorie Unicode `Cc`, exactement ce que `[[:cntrl:]]` désigne dans la base).
-SANS_CONTROLE: Final = r"^[^\x00-\x1f\x7f-\x9f]*$"
-
-
-def _au_dixieme(valeur: float) -> float:
-    if round(valeur, 1) != valeur:
-        raise ValeurRefusee("Une valeur se donne au dixième au plus.")
-    return valeur
-
-
-def _sans_controle(valeur: object) -> object:
-    if not isinstance(valeur, str):
-        return valeur
-    return "".join(c for c in valeur if unicodedata.category(c) != "Cc").strip()
-
-
 # Les bornes avant la vérification du dixième : placées après, elles ne passeraient pas dans le contrat.
-Proteines = Annotated[float, Field(ge=0, le=500, allow_inf_nan=False), AfterValidator(_au_dixieme)]
-Grammes = Annotated[float, Field(ge=0.1, le=GRAMMES_MAX, allow_inf_nan=False), AfterValidator(_au_dixieme)]
+Proteines = Annotated[float, Field(ge=0, le=500, allow_inf_nan=False), AfterValidator(au_dixieme)]
+Grammes = Annotated[float, Field(ge=0.1, le=GRAMMES_MAX, allow_inf_nan=False), AfterValidator(au_dixieme)]
 
 
 class PlannedDish(Entree):
@@ -78,7 +62,7 @@ class Quantity(Entree):
     @model_validator(mode="after")
     def _selon_l_unite(self) -> Self:
         if self.unit == "g":
-            _au_dixieme(self.amount)
+            au_dixieme(self.amount)
         elif not (self.amount.is_integer() and 1 <= self.amount <= PIECES_MAX):
             raise ValeurRefusee(f"Une quantité en pièces est un entier de 1 à {PIECES_MAX}.")
         return self
@@ -94,7 +78,7 @@ class Food(Entree):
 
 class Free(Entree):
     type: Literal["free"]
-    label: Annotated[str, BeforeValidator(_sans_controle)] = Field(
+    label: Annotated[str, BeforeValidator(sans_controle)] = Field(
         min_length=1,
         max_length=80,
         description=(
@@ -183,6 +167,29 @@ class MealEntryNoted(Sortie):
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
     patch: MealPatchWithOutcome
+
+
+class EntryCancellation(Entree):
+    # `p_version` est un `integer` de la base : au-delà, l'appel ne trouverait plus la fonction.
+    entry_version: Annotated[StrictInt, Field(ge=1, le=2**31 - 1)] = Field(
+        description="La version lue : `entry.version`, ou `meal_row.last_entry.version` de `GET /me/today`."
+    )
+
+
+class CancelledMealEntry(MealEntry):
+    version: int = Field(ge=2, description="La version de la saisie annulée.")
+    cancelled: Literal[True]
+
+
+class MealEntryCancelled(Sortie):
+    entry: CancelledMealEntry
+    restored_planned: bool = Field(
+        description=(
+            "Vrai si le repas porte de nouveau un plat prévu (toujours pour un ajout) ; faux si le plat "
+            "d'avant n'est plus disponible ou s'il n'y en avait pas : le repas revient sans plat."
+        )
+    )
+    patch: MealPatch
 
 
 class ProblemeDuRepas(ProblemDetails, Sortie):
