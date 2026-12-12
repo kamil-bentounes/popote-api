@@ -1,0 +1,195 @@
+{
+  "composite_names": [
+    "\\bcurry\\b", "quatre epices", "epice \\(aliment moyen\\)",
+    "(?<!vieux )\\bpanee?s?\\b", "\\bpanure", "\\bfarcie?s?\\b", "\\bfourree?s?\\b", "\\bgratin", "\\bbeignet",
+    "\\bnuggets?\\b", "cordon bleu", "\\ben sauce\\b", "\\bcuisinee?s?\\b", "\\bpreparation\\b", "\\baromatisee?s?\\b",
+    "\\bdauphine\\b", "\\bduchesse\\b", "pomme de terre noisette", "\\brostis?\\b", "\\bpotatoes\\b",
+    "melange aperitif", "specialite vegetale", "dessert vegetal", "substitut de repas", "base de pizza",
+    "\\bcocktail\\b", "\\bliqueur\\b", "vermicelles multicolores", "\\bsmoothie\\b", "specialite de fruits", "\\bomelette", "garnitures? diverses",
+    "^boisson (a la |au |a l')(riz|chataigne|noix de coco|soja|amande|avoine|noisette|epeautre)"
+  ],
+  "simple_names": ["^farine\\b", "^amidon\\b", "^fecule\\b", "^flocons? d'avoine"],
+  "subgroups": {
+    "aides culinaires": { "kind": "composite" },
+    "aides culinaires et ingrédients pour végétariens": { "kind": "simple" },
+    "algues": { "kind": "simple" },
+    "condiments": { "kind": "simple" },
+    "denrées destinées à une alimentation particulière": { "kind": "composite" },
+    "herbes": { "kind": "simple" },
+    "ingrédients divers": { "kind": "simple" },
+    "sauces": { "kind": "composite" },
+    "sels": { "kind": "simple" },
+    "épices": { "kind": "simple" },
+    "céréales et biscuits infantiles": { "kind": "composite" },
+    "desserts infantiles": { "kind": "composite" },
+    "laits et boissons infantiles": { "kind": "composite" },
+    "petits pots salés et plats infantiles": { "kind": "composite" },
+    "boisson alcoolisées": { "kind": "simple", "unverifiable": ["sulphite"] },
+    "boissons sans alcool": { "kind": "simple" },
+    "eaux": { "kind": "simple" },
+    "feuilletées et autres entrées": { "kind": "composite" },
+    "pizzas, tartes et crêpes salées": { "kind": "composite" },
+    "plats composés": { "kind": "composite" },
+    "salades composées et crudités": { "kind": "composite" },
+    "sandwichs": { "kind": "composite" },
+    "soupes": { "kind": "composite" },
+    "fruits": { "kind": "simple" },
+    "fruits à coque et graines oléagineuses": { "kind": "simple", "unverifiable": ["peanut", "tree_nut", "sesame"] },
+    "légumes": { "kind": "simple" },
+    "légumineuses": { "kind": "simple" },
+    "pommes de terre et autres tubercules": { "kind": "simple" },
+    "-": { "kind": "composite" },
+    "desserts glacés": { "kind": "composite" },
+    "glaces": { "kind": "composite" },
+    "sorbets": { "kind": "composite" },
+    "autres matières grasses": { "kind": "simple" },
+    "beurres": { "kind": "simple", "contains": ["milk"] },
+    "huiles de poissons": { "kind": "simple", "contains": ["fish"] },
+    "huiles et graisses végétales": { "kind": "simple" },
+    "margarines": { "kind": "simple", "unverifiable": ["milk", "soy"] },
+    "biscuits apéritifs": { "kind": "composite" },
+    "pains et assimilés": {
+      "kind": "simple", "unverifiable": ["gluten", "milk", "egg", "soy", "sesame", "lupin"]
+    },
+    "pâtes, riz et céréales": { "kind": "simple" },
+    "crèmes et spécialités à base de crème": { "kind": "simple", "contains": ["milk"] },
+    "fromages et assimilés": { "kind": "simple", "contains": ["milk"], "except": ["specialite vegetale"] },
+    "laits": { "kind": "simple", "contains": ["milk"] },
+    "produits laitiers frais et assimilés": { "kind": "composite", "contains": ["milk"], "except": ["vegetal"] },
+    "barres céréalières": { "kind": "composite" },
+    "biscuits sucrés": { "kind": "composite" },
+    "chocolats et produits à base de chocolat": { "kind": "composite" },
+    "confiseries non chocolatées": { "kind": "composite" },
+    "confitures et assimilés": { "kind": "simple" },
+    "céréales de petit-déjeuner": { "kind": "composite" },
+    "gâteaux et pâtisseries": { "kind": "composite" },
+    "sucres, miels et assimilés": { "kind": "simple" },
+    "viennoiseries": { "kind": "composite" },
+    "autres produits à base de viande": { "kind": "composite" },
+    "charcuteries et assimilés": { "kind": "composite" },
+    "mollusques et crustacés crus": { "kind": "simple", "unverifiable": ["shellfish", "mollusc"] },
+    "mollusques et crustacés cuits": { "kind": "simple", "unverifiable": ["shellfish", "mollusc"] },
+    "poissons crus": { "kind": "simple", "contains": ["fish"] },
+    "poissons cuits": { "kind": "simple", "contains": ["fish"] },
+    "produits à base de poissons et produits de la mer": { "kind": "composite" },
+    "substitus de produits carnés": { "kind": "composite" },
+    "viandes crues": { "kind": "simple" },
+    "viandes cuites": { "kind": "simple" },
+    "œufs": { "kind": "simple", "contains": ["egg"] }
+  },
+  "keywords": [
+    { "allergen": "peanut", "contains": ["cacahuete", "arachide"], "except": ["sans cacahuete"] },
+    {
+      "allergen": "tree_nut",
+      "contains": [
+        "amande", "noisette", "\\bnoix\\b", "cajou", "pecan", "pistache", "macadamia", "\\bpignons?\\b", "praline",
+        "nougat", "frangipane", "massepain", "gianduja", "fruits? a coques?"
+      ],
+      "except": [
+        "noix de coco", "noix de muscade", "\\bveau\\b", "\\bboeuf\\b", "saint-jacques", "st[- ]jacques", "pecten", "petoncle",
+        "pomme cajou", "pomme de terre noisette"
+      ]
+    },
+    {
+      "allergen": "tree_nut",
+      "unverifiable": ["huile vegetale \\(aliment moyen\\)", "huile combinee", "huile pour friture"]
+    },
+    {
+      "allergen": "milk",
+      "contains": [
+        "\\blaits?\\b", "laitiere?s?\\b", "\\blactee?s?\\b", "\\bcremes?\\b", "\\bbeurres?\\b", "fromage", "yaourt",
+        "yoghourt", "chantilly", "petit[- ]suisse", "faisselle", "skyr", "kefir", "lactose"
+      ],
+      "except": [
+        "lait de coco", "creme de (marrons?|coco|cassis|soja)", "haricot beurre", "beurre de (cacahuete|cacao|karite)",
+        "specialite vegetale", "dessert vegetal"
+      ]
+    },
+    {
+      "allergen": "milk",
+      "unverifiable": ["matiere grasse", "type margarine", "\\bpoelee?s?\\b", "caramel", "chocolat", "cacao"]
+    },
+    { "allergen": "milk", "unverifiable": ["\\bpuree\\b"], "subgroups": ["légumes", "pommes de terre et autres tubercules"] },
+    {
+      "allergen": "egg",
+      "contains": ["\\boeufs?\\b", "mayonnaise", "meringue"],
+      "except": ["oeufs? de (lump|lompe|saumon|truite|cabillaud|poisson)"]
+    },
+    { "allergen": "egg", "unverifiable": ["pates fraiches", "nouilles", "gnocchi"] },
+    {
+      "allergen": "gluten",
+      "contains": [
+        "\\bble\\b", "froment", "epeautre", "seigle", "\\borge\\b", "avoine", "khorasan", "boulgour",
+        "graine de couscous", "\\bfrik\\b", "semoule de ble", "gnocchi a la semoule", "^pates\\b", "\\bpains?\\b",
+        "biscotte", "chapelure", "crouton", "gressin", "bretzel", "bagel", "blini", "panini", "\\bpita\\b",
+        "crackers", "^pate (a pizza|brisee|feuilletee|sablee|phyllo)", "feuille de brick", "\\bbieres?\\b",
+        "\\bpanache\\b"
+      ],
+      "except": ["sans gluten", "fruit a pain"]
+    },
+    {
+      "allergen": "gluten",
+      "unverifiable": [
+        "^farine\\b", "^amidon\\b", "^fecule\\b", "sarrasin", "\\bmil\\b", "millet", "sorgho", "amarante",
+        "melange de cereales", "polenta", "semoule de mais", "nouilles", "gnocchi", "levure chimique", "poudre a lever", "son \\(aliment moyen\\)"
+      ]
+    },
+    {
+      "allergen": "fish",
+      "contains": [
+        "poisson", "\\bthon\\b", "saumon", "sardine", "maquereau", "anchois", "hareng", "cabillaud", "morue",
+        "truite", "\\bcolin\\b", "merlu", "surimi", "tarama", "oeufs de (lump|lompe)"
+      ],
+      "except": ["groseille a maquereau"]
+    },
+    { "allergen": "fish", "unverifiable": ["tapenade"] },
+    {
+      "allergen": "shellfish",
+      "contains": [
+        "crevette", "crabe", "homard", "langouste", "ecrevisse", "tourteau", "araignee de mer", "gambas"
+      ]
+    },
+    {
+      "allergen": "mollusc",
+      "contains": [
+        "\\bmoules?\\b", "huitre", "saint-jacques", "st[- ]jacques", "pecten", "petoncle", "calmar", "calamar", "encornet",
+        "\\bseiche\\b", "poulpe", "pieuvre", "bulot", "bigorneau", "palourde", "\\bcoques?\\b", "praire",
+        "escargot", "ormeau", "\\bclams?\\b"
+      ],
+      "except": ["a la coque", "coque fromagere", "fruits? a coques?"]
+    },
+    {
+      "allergen": "soy",
+      "contains": ["\\bsoja\\b", "tofu", "\\bmiso\\b", "tempeh", "edamame", "\\btamari\\b"],
+      "except": ["haricot mungo", "sans soja", "vermicelle de soja"]
+    },
+    { "allergen": "soy", "unverifiable": ["vermicelle de soja", "type margarine"] },
+    { "allergen": "sesame", "contains": ["sesame", "tahin", "houmous", "hoummos", "gomasio", "halva"] },
+    { "allergen": "mustard", "contains": ["moutarde"] },
+    { "allergen": "celery", "contains": ["celeri"] },
+    {
+      "allergen": "celery",
+      "unverifiable": [
+        "melange", "macedoine", "julienne", "brunoise", "printaniere", "legumes pour", "\\(aliment moyen\\)",
+        "\\d-\\d sortes"
+      ],
+      "subgroups": ["légumes"]
+    },
+    { "allergen": "lupin", "contains": ["lupin"] },
+    {
+      "allergen": "sulphite",
+      "contains": [
+        "\\bvins?\\b", "champagne", "\\bcidres?\\b", "porto", "madere", "xeres", "vermouth", "marsala", "\\bkir\\b"
+      ]
+    },
+    {
+      "allergen": "sulphite",
+      "unverifiable": ["vinaigre", "\\bbieres?\\b", "cornichon", "moutarde", "eau de vie"]
+    },
+    {
+      "allergen": "sulphite",
+      "unverifiable": ["\\bsec\\b", "\\bseche?s?\\b", "\\bsechee?s?\\b", "deshydrate", "\\bconfit"],
+      "subgroups": ["fruits", "légumes"]
+    }
+  ]
+}
