@@ -564,6 +564,13 @@ def _budget_rien_a_accepter(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.place) not in reponse.text
 
 
+def _point_sans_place(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'a pas de budget : il n'y a pas de place, et rien du mien ne passe.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "aucune_place"
+    assert str(monde.place) not in reponse.text
+
+
 def _budget_options_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["total"]["amount_cents"] == 6500
@@ -985,6 +992,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _geste_sur_l_avance(200, "already_done"),
         _avance_introuvable,
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/reviews/{month}"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11", _budget_rien_a_accepter, _point_sans_place
     ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",

@@ -71,6 +71,10 @@ TRACE_DU_FOYER = (
     "trace d'un geste sur une donnée du foyer : la ligne est au foyer (exportée avec lui, F10), l'identifiant"
     " passe à null quand le profil part"
 )
+POINT_DU_FOYER = (
+    "qui a décidé ou validé le point du mois : le point est au foyer (exporté avec lui, `budget_reviews`), sa"
+    " place devient anonyme quand le profil part"
+)
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
     (
@@ -143,6 +147,8 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "opération du compte joint rangée comme le virement d'une place : la ligne est au foyer, le virement"
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
+    ("budget_review", "decided_by_seat_id"): POINT_DU_FOYER,
+    ("budget_review", "validated_by_seat_id"): POINT_DU_FOYER,
     (
         "budget_advance",
         "payer_seat_id",
