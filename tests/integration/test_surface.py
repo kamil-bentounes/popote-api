@@ -467,6 +467,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_geste_hors_ligne(uuid, uuid, uuid, text, text, uuid, timestamp with time zone)": {
         "popote_api"
     },
+    "private.cuisiner_rappelle(uuid, text, text, timestamp with time zone, integer, uuid)": set(),
+    "private.cuisiner_retire_de_la_file(text[], text[])": set(),
+    "private.tg_cuisiner_rappels_du_minuteur()": set(),
+    "private.tg_cuisiner_rappels_de_la_session()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

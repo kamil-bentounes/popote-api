@@ -1556,6 +1556,7 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Appareil prêté** : l'abonnement meurt avec sa session (déclencheur sur `revoked_at`, cascade à la suppression). Une session échue n'est pas révoquée : l'envoi ne retient que les sessions non révoquées et non échues.
 - **SSRF** : la base ne fait que borner la forme de l'adresse (`https`, sans identifiants) ; la liste blanche des services de push est celle de N2a, vérifiée de nouveau avant chaque envoi (N4b), sans suivre de redirection.
 - **Réglages** : un interrupteur par monde, sans donnée sensible ; supprimé avec le compte par `private.efface_les_donnees_push` et, en secours, par la cascade.
+- **Les rappels de la cuisine** (S9c, migration 0395) : mis en file par des triggers dans la transaction du geste, seulement pour les cuisiniers présents, sans `departed_at` et toujours membres du foyer de la session au moment de la mise en file. Reste ouvert : qui quitte le foyer après peut recevoir encore, dans l'heure, un texte constant déjà en file ; la condition revérifiée à l'envoi (0297) le fermera une fois dans la pile. Textes constants, sans nom de plat ni chiffre. Un geste qui arrête un minuteur passe à `dropped` ses lignes encore `queued` ; une ligne déjà prise part quand même (« annulation tardive », sans rien d'intime à dire).
 
 ### 4.28 Les routes d'abonnement push (notifications N2a et N2b ; code : `push/`, `api/push_abonnements.py`)
 
