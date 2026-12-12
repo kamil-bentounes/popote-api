@@ -770,6 +770,24 @@ la part qui revient au frigo (une congélation annulée) `au_frais`, sans jour d
 garde la date d'avant telle quelle, même égale à celle que le geste avait posée ; `tg_portion_peremption` (0047)
 recalcule toutefois `expires_at` quand la part change de lieu, que seule l'ancienne appli lit. Retour arrière : en tête de la migration.
 
+## Sortir et congeler des parts choisies (migration 0284, Semaine et Frigo W15b)
+
+`public.sort_des_parts(p_gesture, p_dish, p_parts)` et `public.congele_des_parts(p_gesture, p_dish, p_parts,
+p_release_planned)` (`security definer`, `authenticated` **seul**, cœurs `private.sort_les_parts` et
+`private.congele_les_parts`, fermés) suivent « Jeter » : geste et rejeu (`take_out`, `freeze` ; l'empreinte de
+« Congeler » contient `release_planned`), verrous, avant noté, annulation par `public.annule_un_geste`. Sous les verrous,
+une part hors du plat ou d'une autre version refuse tout (`parts_changees`, `private.parts_ont_change`) ; puis une part que
+le geste ne peut pas prendre refuse tout aussi : `part_non_eligible` et `parts` (`portion_id`, `reason`, triées).
+
+« Sortir » (`private.refus_de_sortir`) prend une part bonne du congélateur qui aurait encore ses deux jours une fois sortie
+(sinon `eaten`, `discarded`, `to_discard`, `not_frozen`, `take_out_too_late`) : frigo, `decongelee`, sortie aujourd'hui,
+à manger le lendemain au plus tard ; elle garde son repas. `offers` (`private.offres_de_repas`) : chaque part sortie qu'aucun
+repas ne réserve, dans l'ordre des identifiants, reçoit un repas encore vide de demain de la personne (`day`, `meal`,
+`person_id`, `slot_version`), tant qu'il y en a. « Congeler » prend ce que `private.refus_de_congeler` (0275) permet,
+jamais une part déjà sortie (`taken_out`) : congélateur, 90 jours ; la question « Et ta part ? » s'éteint ;
+`p_release_planned` vrai lâche ses cases `prevu` (`released_meals`), faux lui garde son repas. Une sortie annulée revient au
+congélateur avec sa date ; une congélation annulée revient au frigo, au frais. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
