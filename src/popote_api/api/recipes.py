@@ -1,0 +1,378 @@
+"""`/api/v1/recipes` : la liste des recettes du foyer, la fiche d'une recette à l'échelle (spec Cuisiner § 7).
+
+La liste appelle `public.cuisiner_recettes` sous la RLS de la personne ; la route valide tout paramètre
+avant : la fonction lève `invalid_parameter_value` sur un paramètre hors liste, qui serait un `500`. Elle
+rend dix recettes au plus, et non cent comme les autres listes : la spec en montre dix. Une recette d'un
+autre foyer, même publique, n'existe pas pour la fiche.
+"""
+
+from collections.abc import Mapping, Sequence
+from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
+from fractions import Fraction
+from typing import Annotated, Any, Final, LiteralString
+from uuid import UUID
+
+from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
+
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.domain.recipes import list_cursor, nutrition
+from popote_api.domain.recipes.durations import (
+    ScaleRule,
+    TimeOrigin,
+    nature_from_load_type,
+    time_origin_from_duration_source,
+)
+from popote_api.domain.recipes.list_cursor import ListPosition, Position, SearchPosition
+from popote_api.domain.recipes.quantity import LineState, Weight, catalogue_weight, stored_or_derived
+from popote_api.domain.recipes.servings import (
+    SheetStep,
+    recipe_times,
+    scale_factor,
+    scaled_quantity,
+    step_minutes,
+)
+from popote_api.errors import Probleme, reponses_erreur
+from popote_api.pagination import CurseurInvalide, Page, refus_du_curseur
+from popote_api.schemas.recipes import (
+    Amount,
+    IngredientFood,
+    Preference,
+    Provenance,
+    RecipeItem,
+    RecipeSheet,
+    RecipeStep,
+    RecipeTimes,
+    ServingValues,
+    SheetIngredient,
+    ValuesUnknown,
+)
+from popote_api.security.session import PersonneDuFoyer
+
+router = APIRouter(prefix="/recipes", tags=["cuisiner"])
+
+PAGE_MAX: Final = 10
+SERVINGS_MAX: Final = 20
+# Un caractère de contrôle n'est pas du texte tapé (le NUL ferait refuser la requête par Postgres) ;
+# la tabulation et le saut de ligne d'un texte collé sont des espaces comme les autres.
+TYPED_TEXT: Final = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]*$"
+# Une ligne que l'ingestion n'a pas notée vaut ce qu'elle a écrit.
+UNSCORED: Final = Decimal(1)
+WHOLE: Final = Decimal(1)
+TENTH: Final = Decimal("0.1")
+
+LIST: Final[LiteralString] = """
+select id, title, image_url is not null as pictured, active_time_min, kcal, protein_g, freezable,
+       missing_count, origin, own, (sort_key ->> 'bucket')::int as bucket,
+       (sort_key ->> 'untimed')::boolean as untimed,
+       (sort_key ->> 'time')::numeric as sort_time, (sort_key ->> 'relevance')::int as relevance,
+       sort_key ->> 'title' as sort_title, has_more
+  from public.cuisiner_recettes(
+         %(query)s, %(filters)s::text[],
+         case when %(after)s::uuid is null then null
+              when %(query)s::text is null
+                then jsonb_build_object('bucket', %(bucket)s::int, 'untimed', %(untimed)s::boolean,
+                                        'time', %(time)s::numeric, 'title', %(title)s::text,
+                                        'id', %(after)s::uuid)
+              else jsonb_build_object('relevance', %(relevance)s::int, 'title', %(title)s::text,
+                                      'id', %(after)s::uuid) end,
+         %(limit)s)
+"""
+RECIPE: Final[LiteralString] = """
+select r.id, r.title, r.image_url is not null as pictured, r.owner_household_id is not null as own, r.origin,
+       r.yield_servings, r.servings_origin, r.freezable, r.version, p.kind as preference,
+       coalesce(p.version, 0) as preference_version
+  from public.recipe r
+  left join public.recipe_preference p on p.recipe_id = r.id and p.household_id = %(household)s
+ where r.id = %(recipe)s and (r.owner_household_id is null or r.owner_household_id = %(household)s)
+"""
+INGREDIENTS: Final[LiteralString] = """
+select i.ordinal, i.raw_text, i.qty, i.unit, i.state, i.grams_reference, i.confidence, i.food_id,
+       f.name as food_name, f.ciqual_subgroup, f.nutrients
+  from public.recipe_ingredient i
+  left join public.food f on f.id = i.food_id
+ where i.recipe_id = %s
+ order by i.ordinal
+"""
+STEPS: Final[LiteralString] = """
+select s.ordinal, s.text, s.load_type, s.duration_min, s.duration_source, s.time_origin, s.scale_rule,
+       s.appliance_type, s.temperature_c, s.needs_check,
+       array(select b.ordinal
+               from public.recipe_step_dependency d
+               join public.recipe_step b on b.id = d.before_id and b.recipe_id = s.recipe_id
+              where d.after_id = s.id
+              order by b.ordinal) as depends_on
+  from public.recipe_step s
+ where s.recipe_id = %s
+ order by s.ordinal
+"""
+
+INTROUVABLE: Final = Probleme(404, "recette_introuvable", "Cette recette n'existe pas.")
+SANS_PARTS: Final = Probleme(
+    422,
+    "recette_sans_parts",
+    "Cette recette n'écrit pas ses parts : elle ne se lit que telle qu'elle est écrite.",
+)
+
+LUE: Final[dict[int | str, dict[str, Any]]] = {
+    200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
+    304: REPONSE_304,
+}
+
+
+class Filter(StrEnum):
+    QUICK = "quick"
+    PROTEIN = "protein"
+    FREEZABLE = "freezable"
+    WITH_FRIDGE = "with_fridge"
+    NEVER_COOKED = "never_cooked"
+    LIKED = "liked"
+    MINE = "mine"
+
+
+def _provenance(own: bool, origin: str) -> Provenance:
+    if not own:
+        return "catalogue"
+    return "invented" if origin == "generee" else "added"
+
+
+def _rounded(value: Decimal | None, quantum: Decimal) -> Decimal | None:
+    return None if value is None else value.quantize(quantum, ROUND_HALF_UP)
+
+
+def _item(row: Mapping[str, Any]) -> RecipeItem:
+    active, kcal, protein = (
+        _rounded(row["active_time_min"], WHOLE),
+        _rounded(row["kcal"], WHOLE),
+        _rounded(row["protein_g"], TENTH),
+    )
+    return RecipeItem(
+        id=row["id"],
+        title=row["title"],
+        image_id=row["id"] if row["pictured"] else None,
+        active_min=None if active is None else int(active),
+        kcal=None if kcal is None else int(kcal),
+        protein_g=None if protein is None else float(protein),
+        freezable=row["freezable"],
+        missing_count=row["missing_count"],
+        provenance=_provenance(row["own"], row["origin"]),
+    )
+
+
+def _position(row: Mapping[str, Any], *, search: bool) -> Position:
+    if search:
+        return SearchPosition(row["relevance"], row["sort_title"], row["id"])
+    return ListPosition(row["bucket"], row["untimed"], row["sort_time"], row["sort_title"], row["id"])
+
+
+def _after(position: Position | None) -> dict[str, Any]:
+    after: dict[str, Any] = dict.fromkeys(("after", "bucket", "untimed", "time", "relevance", "title"))
+    match position:
+        case ListPosition():
+            after |= {
+                "bucket": position.bucket,
+                "untimed": position.untimed,
+                "time": position.time,
+                "title": position.title,
+                "after": position.id,
+            }
+        case SearchPosition():
+            after |= {"relevance": position.relevance, "title": position.title, "after": position.id}
+    return after
+
+
+@router.get(
+    "",
+    operation_id="list_recipes",
+    summary="Les recettes du foyer",
+    description=(
+        "Le catalogue (sauf ce que le foyer a remplacé) et les recettes du foyer ; « Plus jamais » en sort, "
+        "sauf avec `mine`. `q` cherche chaque mot, sans accent ni casse, dans le titre ou les ingrédients : "
+        "l'ordre est alors le nombre de mots trouvés dans le titre, puis le titre. Sans `q` : les aimées, "
+        "puis les jamais essayées, puis le reste ; par temps actif (inconnu à la fin), puis titre. Les "
+        "filtres se cumulent. Dix recettes par page au plus."
+    ),
+    response_model=Page[RecipeItem],
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={**LUE, **reponses_erreur(400, 403, 412, 422)},
+)
+async def list_recipes(
+    request: Request,
+    member: PersonneDuFoyer,
+    q: Annotated[
+        str | None,
+        Query(
+            max_length=list_cursor.QUERY_MAX_LENGTH,
+            pattern=TYPED_TEXT,
+            description="Les mots cherchés ; vide : pas de recherche.",
+        ),
+    ] = None,
+    filters: Annotated[
+        list[Filter] | None, Query(description="Répétable : `filters=quick&filters=mine`.")
+    ] = None,
+    cursor: Annotated[str | None, Query(description="Curseur opaque rendu par la page précédente.")] = None,
+    limit: Annotated[
+        int, Query(ge=1, le=PAGE_MAX, description="De 1 à 10 recettes (10 par défaut).")
+    ] = PAGE_MAX,
+) -> Response:
+    query = " ".join((q or "").split()) or None
+    search = query is not None
+    try:
+        position = None if cursor is None else list_cursor.decode(cursor, search=search)
+    except CurseurInvalide as error:
+        raise refus_du_curseur() from error
+    await member.personne.curseur.execute(
+        LIST,
+        {"query": query, "filters": sorted(set(filters or ())), "limit": limit} | _after(position),
+    )
+    rows = await member.personne.curseur.fetchall()
+    next_cursor = (
+        list_cursor.encode(_position(rows[-1], search=search)) if rows and rows[-1]["has_more"] else None
+    )
+    page = Page[RecipeItem](items=[_item(row) for row in rows], next_cursor=next_cursor)
+    body = page.model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+
+
+def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> SheetIngredient:
+    quantity = row["qty"]
+    return SheetIngredient(
+        rank=row["ordinal"],
+        text=row["raw_text"],
+        quantity=None if quantity is None else float(scaled_quantity(quantity, factor)),
+        unit=row["unit"],
+        state=state,
+        food=None if row["food_id"] is None else IngredientFood(id=row["food_id"], name=row["food_name"]),
+    )
+
+
+def _weight_of(row: Mapping[str, Any]) -> Weight:
+    derived = catalogue_weight(
+        food_id=row["food_id"],
+        subgroup=row["ciqual_subgroup"],
+        quantity=row["qty"],
+        unit=row["unit"],
+        grams_reference=row["grams_reference"],
+        confidence=UNSCORED if row["confidence"] is None else row["confidence"],
+    )
+    return stored_or_derived(None if row["state"] is None else LineState(row["state"]), derived)
+
+
+def _sheet_step(row: Mapping[str, Any]) -> SheetStep:
+    return SheetStep(
+        rank=row["ordinal"],
+        nature=nature_from_load_type(row["load_type"]),
+        minutes=row["duration_min"],
+        scale_rule=None if row["scale_rule"] is None else ScaleRule(row["scale_rule"]),
+        depends_on=tuple(row["depends_on"]),
+    )
+
+
+def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeStep:
+    origin = row["time_origin"]
+    return RecipeStep(
+        rank=step.rank,
+        text=row["text"],
+        nature=step.nature,
+        minutes=step_minutes(step, factor),
+        time_origin=(
+            time_origin_from_duration_source(row["duration_source"]) if origin is None else TimeOrigin(origin)
+        ),
+        appliance_type=row["appliance_type"],
+        temperature_c=row["temperature_c"],
+        needs_check=row["needs_check"],
+    )
+
+
+def _amount(amount: nutrition.Amount) -> Amount:
+    return Amount(value=float(amount.value), low=float(amount.low), high=float(amount.high))
+
+
+def _values(
+    weights: Sequence[Weight], rows: Sequence[Mapping[str, Any]], written: int | None
+) -> tuple[ServingValues | None, ValuesUnknown | None]:
+    if written is None:
+        return None, ValuesUnknown(reason="no_servings", count=0)
+    computed = nutrition.values_per_serving(
+        [
+            (weight, None if row["nutrients"] is None else nutrition.per_100g(row["nutrients"]))
+            for weight, row in zip(weights, rows, strict=True)
+        ],
+        written,
+    )
+    if isinstance(computed, nutrition.UnknownValues):
+        return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+    return ServingValues(
+        kcal=_amount(computed.kcal),
+        protein_g=_amount(computed.protein_g),
+        fiber_g=_amount(computed.fiber_g),
+        carb_g=_amount(computed.carb_g),
+        fat_g=_amount(computed.fat_g),
+        salt_g=_amount(computed.salt_g),
+        grams=_amount(computed.grams),
+    ), None
+
+
+@router.get(
+    "/{id}",
+    operation_id="get_recipe",
+    summary="La fiche d'une recette, à l'échelle",
+    description=(
+        "Ingrédients et étapes pour `servings` parts (de 1 à 20 ; absent : les parts de la recette) : les "
+        "quantités suivent les parts, chaque durée la règle de son étape. Les valeurs sont par part de la "
+        "recette, ou `values_unknown` dit ce qui manque pour les calculer. `422 recette_sans_parts` : la "
+        "recette n'écrit pas ses parts, `servings` n'a pas de sens. Une recette d'un autre foyer, même "
+        "publique, est un `404`."
+    ),
+    response_model=RecipeSheet,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={**LUE, **reponses_erreur(403, 404, 412, 422)},
+)
+async def get_recipe(
+    request: Request,
+    member: PersonneDuFoyer,
+    recipe_id: Annotated[UUID, Path(alias="id")],
+    servings: Annotated[int | None, Query(ge=1, le=SERVINGS_MAX, description="De 1 à 20 parts.")] = None,
+) -> Response:
+    curseur = member.personne.curseur
+    await curseur.execute(RECIPE, {"recipe": recipe_id, "household": member.foyer})
+    recipe = await curseur.fetchone()
+    if recipe is None:
+        raise INTROUVABLE
+    written = recipe["yield_servings"]
+    if written is None and servings is not None:
+        raise SANS_PARTS
+    chosen = servings or written
+    factor = Fraction(1) if written is None else scale_factor(servings=chosen, recipe_servings=written)
+    await curseur.execute(INGREDIENTS, (recipe_id,))
+    ingredient_rows = await curseur.fetchall()
+    await curseur.execute(STEPS, (recipe_id,))
+    step_rows = await curseur.fetchall()
+
+    weights = [_weight_of(row) for row in ingredient_rows]
+    values, values_unknown = _values(weights, ingredient_rows, written)
+    steps = [_sheet_step(row) for row in step_rows]
+    times = recipe_times(steps, factor)
+    sheet = RecipeSheet(
+        id=recipe["id"],
+        title=recipe["title"],
+        image_id=recipe["id"] if recipe["pictured"] else None,
+        provenance=_provenance(recipe["own"], recipe["origin"]),
+        version=recipe["version"],
+        servings=chosen,
+        recipe_servings=written,
+        servings_origin=recipe["servings_origin"],
+        freezable=recipe["freezable"],
+        preference=Preference(kind=recipe["preference"], version=recipe["preference_version"]),
+        times=RecipeTimes(for_you=times.for_you, in_all=times.in_all),
+        ingredients=[
+            _ingredient(row, factor, weight.state)
+            for row, weight in zip(ingredient_rows, weights, strict=True)
+        ],
+        steps=[_step(row, step, factor) for row, step in zip(step_rows, steps, strict=True)],
+        values=values,
+        values_unknown=values_unknown,
+    )
+    body = sheet.model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)

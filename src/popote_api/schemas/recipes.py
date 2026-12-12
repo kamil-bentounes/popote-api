@@ -1,0 +1,115 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin
+from popote_api.domain.recipes.quantity import LineState
+from popote_api.schemas.base import Sortie
+
+Provenance = Literal["catalogue", "added", "invented"]
+PROVENANCE = (
+    "`catalogue` : du catalogue partagé ; `added` : ajoutée par le foyer ; `invented` : inventée pour "
+    "le foyer."
+)
+
+
+class RecipeItem(Sortie):
+    """Une recette de la liste."""
+
+    id: UUID
+    title: str | None
+    image_id: UUID | None = Field(description="L'identifiant de la photo du plat ; nul sans photo.")
+    active_min: int | None = Field(description="Le temps actif, en minutes ; nul s'il est inconnu.")
+    kcal: int | None = Field(description="Par part ; nul si on ne sait pas.")
+    protein_g: float | None = Field(description="Par part, au dixième ; nul si on ne sait pas.")
+    freezable: bool | None = Field(description="Nul : on ne sait pas.")
+    missing_count: int | None = Field(
+        description="Les ingrédients comptés qui manquent au placard, avec le filtre `with_fridge` seulement."
+    )
+    provenance: Provenance = Field(description=PROVENANCE)
+
+
+class IngredientFood(Sortie):
+    id: UUID
+    name: str
+
+
+class SheetIngredient(Sortie):
+    rank: int
+    text: str = Field(description="La ligne telle que la recette l'écrit.")
+    quantity: float | None = Field(description="À l'échelle des parts choisies, au centième.")
+    unit: str | None = Field(description="Nulle pour une pièce.")
+    state: LineState
+    food: IngredientFood | None = Field(description="L'aliment reconnu ; nul si la ligne ne l'est pas.")
+
+
+class RecipeStep(Sortie):
+    rank: int
+    text: str
+    nature: StepNature | None = Field(
+        description="`hands` : tes gestes ; `watch` : à surveiller ; `alone` : sans toi. Nulle si inconnue."
+    )
+    minutes: int | None = Field(description="À l'échelle des parts choisies, selon la règle de l'étape.")
+    time_origin: TimeOrigin | None
+    appliance_type: Literal["four", "plaques"] | None
+    temperature_c: int | None
+    needs_check: bool = Field(description="Une valeur de l'étape est à vérifier.")
+
+
+class RecipeTimes(Sortie):
+    for_you: int | None = Field(description="Tes gestes et ce qui est à surveiller, en minutes.")
+    in_all: int | None = Field(description="Du premier geste à la fin, quand une seule personne cuisine.")
+
+
+class Amount(Sortie):
+    value: float
+    low: float
+    high: float
+
+
+class ServingValues(Sortie):
+    """Par part de la recette telle qu'elle est écrite, avec la fourchette des poids estimés."""
+
+    kcal: Amount
+    protein_g: Amount
+    fiber_g: Amount
+    carb_g: Amount
+    fat_g: Amount
+    salt_g: Amount
+    grams: Amount
+
+
+class ValuesUnknown(Sortie):
+    reason: LineState | Literal["no_servings"] = Field(
+        description="La raison la plus fréquente parmi les lignes qui empêchent le calcul ; `no_servings` : "
+        "la recette n'écrit pas ses parts."
+    )
+    count: int = Field(description="Le nombre de lignes qui ont cette raison.")
+
+
+class Preference(Sortie):
+    kind: Literal["like", "never"] | None
+    version: int = Field(description="0 tant que le foyer n'a rien dit ; l'`If-Match` qui la change.")
+
+
+class RecipeSheet(Sortie):
+    """La fiche à l'échelle des parts choisies."""
+
+    id: UUID
+    title: str | None
+    image_id: UUID | None
+    provenance: Provenance = Field(description=PROVENANCE)
+    version: int
+    servings: int | None = Field(
+        description="Les parts choisies ; nulles si la recette n'écrit pas les siennes."
+    )
+    recipe_servings: int | None = Field(description="Les parts que la recette écrit.")
+    servings_origin: Literal["written", "assumed"] | None
+    freezable: bool | None
+    preference: Preference
+    times: RecipeTimes
+    ingredients: list[SheetIngredient]
+    steps: list[RecipeStep]
+    values: ServingValues | None
+    values_unknown: ValuesUnknown | None

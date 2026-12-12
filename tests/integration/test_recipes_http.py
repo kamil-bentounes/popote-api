@@ -1,0 +1,515 @@
+"""`GET /api/v1/recipes` et `GET /api/v1/recipes/{id}` de bout en bout. Données inventées.
+
+Le catalogue partagé est grand et bouge sous les autres bancs : chaque cas isole ses recettes par un mot qui
+n'appartient qu'à lui, ou par le filtre `mine` d'un foyer neuf.
+"""
+
+import json
+import secrets
+import string
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from _client import application_de_test, client_de, cookie
+from _fabrique import Fabrique
+
+from popote_api.infra.db import Base
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
+    return client_de(application_de_test(base, monkeypatch))
+
+
+@dataclass(frozen=True)
+class Member:
+    household: UUID
+    person: UUID
+    headers: dict[str, str]
+
+
+def _member(fabrique: Fabrique) -> Member:
+    household = fabrique.foyer()
+    person = fabrique.personne(household).id
+    return Member(household, person, cookie(fabrique.session(person)))
+
+
+def _token() -> str:
+    return "zq" + "".join(secrets.choice(string.ascii_lowercase) for _ in range(10))
+
+
+class Kitchen:
+    """Des recettes, des aliments et un placard posés en direct, retirés à la fin."""
+
+    def __init__(self, fabrique: Fabrique) -> None:
+        self._admin = fabrique.admin
+        self._recipes: list[UUID] = []
+        self._foods: list[UUID] = []
+
+    def recipe(
+        self,
+        title: str,
+        *,
+        household: UUID | None = None,
+        minutes: int | None = None,
+        servings: int | None = 4,
+        origin: str = "manuelle",
+        visibility: str = "privee",
+        freezable: bool | None = None,
+    ) -> UUID:
+        recipe = uuid4()
+        catalogue = household is None
+        self._admin.execute(
+            "insert into public.recipe (id, title, origin, owner_household_id, yield_servings,"
+            " active_time_min, freezable, visibility, source_url)"
+            " values (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                recipe,
+                title,
+                "importee" if catalogue else origin,
+                household,
+                servings,
+                minutes,
+                freezable,
+                visibility,
+                f"https://exemple.test/{recipe}" if catalogue else None,
+            ),
+        )
+        self._recipes.append(recipe)
+        return recipe
+
+    def photograph(self, recipe: UUID) -> None:
+        # `tg_recipe_photo` réserve la photo à la connexion du service ; la fixture contourne le déclencheur.
+        with self._admin.transaction():
+            self._admin.execute("set local session_replication_role = replica")
+            self._admin.execute(
+                "update public.recipe set image_url = 'https://exemple.test/plat.jpg' where id = %s",
+                (recipe,),
+            )
+
+    def food(self, name: str, nutrients: dict[str, float] | None = None, subgroup: str | None = None) -> UUID:
+        row = self._admin.execute(
+            "insert into public.food (source, source_code, name, ciqual_subgroup, nutrients)"
+            " values ('ciqual', %s, %s, %s, %s) returning id",
+            (f"test-{secrets.token_hex(8)}", name, subgroup, json.dumps(nutrients or {})),
+        ).fetchone()
+        assert row is not None
+        self._foods.append(row[0])  # type: ignore[arg-type]
+        return row[0]  # type: ignore[return-value]
+
+    def ingredient(
+        self,
+        recipe: UUID,
+        ordinal: int,
+        text: str,
+        *,
+        food: UUID | None = None,
+        quantity: float | None = None,
+        unit: str | None = None,
+        grams: float | None = None,
+    ) -> None:
+        self._admin.execute(
+            "insert into public.recipe_ingredient"
+            " (recipe_id, ordinal, raw_text, food_id, qty, unit, grams_reference)"
+            " values (%s, %s, %s, %s, %s, %s, %s)",
+            (recipe, ordinal, text, food, quantity, unit, grams),
+        )
+
+    def step(
+        self,
+        recipe: UUID,
+        ordinal: int,
+        text: str,
+        *,
+        minutes: int,
+        load_type: str,
+        appliance: str | None = None,
+        temperature: int | None = None,
+    ) -> None:
+        self._admin.execute(
+            "insert into public.recipe_step (recipe_id, ordinal, text, duration_min, duration_source,"
+            " load_type, appliance_type, temperature_c) values (%s, %s, %s, %s, 'declaree', %s, %s, %s)",
+            (recipe, ordinal, text, minutes, load_type, appliance, temperature),
+        )
+
+    def nutrition(self, recipe: UUID, *, kcal: float, protein: float) -> None:
+        self._admin.execute(
+            "insert into public.recipe_nutrition (recipe_id, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
+            " protein_g_margin, coverage) values (%s, 300, %s, %s, 0, 0, 0, 0, 1)",
+            (recipe, kcal, protein),
+        )
+
+    def stock(self, household: UUID, food: UUID) -> None:
+        self._admin.execute(
+            "insert into public.stock_item (household_id, label, food_id, location)"
+            " values (%s, 'test', %s, 'frigo')",
+            (household, food),
+        )
+
+    def like(self, member: Member, recipe: UUID) -> None:
+        self._admin.execute(
+            "insert into public.recipe_preference (household_id, recipe_id, kind, set_by)"
+            " values (%s, %s, 'like', %s)",
+            (member.household, recipe, member.person),
+        )
+
+    def clean(self) -> None:
+        self._admin.execute("delete from public.recipe where id = any(%s)", (self._recipes,))
+        self._admin.execute("delete from public.food where id = any(%s)", (self._foods,))
+
+
+@pytest.fixture
+def kitchen(fabrique: Fabrique) -> Iterator[Kitchen]:
+    built = Kitchen(fabrique)
+    yield built
+    built.clean()
+
+
+async def _list(application: httpx.AsyncClient, member: Member, **params: Any) -> httpx.Response:
+    return await application.get("/api/v1/recipes", params=params, headers=member.headers)
+
+
+async def _page(application: httpx.AsyncClient, member: Member, **params: Any) -> dict[str, Any]:
+    response = await _list(application, member, **params)
+    assert response.status_code == 200, response.text
+    return response.json()  # type: ignore[no-any-return]
+
+
+def _ids(page: dict[str, Any]) -> list[str]:
+    return [item["id"] for item in page["items"]]
+
+
+async def test_search_ignores_accents_and_ranks_by_the_words_found_in_the_title(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    token = _token()
+    in_title = kitchen.recipe(f"Crème {token}")
+    in_ingredient = kitchen.recipe(f"Tarte {token}")
+    kitchen.ingredient(in_ingredient, 0, "20 cl de crème fraîche")
+    kitchen.recipe(f"Soupe {token}")
+
+    page = await _page(application, _member(fabrique), q=f"  CREME\t{token} ")
+
+    assert _ids(page) == [str(in_title), str(in_ingredient)]
+    assert page["next_cursor"] is None
+
+
+async def test_two_filters_combine(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    quick = kitchen.recipe("Omelette", household=member.household, minutes=15)
+    quicker = kitchen.recipe("Salade", household=member.household, minutes=10, freezable=True)
+    kitchen.recipe("Pot-au-feu", household=member.household, minutes=45)
+    kitchen.recipe(f"Radis {_token()}", minutes=5)
+
+    both = await _page(application, member, filters=["mine", "quick"])
+    three = await _page(application, member, filters=["mine", "quick", "freezable"])
+
+    assert _ids(both) == [str(quicker), str(quick)]
+    assert both["items"][0] == {
+        "id": str(quicker),
+        "title": "Salade",
+        "image_id": None,
+        "active_min": 10,
+        "kcal": None,
+        "protein_g": None,
+        "freezable": True,
+        "missing_count": None,
+        "provenance": "added",
+    }
+    assert _ids(three) == [str(quicker)]
+
+
+async def test_with_my_fridge_counts_what_is_missing(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    leek, cream, egg, flour = (kitchen.food(name) for name in ("Poireau", "Crème", "Oeuf", "Farine"))
+    kitchen.stock(member.household, leek)
+    two_missing = kitchen.recipe("a tarte", household=member.household)
+    all_there = kitchen.recipe("b poêlée", household=member.household)
+    three_missing = kitchen.recipe("c quiche", household=member.household)
+    for ordinal, food in enumerate((leek, cream, egg)):
+        kitchen.ingredient(two_missing, ordinal, "un ingrédient", food=food)
+    kitchen.ingredient(all_there, 0, "un poireau", food=leek)
+    for ordinal, food in enumerate((leek, cream, egg, flour)):
+        kitchen.ingredient(three_missing, ordinal, "un ingrédient", food=food)
+
+    page = await _page(application, member, filters=["mine", "with_fridge"])
+
+    assert [(item["id"], item["missing_count"]) for item in page["items"]] == [
+        (str(two_missing), 2),
+        (str(all_there), 0),
+    ]
+
+
+async def test_eleven_pages_follow_one_total_order_while_a_recipe_arrives(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    titles, times = ("ail", "bette", "chou"), (None, 5, 5, 12)
+    written = {
+        kitchen.recipe(titles[index % 3], household=member.household, minutes=times[index % 4]): (
+            titles[index % 3],
+            times[index % 4],
+        )
+        for index in range(101)
+    }
+    liked = next(iter(written))
+    kitchen.like(member, liked)
+
+    def key(recipe: UUID) -> tuple[bool, bool, int, str, UUID]:
+        title, minutes = written[recipe]
+        return (recipe != liked, minutes is None, minutes or 0, title, recipe)
+
+    pages = [await _page(application, member, filters="mine")]
+    before = kitchen.recipe("aaa", household=member.household, minutes=0)
+    after = kitchen.recipe("zut", household=member.household)
+    while (cursor := pages[-1]["next_cursor"]) is not None:
+        pages.append(await _page(application, member, filters="mine", cursor=cursor))
+
+    read = [recipe for page in pages for recipe in _ids(page)]
+    assert len(pages) == 11
+    assert read == [str(recipe) for recipe in sorted(written, key=key)] + [str(after)]
+    assert str(before) not in read
+
+
+async def test_a_page_holds_at_most_ten_recipes(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    for index in range(4):
+        kitchen.recipe(f"recette {index}", household=member.household)
+
+    three = await _page(application, member, filters="mine", limit=3)
+
+    assert len(three["items"]) == 3
+    for limit in (0, 11):
+        refused = await _list(application, member, limit=limit)
+        assert refused.status_code == 422, refused.text
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"filters": "cheap"},
+        {"q": "x" * 101},
+        {"q": "tarte\x00"},
+        {"q": "tarte\x1b"},
+    ],
+    ids=["unknown-filter", "long-query", "nul", "escape"],
+)
+async def test_a_parameter_outside_the_closed_list_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, params: dict[str, str]
+) -> None:
+    refused = await _list(application, _member(fabrique), **params)
+
+    assert refused.status_code == 422, refused.text
+
+
+async def test_a_forged_cursor_or_one_from_the_other_mode_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    for index in range(2):
+        kitchen.recipe(f"recette {index}", household=member.household)
+    listed = await _page(application, member, filters="mine", limit=1)
+
+    for params in ({"cursor": "pas-un-curseur"}, {"q": "recette", "cursor": listed["next_cursor"]}):
+        refused = await _list(application, member, filters="mine", **params)
+        assert refused.status_code == 400, refused.text
+        assert refused.json()["code"] == "curseur_invalide"
+
+
+async def test_a_title_comes_back_as_written_and_a_photo_gives_an_image(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    token = _token()
+    member = _member(fabrique)
+    written = f"<b>{token}</b> & <script>alert(1)</script>"
+    plain = kitchen.recipe(written, household=member.household)
+    pictured = kitchen.recipe(f"{token} au four", household=member.household, origin="generee")
+    kitchen.photograph(pictured)
+    catalogue = kitchen.recipe(f"{token} du catalogue")
+
+    page = await _page(application, member, q=token)
+
+    items = {item["id"]: item for item in page["items"]}
+    assert (items[str(plain)]["title"], items[str(plain)]["image_id"]) == (written, None)
+    assert items[str(pictured)]["image_id"] == str(pictured)
+    assert {recipe: items[str(recipe)]["provenance"] for recipe in (plain, pictured, catalogue)} == {
+        plain: "added",
+        pictured: "invented",
+        catalogue: "catalogue",
+    }
+
+
+async def test_no_result_is_an_empty_page(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+    page = await _page(application, _member(fabrique), q=_token())
+
+    assert page == {"items": [], "next_cursor": None}
+
+
+async def test_the_list_answers_304_to_its_own_etag(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Gratin", household=member.household)
+    kitchen.nutrition(recipe, kcal=512.5, protein=31.25)
+    first = await _list(application, member, filters="mine")
+
+    again = await application.get(
+        "/api/v1/recipes",
+        params={"filters": "mine"},
+        headers=member.headers | {"If-None-Match": first.headers["ETag"]},
+    )
+
+    assert (first.json()["items"][0]["kcal"], first.json()["items"][0]["protein_g"]) == (513, 31.3)
+    assert again.status_code == 304
+
+
+EGG_NUTRIENTS = {"energie_kcal": 140, "proteines_g": 12.5, "glucides_g": 0.5, "lipides_g": 10}
+FLOUR_NUTRIENTS = {"energie_kcal": 350, "proteines_g": 10, "glucides_g": 72, "lipides_g": 1, "fibres_g": 4}
+
+
+def _quiche(kitchen: Kitchen, household: UUID) -> UUID:
+    flour = kitchen.food("Farine", FLOUR_NUTRIENTS)
+    egg = kitchen.food("Oeuf", EGG_NUTRIENTS)
+    salt = kitchen.food("Sel", subgroup="sels")
+    recipe = kitchen.recipe("Quiche", household=household, servings=4)
+    kitchen.ingredient(recipe, 0, "200 g de farine", food=flour, quantity=200, unit="g", grams=200)
+    kitchen.ingredient(recipe, 1, "3 oeufs", food=egg, quantity=3, grams=165)
+    kitchen.ingredient(recipe, 2, "du sel", food=salt)
+    kitchen.step(recipe, 0, "Mélanger la farine et les oeufs.", minutes=10, load_type="actif")
+    kitchen.step(recipe, 1, "Cuire.", minutes=30, load_type="passif", appliance="four", temperature=180)
+    return recipe
+
+
+async def _sheet(
+    application: httpx.AsyncClient, member: Member, recipe: UUID, **params: Any
+) -> httpx.Response:
+    return await application.get(f"/api/v1/recipes/{recipe}", params=params, headers=member.headers)
+
+
+async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_a_half(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = _quiche(kitchen, member.household)
+
+    response = await _sheet(application, member, recipe, servings=6)
+
+    assert response.status_code == 200, response.text
+    sheet = response.json()
+    assert (sheet["servings"], sheet["recipe_servings"]) == (6, 4)
+    assert [(line["quantity"], line["unit"], line["state"]) for line in sheet["ingredients"]] == [
+        (300, "g", "recognized"),
+        (4.5, None, "recognized"),
+        (None, None, "seasoning"),
+    ]
+    assert sheet["ingredients"][0]["text"] == "200 g de farine"
+    assert sheet["ingredients"][0]["food"]["name"] == "Farine"
+    assert [
+        (step["nature"], step["minutes"], step["time_origin"], step["appliance_type"], step["temperature_c"])
+        for step in sheet["steps"]
+    ] == [("hands", 15, "written", None, None), ("alone", 30, "written", "four", 180)]
+    assert sheet["times"] == {"for_you": 15, "in_all": 45}
+    assert sheet["values_unknown"] is None
+    # Par part de la recette, quelles que soient les parts choisies : (700 + 231) / 4, l'oeuf à 10 % près.
+    assert sheet["values"]["kcal"] == {"value": 233, "low": 227, "high": 239}
+
+
+async def test_without_servings_the_sheet_is_written_for_the_recipe_servings(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = _quiche(kitchen, member.household)
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert sheet["servings"] == 4
+    assert [line["quantity"] for line in sheet["ingredients"]] == [200, 3, None]
+    assert sheet["times"] == {"for_you": 10, "in_all": 40}
+    assert sheet["preference"] == {"kind": None, "version": 0}
+    assert sheet["provenance"] == "added"
+
+
+async def test_servings_go_from_one_to_twenty(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Soupe", household=member.household)
+
+    for servings in (0, 21):
+        refused = await _sheet(application, member, recipe, servings=servings)
+        assert refused.status_code == 422, refused.text
+    assert (await _sheet(application, member, recipe, servings=20)).status_code == 200
+
+
+async def test_a_recipe_without_written_servings_reads_as_written_only(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Soupe", household=member.household, servings=None)
+    kitchen.ingredient(recipe, 0, "1 litre d'eau", quantity=1, unit="l")
+
+    sheet = (await _sheet(application, member, recipe)).json()
+    refused = await _sheet(application, member, recipe, servings=2)
+
+    assert (sheet["servings"], sheet["recipe_servings"]) == (None, None)
+    assert sheet["ingredients"][0]["quantity"] == 1
+    assert (sheet["values"], sheet["values_unknown"]) == (None, {"reason": "no_servings", "count": 0})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "recette_sans_parts"
+
+
+async def test_unknown_values_name_the_most_frequent_reason(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    egg = kitchen.food("Oeuf", EGG_NUTRIENTS)
+    recipe = kitchen.recipe("Omelette", household=member.household)
+    kitchen.ingredient(recipe, 0, "des oeufs", food=egg, quantity=3)
+    kitchen.ingredient(recipe, 1, "un truc", quantity=1)
+    kitchen.ingredient(recipe, 2, "un machin", quantity=2)
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert (sheet["values"], sheet["values_unknown"]) == (None, {"reason": "not_recognized", "count": 2})
+    assert [line["food"] for line in sheet["ingredients"][1:]] == [None, None]
+
+
+async def test_the_sheet_carries_the_preference_and_answers_304_to_its_etag(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Velouté {_token()}")
+    kitchen.like(member, recipe)
+    first = await _sheet(application, member, recipe)
+
+    again = await application.get(
+        f"/api/v1/recipes/{recipe}", headers=member.headers | {"If-None-Match": first.headers["ETag"]}
+    )
+
+    assert first.json()["preference"] == {"kind": "like", "version": 1}
+    assert first.json()["provenance"] == "catalogue"
+    assert again.status_code == 304
+
+
+async def test_a_recipe_of_another_household_is_not_found_even_public(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    elsewhere = kitchen.recipe("Tarte", household=fabrique.foyer(), visibility="publique")
+
+    for recipe in (elsewhere, uuid4()):
+        response = await _sheet(application, member, recipe)
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "recette_introuvable"

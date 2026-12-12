@@ -70,6 +70,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    recette: UUID  # une recette privée du foyer de `moi`
 
 
 @dataclass(frozen=True)
@@ -388,6 +389,29 @@ def _budget_regle_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une règle désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "regle_introuvable"
+
+
+def _recettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [r["id"] for r in reponse.json()["items"]] == [str(monde.recette)]
+
+
+def _recettes_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Les miennes » de l'autre foyer : aucune, et jamais celle du foyer de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.recette) not in reponse.text
+
+
+def _fiche_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.recette)
+
+
+def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "recette_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -884,6 +908,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _revoque_chez_moi,
         _revoque_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/recipes"): Cas(
+        lambda _: "/api/v1/recipes?filters=mine", _recettes_chez_moi, _recettes_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/recipes/{id}"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}", _fiche_chez_moi, _recette_introuvable
+    ),
 }
 
 
@@ -1018,6 +1048,7 @@ def monde(fabrique: Fabrique) -> Monde:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        recette=fabrique.recette(moi.foyer_id),
     )
 
 
