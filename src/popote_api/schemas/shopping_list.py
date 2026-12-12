@@ -1,4 +1,4 @@
-"""La liste de courses telle que l'écran la lit, et le cochage d'une ligne (spec Cuisiner § 9.2, § 13)."""
+"""La liste de courses telle que l'écran la lit, et les gestes sur une ligne (spec Cuisiner § 9.2, § 13)."""
 
 from datetime import datetime
 from typing import Final, Literal, Self
@@ -147,6 +147,20 @@ class CheckedLine(Sortie):
     )
     ready_sessions: list[UUID] = Field(
         description="Les sessions que ce cochage a rendues prêtes : tout ce qu'elles demandent est là."
+    )
+    shopping_list: ShoppingList
+
+
+class UncheckedLine(Sortie):
+    outcome: Literal["unchecked", "already_done"] = Field(
+        description="`already_done` : la ligne n'était pas cochée ; rien n'a changé."
+    )
+    removed: list[Quantity] = Field(
+        description="Ce qui est sorti du placard, par unité de la quantité prise."
+    )
+    kept: list[Quantity] = Field(
+        description="Ce que le placard n'avait plus (déjà utilisé), par unité de la quantité prise : rien "
+        "n'en sort. L'entretien et l'hygiène, jamais entrés au placard, n'ont ni l'un ni l'autre."
     )
     shopping_list: ShoppingList
 

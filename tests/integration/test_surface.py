@@ -414,6 +414,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_retire_une_recette(uuid, integer, uuid)": {"authenticated"},
     "public.cuisiner_lit_la_liste()": {"authenticated"},
     "public.cuisiner_coche(text, jsonb, integer)": {"authenticated"},
+    "public.cuisiner_decoche(text, integer)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
