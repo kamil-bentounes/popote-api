@@ -4,7 +4,8 @@ import asyncio
 from typing import Any
 
 import pytest
-from _budget_http import SEATS, Monde, charge, revenu, si_match
+from _budget_foyers import appelle
+from _budget_http import CHARGES, SEATS, Monde, charge, revenu, si_match
 
 pytestmark = pytest.mark.integration
 
@@ -191,6 +192,45 @@ async def test_un_budget_incomplet_dit_ce_qui_manque(monde: Monde) -> None:
     assert (reponse.status_code, reponse.json()["code"]) == (422, "budget_incomplet")
     assert reponse.json()["reasons"] == ["revenu_manquant", "aucune_charge_a_deux", "regle_manquante"]
     assert (await monde.sam.brouillon())["state"] == "drafting"
+
+
+async def test_un_brouillon_repris_de_l_ancien_budget_attend_ses_echeances(monde: Monde) -> None:
+    admin = monde.fabrique.admin
+    ligne = admin.execute(
+        "select household_id from public.user_profile where id = %s", (monde.sam.id,)
+    ).fetchone()
+    assert ligne is not None
+    for personne, cents in ((monde.sam.id, 260000), (monde.lea.id, 140000)):
+        admin.execute(
+            "insert into public.revenu (household_id, user_profile_id, net_mensuel_cents, valid_from)"
+            " values (%s, %s, %s, '2026-01-01')",
+            (ligne[0], personne, cents),
+        )
+    admin.execute(
+        "insert into public.regle_partage (household_id, cle, valid_from)"
+        " values (%s, 'prorata', '2026-01-01')",
+        (ligne[0],),
+    )
+    for libelle, periodicite in (("Loyer", "mensuel"), ("Eau", "trimestriel")):
+        admin.execute(
+            "with c as (insert into public.charge"
+            " (household_id, libelle, montant_cents, periodicite, categorie, debut)"
+            " values (%s, %s, 9000, %s, 'maison', current_date) returning id)"
+            " insert into public.charge_participant (charge_id, user_profile_id, household_id)"
+            " select c.id, p.id, %s from c, (values (%s::uuid), (%s::uuid)) as p (id)",
+            (ligne[0], libelle, periodicite, ligne[0], monde.sam.id, monde.lea.id),
+        )
+    assert appelle(monde.sam.id, "select public.budget_reprend_l_ancien()")["status"] == "ok"
+
+    reponse = await valide(monde.sam)
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "budget_incomplet")
+    assert reponse.json()["reasons"] == ["echeance_manquante"]
+    eau = next(c for c in (await monde.sam.brouillon())["charges"] if c["label"] == "Eau")
+    assert (eau["period"], eau["due_month"]) == ("quarter", None)
+
+    datee = await monde.sam.ecrit("PATCH", f"{CHARGES}/{eau['id']}", {"due_month": 4}, **{"If-Match": '"v1"'})
+    assert (datee.status_code, datee.json()["due_month"]) == (200, 4)
+    assert (await valide(monde.sam)).status_code == 201
 
 
 async def test_une_version_perimee_rend_le_brouillon_et_ne_pose_rien(monde: Monde) -> None:
