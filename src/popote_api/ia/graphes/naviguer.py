@@ -199,4 +199,5 @@ def build_navigate_graph(
     graph.add_conditional_edges("resolve", after_resolve)
     graph.add_edge("choose", "validate")
     graph.add_edge("validate", END)
-    return graph.compile(name="naviguer")
+    # Sans interruption, rien à reprendre : appelé depuis le graphe parent, il hériterait sinon de son saver.
+    return graph.compile(checkpointer=False, name="naviguer")

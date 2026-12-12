@@ -333,9 +333,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   (`ia_fil_du_membre` : la personne et le foyer de la session, un fil non échu). Une lecture préalable sous
   `base.personne()` n'ajouterait rien qu'une transaction. Un fil d'un autre est `404 fil_introuvable`, un fil
   tenu `409 fil_occupe`, un `turn_id` réutilisé avec un autre message `422 cle_idempotence_reutilisee`.
-- **L'identité dans le graphe** : sous les clés `__personne` et `__foyer` de la configuration, que LangGraph ne
-  recopie pas dans `checkpoints.metadata`. La sérialisation est stricte (`allowed_msgpack_modules=None`) : un
-  type hors de la liste blanche revient en dictionnaire, jamais en objet.
+- **L'identité dans le graphe** : `Memory.stream(…, context=…)`, le contexte d'exécution de LangGraph, que ni
+  l'état ni `checkpoints.metadata` ne gardent. La sérialisation est stricte (`allowed_msgpack_modules=None`) :
+  un type hors de la liste blanche revient en dictionnaire, jamais en objet.
 - **La durabilité** : `durability="sync"`, chaque pas est en base avant le suivant ; un conteneur tué en plein
   nœud laisse le pas précédent.
 - **Le bail** : `holding_the_lease` le renouvelle toutes les 30 secondes ; un renouvellement refusé annule le
@@ -347,6 +347,36 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   il ne garde que le dernier point de la génération (`keep_latest`) et efface les générations antérieures.
   Élaguer juste après la fermeture laisserait un autre tour écrire entre les deux ; élaguer après un tour
   coupé effacerait le point dont la génération suivante repart. Un conflit de sérialisation se rejoue 3 fois.
+
+## Le graphe parent
+
+`ia/graphes/parent.py` (I7b) joue un tour : `ouvrir_tour`, puis `contexte` et `aiguillage` en parallèle,
+`brancher` qui attend les deux, la branche, et `conclure_tour`.
+
+- **Les copies de contrôle** : l'état garde le fil et la personne du premier tour ; un tour dont la session
+  dit autre chose lève une alerte critique (`ia_alert=copie_de_controle`, sans identifiant) et tombe en panne.
+  L'identité d'exécution reste celle de `TurnContext`, passé par `context=`.
+- **Le contexte du foyer** (`ia/contexte.py`) : `public.ia_lit_contexte()` sous la session de la personne, à
+  chaque tour (aucun cache : un changement de foyer se voit au tour suivant), projeté en liste blanche et tenu
+  dans environ 700 jetons. Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
+  flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
+- **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
+  à `naviguer` ; « j'ai mangé … » à `noter_repas`), puis la tâche `aiguillage`, qui ne voit que les routes
+  dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
+  (confiance sous 0,6), et une route sans branche reviennent à `repondre`.
+- **La panne** : une exception ou un délai dépassé (20 s pour l'aiguillage, 60 s pour une branche) passe par
+  le gestionnaire d'erreur par défaut. Il écrit `issue = "panne"`, émet `{"event": "erreur", "issue":
+  "panne"}` et arrête le tour ; le journal ne garde que le nœud et le type de l'exception, dont le message
+  peut porter le texte d'un fournisseur. `brancher` empêche une branche de partir quand le contexte ou
+  l'aiguillage est tombé.
+- **Les messages** : `conclure_tour` ajoute le texte repris d'un tour mort, la demande et la réponse, datés du
+  début du tour, au format que relit `GET /threads/{id}` ; l'état n'en garde que les 12 derniers.
+- **Les sous-graphes** (`naviguer`, plus tard `repondre`) sont compilés avec `checkpointer=False` : ils
+  n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
+  qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
+  filtré.
+- **Les segments** (`ia/segments.py`) : un texte en flux devient des segments `txt` et `gras` ; `**` ouvre et
+  ferme le gras, même coupé entre deux morceaux.
 
 ## L'effacement et la purge
 
