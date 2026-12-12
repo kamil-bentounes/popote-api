@@ -151,6 +151,27 @@ def _suppression_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert str(monde.moi.id) not in reponse.text
 
 
+def _depart_d_une_personne_seule(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : chacun vise son propre foyer, où il est seul ; le départ chez deux est éprouvé par
+    # `tests/integration/test_depart_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "seule_dans_le_foyer"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _retrait_de_soi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` est seul dans son foyer : il ne peut viser que lui-même ; le retrait chez deux est éprouvé par
+    # `tests/integration/test_retrait_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "retrait_de_soi"
+
+
+def _retrait_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "membre_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _reauth_refusee(monde: Monde, reponse: httpx.Response) -> None:
     # Route « de soi » : une demande de code inconnue n'est celle de personne, chez moi comme chez l'autre.
     assert reponse.status_code == 403
@@ -231,6 +252,31 @@ def _cle_refusee_pour_les_deux(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 422
     assert reponse.json()["code"] == "cle_refusee"
     assert str(monde.moi.id) not in reponse.text
+
+
+def _index_d_export_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 1
+
+
+def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Export « de soi » : l'autre personne compte ses lignes (aucune clé), jamais les miennes.
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 0
+
+
+def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
+
+
+def _sessions_exportees_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'exporte que ses sessions, jamais celles de `moi`.
+    assert reponse.status_code == 200
+    assert len(reponse.json()["items"]) == 1
+    assert str(monde.a_viser) not in reponse.text
 
 
 def _cles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -598,9 +644,17 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
     ),
+    ("DELETE", "/api/v1/household/members/{member_id}"): Cas(
+        lambda monde: f"/api/v1/household/members/{monde.moi.id}",
+        _retrait_de_soi,
+        _retrait_chez_un_autre_foyer,
+    ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/household-departure"): Cas(
+        lambda _: "/api/v1/me/household-departure", _depart_d_une_personne_seule, _depart_d_une_personne_seule
     ),
     ("GET", "/api/v1/me/sessions"): Cas(
         lambda _: "/api/v1/me/sessions", _sessions_chez_moi, _sessions_chez_un_autre_foyer
@@ -659,6 +713,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/passkeys"): Cas(
         lambda _: "/api/v1/me/passkeys", _cles_chez_moi, _cles_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export"): Cas(
+        lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/{section}"): Cas(
+        lambda _: "/api/v1/me/export/sessions",
+        _sessions_exportees_chez_moi,
+        _sessions_exportees_chez_un_autre_foyer,
     ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
