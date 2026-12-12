@@ -211,9 +211,12 @@ def lire_curseur(tri: Tri, curseur: str | None) -> Position | None:
     try:
         return decode_curseur(tri, curseur)
     except CurseurInvalide as erreur:
-        raise Probleme(
-            400, "curseur_invalide", "Le curseur n'est pas valide : repartez de la première page."
-        ) from erreur
+        raise refus_du_curseur() from erreur
+
+
+def refus_du_curseur() -> Probleme:
+    """`400 curseur_invalide`, la réponse à tout curseur qu'une liste n'a pas pu écrire."""
+    return Probleme(400, "curseur_invalide", "Le curseur n'est pas valide : repartez de la première page.")
 
 
 def _colonne(nom: str) -> sql.Identifier:
