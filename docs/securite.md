@@ -1601,7 +1601,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **`public.quitte_le_foyer()`** (`security definer`, `authenticated` seul) : un seul appel, une transaction. Verrous dans l'ordre de § 4.14 : foyer,
   invitation du foyer, personne ; le profil est relu sous eux (un départ concurrent rend `aucun_foyer`, un foyer changé `40001`). Seule dans le
   foyer : `seule_dans_le_foyer`, rien n'est écrit (elle supprime son compte). Sinon : ligne de départ (échéance `left_at + 720 hours`), copie de
-  ses données (§ 4.29), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
+  ses données (§ 4.27), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
   effacées, mail `depart_de_l_autre` en file pour la personne restée (7 jours ; la clé porte l'instant du départ : un départ, un mail), événement
   `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.24. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
   l'issue, l'échéance, l'instant, la personne restée, son propre prénom et son ancien rôle. Un départ prend moins de 15 s pour un foyer de trois
@@ -1625,55 +1625,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   ne l'est pas passe à 100 % pour la personne restée. **Courses** (`test_course_depart.py`) : deux départs simultanés, un double appel, un lien
   d'invitation accepté pendant le départ, une connexion par code en vol.
 
-### 4.31 Les départs quotidiens, la base : le rappel à J − 7, l'effacement à J, l'appel de `pg_cron` (0.4ter F8a, migration 0186)
-
-- **Les fonctions de la passe** (`security definer`, `execute` à `service_role` seul ; la route interne de F8b les appelle par `base.service()`) :
-  `departs_a_traiter(p_limite)` (1 à 100) rend des identifiants et une action, **jamais d'adresse** : les rappels d'abord (échéance dans les
-  168 heures, aucun rappel posé), puis les comptes échus, ceux-ci seulement drapeau armé. `met_en_file_le_rappel_de_depart(p)` relit la fenêtre sous
-  le verrou de la personne, pose `reminder_queued_at` et met le mail `rappel_d_effacement` en file dans la même transaction (`efface_le` en UTC ;
-  événement `rappel_depart_envoye`) : un rappel par départ, la clé du mail portant l'instant du départ. `efface_un_compte_expire(p)` : drapeau armé,
-  verrou de la personne, puis relit « ligne de départ, aucun profil, échéance passée » ; sinon rend `desarme`, `aucun_depart` ou `pas_echu` sans
-  rien écrire. Sinon `private.efface_le_compte(p, false)` (§ 4.29 : sessions, codes, clés, idempotence, ligne de départ et copie, clés du journal)
-  inscrit la personne dans `compte_a_supprimer` dans la même transaction, puis `depart_efface`. Il ne reste qu'Auth à vider :
-  `comptes_a_supprimer(p_limite)` (§ 4.11) rend aussi les personnes d'une passe coupée avant Auth. `etat_des_departs()` : le drapeau et trois
-  nombres (à rappeler, échus drapeau armé ou non, comptes Auth à vider).
-- **Le drapeau** `instance_setting.efface_les_departs` est faux à la migration ; seul `{"enabled": true}` l'arme (une faute de frappe laisse les
-  comptes). Il s'arme dans la fiche de bascule qui supprime les Edge Functions `accept-invite` et `invite`, qui insèrent un profil sans l'API.
-- **Courses** (`test_course_depart_effacement.py`) : un profil inséré pendant l'effacement attend le verrou de la personne, puis est refusé
-  (`55000`, la personne est dans `compte_a_supprimer`) ; inséré avant, l'effacement attend, puis ne trouve plus de ligne de départ ; deux
-  effacements ou deux rappels simultanés n'écrivent qu'une fois.
-- **L'appel quotidien** : `appelle_les_departs()` (job `departs-quotidiens`, 04 h 11 UTC, exécutable par personne d'autre que son propriétaire)
-  POSTe le corps `{}` à `/internal/departures/processing`, signé en SQL (`private.signe_interne`, la formule de `security/signature.py`, vérifiée
-  par un test contre `signature.verifie` sur la requête que `pg_net` met en file) avec le secret du coffre `popote_internal_secret` ; l'adresse vient
-  de `popote_api_url`. Un secret absent, une extension absente ou une erreur de l'appel s'écrit dans `depart_passe`, sans lever ; une erreur
-  n'y garde que son SQLSTATE (`error_code`), jamais son message, qui pourrait citer l'adresse. `pg_net` ne garde ses réponses que 6 heures : le
-  job `departs-releve` (04 h 41 UTC) recopie le statut. `depart_passe` : RLS forcée, aucun droit, 120 jours.
-- **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.30) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
-  cours d'envoi, paramètres vidés : la personne revenue dans un foyer ne reçoit pas l'annonce d'un effacement qui n'aura pas lieu.
-
-### 4.32 Les départs quotidiens, la route : la passe, le script, le workflow (0.4ter F8b, migration 0187 ; code : `security/departs.py`, `api/internes.py`)
-
-- **La route** `POST /internal/departures/processing` est signée (§ 3.10 de `normes-api.md` : `404` sans signature valide, rejeu permis
-  dans les 300 s) et rangée avec les autres routes internes (`api/internes.py`). Le corps, `{}` chez `pg_net`, est ignoré. Elle ne rend que
-  des nombres et le drapeau : ni identifiant, ni adresse, ni prénom ; le journal non plus (`caplog` le vérifie).
-- **L'ordre** : la liste de `departs_a_traiter(20)`, puis une transaction par personne (rappel ou effacement, l'état relu sous le verrou,
-  § 4.31) ; puis `termine_les_suppressions` (§ 4.11) : Auth n'est appelé qu'après la validation de la transaction qui a inscrit la personne
-  dans `compte_a_supprimer`, une coupure entre les deux laisse la ligne à la passe suivante ; puis la file d'envoi, par prises de 5 tant
-  qu'elles sont pleines. Rejouer la passe ne fait rien de plus : l'état est en base, pas dans la requête.
-- **Les délais** : le travail s'arrête à 20 s (la file à 15 s au plus), sous les 25 s de `limites.Delai`, puis relit l'état et répond. Une
-  étape coupée ne laisse rien d'incohérent (une transaction annulée ne valide rien ; un mail coupé en plein envoi repart, au moins une fois,
-  § 4.25) ; la réponse compte ce qui reste (`remaining`). Deux passes simultanées (`pg_cron` et le workflow) se sérialisent sur le verrou de
-  chaque personne et sur la réservation des mails ; dans Auth, le second appel reçoit `404`, qui vaut succès.
-- **Les nombres** : `remaining` (à rappeler, à vider dans Auth, échus si le drapeau est armé), `due` (échus, drapeau armé ou non : un drapeau
-  resté faux alors que des comptes sont échus est l'alerte voulue), `abandoned` et `dropped` (`public.etat_de_la_file()`, 0187, `execute` à
-  `service_role` seul).
-- **Le workflow `departs.yml`** (05 h 07 UTC, environnement `essai`) lance `ops/traite_les_departs.py`, qui fait échouer le run si le statut
-  n'est pas `200`, si la réponse n'a pas exactement sa forme, ou si `due`, `remaining` ou `abandoned` n'est pas nul. Permissions vides au
-  niveau du workflow, `contents: read` au job ; actions épinglées par SHA ; aucun cache ; les dépendances s'installent avant que le secret
-  n'entre dans l'environnement ; le secret se lit dans l'environnement, jamais en argument. Le script n'accepte qu'une adresse `https`
-  (`http` en local seulement) et ne suit aucune redirection : elle emporterait l'en-tête signé vers une autre adresse.
-
-### 4.33 Quitter le foyer, la route : `POST /api/v1/me/household-departure` (0.4ter F4, R3)
+### 4.29 Quitter le foyer, la route : `POST /api/v1/me/household-departure` (0.4ter F4, R3)
 
 - **Gardes, dans cet ordre** : session et origine (`401`, `403`), puis un foyer (`403 aucun_foyer`, avant la preuve : une personne déjà partie
   n'a rien à prouver), puis une réauthentification de moins de 5 minutes (`403 reauthentification_requise`, § 4.17). La preuve n'est pas consommée.
