@@ -1,5 +1,5 @@
-"""Changer un repas de la semaine (W12, S3, § 5.2) : `GET /meal-choices`, la liste « Un autre plat », puis
-`POST /meal-changes`, la feuille du repas.
+"""Changer un repas de la semaine (W12, S3, § 5.2) : `GET /meal-choices`, la liste « Un autre plat »,
+`POST /meal-changes`, la feuille du repas, et `POST /meal-moves`, glisser une carte sur un autre repas.
 
 Sam et Léa ont un foyer ; Eve, un autre. Tout se lit et s'écrit à l'heure de la base : les cas s'y comptent
 depuis son jour, et changent des repas d'après aujourd'hui, jamais celui du moment. L'ordre des plats, le
@@ -7,6 +7,7 @@ choix de la part, les refus et les verrous sont éprouvés par `tests/db/change-
 routes.
 """
 
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -24,6 +25,7 @@ pytestmark = pytest.mark.integration
 
 CHOICES = "/api/v1/meal-choices"
 CHANGES = "/api/v1/meal-changes"
+MOVES = "/api/v1/meal-moves"
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 
@@ -48,10 +50,16 @@ class Foyer:
         return jour
 
     async def change(self, personne: UUID, corps: Any, cle: UUID | None = None) -> httpx.Response:
+        return await self._ecrit(CHANGES, personne, corps, cle)
+
+    async def deplace(self, personne: UUID, corps: Any, cle: UUID | None = None) -> httpx.Response:
+        return await self._ecrit(MOVES, personne, corps, cle)
+
+    async def _ecrit(self, route: str, personne: UUID, corps: Any, cle: UUID | None) -> httpx.Response:
         entetes = (
             cookie(self.fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{cle or uuid4()}"'}
         )
-        return await self.client.post(CHANGES, json=corps, headers=entetes)
+        return await self.client.post(route, json=corps, headers=entetes)
 
     def part(
         self,
@@ -81,14 +89,23 @@ class Foyer:
         assert ligne is not None
         return str(ligne[0])
 
-    def case(self, personne: UUID, jour: date, part: UUID | None = None, etat: str = "prevu") -> int:
-        """La case du soir de `jour`, et sa version."""
+    def case(
+        self,
+        personne: UUID,
+        jour: date,
+        part: UUID | None = None,
+        etat: str = "prevu",
+        *,
+        away: bool = False,
+        repas: str = "diner",
+    ) -> int:
+        """La case de `jour` (le soir sauf mention), et sa version."""
         ligne = self.fabrique.admin.execute(
             "insert into public.meal_slot"
-            " (household_id, user_profile_id, day, meal, state, eaten_at, portion_id)"
-            " values (%s, %s, %s, 'diner', %s, case when %s = 'mange' then now() end, %s)"
+            " (household_id, user_profile_id, day, meal, state, eaten_at, portion_id, away)"
+            " values (%s, %s, %s, %s, %s, case when %s = 'mange' then now() end, %s, %s)"
             " returning version",
-            (self.foyer, personne, jour, etat, etat, part),
+            (self.foyer, personne, jour, repas, etat, etat, part, away),
         ).fetchone()
         assert ligne is not None
         version: int = ligne[0]
@@ -406,3 +423,195 @@ async def test_le_corps_est_une_liste_blanche(foyer: Foyer, envoi: dict[str, Any
 
     assert reponse.status_code == 422
     assert foyer.cases() == []
+
+
+def bout(jour: date, *convives: tuple[UUID, int], meal: str = "dinner") -> dict[str, Any]:
+    """Un bout du déplacement : un repas, et la version lue de la case de chaque convive."""
+    personnes = [{"person_id": str(personne), "slot_version": version} for personne, version in convives]
+    return {"day": jour.isoformat(), "meal": meal, "persons": personnes}
+
+
+def deplacement(depart: dict[str, Any], arrivee: dict[str, Any]) -> dict[str, Any]:
+    return {"id": str(uuid4()), "from": depart, "to": arrivee}
+
+
+async def test_le_curry_glisse_sur_mardi_midi_s_y_pose_et_se_sort_la_veille(foyer: Foyer) -> None:
+    """Critère 5."""
+    mercredi = foyer.aujourdhui() + timedelta(days=3)
+    mardi = mercredi - timedelta(days=1)
+    curry = foyer.part("Curry de pois chiches", dans=60, lieu="congelateur")
+    version = foyer.case(foyer.sam, mercredi, curry)
+
+    reponse = await foyer.deplace(
+        foyer.sam,
+        deplacement(bout(mercredi, (foyer.sam, version)), bout(mardi, (foyer.sam, 0), meal="lunch")),
+    )
+
+    assert reponse.status_code == 201
+    corps = reponse.json()
+    assert (corps["outcome"], corps["meals"]) == (
+        "done",
+        [{"day": mercredi.isoformat(), "meal": "dinner"}, {"day": mardi.isoformat(), "meal": "lunch"}],
+    )
+    assert corps["consequences"] == [
+        {
+            "code": "take_out_needed",
+            "dish_id": foyer.plat(curry),
+            "day": mardi.isoformat(),
+            "meal": "lunch",
+            "take_out_on": (mardi - timedelta(days=1)).isoformat(),
+        }
+    ]
+    assert repas(corps, mercredi, foyer.sam)["state"] == "nothing_planned"
+    assert [(jour, meal, part) for _, jour, meal, _, part, _ in foyer.cases()] == [
+        (mardi, "dejeuner", curry),
+        (mercredi, "diner", None),
+    ]
+
+
+async def test_sur_un_repas_occupe_les_deux_cartes_s_echangent(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    apres_demain = demain + timedelta(days=1)
+    gratin = foyer.part("Gratin dauphinois", dans=5)
+    curry = foyer.part("Curry de pois chiches", dans=5)
+    depart = foyer.case(foyer.sam, demain, gratin)
+    arrivee = foyer.case(foyer.sam, apres_demain, curry)
+
+    reponse = await foyer.deplace(
+        foyer.lea, deplacement(bout(demain, (foyer.sam, depart)), bout(apres_demain, (foyer.sam, arrivee)))
+    )
+
+    assert (reponse.status_code, reponse.json()["consequences"]) == (201, [])
+    assert [part for *_, part, _ in foyer.cases()] == [curry, gratin]
+
+
+async def test_le_rejeu_d_un_deplacement_a_trois_niveaux_ne_deplace_qu_une_fois(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    version = foyer.case(foyer.sam, demain, foyer.part("Gratin dauphinois", dans=5))
+    corps, cle = (
+        deplacement(bout(demain, (foyer.sam, version)), bout(demain, (foyer.sam, 0), meal="lunch")),
+        uuid4(),
+    )
+    premiere = await foyer.deplace(foyer.sam, corps, cle)
+    cases = foyer.cases()
+
+    meme_cle = await foyer.deplace(foyer.sam, corps, cle)
+    autre_cle = await foyer.deplace(foyer.sam, corps)
+    recharge = await foyer.deplace(foyer.sam, corps | {"id": str(uuid4())})
+
+    assert premiere.status_code == 201
+    assert (meme_cle.status_code, meme_cle.content) == (201, premiere.content)
+    assert (autre_cle.status_code, autre_cle.json()["outcome"]) == (200, "already_done")
+    assert (recharge.status_code, recharge.json()["code"]) == (409, "semaine_changee")
+    assert repas(recharge.json(), demain, foyer.sam)["state"] == "nothing_planned"
+    assert foyer.cases() == cases
+
+
+async def test_pas_possible_pour_lea_si_son_repas_vise_est_pas_la(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    apres_demain = demain + timedelta(days=1)
+    de_sam = foyer.case(foyer.sam, demain, foyer.part("Gratin dauphinois", dans=5))
+    de_lea = foyer.case(foyer.lea, demain, foyer.part("Gratin dauphinois", dans=5))
+    pas_la = foyer.case(foyer.lea, apres_demain, away=True)
+    cases = foyer.cases()
+
+    reponse = await foyer.deplace(
+        foyer.sam,
+        deplacement(
+            bout(demain, (foyer.sam, de_sam), (foyer.lea, de_lea)),
+            bout(apres_demain, (foyer.sam, 0), (foyer.lea, pas_la)),
+        ),
+    )
+
+    assert reponse.status_code == 409
+    corps = reponse.json()
+    assert (corps["code"], corps["person_ids"]) == ("repas_note", [str(foyer.lea)])
+    assert repas(corps, apres_demain, foyer.lea)["state"] == "away"
+    assert foyer.cases() == cases
+
+
+async def test_une_part_ne_se_deplace_pas_apres_sa_date(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    lasagnes = foyer.part("Lasagnes aux légumes", dans=2)
+    version = foyer.case(foyer.sam, demain, lasagnes)
+
+    reponse = await foyer.deplace(
+        foyer.sam,
+        deplacement(bout(demain, (foyer.sam, version)), bout(demain + timedelta(days=1), (foyer.sam, 0))),
+    )
+
+    assert reponse.status_code == 422
+    corps = reponse.json()
+    assert (corps["code"], corps["dish_id"], corps["due_on"]) == (
+        "trop_tard",
+        foyer.plat(lasagnes),
+        (demain + timedelta(days=1)).isoformat(),
+    )
+    assert "week_patch" not in corps
+
+
+@pytest.mark.parametrize(
+    ("jours", "meal", "code"),
+    [(-1, "dinner", "repas_passe"), (7, "lunch", "cible_impossible"), (1, "dinner", "cible_impossible")],
+)
+async def test_une_carte_ne_va_ni_sur_un_repas_passe_ni_au_dela_de_la_semaine_ni_sur_elle_meme(
+    foyer: Foyer, jours: int, meal: str, code: str
+) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    version = foyer.case(foyer.sam, demain, foyer.part("Gratin dauphinois", dans=5))
+    cases = foyer.cases()
+
+    reponse = await foyer.deplace(
+        foyer.sam,
+        deplacement(
+            bout(demain, (foyer.sam, version)),
+            bout(foyer.aujourdhui() + timedelta(days=jours), (foyer.sam, 0), meal=meal),
+        ),
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, code)
+    assert foyer.cases() == cases
+
+
+async def test_le_repas_d_une_personne_d_un_autre_foyer_ne_se_deplace_pas(foyer: Foyer) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+
+    reponse = await foyer.deplace(
+        foyer.sam, deplacement(bout(demain, (foyer.eve, 1)), bout(demain, (foyer.eve, 0), meal="lunch"))
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+
+
+@pytest.mark.parametrize(
+    "envoi",
+    [
+        {"from_": {"day": "J", "meal": "dinner", "persons": [{"person_id": "S", "slot_version": 1}]}},
+        {"to": None},
+        {"to": {"day": "J", "meal": "diner", "persons": [{"person_id": "S", "slot_version": 0}]}},
+        {"to": {"day": "J", "meal": "lunch", "persons": []}},
+        {"to": {"day": "J", "meal": "lunch", "persons": [{"person_id": "S", "slot_version": -1}]}},
+        {"to": {"day": "J", "meal": "lunch", "persons": [{"person_id": "S", "slot_version": 0}] * 2}},
+        {"to": {"day": "J", "meal": "lunch", "persons": [{"person_id": "L", "slot_version": 0}]}},
+        {"to": {"day": "J", "meal": "lunch", "persons": [{"person_id": "S", "slot_version": 0, "plan": {}}]}},
+        {"household_id": "H"},
+    ],
+)
+async def test_le_corps_d_un_deplacement_est_une_liste_blanche(foyer: Foyer, envoi: dict[str, Any]) -> None:
+    demain = foyer.aujourdhui() + timedelta(days=1)
+    version = foyer.case(foyer.sam, demain, foyer.part("Gratin dauphinois", dans=5))
+    cases = foyer.cases()
+    corps = (
+        deplacement(bout(demain, (foyer.sam, version)), bout(demain, (foyer.sam, 0), meal="lunch")) | envoi
+    )
+    lisible = (
+        json.dumps(corps)
+        .replace('"J"', f'"{demain.isoformat()}"')
+        .replace('"S"', f'"{foyer.sam}"')
+        .replace('"L"', f'"{foyer.lea}"')
+    )
+
+    reponse = await foyer.deplace(foyer.sam, json.loads(lisible))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert foyer.cases() == cases

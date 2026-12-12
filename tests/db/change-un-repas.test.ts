@@ -2,7 +2,8 @@
  * Changer un repas de la semaine (plan Semaine et Frigo, W12 ; spec § 5.2). La liste « Un autre plat » :
  * `public.plats_pour_un_repas` rend les plats qui ont une part libre et bonne pour ce repas, le frigo d'abord, avec la
  * part que le serveur poserait, comme au placement. Puis la feuille : `public.change_un_repas` écrit le choix de chaque
- * convive, tout ou rien, et dit ce qu'il entraîne.
+ * convive, tout ou rien, et dit ce qu'il entraîne. Enfin `public.deplace_un_repas` glisse une carte sur un autre repas, pour
+ * chacun de ses convives, et l'échange avec ce qui s'y trouvait.
  *
  * Les cas tournent dans une transaction annulée, en rôle `authenticated`, l'heure de la base posée (`popote.maintenant`) :
  * le dimanche 15 novembre 2026 à 17 h 30 (Paris) sauf mention. Le midi est donc passé, le soir ne l'est pas. Les verrous,
@@ -44,6 +45,17 @@ afterAll(async () => {
   for (const o of ouvertes) await o.end().catch(() => {})
   await c.end()
 })
+
+/** Une transaction ouverte comme ce membre, à l'heure du fichier, sur une connexion à elle : pour les verrous. */
+async function ouvre(qui: string) {
+  const o = await connexion()
+  ouvertes.push(o)
+  await o.query('begin')
+  await o.query(`select set_config('request.jwt.claims', $1, true), set_config('popote.maintenant', $2, true)`,
+    [JSON.stringify({ sub: qui, role: 'authenticated' }), MAINTENANT])
+  await o.query('set local role authenticated')
+  return o
+}
 
 type R = Record<string, any>
 type Appel = { at?: string, qui?: string | null }
@@ -645,16 +657,6 @@ describe('changer un repas, les verrous : jamais 40P01', () => {
     ouvertes.push(proprio)
   })
 
-  /** Une transaction ouverte comme ce membre, à l'heure du fichier. */
-  async function ouvre(qui: string) {
-    const o = await connexion()
-    ouvertes.push(o)
-    await o.query('begin')
-    await o.query(`select set_config('request.jwt.claims', $1, true), set_config('popote.maintenant', $2, true)`,
-      [JSON.stringify({ sub: qui, role: 'authenticated' }), MAINTENANT])
-    await o.query('set local role authenticated')
-    return o
-  }
   const changeDans = (o: pg.Client, day: string, convives: { person_id: string, plan: Plan }[]) => o.query(
     'select public.change_un_repas($1, $2, \'dinner\', $3) as r',
     [randomUUID(), day, JSON.stringify(convives.map(x => ({ slot_version: 0, ...x })))])
@@ -715,5 +717,382 @@ describe('changer un repas, les verrous : jamais 40P01', () => {
     await autre.query('commit')
     expect((await r.p).rows[0].r).toMatchObject({ status: 'plus_de_part', person_ids: [s.userId] })
     await changement.query('rollback')
+  })
+})
+
+type Bout = { day: string, meal: string, persons: { person_id: string, slot_version: number }[] }
+/** Un bout du déplacement : un repas, et pour chaque personne de la carte la version de sa case lue. */
+const bout = (day: string, meal: string, ...convives: [string, number][]): Bout =>
+  ({ day, meal, persons: convives.map(([person_id, slot_version]) => ({ person_id, slot_version })) })
+
+const deplace = (from: Bout | unknown, to: Bout | unknown, { op = randomUUID(), ...appel }: Appel & { op?: string } = {}) =>
+  comme('select public.deplace_un_repas($1, $2, $3) as r', [op, JSON.stringify(from), JSON.stringify(to)], appel)
+
+const cartesDe = (semaine: R, day: string, meal = 'dinner') =>
+  semaine.days.find((d: R) => d.day === day).meals.find((m: R) => m.meal === meal).cards
+
+describe('déplacer un repas', () => {
+  it('critère 5 : le curry congelé de mercredi soir, glissé sur mardi midi, s’y pose et se sort lundi', () =>
+    dans(async () => {
+      const curry = await unePart({ label: 'Curry de pois chiches', location: 'congelateur', due_on: '2027-01-30' })
+      const mercredi = await uneCase(curry.id, { day: '2026-11-18' })
+
+      const r = await deplace(bout('2026-11-18', 'dinner', [sam.userId, mercredi.version]),
+        bout('2026-11-17', 'lunch', [sam.userId, 0]))
+
+      expect(r).toMatchObject({ status: 'ok', outcome: 'done',
+        meals: [{ day: '2026-11-18', meal: 'dinner' }, { day: '2026-11-17', meal: 'lunch' }],
+        consequences: [{ code: 'take_out_needed', dish_id: curry.dish_id, day: '2026-11-17', meal: 'lunch',
+          take_out_on: '2026-11-16' }] })
+      expect(cartesDe(r.week, '2026-11-17', 'lunch')).toEqual([expect.objectContaining({ kind: 'portion',
+        dish_id: curry.dish_id, person_ids: [sam.userId], label: { code: 'to_take_out', day: '2026-11-16' } })])
+      expect(repasDe(r.week, '2026-11-18')).toMatchObject({ state: 'nothing_planned', version: 2 })
+      expect(await cases()).toEqual([
+        { personne: sam.userId, day: '2026-11-17', meal: 'dejeuner', state: 'prevu', portion_id: curry.id,
+          set_by: sam.userId, away: false, version: 1 },
+        { personne: sam.userId, day: '2026-11-18', meal: 'diner', state: 'prevu', portion_id: null,
+          set_by: sam.userId, away: false, version: 2 },
+      ])
+      expect(await operations()).toEqual([expect.objectContaining({ person_id: sam.userId, kind: 'meal_move' })])
+    }))
+
+  it('critère 5 : une part ne se pose pas après sa date (trop_tard, sa date) ; la veille, si', () => dans(async () => {
+    const lasagnes = await unePart({ due_on: '2026-11-19' })
+    const mardi = await uneCase(lasagnes.id, { day: '2026-11-17' })
+    const avant = await cases()
+
+    expect(await deplace(bout('2026-11-17', 'dinner', [sam.userId, mardi.version]),
+      bout('2026-11-19', 'lunch', [sam.userId, 0])))
+      .toEqual({ status: 'trop_tard', dish_id: lasagnes.dish_id, due_on: '2026-11-19' })
+    expect(await cases()).toEqual(avant)
+    expect(await operations()).toEqual([])
+    expect((await deplace(bout('2026-11-17', 'dinner', [sam.userId, mardi.version]),
+      bout('2026-11-18', 'dinner', [sam.userId, 0]))).status).toBe('ok')
+  }))
+
+  it('sur un repas occupé, les deux s’échangent ; la part qui revient ne se pose pas non plus après sa date', () =>
+    dans(async () => {
+      const lasagnes = await unePart({ due_on: '2026-11-21' })
+      const gratin = await unePart({ label: 'Gratin dauphinois', due_on: '2026-11-25' })
+      const courte = await unePart({ label: 'Dal de lentilles', due_on: '2026-11-18' })
+      const mardi = await uneCase(lasagnes.id, { day: '2026-11-17' })
+      const jeudi = await uneCase(gratin.id, { day: '2026-11-19' })
+      const lundi = await uneCase(courte.id, { day: '2026-11-16' })
+
+      const r = await deplace(bout('2026-11-17', 'dinner', [sam.userId, mardi.version]),
+        bout('2026-11-19', 'dinner', [sam.userId, jeudi.version]))
+
+      expect(r).toMatchObject({ status: 'ok', outcome: 'done', consequences: [] })
+      expect((await cases()).map(k => [k.day, k.portion_id, k.version])).toEqual([
+        ['2026-11-16', courte.id, lundi.version], ['2026-11-17', gratin.id, 2], ['2026-11-19', lasagnes.id, 2]])
+      const avant = await cases()
+      expect(await deplace(bout('2026-11-19', 'dinner', [sam.userId, 2]),
+        bout('2026-11-16', 'dinner', [sam.userId, lundi.version])))
+        .toEqual({ status: 'trop_tard', dish_id: courte.dish_id, due_on: '2026-11-18' })
+      expect(await cases()).toEqual(avant)
+    }))
+
+  it('une carte à deux se déplace pour les deux ; le « Resto » de Léa, à l’arrivée, part à sa place', () =>
+    dans(async () => {
+      const curry = await unePart({ label: 'Curry de pois chiches', due_on: '2026-11-21' })
+      const deLea = await unePart({ label: 'Curry de pois chiches', due_on: '2026-11-21' })
+      const deSam = await uneCase(curry.id, { day: '2026-11-18' })
+      const aLea = await uneCase(deLea.id, { day: '2026-11-18', personne: lea })
+      const resto = await uneCase(null, { day: '2026-11-19', meal: 'dejeuner', personne: lea })
+      await unExtra(resto.id, 'Resto', true)
+
+      const r = await deplace(bout('2026-11-18', 'dinner', [lea, aLea.version], [sam.userId, deSam.version]),
+        bout('2026-11-19', 'lunch', [sam.userId, 0], [lea, resto.version + 1]))
+
+      expect(r).toMatchObject({ status: 'ok', meals: [{ day: '2026-11-18', meal: 'dinner' }, { day: '2026-11-19',
+        meal: 'lunch' }], consequences: [] })
+      expect(cartesDe(r.week, '2026-11-19', 'lunch')).toEqual([expect.objectContaining({ kind: 'portion',
+        dish_id: curry.dish_id, person_ids: expect.arrayContaining([sam.userId, lea]) })])
+      expect(cartesDe(r.week, '2026-11-18')).toEqual([expect.objectContaining({ kind: 'other', text: 'Resto',
+        person_ids: [lea] })])
+      expect((await cases()).map(k => [k.personne, k.day, k.meal, k.portion_id])).toEqual(expect.arrayContaining([
+        [sam.userId, '2026-11-18', 'diner', null], [lea, '2026-11-18', 'diner', null],
+        [sam.userId, '2026-11-19', 'dejeuner', curry.id], [lea, '2026-11-19', 'dejeuner', deLea.id]]))
+      expect(await extras()).toEqual([{ personne: lea, label: 'Resto', planifie: true }])
+      expect(repasDe(r.week, '2026-11-18', lea)).toMatchObject({ state: 'planned' })
+    }))
+
+  it('« Autre chose » part avec son libellé ; ce qui a été mangé « en plus » reste à son repas', () => dans(async () => {
+    const ceSoir = await uneCase(null, { day: '2026-11-15' })
+    await unExtra(ceSoir.id, 'Pizza', true)
+    await unExtra(ceSoir.id, 'Chips', false)
+
+    const r = await deplace(bout('2026-11-15', 'dinner', [sam.userId, ceSoir.version + 2]),
+      bout('2026-11-16', 'dinner', [sam.userId, 0]))
+
+    expect(r.status).toBe('ok')
+    expect(repasDe(r.week, '2026-11-15')).toMatchObject({ state: 'nothing_planned' })
+    expect(cartesDe(r.week, '2026-11-16')).toEqual([expect.objectContaining({ kind: 'other', text: 'Pizza' })])
+    expect((await c.query(`select to_char(s.day, 'YYYY-MM-DD') as day, e.label, e.planifie
+        from public.meal_extra e join public.meal_slot s on s.id = e.meal_slot_id
+       where e.household_id = $1 order by e.label`, [sam.householdId])).rows).toEqual([
+      { day: '2026-11-15', label: 'Chips', planifie: false }, { day: '2026-11-16', label: 'Pizza', planifie: true }])
+  }))
+
+  it('une part congelée posée sur ce soir est permise, encore congelée ; le même jour, rien de plus à sortir', () =>
+    dans(async () => {
+      const chili = await unePart({ label: 'Chili sin carne', location: 'congelateur', due_on: '2027-01-30' })
+      const midi = await uneCase(chili.id, { day: '2026-11-17', meal: 'dejeuner' })
+
+      expect(await deplace(bout('2026-11-17', 'lunch', [sam.userId, midi.version]),
+        bout('2026-11-17', 'dinner', [sam.userId, 0]))).toMatchObject({ status: 'ok', consequences: [] })
+      const r = await deplace(bout('2026-11-17', 'dinner', [sam.userId, 1]), bout('2026-11-15', 'dinner', [sam.userId, 0]))
+
+      expect(r).toMatchObject({ status: 'ok', consequences: [] })
+      expect(cartesDe(r.week, '2026-11-15')).toEqual([expect.objectContaining({ dish_id: chili.dish_id,
+        label: { code: 'still_frozen' } })])
+    }))
+
+  it('si l’un des repas visés est noté ou « pas là », rien ne bouge : repas_note, avec qui', () => dans(async () => {
+    const curry = await unePart({ label: 'Curry de pois chiches', due_on: '2026-11-21' })
+    const deLea = await unePart({ label: 'Curry de pois chiches', due_on: '2026-11-21' })
+    const deSam = await uneCase(curry.id, { day: '2026-11-18' })
+    const aLea = await uneCase(deLea.id, { day: '2026-11-18', personne: lea })
+    const pasLa = await uneCase(null, { day: '2026-11-19', personne: lea, away: true })
+    const saute = await uneCase(null, { day: '2026-11-20', personne: lea, state: 'saute' })
+    const mange = await uneCase(null, { day: '2026-11-15', state: 'mange' })
+    const avant = await cases()
+    const carte = bout('2026-11-18', 'dinner', [sam.userId, deSam.version], [lea, aLea.version])
+
+    const r = await deplace(carte, bout('2026-11-19', 'dinner', [sam.userId, 0], [lea, pasLa.version]))
+
+    expect(r).toMatchObject({ status: 'repas_note', person_ids: [lea] })
+    expect(repasDe(r.week, '2026-11-19', lea)).toMatchObject({ state: 'away' })
+    expect(await deplace(carte, bout('2026-11-20', 'dinner', [sam.userId, 0], [lea, saute.version])))
+      .toMatchObject({ status: 'repas_note', person_ids: [lea] })
+    expect(await deplace(bout('2026-11-15', 'dinner', [sam.userId, mange.version]),
+      bout('2026-11-16', 'dinner', [sam.userId, 0]))).toMatchObject({ status: 'repas_note', person_ids: [sam.userId] })
+    expect(await cases()).toEqual(avant)
+    expect(await operations()).toEqual([])
+  }))
+
+  it.each([
+    ['le même repas', '2026-11-17', 'dinner', 'cible_impossible'],
+    ['un repas qui n’est ni le midi ni le soir', '2026-11-16', 'diner', 'cible_impossible'],
+    ['au-delà de la semaine', '2026-11-22', 'lunch', 'cible_impossible'],
+    ['le midi passé', '2026-11-15', 'lunch', 'repas_passe'],
+    ['un jour passé', '2026-11-14', 'dinner', 'repas_passe'],
+  ])('refuse de poser sur %s (%s %s) : %s, rien d’écrit', (_cas, day, meal, status) => dans(async () => {
+    const mardi = await uneCase((await unePart({ due_on: '2026-11-21' })).id, { day: '2026-11-17' })
+    const avant = await cases()
+
+    expect(await deplace(bout('2026-11-17', 'dinner', [sam.userId, mardi.version]), bout(day, meal, [sam.userId, 0])))
+      .toEqual({ status })
+    expect(await cases()).toEqual(avant)
+    expect(await operations()).toEqual([])
+  }))
+
+  it('refuse de déplacer un repas passé (repas_passe) ou vide (cible_impossible)', () => dans(async () => {
+    const midi = await uneCase((await unePart({ due_on: '2026-11-21' })).id, { day: '2026-11-15', meal: 'dejeuner' })
+    const vide = await uneCase(null, { day: '2026-11-17' })
+
+    expect(await deplace(bout('2026-11-15', 'lunch', [sam.userId, midi.version]),
+      bout('2026-11-16', 'dinner', [sam.userId, 0]))).toEqual({ status: 'repas_passe' })
+    expect(await deplace(bout('2026-11-17', 'dinner', [sam.userId, vide.version]),
+      bout('2026-11-16', 'dinner', [sam.userId, 0]))).toEqual({ status: 'cible_impossible' })
+    expect(await deplace(bout('2026-11-18', 'dinner', [sam.userId, 0]), bout('2026-11-16', 'dinner', [sam.userId, 0])))
+      .toEqual({ status: 'cible_impossible' })
+    expect(await operations()).toEqual([])
+  }))
+
+  it('le repas de ce soir se déplace jusqu’à minuit, jusqu’au dernier jour de la semaine', () => dans(async () => {
+    const ceSoir = await uneCase((await unePart({ due_on: '2026-11-25' })).id, { day: '2026-11-15' })
+
+    expect((await deplace(bout('2026-11-15', 'dinner', [sam.userId, ceSoir.version]),
+      bout('2026-11-21', 'dinner', [sam.userId, 0]), { at: '2026-11-15T23:59:00+01:00' })).status).toBe('ok')
+  }))
+
+  it('critère 18 : un des deux repas a changé depuis la lecture (case, « Resto » de l’ancienne appli, case née) : semaine_changee',
+    () => dans(async () => {
+      const mardi = await uneCase((await unePart({ due_on: '2026-11-21' })).id, { day: '2026-11-17' })
+      const resto = await uneCase(null, { day: '2026-11-18' })
+      await unExtra(resto.id, 'Resto', true)
+      await uneCase(null, { day: '2026-11-19' })
+      const avant = await cases()
+
+      for (const [from, to] of [
+        [bout('2026-11-17', 'dinner', [sam.userId, mardi.version - 1]), bout('2026-11-20', 'dinner', [sam.userId, 0])],
+        [bout('2026-11-17', 'dinner', [sam.userId, mardi.version]), bout('2026-11-18', 'dinner', [sam.userId, resto.version])],
+        [bout('2026-11-17', 'dinner', [sam.userId, mardi.version]), bout('2026-11-19', 'dinner', [sam.userId, 0])],
+      ]) {
+        const r = await deplace(from, to)
+        expect(r.status, to.day).toBe('semaine_changee')
+        expect(r.week.today, to.day).toBe('2026-11-15')
+      }
+      expect(await cases()).toEqual(avant)
+      expect(await operations()).toEqual([])
+    }))
+
+  it('le rejeu : le même identifiant ne réécrit rien ; pour un autre contenu, une autre personne ou un changement, il est pris',
+    () => dans(async () => {
+      const mardi = await uneCase((await unePart({ due_on: '2026-11-21' })).id, { day: '2026-11-17' })
+      const op = randomUUID()
+      const envoi = [bout('2026-11-17', 'dinner', [sam.userId, mardi.version]), bout('2026-11-18', 'dinner', [sam.userId, 0])]
+
+      expect((await deplace(...envoi, { op })).outcome).toBe('done')
+      const apres = await cases()
+      const deNouveau = await deplace(...envoi, { op })
+
+      expect(deNouveau).toMatchObject({ status: 'ok', outcome: 'already_done',
+        meals: [{ day: '2026-11-17', meal: 'dinner' }, { day: '2026-11-18', meal: 'dinner' }], consequences: [] })
+      expect(deNouveau.week.today).toBe('2026-11-15')
+      expect(await cases()).toEqual(apres)
+      expect(await operations()).toEqual([{ id: op, person_id: sam.userId, kind: 'meal_move' }])
+      expect(await deplace(envoi[0], bout('2026-11-19', 'dinner', [sam.userId, 0]), { op }))
+        .toEqual({ status: 'identifiant_deja_utilise' })
+      expect(await deplace(...envoi, { op, qui: lea })).toEqual({ status: 'identifiant_deja_utilise' })
+      const changement = randomUUID()
+      expect((await change('2026-11-19', 'dinner', [{ plan: { kind: 'away' } }], { op: changement })).status).toBe('ok')
+      expect(await deplace(...envoi, { op: changement })).toEqual({ status: 'identifiant_deja_utilise' })
+    }))
+
+  const mardi = (persons: unknown) => ({ day: '2026-11-17', meal: 'dinner', persons })
+  const mercredi = (persons: unknown) => ({ day: '2026-11-18', meal: 'dinner', persons })
+  it.each([
+    ['un départ qui n’est pas un objet', [], mercredi([{ person_id: 'S', slot_version: 0 }])],
+    ['des personnes qui ne sont pas un tableau', mardi({ person_id: 'S', slot_version: 1 }),
+      mercredi({ person_id: 'S', slot_version: 0 })],
+    ['sans personne', mardi([]), mercredi([])],
+    ['des personnes différentes', mardi([{ person_id: 'S', slot_version: 1 }]), mercredi([{ person_id: 'L', slot_version: 0 }])],
+    ['une personne d’un seul côté', mardi([{ person_id: 'S', slot_version: 1 }, { person_id: 'L', slot_version: 0 }]),
+      mercredi([{ person_id: 'S', slot_version: 0 }])],
+    ['deux fois la même personne', mardi([{ person_id: 'S', slot_version: 1 }, { person_id: 'S', slot_version: 1 }]),
+      mercredi([{ person_id: 'S', slot_version: 0 }, { person_id: 'S', slot_version: 0 }])],
+    ['une personne sans identifiant', mardi([{ slot_version: 1 }]), mercredi([{ slot_version: 0 }])],
+    ['une personne illisible', mardi([{ person_id: 'Sam', slot_version: 1 }]), mercredi([{ person_id: 'Sam', slot_version: 0 }])],
+    ['sans version', mardi([{ person_id: 'S' }]), mercredi([{ person_id: 'S', slot_version: 0 }])],
+    ['une version négative', mardi([{ person_id: 'S', slot_version: 1 }]), mercredi([{ person_id: 'S', slot_version: -1 }])],
+    ['sans jour', { meal: 'dinner', persons: [{ person_id: 'S', slot_version: 1 }] },
+      mercredi([{ person_id: 'S', slot_version: 0 }])],
+    ['un jour illisible', mardi([{ person_id: 'S', slot_version: 1 }]),
+      { day: '18/11', meal: 'dinner', persons: [{ person_id: 'S', slot_version: 0 }] }],
+    ['sans repas', mardi([{ person_id: 'S', slot_version: 1 }]),
+      { day: '2026-11-18', persons: [{ person_id: 'S', slot_version: 0 }] }],
+  ])('refuse un envoi avec %s : donnees_invalides, sans garder l’identifiant', (_cas, from, to) => dans(async () => {
+    await uneCase((await unePart({ due_on: '2026-11-21' })).id, { day: '2026-11-17' })
+    const lisible = (bout: unknown) => JSON.parse(JSON.stringify(bout).replaceAll('"S"', `"${sam.userId}"`)
+      .replaceAll('"L"', `"${lea}"`))
+
+    expect(await deplace(lisible(from), lisible(to))).toEqual({ status: 'donnees_invalides' })
+    expect(await operations()).toEqual([])
+  }))
+
+  it('rend introuvable une personne d’un autre foyer ou inconnue', () => dans(async () => {
+    for (const personne of [voisin.userId, randomUUID()]) {
+      expect(await deplace(bout('2026-11-17', 'dinner', [personne, 1]), bout('2026-11-18', 'dinner', [personne, 0])))
+        .toEqual({ status: 'introuvable' })
+    }
+    expect(await operations()).toEqual([])
+  }))
+
+  it('rend aucun_foyer sans foyer ou sans personne connectée', () => dans(async () => {
+    for (const qui of [orphelin, null]) {
+      expect(await deplace(bout('2026-11-17', 'dinner', [sam.userId, 1]), bout('2026-11-18', 'dinner', [sam.userId, 0]),
+        { qui })).toEqual({ status: 'aucun_foyer' })
+    }
+  }))
+
+  it('est ouverte au seul rôle authenticated, sa fonction privée à aucun', async () => {
+    const { rows } = await c.query(`select r.rolname,
+        has_function_privilege(r.rolname, 'public.deplace_un_repas(uuid, jsonb, jsonb)', 'execute') as publique,
+        has_function_privilege(r.rolname, 'private.convives_du_deplacement(jsonb, jsonb)', 'execute') as privee
+      from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')
+      order by r.rolname`)
+    expect(rows).toEqual([
+      { rolname: 'anon', publique: false, privee: false },
+      { rolname: 'authenticated', publique: true, privee: false },
+      { rolname: 'popote_api', publique: false, privee: false },
+      { rolname: 'popote_internal', publique: false, privee: false },
+      { rolname: 'service_role', publique: false, privee: false },
+    ])
+  })
+})
+
+describe('déplacer un repas, les verrous : jamais 40P01', () => {
+  let s: Actor
+  let l: string
+  let proprio: pg.Client
+
+  beforeAll(async () => {
+    s = await makeActor('deplace-un-repas-verrous')
+    l = await unMembre(s, 'Léa')
+    proprio = await connexion()
+    ouvertes.push(proprio)
+  })
+
+  const deplaceDans = (o: pg.Client, from: Bout, to: Bout) => o.query('select public.deplace_un_repas($1, $2, $3) as r',
+    [randomUUID(), JSON.stringify(from), JSON.stringify(to)])
+
+  it('deux déplacements en sens contraires : le second attend le premier, puis voit la semaine changée', async () => {
+    const lasagnes = await unePart({ due_on: '2026-11-21', foyer: s.householdId }, proprio)
+    const gratin = await unePart({ label: 'Gratin dauphinois', due_on: '2026-11-21', foyer: s.householdId }, proprio)
+    const mardi = await uneCase(lasagnes.id, { day: '2026-11-17', personne: s.userId, foyer: s.householdId }, proprio)
+    const mercredi = await uneCase(gratin.id, { day: '2026-11-18', personne: s.userId, foyer: s.householdId }, proprio)
+    // Mercredi tenu, comme par un « Mangé » en cours. Le premier part de mercredi : trié, il prend d'abord mardi, puis
+    // attend ; sans tri, il attendrait mercredi les mains vides, le second prendrait mardi, et les deux se bloqueraient.
+    const tenant = await ouvre(s.userId)
+    await tenant.query(`select pg_advisory_xact_lock(hashtext('repas'), hashtext($1 || '2026-11-18diner'))`, [s.userId])
+    const premier = await ouvre(s.userId)
+    const p1 = suivie(deplaceDans(premier, bout('2026-11-18', 'dinner', [s.userId, mercredi.version]),
+      bout('2026-11-17', 'dinner', [s.userId, mardi.version])))
+    await attends(300)
+    const second = await ouvre(l)
+    const p2 = suivie(deplaceDans(second, bout('2026-11-17', 'dinner', [s.userId, mardi.version]),
+      bout('2026-11-18', 'dinner', [s.userId, mercredi.version])))
+    await attends(300)
+    expect([p1.fini, p2.fini]).toEqual([false, false])
+
+    await tenant.query('commit')
+    expect((await p1.p).rows[0].r).toMatchObject({ status: 'ok' })
+    await attends(300)
+    expect(p2.fini, 'le second n’a pas attendu le premier').toBe(false)
+    await premier.query('commit')
+    expect((await p2.p).rows[0].r).toMatchObject({ status: 'semaine_changee' })
+    await second.query('rollback')
+    expect((await cases(s.householdId, proprio)).map(k => [k.day, k.portion_id]))
+      .toEqual([['2026-11-17', gratin.id], ['2026-11-18', lasagnes.id]])
+  })
+
+  it('une case que l’ancienne appli crée à l’arrivée pendant le déplacement : il l’attend, puis semaine_changee, rien de perdu',
+    async () => {
+      const chili = await unePart({ label: 'Chili sin carne', due_on: '2026-11-25', foyer: s.householdId }, proprio)
+      const vendredi = await uneCase(chili.id, { day: '2026-11-20', personne: s.userId, foyer: s.householdId }, proprio)
+      // L'ancienne appli écrit la case sans le verrou du repas : seule l'unicité de la case la fait attendre.
+      const ancienne = await connexion()
+      ouvertes.push(ancienne)
+      await ancienne.query('begin')
+      await uneCase(null, { day: '2026-11-21', meal: 'dejeuner', personne: s.userId, foyer: s.householdId }, ancienne)
+      const deplacement = await ouvre(s.userId)
+      const r = suivie(deplaceDans(deplacement, bout('2026-11-20', 'dinner', [s.userId, vendredi.version]),
+        bout('2026-11-21', 'lunch', [s.userId, 0])))
+      await attends(300)
+      expect(r.fini, 'le déplacement n’a pas attendu la case').toBe(false)
+      await ancienne.query('commit')
+      expect((await r.p).rows[0].r).toMatchObject({ status: 'semaine_changee' })
+      await deplacement.query('rollback')
+      expect((await cases(s.householdId, proprio)).filter(k => k.day >= '2026-11-20').map(k => [k.day, k.portion_id]))
+        .toEqual([['2026-11-20', chili.id], ['2026-11-21', null]])
+    })
+
+  it('attend un « Mangé » du repas visé (la clé de note_un_repas), puis refuse : la semaine a changé', async () => {
+    const dal = await unePart({ label: 'Dal de lentilles', due_on: '2026-11-21', foyer: s.householdId }, proprio)
+    const lundi = await uneCase(dal.id, { day: '2026-11-16', personne: l, foyer: s.householdId }, proprio)
+    const mange = await ouvre(l)
+    expect((await mange.query(`select public.note_un_repas($1, '2026-11-15', 'diner', '2026-11-15', 'diner', null, $2) as r`,
+      [randomUUID(), JSON.stringify([{ type: 'free', label: 'Soupe', kcal: 300, protein_g: 10, grams: null,
+        estimated: true }])])).rows[0].r).toMatchObject({ status: 'ok' })
+    const deplacement = await ouvre(s.userId)
+    const r = suivie(deplaceDans(deplacement, bout('2026-11-16', 'dinner', [l, lundi.version]),
+      bout('2026-11-15', 'dinner', [l, 0])))
+    await attends(300)
+    expect(r.fini, 'le déplacement n’a pas attendu le repas').toBe(false)
+    await mange.query('commit')
+    expect((await r.p).rows[0].r).toMatchObject({ status: 'semaine_changee' })
+    await deplacement.query('rollback')
   })
 })

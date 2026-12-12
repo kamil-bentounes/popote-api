@@ -4,8 +4,10 @@
 qu'on peut poser sur un repas d'un membre du foyer, avec la part que le serveur poserait. Le repas d'une
 personne d'un autre foyer se lit comme celui d'une inconnue : `404`, sans rien révéler.
 
-La feuille d'un repas : `public.change_un_repas` (0281) écrit la feuille de chaque convive envoyé, ou rien. Un
-refus lève `Probleme` avant que `RouteIdempotente` garde la réponse ; les `409` portent la semaine relue.
+La feuille d'un repas : `public.change_un_repas` (0281) écrit la feuille de chaque convive envoyé, ou rien.
+Déplacer : `public.deplace_un_repas` (0282) glisse une carte sur un autre repas pour chacun de ses convives,
+en l'échangeant avec ce qui s'y trouvait, ou rien. Un refus lève `Probleme` avant que `RouteIdempotente` garde
+la réponse ; les `409` portent la semaine relue.
 """
 
 from collections.abc import Mapping
@@ -21,9 +23,16 @@ from popote_api.api.semaine import week_of, week_patch_of
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.domain.moment import Repas
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
-from popote_api.schemas.repas_semaine import MealChange, MealChanged, MealChoices, ProblemeDuChangement
+from popote_api.schemas.repas_semaine import (
+    MealChange,
+    MealChanged,
+    MealChoices,
+    MealMove,
+    MealMoved,
+    ProblemeDuChangement,
+)
 from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(tags=["semaine"], route_class=RouteIdempotente)
 
@@ -51,6 +60,26 @@ CHANGE_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "semaine_changee": (409, "La semaine a changé. Voici la nouvelle."),
     "repas_note": (409, "Ce repas est déjà noté."),
     "plus_de_part": (409, "Il n'y a plus de part de ce plat."),
+}
+WRITE_MOVE: Final[LiteralString] = "select public.deplace_un_repas(%s, %s, %s) as result"
+MOVE_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
+    status: CHANGE_REFUSALS[status]
+    for status in (
+        "aucun_foyer",
+        "donnees_invalides",
+        "identifiant_deja_utilise",
+        "introuvable",
+        "repas_passe",
+        "trop_tard",
+        "semaine_changee",
+    )
+} | {
+    "cible_impossible": (
+        422,
+        "Ce repas ne se déplace pas ainsi : rien n'y est prévu, c'est le même, "
+        "ou il est au-delà de la semaine.",
+    ),
+    "repas_note": (409, "L'un des repas est noté, ou « pas là »."),
 }
 # Ce que la base rend avec le refus, tel quel dans le problème.
 REFUSAL_FIELDS: Final = ("person_ids", "dish_id", "due_on")
@@ -132,24 +161,78 @@ async def read_meal_choices(
 )
 async def change_meal(body: MealChange, response: Response, member: PersonneDuFoyer) -> MealChanged:
     persons = [guest.model_dump(mode="json") for guest in body.persons]
+    result = await _write(
+        member, WRITE_CHANGE, (body.id, body.day, body.meal, Jsonb(persons)), CHANGE_REFUSALS, response
+    )
+    return MealChanged.model_validate(result)
+
+
+@router.post(
+    "/meal-moves",
+    operation_id="move_meal",
+    summary="Déplacer une carte sur un autre repas de la semaine",
+    description=(
+        "La carte du repas `from` glisse sur le repas `to`, pour chacun de ses convives (les mêmes des deux "
+        "côtés, chacun à la version lue de ses deux cases) ; ce qui était prévu à l'arrivée prend sa place. "
+        "Tout ou rien. `consequences` : une part congelée qui change de jour se sort la veille "
+        "(`take_out_needed`) ; posée sur un repas d'aujourd'hui, elle est permise, encore congelée. Le même "
+        "`id` renvoyé ne déplace rien de plus (`200`, `already_done`). Les `409` portent la semaine relue "
+        "(`week_patch`) : `semaine_changee`, `repas_note` (`person_ids` : un des repas est noté ou "
+        "« pas là » pour eux). `422` : `trop_tard` (`dish_id`, `due_on` : une part ne se pose pas après "
+        "sa date), `repas_passe`, `cible_impossible` (rien de prévu au départ, le même repas, au-delà "
+        "d'aujourd'hui + 6). Un convive d'un autre foyer : `404`."
+    ),
+    status_code=201,
+    response_model=MealMoved,
+    responses={
+        201: {"description": "La carte est déplacée."},
+        200: {"model": MealMoved, "description": "Déjà fait : rien n'a changé (`outcome: already_done`)."},
+        409: {
+            "model": ProblemeDuChangement,
+            "description": (
+                "La semaine a changé, un repas est noté ou « pas là » (avec `week_patch`) ; identifiant pris "
+                "(`identifiant_deja_utilise`) ; ou un envoi en cours (`requete_en_cours`)."
+            ),
+        },
+        422: {
+            "model": ProblemeDuChangement,
+            "description": "Corps invalide, `trop_tard`, `repas_passe` ou `cible_impossible`.",
+        },
+        **reponses_erreur(403, 404),
+    },
+)
+async def move_meal(body: MealMove, response: Response, member: PersonneDuFoyer) -> MealMoved:
+    ends = (Jsonb(body.from_.model_dump(mode="json")), Jsonb(body.to.model_dump(mode="json")))
+    result = await _write(member, WRITE_MOVE, (body.id, *ends), MOVE_REFUSALS, response)
+    return MealMoved.model_validate(result)
+
+
+async def _write(
+    member: MembreDuFoyer,
+    query: LiteralString,
+    params: tuple[object, ...],
+    refusals: Mapping[str, tuple[int, str]],
+    response: Response,
+) -> dict[str, Any]:
+    """Appelle la fonction d'écriture ; rend son résultat avec le morceau de semaine, ou lève son refus."""
     cursor = member.personne.curseur
-    await cursor.execute(WRITE_CHANGE, (body.id, body.day, body.meal, Jsonb(persons)))
+    await cursor.execute(query, params)
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result: dict[str, Any] = row["result"]
     if result["status"] != "ok":
-        raise _change_refusal(result)
+        raise _refusal(result, refusals)
     if result["outcome"] == "already_done":
         response.status_code = 200
-    return MealChanged.model_validate(result | {"week_patch": week_patch_of(week_of(result["week"]))})
+    return result | {"week_patch": week_patch_of(week_of(result["week"]))}
 
 
-def _change_refusal(result: Mapping[str, Any]) -> Probleme:
+def _refusal(result: Mapping[str, Any], refusals: Mapping[str, tuple[int, str]]) -> Probleme:
     status = result["status"]
-    if status not in CHANGE_REFUSALS:
+    if status not in refusals:
         msg = f"Statut inattendu de la base : {status}."
         raise RuntimeError(msg)
-    http, detail = CHANGE_REFUSALS[status]
+    http, detail = refusals[status]
     extensions = {field: result[field] for field in REFUSAL_FIELDS if field in result}
     if "week" in result:
         extensions["week_patch"] = week_patch_of(week_of(result["week"])).model_dump(mode="json")

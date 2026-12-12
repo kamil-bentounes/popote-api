@@ -706,6 +706,21 @@ seront plus bonnes ce jour-là. La case reste `prevu`, créée ou réécrite à 
 planifiés sont remplacés par le libellé d'« Autre chose ». Statut rendu, jamais une exception ; les refus `semaine_changee`,
 `repas_note` et `plus_de_part` portent la semaine relue. Retour arrière : en tête de la migration.
 
+## Déplacer un repas (migration 0282, Semaine et Frigo W12c)
+
+`public.deplace_un_repas(p_op, p_from, p_to)` glisse une carte d'un repas sur un autre (spec § 5.2 « Déplacer ») pour
+chacun de ses convives, ou rien (`security definer`, `authenticated` **seul**, borné à `auth.uid()` et à son foyer, à
+l'heure de `public.maintenant()`). `p_from`, `p_to` : `{day, meal, persons: [{person_id, slot_version}]}`, `meal` en code
+de l'API, les mêmes personnes des deux côtés ; `private.convives_du_deplacement(jsonb, jsonb)` (fermée) les apparie.
+L'opération (`week_operation`, sorte `meal_move`) est la trace du rejeu. Les verrous suivent l'ordre de 0272 : repas des
+convives (départ et arrivée ensemble), parts, cases, chaque fois triés. Une version qui n'est plus celle de la case refuse
+tout (`semaine_changee`) ; un des deux repas noté ou « pas là », `repas_note` ; rien de prévu au départ,
+`cible_impossible` ; une part qui ne sera plus bonne le jour où elle arrive, `trop_tard`. Ce qui est prévu (la part, ou
+les extras planifiés « Autre chose ») s'échange entre les deux cases, qui restent `prevu`, créées ou réécrites à leur
+version ; ce qui a été mangé « en plus » reste à son repas. Une part congelée qui change de jour pour un repas d'après
+aujourd'hui rend `take_out_needed`. Statut rendu, jamais une exception ; les refus `semaine_changee` et `repas_note`
+portent la semaine relue. Retour arrière : en tête de la migration.
+
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 
 `public.note_un_repas(p_entry, p_day, p_meal, p_today_day, p_today_meal, p_habit, p_items)` écrit une saisie (0230) et rend
