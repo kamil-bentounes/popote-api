@@ -1,5 +1,5 @@
-"""`/api/v1/cooking-sessions/{id}/crew`, `…/plans` et `…/plan-jobs` : qui cuisine, avec quoi, et le calcul du
-plan (spec Cuisiner § 10.1, K9).
+"""`/api/v1/cooking-sessions/{id}/crew`, `…/plans` et `…/plan-jobs` : qui cuisine, avec quoi, le calcul du
+plan et sa lecture (spec Cuisiner § 10.1, § 10.2, K9).
 
 L'écran s'ouvre sur l'équipage de la session ; sans lui, sur celui de la dernière session du foyer, sans les
 membres partis ; sans elle, sur la personne seule avec le four et les plaques. L'écriture appelle
@@ -10,6 +10,9 @@ pris : un menu qu'aucun calcul ne planifierait est refusé, et le travail part a
 travail accepté est lancé une fois la transaction validée (`BackgroundTasks`) : lancé plus tôt, le travailleur
 ne le verrait pas encore. La lecture qui le suit relance un travail resté en file ou dont le bail est échu :
 le conteneur qui s'était endormi en plein calcul le termine ainsi.
+
+Le plan se lit tel que le calcul l'a posé, sans relire les recettes : un instantané que l'équipage complète,
+lu dans la même requête.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -18,8 +21,10 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
+from popote_api.domain.plan.bounds import Bounds
 from popote_api.domain.plan.computation import MissingDurations, MissingRecipes, check_before_queueing
 from popote_api.domain.plan.scaling import (
     ApplianceTooSmall,
@@ -31,14 +36,23 @@ from popote_api.domain.plan.scaling import (
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.plans import (
+    MAX_COOKS,
+    CookingPlan,
     Crew,
     CrewAppliance,
     CrewChange,
     CrewCook,
     CrewSource,
     CurrentPlan,
+    Phrase,
+    PlanBottleneck,
+    PlanBounds,
+    PlanCook,
+    PlanExit,
     PlanJob,
     PlanRequest,
+    PlanStep,
+    PlanTimeline,
 )
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
@@ -89,9 +103,44 @@ select j.id, j.state, j.error_code, p.version as plan_version,
   left join public.cook_plan p on p.id = j.result_plan_id
  where j.id = %s and j.session_id = %s
 """
+# Les cuisiniers du calcul : les présents, plus un parti depuis la pose dont une étape porte le rang (un
+# départ n'oublie pas le plan). Un membre parti du foyer n'est plus visible (RLS de `user_profile`) : anonyme.
+PLAN: Final[LiteralString] = """
+select p.version, p.chain_gap, p.leave_min, p.finish_min, p.sequential_min, p.steps, p.phrases, p.bottleneck,
+       p.bounds, p.no_plan_reason, public.maintenant() + make_interval(mins => p.finish_min) as finish_at,
+       (select count(*) from public.cook_session_cook c
+         where c.session_id = s.id and c.present and c.departed_at is null) as present_cooks,
+       (select coalesce(jsonb_agg(jsonb_build_object(
+                  'ref', c.rank,
+                  'person_id', case when u.id is not null then c.person_id end,
+                  'name', c.display_name) order by c.rank), '[]'::jsonb)
+          from public.cook_session_cook c
+          left join public.user_profile u on u.id = c.person_id
+         where c.session_id = s.id
+           and ((c.present and c.departed_at is null)
+                or c.rank in (select (step ->> 'cook')::int from jsonb_array_elements(p.steps) step))
+       ) as cooks
+  from public.cook_session s
+  left join public.cook_plan p on p.id = s.current_plan_id
+ where s.id = %s
+"""
+# L'issue « 5 minutes d'écart » : l'écart entre deux étapes enchaînées que le calcul retiendrait.
+WIDER_CHAIN_GAP: Final = 5
+# Le plan rend les noms de l'écran ; le calcul pose ceux de son domaine.
+PHRASE_FIELDS: Final[dict[str, dict[str, str]]] = {
+    "merged": {"recipes": "recipe_ids", "gesture": "gesture", "food": "food"},
+    "oven_chain": {"recipes": "recipe_ids"},
+    "during_cooking": {"cooking_recipe": "cooking_recipe_id", "working_recipe": "working_recipe_id"},
+    "shared_work": {"cooks": "cook_refs", "minutes": "minutes"},
+    "longest_first": {"recipe": "recipe_id"},
+}
+PHRASES: Final = TypeAdapter(list[Phrase])
 
 NOT_FOUND: Final = Probleme(404, "session_introuvable", "Cette session n'existe pas.")
 JOB_NOT_FOUND: Final = Probleme(404, "travail_introuvable", "Ce calcul de plan n'existe pas.")
+PLAN_NOT_FOUND: Final = Probleme(
+    404, "plan_introuvable", "Cette session n'a pas de plan à jour : demande-le."
+)
 REFUSALS: Final[dict[str, Probleme]] = {
     "session_introuvable": NOT_FOUND,
     "parametre_invalide": Probleme(
@@ -304,6 +353,81 @@ async def get_cooking_plan_job(
     job_id: UUID,
 ) -> PlanJob:
     return await _job(request, background, member, session_id, job_id)
+
+
+@router.get(
+    "/{id}/plans/current",
+    operation_id="get_cooking_plan",
+    summary="Lire le plan",
+    description=(
+        "Le plan courant tel que le calcul l'a posé : une recette corrigée depuis n'y change rien. Les "
+        "étapes portent le rang de leur cuisinier (`cook_ref`), que `cooks` nomme ; `finish_at` est l'heure "
+        "de fin si la cuisine commence maintenant. Sans plan possible : `plan` nul, `no_plan_reason` et les "
+        "`exits` que la session peut prendre. L'`ETag` porte `version`, sans `304` : `finish_at` avance. "
+        "`404 plan_introuvable` quand le plan n'a pas été calculé depuis le dernier changement du menu ou de "
+        "l'équipage."
+    ),
+    response_model=CookingPlan,
+    responses={
+        200: {"headers": {"ETag": {"description": "La version du plan.", "schema": {"type": "string"}}}},
+        **reponses_erreur(403, 404, 422),
+    },
+)
+async def get_cooking_plan(
+    response: Response, member: PersonneDuFoyer, session_id: Annotated[UUID, Path(alias="id")]
+) -> CookingPlan:
+    curseur = member.personne.curseur
+    await curseur.execute(PLAN, (session_id,))
+    row = await curseur.fetchone()
+    if row is None:
+        raise NOT_FOUND
+    if row["version"] is None:
+        raise PLAN_NOT_FOUND
+    # Pas de `304` : `finish_at` avance avec l'heure, et un prénom change sans changer la version.
+    response.headers["ETag"] = f'"{row["version"]}"'
+    if row["no_plan_reason"] is not None:
+        exits: list[PlanExit] = []
+        if row["present_cooks"] < MAX_COOKS:
+            exits.append("add_cook")
+        if row["chain_gap"] < WIDER_CHAIN_GAP:
+            exits.append("gap_5")
+        return CookingPlan(
+            version=row["version"], plan=None, no_plan_reason=row["no_plan_reason"], exits=exits
+        )
+    return CookingPlan(version=row["version"], plan=_timeline(row), no_plan_reason=None, exits=[])
+
+
+def _timeline(row: dict[str, Any]) -> PlanTimeline:
+    return PlanTimeline(
+        leave_min=row["leave_min"],
+        finish_min=row["finish_min"],
+        sequential_min=row["sequential_min"],
+        finish_at=row["finish_at"],
+        cooks=[PlanCook(**cook) for cook in row["cooks"]],
+        steps=[
+            PlanStep(
+                step_id=step["id"],
+                recipe_ids=step["recipe_ids"],
+                label_code=step["label_code"],
+                cook_ref=step["cook"],
+                start_min=step["start"],
+                duration_min=step["duration"],
+                nature=step["nature"],
+                appliance=step["appliance"],
+                temperature=step["temperature"],
+            )
+            for step in row["steps"]
+        ],
+        phrases=PHRASES.validate_python(
+            [
+                {"code": phrase["code"]}
+                | {name: phrase[key] for key, name in PHRASE_FIELDS[phrase["code"]].items()}
+                for phrase in row["phrases"]
+            ]
+        ),
+        bottleneck=None if row["bottleneck"] is None else PlanBottleneck(**row["bottleneck"]),
+        bounds=PlanBounds(gap=row["leave_min"] - Bounds(**row["bounds"]).leave),
+    )
 
 
 async def _job(

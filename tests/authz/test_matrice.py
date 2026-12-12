@@ -469,6 +469,11 @@ def _plan_hors_des_courses(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["state"] == "menu"
 
 
+def _plan_pas_calcule(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "plan_introuvable"
+
+
 def _calcul_echoue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {
@@ -1024,6 +1029,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_de_cuisine_introuvable,
         lambda _: {"job_id": "8f6b2c4e-1d3a-4e5f-9a7b-0c1d2e3f4a5b"},
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/plans/current"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans/current",
+        _plan_pas_calcule,
+        _session_de_cuisine_introuvable,
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plan-jobs/{monde.calcul}",
