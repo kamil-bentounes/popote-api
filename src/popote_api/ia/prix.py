@@ -1,0 +1,73 @@
+"""Le coût d'un appel en micro-dollars, son pire cas pour la réservation, et le plafond d'entrée.
+
+Les prix sont ceux de `llm-config.yaml`, par million de jetons ou par minute d'audio. Tout s'arrondit au
+micro-dollar supérieur : un coût n'est jamais compté sous le réel, une réserve jamais sous le pire cas.
+"""
+
+import json
+import math
+from fractions import Fraction
+from typing import Any
+
+from popote_api.ia.adaptateurs.base import Call, InputTooLongError, Text, ToolCall, ToolResult, Usage
+from popote_api.ia.llm_config import ChainEntry, Link, LlmConfig, Prices
+
+MILLION = 1_000_000
+# Le français compte environ 4 octets par jeton : 3 compte large, sans appel au fournisseur pour compter.
+BYTES_PER_TOKEN = 3
+
+
+def _token_prices(prices: Prices, *, batch: bool) -> tuple[int, int, int]:
+    """Entrée, entrée lue du cache, sortie (réflexion comprise)."""
+    if not batch:
+        return prices.input, prices.cached_input, prices.output
+    if prices.batch_input is None or prices.batch_output is None:
+        raise ValueError("ce maillon n'a pas de prix en lot")
+    return prices.batch_input, prices.cached_input, prices.batch_output
+
+
+def _audio(prices: Prices, seconds: float) -> Fraction:
+    return Fraction(seconds) * (prices.audio_minute or 0) / 60
+
+
+def call_cost_microusd(link: Link, usage: Usage, *, batch: bool = False) -> int:
+    input_price, cached_price, output_price = _token_prices(link.prices, batch=batch)
+    tokens = (
+        usage.input_tokens * input_price
+        + usage.cached_input_tokens * cached_price
+        + (usage.output_tokens + usage.thinking_tokens) * output_price
+    )
+    return math.ceil(Fraction(tokens, MILLION) + _audio(link.prices, usage.audio_seconds))
+
+
+def worst_case_microusd(config: LlmConfig, task_name: str, entry: ChainEntry) -> int:
+    """La réserve d'un appel : l'entrée et la sortie maximales de la tâche, ou de sa variante, jamais une
+    estimation ; l'entrée au plus cher de ses deux prix, lue ou non du cache."""
+    task = config.tasks[task_name]
+    shape = task.variants[entry.variant] if entry.variant is not None else task
+    prices = config.links[entry.link].prices
+    input_price, cached_price, output_price = _token_prices(prices, batch=entry.batch)
+    tokens = shape.max_input_tokens * max(input_price, cached_price) + shape.max_output_tokens * output_price
+    return math.ceil(Fraction(tokens, MILLION) + _audio(prices, task.max_audio_seconds or 0))
+
+
+def estimate_input_tokens(call: Call) -> int:
+    """Compte tout ce qui part : consignes, messages, appels et résultats d'outils, outils déclarés."""
+    parts: list[Any] = [call.system]
+    for message in call.messages:
+        for block in message.blocks:
+            match block:
+                case Text(text):
+                    parts.append(text)
+                case ToolCall(name, arguments):
+                    parts.append([name, arguments])
+                case ToolResult(name, content):
+                    parts.append([name, content])
+    parts += [[tool.name, tool.description, tool.parameters] for tool in call.tools]
+    return math.ceil(len(json.dumps(parts, ensure_ascii=False).encode()) / BYTES_PER_TOKEN)
+
+
+def ensure_input_within(call: Call, max_input_tokens: int) -> None:
+    """Un appel au-delà de son plafond ne part pas : sa réserve ne le couvrirait plus."""
+    if estimate_input_tokens(call) > max_input_tokens:
+        raise InputTooLongError()
