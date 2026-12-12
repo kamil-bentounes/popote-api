@@ -1,8 +1,8 @@
-"""La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher une ligne.
+"""La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher et décocher une ligne.
 
-Le calcul de la liste, de l'estimation et du cochage a ses bancs en base (`tests/db/courses-lecture.test.ts`,
-`tests/db/courses-cocher.test.ts`) ; ici, ce que les routes en rendent, à qui, et leurs conditions. Données
-inventées.
+Le calcul de la liste, de l'estimation, du cochage et du décochage a ses bancs en base (`courses-lecture`,
+`courses-cocher`, `courses-decocher` dans `tests/db/`) ; ici, ce que les routes en rendent, à qui, et leurs
+conditions. Données inventées.
 """
 
 import secrets
@@ -27,6 +27,14 @@ WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 def _taken_url(line_key: str) -> str:
     return f"/api/v1/shopping-lines/{line_key}/taken"
+
+
+async def _gesture(
+    application: httpx.AsyncClient, method: str, line_key: str, headers: dict[str, str]
+) -> httpx.Response:
+    """Coche (`PUT`, 300 g) ou décoche (`DELETE`) la ligne."""
+    body = RICE_300 if method == "PUT" else None
+    return await application.request(method, _taken_url(line_key), json=body, headers=headers | WRITE)
 
 
 @pytest.fixture
@@ -353,14 +361,15 @@ async def test_another_household_cannot_check_the_line(
     assert (await application.get(URL, headers=sam.headers)).json()["counts"] == {"done": 0, "total": 1}
 
 
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
 @pytest.mark.parametrize(("if_match", "status"), [(None, 428), ('"3"', 400), ("*", 400), ('W/"v0"', 400)])
-async def test_checking_needs_the_version_read(
-    application: httpx.AsyncClient, fabrique: Fabrique, if_match: str | None, status: int
+async def test_a_gesture_needs_the_version_read(
+    application: httpx.AsyncClient, fabrique: Fabrique, method: str, if_match: str | None, status: int
 ) -> None:
     sam = _member(fabrique)
-    headers = sam.headers | WRITE | ({"If-Match": if_match} if if_match else {})
+    headers = sam.headers | ({"If-Match": if_match} if if_match else {})
 
-    response = await application.put(_taken_url(f"food:{uuid4()}"), json=RICE_300, headers=headers)
+    response = await _gesture(application, method, f"food:{uuid4()}", headers)
 
     assert response.status_code == status, response.text
 
@@ -395,29 +404,110 @@ async def test_a_taken_quantity_out_of_bounds_is_422(
     assert response.status_code == 422, response.text
 
 
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
 @pytest.mark.parametrize("line_key", ["riz", "food:pas-un-uuid", "label:Riz", f"label:{'x' * 81}"])
 async def test_a_malformed_line_key_is_422(
-    application: httpx.AsyncClient, fabrique: Fabrique, line_key: str
+    application: httpx.AsyncClient, fabrique: Fabrique, method: str, line_key: str
 ) -> None:
     sam = _member(fabrique)
 
-    response = await application.put(
-        _taken_url(line_key), json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
-    )
+    response = await _gesture(application, method, line_key, sam.headers | {"If-Match": '"v0"'})
 
     assert response.status_code == 422, response.text
 
 
-async def test_a_person_without_a_household_cannot_check(
-    application: httpx.AsyncClient, fabrique: Fabrique
+@pytest.mark.parametrize("method", ["PUT", "DELETE"])
+async def test_a_person_without_a_household_cannot_touch_a_line(
+    application: httpx.AsyncClient, fabrique: Fabrique, method: str
 ) -> None:
     account = fabrique.compte()
 
-    response = await application.put(
-        _taken_url(f"food:{uuid4()}"),
-        json=RICE_300,
-        headers=cookie(fabrique.session(account)) | WRITE | {"If-Match": '"v0"'},
+    response = await _gesture(
+        application, method, f"food:{uuid4()}", cookie(fabrique.session(account)) | {"If-Match": '"v0"'}
     )
 
     assert response.status_code == 403
     assert response.json()["code"] == "aucun_foyer"
+
+
+async def test_lea_unchecks_the_line_sam_checked(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    key = f"food:{rice}"
+    await _gesture(application, "PUT", key, sam.headers | {"If-Match": '"v0"'})
+
+    response = await _gesture(application, "DELETE", key, lea.headers | {"If-Match": '"v1"'})
+
+    assert response.status_code == 200, response.text
+    assert response.headers["ETag"] == '"v2"'
+    body = response.json()
+    assert (body["outcome"], body["removed"], body["kept"]) == (
+        "unchecked",
+        [{"amount": 300.0, "unit": "g"}],
+        [],
+    )
+    [line] = body["shopping_list"]["aisles"][0]["lines"]
+    assert (line["state"], line["taken"], line["checked_by"], line["version"]) == ("to_buy", None, None, 2)
+
+
+async def test_unchecking_what_the_pantry_used_keeps_it(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    key = f"food:{rice}"
+    await _gesture(application, "PUT", key, sam.headers | {"If-Match": '"v0"'})
+    fabrique.admin.execute("update public.stock_item set quantity = 100 where shopping_line_id = %s", (key,))
+
+    response = await _gesture(application, "DELETE", key, sam.headers | {"If-Match": '"v1"'})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["removed"], body["kept"]) == (
+        [{"amount": 100.0, "unit": "g"}],
+        [{"amount": 200.0, "unit": "g"}],
+    )
+
+
+async def test_unchecking_again_is_already_done(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    key = f"food:{rice}"
+    await _gesture(application, "PUT", key, sam.headers | {"If-Match": '"v0"'})
+    await _gesture(application, "DELETE", key, sam.headers | {"If-Match": '"v1"'})
+
+    again = await _gesture(application, "DELETE", key, sam.headers | {"If-Match": '"v1"'})
+
+    assert again.status_code == 200, again.text
+    assert again.headers["ETag"] == '"v2"'
+    assert (again.json()["outcome"], again.json()["removed"], again.json()["kept"]) == (
+        "already_done",
+        [],
+        [],
+    )
+
+
+async def test_unchecking_a_stale_version_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    key = f"food:{rice}"
+    await _gesture(application, "PUT", key, sam.headers | {"If-Match": '"v0"'})
+
+    response = await _gesture(application, "DELETE", key, sam.headers | {"If-Match": '"v0"'})
+
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert body["code"] == "ligne_changee"
+    [line] = body["shopping_list"]["aisles"][0]["lines"]
+    assert (line["state"], line["version"]) == ("checked", 1)
