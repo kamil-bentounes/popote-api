@@ -464,6 +464,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_passe(uuid, uuid, uuid, text)": {"authenticated"},
     "public.cuisiner_met_en_pause(uuid, uuid)": {"authenticated"},
     "public.cuisiner_reprend(uuid)": {"authenticated"},
+    "public.cuisiner_change_de_presence(uuid, uuid, boolean)": {"authenticated"},
+    "public.cuisiner_signale_une_panne(uuid, text)": {"authenticated"},
     "public.cuisiner_geste_hors_ligne(uuid, uuid, uuid, text, text, uuid, timestamp with time zone)": {
         "popote_api"
     },

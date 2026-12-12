@@ -319,3 +319,25 @@ class SessionResumed(Sortie):
         description="`to_store` si la dernière étape a fini pendant la pause : la cuisine est finie."
     )
     finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
+
+
+class CookPresence(Sortie):
+    cook_id: UUID
+    present: bool = Field(description="Le cuisinier est en cuisine : le plan compte avec lui.")
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le cuisinier était déjà parti, ou déjà là ; rien n'a changé."
+    )
+    state: Literal["cooking", "paused"] = Field(
+        description="`paused` si personne ne reste en cuisine : le dernier départ met la session en pause."
+    )
+
+
+class ApplianceOutage(Entree):
+    appliance: str = Field(min_length=1, max_length=40, description="Le code d'un appareil de la session.")
+
+
+class ApplianceDown(Sortie):
+    appliance: str
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : l'appareil était déjà indisponible ; rien n'a changé."
+    )
