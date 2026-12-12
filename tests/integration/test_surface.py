@@ -549,6 +549,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_ma_journee(date)": {"authenticated"},
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
+    # 0321 : la suite des lectures de l'assistant, au foyer.
+    "private.ia_lieu_lisible(text)": {"authenticated"},
+    "private.ia_recherche_lisible(text)": {"authenticated"},
+    "public.ia_lit_le_frigo(text)": {"authenticated"},
+    "public.ia_lit_les_courses()": {"authenticated"},
+    "public.ia_lit_recettes(text)": {"authenticated"},
+    "public.ia_lit_aliment(text)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
