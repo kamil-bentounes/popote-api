@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StrictInt, model_validator
+from pydantic import Field, StrictInt, ValidationInfo, field_validator, model_validator
 
 from popote_api.errors import ProblemDetails
 from popote_api.formats import Jour, Montant
@@ -87,8 +87,19 @@ class EtiquetteChoisie(Entree):
 class ChangementDEtiquette(Entree):
     label: EtiquetteChoisie
     remember_rule: bool = Field(
-        description="Retenir le libellé : les opérations au même libellé prendront cette étiquette."
+        description=(
+            "Retenir le libellé : les opérations au même libellé prendront cette étiquette. Jamais pour "
+            "`leftover_take` : une reprise du reste vaut pour une part, pas pour un libellé."
+        )
     )
+
+    @field_validator("remember_rule")
+    @classmethod
+    def _une_reprise_ne_se_retient_pas(cls, retenir: bool, info: ValidationInfo) -> bool:
+        etiquette = info.data.get("label")
+        if retenir and etiquette is not None and etiquette.kind == "leftover_take":
+            raise ValueError("Une reprise du reste ne se retient pas comme règle.")
+        return retenir
 
 
 class EtiquettePosee(Sortie):

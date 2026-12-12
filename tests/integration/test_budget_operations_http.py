@@ -361,6 +361,18 @@ async def test_une_etiquette_mal_formee_rend_422(foyer: Foyer, etiquette: dict[s
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
 
 
+async def test_une_reprise_du_reste_ne_se_retient_pas(foyer: Foyer) -> None:
+    debit = foyer.operation("2026-12-01", -3900, "VIR REPRISE")
+    reponse = await foyer.monde.sam.ecrit(
+        "PATCH",
+        f"{OPERATIONS}/{debit}",
+        {"label": {"kind": "leftover_take"}, "remember_rule": True},
+        **si_match(1),
+    )
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert reponse.json()["errors"][0]["pointer"] == "/remember_rule"
+
+
 async def test_une_version_perimee_rend_412_avec_l_operation_a_jour(foyer: Foyer) -> None:
     operation = foyer.operation("2026-12-01", -4520, "CB", etat="proposed", genre="other")
     corps = {"label": {"kind": "not_shared"}, "remember_rule": False}

@@ -1,4 +1,4 @@
-"""Le reste du mois (B10, spec Budget § 10, D45) : la question du foyer, sa règle, et la réponse proposée.
+"""Le reste du mois (B10, B11, spec Budget § 10, D45) : la question du foyer, sa règle, la réponse proposée.
 
 Les parts sont calculées par le serveur, à l'euro inférieur, sur la règle du dernier mois accumulé ; l'écran
 compose « Il reste 60 € » et les trois réponses à partir des montants rendus ici.
@@ -20,9 +20,16 @@ class PartDuResteCourant(Sortie):
     slot: int
     person: PersonneNommee
     amount: Montant = Field(description="Sa part du reste, arrondie à l'euro inférieur.")
+    taken: Montant = Field(
+        description=(
+            "« Le reprendre » décidé : ce qu'un débit étiqueté « Reprise du reste » a repris, la part "
+            "entière ou rien ; zéro sinon."
+        )
+    )
 
 
 ChoixDuReste = Literal["take", "cushion", "deduct"]
+RegleDuReste = Literal["ask", "take", "cushion", "deduct"]
 
 
 class RefusDuReste(Sortie):
@@ -67,10 +74,46 @@ class QuestionDuReste(Sortie):
     )
 
 
+class RegleProposee(Sortie):
+    id: UUID = Field(description="La proposition, que l'autre accepte ou refuse.")
+    rule: RegleDuReste = Field(description="La règle proposée.")
+    proposer: PersonneNommee
+
+
+class PartVerseeAuCoussin(Sortie):
+    seat_id: UUID
+    slot: int
+    person: PersonneNommee
+    amount: Montant = Field(description="Ce que la place n'a pas repris, versé au coussin.")
+
+
+class PartsNonReprises(Sortie):
+    month: Mois = Field(description="Le mois du point qui les a versées au coussin.")
+    shares: list[PartVerseeAuCoussin] = Field(description="Une ligne par place qui n'a pas tout repris.")
+
+
 class ResteCourant(Sortie):
     leftover: QuestionDuReste | None = Field(description="Nul sans question ouverte.")
-    rule: Literal["ask", "take", "cushion", "deduct"] = Field(
-        description="La règle « Le reste du mois » du foyer ; `ask` : on demande."
+    rule: RegleDuReste = Field(
+        description="La règle « Le reste du mois » du foyer ; `ask` : on demande. Elle vaut au point suivant."
+    )
+    rule_proposal: RegleProposee | None = Field(
+        description="Le changement de règle qui attend la réponse de l'autre ; nul sinon."
+    )
+    untaken_to_cushion: PartsNonReprises | None = Field(
+        description=(
+            "« Le reprendre » : les parts que personne n'a reprises avant le dernier point validé, versées "
+            "au coussin ; lisible jusqu'au point suivant, nul sinon."
+        )
+    )
+
+
+class ChangementDeRegle(Entree):
+    rule: RegleDuReste = Field(
+        description=(
+            "`ask` : on demande à chaque fois ; `take`, `cushion`, `deduct` : la réponse donnée seule au "
+            "point suivant."
+        )
     )
 
 
