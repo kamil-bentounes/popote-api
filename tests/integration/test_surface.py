@@ -33,6 +33,8 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    "public.chore_resolution",
+    "public.chore_resolution_portion",
     "private.push_passe",
 ]
 
@@ -473,6 +475,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
+    # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
+    "private.oublie_le_jete()": set(),
+    "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
+    "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
+    "public.annule_un_jete(uuid, date, text)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()

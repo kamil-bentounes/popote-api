@@ -92,6 +92,9 @@ describe('RGPD', () => {
       // Liens d'invitation (0142) : une empreinte de jeton et des dates, aucun contenu de la personne ; ils
       // n'ont aucun droit et ne se lisent que par fonction. Leur place dans l'export se décide en 0.5.
       .filter(t => t !== 'invite_link')
+      // Les « Jeté » réglés (0239) : des dates et un compte, pour l'annulation de 30 s ; ce qu'ils disent (la part
+      // jetée, puis rendue, quand et par qui) est déjà dans `portion_events` (`jetee`, puis `remise`).
+      .filter(t => t !== 'chore_resolution')
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])
