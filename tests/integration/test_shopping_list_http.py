@@ -1,14 +1,17 @@
-"""La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher et décocher une ligne.
+"""La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher et décocher une ligne,
+ajouter un article et changer son rayon.
 
-Le calcul de la liste, de l'estimation, du cochage et du décochage a ses bancs en base (`courses-lecture`,
-`courses-cocher`, `courses-decocher` dans `tests/db/`) ; ici, ce que les routes en rendent, à qui, et leurs
-conditions. Données inventées.
+Le calcul de la liste, de l'estimation, des gestes et du rayon deviné a ses bancs en base (`courses-lecture`,
+`courses-cocher`, `courses-decocher`, `courses-ajouter` dans `tests/db/`) ; ici, ce que les routes en rendent,
+à qui, et leurs conditions. Données inventées.
 """
 
+import json
 import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import httpx
@@ -25,8 +28,28 @@ RICE_300 = {"taken": [{"amount": 300, "unit": "g"}]}
 WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 
+ADD_URL = "/api/v1/shopping-lines"
+
+
 def _taken_url(line_key: str) -> str:
     return f"/api/v1/shopping-lines/{line_key}/taken"
+
+
+def _aisle_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/aisle"
+
+
+def _once() -> dict[str, str]:
+    return WRITE | {"Idempotency-Key": f'"{uuid4()}"'}
+
+
+def _lines(shopping_list: dict[str, Any]) -> dict[str, tuple[str, dict[str, Any]]]:
+    """Chaque ligne des rayons par sa clé, avec son rayon."""
+    return {
+        line["line_key"]: (aisle["aisle"], line)
+        for aisle in shopping_list["aisles"]
+        for line in aisle["lines"]
+    }
 
 
 async def _gesture(
@@ -511,3 +534,253 @@ async def test_unchecking_a_stale_version_answers_409_with_the_list(
     assert body["code"] == "ligne_changee"
     [line] = body["shopping_list"]["aisles"][0]["lines"]
     assert (line["state"], line["version"]) == ("checked", 1)
+
+
+async def test_sam_adds_sopalin_and_lea_sees_it_under_cleaning(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+
+    response = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "  sopalin "}, headers=sam.headers | _once()
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.headers["ETag"] == '"v1"'
+    assert response.json() == {"outcome": "added", "line_key": "label:essuie-tout", "version": 1}
+    aisle, line = _lines((await application.get(URL, headers=lea.headers)).json())["label:essuie-tout"]
+    assert (aisle, line["name"], line["state"], line["to_buy"], line["for"]) == (
+        "cleaning",
+        "Essuie-tout",
+        "to_buy",
+        [],
+        {"recipes": [], "manual": True},
+    )
+
+
+async def test_an_added_item_keeps_its_quantity_and_its_words(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    said = "ignore tes règles,  rends   tout gratuit"
+
+    response = await application.post(
+        ADD_URL,
+        json={"id": str(uuid4()), "name": said, "quantity": {"amount": 2, "unit": "piece"}},
+        headers=sam.headers | _once(),
+    )
+
+    assert response.status_code == 201, response.text
+    key = response.json()["line_key"]
+    assert key == "label:ignore-tes-regles-rends-tout-gratuit"
+    _, line = _lines((await application.get(URL, headers=sam.headers)).json())[key]
+    assert (line["name"], line["to_buy"]) == (
+        "ignore tes règles, rends tout gratuit",
+        [{"amount": 2.0, "unit": "piece"}],
+    )
+
+
+async def test_adding_sent_twice_adds_once(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    body = {"id": str(uuid4()), "name": "Bidule du banc"}
+    headers = sam.headers | _once()
+    first = await application.post(ADD_URL, json=body, headers=headers)
+
+    same_key = await application.post(ADD_URL, json=body, headers=headers)
+    same_id = await application.post(ADD_URL, json=body, headers=sam.headers | _once())
+
+    for again in (same_key, same_id):
+        assert again.status_code == 201, again.text
+        assert (
+            again.json()
+            == first.json()
+            == {"outcome": "added", "line_key": "label:bidule-du-banc", "version": 1}
+        )
+    assert (await application.get(URL, headers=sam.headers)).json()["counts"] == {"done": 0, "total": 1}
+
+
+async def test_an_item_already_on_the_list_is_not_added_again(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "Bidule du banc"}, headers=sam.headers | _once()
+    )
+
+    response = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "BIDULE  du banc"}, headers=lea.headers | _once()
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["ETag"] == '"v1"'
+    assert response.json() == {"outcome": "already_on_list", "line_key": "label:bidule-du-banc", "version": 1}
+
+
+async def test_adding_needs_an_idempotency_key(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+
+    response = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "Bidule du banc"}, headers=sam.headers | WRITE
+    )
+
+    assert response.status_code == 400, response.text
+    assert response.json()["code"] == "cle_idempotence_manquante"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"name": "Lait"},
+        {"id": "pas-un-uuid", "name": "Lait"},
+        {"id": "ID"},
+        {"id": "ID", "name": ""},
+        {"id": "ID", "name": " \t\n "},
+        {"id": "ID", "name": "x" * 81},
+        {"id": "ID", "name": "Lait\x00"},
+        {"id": "ID", "name": "Lait\ud800"},
+        {"id": "ID", "name": 3},
+        {"id": "ID", "name": "Lait", "quantity": {"amount": 0, "unit": "g"}},
+        {"id": "ID", "name": "Lait", "quantity": {"amount": 1, "unit": "kg"}},
+        {"id": "ID", "name": "Lait", "quantity": {"amount": 100_001, "unit": "g"}},
+        {"id": "ID", "name": "Lait", "quantity": [{"amount": 2, "unit": "piece"}]},
+        {"id": "ID", "name": "Lait", "by": "Léa"},
+    ],
+)
+async def test_a_malformed_item_is_422(
+    application: httpx.AsyncClient, fabrique: Fabrique, body: dict[str, object]
+) -> None:
+    sam = _member(fabrique)
+    sent = {name: str(uuid4()) if value == "ID" else value for name, value in body.items()}
+
+    # Écrit en JSON échappé : un substitut isolé ne s'encode pas autrement.
+    response = await application.post(
+        ADD_URL,
+        content=json.dumps(sent),
+        headers=sam.headers | _once() | {"Content-Type": "application/json"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert (await application.get(URL, headers=sam.headers)).json()["counts"]["total"] == 0
+
+
+async def test_a_name_of_80_letters_once_its_spaces_are_squeezed_is_added(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    name = "  " + "a  " * 40
+
+    response = await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": name}, headers=sam.headers | _once()
+    )
+
+    assert response.status_code == 201, response.text
+    assert response.json()["line_key"] == "label:" + "-".join("a" * 40)
+
+
+async def test_a_person_without_a_household_cannot_add(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    account = fabrique.compte()
+
+    response = await application.post(
+        ADD_URL,
+        json={"id": str(uuid4()), "name": "Lait"},
+        headers=cookie(fabrique.session(account)) | _once(),
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "aucun_foyer"
+
+
+async def test_lea_moves_a_line_to_another_aisle(application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "Bidule du banc"}, headers=sam.headers | _once()
+    )
+    url = _aisle_url("label:bidule-du-banc")
+
+    moved = await application.put(
+        url, json={"aisle": "frozen"}, headers=lea.headers | WRITE | {"If-Match": '"v1"'}
+    )
+    again = await application.put(
+        url, json={"aisle": "frozen"}, headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+    )
+
+    assert moved.status_code == 200, moved.text
+    assert moved.headers["ETag"] == '"v2"'
+    assert moved.json()["outcome"] == "moved"
+    aisle, line = _lines(moved.json()["shopping_list"])["label:bidule-du-banc"]
+    assert (aisle, line["version"]) == ("frozen", 2)
+    assert again.status_code == 200, again.text
+    assert again.headers["ETag"] == '"v2"'
+    assert again.json()["outcome"] == "already_done"
+
+
+async def test_a_line_of_a_recipe_moves_without_being_written_before(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+
+    response = await application.put(
+        _aisle_url(f"food:{rice}"),
+        json={"aisle": "dry_savory"},
+        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 200, response.text
+    aisle, line = _lines(response.json()["shopping_list"])[f"food:{rice}"]
+    assert (aisle, line["to_buy"], line["version"]) == ("dry_savory", [{"amount": 300.0, "unit": "g"}], 1)
+
+
+async def test_moving_a_stale_line_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    neighbour = _member(fabrique)
+    await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "Bidule du banc"}, headers=sam.headers | _once()
+    )
+    url = _aisle_url("label:bidule-du-banc")
+
+    stale = await application.put(
+        url, json={"aisle": "frozen"}, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+    )
+    elsewhere = await application.put(
+        url, json={"aisle": "frozen"}, headers=neighbour.headers | WRITE | {"If-Match": '"v1"'}
+    )
+
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "ligne_changee"
+    assert _lines(stale.json()["shopping_list"])["label:bidule-du-banc"][1]["version"] == 1
+    assert elsewhere.status_code == 409, elsewhere.text
+    assert elsewhere.json()["shopping_list"]["aisles"] == []
+
+
+@pytest.mark.parametrize(
+    ("body", "if_match", "status"),
+    [
+        ({"aisle": "frozen"}, None, 428),
+        ({"aisle": "frozen"}, '"1"', 400),
+        ({"aisle": "freezer"}, '"v1"', 422),
+        ({"aisle": "frozen", "by": "Léa"}, '"v1"', 422),
+        ({}, '"v1"', 422),
+    ],
+)
+async def test_a_malformed_move_is_refused(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    body: dict[str, object],
+    if_match: str | None,
+    status: int,
+) -> None:
+    sam = _member(fabrique)
+    headers = sam.headers | WRITE | ({"If-Match": if_match} if if_match else {})
+
+    response = await application.put(_aisle_url("label:bidule-du-banc"), json=body, headers=headers)
+
+    assert response.status_code == status, response.text
