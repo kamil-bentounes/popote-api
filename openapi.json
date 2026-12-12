@@ -4417,14 +4417,17 @@
           "question": {
             "anyOf": [
               {
-                "const": "whose_transfer",
+                "enum": [
+                  "whose_transfer",
+                  "double_payment"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Deux virements attendus du même montant : la personne dit de qui il est.",
+            "description": "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; `double_payment` : « Payée deux fois ? », la charge avait déjà été avancée ce mois-ci.",
             "title": "Question"
           },
           "status": {
@@ -6464,6 +6467,25 @@
           "recurring"
         ],
         "title": "RepetitionDAvance",
+        "type": "object"
+      },
+      "ReponseAuDoublePaiement": {
+        "additionalProperties": false,
+        "properties": {
+          "double_payment": {
+            "description": "`paid_twice` : l'avance reste, l'opération se range sur la charge ; `mistaken` : l'avance est annulée, puis l'opération se range sur la charge.",
+            "enum": [
+              "paid_twice",
+              "mistaken"
+            ],
+            "title": "Double Payment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "double_payment"
+        ],
+        "title": "ReponseAuDoublePaiement",
         "type": "object"
       },
       "ReponseDeVirement": {
@@ -14552,7 +14574,7 @@
     },
     "/api/v1/budget/operations/{id}": {
       "patch": {
-        "description": "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération validée tant que le point de son mois ne l'est pas (`409 mois_valide`). L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`) ; un crédit à départager ne se range pas chez une place (`409 virement_a_departager` : chacun répond). `remember_rule` retient le libellé : la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). `If-Match: \"v<version>\"` ; version périmée : `412` avec l'opération à jour.",
+        "description": "`{label, remember_rule}` : accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération validée tant que le point de son mois ne l'est pas (`409 mois_valide`). L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`) ; un crédit à départager ne se range pas chez une place (`409 virement_a_departager` : chacun répond). `remember_rule` retient le libellé : la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). `{double_payment}` (`question: double_payment`) : l'opération se range sur la charge avancée ; `mistaken` annule aussi l'avance (`409 mois_valide` si son point est validé). La personne qui a payé ou celle qui a dit l'avance répond (`403 reserve_au_payeur`) ; `409 sans_double_paiement` si la question est tombée. `If-Match: \"v<version>\"` ; version périmée : `412` avec l'opération à jour.",
         "operationId": "update_budget_operation",
         "parameters": [
           {
@@ -14618,7 +14640,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ChangementDEtiquette"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChangementDEtiquette"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReponseAuDoublePaiement"
+                  }
+                ],
+                "title": "Corps"
               }
             }
           },
@@ -14919,7 +14949,7 @@
             "session": []
           }
         ],
-        "summary": "Poser l'étiquette d'une opération",
+        "summary": "Poser l'étiquette d'une opération, ou trancher « Payée deux fois ? »",
         "tags": [
           "budget"
         ]
