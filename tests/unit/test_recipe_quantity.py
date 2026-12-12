@@ -1,5 +1,6 @@
 """Poids d'une ligne d'ingrédient et son état (spec Cuisiner § 4.4, § 8.6)."""
 
+from dataclasses import replace
 from decimal import Decimal
 from uuid import UUID
 
@@ -13,6 +14,7 @@ from popote_api.domain.recipes.quantity import (
     LineState,
     Weight,
     catalogue_weight,
+    stored_or_derived,
     weigh,
 )
 
@@ -188,3 +190,25 @@ def test_catalogue_weight_is_derived_from_the_stored_columns(
         confidence=Decimal(confidence),
     )
     assert weight == expected
+
+
+RANGED = Weight(LineState.RECOGNIZED, Decimal(330), Decimal(297), Decimal(363))
+
+
+@pytest.mark.parametrize(
+    ("stored", "derived", "expected"),
+    [
+        (None, RANGED, RANGED),
+        (None, Weight(LineState.HOW_MUCH), Weight(LineState.HOW_MUCH)),
+        (LineState.RECOGNIZED, RANGED, RANGED),
+        (LineState.RECOGNIZED, replace(RANGED, state=LineState.TO_CONFIRM), RANGED),
+        (LineState.RECOGNIZED, Weight(LineState.HOW_MUCH), Weight(LineState.RECOGNIZED)),
+        (LineState.TO_CONFIRM, RANGED, Weight(LineState.TO_CONFIRM)),
+        (LineState.SEASONING, RANGED, Weight(LineState.SEASONING)),
+        (LineState.HOW_MUCH, Weight(LineState.SEASONING), Weight(LineState.HOW_MUCH)),
+    ],
+)  # fmt: skip
+def test_a_written_state_wins_and_keeps_the_derived_grams_only_when_recognized(
+    stored: LineState | None, derived: Weight, expected: Weight
+) -> None:
+    assert stored_or_derived(stored, derived) == expected

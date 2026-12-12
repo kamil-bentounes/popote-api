@@ -133,6 +133,15 @@ def catalogue_weight(
     return _unless_sure(weight, confidence)
 
 
+def stored_or_derived(state: LineState | None, derived: Weight) -> Weight:
+    """L'état écrit sur la ligne prime sur `derived` ; ses grammes ne valent que pour une ligne reconnue."""
+    if state is None:
+        return derived
+    if state is LineState.RECOGNIZED and derived.grams is not None:
+        return replace(derived, state=state)
+    return Weight(state)
+
+
 def _weight(
     quantity: Decimal | None,
     unit: str | None,

@@ -54,7 +54,8 @@ d'un contenant écrit par la recette, `> 0`) ; `recipe_step.scale_rule` (`linear
 nulles, et `domain/recipes` les dérive à la lecture (`grams_reference` et `confidence`,
 `load_type`, `duration_source`) : `tg_class_b_guard` refuserait un rattrapage des lignes
 sûres. `recipe.version` sert l'`ETag` de la fiche et l'`If-Match` qui la corrige ; seuls
-les déclencheurs l'écrivent (voir ci-dessous).
+les déclencheurs l'écrivent (voir ci-dessous). `recipe.title` tient en 200 caractères
+(0332, `recipe_title_length`) : la liste trie sur lui et son curseur le porte.
 
 Ce que le foyer garde de ses recettes (0261), quatre tables de classe C que le foyer
 lit et qu'aucun rôle de l'appli n'écrit (`select` seul à `authenticated`, sans
