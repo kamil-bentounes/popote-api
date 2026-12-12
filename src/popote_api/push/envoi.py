@@ -83,6 +83,9 @@ def chiffre(charge: bytes, p256dh: str, auth: str) -> bytes:
     """`aes128gcm` (RFC 8188) avec une clé éphémère et le secret d'authentification de l'abonné (RFC 8291)."""
     corps: bytes = http_ece.encrypt(
         charge,
+        # Web Push impose P-256 (RFC 8291 § 3.1, la clé `p256dh` de l'abonné) : le navigateur ne déchiffre
+        # rien d'autre. semgrep, qui demande P-384, est écarté pour cette seule ligne.
+        # nosemgrep: python.cryptography.security.insufficient-ec-key-size.insufficient-ec-key-size
         private_key=ec.generate_private_key(ec.SECP256R1()),
         dh=decode_p256dh(p256dh),
         auth_secret=decode_auth(auth),
