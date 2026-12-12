@@ -306,6 +306,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_choix_d_etiquette(uuid)": {"authenticated"},
     "public.budget_etiquette_une_operation(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_valide_les_operations(jsonb)": {"authenticated"},
+    "private.budget_virement_du_montant(uuid, date, bigint)": set(),
+    "private.budget_virement_vise(uuid, date, bigint)": set(),
+    "private.budget_compte_un_credit(uuid, bigint, date)": set(),
+    "private.budget_compte_le_virement()": set(),
+    "public.budget_attribue_un_virement(uuid, uuid)": {"authenticated"},
     "private.budget_garde_le_rappel()": set(),
     "private.budget_virement_lu(uuid, uuid, uuid, timestamptz)": set(),
     "public.budget_annonce_le_virement(uuid, integer)": {"authenticated"},
@@ -419,9 +424,23 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_mail_outbox()": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
+    # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
+    "private.jour_de_paris(timestamptz)": set(),
+    "private.durees_de_garde()": set(),
+    "private.jour_limite(text, text, date, date, date)": set(),
+    "private.plat_par_defaut(uuid, uuid, uuid, text, date)": set(),
+    "private.cuisson_acceptable(date)": set(),
+    "private.recette_se_congele(uuid)": set(),
+    "private.congelabilite_du_plat(uuid, date, date)": set(),
+    "private.tg_portion_a_avant_le_donnee()": set(),
+    "private.tg_portion_z_avant_le()": set(),
+    "private.tg_portion_zz_version()": set(),
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
+    # La saisie (0230) : les gardes, déclencheurs seulement.
+    "private.garde_la_saisie()": set(),
+    "private.garde_la_ligne_de_saisie()": set(),
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
