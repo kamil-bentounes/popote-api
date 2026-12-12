@@ -2,7 +2,7 @@
 
 Idempotente par construction : une ligne prise est verrouillée et son état relu en base, un rejeu ne trouve
 plus rien à envoyer. Le corps signé est ignoré (`pg_net` envoie `{}`). La réponse ne contient que des
-nombres : ni identifiant, ni adresse.
+nombres et `cron_alive` : ni identifiant, ni adresse.
 """
 
 import asyncio
@@ -18,6 +18,10 @@ from popote_api.infra.push_file import FilePush
 from popote_api.push.passe import Bilan, Expediteur, vide_la_file
 
 journal = logging.getLogger(__name__)
+
+# Les états de `etat_du_reveil_push` (0192) où le réveil fait son travail : il dort faute de travail, ou son
+# dernier appel a abouti.
+REVEIL_SAIN = frozenset({"inactif_sans_travail", "ok"})
 
 router = nouveau_routeur()
 
@@ -36,11 +40,11 @@ def _expediteur(reglages: Settings) -> Expediteur | None:
 
 
 @router.post("/push/dispatch")
-async def vide_la_file_push(request: Request) -> dict[str, int]:
+async def vide_la_file_push(request: Request) -> dict[str, int | bool]:
     """Une passe (15 s au plus), encadrée de deux relevés de la file.
 
-    `overdue` est relevé avant la passe : une panne du réveil se voit même si cette passe rattrape tout.
-    `abandoned` (24 h) et `remaining` le sont après.
+    `overdue` et `cron_alive` sont relevés avant la passe : une panne du réveil se voit même si cette passe
+    rattrape tout. `abandoned` (24 h) et `remaining` le sont après.
     """
     expediteur = _expediteur(request.app.state.settings)
     if expediteur is None:
@@ -67,4 +71,5 @@ async def vide_la_file_push(request: Request) -> dict[str, int]:
         "abandoned": apres.abandoned_24h,
         "overdue": avant.overdue,
         "remaining": apres.due,
+        "cron_alive": avant.reveil in REVEIL_SAIN,
     }
