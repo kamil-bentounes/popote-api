@@ -748,10 +748,10 @@ refuse tout (`parts_changees`, critère 27). Les cases `prevu` qui portaient les
 état d'avant (« à jeter » comprise) ; les autres sont dans `not_restored`. Les repas lâchés ne reprennent pas la part.
 Au-delà de 30 s : `annulation_trop_tard` ; un geste d'un autre foyer ou inconnu : `reglement_introuvable` ; déjà annulé :
 la même réponse, même plus tard. Verrou : le geste, puis les parts par la mise à jour, qui relit leur version. Une
-congélation annulée pose le drapeau transactionnel `popote.geste = annule_la_congelation`, sous lequel
-`private.tg_portion_z_avant_le` remet la part qui revient au frigo `au_frais`, sans jour de sortie, au lieu de la
-décongeler ; `tg_portion_peremption` (0047) lui remet toutefois `expires_at` à maintenant + 24 h, que seule l'ancienne
-appli lit. Retour arrière : en tête de la migration.
+annulation pose le drapeau transactionnel `popote.geste = annule`, sous lequel `private.tg_portion_z_avant_le` remet
+la part qui revient au frigo (une congélation annulée) `au_frais`, sans jour de sortie, au lieu de la décongeler, et
+garde la date d'avant telle quelle, même égale à celle que le geste avait posée ; `tg_portion_peremption` (0047)
+recalcule toutefois `expires_at` quand la part change de lieu, que seule l'ancienne appli lit. Retour arrière : en tête de la migration.
 
 ## Noter un repas : le « Mangé » du plat prévu (migration 0234, parcours « Aujourd'hui » A7a1)
 

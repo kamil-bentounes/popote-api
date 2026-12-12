@@ -28,10 +28,12 @@
 -- autres sont dans `not_restored`. Les repas lâchés ne reprennent pas la part : elle revient libre. Verrou : le geste,
 -- puis les parts par la mise à jour, qui relit leur version ; l'annulation ne prend ni repas ni case.
 --
--- Le déclencheur des jours de la part (0270) apprend UN cas, sous le drapeau transactionnel `popote.geste` que seule
--- l'annulation d'une congélation pose : la part qui revient du congélateur au frigo revient `au_frais`, sans jour de
--- sortie, au lieu d'être décongelée. Sans le drapeau, rien ne change. Limite assumée : `tg_portion_peremption` (0047) lui
--- remet `expires_at` à maintenant + 24 h (l'ancienne appli voit 24 h) ; le journal note une `decongelee` parasite.
+-- Le déclencheur des jours de la part (0270) apprend l'annulation, sous le drapeau transactionnel `popote.geste = annule`
+-- que seule `annule_un_geste_core` pose : la part qui revient du congélateur au frigo (une congélation annulée) revient
+-- `au_frais`, sans jour de sortie, au lieu d'être décongelée ; et la date d'avant est rendue telle quelle, même égale à
+-- celle que le geste avait posée, au lieu d'être recalculée. Sans le drapeau, rien ne change. Limite assumée :
+-- `tg_portion_peremption` (0047) recalcule `expires_at` quand la part change de lieu (l'ancienne appli voit 24 h au
+-- frigo, 90 jours au congélateur) ; le journal note une `decongelee` parasite.
 --
 -- Données : un geste est à la personne qui l'a fait (`export_my_data`, clé `portion_gestures`, sans l'empreinte) ; il
 -- part avec son profil et se purge 24 h après (`gestes-purge`, chaque heure). Les deux tables sont fermées au client.
@@ -96,9 +98,11 @@ alter table public.portion_gesture_item force row level security;
 revoke all on table public.portion_gesture, public.portion_gesture_item
   from public, anon, authenticated, service_role, popote_api, popote_internal;
 
--- ── 2. Le déclencheur des jours de la part (0270), et l'annulation d'une congélation ─────────────────────────
+-- ── 2. Le déclencheur des jours de la part (0270), et l'annulation d'un geste ────────────────────────────────
 create or replace function private.tg_portion_z_avant_le() returns trigger
 language plpgsql security definer set search_path = public, pg_temp as $$
+declare
+  v_undo constant boolean := tg_op = 'UPDATE' and current_setting('popote.geste', true) is not distinct from 'annule';
 begin
   new.cooked_on := coalesce(new.cooked_on, private.jour_de_paris(new.prepared_at));
   new.dish_id := coalesce(new.dish_id,
@@ -110,18 +114,19 @@ begin
     new.taken_out_on := public.aujourdhui();
   end if;
   -- L'annulation d'une congélation (0283) n'est pas une décongélation : la part revient comme elle était partie.
-  if current_setting('popote.geste', true) = 'annule_la_congelation' and tg_op = 'UPDATE'
-     and old.location = 'congelateur' and new.location = 'frigo' then
+  if v_undo and old.location = 'congelateur' and new.location = 'frigo' then
     new.state := 'au_frais';
     new.taken_out_on := old.taken_out_on;
   end if;
-  -- posé s'il manque ; recalculé quand un fait change et que l'écrivain n'a pas posé le sien
+  -- posé s'il manque ; recalculé quand un fait change et que l'écrivain n'a pas posé le sien. Une annulation rend la date
+  -- d'avant telle quelle, même égale à celle que le geste avait posée (une part sortie à deux jours de sa date).
   if new.due_on is null
-     or (tg_op = 'UPDATE' and new.due_on is not distinct from old.due_on
+     or (tg_op = 'UPDATE' and not v_undo and new.due_on is not distinct from old.due_on
          and (new.location, new.cooked_on, new.frozen_at, new.taken_out_on)
              is distinct from (old.location, old.cooked_on, old.frozen_at, old.taken_out_on)) then
     new.due_on := private.jour_limite(new.location, new.state, new.cooked_on, private.jour_de_paris(new.frozen_at), new.taken_out_on);
-  elsif tg_op = 'UPDATE' and new.due_on is not distinct from old.due_on and new.expires_at is distinct from old.expires_at then
+  elsif tg_op = 'UPDATE' and not v_undo and new.due_on is not distinct from old.due_on
+        and new.expires_at is distinct from old.expires_at then
     -- l'ancienne appli corrige `expires_at` seul (une date d'emballage) : inclusive
     new.due_on := private.jour_de_paris(new.expires_at - interval '1 second') + 1;
   end if;
@@ -341,7 +346,7 @@ begin
     if p_now > v_gesture.created_at + private.fenetre_annuler_un_geste() then
       return jsonb_build_object('status', 'annulation_trop_tard');
     end if;
-    perform set_config('popote.geste', case v_gesture.kind when 'freeze' then 'annule_la_congelation' else '' end, true);
+    perform set_config('popote.geste', 'annule', true);
     with rendues as (
       update public.portion p
          set location = i.before ->> 'location', state = i.before ->> 'state',

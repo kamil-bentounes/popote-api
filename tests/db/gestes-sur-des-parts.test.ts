@@ -411,12 +411,31 @@ describe('le déclencheur des jours de la part, sous le drapeau popote.geste', (
       const sans = await unePart({ location: 'congelateur', due_on: '2027-01-30' })
       const avec = await unePart({ location: 'congelateur', due_on: '2027-01-30' })
       await c.query(`update public.portion set location = 'frigo' where id = $1`, [sans.id])
-      await c.query(`select set_config('popote.geste', 'annule_la_congelation', true)`)
+      await c.query(`select set_config('popote.geste', 'annule', true)`)
       await c.query(`update public.portion set location = 'frigo' where id = $1`, [avec.id])
       await c.query(`select set_config('popote.geste', '', true)`)
 
       expect((await parts([sans.id, avec.id])).map(p => [p.state, p.taken_out_on === null]))
         .toEqual([['decongelee', false], ['au_frais', true]])
+    }))
+
+  it('avec le drapeau, la date d’avant est rendue telle quelle, même égale à celle que le geste avait posée', () =>
+    dans(async () => {
+      // Sortie à 2 jours de sa date d'emballage : sortir a posé la même date, que le calcul ne redonnerait pas au retour.
+      await c.query(`select set_config('popote.maintenant', $1, true)`, [MAINTENANT])
+      const p = await unePart({ location: 'congelateur', due_on: '2026-11-17' })
+      const sans = await unePart({ location: 'congelateur', due_on: '2026-11-17' })
+      const remetsAuCongelateur = (id: string) => c.query(`update public.portion
+        set location = 'congelateur', state = 'au_frais', frozen_at = timestamptz '2026-11-01T12:00Z',
+            taken_out_on = null, due_on = '2026-11-17', expires_at = timestamptz '2026-11-17T08:00Z' where id = $1`, [id])
+      await c.query(`update public.portion set location = 'frigo', due_on = '2026-11-17' where id = any($1::uuid[])`,
+        [[p.id, sans.id]])
+      await remetsAuCongelateur(sans.id)
+      await c.query(`select set_config('popote.geste', 'annule', true)`)
+      await remetsAuCongelateur(p.id)
+      await c.query(`select set_config('popote.geste', '', true)`)
+
+      expect((await parts([sans.id, p.id])).map(x => x.due_on)).toEqual(['2027-01-30', '2026-11-17'])
     }))
 })
 
