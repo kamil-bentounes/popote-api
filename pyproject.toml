@@ -55,8 +55,9 @@ exclude-newer = "2026-10-29T00:00:00Z"  # nosemgrep: package_managers.uv.uv-miss
 exclude-newer-package = { opentelemetry-api = "2026-10-30T00:00:00Z", filelock = "2026-11-23T00:00:00Z" }
 
 [tool.pytest.ini_options]
-testpaths = ["tests/unit", "tests/integration", "tests/authz", "tests/contract"]
-# Les aides de tests (`_commun`, `_routes`, `_fabrique`, `_client`, `_fixtures`) servent aussi à `tests/authz`.
+testpaths = ["tests/unit", "tests/integration", "tests/authz", "tests/e2e_api", "tests/contract"]
+# Les aides de tests (`_commun`, `_routes`, `_fabrique`, `_client`, `_fixtures`) servent aussi à `tests/authz`
+# et `tests/e2e_api`.
 pythonpath = ["tests/unit", "tests/integration", "tests/fakes"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
@@ -66,6 +67,7 @@ strict_config = true
 markers = [
   "integration: demande la base Supabase locale",
   "oasdiff: demande le binaire oasdiff (variable OASDIFF) ; tourne dans le job contrat de la CI",
+  "perf: mesure une durée sur un gros volume ; toujours avec `integration` (`-m perf` la joue seule)",
 ]
 
 [tool.ruff]

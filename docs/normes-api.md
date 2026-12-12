@@ -357,6 +357,78 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   Pour les deux écritures : `404 connexion_introuvable` hors du foyer, `403 compte_d_un_autre` pour l'autre membre, `428`, `400`, `412 precondition_echouee` avec
   `current` et l'`ETag` courant. `confirmation` est une valeur et non deux booléens : elle suit `p_confirm` de la base et ne peut pas être incohérente. Sans
   `Idempotency-Key` (`PUT` et `DELETE`). Détail : `docs/securite.md`, « La banque : choisir les comptes et débrancher ».
+- **L'écran « Aujourd'hui »** (parcours « Aujourd'hui » A6, `api/aujourdhui.py`) : `GET /api/v1/me/today` (`ETag` fort, `304`, `no-store`,
+  `403 aucun_foyer`) : `day`, `meal` (`lunch` jusqu'à 15 h à Paris, `dinner` ensuite), `greeting`, `valid_until` (le prochain changement :
+  le front relit alors) viennent de `domain/moment.py` sur l'horloge de l'application, et la route les passe à la base (codes `dejeuner`
+  et `diner` par `REPAS_BASE`) : la base ne dérive jamais le repas de sa propre heure. Le reste vient d'une requête
+  (`public.aujourdhui_etat`, 0233) : `person`, `streak`, `meal_row`, `journey`, `chore` (union par `kind`), `worlds` (`week` union par
+  `state`, `fridge`, `budget` = la tuile de `GET /me/budget`, `kitchen`) et `popote`. Aucun texte rédigé ; de l'autre membre, seul son
+  prénom sort, dans `meal_row.other_ate_planned`.
+- **Noter un repas** (parcours « Aujourd'hui » A7, `api/repas.py`) : `POST /api/v1/me/meal-entries`, `Idempotency-Key` obligatoire.
+  `{id, day, meal, habit_id, items}` : 1 à 20 lignes `planned_dish` (« Mangé »), `stock_dish`, `food`, `free` (union par `type`), un plat
+  au plus ; `habit_id`, une habitude de la personne (`422 donnees_invalides` sinon, 0241), compte un usage quand le repas est noté.
+  Les bornes de `private.ligne_de_repas` (0236) sont refusées d'abord par la route (`422` avec `errors`), et tout caractère de
+  contrôle hors du libellé libre aussi (la base rend en `500` un `\u0000` dans du JSON) ; le libellé libre en est nettoyé. Les valeurs
+  d'un aliment sont calculées par la base. `201` + `Location` au premier envoi ; `200` au rejeu de l'`id` ou quand tout est déjà noté
+  (`entry: null`). `patch` est le morceau d'« Aujourd'hui » du repas **courant** (`meal_row`, `journey`, `streak`, `chore`,
+  `worlds.week`, `worlds.fridge`), daté par `server_now` (l'horloge lue une fois), avec `outcome`. Les statuts de la base deviennent un
+  `Probleme` avant que la réponse soit gardée : `403 aucun_foyer` ; `422 donnees_invalides`, `cible_impossible`, `aucun_plat_prevu` ;
+  `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans
+  `outcome`).
+- **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
+  `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
+  {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
+  `restored_planned` est faux quand le plat prévu d'avant n'est plus disponible (ou qu'il n'y en avait pas). La même annulation
+  renvoyée sous une autre clé (un autre appareil) rend `200` et la même réponse, sans effet. `patch` est le morceau du repas
+  **courant**, sans `outcome`. Refus : `403 aucun_foyer` ; `404 saisie_introuvable` (inconnue ou d'une autre personne : le même corps) ;
+  `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
+- **Régler une chose, annuler un « Jeté »** (parcours « Aujourd'hui » A9, `api/choses.py`) : `POST /api/v1/me/chore-resolutions`,
+  `Idempotency-Key` obligatoire, corps `{kind, portion_ids}` (`discard_thawed` ou `take_out`, 1 à 50 identifiants sans doublon,
+  sinon `422` avec `errors`). `public.regle_une_chose` (0239) relit chaque part sous verrou : celle qui n'est plus à régler, d'un
+  autre foyer ou inconnue compte dans `skipped`, sans erreur ni rien d'elle dans la réponse. `200 {resolved, skipped,
+  resolution_id, undo_until, patch}` : `resolution_id` et `undo_until` (l'heure de la base) seulement pour un « Jeté » qui a jeté ;
+  `patch` est `chore` et `worlds.fridge` du repas courant, avec `outcome` (`done`, `partly_done`, `already_done`).
+  `POST /api/v1/me/chore-resolutions/{resolution_id}/cancellations`, sans corps, `Idempotency-Key` obligatoire :
+  `public.annule_un_jete` remet en `decongelee` les parts encore jetées, si l'horloge de la base est avant `undo_until` (30 s).
+  `200 {restored, patch}` ; renvoyée d'un autre appareil, `200 already_done` et le même `restored`. Refus : `403 aucun_foyer` ;
+  `404 reglement_introuvable` (inconnu ou d'un autre foyer : le même corps) ; `409 annulation_trop_tard`, qui porte `today`.
+- **Les aliments du foyer** (parcours « Aujourd'hui » A10, `api/aliments.py`) : `GET /api/v1/foods?limit&cursor`, liste
+  paginée (§ 3.4) par nom comparable (sans casse, accents ni espaces en trop : `nom_comparable`, 0124), `ETag` et `304`, tout le
+  foyer lit tout. `POST /api/v1/foods`, `Idempotency-Key` obligatoire, corps `{id, name, basis, kcal, protein_g, carb_g?,
+  fat_g?, fiber_g?, portion_g?, unit?, source}` : valeurs pour 100 g ou pour une portion de `portion_g` g, que la route borne
+  une fois ramenées à 100 g comme la base les ramène (au dixième, la moitié vers le haut), pour que chaque refus soit un `422`
+  qui pointe son champ. `public.apprend_un_aliment` (0240) : `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris au
+  même contenu (l'existant) ; `409 aliment_existe` qui porte l'existant (`food`) ; `409 identifiant_deja_utilise`, le même
+  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui.
+- **Les habitudes de la personne** (parcours « Aujourd'hui » A10, `api/habitudes.py`) : `GET /api/v1/me/habits?limit&cursor`,
+  liste paginée (§ 3.4), la plus récemment reprise (ou enregistrée) d'abord ; l'autre membre du foyer n'en lit aucune. Une ligne
+  `{food_id, name, unit, step, usual_quantity, available}` est l'instantané de l'enregistrement (`unit` `g` au pas de 5, ou
+  l'unité de l'aliment au pas de 1) ; `available` est faux si l'aliment a été retiré (`food_id` nul) ou a changé d'unité ou de
+  poids, jamais relu « 2 g » au lieu de « 2 pots ». `POST /api/v1/me/habits`, `Idempotency-Key` obligatoire, corps
+  `{id, name, items: [{food_id, usual_quantity}]}` (1 à 6 lignes) : `public.enregistre_une_habitude` (0241) juge chaque ligne
+  selon son aliment, et la route en fait un `422` qui la pointe (`/items/<rang>/food_id`, `/items/<rang>/usual_quantity`, ou
+  `/items` au-delà de 10 000 kcal). `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris aux mêmes lignes (l'existante) ;
+  `409 habitude_existe` qui porte l'existante (`habit`) ; `409 identifiant_deja_utilise`, le même pour l'`id` d'une autre
+  personne. **Écart écrit** : pas de `Location`, une habitude se relit dans la liste.
+- **Le dosage d'une habitude** (parcours « Aujourd'hui » A10d, `api/habitudes.py`) : `GET /api/v1/me/habits/{habit_id}/dosage`
+  calcule sans IA ni écriture (`domain/dosage.py`) sur le jour du serveur, rendu dans `day`, ce que
+  `public.dosage_d_une_habitude` (0242) lit : les lignes avec les valeurs de l'aliment maintenant, la journée et les objectifs.
+  `{day, mode, fits, items: [{food_id, name, unit, step, usual_quantity, quantity, kcal, protein_g}], totals: {kcal,
+  protein_g}, day_after: {energy, protein}, remaining_before}` : `day_after` (`{value, goal}`) s'arrondit une fois depuis les
+  sommes exactes, comme `/me/today` ; `remaining_before` (`{energy, protein}`) est nul sans objectifs. `404
+  habitude_introuvable`, le même pour l'habitude d'une autre personne ; `409 habitude_obsolete` quand un aliment a été retiré
+  ou a changé d'unité ou de poids, ou que ses valeurs portent l'habitude au-delà de 10 000 kcal ; `409 popote_au_repos` avec
+  `back_at` quand Popote se repose, même pour une habitude obsolète.
+- **Le morceau d'« Aujourd'hui »** (le `TodayPatch` du plan : `MealPatch` dans `schemas/repas.py`, `ChorePatch` dans
+  `schemas/choses.py`) : une écriture du parcours rend, dans `patch`, les clés de `GET /me/today` qu'elle change, pour le jour et le
+  repas **courants** de l'horloge lue une fois (`server_now`), jamais pour la cible écrite : un repas noté ou annulé rend
+  `meal_row`, `journey`, `streak`, `chore`, `worlds.week`, `worlds.fridge` ; une chose réglée ou un « Jeté » annulé, `chore` et
+  `worlds.fridge`. Le front remplace ces clés dans sa dernière lecture, sans relire. `outcome` n'accompagne que la réponse
+  réussie qui le décrit ; un `409` qui porte l'état à jour le rend dans `today`, le même morceau sans `outcome`, pour que le front
+  le fusionne et propose de nouveau. Le morceau n'a pas d'`ETag` : la lecture suivante de `GET /me/today` rend un autre `ETag`, celui-ci
+  étant l'empreinte du contenu. Toutes ces routes ont la session pour dépendance, donc le débit par personne (§ 3.6) : `GET /me/today`
+  relu chaque minute par deux appareils reste loin de 120 lectures par minute. Portée, clé naturelle et cible : `docs/securite.md`,
+  § 4.42.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Changer son prénom** (`PATCH /api/v1/me`, 0.4ter, parcours Entrer E6) : merge-patch `{display_name}` (le seul champ ; filtré par `prenom_valide` : 30 caractères au plus, lettres, espaces, tirets, apostrophes, une seule écriture, rendu en NFC ; `422` à `/display_name`, `null` compris : le prénom ne se retire pas ; un corps vide ne change rien) ; `200` et la fiche de `GET /me` ; `403 aucun_foyer` sans profil ou si un départ l'emporte pendant la requête. `Idempotency-Key` obligatoire (§ 3.5) ; pas d'`If-Match` : seule la personne change son prénom, le dernier écrit gagne.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. Depuis 0.4ter F6, la personne restée dans le foyer en devient responsable et reçoit le mail « départ de l'autre » après la réponse (après un `503`, par la tâche quotidienne ; `docs/securite.md` § 4.35). **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
