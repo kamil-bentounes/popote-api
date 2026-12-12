@@ -801,8 +801,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   membre, repartage pour l'autre), plus : mise à `null` de `account_key` et `ip_hash` de **tous** les événements de la
   personne (B7), suppression de ses lignes `login_session` (leur clé étrangère ne coule qu'avec `auth.users`, que la
   fonction ne supprime pas) et de ses `auth.sessions` / `auth.refresh_tokens` (B9, `private.ferme_les_sessions_auth`),
-  puis l'événement `compte_supprime` dans la même transaction. Ses lignes `idempotency_key` partent en cascade avec son
-  profil (B8). `invite_link.created_by` et `accepted_by` passent à `null` (`on delete set null`) : un lien accepté reste.
+  puis l'événement `compte_supprime` dans la même transaction. Ses lignes `idempotency_key` partent avec (B8 ; en cascade
+  avec le profil jusqu'à 0184, explicitement depuis : leur clé étrangère vise désormais `auth.users`). `invite_link.created_by` et `accepted_by` passent à `null` (`on delete set null`) : un lien accepté reste.
 - **Journal** : `compte_supprime` ne porte aucune clé ; `person_id` passe à `null` quand `auth.users` est supprimé (clé
   étrangère). Les événements `connexion_ratee` et `connexion_bloquee` (clés de compte) se purgent à 90 jours, le reste à 1 an
   (0136).
@@ -830,8 +830,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   orphelin est inscrit dans `compte_a_supprimer` et sa suppression se termine seule (ci-dessous). `deleteUser` sur `404 user_not_found` vaut
   succès ; un `404` d'une autre origine, non. L'événement `compte_supprime` est écrit par `efface_mes_donnees`, pas par la
   route ; sa `person_id` passe à null quand `auth.users` disparaît. Un journal ne reçoit jamais mot de passe ni jeton.
-  Pas d'`Idempotency-Key` : `idempotency_key.person_id` référence le profil, que la route vient d'effacer (clé étrangère
-  violée à l'enregistrement de la réponse) ; un second `DELETE` avec le même cookie rend `401`. Tests :
+  Pas d'`Idempotency-Key` : l'effacement emporte les lignes d'idempotence et la session de la personne ; un second
+  `DELETE` avec le même cookie rend `401`. Tests :
   `tests/integration/test_suppression_route.py` ; mutations rejouées : sans garde de réauth, sans effacement, sans appel à
   Auth, et effacement dans la transaction de session (le `503` annule alors l'effacement) font chacun échouer un test.
 
@@ -1560,3 +1560,137 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Limites.** Un abonnement par session, cinq par personne ; une adresse reprise par une autre personne exige le même triplet (adresse, `p256dh`, `auth`) : sans preuve de possession, `409 abonnement_push_conflit`.
 
 
+### 4.29 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
+
+Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde son compte 30 jours. `quitte_le_foyer()` (F3b) pose la ligne ;
+0184 pose ce qui la porte.
+
+- **`account_departure`** : une ligne par personne partie (`person_id` clé primaire, vers `auth.users` en cascade). `scheduled_deletion_at =
+  left_at + interval '720 hours'` (CHECK) : `+ '30 days'` dépend du fuseau de la session (721 heures au passage à l'heure d'hiver) et un `update`
+  quelconque réévaluerait la contrainte. `other_member_id` (la personne restée ; son prénom se lit à la volée, jamais copié) et `removed_by` (le
+  responsable qui a retiré, nul pour un départ volontaire, CHECK) passent à `null` quand leur profil part. `reminder_queued_at` sert le rappel (F8).
+- **`account_departure_archive`** : la copie, une ligne par élément `(person_id, section, seq, payload)`, paginable, **sans limite de taille ni
+  troncature** (un droit d'accès ne se tronque pas). Elle part avec sa ligne de départ (cascade), qui part avec le compte Auth ; le départ
+  pose donc sa ligne avant d'y ranger la copie (écart à l'ordre du plan, sans effet visible : une seule transaction). Les deux tables : RLS
+  activée et forcée, aucune politique, **aucun droit** pour aucun rôle ; on n'y accède que par des fonctions du propriétaire.
+- **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
+  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
+  comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
+  foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses rappels, ses
+  signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure. Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
+  `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
+  `user_profile`, `auth.users` ou une table « relais » dont une ligne est à elle : sa place du Budget, ses comptes, ses repas ; ou nom de la
+  liste du plan) est soit exportée, soit une exception écrite avec sa raison (traces d'un geste sur une donnée du foyer, secrets d'accès,
+  journal, liens d'invitation, et la banque : ses opérations perso sont effacées au départ, D44, la copie ne les garde donc pas).
+  Reste dit : les colonnes `jsonb` du Budget (`budget_month.plan_snapshot`, `budget_proposal.changes`) peuvent
+  porter son revenu ; ce sont des données du foyer, exportées avec lui (F10). Chaque filtre de la copie suit un index (trois index neufs :
+  `recipe.created_by`, `versement_epargne` et `cloture_choix` par personne ; les repas se cherchent par son foyer). Trois ans de données d'un
+  foyer se copient en 0,2 à 0,3 s sur la pile locale (test borné à 5 s, `docs/preuves-0.2.md`).
+- **`private.personne_peut_entrer`** : un profil **ou** une ligne de départ dont l'échéance n'est pas passée, ni bannie, ni supprimée, ni inscrite
+  dans `compte_a_supprimer`. Une personne partie demande un code, se connecte par clé, reçoit le mail d'avis ; passé `scheduled_deletion_at`, elle
+  n'entre plus, même si l'effacement quotidien (F8) a du retard.
+- **`idempotency_key.person_id`** référence `auth.users` (en cascade) au lieu de `user_profile` : une personne sans profil fait encore des requêtes
+  qui écrivent. Seule contraction de l'étape, sans effet sur l'appli en ligne (qui n'écrit pas dans cette table) ; à reconfirmer sur l'essai et la
+  prod avant la fusion. Le retrait de l'ancienne clé verrouille `user_profile` en exclusif le temps de la migration (comme 0182), borné à 5 s par
+  `lock_timeout`.
+- **`private.efface_le_compte`** supprime aussi la ligne de départ (et sa copie, en cascade) : la copie ne survit pas à un `DELETE /me` dont l'appel
+  à Auth échoue. Une personne partie qui efface son compte écrit `compte_supprime` (une fois : le second appel ne trouve plus rien).
+
+### 4.30 Quitter le foyer, la base : la fonction, la sortie, le retour, les politiques sans foyer (0.4ter F3b, migration 0185)
+
+- **`public.quitte_le_foyer()`** (`security definer`, `authenticated` seul) : un seul appel, une transaction. Verrous dans l'ordre de § 4.14 : foyer,
+  invitation du foyer, personne ; le profil est relu sous eux (un départ concurrent rend `aucun_foyer`, un foyer changé `40001`). Seule dans le
+  foyer : `seule_dans_le_foyer`, rien n'est écrit (elle supprime son compte). Sinon : ligne de départ (échéance `left_at + 720 hours`), copie de
+  ses données (§ 4.29), liens d'invitation révoqués, sortie (`sort_du_foyer` : ses lignes gardent son identifiant, C4, C19), clés d'idempotence
+  effacées, mail `depart_de_l_autre` en file pour la personne restée (7 jours ; la clé porte l'instant du départ : un départ, un mail), événement
+  `foyer_quitte`. Le rôle de responsable passe par le déclencheur de § 4.24. Elle garde son compte, ses sessions et ses clés 30 jours. Rend
+  l'issue, l'échéance, l'instant, la personne restée, son propre prénom et son ancien rôle. Un départ prend moins de 15 s pour un foyer de trois
+  ans (test borné, `docs/preuves-0.2.md`).
+- **`public.ma_sortie()`** (`authenticated` seul) : sa ligne de départ ; le prénom de la personne restée se lit à la volée (nul si elle est partie).
+- **Le retour** : `private.tg_profil_avant_insertion()` efface la ligne de départ (et sa copie) quand un profil est recréé, quel que soit le chemin
+  (acceptation, Edge Function, `create_household`), après le refus d'un compte en cours de suppression et sous le verrou de la personne, que
+  l'effacement quotidien (F8) prendra aussi.
+- **Sans foyer, plus rien du foyer quitté.** Une personne partie lit ce que lit un compte sans foyer, et n'efface, ne modifie ni n'insère rien
+  (balayage de toutes les tables sous RLS, `tests/integration/test_sans_foyer.py`, et test statique : toute politique d'écriture passe par
+  `current_household()`, exceptions écrites). Trois trous fermés : `versement_epargne_delete` et `versement_epargne_update` ne testaient que
+  `user_profile_id = auth.uid()` (une personne partie, ou revenue dans un autre foyer, effaçait ses versements de l'ancien) ; les quatre
+  politiques de mise à jour du catalogue partagé et `arc_corrigible` acceptaient une personne sans foyer (le catalogue reste lisible, il ne se
+  corrige plus que depuis un foyer).
+- **Bug corrigé** : `tg_recipe_proprietaire` (0036) refusait la mise à nul de `recipe.created_by` par la clé étrangère quand le profil de
+  l'auteure part : le départ, `efface_mes_donnees` et la suppression du compte Auth d'une auteure échouaient. Seule exception ajoutée : une
+  recette d'un foyer dont l'auteure n'a plus de profil, que la clé étrangère seule produit (un client n'atteint par `recipe_update` que son foyer,
+  où la garde ne joue pas, et le catalogue, exclu).
+- **Parité** (`tests/integration/test_parite_des_departs.py`) : quitter le foyer et supprimer son compte laissent les mêmes lignes dans toutes les
+  tables de `public`, hors ligne de départ, copie, mail et file de suppression ; scénario de la revue : un mois confirmé garde son partage, ce qui
+  ne l'est pas passe à 100 % pour la personne restée. **Courses** (`test_course_depart.py`) : deux départs simultanés, un double appel, un lien
+  d'invitation accepté pendant le départ, une connexion par code en vol.
+
+### 4.31 Les départs quotidiens, la base : le rappel à J − 7, l'effacement à J, l'appel de `pg_cron` (0.4ter F8a, migration 0186)
+
+- **Les fonctions de la passe** (`security definer`, `execute` à `service_role` seul ; la route interne de F8b les appelle par `base.service()`) :
+  `departs_a_traiter(p_limite)` (1 à 100) rend des identifiants et une action, **jamais d'adresse** : les rappels d'abord (échéance dans les
+  168 heures, aucun rappel posé), puis les comptes échus, ceux-ci seulement drapeau armé. `met_en_file_le_rappel_de_depart(p)` relit la fenêtre sous
+  le verrou de la personne, pose `reminder_queued_at` et met le mail `rappel_d_effacement` en file dans la même transaction (`efface_le` en UTC ;
+  événement `rappel_depart_envoye`) : un rappel par départ, la clé du mail portant l'instant du départ. `efface_un_compte_expire(p)` : drapeau armé,
+  verrou de la personne, puis relit « ligne de départ, aucun profil, échéance passée » ; sinon rend `desarme`, `aucun_depart` ou `pas_echu` sans
+  rien écrire. Sinon `private.efface_le_compte(p, false)` (§ 4.29 : sessions, codes, clés, idempotence, ligne de départ et copie, clés du journal)
+  inscrit la personne dans `compte_a_supprimer` dans la même transaction, puis `depart_efface`. Il ne reste qu'Auth à vider :
+  `comptes_a_supprimer(p_limite)` (§ 4.11) rend aussi les personnes d'une passe coupée avant Auth. `etat_des_departs()` : le drapeau et trois
+  nombres (à rappeler, échus drapeau armé ou non, comptes Auth à vider).
+- **Le drapeau** `instance_setting.efface_les_departs` est faux à la migration ; seul `{"enabled": true}` l'arme (une faute de frappe laisse les
+  comptes). Il s'arme dans la fiche de bascule qui supprime les Edge Functions `accept-invite` et `invite`, qui insèrent un profil sans l'API.
+- **Courses** (`test_course_depart_effacement.py`) : un profil inséré pendant l'effacement attend le verrou de la personne, puis est refusé
+  (`55000`, la personne est dans `compte_a_supprimer`) ; inséré avant, l'effacement attend, puis ne trouve plus de ligne de départ ; deux
+  effacements ou deux rappels simultanés n'écrivent qu'une fois.
+- **L'appel quotidien** : `appelle_les_departs()` (job `departs-quotidiens`, 04 h 11 UTC, exécutable par personne d'autre que son propriétaire)
+  POSTe le corps `{}` à `/internal/departures/processing`, signé en SQL (`private.signe_interne`, la formule de `security/signature.py`, vérifiée
+  par un test contre `signature.verifie` sur la requête que `pg_net` met en file) avec le secret du coffre `popote_internal_secret` ; l'adresse vient
+  de `popote_api_url`. Un secret absent, une extension absente ou une erreur de l'appel s'écrit dans `depart_passe`, sans lever ; une erreur
+  n'y garde que son SQLSTATE (`error_code`), jamais son message, qui pourrait citer l'adresse. `pg_net` ne garde ses réponses que 6 heures : le
+  job `departs-releve` (04 h 41 UTC) recopie le statut. `depart_passe` : RLS forcée, aucun droit, 120 jours.
+- **Le retour** : `private.tg_profil_avant_insertion()` (§ 4.30) passe aussi à `dropped` le rappel `rappel_d_effacement` encore en file ou en
+  cours d'envoi, paramètres vidés : la personne revenue dans un foyer ne reçoit pas l'annonce d'un effacement qui n'aura pas lieu.
+
+### 4.32 Les départs quotidiens, la route : la passe, le script, le workflow (0.4ter F8b, migration 0187 ; code : `security/departs.py`, `api/internes.py`)
+
+- **La route** `POST /internal/departures/processing` est signée (§ 3.10 de `normes-api.md` : `404` sans signature valide, rejeu permis
+  dans les 300 s) et rangée avec les autres routes internes (`api/internes.py`). Le corps, `{}` chez `pg_net`, est ignoré. Elle ne rend que
+  des nombres et le drapeau : ni identifiant, ni adresse, ni prénom ; le journal non plus (`caplog` le vérifie).
+- **L'ordre** : la liste de `departs_a_traiter(20)`, puis une transaction par personne (rappel ou effacement, l'état relu sous le verrou,
+  § 4.31) ; puis `termine_les_suppressions` (§ 4.11) : Auth n'est appelé qu'après la validation de la transaction qui a inscrit la personne
+  dans `compte_a_supprimer`, une coupure entre les deux laisse la ligne à la passe suivante ; puis la file d'envoi, par prises de 5 tant
+  qu'elles sont pleines. Rejouer la passe ne fait rien de plus : l'état est en base, pas dans la requête.
+- **Les délais** : le travail s'arrête à 20 s (la file à 15 s au plus), sous les 25 s de `limites.Delai`, puis relit l'état et répond. Une
+  étape coupée ne laisse rien d'incohérent (une transaction annulée ne valide rien ; un mail coupé en plein envoi repart, au moins une fois,
+  § 4.25) ; la réponse compte ce qui reste (`remaining`). Deux passes simultanées (`pg_cron` et le workflow) se sérialisent sur le verrou de
+  chaque personne et sur la réservation des mails ; dans Auth, le second appel reçoit `404`, qui vaut succès.
+- **Les nombres** : `remaining` (à rappeler, à vider dans Auth, échus si le drapeau est armé), `due` (échus, drapeau armé ou non : un drapeau
+  resté faux alors que des comptes sont échus est l'alerte voulue), `abandoned` et `dropped` (`public.etat_de_la_file()`, 0187, `execute` à
+  `service_role` seul).
+- **Le workflow `departs.yml`** (05 h 07 UTC, environnement `essai`) lance `ops/traite_les_departs.py`, qui fait échouer le run si le statut
+  n'est pas `200`, si la réponse n'a pas exactement sa forme, ou si `due`, `remaining` ou `abandoned` n'est pas nul. Permissions vides au
+  niveau du workflow, `contents: read` au job ; actions épinglées par SHA ; aucun cache ; les dépendances s'installent avant que le secret
+  n'entre dans l'environnement ; le secret se lit dans l'environnement, jamais en argument. Le script n'accepte qu'une adresse `https`
+  (`http` en local seulement) et ne suit aucune redirection : elle emporterait l'en-tête signé vers une autre adresse.
+
+### 4.33 Quitter le foyer, la route : `POST /api/v1/me/household-departure` (0.4ter F4, R3)
+
+- **Gardes, dans cet ordre** : session et origine (`401`, `403`), puis un foyer (`403 aucun_foyer`, avant la preuve : une personne déjà partie
+  n'a rien à prouver), puis une réauthentification de moins de 5 minutes (`403 reauthentification_requise`, § 4.17). La preuve n'est pas consommée.
+- **Une transaction, celle de la session.** `quitte_le_foyer()` (§ 4.30) s'exécute dans la transaction de la personne ouverte par la session
+  (même rôle `authenticated`, mêmes revendications que `base.personne`), après `set local statement_timeout = '20s'` : plus que les 8 s d'une
+  transaction de personne, moins que les 25 s de la requête. Écart au plan, qui disait « une transaction `base.personne()` » : une seconde
+  transaction laisserait la première inactive pendant le départ, au-delà des 15 s de `idle_in_transaction_session_timeout`, et son commit
+  échouerait après un départ validé ; elle prendrait aussi deux connexions du pool par requête.
+- **Issues** : `200 {left_at, scheduled_deletion_at}` ; `seule_dans_le_foyer` → `409`, rien n'est écrit ; `aucun_foyer` (un départ concurrent
+  entre la lecture du profil et le verrou du foyer) → `403 aucun_foyer`. La réponse ne nomme ni la personne restée ni son adresse.
+- **Session gardée** : la personne reste connectée sur tous ses appareils ; `GET /api/v1/me` montre la sortie (`left_household_at`,
+  `scheduled_deletion_at`, `left_reason`, `other_member_first_name`, lu par `ma_sortie()`, `null` si vide ou si la personne restée est partie) ;
+  `GET /api/v1/household` rend `403 aucun_foyer`.
+- **Sans `Idempotency-Key`** (exemption écrite) : le départ efface les réponses gardées de la personne, et le rejouer rend `403 aucun_foyer`.
+- **Risque accepté, comme pour `efface_mes_donnees`** : `quitte_le_foyer()` reste ouverte à `authenticated` (§ 4.30) ; un jeton Auth peut
+  l'appeler par `/rest/v1/rpc/` sans la preuve récente. Le geste reste celui de la personne elle-même, sur son seul compte.
+- **Le mail** (`depart_de_l_autre`) est mis en file par la fonction, dans la transaction ; la file est vidée après la réponse
+  (`vide_la_file_apres_la_reponse`). Un envoi en panne ou une base tombée ne change pas la réponse : la ligne reste `queued`, la tâche
+  quotidienne la reprend ; le journal ne dit que le type de l'erreur. Tests : `tests/integration/test_depart_http.py` (dont une course : le
+  responsable part pendant l'appel du membre, qui attend son verrou puis rend `409`).
