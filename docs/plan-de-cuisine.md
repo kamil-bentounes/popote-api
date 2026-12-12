@@ -217,6 +217,8 @@ bout :
    calcul est libre (`min(2, cœurs)`) : un travail qui attend sa place n'use ni bail ni essai, et son foyer
    n'a aucun travail en cours.
 2. `cuisiner_lit_les_entrees` rend le menu, les cuisiniers présents et les appareils, en une transaction.
+   Chaque étape porte aussi `household_minutes` (0398), la durée apprise ou dite du foyer pour les parts
+   écrites : le calcul la met à l'échelle à la place de la durée écrite.
 3. `computation.compute_within(inputs, JOB_MAX_S)` tourne dans un processus à part (`spawn`) : la boucle
    d'événements continue de répondre. `compute` lit les entrées, met à l'échelle, contrôle la taille, puis
    cherche avec la graine de la session ; il rend les dix clés que la pose attend. Le bail est renouvelé

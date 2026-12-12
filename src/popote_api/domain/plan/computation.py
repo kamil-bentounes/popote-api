@@ -141,7 +141,18 @@ def check_before_queueing(inputs: Mapping[str, Any]) -> None:
 
 def _instance(inputs: Mapping[str, Any]) -> Instance:
     menu = [_retained(item, minutes_if_missing=None) for item in inputs["menu"]]
-    return retain(menu, cooks=tuple(inputs["cooks"]), appliances=inputs["appliances"])
+    return retain(
+        menu, cooks=tuple(inputs["cooks"]), appliances=inputs["appliances"], learned=_learned(inputs)
+    )
+
+
+def _learned(inputs: Mapping[str, Any]) -> dict[str, Decimal]:
+    return {
+        f"{item['recipe_id']}:{step['rank']}": Decimal(step["household_minutes"])
+        for item in inputs["menu"]
+        for step in item["recipe"]["steps"]
+        if step["household_minutes"] is not None
+    }
 
 
 def _retained(item: Mapping[str, Any], *, minutes_if_missing: Decimal | None) -> tuple[Recipe, int]:

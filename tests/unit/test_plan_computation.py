@@ -61,6 +61,7 @@ def read_step(recipe_step: RecipeStep) -> dict[str, Any]:
         "food": recipe_step.food,
         "gesture": recipe_step.gesture,
         "cut": recipe_step.cut,
+        "household_minutes": None,
     }
 
 
@@ -185,6 +186,19 @@ def test_a_decimal_duration_keeps_its_half_minute() -> None:
     inputs = inputs_of([(Recipe("salad", 2, (step(1, HANDS, 1),)), 6)], cooks=(1,))
     inputs["menu"][0]["recipe"]["steps"][0]["minutes"] = 7.5
     assert compute(inputs)["steps"][0]["duration"] == 23
+
+
+def test_a_household_duration_replaces_the_written_one_at_the_session_servings() -> None:
+    """Le curry écrit pour 4, cuisiné pour 8 : l'émincé appris en 5 min dure 10 min ; l'autre étape garde la
+    sienne, et la version change avec la durée."""
+    written = inputs_of([(curry(), 8)])
+    inputs = inputs_of([(curry(), 8)])
+    inputs["menu"][0]["recipe"]["steps"][0]["household_minutes"] = 5
+
+    durations = {step["id"]: step["duration"] for step in compute(inputs)["steps"]}
+
+    assert (durations["curry:1"], durations["curry:2"]) == (10, 20)
+    assert plan_version(inputs) != plan_version(written)
 
 
 def test_a_menu_without_a_plan_says_why() -> None:
