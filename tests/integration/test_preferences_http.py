@@ -152,6 +152,19 @@ async def test_une_cle_inconnue_est_un_404(
 
 
 @pytest.mark.parametrize(
+    "chemin",
+    [f"{PREFERENCES}/%00", f"{PREFERENCES}/speak_replies%0A", "/api/v1/me/device-preferences/HANDS_FREE"],
+)
+async def test_une_cle_mal_formee_est_refusee_avant_la_base(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, chemin: str
+) -> None:
+    # Un octet nul n'atteindrait même pas la base : psycopg le refuse, sans code SQL, en `500`.
+    reponse = await regle(client, fabrique.session(sam.id), chemin, True)
+    assert reponse.status_code == 422
+    assert {"name": "key", "in": "path"} in [e.get("parameter") for e in reponse.json()["errors"]]
+
+
+@pytest.mark.parametrize(
     "corps", [{}, {"enabled": "true"}, {"enabled": 1}, {"enabled": True, "person_id": "x"}]
 )
 async def test_un_corps_mal_forme_est_un_422(

@@ -1747,7 +1747,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
   session d'une autre personne ne se lit pas (`hands_free` vaut faux) et ne se règle pas (`session_inconnue`, `401` côté HTTP).
 - **Clés fermées** : un `case` dans chaque fonction ; toute autre clé (« Montrer le prénom », « Par mail », une clé d'appareil envoyée à la
-  personne ou l'inverse) rend `preference_inconnue` sans rien écrire, `404 preference_introuvable` côté HTTP. Le corps est `{enabled}`
+  personne ou l'inverse) rend `preference_inconnue` sans rien écrire, `404 preference_introuvable` côté HTTP. Une clé hors de
+  `[a-z0-9_]{1,64}` est refusée en `422` avant la base (un octet nul ferait échouer psycopg en `500`). Le corps est `{enabled}`
   strict : ni `"true"` ni `1`, aucun autre champ.
 - **Concurrence avec l'effacement** : les écritures prennent le verrou de la personne (`private.verrouille_la_personne`), puis la session
   vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
