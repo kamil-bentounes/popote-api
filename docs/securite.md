@@ -1753,3 +1753,47 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   quotidienne. Le contrat ne change pas (la description seule).
 - Tests : `test_suppression_foyer.py`, `test_suppression_route.py` (classe `TestLAvisDeDepart`), `test_suppression_differentielle.py`
   (l'avis est la seule différence avec l'ancienne `delete_my_account`).
+
+### 4.36 « Aujourd'hui » : la portée de la personne, la clé naturelle, la cible explicite (plan « Aujourd'hui », A3 à A10, migrations 0230 à 0244)
+
+- **Portée de la personne.** Ce qu'une personne mange est une donnée de santé au sens large : les saisies (`meal_entry`,
+  `meal_entry_line`) et les habitudes (`habit`, `habit_item`) ont une RLS **par personne**, pas au foyer ; l'autre membre n'en lit
+  rien, ni par l'API ni par la RLS directe. `authenticated` n'a que `select` ; seules les fonctions `security definer` écrivent
+  (`search_path = public, pg_temp`, `execute` révoqué à tous les rôles puis donné à `authenticated` seul). Les lectures
+  `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
+  appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
+  seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
+- **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
+  autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
+  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre. Une part d'une chose à régler
+  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
+  (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
+- **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
+  repas** ; `note_un_repas` tient aussi pour noté un repas dont ma case est `mange`, par l'ancienne appli comprise. Le client crée
+  l'`id` de la saisie : la réponse perdue, renvoyée sous une autre `Idempotency-Key` (un autre appareil, une clé oubliée),
+  retrouve la saisie par son `id` et son empreinte (jour, repas, habitude, lignes) et rend `200` sans rien écrire de plus. Sur un
+  repas déjà noté, le plat prévu rend `already_noted` (sa saisie devient une pierre tombale qui garde l'identifiant pris) et un
+  plat du stock `409 repas_deja_note` : rien n'est consommé deux fois. Annuler exige l'identifiant **et** la version lue
+  (`saisie_perimee` sinon), et seulement la dernière saisie vivante du repas (`saisie_non_derniere`) : on ne retire pas un repas
+  sous son dessert.
+- **Cible explicite.** Le client envoie la cible (`day`, `meal`) qu'il affichait : à 15 h 00 min 10 s, le « Mangé » du midi encore
+  affiché note le midi. La base ne déduit jamais le repas de sa propre heure. Elle refuse une cible future ou de plus de 7 jours
+  au jour de Paris (`cible_impossible`), et la part d'un plat prévu doit être celle que porte ma case (`aucun_plat_prevu`,
+  `repas_change`). Le moment de l'écran (`p_today_*`) vient de la route (`domain/moment.py`), séparé de la cible. Aucun instant
+  n'entre en paramètre (B19) : l'horloge est `public.maintenant()`, y compris pour la fenêtre de 30 s du « Jeté ».
+- **Concurrence.** Les écritures du repas prennent la personne et le repas (verrou consultatif propre au parcours,
+  `hashtext('repas')`), puis les parts triées par identifiant, puis ma case, dans l'ordre de `mange_une_part`. Les choses prennent
+  les parts, puis les cases, par identifiant. Aucune de ces fonctions ne touche aux sessions (§ 4.14). Pour la dernière part et
+  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est jamais
+  écrite.
+- **Entrées.** La route refuse les caractères de contrôle (`422`) avant la base, sauf dans le libellé libre d'un repas, qu'elle
+  en nettoie. Un nom (« ignore tes règles… ») est une donnée,
+  gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
+- **Panne du plan IA.** `private.popote_disponible` est la seule porte vers `disponibilite_de_popote`. Une erreur y vaut
+  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Le dosage, lui, refuse quand
+  Popote se repose (`409 popote_au_repos`).
+- **Départ et export.** Saisies et habitudes partent avec le profil (cascade) ; `export_my_data()` les rend, et la copie de départ
+  aussi (0243, 0244).
+- Tests : `tests/e2e_api/test_aujourdhui.py` (le scénario de bout en bout sur la pile locale) ; dans `tests/integration/`,
+  `test_saisie_sql.py`, `test_today.py`, `test_note_un_repas.py`, `test_course_derniere_part.py`, `test_annuler_une_saisie.py`,
+  `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py` ; `tests/authz/test_matrice.py`.

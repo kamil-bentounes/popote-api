@@ -408,6 +408,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   habitude_introuvable`, le même pour l'habitude d'une autre personne ; `409 habitude_obsolete` quand un aliment a été retiré
   ou a changé d'unité ou de poids, ou que ses valeurs portent l'habitude au-delà de 10 000 kcal ; `409 popote_au_repos` avec
   `back_at` quand Popote se repose, même pour une habitude obsolète.
+- **Le morceau d'« Aujourd'hui »** (le `TodayPatch` du plan : `MealPatch` dans `schemas/repas.py`, `ChorePatch` dans
+  `schemas/choses.py`) : une écriture du parcours rend, dans `patch`, les clés de `GET /me/today` qu'elle change, pour le jour et le
+  repas **courants** de l'horloge lue une fois (`server_now`), jamais pour la cible écrite : un repas noté ou annulé rend
+  `meal_row`, `journey`, `streak`, `chore`, `worlds.week`, `worlds.fridge` ; une chose réglée ou un « Jeté » annulé, `chore` et
+  `worlds.fridge`. Le front remplace ces clés dans sa dernière lecture, sans relire. `outcome` n'accompagne que la réponse
+  réussie qui le décrit ; un `409` qui porte l'état à jour le rend dans `today`, le même morceau sans `outcome`, pour que le front
+  le fusionne et propose de nouveau. Le morceau n'a pas d'`ETag` : la lecture suivante de `GET /me/today` rend un autre `ETag`, celui-ci
+  étant l'empreinte du contenu. Toutes ces routes ont la session pour dépendance, donc le débit par personne (§ 3.6) : `GET /me/today`
+  relu chaque minute par deux appareils reste loin de 120 lectures par minute. Portée, clé naturelle et cible : `docs/securite.md`,
+  § 4.36.
 - **Plus de réinitialisation du mot de passe** (0.4bis S3) : `POST /api/v1/password-resets` est retirée (`401` sans session, comme toute route inconnue) ; le code par mail la remplace (S5, S7). L'interface d'envoi des mails : `docs/securite.md` § 4.12.
 - **Supprimer son compte** (`DELETE /api/v1/me`, 0.4 T14b) : `204` + cookie vidé ; `403 reauthentification_requise` (réauth de plus de 5 minutes) ; `401` ; `503 suppression_incomplete` (données et sessions effacées, compte Auth resté sans aucun accès et supprimé ensuite par `POST /internal/accounts/deletions`, S14) avec cookie vidé. Depuis 0.4ter F6, la personne restée dans le foyer en devient responsable et reçoit le mail « départ de l'autre » après la réponse (après un `503`, par la tâche quotidienne ; `docs/securite.md` § 4.35). **Exemption d'`Idempotency-Key` écrite** : la table d'idempotence référence le profil, que la route efface (enregistrer la réponse violerait la clé étrangère) ; la route est de toute façon rejouable (l'effacement est idempotent sans profil) et un second `DELETE` avec le même cookie rend `401`. Détail : `docs/securite.md` § 4.11.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
