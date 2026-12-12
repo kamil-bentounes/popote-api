@@ -69,6 +69,9 @@ Tests d'intégration sous `-n 4` (essai du 12/12) : 5,1 minutes au lieu de 8,5, 
 comptent des lignes de toute la base (départs, mails sortants, plafond de défis vivants) et voient celles des
 autres processus. Ils restent en série tant qu'ils ne sont pas rendus sûrs en parallèle.
 
+Le soir du 12/12, `base` dure de 22 à 24 minutes sur une demande prête, dont 17 à 18 pour les tests
+d'intégration (1012 à 1082 s) : son délai passe de 25 à 40 minutes, après deux runs coupés au délai (#423, #389).
+
 `base` ne dépend pas de `python` : un job qui en attend un autre n'entre dans la file qu'à sa fin, et la file
 dure plus que `python` (mesuré : `base` est entré dans la file 36 minutes après le reste du run).
 
