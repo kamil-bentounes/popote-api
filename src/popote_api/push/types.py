@@ -1,5 +1,6 @@
 """Le registre des notifications : tout ce qui est propre à un type. Un type de plus, une entrée de plus."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final, Literal
@@ -55,3 +56,9 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         une_par_jour=False,
     ),
 }
+
+
+def mondes_reglables(definitions: Iterable[DefinitionDePush]) -> list[Monde]:
+    """Les mondes qui gouvernent au moins un type, dans l'ordre des mondes : seuls ceux-là se règlent."""
+    gouvernes = {definition.monde for definition in definitions}
+    return [monde for monde in Monde if monde in gouvernes]
