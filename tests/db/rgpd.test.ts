@@ -80,6 +80,8 @@ describe('RGPD', () => {
       // Ce que le foyer garde de ses recettes (0261)
       recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
       household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
+      // La session de cuisine (0330) ; ses recettes, cuisiniers et appareils la suivent sous leurs propres clés.
+      cook_session: 'cook_sessions',
     }
 
     const oubliees = (tables as { table_name: string }[])
