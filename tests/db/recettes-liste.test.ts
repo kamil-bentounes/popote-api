@@ -19,8 +19,8 @@ type Recipe = {
   nutrition?: { kcal: number; protein: number; margin?: number }; ingredients?: Ingredient[]
 }
 
-let sam: Actor
-let lea: Actor
+let cook: Actor
+let partner: Actor
 let neighbour: Actor
 let owner: pg.Client
 const recipes: string[] = []
@@ -127,11 +127,12 @@ async function allPages(actor: Actor, options: { query?: string; filters?: strin
 }
 
 beforeAll(async () => {
-  sam = await makeActor('sam-liste-0331')
-  lea = await makeActor('lea-liste-0331')
+  cook = await makeActor('cook-liste-0331')
+  partner = await makeActor('partner-liste-0331')
   neighbour = await makeActor('voisin-liste-0331')
-  const { error } = await admin().from('user_profile').update({ household_id: sam.householdId }).eq('id', lea.userId)
-  expect(error, 'Léa doit rejoindre le foyer de Sam').toBeNull()
+  const { error } = await admin().from('user_profile')
+    .update({ household_id: cook.householdId }).eq('id', partner.userId)
+  expect(error, 'le conjoint doit rejoindre le foyer').toBeNull()
   owner = await connexion()
   food = {
     cream: await addFood('Crème de banc'), leek: await addFood('Poireau de banc'),
@@ -146,10 +147,10 @@ afterAll(async () => {
   const check = (what: string, error: { message: string } | null) => {
     if (error) throw new Error(`le banc n’a pas rendu ${what} : ${error.message}`)
   }
-  for (const actor of [sam, lea, neighbour])
+  for (const actor of [cook, partner, neighbour])
     check(`le compte ${actor.email}`, (await admin().auth.admin.deleteUser(actor.userId)).error)
   check('les foyers', (await admin().from('household').delete()
-    .in('id', [sam.householdId, lea.householdId, neighbour.householdId])).error)
+    .in('id', [cook.householdId, partner.householdId, neighbour.householdId])).error)
   await owner.end()
 })
 
@@ -157,10 +158,10 @@ describe('ce que le foyer voit', () => {
   it("le catalogue et les recettes du foyer, jamais celles d'un autre foyer, même publiques", async () => {
     const word = token()
     const catalogue = await addRecipe({ title: `Catalogue ${word}` })
-    const ours = await addRecipe({ title: `Nôtre ${word}`, owner: sam.householdId })
+    const ours = await addRecipe({ title: `Nôtre ${word}`, owner: cook.householdId })
     await addRecipe({ title: `Voisine ${word}`, owner: neighbour.householdId, visibility: 'publique' })
 
-    const rows = await list(lea, { query: word })
+    const rows = await list(partner, { query: word })
     expect(new Set(rows.map(row => row.id))).toEqual(new Set([catalogue, ours]))
     expect(rows.find(row => row.id === ours)).toMatchObject({ own: true, origin: 'manuelle' })
     expect(rows.find(row => row.id === catalogue)).toMatchObject({ own: false, origin: 'importee' })
@@ -169,24 +170,24 @@ describe('ce que le foyer voit', () => {
   it('une recette du catalogue remplacée par la copie du foyer ne paraît que par sa copie', async () => {
     const word = token()
     const catalogue = await addRecipe({ title: `Remplacée ${word}` })
-    const copy = await addRecipe({ title: `Remplacée ${word}`, owner: sam.householdId })
+    const copy = await addRecipe({ title: `Remplacée ${word}`, owner: cook.householdId })
     await owner.query(
       `insert into public.household_recipe_override (household_id, catalogue_recipe_id, recipe_id) values ($1, $2, $3)`,
-      [sam.householdId, catalogue, copy])
+      [cook.householdId, catalogue, copy])
 
-    expect((await list(sam, { query: word })).map(row => row.id)).toEqual([copy])
+    expect((await list(cook, { query: word })).map(row => row.id)).toEqual([copy])
     expect((await list(neighbour, { query: word })).map(row => row.id)).toEqual([catalogue])
   })
 
   it('« Plus jamais » sort de la liste, sauf par « Mes recettes »', async () => {
     const word = token()
     const refusedCatalogue = await addRecipe({ title: `Refusée ${word}` })
-    const refusedOurs = await addRecipe({ title: `Refusée aussi ${word}`, owner: sam.householdId })
-    await prefer(sam, refusedCatalogue, 'never')
-    await prefer(sam, refusedOurs, 'never')
+    const refusedOurs = await addRecipe({ title: `Refusée aussi ${word}`, owner: cook.householdId })
+    await prefer(cook, refusedCatalogue, 'never')
+    await prefer(cook, refusedOurs, 'never')
 
-    expect(await list(sam, { query: word })).toEqual([])
-    expect((await list(sam, { query: word, filters: ['mine'] })).map(row => row.id)).toEqual([refusedOurs])
+    expect(await list(cook, { query: word })).toEqual([])
+    expect((await list(cook, { query: word, filters: ['mine'] })).map(row => row.id)).toEqual([refusedOurs])
     expect(await list(neighbour, { query: word })).toHaveLength(1)
   })
 
@@ -194,7 +195,7 @@ describe('ce que le foyer voit', () => {
     const word = token()
     await addRecipe({ title: `Valeurs ${word}`, time: 15, freezable: true, nutrition: { kcal: 480, protein: 36 } })
     await addRecipe({ title: `Sans valeurs ${word}` })
-    const rows = await list(sam, { query: word })
+    const rows = await list(cook, { query: word })
     expect(rows.find(row => row.title === `Valeurs ${word}`))
       .toMatchObject({ active_time_min: 15, kcal: 480, protein_g: 36, freezable: true, missing_count: null })
     expect(rows.find(row => row.title === `Sans valeurs ${word}`)).toMatchObject({ kcal: null, protein_g: null })
@@ -210,10 +211,10 @@ describe('la recherche', () => {
     })
     await addRecipe({ title: `Poêlée ${word}`, ingredients: [{ text: '2 poireaux', food: food.leek }] })
 
-    expect(new Set((await list(sam, { query: `creme ${word.toUpperCase()}` })).map(row => row.id)))
+    expect(new Set((await list(cook, { query: `creme ${word.toUpperCase()}` })).map(row => row.id)))
       .toEqual(new Set([title, ingredient]))
-    expect((await list(sam, { query: `brulee  ${word}` })).map(row => row.id)).toEqual([title])
-    expect(await list(sam, { query: `creme poireau ${word}` })).toEqual([])
+    expect((await list(cook, { query: `brulee  ${word}` })).map(row => row.id)).toEqual([title])
+    expect(await list(cook, { query: `creme poireau ${word}` })).toEqual([])
   })
 
   it('la pertinence : le nombre de mots trouvés dans le titre, puis le titre, puis l’identifiant', async () => {
@@ -224,7 +225,7 @@ describe('la recherche', () => {
     const inIngredient = await addRecipe({
       title: `Albatros ${word}`, ingredients: [{ text: 'un gratin tout prêt', food: food.egg }],
     })
-    const rows = await list(sam, { query: `gratin ${word}` })
+    const rows = await list(cook, { query: `gratin ${word}` })
     expect(rows.map(row => row.id)).toEqual([...inTitle.sort(), inIngredient])
     expect(rows[0].sort_key).toEqual({ relevance: 2, title: `Zèbre gratin ${word}`, id: rows[0].id })
   })
@@ -236,7 +237,7 @@ describe('les filtres', () => {
     await addRecipe({ title: `Vingt ${word}`, time: 20 })
     await addRecipe({ title: `Vingt et une ${word}`, time: 21 })
     await addRecipe({ title: `Inconnue ${word}`, time: null })
-    expect(titles(await list(sam, { query: word, filters: ['quick'] }))).toEqual([`Vingt ${word}`])
+    expect(titles(await list(cook, { query: word, filters: ['quick'] }))).toEqual([`Vingt ${word}`])
   })
 
   it('« Protéiné » : au moins 30 g par part, sur la borne basse', async () => {
@@ -244,7 +245,7 @@ describe('les filtres', () => {
     await addRecipe({ title: `Juste ${word}`, nutrition: { kcal: 500, protein: 33, margin: 3 } })
     await addRecipe({ title: `Presque ${word}`, nutrition: { kcal: 500, protein: 32, margin: 3 } })
     await addRecipe({ title: `Inconnue ${word}` })
-    expect(titles(await list(sam, { query: word, filters: ['protein'] }))).toEqual([`Juste ${word}`])
+    expect(titles(await list(cook, { query: word, filters: ['protein'] }))).toEqual([`Juste ${word}`])
   })
 
   it('« Se congèle » : oui seulement, jamais « on ne sait pas »', async () => {
@@ -252,15 +253,15 @@ describe('les filtres', () => {
     await addRecipe({ title: `Oui ${word}`, freezable: true })
     await addRecipe({ title: `Non ${word}`, freezable: false })
     await addRecipe({ title: `Peut-être ${word}`, freezable: null })
-    expect(titles(await list(sam, { query: word, filters: ['freezable'] }))).toEqual([`Oui ${word}`])
+    expect(titles(await list(cook, { query: word, filters: ['freezable'] }))).toEqual([`Oui ${word}`])
   })
 
   it('« On aime » : les recettes aimées du foyer', async () => {
     const word = token()
     const liked = await addRecipe({ title: `Aimée ${word}` })
     await addRecipe({ title: `Neutre ${word}` })
-    await prefer(sam, liked, 'like')
-    expect(titles(await list(lea, { query: word, filters: ['liked'] }))).toEqual([`Aimée ${word}`])
+    await prefer(cook, liked, 'like')
+    expect(titles(await list(partner, { query: word, filters: ['liked'] }))).toEqual([`Aimée ${word}`])
     expect(await list(neighbour, { query: word, filters: ['liked'] })).toEqual([])
   })
 
@@ -272,15 +273,15 @@ describe('les filtres', () => {
     const neighbourCooked = await addRecipe({ title: `Cuisinée chez le voisin ${word}` })
     const oldApp = await addRecipe({ title: `Barquette ${word}` })
     const manual = await addRecipe({ title: `Barquette à la main ${word}` })
-    await cookedIn(sam, 'stored', [stored], [dropped])
-    await cookedIn(sam, 'cooking', [stillCooking])
+    await cookedIn(cook, 'stored', [stored], [dropped])
+    await cookedIn(cook, 'cooking', [stillCooking])
     await owner.query(`update public.cook_session set state = 'stopped' where household_id = $1 and state = 'cooking'`,
-      [sam.householdId])
+      [cook.householdId])
     await cookedIn(neighbour, 'stored', [neighbourCooked])
-    await portion(sam, oldApp, 'session')
-    await portion(sam, manual, 'manuel')
+    await portion(cook, oldApp, 'session')
+    await portion(cook, manual, 'manuel')
 
-    expect(new Set(titles(await list(sam, { query: word, filters: ['never_cooked'] })))).toEqual(new Set([
+    expect(new Set(titles(await list(cook, { query: word, filters: ['never_cooked'] })))).toEqual(new Set([
       `Retirée du menu ${word}`, `En cuisine ${word}`, `Cuisinée chez le voisin ${word}`,
       `Barquette à la main ${word}`,
     ]))
@@ -289,8 +290,8 @@ describe('les filtres', () => {
   it('« Mes recettes » : celles du foyer seulement', async () => {
     const word = token()
     await addRecipe({ title: `Catalogue ${word}` })
-    await addRecipe({ title: `Nôtre ${word}`, owner: sam.householdId })
-    expect(titles(await list(sam, { query: word, filters: ['mine'] }))).toEqual([`Nôtre ${word}`])
+    await addRecipe({ title: `Nôtre ${word}`, owner: cook.householdId })
+    expect(titles(await list(cook, { query: word, filters: ['mine'] }))).toEqual([`Nôtre ${word}`])
   })
 
   it('les filtres se cumulent', async () => {
@@ -298,7 +299,7 @@ describe('les filtres', () => {
     await addRecipe({ title: `Les deux ${word}`, time: 10, freezable: true })
     await addRecipe({ title: `Rapide seulement ${word}`, time: 10, freezable: false })
     await addRecipe({ title: `Congelable seulement ${word}`, time: 40, freezable: true })
-    expect(titles(await list(sam, { query: word, filters: ['quick', 'freezable'] }))).toEqual([`Les deux ${word}`])
+    expect(titles(await list(cook, { query: word, filters: ['quick', 'freezable'] }))).toEqual([`Les deux ${word}`])
   })
 })
 
@@ -393,7 +394,7 @@ describe("l'ordre et le curseur", () => {
     const word = token()
     const ids: string[] = []
     for (let index = 0; index < 50; index++) ids.push(await addRecipe({ title: `Pareille ${word}`, time: 20 }))
-    const seen = await allPages(sam, { query: word }, 7)
+    const seen = await allPages(cook, { query: word }, 7)
     expect(seen.map(row => row.id)).toEqual([...ids].sort())
   })
 
@@ -401,21 +402,21 @@ describe("l'ordre et le curseur", () => {
     const word = token()
     const titled = (letter: string) => `Page ${word} ${letter}`
     for (const letter of ['b', 'd', 'f', 'h', 'j', 'l']) await addRecipe({ title: titled(letter) })
-    const first = await list(sam, { query: word, limit: 3 })
+    const first = await list(cook, { query: word, limit: 3 })
     expect(first.map(row => row.title)).toEqual(['b', 'd', 'f'].map(titled))
     expect(first.at(-1)!.has_more).toBe(true)
 
     await addRecipe({ title: titled('c') })
     await addRecipe({ title: titled('i') })
-    const second = await list(sam, { query: word, after: first.at(-1)!.sort_key, limit: 3 })
+    const second = await list(cook, { query: word, after: first.at(-1)!.sort_key, limit: 3 })
     expect(second.map(row => row.title)).toEqual(['h', 'i', 'j'].map(titled))
-    const third = await list(sam, { query: word, after: second.at(-1)!.sort_key, limit: 3 })
+    const third = await list(cook, { query: word, after: second.at(-1)!.sort_key, limit: 3 })
     expect(third.map(row => row.title)).toEqual([titled('l')])
     expect(third[0].has_more).toBe(false)
   })
 
   it('sans résultat : une liste vide', async () => {
-    expect(await list(sam, { query: token() })).toEqual([])
+    expect(await list(cook, { query: token() })).toEqual([])
   })
 })
 
@@ -434,7 +435,7 @@ describe('les paramètres', () => {
     ['un curseur mal typé', { p_after: { bucket: 'zéro', untimed: false, time: 1, title: 'a',
       id: '00000000-0000-0000-0000-000000000000' } }],
   ])('%s est refusé (22023)', async (_case, parameters) => {
-    expect(await failure(sam, parameters)).toBe('22023')
+    expect(await failure(cook, parameters)).toBe('22023')
   })
 
   it("une recherche faite d'espaces lit comme sans recherche", async () => {
