@@ -1662,6 +1662,7 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Les secrets.** Adresse, `p256dh` et `auth` ne sortent d'aucune réponse, d'aucun journal et d'aucun `422` (le message cite le chemin du champ, jamais la valeur ; `repr=False` sur les champs). Les clés se lisent sous leur seule écriture base64url (bits de bourrage nuls, longueur bornée avant décodage) ; `p256dh` est un point de la courbe P-256. La table d'idempotence garde l'empreinte SHA-256 du corps (adresse et clés comprises) 24 h : elle est à haute entropie et non rejouable, comme celle des autres routes.
 - **La configuration.** Les clés VAPID vont par paire, la publique doit être celle de la privée, le sujet est un `mailto:` ou un `https://` ; les contrôles sont par champ pour que `ValidationError.errors()` ne rende jamais la clé privée. `push_hotes_de_test` n'existe qu'en local, `127.0.0.1:port` seulement.
 - **Limites.** Un abonnement par session, cinq par personne ; une adresse reprise par une autre personne exige le même triplet (adresse, `p256dh`, `auth`) : sans preuve de possession, `409 abonnement_push_conflit`.
+- **L'essai** (N7b, `POST …/{id}/test-notifications`). Il ne vise que l'abonnement nommé, et seulement s'il est à la personne de la session (`auth.uid()` dans `met_en_file_mon_essai_push`, sinon `404`) : il ne peut pas servir à inonder l'appareil d'un autre. Cinq par heure et par personne, comptés dans `push_essai`, table à part qui survit au retrait de l'abonnement : se désabonner puis se réabonner ne rend pas le quota. Un essai n'est compté que s'il entre vraiment en file, et jamais quand le serveur ne peut pas envoyer (`503`, même critère que la passe). La passe part après la réponse (`push/lancement.py`) : aucune de ses erreurs ne change la réponse, le journal n'en dit que le type, et la ligne restée en file part au réveil suivant (§ 4.38).
 
 
 ### 4.29 Le départ du foyer, la base : la ligne de départ et la copie (0.4ter F3a, migration 0184)
@@ -1930,7 +1931,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien du jeton n'est gardé.** Il voyage dans le corps (`repr=False`), jamais dans l'adresse ; ni lui ni son empreinte
   n'entrent dans un journal, dans `mail_outbox`, `security_event` ou `login_throttle` (seul le HMAC du poivre y est).
 
-### 4.38 La passe d'envoi push et sa route interne (notifications N5a et N5b ; code : `push/passe.py`, `infra/push_file.py`, `api/internes_push.py`)
+### 4.38 La passe d'envoi push et sa route interne (notifications N5a et N5b ; code : `push/passe.py`, `infra/push_file.py`, `push/lancement.py`, `api/internes_push.py`)
 
 - **Hors transaction.** Chaque ligne est prise par une transaction courte, validée avant l'appel au service de push ; l'envoi ne tient ni verrou ni connexion. La file n'est lisible que par des fonctions `security definer` réservées à `popote_api` nu (`base.connexion()`, liste fermée de `test_architecture.py`).
 - **Au moins une fois, jamais en boucle.** Une ligne coupée avant son envoi est rendue ; coupée pendant, elle est classée `retry` (l'essai est consommé) ; un processus tué la laisse reprendre après `claimed_until` (2 minutes). La prise abandonne une ligne dont l'échéance est passée, ou prise douze fois.
@@ -1974,3 +1975,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`) ; `private.efface_les_donnees_reglages(p_person)` supprime ses lignes
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
+
+### 4.44 Les fonctions d'un type de notification, exécutées par nom (Foyer et réglages G12, migration 0297)
+
+- **Un nom inscrit, jamais un nom reçu** : `push_condition_vraie` et `push_parametres` exécutent par `execute format('select %s($1, $2)')`
+  le nom rangé dans `private.push_registre_sql` pour le type de la ligne ; elles ne reçoivent que l'identifiant de la ligne. Le registre
+  n'est lisible ni modifiable par aucun rôle applicatif (RLS forcée, aucun droit) : seules les migrations l'écrivent.
+- **Validé et canonique à l'inscription** : le déclencheur résout le nom avec un chemin de recherche vide (un nom sans schéma n'est pas
+  résolu), exige une fonction de `private`, de signature `(uuid, text)`, qui rend `boolean` (condition) ou `jsonb` (paramètres), et range
+  la forme de `regproc` (identifiants cités) ; un nom mal formé, une injection comprise, est refusé (`invalid_parameter_value`).
+- **Aucun contenu stocké, trois clés bornées** : les paramètres sont calculés à l'envoi ; toute autre clé que `prenom`, `plat`, `jours`
+  (un montant, un libellé de banque) est retirée ; les contrôles et les caractères invisibles (largeur nulle, sens de lecture) sont
+  retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
+- **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
+  avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).

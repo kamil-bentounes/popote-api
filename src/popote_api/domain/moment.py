@@ -5,9 +5,11 @@ Le jour est celui de Paris ; le repas affiché est le midi jusqu'à 15 h, le soi
 Ces heures sont provisoires (point C2 de la spec) : elles ne vivent qu'ici.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Literal
+from types import MappingProxyType
+from typing import Final, Literal
 
 from popote_api.formats import PARIS
 
@@ -16,6 +18,9 @@ SALUTATION_JOUR = (5, 18)
 
 Repas = Literal["lunch", "dinner"]
 Salutation = Literal["daytime", "evening"]
+
+# Le code du repas dans la base (`meal_slot.meal`) ; le miroir de `private.repas_de_la_base` (0232).
+REPAS_BASE: Final[Mapping[Repas, str]] = MappingProxyType({"lunch": "dejeuner", "dinner": "diner"})
 
 
 @dataclass(frozen=True)

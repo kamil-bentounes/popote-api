@@ -1,9 +1,10 @@
-"""L'état des mondes de l'écran « Aujourd'hui » (0232) : ce que la composition attend des fournisseurs.
+"""L'état des mondes de l'écran « Aujourd'hui » (0232, 0233) : ce que la composition attend des fournisseurs.
 
-`public.aujourdhui_etat` (A5) les appelle tous avec la même signature ; un monde change de règles en
-remplaçant sa fonction, jamais l'écran : ce test fige la signature, la forme et la volatilité. Les seuils
-du frigo sont provisoires (C5) et ne vivent que dans `private.seuils_du_frigo()` : un fournisseur qui en
-écrirait un en dur échapperait au parcours du frigo qui les reprendra.
+`public.aujourdhui_etat` les appelle tous avec la même signature ; un monde change de règles en remplaçant
+sa fonction, jamais l'écran : ce test fige la signature, la forme et la volatilité. Les seuils du frigo
+sont provisoires (C5) et ne vivent que dans `private.seuils_du_frigo()` : un fournisseur qui en écrirait
+un en dur échapperait au parcours du frigo qui les reprendra. Le plan IA remplacera le corps de
+`private.disponibilite_de_popote`, jamais sa signature : ce test la fige aussi.
 """
 
 from datetime import timedelta
@@ -14,7 +15,12 @@ from _fabrique import Fabrique
 pytestmark = pytest.mark.integration
 
 SIGNATURE_DES_FOURNISSEURS = "(uuid, uuid, timestamp with time zone, date, text)"
-FOURNISSEURS = ("private.etat_monde_semaine", "private.etat_monde_frigo", "private.chose_a_faire")
+FOURNISSEURS = (
+    "private.etat_monde_semaine",
+    "private.etat_monde_frigo",
+    "private.etat_monde_cuisine",
+    "private.chose_a_faire",
+)
 LECTEURS_DU_FRIGO = ("private.parts_du_frigo", "private.etat_monde_frigo", "private.chose_a_faire")
 
 
@@ -57,9 +63,47 @@ def test_un_lecteur_du_frigo_n_ecrit_aucun_seuil_en_dur(lecteur: str, fabrique: 
 
 
 @pytest.mark.parametrize(
-    "fonction", ["private.repas_de_l_api(text)", "private.repas_de_la_base(text)", "private.nom_court(text)"]
+    "fonction",
+    [
+        "private.repas_de_l_api(text)",
+        "private.repas_de_la_base(text)",
+        "private.nom_court(text)",
+        "private.etats_de_session_en_cours()",
+    ],
 )
 def test_les_conversions_sont_immuables(fonction: str, fabrique: Fabrique) -> None:
     assert fabrique.admin.execute(
         "select provolatile, proparallel from pg_proc where oid = %s::regprocedure", (fonction,)
     ).fetchone() == ("i", "s")
+
+
+@pytest.mark.parametrize("fonction", ["private.disponibilite_de_popote", "private.popote_disponible"])
+def test_la_disponibilite_de_popote_a_la_signature_figee_par_l_interface_avec_le_plan_ia(
+    fonction: str, fabrique: Fabrique
+) -> None:
+    assert fabrique.admin.execute(
+        "select pronargs, pg_get_function_identity_arguments(oid), pg_get_function_result(oid), prosecdef,"
+        " provolatile from pg_proc where oid = %s::regprocedure",
+        (fonction + "(uuid, timestamp with time zone)",),
+    ).fetchone() == (
+        2,
+        "p_household uuid, p_now timestamp with time zone",
+        "TABLE(available boolean, back_at timestamp with time zone)",
+        False,
+        "s",
+    )
+
+
+def test_l_ecran_entier_se_lit_avec_les_droits_de_son_proprietaire_et_se_borne_lui_meme(
+    fabrique: Fabrique,
+) -> None:
+    assert fabrique.admin.execute(
+        "select pg_get_function_identity_arguments(oid), pg_get_function_result(oid), prosecdef, provolatile,"
+        " proconfig from pg_proc where oid = 'public.aujourdhui_etat(date, text)'::regprocedure"
+    ).fetchone() == (
+        "p_day date, p_meal text",
+        "jsonb",
+        True,
+        "s",
+        ["search_path=public, pg_temp"],
+    )
