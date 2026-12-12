@@ -29,6 +29,21 @@ les déclencheurs ; `version` monte d'un à chaque changement de la ligne, jamai
 écrite par un client ; `reservation_seq` monte quand la part est posée sur une
 case ou la quitte. `expires_at` reste celui de l'ancienne appli.
 
+Depuis 0271, une case (`meal_slot`) porte sa `version`, qui ne monte que si la
+ligne change ; `extras_seq` monte quand un de ses extras est posé, changé, retiré
+ou déplacé (un extra déplacé fait monter ses deux cases). `away` (« pas là ») est
+une prévision, jamais une note, et `catchup_skipped` éteint la carte de
+rattrapage : l'une et l'autre retombent à faux dès que la part ou l'état
+changent. `set_by` dit qui a posé la case. Six tables neuves, lues par leur
+propriétaire et écrites seulement par fonction (RLS forcée, `select` seul pour
+`authenticated`) : `meal_fill_setting` (les repas qu'une personne remplit),
+`placement_state` (la bascule des parts « neuves », par foyer), `week_operation`
+(l'unité du rejeu : un identifiant client et l'empreinte du contenu),
+`part_fate_pending` (« Et ta part ? » en attente, au foyer), `day_not_noted`
+(« Je ne note pas ce jour », à la personne) et `portion_taken_notice` (« Sam a
+mangé ta part », à celui qui perd son repas). `export_my_data` les rend toutes,
+sans l'empreinte.
+
 `recipe_nutrition` fait exception à la traçabilité : elle n'a ni
 `edited_by_household_id` ni garde de classe B, donc une correction des macros du
 catalogue mutualisé y reste anonyme (0039).
@@ -75,6 +90,13 @@ catalogue pour ce foyer ; une copie ne remplace qu'une recette) ;
 `household_container_weight` (le poids d'un contenant, `pot` · `box` · `can` · `bag` ·
 `pack` · `bottle` · `jar`, par aliment, de 0 exclu à 5 kg) ; `cook_quota` (le compteur du
 mois par sorte de lecture, `read` · `invent` · `ticket`). Les quatre sont dans l'export.
+
+Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
+fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
+dit, par aliment, de 0 exclu à 5 kg ; une seule réponse suffit, à côté de
+`household_unit_weight`, que la pesée réécrit) ; `household_term_food` (l'aliment que le
+foyer a choisi pour un mot, rangé sous `nom_comparable`, 80 caractères au plus). Les
+deux sont dans l'export.
 | **C — foyer** | RLS stricte, trois formes de prédicat. | `household`, `user_profile`, `nutrition_target`, `invitation`, `llm_usage`, `foyer_ami`, `session_convive` + les 18 tables du lot 1 et les 6 des lots 0c et 5 (ci-dessous) |
 
 Deux tables ouvrent une brèche *nommée* dans la classe C, et une seule à la fois :
@@ -170,12 +192,15 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tg_shopping_check` / `tg_shopping_check_apres` | Cocher = rang + ordre des rayons appris + entrée à l'inventaire + habitude retenue. **En base**, parce que deux téléphones cochent la même liste. Pas d’entrée à l’inventaire pour le non-alimentaire : rayons Entretien et Hygiène (0117) ; « Autre », rayon par défaut des libellés inconnus, se range. Pas de fusion avec une ligne de stock existante : décocher défait exactement ce que cocher a fait, par `shopping_item_id`. |
 | `tg_session_task_duree` / `_mesure` | La durée réelle est mesurée entre « je prends » et « c'est fait », jamais demandée. Alimente `duration_observation`. |
 | `tg_meal_slot_consomme` | Une case passée à « mangé » consomme sa barquette. |
+| `private.tg_meal_slot_garde_neuf`, `private.tg_meal_slot_reservation`, `private.tg_meal_extra_version_de_la_case` | 0271, `SECURITY DEFINER` (l'ancienne appli écrit `meal_slot` et `meal_extra` en `authenticated`), fermés à tout rôle. Avant l'écriture d'une case : `away` et `catchup_skipped` retombent, `version` monte si la ligne change. Après : la part prise, lâchée, ou dont la case change d'état monte son `reservation_seq`, une fois par écriture. Un extra fait monter `extras_seq` et `version` de sa case, ou de ses deux cases s'il est déplacé. Ne lèvent jamais, ne prennent aucun verrou explicite : la part se met à jour sous la case, dans l'ordre de `tg_meal_slot_consomme`. |
 | `tables_de_foyer()` | Introspection, rôle de service. Ne liste que des `BASE TABLE` — sinon la vue `price_knowledge` réclamerait un export en plus de la table qu'elle lit. Sert au test qui empêche `export_my_data` de prendre du retard sur le schéma. |
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
 | `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
 | `cuisiner_prefere_une_recette(recipe, kind, version)` | 0261, `security definer`, `authenticated`. Pose « On aime » ou « Plus jamais » sur une recette du catalogue ou du foyer, ou la retire (`kind` nul) ; `set_by` est l'appelant. Rend `ok`, `version_perimee` (avec la sorte et la version courantes), `recette_introuvable` (une recette d'un autre foyer, même publique, répond comme une inconnue), `parametre_invalide` ou `aucun_foyer`. Redemander ce qui est déjà posé est un rejeu, avant la version. Sous le verrou du foyer. |
+| `cuisiner_apprend_un_contenant(food, container, grams)` · `cuisiner_dit_le_poids_d_une_piece(food, grams)` · `cuisiner_choisit_un_aliment(term, food)` | 0266, `security definer`, `authenticated`. Posent pour le foyer de l'appelant le poids d'un contenant (`household_container_weight`), le poids d'une pièce (`household_declared_weight`) ou l'aliment d'un mot (`household_term_food`, le mot rendu sous sa forme rangée) ; redire une valeur la corrige. Rendent `ok`, `aliment_introuvable`, `parametre_invalide` (une contrainte de la table refuse la ligne) ou `aucun_foyer`. |
+| `private.poids_de_piece(food, household)` | 0266, `stable`, exécutable par aucun rôle de l'application. Ce que pèse une pièce pour un foyer : le poids dit, sinon le poids appris par les pesées une fois actif, sinon la référence (`unit_weight`), sinon nul. |
 | `recettes_faisables()` | `STABLE`, `SECURITY INVOKER`, ids **triés** (`order by r.id`). Les recettes planifiables dont tous les ingrédients reconnus sont au placard du foyer, et qui en ont au moins un. La RLS de `recipe` et de `stock_item` s'applique telle quelle. `authenticated` seul (`revoke … from public, anon`). Voir [`api.md`](api.md) |
 | `tg_receipt_line_apprend` | `AFTER INSERT` sur `receipt_line` : apprend le prix (ramené au kilo ou au litre, **médiane mobile**) et reporte `paid_price_eur`. ⚠️ `SECURITY DEFINER`, donc il **vérifie lui-même** le foyer de l'article et du magasin — la RLS ne le protège pas. |
 | `tg_pesee_apprend` | `AFTER INSERT/UPDATE/DELETE` sur `weighing` : rejette les aberrantes hors `[0,4× ; 2,5×]` la référence, retient la **médiane**, active à 3 observations (5 sans référence). Repart des observations à chaque fois — une médiane incrémentale serait fausse dès la première suppression. |
@@ -283,6 +308,11 @@ Idempotent : rejouable sans effet de bord, tout passe par des `upsert`.
 **Attribution obligatoire** : ANSES-CIQUAL, Licence Ouverte Etalab.
 La conversion du `.xls` d'origine est un geste ponctuel — `scripts/ciqual-to-json.py`,
 à rejouer seulement si l'ANSES publie une nouvelle table.
+
+**0263 (Cuisiner R9d) : chercher un aliment sans ses accents.** Index GIN `food_name_comparable_search` sur
+`to_tsvector('french', public.nom_comparable(name))`, l'expression que cherche `GET /api/v1/food-references` ;
+l'index de 0002 (`to_tsvector('french', name)`) garde les accents. Un index de plus : compatible avec l'appli
+en ligne. Retour arrière : `drop index public.food_name_comparable_search;`.
 
 ## Un piège à ne pas réintroduire
 
@@ -490,6 +520,8 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 
 **0253 (0.4ter F10a) : télécharger ses données.** Une fonction par section de l'export, `security definer`, cadrée sur `auth.uid()` (`invalid_authorization_specification` sans personne), `execute` à `authenticated` seul et sous la connexion de l'API seule (`session_user = 'popote_api'`, sinon `insufficient_privilege` : pas par PostgREST) : `mon_export_donnees(source, cle, limite)` (avec un profil `export_de_la_personne`, clée par table et empreinte de la clé primaire ; sans profil la copie du départ, clée par `seq`), `mon_export_sessions`, `mon_export_cles`, `mon_export_mails` (clé `(created_at, id)`), `mon_export_evenements` (clé `id`), `mon_export_sortie()`, `mon_export_compte()`, `mon_export_index()` (les comptes). Une page vaut de 1 à 501 lignes (`invalid_parameter_value`). Jamais une empreinte, une clé publique, les paramètres d'un mail ni la donnée d'une autre personne. Aides `private.qui_exporte`, `limite_d_export`, `cle_d_export`, `mes_donnees`, fermées à tout rôle. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.36.
 
+**0290 (Foyer et réglages G0a, GM0) : `private` ouvert, le registre de l'effacement.** `usage` sur `private` à `authenticated` et `popote_internal` (une fonction `security invoker` des réglages appelle une fonction de `private` avec les droits de son appelant ; le script du propriétaire passe par `popote_internal`) ; chaque fonction de `private` garde son `revoke execute` (`tests/integration/test_surface.py`). `private.efface_registre (tab regclass, col name)`, clé primaire `(tab, col)`, aucun droit : les colonnes `uuid` de personne dont les lignes partent avec le compte ; une migration y inscrit sa table par `private.inscrit_a_efface(table, colonne)` (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`). `private.efface_les_donnees_reglages(p_person)` supprime les lignes de la personne dans chaque colonne inscrite ; `private.efface_le_compte` l'appelle quand elle existe, même si la suppression du compte Auth échoue ensuite (E-A6). Objets neufs : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.39.
+
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
 `login_session.opened_with_credential` (uuid, nulle, **sans clé étrangère** : supprimer une clé ferme ses sessions, S10 ; index partiel). `webauthn_challenge` : `person_id` et
@@ -577,3 +609,24 @@ Trois lectures dans `private`, que seul leur propriétaire exécute (la composit
 `journee_de` et `serie_de` ne rendent **aucune ligne** pour une autre personne que `auth.uid()` ni sans personne connectée, et
 ne lisent que le foyer courant (comme la RLS de l'ancienne appli). Le filtre est écrit dans la fonction : la composition les
 appelle en propriétaire, qui passe outre la RLS. Retour arrière : en tête de la migration.
+
+## L'état des mondes : la semaine, le frigo et la chose à faire (migration 0232, parcours « Aujourd'hui » A5a)
+
+Des lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, 0233). Les mondes partagent la
+signature `(p_person, p_household, p_now, p_day, p_meal)` et rendent un `jsonb` de codes et de nombres : un monde change de
+règles en remplaçant sa fonction (`create or replace`, même signature), jamais l'écran. Le Budget a déjà la sienne (0169).
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `repas_de_l_api(p_meal)`, `repas_de_la_base(p_meal)` | La seule conversion SQL des repas : `dejeuner` ↔ `lunch`, `diner` ↔ `dinner` ; nul pour le petit-déjeuner, la collation ou un code inconnu. |
+| `nom_court(p_label)` | Le nom court d'un plat, la règle `nomCourt` de l'ancienne appli à l'identique (« Lasagnes aux légumes » → « Lasagnes légumes »). |
+| `seuils_du_frigo()` | Les seuils **provisoires** (C5) : sortir 24 h avant le repas, jeter une part décongelée dès son échéance. Aucune autre fonction ne les écrit. |
+| `parts_du_frigo(p_household, p_now, p_day)` | Les parts au frigo et au congélateur du foyer : le plat (la recette, ou le libellé sans recette), à jeter ou non, le premier repas prévu qui demande de la sortir. |
+| `etat_monde_semaine(…)` | `upcoming` et les deux prochains repas prévus du foyer avec barquette, strictement après celui du moment (`day`, `meal` de l'API, `short_name`) ; à deux plats pour un repas, celui que le plus de personnes mangent, puis le libellé ; sinon `nothing_planned`. |
+| `etat_monde_frigo(…)` | `state` (`empty`, `to_discard`, `to_take_out`, `ok`, dans cet ordre), `portions` (encore à manger, part sortie comprise, part à jeter exclue), `dishes`, `to_take_out`, `to_discard`, `single_dish` (`short_name`, `portions`) quand il n'y a qu'un plat. |
+| `chose_a_faire(…)` | La chose que la bulle propose, ou nul : `discard_thawed` (le plat dont des parts décongelées sont échues, `thawed_on` = le jour de Paris de la dernière décongélation écrite, sinon de la pose) avant toute autre chose, puis `take_out` (un plat à sortir pour le prochain repas, `for` = jour et repas). Ordre : priorité, échéance, identifiant de part ; 50 parts au plus. |
+
+Seuls le déjeuner et le dîner comptent. « À sortir » ne vise qu'un repas d'aujourd'hui ou plus tard : une case restée
+`prevu` un jour passé ne demande plus rien. Une part du frigo périmée sans avoir été décongelée n'est pas signalée (limite
+provisoire, que le parcours du frigo reprendra). Le foyer passé en paramètre borne chaque lecture. Retour arrière : en tête
+de la migration.
