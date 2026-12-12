@@ -68,15 +68,15 @@ async function comme<T = R>(sql: string, valeurs: unknown[], { at = MAINTENANT, 
 }
 
 type Part = { label?: string, location?: 'frigo' | 'congelateur', state?: string, due_on: string, foyer?: string,
-  dish?: string }
+  dish?: string, recipe?: string, cooked_on?: string }
 async function unePart({ label = 'Gratin dauphinois', location = 'frigo', state = 'au_frais', due_on,
-  foyer = sam.householdId, dish }: Part, client: pg.Client = c) {
+  foyer = sam.householdId, dish, recipe, cooked_on = '2026-11-14' }: Part, client: pg.Client = c) {
   const { rows: [p] } = await client.query(`insert into public.portion
       (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, location, state, frozen_at, due_on, cooked_on,
-       dish_id)
+       dish_id, recipe_id)
     values ($1, $2, 400, 480, 31, 4, 40, 20, $3, $4, case when $3 = 'congelateur' then timestamptz '2026-11-01T12:00Z' end,
-            $5, '2026-11-14', $6)
-    returning id, dish_id`, [foyer, label, location, state, due_on, dish ?? null])
+            $5, $7, $6, $8)
+    returning id, dish_id`, [foyer, label, location, state, due_on, dish ?? null, cooked_on, recipe ?? null])
   return p as { id: string, dish_id: string }
 }
 
@@ -96,9 +96,24 @@ async function choisies(ids: string[], client: pg.Client = c) {
 const jette = async (dish: string, parts: unknown, { op = randomUUID(), ...appel }: Appel & { op?: string } = {}) =>
   comme('select public.jette_des_parts($1, $2, $3) as r', [op, dish, JSON.stringify(parts)], appel)
 const annule = (geste: string, appel: Appel = {}) => comme('select public.annule_un_geste($1) as r', [geste], appel)
+const sors = async (dish: string, parts: unknown, { op = randomUUID(), ...appel }: Appel & { op?: string } = {}) =>
+  comme('select public.sort_des_parts($1, $2, $3) as r', [op, dish, JSON.stringify(parts)], appel)
+const congele = async (dish: string, parts: unknown, retire: boolean | null,
+  { op = randomUUID(), ...appel }: Appel & { op?: string } = {}) =>
+  comme('select public.congele_des_parts($1, $2, $3, $4) as r', [op, dish, JSON.stringify(parts), retire], appel)
+
+async function uneRecette(freezable: boolean | null) {
+  const { rows: [{ id }] } = await c.query(`insert into public.recipe (title, freezable) values ('Lasagnes', $1)
+    returning id`, [freezable])
+  return id as string
+}
+async function remplit(personne: string, lunch: boolean, dinner: boolean) {
+  await c.query(`insert into public.meal_fill_setting (person_id, household_id, lunch, dinner) values ($1, $2, $3, $4)`,
+    [personne, sam.householdId, lunch, dinner])
+}
 
 async function parts(ids: string[], client: pg.Client = c) {
-  const { rows } = await client.query(`select id, location, state, frozen_at, taken_out_on, due_on::text, expires_at,
+  const { rows } = await client.query(`select id, location, state, frozen_at, taken_out_on::text, due_on::text, expires_at,
       discarded_at, version
     from public.portion where id = any($1::uuid[]) order by array_position($1::uuid[], id)`, [ids])
   return rows
@@ -118,6 +133,8 @@ async function gestes(client: pg.Client = c) {
 }
 const instant = (t: string | null) => t && new Date(t).toISOString()
 const idsDuPlat = (r: R) => (r.dish?.portions ?? []).map((p: R) => p.portion_id)
+/** Dans l'ordre des identifiants de la base (octet par octet), celui des réponses. */
+const parIdentifiant = <T extends R>(xs: T[], cle = 'portion_id') => [...xs].sort((m, n) => (m[cle] < n[cle] ? -1 : 1))
 
 describe('jeter des parts choisies', () => {
   it('critère 32 : jette les parts choisies, lâche leurs repas prévus (ceux de Léa aussi) et rend le geste et le plat relu',
@@ -405,6 +422,253 @@ describe('annuler un geste', () => {
     }))
 })
 
+describe('sortir des parts choisies', () => {
+  const auCongelateur = (extra: Partial<Part> = {}) => unePart({ location: 'congelateur', due_on: '2027-01-30', ...extra })
+
+  it('critère 14 : au frigo, à manger le lendemain au plus tard, son repas gardé ; « Congeler » n’est plus offert', () =>
+    dans(async () => {
+      const a = await auCongelateur()
+      const b = await auCongelateur({ dish: a.dish_id })
+      await prevue(a.id, '2026-11-16')
+      const op = randomUUID()
+
+      const r = await sors(a.dish_id, await choisies([a.id, b.id]), { op })
+
+      expect(r).toMatchObject({ status: 'ok', outcome: 'done', gesture_id: op })
+      expect(instant(r.undo_until)).toBe('2026-11-15T16:30:30.000Z')
+      expect((await parts([a.id, b.id])).map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
+        .toEqual([a, b].map(() => ['frigo', 'decongelee', null, '2026-11-15', '2026-11-17']))
+      expect((await cases()).map(k => k.portion_id)).toEqual([a.id])
+      expect(r.dish.portions.map((p: R) => [p.allowed.freeze, p.allowed.take_out])).toEqual([['no', false], ['no', false]])
+      expect((await gestes()).map(g => [g.kind, g.items.length])).toEqual([['take_out', 2]])
+    }))
+
+  it('« Sortie ! Je la mets à demain midi ? » : chaque part sans repas a un repas vide de demain, tant qu’il y en a', () =>
+    dans(async () => {
+      await remplit(sam.userId, true, true)
+      const plat = (await auCongelateur()).dish_id
+      for (let i = 0; i < 3; i++) await auCongelateur({ dish: plat })
+      const { rows } = await c.query('select id from public.portion where dish_id = $1', [plat])
+      const [reservee, premiere, seconde, sansRepas] = rows.map(p => p.id as string).sort()
+      await prevue(reservee, '2026-11-20')
+
+      const r = await sors(plat, await choisies([reservee, premiere, seconde, sansRepas]))
+
+      expect(r.offers).toEqual([
+        { portion_id: premiere, day: '2026-11-16', meal: 'lunch', person_id: sam.userId, slot_version: 0 },
+        { portion_id: seconde, day: '2026-11-16', meal: 'dinner', person_id: sam.userId, slot_version: 0 }])
+    }))
+
+  it('critère 60 : à un jour de sa fin, « Trop tard pour la sortir » ; à deux jours, elle sort', () => dans(async () => {
+    const tard = await auCongelateur({ due_on: '2026-11-16' })
+    const juste = await auCongelateur({ due_on: '2026-11-17', dish: tard.dish_id })
+    const avant = await parts([tard.id])
+
+    const r = await sors(tard.dish_id, await choisies([tard.id]))
+
+    expect(r).toMatchObject({ status: 'part_non_eligible', parts: [{ portion_id: tard.id, reason: 'take_out_too_late' }] })
+    expect(idsDuPlat(r).sort()).toEqual([tard.id, juste.id].sort())
+    expect(await parts([tard.id])).toEqual(avant)
+    expect(await gestes()).toEqual([])
+    expect((await sors(tard.dish_id, await choisies([juste.id]))).status).toBe('ok')
+  }))
+
+  it('tout ou rien : une part du frigo, à jeter, mangée ou jetée refuse le geste entier, chacune avec sa raison', () =>
+    dans(async () => {
+      const bonne = await auCongelateur()
+      const auFrigo = await unePart({ due_on: '2026-11-18', dish: bonne.dish_id })
+      const perimee = await auCongelateur({ due_on: '2026-11-15', dish: bonne.dish_id })
+      const mangee = await auCongelateur({ state: 'mangee', dish: bonne.dish_id })
+      const jetee = await auCongelateur({ state: 'jetee', dish: bonne.dish_id })
+
+      const r = await sors(bonne.dish_id, await choisies([bonne.id, auFrigo.id, perimee.id, mangee.id, jetee.id]))
+
+      expect(r.status).toBe('part_non_eligible')
+      expect(r.parts).toEqual(parIdentifiant([{ portion_id: auFrigo.id, reason: 'not_frozen' },
+        { portion_id: perimee.id, reason: 'to_discard' }, { portion_id: mangee.id, reason: 'eaten' },
+        { portion_id: jetee.id, reason: 'discarded' }]))
+      expect((await parts([bonne.id]))[0].location).toBe('congelateur')
+      expect(await gestes()).toEqual([])
+    }))
+
+  it('une part changée depuis la lecture ou d’un autre plat : parts_changees, avec le plat relu, rien de sorti', () =>
+    dans(async () => {
+      const a = await auCongelateur()
+      const ailleurs = await auCongelateur({ label: 'Hachis parmentier' })
+      const envoi = await choisies([a.id])
+      await c.query('update public.portion set grams = 350 where id = $1', [a.id])
+
+      const r = await sors(a.dish_id, envoi)
+
+      expect(r.status).toBe('parts_changees')
+      expect(idsDuPlat(r)).toEqual([a.id])
+      expect((await parts([a.id]))[0].location).toBe('congelateur')
+      expect((await sors(a.dish_id, await choisies([a.id, ailleurs.id]))).status).toBe('parts_changees')
+      expect((await parts([ailleurs.id]))[0].location).toBe('congelateur')
+    }))
+
+  it('rejoué, rend le même geste sans rien refaire ; un identifiant déjà pris par « Jeter » : identifiant_deja_utilise',
+    () => dans(async () => {
+      const a = await auCongelateur()
+      const b = await auCongelateur({ dish: a.dish_id })
+      const envoi = await choisies([a.id])
+      const op = randomUUID()
+      await sors(a.dish_id, envoi, { op })
+      const versions = (await parts([a.id])).map(p => p.version)
+
+      expect(await sors(a.dish_id, envoi, { op, at: SIX_SECONDES_APRES })).toMatchObject({ status: 'ok',
+        outcome: 'already_done', gesture_id: op, offers: [] })
+      expect((await parts([a.id])).map(p => p.version)).toEqual(versions)
+
+      const pris = randomUUID()
+      const autre = await choisies([b.id])
+      await jette(a.dish_id, autre, { op: pris })
+      expect(await sors(a.dish_id, autre, { op: pris })).toEqual({ status: 'identifiant_deja_utilise' })
+    }))
+
+  it('rend introuvable, donnees_invalides ou aucun_foyer sans rien écrire', () => dans(async () => {
+    const a = await auCongelateur()
+    const envoi = await choisies([a.id])
+    expect(await sors(a.dish_id, envoi, { qui: voisin.userId })).toEqual({ status: 'introuvable' })
+    expect(await sors(a.dish_id, [])).toEqual({ status: 'donnees_invalides' })
+    expect(await sors(a.dish_id, envoi, { qui: orphelin })).toEqual({ status: 'aucun_foyer' })
+    expect(await gestes()).toEqual([])
+  }))
+
+  it('critère 50 : « Annuler » remet les parts au congélateur avec leur date, même égale à celle de la sortie', () =>
+    dans(async () => {
+      const a = await auCongelateur()
+      // Une date d'emballage à deux jours : la sortie pose la même, que le calcul ne redonnerait pas au retour.
+      const emballee = await auCongelateur({ due_on: '2026-11-17', dish: a.dish_id })
+      await prevue(a.id, '2026-11-16')
+      const ids = [a.id, emballee.id]
+      const avant = await parts(ids)
+      const { gesture_id: geste } = await sors(a.dish_id, await choisies(ids))
+
+      const r = await annule(geste, { at: SIX_SECONDES_APRES })
+
+      expect(r).toMatchObject({ status: 'ok', not_restored: [] })
+      expect((await parts(ids)).map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
+        .toEqual(avant.map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
+      expect((await cases()).map(k => k.portion_id)).toEqual([a.id])
+      expect(r.dish.portions.every((p: R) => p.allowed.take_out)).toBe(true)
+    }))
+})
+
+describe('congeler des parts choisies', () => {
+  it('critère 12 : prévues lundi soir, cuites dimanche : 90 jours au congélateur, et lundi soir se vide sur « Oui »', () =>
+    dans(async () => {
+      const recette = await uneRecette(true)
+      const a = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15', recipe: recette })
+      const b = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15', recipe: recette, dish: a.dish_id })
+      await prevue(a.id, '2026-11-16')
+      await prevue(b.id, '2026-11-16', 'diner', lea)
+      await c.query(`insert into public.part_fate_pending (portion_id, household_id, person_id, day, meal, created_at)
+        values ($1, $2, $3, '2026-11-15', 'dejeuner', $4)`, [a.id, sam.householdId, sam.userId, MAINTENANT])
+      const op = randomUUID()
+
+      const r = await congele(a.dish_id, await choisies([a.id, b.id]), true, { op })
+
+      expect(r).toMatchObject({ status: 'ok', outcome: 'done', gesture_id: op })
+      expect(r.released_meals).toEqual(parIdentifiant([
+        { day: '2026-11-16', meal: 'dinner', person_id: sam.userId },
+        { day: '2026-11-16', meal: 'dinner', person_id: lea },
+      ], 'person_id'))
+      expect((await parts([a.id, b.id])).map(p => [p.location, p.state, instant(p.frozen_at), p.due_on]))
+        .toEqual([a, b].map(() => ['congelateur', 'au_frais', '2026-11-15T16:30:00.000Z', '2027-02-13']))
+      expect((await cases()).map(k => k.portion_id)).toEqual([null, null])
+      expect((await c.query('select 1 from public.part_fate_pending where portion_id = $1', [a.id])).rows).toEqual([])
+      expect((await gestes()).map(g => [g.kind, g.items.length])).toEqual([['freeze', 2]])
+    }))
+
+  it('« Non, je les ressortirai » : les parts gardent leur repas', () => dans(async () => {
+    const a = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15' })
+    await prevue(a.id, '2026-11-16')
+
+    const r = await congele(a.dish_id, await choisies([a.id]), false)
+
+    expect(r).toMatchObject({ status: 'ok', released_meals: [] })
+    expect((await parts([a.id]))[0].location).toBe('congelateur')
+    expect((await cases()).map(k => k.portion_id)).toEqual([a.id])
+  }))
+
+  it('critère 45 : cuites dimanche 15, offert jusqu’au mardi 17 ; mercredi 18, trop tard ; une recette qui ne se congèle pas,'
+    + ' jamais ; « on ne sait pas » accepté', () => dans(async () => {
+    const oui = await uneRecette(true)
+    const pourJour = async (at: string) => {
+      const p = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15', recipe: oui })
+      return (await congele(p.dish_id, await choisies([p.id]), false, { at })).status
+    }
+    expect([await pourJour('2026-11-15T20:00:00+01:00'), await pourJour('2026-11-16T12:00:00+01:00'),
+      await pourJour('2026-11-17T23:59:00+01:00')]).toEqual(['ok', 'ok', 'ok'])
+    const tard = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15', recipe: oui })
+    expect(await congele(tard.dish_id, await choisies([tard.id]), false, { at: '2026-11-18T00:00:00+01:00' }))
+      .toMatchObject({ status: 'part_non_eligible', parts: [{ portion_id: tard.id, reason: 'freeze_too_late' }] })
+
+    const non = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15', recipe: await uneRecette(false) })
+    expect(await congele(non.dish_id, await choisies([non.id]), false))
+      .toMatchObject({ status: 'part_non_eligible', parts: [{ portion_id: non.id, reason: 'not_freezable' }] })
+    const peutEtre = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15', recipe: await uneRecette(null) })
+    expect((await congele(peutEtre.dish_id, await choisies([peutEtre.id]), false)).status).toBe('ok')
+  }))
+
+  it('jamais une part déjà congelée, sortie, ou à jeter : tout est refusé, chacune avec sa raison', () => dans(async () => {
+    await c.query(`select set_config('popote.maintenant', $1, true)`, [MAINTENANT])
+    const bonne = await unePart({ due_on: '2026-11-18' })
+    const congelee = await unePart({ location: 'congelateur', due_on: '2027-01-30', dish: bonne.dish_id })
+    const sortie = await unePart({ state: 'decongelee', due_on: '2026-11-16', dish: bonne.dish_id })
+    const perimee = await unePart({ due_on: '2026-11-15', dish: bonne.dish_id })
+    // Remise « au frais » après sa sortie (par l'ancienne appli) : elle reste une part sortie.
+    const remise = await unePart({ location: 'congelateur', due_on: '2027-01-30', dish: bonne.dish_id })
+    await c.query(`update public.portion set location = 'frigo' where id = $1`, [remise.id])
+    await c.query(`update public.portion set state = 'au_frais' where id = $1`, [remise.id])
+    const ids = [bonne.id, congelee.id, sortie.id, perimee.id, remise.id]
+
+    const r = await congele(bonne.dish_id, await choisies(ids), true)
+
+    expect(r.status).toBe('part_non_eligible')
+    expect(r.parts).toEqual(parIdentifiant([{ portion_id: congelee.id, reason: 'already_frozen' },
+      { portion_id: sortie.id, reason: 'taken_out' }, { portion_id: perimee.id, reason: 'to_discard' },
+      { portion_id: remise.id, reason: 'taken_out' }]))
+    expect((await parts([bonne.id]))[0].location).toBe('frigo')
+    expect(await gestes()).toEqual([])
+  }))
+
+  it('rejoué, rend le même geste ; un autre choix pour les repas avec le même identifiant : identifiant_deja_utilise', () =>
+    dans(async () => {
+      const a = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15' })
+      await prevue(a.id, '2026-11-16')
+      const envoi = await choisies([a.id])
+      const op = randomUUID()
+      await congele(a.dish_id, envoi, true, { op })
+
+      expect(await congele(a.dish_id, envoi, true, { op })).toMatchObject({ status: 'ok', outcome: 'already_done',
+        released_meals: [] })
+      expect(await congele(a.dish_id, envoi, false, { op })).toEqual({ status: 'identifiant_deja_utilise' })
+    }))
+
+  it('sans réponse pour les repas prévus : donnees_invalides', () => dans(async () => {
+    const a = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15' })
+    expect(await congele(a.dish_id, await choisies([a.id]), null)).toEqual({ status: 'donnees_invalides' })
+    expect(await gestes()).toEqual([])
+  }))
+
+  it('critère 50 : « Annuler » remet les parts au frigo, au frais, avec leur date, sans leur repas lâché', () =>
+    dans(async () => {
+      const a = await unePart({ due_on: '2026-11-19', cooked_on: '2026-11-15' })
+      await prevue(a.id, '2026-11-16')
+      const avant = await parts([a.id])
+      const { gesture_id: geste } = await congele(a.dish_id, await choisies([a.id]), true)
+
+      const r = await annule(geste, { at: SIX_SECONDES_APRES })
+
+      expect(r).toMatchObject({ status: 'ok', restored: [a.id] })
+      expect((await parts([a.id])).map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
+        .toEqual(avant.map(p => [p.location, p.state, p.frozen_at, p.taken_out_on, p.due_on]))
+      expect((await cases()).map(k => k.portion_id)).toEqual([null])
+    }))
+})
+
 describe('le déclencheur des jours de la part, sous le drapeau popote.geste', () => {
   it('sans le drapeau, quitter le congélateur décongèle ; avec, la part revient au frais, sans jour de sortie', () =>
     dans(async () => {
@@ -487,23 +751,24 @@ describe('les gestes, la purge, l’export et les droits', () => {
     }
   }))
 
-  it('les deux fonctions sont ouvertes au seul rôle authenticated, les cœurs à personne', async () => {
-    const { rows } = await c.query(`select r.rolname,
-        has_function_privilege(r.rolname, 'public.jette_des_parts(uuid, uuid, jsonb)', 'execute') as jeter,
-        has_function_privilege(r.rolname, 'public.annule_un_geste(uuid)', 'execute') as annuler,
-        has_function_privilege(r.rolname,
-          'private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)', 'execute') as coeur_jeter,
-        has_function_privilege(r.rolname,
-          'private.annule_un_geste_core(uuid, uuid, timestamptz)', 'execute') as coeur_annuler
-      from pg_roles r where r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')
-      order by r.rolname`)
-    expect(rows).toEqual(['anon', 'authenticated', 'popote_api', 'popote_internal', 'service_role'].map(rolname => ({
-      rolname, jeter: rolname === 'authenticated', annuler: rolname === 'authenticated', coeur_jeter: false,
-      coeur_annuler: false })))
+  it('les gestes sont ouverts au seul rôle authenticated, leurs cœurs à personne', async () => {
+    const enveloppes = ['public.jette_des_parts(uuid, uuid, jsonb)', 'public.sort_des_parts(uuid, uuid, jsonb)',
+      'public.congele_des_parts(uuid, uuid, jsonb, boolean)', 'public.annule_un_geste(uuid)']
+    const coeurs = ['private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)',
+      'private.sort_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)',
+      'private.congele_les_parts(uuid, uuid, uuid, uuid, jsonb, boolean, timestamptz)',
+      'private.annule_un_geste_core(uuid, uuid, timestamptz)']
+    const { rows } = await c.query(`select r.rolname, f.signature,
+        has_function_privilege(r.rolname, f.signature, 'execute') as execute
+      from pg_roles r cross join unnest($1::text[]) as f (signature)
+      where r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')
+      order by r.rolname, f.signature`, [[...enveloppes, ...coeurs]])
+    expect(rows.filter(x => x.execute).map(x => [x.rolname, x.signature]))
+      .toEqual(enveloppes.sort().map(signature => ['authenticated', signature]))
   })
 })
 
-describe('jeter, les verrous : un seul gagnant, jamais 40P01', () => {
+describe('les gestes, les verrous : un seul gagnant, jamais 40P01', () => {
   let s: Actor
   let l: string
   let proprio: pg.Client
@@ -574,6 +839,23 @@ describe('jeter, les verrous : un seul gagnant, jamais 40P01', () => {
     await jeter.query('commit')
     expect((await r.p).rows[0].r).toMatchObject({ status: 'semaine_changee' })
     await placement.query('rollback')
+  })
+
+  it.each([
+    ['sort', 'congelateur', 'select public.sort_des_parts($1, $2, $3) as r'],
+    ['congèle', 'frigo', 'select public.congele_des_parts($1, $2, $3, true) as r'],
+  ] as const)('Léa jette une part pendant que Sam la %s : Sam attend, puis parts_changees', async (_, location, sql) => {
+    const p = await unePart({ location, due_on: '2026-11-19', foyer: s.householdId }, proprio)
+    const envoi = await choisies([p.id], proprio)
+    const jeter = await ouvre(l)
+    expect((await jetteDans(jeter, p.dish_id, envoi)).rows[0].r).toMatchObject({ status: 'ok' })
+    const geste = await ouvre(s.userId)
+    const r = suivie(geste.query(sql, [randomUUID(), p.dish_id, JSON.stringify(envoi)]))
+    await attends(300)
+    expect(r.fini, 'le geste n’a pas attendu « Jeter »').toBe(false)
+    await jeter.query('commit')
+    expect((await r.p).rows[0].r).toMatchObject({ status: 'parts_changees' })
+    await geste.query('rollback')
   })
 
   it('Sam et Léa annulent le même geste ensemble : la seconde attend, puis rend la même réponse', async () => {

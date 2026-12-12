@@ -517,6 +517,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_des_gestes(timestamptz)": set(),
     "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
     "public.annule_un_geste(uuid)": {"authenticated"},
+    # 0284 (Semaine et Frigo, W15b) : sortir et congeler des parts choisies.
+    "private.parts_ont_change(uuid, uuid, jsonb)": set(),
+    "private.refus_de_sortir(text, text, date, date)": set(),
+    "private.offres_de_repas(uuid, uuid, uuid[], timestamptz)": set(),
+    "private.sort_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
+    "private.congele_les_parts(uuid, uuid, uuid, uuid, jsonb, boolean, timestamptz)": set(),
+    "public.sort_des_parts(uuid, uuid, jsonb)": {"authenticated"},
+    "public.congele_des_parts(uuid, uuid, jsonb, boolean)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
