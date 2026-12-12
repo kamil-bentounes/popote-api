@@ -239,6 +239,18 @@ async def test_un_appareil_hors_catalogue_est_introuvable(
     assert (reponse.status_code, reponse.json()["code"]) == (404, "appareil_inconnu")
 
 
+@pytest.mark.parametrize("code", ["%00", "four%0A", "FOUR", "a" * 65])
+async def test_un_code_d_appareil_mal_forme_est_refuse_avant_la_base(
+    client: httpx.AsyncClient, fabrique: Fabrique, sam: Personne, code: str
+) -> None:
+    session = fabrique.session(sam.id)
+    # Un octet nul n'atteindrait même pas la base : psycopg le refuse, sans code SQL, en `500`.
+    reponse = await ecris(client, session, appareil(code), {"owned": False}, version(0))
+    assert reponse.status_code == 422
+    assert {"name": "code", "in": "path"} in [e.get("parameter") for e in reponse.json()["errors"]]
+    assert (await lis(client, session)).json()["version"] == 0
+
+
 @pytest.mark.parametrize(
     ("corps", "pointeur"),
     [

@@ -1793,5 +1793,6 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   version, une seule passe ; l'autre reçoit `412` avec la cuisine à jour (`current`) et sa version (`ETag`).
 - **Idempotence** : les écritures passent par `RouteIdempotente` ; chaque refus est levé en `Probleme` avant que la réponse soit
   gardée, et un rejeu rend la même réponse, `ETag` compris, sans refaire l'effet.
-- **Corps** : `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
+- **Entrées** : le code d'appareil du chemin suit `[a-z0-9_-]{1,64}` (`422` sinon : un octet nul ferait échouer psycopg en
+  `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
   `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.

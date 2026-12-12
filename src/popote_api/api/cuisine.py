@@ -54,7 +54,7 @@ WRITE_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     412: {"model": StaleKitchen, "description": "La cuisine a changé depuis sa lecture (`current`)."},
 }
 
-Code = Annotated[str, Path(description="L'appareil, un code du catalogue.")]
+Code = Annotated[str, Path(pattern=r"^[a-z0-9_-]{1,64}$", description="L'appareil, un code du catalogue.")]
 
 
 async def _kitchen(cursor: Curseur) -> Kitchen:
@@ -136,6 +136,7 @@ async def read_household_kitchen(request: Request, member: PersonneDuFoyer) -> R
         "ou prend celle par défaut. Le premier réglage part de tout le catalogue. Une session déjà planifiée "
         "garde ses appareils. `404 appareil_inconnu` hors catalogue."
     ),
+    dependencies=[EN_TETES_CONDITIONNELS],
     response_model=UpdatedKitchen,
     responses={**WRITE_RESPONSES, **reponses_erreur(400, 403, 404, 422, 428)},
 )
@@ -157,6 +158,7 @@ async def set_household_appliance(
         "produit d'un autre foyer ou inconnu ; `422 complement_sans_proteines` pour un produit sans "
         "protéines."
     ),
+    dependencies=[EN_TETES_CONDITIONNELS],
     response_model=UpdatedKitchen,
     responses={**WRITE_RESPONSES, **reponses_erreur(400, 403, 404, 422, 428)},
 )

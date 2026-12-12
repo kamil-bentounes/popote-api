@@ -175,6 +175,17 @@ def test_le_304_de_me_declare_etag_et_cache_control_et_les_en_tetes_conditionnel
     assert parametres["If-Match"] == "header"
 
 
+def test_une_operation_qui_exige_une_version_declare_if_match() -> None:
+    sans_if_match = [
+        f"{methode.upper()} {chemin}"
+        for chemin, operations in create_app(reglages("local")).openapi()["paths"].items()
+        for methode, operation in operations.items()
+        if "428" in operation["responses"]
+        and "If-Match" not in {p["name"] for p in operation.get("parameters", [])}
+    ]
+    assert sans_if_match == []
+
+
 def test_les_erreurs_communes_ne_remplacent_pas_la_declaration_d_une_route() -> None:
     app = create_app(reglages("local"))
 
