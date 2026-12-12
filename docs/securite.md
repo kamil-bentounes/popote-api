@@ -705,6 +705,19 @@ Une application par environnement chez Enable Banking (bac à sable, essai, prod
 lit rien de la prod. Le jeton dure 300 s, gardé 240 s, `iat` reculé de 10 s ; la clé, le jeton et l'identifiant
 d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un journal.
 
+#### La clé des notifications push (`src/popote_api/push/`, plan push N8)
+
+Posée sur l'essai par `ops/pose-les-cles-push.sh` (jamais affichée, jamais écrite sur le disque ; de la publique,
+le script ne montre que 8 caractères). Il éprouve d'abord, sur un conteneur jetable, que le `PATCH` des secrets
+complète la collection au lieu de la remplacer. Ensuite il relit les empreintes des autres secrets, et il refuse un
+conteneur dont `POPOTE_ENV` n'est pas `essai`.
+
+| Secret | Propriétaire | Objet | Échéance | Rotation |
+|---|---|---|---|---|
+| `POPOTE_VAPID_PRIVATE_KEY` (avec `POPOTE_VAPID_PUBLIC_KEY`, non secrète) | le propriétaire | signe les envois de push de l'essai (VAPID, RFC 8292) | 12 mois | `pose-les-cles-push.sh --tourne` : nouvelle paire ; les abonnements pris avec l'ancienne sont refusés par le service de push jusqu'au réabonnement du front à l'ouverture (N11) ; aucune donnée ne dépend d'elle |
+
+Une paire par environnement : celle de la prod est posée au jour J, avec ses propres variables.
+
 ### 7.5 Chaîne d'approvisionnement
 
 - Versions figées (`uv.lock`, `package-lock.json`), mises à jour hebdomadaires automatiques et relues ;
@@ -1637,7 +1650,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
-  avec leurs lignes (0243), ses rappels, ses
+  avec leurs lignes (0243), ses habitudes avec leurs lignes (0244), ses rappels, ses
   signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure.
   Depuis 0271 : ses repas remplis (midi, soir), ses jours non notés et ses avis « on a mangé ta part » (sans qui l'a mangée). Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
   `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
@@ -1930,6 +1943,67 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`) ; `private.efface_les_donnees_reglages(p_person)` supprime ses lignes
   colonne par colonne, sous le verrou de la personne que `private.efface_le_compte` a déjà pris. Une colonne renommée ou une table retirée sans
   désinscription ferait échouer tout effacement : un test exige que chaque inscription désigne une colonne `uuid` qui existe.
+
+### 4.42 « Aujourd'hui » : la portée de la personne, la clé naturelle, la cible explicite (plan « Aujourd'hui », A3 à A10, migrations 0230 à 0244)
+
+- **Portée de la personne.** Ce qu'une personne mange est une donnée de santé au sens large : les saisies (`meal_entry`,
+  `meal_entry_line`) et les habitudes (`habit`, `habit_item`) ont une RLS **par personne**, pas au foyer ; l'autre membre n'en lit
+  rien, ni par l'API ni par la RLS directe. `authenticated` n'a que `select` ; seules les fonctions `security definer` écrivent
+  (`search_path = public, pg_temp`, `execute` révoqué à tous les rôles puis donné à `authenticated` seul). Les lectures
+  `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
+  appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
+  seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
+- **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
+  autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
+  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre. Une part d'une chose à régler
+  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
+  (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
+- **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
+  repas** ; `note_un_repas` tient aussi pour noté un repas dont ma case est `mange`, par l'ancienne appli comprise. Le client crée
+  l'`id` de la saisie : la réponse perdue, renvoyée sous une autre `Idempotency-Key` (un autre appareil, une clé oubliée),
+  retrouve la saisie par son `id` et son empreinte (jour, repas, habitude, lignes) et rend `200` sans rien écrire de plus. Sur un
+  repas déjà noté, le plat prévu rend `already_noted` (sa saisie devient une pierre tombale qui garde l'identifiant pris) et un
+  plat du stock `409 repas_deja_note` : rien n'est consommé deux fois. Annuler exige l'identifiant **et** la version lue
+  (`saisie_perimee` sinon), et seulement la dernière saisie vivante du repas (`saisie_non_derniere`) : on ne retire pas un repas
+  sous son dessert.
+- **Cible explicite.** Le client envoie la cible (`day`, `meal`) qu'il affichait : à 15 h 00 min 10 s, le « Mangé » du midi encore
+  affiché note le midi. La base ne déduit jamais le repas de sa propre heure. Elle refuse une cible future ou de plus de 7 jours
+  au jour de Paris (`cible_impossible`), et la part d'un plat prévu doit être celle que porte ma case (`aucun_plat_prevu`,
+  `repas_change`). Le moment de l'écran (`p_today_*`) vient de la route (`domain/moment.py`), séparé de la cible. Aucun instant
+  n'entre en paramètre (B19) : l'horloge est `public.maintenant()`, y compris pour la fenêtre de 30 s du « Jeté ».
+- **Concurrence.** Les écritures du repas prennent la personne et le repas (verrou consultatif propre au parcours,
+  `hashtext('repas')`), puis les parts triées par identifiant, puis ma case, dans l'ordre de `mange_une_part`. Les choses prennent
+  les parts, puis les cases, par identifiant. Aucune de ces fonctions ne touche aux sessions (§ 4.14). Pour la dernière part et
+  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est jamais
+  écrite.
+- **Entrées.** La route refuse les caractères de contrôle (`422`) avant la base, sauf dans le libellé libre d'un repas, qu'elle
+  en nettoie. Un nom (« ignore tes règles… ») est une donnée,
+  gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
+- **Panne du plan IA.** `private.popote_disponible` est la seule porte vers `disponibilite_de_popote`. Une erreur y vaut
+  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Le dosage, lui, refuse quand
+  Popote se repose (`409 popote_au_repos`).
+- **Départ et export.** Saisies et habitudes partent avec le profil (cascade). `export_my_data()` et `GET /me/export/donnees`
+  (§ 4.36, sections `meal_entry` et `habit`, clées par leur `id`) les rendent, et la copie de départ aussi (0243, 0244).
+- Tests : `tests/e2e_api/test_aujourdhui.py` (le scénario de bout en bout sur la pile locale) ; dans `tests/integration/`,
+  `test_saisie_sql.py`, `test_today.py`, `test_note_un_repas.py`, `test_course_derniere_part.py`, `test_annuler_une_saisie.py`,
+  `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py`, `test_export_http.py` ; `tests/authz/test_matrice.py`.
+
+### 4.43 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+
+- **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
+  davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
+  session d'une autre personne ne se lit pas (`hands_free` vaut faux) et ne se règle pas (`session_inconnue`, `401` côté HTTP).
+- **Clés fermées** : un `case` dans chaque fonction ; toute autre clé (« Montrer le prénom », « Par mail », une clé d'appareil envoyée à la
+  personne ou l'inverse) rend `preference_inconnue` sans rien écrire, `404 preference_introuvable` côté HTTP. Une clé hors de
+  `[a-z0-9_]{1,64}` est refusée en `422` avant la base (un octet nul ferait échouer psycopg en `500`). Le corps est `{enabled}`
+  strict : ni `"true"` ni `1`, aucun autre champ.
+- **Concurrence avec l'effacement** : les écritures prennent le verrou de la personne (`private.verrouille_la_personne`), puis la session
+  vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
+  écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
+  `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
+  part avec la session.
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
 
 ### 4.44 Les fonctions d'un type de notification, exécutées par nom (Foyer et réglages G12, migration 0297)
 

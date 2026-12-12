@@ -213,6 +213,8 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.etat_de_la_part`, `urgence_de_la_part`, `fin_du_repas`, `peut_voir_les_valeurs_de` | 0272, fermés à tout rôle : l'état d'une part (« à jeter » à 0 h le jour de `due_on`) et son mot d'urgence (spec Semaine et Frigo § 4.3) ; la fin d'un repas, le midi à 15 h et le soir à minuit, heure de Paris quel que soit le fuseau de la session ; qui lit les valeurs de qui (le même foyer, faux sans connexion). |
 | `private.verrouille_le_repas(p_person, p_day, p_meal)` | 0272, fermé à tout rôle. Le verrou consultatif de `note_un_repas` (« Aujourd'hui »), même clé : une écriture de la semaine et une d'« Aujourd'hui » sur le même repas s'attendent. Pris avant les parts. |
 | `private.parts_reservees`, `parts_a_jeter_liees`, `parts_a_sortir`, `parts_a_manger_aujourdhui` | 0272, fermés à tout rôle, reçoivent l'instant (`p_now`). Réservée : bonne et portée par un repas prévu d'hier ou après, ou en attente de devenir (« Et ta part ? ») sans case. Liée : à jeter, portée par un repas prévu passé depuis moins de 7 jours. À sortir : congelée, réservée par un repas de demain, de 17 h à minuit, si elle tient jusqu'au surlendemain. À manger aujourd'hui : au frigo, dernier jour, sans repas d'aujourd'hui encore à venir. |
+| `private.repas_effectifs(p_household, p_from, p_to, p_now)` | 0273, fermé à tout rôle. L'état d'un repas, une seule définition : une ligne par personne du foyer, jour et repas (midi, soir), la case existât-elle ou non (version 0). Une part prévue le prévoit tant qu'elle est bonne, ou à jeter mais liée ; sinon il redevient « rien de prévu ». Puis « pas là », puis le premier extra planifié (« Resto »). « À noter » : passé, ni mangé ni « rien », pas « je ne sais plus », depuis 7 jours au plus ; « pas là » en fait partie. |
+| `private.repas_a_rattraper(p_person, p_now)`, `private.repas_vides(p_person, p_from, p_days, p_now)` | 0273, fermés à tout rôle. Le rattrapage : les repas à noter de la personne, hors des jours marqués « je ne note pas ce jour », du plus ancien au plus récent (bulle 4 et S4 comptent la même chose). Les repas à remplir encore vides : ceux du réglage de la personne (sans réglage, les soirs), pas encore passés, « rien de prévu » ; « Resto » et « pas là » les remplissent. |
 | `tg_shopping_check` / `tg_shopping_check_apres` | Cocher = rang + ordre des rayons appris + entrée à l'inventaire + habitude retenue. **En base**, parce que deux téléphones cochent la même liste. Pas d’entrée à l’inventaire pour le non-alimentaire : rayons Entretien et Hygiène (0117) ; « Autre », rayon par défaut des libellés inconnus, se range. Pas de fusion avec une ligne de stock existante : décocher défait exactement ce que cocher a fait, par `shopping_item_id`. |
 | `tg_session_task_duree` / `_mesure` | La durée réelle est mesurée entre « je prends » et « c'est fait », jamais demandée. Alimente `duration_observation`. |
 | `tg_meal_slot_consomme` | Une case passée à « mangé » consomme sa barquette. |
@@ -550,7 +552,9 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 
 **0253 (0.4ter F10a) : télécharger ses données.** Une fonction par section de l'export, `security definer`, cadrée sur `auth.uid()` (`invalid_authorization_specification` sans personne), `execute` à `authenticated` seul et sous la connexion de l'API seule (`session_user = 'popote_api'`, sinon `insufficient_privilege` : pas par PostgREST) : `mon_export_donnees(source, cle, limite)` (avec un profil `export_de_la_personne`, clée par table et empreinte de la clé primaire ; sans profil la copie du départ, clée par `seq`), `mon_export_sessions`, `mon_export_cles`, `mon_export_mails` (clé `(created_at, id)`), `mon_export_evenements` (clé `id`), `mon_export_sortie()`, `mon_export_compte()`, `mon_export_index()` (les comptes). Une page vaut de 1 à 501 lignes (`invalid_parameter_value`). Jamais une empreinte, une clé publique, les paramètres d'un mail ni la donnée d'une autre personne. Aides `private.qui_exporte`, `limite_d_export`, `cle_d_export`, `mes_donnees`, fermées à tout rôle. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.36.
 
-**0290 (Foyer et réglages G0a, GM0) : `private` ouvert, le registre de l'effacement.** `usage` sur `private` à `authenticated` et `popote_internal` (une fonction `security invoker` des réglages appelle une fonction de `private` avec les droits de son appelant ; le script du propriétaire passe par `popote_internal`) ; chaque fonction de `private` garde son `revoke execute` (`tests/integration/test_surface.py`). `private.efface_registre (tab regclass, col name)`, clé primaire `(tab, col)`, aucun droit : les colonnes `uuid` de personne dont les lignes partent avec le compte ; une migration y inscrit sa table par `private.inscrit_a_efface(table, colonne)` (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`). `private.efface_les_donnees_reglages(p_person)` supprime les lignes de la personne dans chaque colonne inscrite ; `private.efface_le_compte` l'appelle quand elle existe, même si la suppression du compte Auth échoue ensuite (E-A6). Objets neufs : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.39.
+**0290 (Foyer et réglages G0a, GM0) : `private` ouvert, le registre de l'effacement.** `usage` sur `private` à `authenticated` et `popote_internal` (une fonction `security invoker` des réglages appelle une fonction de `private` avec les droits de son appelant ; le script du propriétaire passe par `popote_internal`) ; chaque fonction de `private` garde son `revoke execute` (`tests/integration/test_surface.py`). `private.efface_registre (tab regclass, col name)`, clé primaire `(tab, col)`, aucun droit : les colonnes `uuid` de personne dont les lignes partent avec le compte ; une migration y inscrit sa table par `private.inscrit_a_efface(table, colonne)` (refus d'une vue, d'une colonne absente ou qui n'est pas `uuid`). `private.efface_les_donnees_reglages(p_person)` supprime les lignes de la personne dans chaque colonne inscrite ; `private.efface_le_compte` l'appelle quand elle existe, même si la suppression du compte Auth échoue ensuite (E-A6). Objets neufs : compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.41.
+
+**0292 (Foyer et réglages G4, GM2) : les préférences de la personne et de l'appareil.** `public.person_setting (person_id uuid pk → auth.users on delete cascade, speak_replies boolean default false, updated_at)` : RLS forcée, aucun droit, inscrite au registre de l'effacement (0290). `login_session.hands_free boolean not null default false` : « Mains libres » vaut pour une session et part avec elle. `public.mes_preferences(p_session)` (faux sans ligne, ou pour une session fermée ou d'un autre), `public.regle_ma_preference(p_session, p_key, p_enabled)` et `public.regle_la_preference_de_l_appareil(p_session, p_key, p_enabled)` : `security definer`, `auth.uid()`, clés fermées (`speak_replies`, `hands_free`), statut `ok`, `session_inconnue` ou `preference_inconnue` ; `execute` à `authenticated` seul. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.43.
 
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
@@ -617,8 +621,8 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 | Objet | Ce qu'il porte |
 |---|---|
-| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
-| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`. Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
+| `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit ; l'`entry_id` des routes), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237), `restored_planned` (posé par l'annulation : la case porte de nouveau un plat prévu, 0238). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
+| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
 | `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
 
 **RLS par personne** (données de santé au sens large) : la personne lit ses saisies et leurs lignes, l'autre membre du foyer
@@ -704,10 +708,114 @@ Verrous, dans l'ordre de `mange_une_part` : la personne et le repas (`pg_advisor
 triées par identifiant, ma case. La saisie provisoire est insérée avant tout effet : même personne et même contenu (empreinte
 du jour, du repas, de l'habitude et des lignes), c'est un rejeu, sans nouvel effet ; sinon `identifiant_deja_utilise`, un seul
 statut quel que soit le propriétaire de l'identifiant. Un repas déjà noté (ma case `mange` ou une saisie de repas vivante) rend
-`already_noted` et la saisie devient une pierre tombale (finie puis annulée, `version = 2`). Sinon ma case prévue doit porter
-la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas, plafonnée à maintenant), le
-déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus annule la sous-transaction, puis
-`today` est relu sur l'état propre. Retour arrière : en tête de la migration.
+`already_noted` et la saisie devient une pierre tombale (finie avec `tombstone`, puis annulée, `version = 2`). Sinon
+ma case prévue doit porter la part de la ligne, encore à manger : elle passe à `mange` (à l'heure habituelle du repas,
+plafonnée à maintenant), le déclencheur consomme la part ; la case d'un autre membre n'est jamais touchée. Un refus
+annule la sous-transaction, puis `today` est relu sur l'état propre. Retour arrière : en tête de la migration.
+
+## Noter un repas : un plat du stock (migration 0235, parcours « Aujourd'hui » A7a2)
+
+`public.note_un_repas` prend aussi une ligne `stock_dish` (`dish` : `recipe_id` ou nul, `label`, `location`, `state`, le
+plat comme l'écran regroupe les parts) ; une seule ligne de plat par saisie. Le serveur choisit la part, parmi celles du
+plat verrouillées : de mon foyer, encore à manger, qu'aucune autre case prévue ne réclame (ni d'un autre membre, ni la
+mienne d'un autre repas), destinée à moi ou à personne sauf si ma case la porte déjà ; ordre : celle de ma case, la mienne,
+celle de personne, la plus pressée, l'identifiant. Aucune : `part_plus_disponible`. Ma case, créée au besoin
+(`slot_created`), passe à `mange` avec cette part ; la saisie garde ce qu'elle portait (`prev_portion_id`, `prev_state`).
+Sur un repas déjà noté : `repas_deja_note` (rien n'est écrasé ni consommé). `private.lignes_rendues` prend la part mangée en
+paramètre. Retour arrière : en tête de la migration.
+
+## Noter un repas : des aliments et des lignes libres (migration 0236, parcours « Aujourd'hui » A7b)
+
+`public.note_un_repas` prend aussi des lignes `food` (`food_id` d'un aliment de « Nos produits » du foyer, `quantity`
+`{amount, unit}` : `unit = 'g'` et 0,1 à 5 000 au dixième, ou l'unité de l'aliment et 1 à 20 pièces) et `free` (`label` 1 à 80
+caractères sans caractère de contrôle, `kcal` entier 0 à 5 000, `protein_g` 0 à 500 au dixième, `grams` nul ou 0,1 à 5 000 au
+dixième, `estimated`) ; au plus une ligne de plat, et plus forcément une. Chaque ligne devient un extra de ma case
+(`planifie = false`) et une ligne de saisie (`item_index`, `estimated`). Les valeurs d'un aliment sont calculées par
+`private.extra_d_un_aliment` (R15, jamais reçues : kcal à l'unité, le reste au dixième, demi vers le haut ; libellé
+« Yaourt nature × 2 pots » ou « Granola, 30 g », coupé dans le nom pour tenir en 80 caractères ; au plus 5 000 g) ; un aliment
+inconnu ou d'un autre foyer, une autre unité : `donnees_invalides`. Les aliments sont pris en partage de clé après ma case.
+Un repas pas encore noté que seuls des aliments décrivent est posé par eux (case `mange` sans part, saisie `meal`) ; sur un
+repas déjà noté, la saisie est un ajout (`addition`), le plat prévu y dit `already_noted` et `outcome` vaut `partly_done`.
+`private.lignes_rendues` rend aussi les valeurs des extras de la saisie (nulles s'ils ont disparu). Retour arrière : en tête
+de la migration.
+
+## Annuler une saisie précise (migration 0238, parcours « Aujourd'hui » A8)
+
+`public.annule_une_saisie(p_entry, p_version, p_today_day, p_today_meal)` défait ce qu'une saisie a écrit et rend
+`{status: 'ok', replay, entry {…, cancelled: true}, restored_planned, today}`. Un ajout : ses extras, sur ma case seulement.
+Un repas : ses extras, puis la case d'avant lui. La part consommée est rendue par `annule_mange` ; la case reprend
+`prev_portion_id` si la part est encore `au_frais` ou `decongelee` et qu'aucune autre case prévue ne la réclame, sinon elle
+revient sans plat (`restored_planned: false`, aussi quand elle n'en portait pas) ; un repas sauté redevient sauté ; une case
+créée par la saisie s'en va si rien d'autre ne l'occupe. Si un autre chemin a déjà défait le repas ou mis un autre plat sur
+la case, la saisie s'annule sans toucher à la case. `cancelled_at = public.maintenant()`, `version + 1`,
+`restored_planned` gardé (la garde le fige) : la même annulation rejouée (`p_version` = la version annulée) rend la même
+réponse avec `replay: true`. Refus : `aucun_foyer`, `saisie_introuvable` (inconnue, d'une autre personne ou d'un autre
+foyer, ou une pierre tombale), `cible_impossible` (plus de 7 jours), ou, avec `today`, `saisie_perimee`,
+`saisie_non_derniere` (une saisie vivante plus récente sur le repas, dans l'ordre de `last_entry`), `part_plus_disponible`
+(la part consommée n'est plus « mangée » par ma seule case). Verrous : la personne et le repas (la clé de
+`note_un_repas`), les parts consommée et d'avant triées, ma case, la saisie, puis les extras. `security definer`,
+exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
+
+| Table | Rôle |
+|---|---|
+| `chore_resolution` | Un « Jeté » qui a jeté au moins une part : `household_id` (cascade), `created_at`, `undo_until` (30 s plus tard, à `public.maintenant()`), `cancelled_at` et `restored` (posés ensemble par l'annulation, le nombre de parts rendues). |
+| `chore_resolution_portion` | Les parts qu'un « Jeté » peut encore rendre : `portion_id` (clé, cascade), `resolution_id` (cascade). Le déclencheur `portion_quitte_jetee` (`private.oublie_le_jete`) efface le lien dès qu'une part quitte `jetee`, par quelque chemin que ce soit (l'ancienne appli comprise). |
+
+Les deux tables sont fermées (RLS forcée, aucune politique, aucun droit) : seules les deux fonctions les lisent et les
+écrivent. `public.regle_une_chose(p_kind, p_portions, p_today_day, p_today_meal)` règle la chose proposée par
+`private.chose_a_faire` sur 1 à 50 parts sans doublon et rend `{status: 'ok', resolved, skipped, outcome, resolution_id,
+undo_until, today}` : `discard_thawed` jette les parts décongelées et échues (les cases `prevu` du foyer les lâchent
+d'abord), `take_out` sort les parts `au_frais` du congélateur (décongelées, 24 h posées par `tg_portion_peremption`). Une
+part déjà réglée, pas encore à régler, d'un autre foyer ou inconnue compte dans `skipped`, sans oracle d'existence ;
+`outcome` vaut `done`, `partly_done` ou `already_done`. `public.annule_un_jete(p_resolution, p_today_day, p_today_meal)`
+rend décongelées, échéance inchangée, les parts encore liées et rend `{status: 'ok', replay, restored, outcome, today}` ;
+refus `reglement_introuvable` (inconnu ou d'un autre foyer) et, avec `today`, `annulation_trop_tard`. Les cases libérées
+ne reprennent pas la part. `tg_portion_journal` note désormais `remise` quand une part jetée revient (comme une part
+mangée) : le jour de décongélation affiché reste le bon. Verrous : les parts par identifiant, puis les cases par
+identifiant (l'ordre de `choisir_un_repas`) ; l'annulation prend les parts, puis le « Jeté ». `security definer`,
+exécutables par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## Apprendre un aliment (migration 0240, parcours « Aujourd'hui » A10a)
+
+Aucune table neuve : `public.apprend_un_aliment(p_id, p_name, p_basis, p_kcal, p_protein_g, p_carb_g, p_fat_g, p_fiber_g,
+p_portion_g, p_unit, p_source)` écrit dans `aliment` (0124). `per_portion` ramène chaque valeur à 100 g
+(`round(valeur * 100 / portion, 1)`) ; sans `p_portion_g`, l'aliment se compte au gramme (`unite = 'g'`, `unite_g = 1`),
+avec, à l'unité `p_unit` (`portion` par défaut, jamais `g`) qui pèse `p_portion_g`. `kcal` et protéines obligatoires, les
+autres valeurs à 0 si absentes ; `source` `main` ou `etiquette`. `insert … on conflict do nothing` : le même `id` rend
+l'aliment s'il est du foyer au même contenu, sinon `identifiant_deja_utilise` (le même statut pour un `id` d'un autre foyer) ;
+un nom déjà pris (`aliment_label_unique`) rend l'existant au même contenu, sinon `aliment_existe` avec lui. Le contenu : nom
+comparable, valeurs pour 100 g, unité et poids (pas la source). Rend `{status, created, food}` ; refus `aucun_foyer`,
+`donnees_invalides`. `security definer` (voir l'`id` d'un autre foyer), exécutable par `authenticated` seul. Retour
+arrière : en tête de la migration.
+
+## Les habitudes de la personne (migration 0241, parcours « Aujourd'hui » A10b)
+
+| Objet | Ce qu'il porte |
+|---|---|
+| `habit` | Une habitude : `id` créé par le client, `household_id`, `person_id` (cascade avec le profil), `name` (1 à 80 caractères, sans espace autour ni caractère de contrôle), `times_used`, `last_used_at`, `created_at`. Index unique `habit_nom_unique` : **un nom par personne** (`nom_comparable`). |
+| `habit_item` | De 1 à 6 lignes (`position` de 0 à 5, dans la clé), chacune un instantané de l'aliment à l'enregistrement : `food_id` (`set null` quand l'aliment est retiré), `name`, `mode` (`gram` si l'unité est « g », casse et espaces ignorés, `unit` sinon), `unit_label`, `unit_g`, et `usual_quantity` dans le domaine du dosage : multiple de 5 de 5 à 200 g, ou 1 à 20 pièces d'au plus 5 000 g en tout (`23514` sinon, quel que soit le rôle). |
+
+**RLS par personne**, comme la saisie : la personne lit ses habitudes et leurs lignes, l'autre membre du foyer rien ;
+`authenticated` n'a que `select`. `public.enregistre_une_habitude(p_id, p_name, p_food_ids, p_quantities)` écrit seule :
+aliments de mon foyer, gardés `for key share` jusqu'à leur copie ; total habituel d'au plus 10 000 kcal (arrondi par
+ligne). Rend `{status: 'ok', created, habit_id}` ; le même `id` à moi au même contenu (nom comparable, lignes dans l'ordre)
+la rend, sinon `identifiant_deja_utilise` (le même statut pour l'`id` d'un autre) ; un nom déjà pris la rend au même
+contenu, sinon `habitude_existe` avec son `habit_id`. Refus : `aliment_inconnu` et `quantite_hors_domaine` avec l'`index`
+de la première ligne fautive, `energie_hors_domaine`, `donnees_invalides`, `aucun_foyer`. `note_un_repas` accepte une
+habitude à moi seulement, la garde dans `meal_entry.habit_id` (sans clé étrangère : la garde la fige) et, pour un repas
+noté, compte un usage (`times_used + 1`, `last_used_at`). `export_my_data()` rend les habitudes de la personne avec leurs
+lignes (`habits`). Retour arrière : en tête de la migration. **0244** greffe la même section sur la copie de départ
+(`private.export_de_la_personne`, section `habit`) : les habitudes partent avec le profil.
+
+`public.dosage_d_une_habitude(p_habit, p_day)` (0242, A10d) rend ce que le dosage lit, sans rien écrire : `aucun_foyer` ;
+`habitude_introuvable` (inconnue ou d'une autre personne) ; `popote_au_repos` avec `back_at` (`private.popote_disponible`) ;
+`habitude_obsolete` quand une ligne n'a plus son aliment dans mon foyer, qu'il a changé d'unité ou de poids depuis
+l'instantané, ou que des valeurs corrigées portent l'habitude au-delà de 10 000 kcal (la borne de l'enregistrement, qui
+garde le calcul court) ; sinon `{status: 'ok', items, day}` : les lignes dans l'ordre avec `kcal_100g` et
+`protein_100g` de l'aliment maintenant, et la journée de `private.journee_de` (`p_day` nul : `22023`). `security definer`
+(`private` est fermé aux clients), exécutable par `authenticated` seul. Retour arrière : en tête de la migration.
 
 ## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
 
