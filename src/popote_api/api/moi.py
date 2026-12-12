@@ -1,4 +1,4 @@
-"""`/api/v1/me` : la personne connectée (son adresse, son foyer ou sa sortie) ; son prénom ; son compte supprimé."""
+"""`/api/v1/me` : la personne connectée (adresse, foyer ou sortie) ; son prénom ; son compte supprimé."""
 
 import logging
 from typing import Any, Final, LiteralString
