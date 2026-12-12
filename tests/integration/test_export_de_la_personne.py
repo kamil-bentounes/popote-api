@@ -103,6 +103,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "la barquette est au foyer, sans lien avec une personne une fois le profil parti",
     ("portion_event", "by_user_id"): TRACE_DU_FOYER,
     ("session_task", "assignee_id"): TRACE_DU_FOYER,
+    ("recipe_preference", "set_by"): TRACE_DU_FOYER,
+    ("cook_session", "created_by"): TRACE_DU_FOYER,
+    ("cook_session_cook", "added_by"): TRACE_DU_FOYER,
+    ("cook_session_cook", "person_id"): (
+        "la place d'une personne dans l'équipage d'une session du foyer : la ligne est au foyer (exportée"
+        " avec lui, F10), l'identifiant passe à null et le départ est posé quand le profil part"
+    ),
+    ("cook_step_state", "done_by"): TRACE_DU_FOYER,
+    ("cook_timer", "created_by"): TRACE_DU_FOYER,
+    ("cook_gesture", "person_id"): TRACE_DU_FOYER,
     (
         "invitation",
         "created_by",
