@@ -77,4 +77,3 @@ def test_aucun_type_du_budget_du_frigo_de_la_semaine_ou_du_foyer_n_est_encore_la
         "cook_started",
         "cook_to_store",
     ]
-
