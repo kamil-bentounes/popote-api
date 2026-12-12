@@ -344,8 +344,10 @@ describe("l'hypothèse d'un menu proposé", () => {
     const leek = await addFood('Poireau')
     const current = await addRecipe(sam.householdId, [{ food: rice, qty: 200, unit: 'g' }])
     const proposed = await addRecipe(null, [{ food: leek, qty: 2 }])
-    const session = await addSession(sam.householdId, 'menu', [{ recipe: current, servings: 4 }])
-    const other = await addSession(sam.householdId, 'shopping', [{ recipe: current, servings: 2 }])
+    const session = await addSession(sam.householdId, 'menu', [{ recipe: current, servings: 4 }],
+      new Date('2026-11-01T12:00:00Z'))
+    const other = await addSession(sam.householdId, 'shopping', [{ recipe: current, servings: 2 }],
+      new Date('2026-11-02T12:00:00Z'))
     const hypothesis = { session_id: session, recipes: [{ recipe_id: proposed, servings: 8 }] }
     expect(await needs(sam.householdId, hypothesis)).toEqual([
       { session_id: session, rank: 1, food_id: leek, amount: 4, unit: 'piece', recipe_ids: [proposed] },
