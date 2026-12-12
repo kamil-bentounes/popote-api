@@ -1,0 +1,63 @@
+name: Lectures planifiées de la banque
+# Le filet du réveil par `pg_cron` (docs/exploitation.md, « Les lectures planifiées de la banque ») : deux fois par jour,
+# dans le créneau du soir puis dans celui du matin, une passe signée sur l'essai. Elle échoue si le réveil est en panne,
+# si du travail reste dû, si un consentement n'a pas été lu depuis 48 h ou si une fermeture a été refusée : GitHub prévient
+# par mail. Elle rattrape aussi ce qui attendait, mais ne remplace pas `pg_cron`.
+on:
+  schedule:
+    - cron: "40 22 * * *" # 23:40 ou 00:40 à Paris : dans le créneau du soir (21:00 à 03:00)
+    - cron: "40 6 * * *" # 07:40 ou 08:40 à Paris : dans le créneau du matin (07:00 à 12:00)
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: budget-lectures
+  cancel-in-progress: false
+jobs:
+  lectures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: essai
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          # Même version que `required-version` du pyproject et que l'image.
+          version: 0.10.7
+          # Un run planifié qui porte un secret ne restaure aucun cache.
+          enable-cache: false
+      - name: Appeler la passe et lire le bilan
+        env:
+          POPOTE_INTERNAL_SECRET: ${{ secrets.POPOTE_INTERNAL_SECRET }}
+          # Un secret : une variable s'imprimerait dans le journal d'un dépôt public.
+          API_INTERNE: ${{ secrets.ESSAI_API_INTERNE_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "$POPOTE_INTERNAL_SECRET" ] || [ -z "$API_INTERNE" ]; then
+            echo "::error::POPOTE_INTERNAL_SECRET ou ESSAI_API_INTERNE_URL manque dans l'environnement essai."
+            exit 1
+          fi
+          # Les octets signés sont ceux envoyés : pas de saut de ligne final.
+          printf '{}' > "$RUNNER_TEMP/corps.json"
+          entete="$(uv run --frozen --no-dev python ops/signe_interne.py POST /internal/budget/readings \
+            --corps "$RUNNER_TEMP/corps.json")"
+          statut="$(curl --silent --show-error --max-time 60 --retry 3 --retry-delay 10 --retry-all-errors \
+            --header "Content-Type: application/json" --header "X-Popote-Signature: $entete" \
+            --data-binary "@$RUNNER_TEMP/corps.json" --output "$RUNNER_TEMP/bilan.json" --write-out '%{http_code}' \
+            "${API_INTERNE%/}/internal/budget/readings")"
+          echo "HTTP $statut"
+          test "$statut" = "200"
+          # Le bilan n'est pas imprimé : seulement le nom de chaque contrôle qui échoue.
+          jq -r '
+            if .cron_alive != true then "le réveil par pg_cron est en panne (cron_alive)" else empty end,
+            if .remaining != 0 then "des lectures ou des fermetures restent dues après la passe (remaining)" else empty end,
+            if .stale != 0 then "aucune lecture réussie depuis 48 h pour un consentement (stale)" else empty end,
+            if .closure_failed != 0 then "la banque a refusé de fermer une session (closure_failed)" else empty end
+          ' "$RUNNER_TEMP/bilan.json" > "$RUNNER_TEMP/echecs"
+          if [ -s "$RUNNER_TEMP/echecs" ]; then
+            sed 's/^/::error::/' "$RUNNER_TEMP/echecs"
+            exit 1
+          fi

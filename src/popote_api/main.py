@@ -18,6 +18,7 @@ from popote_api.api import (
     connexion,
     health,
     internes,
+    internes_budget,
     internes_push,
     invitations_publiques,
     v1,
@@ -166,6 +167,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(health.router)
     app.include_router(internes.router)
     app.include_router(internes_push.router)
+    app.include_router(internes_budget.router)
     app.include_router(codes.router)
     app.include_router(cles_publiques.router)
     app.include_router(connexion.router)

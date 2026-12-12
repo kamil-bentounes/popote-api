@@ -1515,6 +1515,20 @@ l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la déb
 dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
 gérer (le joint se reprend, `take_over`).
 
+### La banque : les lectures planifiées et la file de fermeture (voie Banque K6, route `POST /internal/budget/readings`, migration 0204)
+
+Le réveil (`private.budget_reveille_la_lecture`, `pg_cron`) ne porte aucun identifiant : il signe un appel interne avec le secret du coffre et
+ne part que s'il y a du travail, jamais deux fois en 55 s ; ses passes se gardent 30 jours sans connexion ni personne. Les cinq fonctions
+publiques sont à `service_role` seul, les aides `private.*` et la table des passes à personne. La route est signée (`404` sinon), hors du
+relais et hors du contrat ; elle n'ouvre que des transactions de service courtes (`security/lectures.py`, liste fermée de `Base.service()`)
+et n'appelle jamais la banque dans l'une d'elles. Chaque lecture passe par la réservation de K5b2 (`budget_reserve_une_lecture_de_service`),
+qui reste seule juge du créneau, du quota D7 et du blocage : la liste des lectures dues n'est qu'un tri, et un refus ne lit rien. Une passe
+rejouée ou concurrente ne lit donc rien de plus. Sans la personne, aucun en-tête `Psu-*` ne part, jamais, et la lecture s'arrête au coût
+réservé (le solde et une page) en gardant ce qu'elle a lu. La session et les `uid` ne sont déchiffrés qu'en mémoire ; un secret illisible
+fait échouer la lecture ou la fermeture, jamais la passe ; le journal ne porte que des nombres et le nom d'une exception. Une session à
+fermer se prend pour 2 minutes, se ferme sous 5 s, se reprend à 1 h, 6 h, 24 h, et s'efface à `purge_at` même si la banque l'a refusée :
+le consentement expire de lui-même. Le bilan ne rend que des nombres et `cron_alive`.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.

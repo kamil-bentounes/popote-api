@@ -1,17 +1,18 @@
-"""Lire les comptes d'un consentement : appels à la banque, normalisation, compte des requêtes.
+"""Lire les comptes d'un consentement : déchiffrement, appels à la banque, normalisation, compte des requêtes.
 
-Ni base ni HTTP ici : la route (ou, plus tard, le tour planifié) donne la session et les comptes
-déchiffrés et reçoit de quoi ranger. Chaque appel envoyé à la banque compte une requête, qu'il
-réussisse ou non (le quota du prestataire les compte toutes). Aucune exception du prestataire ne
-sort : elle devient l'issue de la lecture.
+Ni base ni HTTP ici : « Actualiser » et la passe planifiée donnent ce que la base rend d'une réservation
+(session et `uid` chiffrés) et reçoivent de quoi ranger. Chaque appel envoyé à la banque compte une
+requête, qu'il réussisse ou non (le quota du prestataire les compte toutes). Aucune exception du
+prestataire ne sort : elle devient l'issue de la lecture.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Final
+from zoneinfo import ZoneInfo
 
 from popote_api.domain.banque.normalisation import OperationRangee, choisit_le_solde, range_les_operations
 from popote_api.infra.banque import (
@@ -25,6 +26,7 @@ from popote_api.infra.banque import (
     OperationLue,
     SoldeLu,
 )
+from popote_api.infra.secrets_banque import Coffre, SecretIllisible
 
 journal = logging.getLogger(__name__)
 
@@ -33,6 +35,7 @@ JOURS_LUS: Final = 90
 MARGE_DE_RELECTURE: Final = timedelta(days=7)
 # Sous le délai de l'API (25 s) et celui d'une transaction qui attend (15 s) : la lecture se coupe seule.
 DUREE_MAX_S: Final = 12.0
+PARIS: Final = ZoneInfo("Europe/Paris")
 
 # Les en-têtes que l'application sait fournir ; `Psu-Geo-Location` n'en fait jamais partie.
 FOURNISSABLES: Final = frozenset(
@@ -100,6 +103,10 @@ def en_tetes_fournissables(requises: tuple[str, ...], psu: EnTetesPsu | None) ->
     if any(valeurs.get(nom, "x") is None for nom in demandes):
         return None
     return psu
+
+
+def jour_a_paris(instant: datetime) -> date:
+    return instant.astimezone(PARIS).date()
 
 
 def jour_de_depart(jour: date, derniere_lecture_complete: date | None) -> date:
@@ -270,3 +277,69 @@ async def _lit_les_comptes(banque: Banque, demande: Demande, resultat: Resultat,
         if coupee:
             resultat.issue = "partial"
             break
+
+
+def _comptes_a_lire(
+    lignes: list[dict[str, Any]], ordre: list[str], coffre: Coffre
+) -> tuple[str | None, list[CompteALire]]:
+    """La session et les comptes déchiffrés, dans l'ordre de la rotation ; un illisible n'est jamais lu."""
+    if not lignes:
+        return None, []
+    connexion = lignes[0]["connection_id"]
+    try:
+        session = coffre.dechiffre(
+            bytes(lignes[0]["session_enc"]), f"budget_bank_secret|session|{connexion}".encode()
+        ).decode()
+    except (SecretIllisible, UnicodeDecodeError):
+        journal.warning("Session de la banque illisible pour une connexion.")
+        return None, []
+    par_id = {str(ligne["account_id"]): ligne for ligne in lignes}
+    comptes: list[CompteALire] = []
+    for identifiant in ordre:
+        ligne = par_id.get(identifiant)
+        if ligne is None or ligne["uid_enc"] is None:
+            continue
+        try:
+            uid = coffre.dechiffre(
+                bytes(ligne["uid_enc"]), f"budget_bank_account|uid|{identifiant}".encode()
+            ).decode()
+        except (SecretIllisible, UnicodeDecodeError):
+            journal.warning("Identifiant de compte illisible : le compte n'est pas lu.")
+            continue
+        comptes.append(CompteALire(identifiant, uid, ligne["identity_hex"], ligne["account_use"] == "joint"))
+    return session, comptes
+
+
+async def lit_la_reservation(
+    banque: Banque,
+    coffre: Coffre,
+    cle_de_dedoublonnage: bytes,
+    lignes: list[dict[str, Any]],
+    ordre: list[str],
+    psu: EnTetesPsu | None,
+    maintenant: datetime,
+) -> Resultat:
+    """Lit les comptes réservés (`ordre`) d'après les lignes de `budget_secret_pour_lire` ou `…_du_service`.
+
+    Rien de lisible : `failed`, sans appel. Sans la personne, la banque compte chaque requête : une page
+    et un solde par compte, pas davantage (D7).
+    """
+    session, comptes = _comptes_a_lire(lignes, ordre, coffre)
+    if session is None or not comptes:
+        return Resultat(issue="failed")
+    derniere = lignes[0]["last_complete_read_at"]
+    lue = await lit(
+        banque,
+        Demande(
+            session=session,
+            comptes=tuple(comptes),
+            psu=psu,
+            jour=jour_a_paris(maintenant),
+            derniere_lecture_complete=None if derniere is None else jour_a_paris(derniere),
+            cle_de_dedoublonnage=cle_de_dedoublonnage,
+            requetes_max=None if psu is not None else len(comptes) + sum(c.joint for c in comptes),
+        ),
+    )
+    if lue.issue == "ok" and len(comptes) < len(ordre):
+        lue.issue = "partial"  # un compte écarté ne doit pas avancer le jour d'où l'on relit
+    return lue
