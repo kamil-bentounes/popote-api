@@ -80,11 +80,11 @@ describe('RGPD', () => {
       budget_transfer_claim: 'budget_transfer_claims',
       // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
       budget_advance: 'budget_advances',
-      // Les saisies de repas (0230)
-      meal_entry: 'meal_entries',
       // La semaine (0271)
       meal_fill_setting: 'meal_fill_settings', week_operation: 'week_operations',
       part_fate_pending: 'part_fates_pending', portion_taken_notice: 'portion_taken_notices',
+      // Les saisies de repas (0230)
+      meal_entry: 'meal_entries',
       // Les gestes de la fiche d'un plat (0283)
       portion_gesture: 'portion_gestures',
     }
