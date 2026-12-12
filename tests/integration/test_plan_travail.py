@@ -138,6 +138,23 @@ class TestTake:
         assert take(job) is None
         assert job_row(fabrique, job) == failed(3, "calcul_abandonne")
 
+    @pytest.mark.parametrize("lease_left", [None, EXPIRED])
+    def test_a_job_whose_session_inputs_changed_is_superseded_not_taken(
+        self, fabrique: Fabrique, lease_left: timedelta | None
+    ) -> None:
+        job = add_job(
+            fabrique, fabrique.foyer(), lease_left=lease_left, attempts=0 if lease_left is None else 1
+        )
+        fabrique.admin.execute(
+            "update public.cook_session s set inputs_epoch = 1 from public.cook_job j"
+            " where j.id = %s and s.id = j.session_id",
+            (job,),
+        )
+
+        assert take(job) is None
+        row = job_row(fabrique, job)
+        assert (row["state"], row["finished"], row["lease_left_s"]) == ("superseded", True, None)
+
     def test_a_household_runs_one_job_at_a_time(self, fabrique: Fabrique) -> None:
         household = fabrique.foyer()
         add_job(fabrique, household, lease_left=LIVE, attempts=1)

@@ -17,8 +17,9 @@
 --  - `public.cuisiner_prend_un_travail(p_job, p_lease_s)`, `cuisiner_renouvelle_le_bail(p_job, p_attempt, p_lease_s)`,
 --    `cuisiner_abandonne_le_travail(p_job, p_attempt, p_error_code)` (`popote_api` seul) : la prise, ciblée (la reprise
 --    à la lecture) ou la plus ancienne d'un foyer sans travail en cours ; trois essais au plus, puis
---    `calcul_abandonne`. Le numéro d'essai rendu à la prise garde le bail : un travailleur dont le bail a été repris
---    ne renouvelle ni n'abandonne plus rien.
+--    `calcul_abandonne`. Un travail dont la session a changé d'époque depuis la demande est remplacé, jamais pris :
+--    son plan serait refusé à la pose. Le numéro d'essai rendu à la prise garde le bail : un travailleur dont le
+--    bail a été repris ne renouvelle ni n'abandonne plus rien.
 --
 -- Écarts au plan, repris des amendements qui priment ou de la sécurité :
 --  - Pas de colonne `inputs` ni d'index `(session_id, inputs_hash)` : des entrées venues du client seraient
@@ -137,8 +138,8 @@ begin
   return private.cuisiner_statut_du_travail('ok', p_job);
 end $$;
 
--- Rend le travail pris, ou nul. Les instructions sont séparées : un travail échu au troisième essai est abandonné
--- avant la recherche, qui ne prend donc qu'un travail à qui il reste un essai.
+-- Rend le travail pris, ou nul. Les instructions sont séparées : un travail périmé est remplacé, puis un travail échu
+-- au troisième essai abandonné, avant la recherche, qui ne prend donc qu'un travail à jour à qui il reste un essai.
 create function public.cuisiner_prend_un_travail(p_job uuid, p_lease_s int) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -148,6 +149,12 @@ begin
   if p_lease_s is null or p_lease_s not between 10 and 300 then
     raise exception 'bail hors bornes' using errcode = 'invalid_parameter_value';
   end if;
+  update public.cook_job j
+     set state = 'superseded', locked_until = null, finished_at = pg_catalog.now()
+    from public.cook_session s
+   where s.id = j.session_id and s.inputs_epoch <> j.inputs_epoch
+     and (j.state = 'queued' or (j.state = 'running' and j.locked_until <= pg_catalog.now()))
+     and (p_job is null or j.id = p_job);
   update public.cook_job j
      set state = 'failed', error_code = 'calcul_abandonne', locked_until = null, finished_at = pg_catalog.now()
    where j.state = 'running' and j.locked_until <= pg_catalog.now() and j.attempts >= 3
