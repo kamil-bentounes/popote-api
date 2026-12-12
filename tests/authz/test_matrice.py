@@ -630,6 +630,12 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _contenus_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"personal", "household", "never_other"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
 def _preferences_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"person": {"speak_replies": True}, "device": {"hands_free": False}}
@@ -792,6 +798,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/export/sessions",
         _sessions_exportees_chez_moi,
         _sessions_exportees_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/data-contents"): Cas(
+        lambda _: "/api/v1/me/data-contents", _contenus_le_meme_pour_tous, _contenus_le_meme_pour_tous
     ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",

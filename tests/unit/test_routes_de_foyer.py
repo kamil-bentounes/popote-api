@@ -16,6 +16,7 @@ DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mê
 DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
 DES_PREFERENCES = "préférence de la personne ou de sa session : une personne partie la règle encore (0292)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
+LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
 
 # Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
 # Chaque entrée dit pourquoi elle s'en passe.
@@ -34,6 +35,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
     ("GET", "/api/v1/me/export"): DE_SES_DONNEES,
     ("GET", "/api/v1/me/export/{section}"): DE_SES_DONNEES,
+    ("GET", "/api/v1/me/data-contents"): LE_MEME_POUR_TOUS,
     ("GET", "/api/v1/push-config"): DE_L_APPAREIL,
     ("POST", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-subscriptions"): DE_L_APPAREIL,

@@ -1,0 +1,80 @@
+"""G20a : le registre de l'export classe chaque table, et `GET /me/data-contents` en tire ses trois listes.
+
+La complétude face à la base (toute table de `public` classée, aucune table disparue) se vérifie contre la
+pile locale : `tests/integration/test_export_registry_tables.py`.
+"""
+
+import re
+
+import pytest
+
+from popote_api.domain.export_registry import (
+    EXPORT_REGISTRY,
+    NEVER_FROM_THE_OTHER_MEMBER,
+    PERSONAL_CONTENTS,
+    HouseholdContent,
+    NotExported,
+    PersonalContent,
+)
+
+
+def test_chaque_source_porte_son_schema() -> None:
+    assert [source for source in EXPORT_REGISTRY if not re.fullmatch(r"[a-z]+\.[a-z0-9_]+", source)] == []
+
+
+def test_chaque_contenu_annonce_vient_d_une_table() -> None:
+    used = set(EXPORT_REGISTRY.values())
+    assert [content for content in PersonalContent if content not in used] == []
+    assert [content for content in HouseholdContent if content not in used] == []
+
+
+@pytest.mark.parametrize("reason", ["", "   "])
+def test_une_exception_dit_pourquoi(reason: str) -> None:
+    with pytest.raises(ValueError, match="raison"):
+        NotExported(reason)
+
+
+# E-A2 : ce que la personne lit dans l'appli, ses données et celles du foyer, Budget compris.
+@pytest.mark.parametrize(
+    ("table", "content"),
+    [
+        ("public.user_profile", PersonalContent.PROFILE),
+        ("public.person_setting", PersonalContent.SETTINGS),
+        ("auth.users", PersonalContent.EMAIL_ADDRESS),
+        ("public.meal_slot", HouseholdContent.MEALS),
+        ("public.meal_extra", HouseholdContent.MEALS),
+        ("public.nutrition_target", HouseholdContent.GOALS),
+        ("public.stock_item", HouseholdContent.FRIDGE),
+        ("public.portion", HouseholdContent.FRIDGE),
+        ("public.aide_signalement", HouseholdContent.HELP_QUESTIONS),
+        ("public.household_kitchen", HouseholdContent.KITCHEN),
+        ("public.household_appliance", HouseholdContent.KITCHEN),
+        ("public.foyer_ami", HouseholdContent.FRIEND_HOUSEHOLDS),
+        ("public.revenu", HouseholdContent.BUDGET),
+        ("public.depense_part", HouseholdContent.BUDGET),
+    ],
+)
+def test_les_tables_nommees_par_le_plan_sont_ou_il_les_range(table: str, content: object) -> None:
+    assert EXPORT_REGISTRY[table] == content
+
+
+def test_tout_le_budget_est_au_foyer_sauf_ses_secrets_et_ses_compteurs() -> None:
+    budget = {
+        table: source for table, source in EXPORT_REGISTRY.items() if table.startswith("public.budget_")
+    }
+    assert {table for table, source in budget.items() if source != HouseholdContent.BUDGET} == {
+        "public.budget_bank_authorization",
+        "public.budget_bank_closure",
+        "public.budget_bank_read",
+        "public.budget_bank_secret",
+    }
+
+
+def test_de_l_autre_jamais_ce_qui_n_est_qu_a_elle() -> None:
+    """Son adresse, ses réglages, ses appareils : jamais. Son profil, qu'on lit à l'écran, n'en est pas."""
+    assert PersonalContent.EMAIL_ADDRESS in NEVER_FROM_THE_OTHER_MEMBER
+    assert PersonalContent.SETTINGS in NEVER_FROM_THE_OTHER_MEMBER
+    assert PersonalContent.SIGN_IN_SESSIONS in NEVER_FROM_THE_OTHER_MEMBER
+    assert PersonalContent.PROFILE in PERSONAL_CONTENTS
+    assert PersonalContent.PROFILE not in NEVER_FROM_THE_OTHER_MEMBER
+    assert set(NEVER_FROM_THE_OTHER_MEMBER) <= set(PERSONAL_CONTENTS)
