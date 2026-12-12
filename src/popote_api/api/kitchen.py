@@ -7,7 +7,8 @@ serveur, qui change à chaque lecture, et `304`.
 `POST …/gestures` : le geste et sa clé s'écrivent dans `public.cuisiner_fait`, sous le verrou de la session.
 Il rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour, que l'écran affiche sans
 relecture. `POST …/gesture-cancellations` annule un « Fait » par sa clé, dans
-`public.cuisiner_annule_un_fait`.
+`public.cuisiner_annule_un_fait` ; `POST …/steps/{step_id}/claims` prend une étape d'un autre cuisinier, dans
+`public.cuisiner_prend_une_etape`.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -20,7 +21,15 @@ from popote_api.api.plans import NOT_FOUND
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
-from popote_api.schemas.kitchen import Gesture, GestureCancellation, GestureCancelled, Kitchen, StepDone
+from popote_api.schemas.kitchen import (
+    Gesture,
+    GestureCancellation,
+    GestureCancelled,
+    Kitchen,
+    StepClaim,
+    StepClaimed,
+    StepDone,
+)
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
@@ -30,6 +39,7 @@ gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route
 KITCHEN: Final[LiteralString] = "select public.cuisiner_cuisine(%s, %s) as result"
 DONE: Final[LiteralString] = "select public.cuisiner_fait(%s, %s, %s, %s) as result"
 UNDO: Final[LiteralString] = "select public.cuisiner_annule_un_fait(%s, %s) as result"
+CLAIM: Final[LiteralString] = "select public.cuisiner_prend_une_etape(%s, %s, %s, %s) as result"
 FOREIGN_COOK: Final = Probleme(
     403,
     "geste_d_un_autre_compte",
@@ -183,6 +193,62 @@ async def post_cooking_gesture_cancellation(
             raise Probleme(404, "geste_introuvable", "Aucun « Fait » de cette session sous cette clé.")
         case "geste_d_un_autre_compte":
             raise Probleme(403, "geste_d_un_autre_compte", "Ce « Fait » a été envoyé par une autre personne.")
+        case status:
+            raise _refused(status)
+
+
+@gestures_router.post(
+    "/{id}/steps/{step_id}/claims",
+    operation_id="post_cooking_step_claim",
+    summary="Prendre une étape d'un autre cuisinier",
+    description=(
+        "Donne au cuisinier de la personne, ou à `cook_id`, une étape de `helped_cook_id` listée dans "
+        "`others_todo` : à faire, ses dépendances finies, pas sa carte en cours. Une étape déjà au "
+        "cuisinier rend le même accusé sans rien écrire. De deux prises simultanées, une seule l'obtient. "
+        "L'écran relit ensuite sa cuisine. `409 etape_deja_prise` pour une étape faite, à un autre ou "
+        "devenue la carte en cours, `409 plan_perime` pour une étape qui n'est pas à prendre (inconnue, "
+        "retirée, sans cuisinier, qui attend encore), avec la cuisine à jour (`kitchen`) ; `409 "
+        "session_etat_incompatible` (avec `state`) hors de la cuisson ; `403 geste_d_un_autre_compte` pour "
+        "un `cook_id` qui n'est pas le sien ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=StepClaimed,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cooking_step_claim(
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    step_id: Annotated[str, Path(min_length=1, max_length=200)],
+    claim: StepClaim,
+) -> StepClaimed:
+    cursor = member.personne.curseur
+    await cursor.execute(CLAIM, (session_id, step_id, claim.cook_id, claim.helped_cook_id))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    match result["status"]:
+        case "ok":
+            return StepClaimed(step_id=result["step_id"])
+        case "etape_deja_prise":
+            raise Probleme(
+                409,
+                "etape_deja_prise",
+                "Cette étape est déjà prise.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, claim.cook_id)},
+            )
+        case "plan_perime":
+            raise Probleme(
+                409,
+                "plan_perime",
+                "Le plan a changé : cette étape n'est plus à prendre.",
+                extensions={"kitchen": await _kitchen(cursor, session_id, claim.cook_id)},
+            )
+        case "session_etat_incompatible":
+            raise Probleme(
+                409,
+                "session_etat_incompatible",
+                "Les gestes se font pendant la cuisson.",
+                extensions={"state": result["state"]},
+            )
         case status:
             raise _refused(status)
 

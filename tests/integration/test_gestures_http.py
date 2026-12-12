@@ -1,5 +1,5 @@
-"""`POST /api/v1/cooking-sessions/{id}/gestures` et `…/gesture-cancellations` de bout en bout : « Fait » et
-son annulation (spec § 11.2, K11, A14).
+"""`POST /api/v1/cooking-sessions/{id}/gestures`, `…/gesture-cancellations` et `…/steps/{step_id}/claims` de
+bout en bout : « Fait », son annulation et prendre une étape de l'autre (spec § 11.2, K11, A14).
 
 Le geste rend un accusé et l'écran relit sa cuisine ; un refus porte la cuisine à jour. Données inventées ;
 chaque cas a son foyer neuf.
@@ -13,7 +13,7 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
-from test_kitchen_cards import step
+from test_kitchen_cards import cook_ids, step
 from test_kitchen_http import crew
 from test_plan_current_http import household_of
 from test_plan_jobs_http import WRITE
@@ -49,6 +49,16 @@ async def cancel(
 ) -> httpx.Response:
     return await application.post(
         f"/api/v1/cooking-sessions/{session}/gesture-cancellations",
+        json=body,
+        headers=headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
+    )
+
+
+async def claim(
+    application: httpx.AsyncClient, headers: dict[str, str], session: UUID, step_id: str, body: dict[str, Any]
+) -> httpx.Response:
+    return await application.post(
+        f"/api/v1/cooking-sessions/{session}/steps/{step_id}/claims",
         json=body,
         headers=headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
     )
@@ -329,5 +339,104 @@ class TestCancellation:
         session, _, headers, _ = crew(fabrique)
 
         response = await cancel(application, headers, session, body)
+
+        assert response.status_code == 422, response.text
+
+
+def owner(fabrique: Fabrique, session: UUID, step_id: str) -> int:
+    row = fabrique.admin.execute(
+        "select cook_index from public.cook_step_state where session_id = %s and step_id = %s",
+        (session, step_id),
+    ).fetchone()
+    assert row is not None
+    cook_index: int = row[0]
+    return cook_index
+
+
+class TestClaim:
+    async def test_the_kitchen_offers_the_step_and_it_passes_to_the_cook_of_the_person(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+        step(fabrique, session, "guest_later", 4, 2)
+        kitchen = await application.get(f"/api/v1/cooking-sessions/{session}/kitchen", headers=headers)
+        assert kitchen.json()["others_todo"] == [
+            {"cook_id": str(guest), "step_id": "guest_later", "label_code": None, "text": "Étape guest_later"}
+        ]
+
+        response = await claim(application, headers, session, "guest_later", {"helped_cook_id": str(guest)})
+
+        assert (response.status_code, response.json()) == (200, {"step_id": "guest_later"})
+        assert owner(fabrique, session, "guest_later") == 1
+
+    async def test_the_card_of_the_other_is_refused_with_the_kitchen_of_the_helper(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        # L'écran partagé du cuisinier sans compte veut prendre la carte en cours du membre.
+        session, _, headers, guest = crew(fabrique)
+        member_cook = cook_ids(fabrique, session)[1]
+
+        response = await claim(
+            application, headers, session, "mine", {"cook_id": str(guest), "helped_cook_id": member_cook}
+        )
+
+        assert response.status_code == 409, response.text
+        problem = response.json()
+        assert (problem["code"], problem["detail"]) == ("etape_deja_prise", "Cette étape est déjà prise.")
+        assert problem["kitchen"]["current"]["step_id"] == "guest"
+        assert owner(fabrique, session, "mine") == 1
+
+    async def test_a_step_not_to_take_is_refused_with_the_kitchen(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+
+        response = await claim(application, headers, session, "unknown", {"helped_cook_id": str(guest)})
+
+        assert response.status_code == 409, response.text
+        problem = response.json()
+        assert (problem["code"], problem["detail"]) == (
+            "plan_perime",
+            "Le plan a changé : cette étape n'est plus à prendre.",
+        )
+        assert problem["kitchen"]["current"]["step_id"] == "mine"
+
+    async def test_a_paused_session_is_refused_with_its_state(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+        fabrique.admin.execute("update public.cook_session set state = 'paused' where id = %s", (session,))
+
+        response = await claim(application, headers, session, "guest", {"helped_cook_id": str(guest)})
+
+        assert response.status_code == 409, response.text
+        assert (response.json()["code"], response.json()["state"]) == ("session_etat_incompatible", "paused")
+
+    async def test_a_cook_of_someone_else_does_not_take(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+
+        response = await claim(
+            application, headers, session, "guest", {"cook_id": str(uuid4()), "helped_cook_id": str(guest)}
+        )
+
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "geste_d_un_autre_compte"
+
+    @pytest.mark.parametrize(
+        ("step_id", "body"),
+        [
+            ("guest", {}),
+            ("guest", {"helped_cook_id": str(uuid4()), "at": "2026-11-12T18:00:00Z"}),
+            ("x" * 201, {"helped_cook_id": str(uuid4())}),
+        ],
+    )
+    async def test_a_malformed_claim_is_refused(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, step_id: str, body: dict[str, str]
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+
+        response = await claim(application, headers, session, step_id, body)
 
         assert response.status_code == 422, response.text

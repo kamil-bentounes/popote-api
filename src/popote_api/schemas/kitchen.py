@@ -69,6 +69,10 @@ class OtherCook(Sortie):
     current: OtherCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
 
 
+class OtherTodo(OtherCard):
+    cook_id: UUID = Field(description="Le cuisinier qui l'a dans sa file.")
+
+
 class KitchenTimer(Sortie):
     id: UUID
     step_id: str | None = Field(description="Son étape ; nul pour un minuteur à la demande.")
@@ -97,6 +101,9 @@ class Kitchen(Sortie):
         description="La fin prévue, décalée des pauses ; nulle avant « C'est parti ! »."
     )
     others: list[OtherCook] = Field(description="Les autres cuisiniers présents, dans l'ordre de l'équipage.")
+    others_todo: list[OtherTodo] = Field(
+        description="Les étapes des autres déjà faisables, sauf leur carte en cours, dans l'ordre du plan."
+    )
     timers: list[KitchenTimer] = Field(description="Les minuteurs en cours, le premier à finir d'abord.")
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
 
@@ -124,3 +131,14 @@ class GestureCancellation(Entree):
 class GestureCancelled(Sortie):
     step_id: str = Field(description="L'étape redevenue à faire.")
     cancelled_at: datetime = Field(description="L'heure du serveur à l'annulation.")
+
+
+class StepClaim(Entree):
+    cook_id: UUID | None = Field(
+        default=None, description="Un cuisinier sans compte ajouté par la personne ; nul pour elle-même."
+    )
+    helped_cook_id: UUID = Field(description="Le cuisinier qui a l'étape dans sa file.")
+
+
+class StepClaimed(Sortie):
+    step_id: str = Field(description="L'étape, désormais au cuisinier.")
