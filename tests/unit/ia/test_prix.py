@@ -4,6 +4,7 @@ import pytest
 
 from popote_api.ia.adaptateurs.base import (
     Call,
+    Image,
     InputTooLongError,
     Message,
     Role,
@@ -170,6 +171,16 @@ def test_l_estimation_compte_tout_ce_qui_part() -> None:
     )
 
     assert complet > nu + 3 * 40
+
+
+def test_une_photo_compte_le_plafond_de_jetons_d_une_image() -> None:
+    # Gemini prend jusqu'à 1120 jetons par image à sa résolution par défaut, quel que soit son poids.
+    nu = estimate_input_tokens(appel(Message(Role.USER, (Text("bonjour"),))))
+    photo = Image(b"\xff\xd8", "image/jpeg")
+
+    avec_photos = estimate_input_tokens(appel(Message(Role.USER, (Text("bonjour"), photo, photo))))
+
+    assert avec_photos >= nu + 2 * 1120
 
 
 def test_l_estimation_ne_sous_compte_pas_le_francais() -> None:
