@@ -24,8 +24,9 @@ from popote_api.domain.recipes.durations import StepNature
 
 MAX_BLOCKS: Final = 6
 HORIZON: Final = 120
-# Une unité : un début et un cuisinier essayés pour une étape, ou un plan complet jugé.
-UNITS: Final = 100_000
+# Une unité : un début et un cuisinier essayés pour une étape, ou un plan complet jugé. Le cas de référence
+# que seule la recherche exacte ramène sous les 5 % en demande 133 000.
+UNITS: Final = 250_000
 
 
 class NoPlanReason(StrEnum):
