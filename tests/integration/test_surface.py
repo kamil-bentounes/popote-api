@@ -390,12 +390,18 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_cree_une_session(uuid, integer, date, boolean)": {"authenticated"},
     "public.cuisiner_regle_la_session(uuid, integer, integer, date)": {"authenticated"},
     "public.cuisiner_annule_la_session(uuid)": {"authenticated"},
+    "public.cuisiner_retient_une_recette(uuid, uuid, uuid, integer)": {"authenticated"},
+    "public.cuisiner_regle_les_parts(uuid, integer, uuid, integer)": {"authenticated"},
+    "public.cuisiner_retire_une_recette(uuid, integer, uuid)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
     "private.cuisiner_statut_de_session(text, uuid)": set(),
     "private.cuisiner_derniere_activite(timestamp with time zone)": set(),
     "private.cuisiner_libere_les_besoins(uuid)": set(),
+    "private.cuisiner_besoins_couverts(uuid)": set(),
+    "private.cuisiner_recalcule_l_etat(uuid)": set(),
+    "private.cuisiner_menu_change(uuid)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
