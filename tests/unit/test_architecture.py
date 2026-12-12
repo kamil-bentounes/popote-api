@@ -63,6 +63,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "ia/quota.py",
     # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
     "ia/trace.py",
+    # Lever une alerte de l'assistant, surveiller le solde et le coût : des types, des noms de maillon et de
+    # tâche, aucune donnée d'un membre (I17g).
+    "ia/alertes.py",
     # Publier les chaînes, réserver, régler et recaler un maillon : des noms de maillon et des nombres, aucune
     # donnée d'un membre (I4c).
     "ia/maillons.py",

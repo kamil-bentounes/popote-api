@@ -557,3 +557,12 @@ table, RLS forcée. `public.ia_reglage_du_foyer()`, `ia_choisis_le_prereglage(pr
 `ia_choisis_le_premier(tâche, maillon)` à `authenticated`, mais sous la connexion de l'API seulement ;
 `private.ia_reglage_lit(foyer, personne)` à `popote_api` (le routeur). Le détail :
 [ia.md](ia.md#le-réglage-de-modèle-par-tâche).
+
+## Les alertes de l'assistant (migration 0316, plan 0.5 IA I17g)
+
+`ia_alerte (id, type, maillon, tache, depuis, resolue_le)` : une alerte, ouverte tant que `resolue_le` est
+null ; une seule ouverte par type et par objet (`ia_alerte_ouverte`). Ni personne ni foyer. Aucun droit de
+table, RLS forcée. `private.ia_alerte_leve` et `private.ia_surveille` à `popote_api` (le routeur) ;
+`private.ia_recharge` et `private.ia_remet_le_maillon` au seul compte administrateur. Index
+`ia_appel_tache` sur `ia_appel (tache, cree_le desc)` pour les 20 derniers appels d'une tâche. Le détail :
+[ia.md](ia.md#les-alertes).

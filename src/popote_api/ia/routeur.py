@@ -11,7 +11,6 @@ n'appelle aucun modèle et ne lit ni ne réserve rien d'autre.
 import asyncio
 import hashlib
 import itertools
-import logging
 import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
@@ -24,7 +23,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
 
-from popote_api.ia import cache, maillons, quota, reglage, trace
+from popote_api.ia import alertes, cache, maillons, quota, reglage, trace
 from popote_api.ia.adaptateurs.base import (
     NO_USAGE,
     AccessDeniedError,
@@ -36,6 +35,7 @@ from popote_api.ia.adaptateurs.base import (
     Message,
     ModelClient,
     ModelError,
+    ModelRemovedError,
     NoBalanceError,
     RefusalError,
     Result,
@@ -50,6 +50,7 @@ from popote_api.ia.adaptateurs.base import (
     journal,
     log_call,
 )
+from popote_api.ia.alertes import Alert, AlertType
 from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import GuardedClient, PayloadRefusedError
 from popote_api.ia.config import ProviderTier
@@ -189,6 +190,10 @@ class RouterStore(Protocol):
 
     async def record(self, call: CallTrace) -> None: ...
 
+    async def alert(self, alert: Alert) -> None: ...
+
+    async def watch(self, task: str) -> None: ...
+
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None: ...
 
     async def keep_cached(
@@ -251,6 +256,12 @@ class DatabaseStore:
 
     async def record(self, call: CallTrace) -> None:
         await trace.record(self.base, call)
+
+    async def alert(self, alert: Alert) -> None:
+        await alertes.raise_alert(self.base, alert)
+
+    async def watch(self, task: str) -> None:
+        await alertes.watch(self.base, task)
 
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
         return await cache.read(self.base, household_id, person_id, key)
@@ -900,21 +911,30 @@ class _Routing[R]:
                     await self.store.mark(candidate.link, LinkState.EXHAUSTED, status.day_ends_at, error.code)
                 self._skip(UnavailableReason.LIMIT, error.code, status.day_ends_at)
             case NoBalanceError():
+                # Son alerte, `solde_nul`, est celle du solde à zéro : la surveillance de l'appel l'ouvre.
                 await self.store.zero_balance()
-                _alert(error.code, candidate.tier, critical=True)
                 self.paid_closed = True
                 self._skip(UnavailableReason.LIMIT, error.code)
             case AccessDeniedError():
                 for link in self.config.links:
                     if tier_of(link) == candidate.tier:
                         await self.store.mark(link, LinkState.RETIRED, None, error.code)
-                _alert(error.code, candidate.tier, critical=candidate.tier == ProviderTier.GEMINI_PAID)
+                paid = candidate.tier == ProviderTier.GEMINI_PAID
+                await self.store.alert(
+                    Alert(
+                        AlertType.PAID_ACCESS_DENIED if paid else AlertType.FREE_ACCESS_DENIED, candidate.tier
+                    )
+                )
                 self.closed_tiers.add(candidate.tier)
+                self._skip(UnavailableReason.OUTAGE, error.code)
+            case ModelRemovedError():
+                await self.store.mark(candidate.link, LinkState.RETIRED, None, error.code)
+                await self.store.alert(Alert(AlertType.LINK_RETIRED, candidate.link))
                 self._skip(UnavailableReason.OUTAGE, error.code)
             case InvalidOutputError():
                 self._skip(UnavailableReason.OUTAGE, error.code)
             case PayloadRefusedError():
-                _alert(error.code, candidate.tier, critical=False)
+                _payload_refused(candidate.tier)
                 raise error
             case _:
                 raise error
@@ -942,6 +962,7 @@ class _Routing[R]:
         await self.store.mark(candidate.link, LinkState.REST, now + rest, error.code)
 
     async def _record(self, served: _Candidate | None, outcome: str, mode: Mode) -> None:
+        """La trace, puis, si un modèle a été appelé, la surveillance du solde et du coût de la tâche."""
         await self.store.record(
             CallTrace(
                 person_id=self.request.person_id,
@@ -963,6 +984,8 @@ class _Routing[R]:
                 outcome=outcome,
             )
         )
+        if self.attempts:
+            await self.store.watch(self.task_name)
 
 
 def _nothing() -> dict[LimitUnit, int]:
@@ -979,10 +1002,6 @@ def _sum(first: Usage, second: Usage) -> Usage:
     )
 
 
-def _alert(code: str, tier: ProviderTier, *, critical: bool) -> None:
-    """Une alerte sans contenu : ce qui est arrivé, et à quel palier."""
-    journal.log(
-        logging.CRITICAL if critical else logging.ERROR,
-        "Alerte de l'assistant",
-        extra={"ia_alert": code, "ia_tier": str(tier)},
-    )
+def _payload_refused(tier: ProviderTier) -> None:
+    """Une charge refusée est un défaut du code qui l'a formée : journalisée à chaque fois, sans contenu."""
+    journal.error("Alerte de l'assistant", extra={"ia_alert": PayloadRefusedError.code, "ia_tier": str(tier)})

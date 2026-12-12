@@ -27,6 +27,7 @@ from popote_api.ia.adaptateurs.base import (
     InvalidOutputError,
     Message,
     ModelError,
+    ModelRemovedError,
     NoBalanceError,
     RefusalError,
     RequestError,
@@ -343,6 +344,8 @@ def _translate(error: errors.APIError) -> ModelError:
         # Une clé fausse, révoquée ou expirée n'a pas son `401` chez Google.
         case 400 if error.status == "FAILED_PRECONDITION" or _INVALID_KEY in _reasons(details):
             return AccessDeniedError()
+        case 404:
+            return ModelRemovedError()
         case 408:
             return TransientError()
         case code if code >= 500:

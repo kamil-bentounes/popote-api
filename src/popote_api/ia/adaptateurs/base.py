@@ -186,6 +186,13 @@ class AccessDeniedError(ModelError):
     message = "La clé du modèle est refusée."
 
 
+class ModelRemovedError(ModelError):
+    """Le modèle épinglé n'existe plus chez le fournisseur : son maillon est retiré, l'appel va ailleurs."""
+
+    code = "modele_retire"
+    message = "Le modèle n'existe plus chez le fournisseur."
+
+
 class RefusalError(ModelError):
     """Le modèle refuse : aucun autre ne rejoue ce qu'il a refusé."""
 

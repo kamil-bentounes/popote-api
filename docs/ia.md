@@ -282,8 +282,9 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   `retry-after` du fournisseur, sinon 60 s, puis au moins le double du repos précédent jusqu'à 10 minutes ;
   un repos échu depuis 10 minutes ne compte plus) ; `quota_jour` recale le compteur du jour à zéro et
   épuise le maillon jusqu'à la fin de son jour ; `solde_nul` met le solde prépayé à zéro
-  (`private.ia_solde_nul`), alerte (critique) et ferme le payant ; `acces_refuse` retire tous les maillons
-  du palier et alerte (critique pour le payant) ; `sortie_invalide` (et une réponse vide) reprend une fois
+  (`private.ia_solde_nul`) et ferme le payant (l'alerte `solde_nul` vient de la surveillance) ; `acces_refuse`
+  retire tous les maillons du palier et lève `acces_refuse_payant` ou `acces_refuse_gratuit` ; `modele_retire`
+  (le modèle n'existe plus chez le fournisseur) retire ce maillon seul et lève `maillon_retire` ; `sortie_invalide` (et une réponse vide) reprend une fois
   sur le même maillon, puis passe au suivant sans marquer le maillon. Un succès après un repos échu rétablit
   le maillon (`private.ia_maillon_retablit`) ; ce que les en-têtes disent du reste recale ses compteurs.
 - **Le réglé** : le réel au succès ; une requête et son entrée estimée pour un appel parti en échec, au pire
@@ -291,8 +292,35 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   annulé (le délai de la requête) ou en panne hors des erreurs du modèle se règle comme une panne
   transitoire avant de laisser passer l'exception, une réservation de maillon sans dépense est rendue.
 - **Une trace par appel** (`ia_appel`) : le maillon demandé, le servi, le fournisseur, le mode (`repos`
-  quand rien n'a servi), les essais, le motif du premier repli, l'usage, le réservé, le coût. Les alertes
-  sont des lignes du journal sans contenu (`ia_alert`, `ia_tier`).
+  quand rien n'a servi), les essais, le motif du premier repli, l'usage, le réservé, le coût. Après la trace
+  d'un appel qui a touché un modèle, la surveillance du solde et du coût de sa tâche (ci-dessous). Une charge
+  refusée reste une ligne du journal à chaque fois (`ia_alert`, `ia_tier`) : c'est un défaut du code.
+
+## Les alertes
+
+Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
+depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
+du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à chaque
+appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
+
+| Type | Objet | Niveau | Ouverte par | Résolue par |
+|---|---|---|---|---|
+| `acces_refuse_payant` | palier | critique | un `401`/`403` du payant | `ia_remet_le_maillon.py`, quand plus aucun maillon du palier n'est retiré pour la clé |
+| `acces_refuse_gratuit` | palier | erreur | un `401`/`403` d'un palier gratuit | idem |
+| `maillon_retire` | maillon | erreur | le modèle n'existe plus (`404`, déprécié) | `ia_remet_le_maillon.py` |
+| `solde_nul` | — | critique | le solde déclaré à zéro (un `402`, ou épuisé) | `ia_recharge.py`, ou un solde qui remonte |
+| `solde_bas` | — | erreur | le solde à 1 $ ou moins | idem |
+| `solde_a_prevoir` | — | avertissement | le solde à 3 $ ou moins | idem |
+| `cout_hors_cible` | tâche | avertissement | les 20 derniers appels de la tâche à plus de 1,3 fois leur coût visé | la moyenne revenue sous 1,3 |
+
+- **La surveillance** (`private.ia_surveille(tâche)`) suit chaque appel qui a touché un modèle : le solde
+  ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels (moins, il ne dit rien).
+  Un appel servi du cache ou coupé avant tout modèle ne la déclenche pas.
+- **Personne ne lit la table** : RLS forcée, aucun droit ; `popote_api` n'exécute que `ia_alerte_leve` et
+  `ia_surveille`. Le propriétaire la lit avec le compte administrateur de la base (voir `docs/exploitation.md`,
+  « Les gestes du propriétaire sur l'assistant »). Les alertes résolues restent : quelques lignes par mois.
+- **Pas encore** : la dérive d'un modèle (`modele_derive`, rien ne la mesure avant les évaluations) et la
+  notification au propriétaire (aucune identité de propriétaire n'existe encore) ; le journal en tient lieu.
 
 ## Le cache de résultats
 
