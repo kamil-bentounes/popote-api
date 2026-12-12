@@ -526,6 +526,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de(uuid, date)": set(),
     "public.mes_objectifs()": {"authenticated"},
     "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
+    "private.objectif_en_vigueur(uuid, uuid, date)": set(),
+    "private.objectif_en_attente(uuid, uuid, date)": set(),
+    "private.journee_calculee(uuid, uuid, date)": set(),
+    "private.est_l_autre_membre(uuid)": set(),
+    "private.objectif_de_membre(uuid, date)": set(),
+    "private.journee_du_membre(uuid, date)": set(),
+    "public.objectifs_de_l_autre(uuid)": {"authenticated"},
 }
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par

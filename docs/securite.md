@@ -1949,7 +1949,13 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
   seul) ne prennent aucune personne en paramètre ; elles lisent `auth.uid()` et `current_household()`. `private.objectif_de`
   reçoit une personne mais ne rend rien si ce n'est pas `auth.uid()` : appelé en propriétaire (la journée, l'écran), il ne
-  lit jamais l'objectif de l'autre membre. La lecture de l'autre (`objectifs_de_l_autre`) viendra par sa propre fonction.
+  lit jamais l'objectif de l'autre membre.
+- **L'autre membre, en lecture seule, par ses propres fonctions (0302)** : `public.objectifs_de_l_autre(p_member)`,
+  `private.objectif_de_membre` et `private.journee_du_membre` exigent `private.est_l_autre_membre` (du foyer courant, et pas
+  `auth.uid()`) ; un étranger, soi-même, un inconnu ou une personne partie ne rendent rien, sans erreur qui les distingue.
+  Les calculs communs (`objectif_en_vigueur`, `objectif_en_attente`, `journee_calculee`) n'ont **aucune garde** : fermés
+  à tous les rôles, ils ne sont appelés que par une fonction gardée, qui borne la personne et le foyer avant eux. Aucune
+  fonction d'écriture ne prend un membre en paramètre.
 - **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
   `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
   minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
