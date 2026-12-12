@@ -1,4 +1,4 @@
-"""L'idempotence des `POST` de bout en bout : session, verrou, rejeu, refus, annulation (spec § 3.5).
+"""L'idempotence des écritures de bout en bout : session, verrou, rejeu, refus, annulation (spec § 3.5).
 
 La route d'essai est montée par le test seul, dans `/api/v1` (donc derrière la session) ; son effet est un
 réglage de rappel basculé dans la transaction de la personne. Aucun objet n'est créé hors du produit : le
@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse
 from popote_api.errors import Probleme
 from popote_api.infra.db import Base
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.security.idempotence import RouteIdempotente, cherche_la_ligne
+from popote_api.security.idempotence import RouteIdempotente, RouteIdempotenteSaufPut, cherche_la_ligne
 from popote_api.security.session import PersonneDeLaSession
 
 pytestmark = pytest.mark.integration
@@ -110,6 +110,14 @@ def routeur_d_essai(essai: Essai) -> APIRouter:
     async def avec_dependance(personne: PersonneDeLaSession) -> dict[str, bool]:
         await personne.curseur.execute(BASCULE, ("choisir_les_repas",))
         return {"ok": True}
+
+    @routeur.put("/reglage")
+    async def remplace(corps: Reglage, personne: PersonneDeLaSession) -> Cree:
+        essai.effets.append(corps.type)
+        await personne.curseur.execute(BASCULE, (corps.type,))
+        if essai.apres_l_effet is not None:
+            essai.apres_l_effet()
+        return Cree(type=corps.type)
 
     @routeur.get("/lecture")
     async def lecture(request: Request) -> dict[str, bool]:
@@ -445,7 +453,7 @@ async def test_une_reponse_qu_on_ne_peut_pas_garder_annule_aussi_l_effet(
 # ── Le contrat ──────────────────────────────────────────────────────────────
 
 
-async def test_le_contrat_declare_l_en_tete_obligatoire_et_les_erreurs_du_post_seulement(
+async def test_le_contrat_declare_l_en_tete_obligatoire_et_les_erreurs_des_ecritures_seulement(
     application: httpx.AsyncClient,
 ) -> None:
     contrat = (await application.get("/api/openapi.json")).json()
@@ -453,9 +461,91 @@ async def test_le_contrat_declare_l_en_tete_obligatoire_et_les_erreurs_du_post_s
     en_tete = next(p for p in post["parameters"] if p["name"] == "Idempotency-Key")
     assert (en_tete["in"], en_tete["required"]) == ("header", True)
     assert {"400", "409", "422"} <= set(post["responses"])
+    put = contrat["paths"]["/api/v1/essai/reglage"]["put"]
+    assert any(p["name"] == "Idempotency-Key" and p["required"] for p in put["parameters"])
     lecture = contrat["paths"]["/api/v1/essai/lecture"]["get"]
     assert all(p["name"] != "Idempotency-Key" for p in lecture.get("parameters", []))
     assert "409" not in lecture["responses"]
+
+
+# ── Le `PUT` ────────────────────────────────────────────────────────────────
+
+
+async def test_un_put_exige_la_cle_rejoue_sa_reponse_et_garde_sa_methode(
+    application: httpx.AsyncClient, fabrique: Fabrique, essai: Essai
+) -> None:
+    personne = fabrique.personne(fabrique.foyer())
+    chemin = "/api/v1/essai/reglage"
+    sans_cle = await application.put(chemin, json=CORPS, headers=en_tetes(fabrique, personne.id, cle=None))
+    assert (sans_cle.status_code, sans_cle.json()["code"]) == (400, "cle_idempotence_manquante")
+    premier = await application.put(chemin, json=CORPS, headers=en_tetes(fabrique, personne.id))
+    rejeu = await application.put(chemin, json=CORPS, headers=en_tetes(fabrique, personne.id))
+    assert (premier.status_code, rejeu.status_code, rejeu.content) == (200, 200, premier.content)
+    assert essai.effets == ["choisir_les_repas"]
+    assert reglages(fabrique, personne.id) == [("choisir_les_repas", True)]
+    assert [ligne[1] for ligne in gardees(fabrique, personne.id)] == ["PUT"]
+    autre = await application.put(chemin, json={"type": "autre"}, headers=en_tetes(fabrique, personne.id))
+    assert (autre.status_code, autre.json()["code"]) == (422, "cle_idempotence_reutilisee")
+    assert essai.effets == ["choisir_les_repas"]
+
+
+async def test_un_put_refuse_en_409_ne_garde_rien_et_le_renvoi_refait_l_effet(
+    application: httpx.AsyncClient, fabrique: Fabrique, essai: Essai
+) -> None:
+    personne = fabrique.personne(fabrique.foyer())
+
+    def refuse() -> None:
+        raise Probleme(409, "conflit", "Refusé après l'effet.")
+
+    essai.apres_l_effet = refuse
+    refus = await application.put(
+        "/api/v1/essai/reglage", json=CORPS, headers=en_tetes(fabrique, personne.id)
+    )
+    assert (refus.status_code, gardees(fabrique, personne.id), reglages(fabrique, personne.id)) == (
+        409,
+        [],
+        [],
+    )
+    essai.apres_l_effet = None
+    reprise = await application.put(
+        "/api/v1/essai/reglage", json=CORPS, headers=en_tetes(fabrique, personne.id)
+    )
+    assert reprise.status_code == 200
+    assert essai.effets == ["choisir_les_repas"] * 2
+
+
+def routeur_sauf_put() -> APIRouter:
+    routeur = APIRouter(prefix="/sauf-put", route_class=RouteIdempotenteSaufPut)
+
+    @routeur.put("/reglage")
+    async def remplace(corps: Reglage, personne: PersonneDeLaSession) -> Cree:
+        await personne.curseur.execute(BASCULE, (corps.type,))
+        return Cree(type=corps.type)
+
+    @routeur.post("/reglages", status_code=201)
+    async def cree(corps: Reglage, personne: PersonneDeLaSession) -> Cree:
+        await personne.curseur.execute(BASCULE, (corps.type,))
+        return Cree(type=corps.type)
+
+    return routeur
+
+
+async def test_un_routeur_sauf_put_laisse_son_put_sans_cle_et_garde_la_cle_du_post(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique
+) -> None:
+    app = application_de_test(base, monkeypatch, routeur_sauf_put())
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+    personne = fabrique.personne(fabrique.foyer())
+    sans_cle = en_tetes(fabrique, personne.id, cle=None)
+    put = await client.put("/api/v1/sauf-put/reglage", json=CORPS, headers=sans_cle)
+    post = await client.post("/api/v1/sauf-put/reglages", json=CORPS, headers=sans_cle)
+    assert (put.status_code, post.status_code) == (200, 400)
+    assert gardees(fabrique, personne.id) == []
+    contrat = app.openapi()["paths"]
+    assert all(
+        p["name"] != "Idempotency-Key"
+        for p in contrat["/api/v1/sauf-put/reglage"]["put"].get("parameters", [])
+    )
 
 
 # ── Ce que la revue adverse a trouvé ────────────────────────────────────────
