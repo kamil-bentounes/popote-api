@@ -27,8 +27,9 @@ absent, et la fusion bloquée, tant que la CI complète n'a pas réussi sur le d
 fusionne pas, et une demande prête rejoue tout à chaque poussée).
 
 Les scripts de fusion des intégrateurs (`file.sh`, `fusionne.py`, hors dépôt) passent la demande en prêt,
-attendent la CI complète, et refusent de fusionner tant qu'un contrôle marqué « (au passage en prêt) » n'a
-pas son pendant réussi sur ce commit.
+attendent la CI complète, et refusent de fusionner tant qu'un contrôle requis par la protection n'a pas
+réussi sur ce commit. Ils ne s'en remettent pas à GitHub : leur jeton est celui d'un administrateur, et la
+protection ne s'applique pas aux administrateurs.
 
 ## Mesures
 
