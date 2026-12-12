@@ -9,10 +9,11 @@
 -- COMPATIBLE avec l'appli en ligne : colonnes à défaut constant (pas de réécriture de la table) ; une case `away` est pour elle une case
 -- `prevu` vide, et le déclencheur remet `away` à faux dès qu'elle y pose une barquette ou change l'état ; les déclencheurs ne lèvent jamais,
 -- ne prennent aucun verrou à eux et sont `security definer` (elle écrit `meal_slot` et `meal_extra` en `authenticated`) ;
--- `public.export_my_data()` gagne six clés.
+-- `public.export_my_data()` gagne six clés, la copie du départ (`private.export_de_la_personne`) trois sections.
 --
 -- Retour arrière (sans perte pour l'ancienne appli, qui ne lit rien de neuf) :
 --   `create or replace public.export_my_data()` avec la définition d'avant (sans les six clés de la semaine).
+--   `create or replace private.export_de_la_personne(uuid)` avec la définition d'avant (sans les trois sections de la semaine).
 --   drop trigger meal_extra_version_de_la_case on public.meal_extra; drop trigger meal_slot_reservation on public.meal_slot;
 --   drop trigger meal_slot_garde_neuf on public.meal_slot;
 --   drop function private.tg_meal_extra_version_de_la_case(), private.tg_meal_slot_reservation(), private.tg_meal_slot_garde_neuf();
@@ -225,6 +226,36 @@ begin
     v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
     if v_corps not like '%week_operations%' then
       raise exception 'export_my_data : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
+
+-- La copie du départ (0184) garde ses réglages, ses jours non notés et ses avis, sans l'identifiant de qui a mangé la part.
+-- Ses opérations (une empreinte) et ses questions en attente (sur une part du foyer) partent avec le profil.
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('private.export_de_la_personne(uuid)'::regprocedure);
+  v_fin constant text := E'\n  )\n  select l.section, l.seq, l.payload from lignes l order by l.section, l.seq;';
+  v_ajout constant text := $ajout$
+    union all
+    select 'meal_fill_setting', 1::bigint,
+           jsonb_build_object('lunch', m.lunch, 'dinner', m.dinner, 'updated_at', m.updated_at)
+      from public.meal_fill_setting m where m.person_id = p_person
+    union all
+    select 'day_not_noted', row_number() over (order by d.day),
+           jsonb_build_object('day', d.day, 'created_at', d.created_at)
+      from public.day_not_noted d where d.person_id = p_person
+    union all
+    select 'portion_taken_notice', row_number() over (order by n.created_at, n.id),
+           jsonb_build_object('id', n.id, 'dish_id', n.dish_id, 'day', n.day, 'meal', n.meal,
+                              'created_at', n.created_at, 'read_at', n.read_at)
+      from public.portion_taken_notice n where n.owner_id = p_person$ajout$;
+begin
+  if v_corps not like '%''day_not_noted''%' then
+    v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
+    if v_corps not like '%''day_not_noted''%' then
+      raise exception 'export_de_la_personne : la fin de la définition n''a pas été reconnue';
     end if;
     execute v_corps;
   end if;
