@@ -1,5 +1,5 @@
 """La recherche exacte : une recherche en profondeur sur la grille des minutes, pour les menus
-d'au plus six blocs.
+d'au plus six blocs et 24 étapes.
 
 Le générateur pose chaque bloc d'un coup, au plus tôt : il manque les plans où une étape attend une minute de
 plus pour laisser passer le geste d'un autre bloc. Sur un petit menu, la recherche exacte essaie chaque
@@ -23,6 +23,9 @@ from popote_api.domain.plan.validation import validate
 from popote_api.domain.recipes.durations import StepNature
 
 MAX_BLOCKS: Final = 6
+# Une unité coûte plus cher à chaque étape de plus : le budget prend 5 s sur 10 étapes, 50 s sur 144
+# (docs/plan-de-cuisine.md, « Le pire cas »). Les cas de référence qu'elle améliore en ont au plus 10.
+MAX_EXACT_STEPS: Final = 24
 HORIZON: Final = 120
 # Une unité : un début et un cuisinier essayés pour une étape, ou un plan complet jugé. Le cas de référence
 # que seule la recherche exacte ramène sous les 5 % en demande 133 000.
