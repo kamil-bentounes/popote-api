@@ -4,8 +4,9 @@ Tout le foyer lit et range le joint. Une opération se lit d'abord « à ranger 
 dire ») ; la personne accepte ou corrige son étiquette, dans la liste fermée de son sens (un débit n'est
 jamais un virement reçu), puis la valide, seule ou avec les autres. Une opération perso se range dans la
 liste de son titulaire (ses charges « à moi », « Pas prévu », « Autre »), par lui seul : l'autre la lit
-sans y toucher (D39 à D41). L'historique ne se montre jamais. Un libellé de banque est une donnée : rendu
-tel quel, jamais journalisé.
+sans y toucher (D39 à D41). L'historique ne se montre jamais. Deux virements attendus du même montant :
+un crédit que rien ne départage pose « C'est le tien ? » à chacun, et ne s'attribue que quand les
+réponses s'accordent. Un libellé de banque est une donnée : rendu tel quel, jamais journalisé.
 """
 
 from datetime import date
@@ -37,6 +38,7 @@ from popote_api.pagination import (
 from popote_api.schemas.budget_etat import PersonneNommee
 from popote_api.schemas.budget_operations import (
     GENRES_A_CHARGE,
+    AttributionDeVirement,
     ChangementDEtiquette,
     ChoixDEtiquettes,
     Etiquette,
@@ -45,7 +47,9 @@ from popote_api.schemas.budget_operations import (
     OperationsAValider,
     OperationsValidees,
     ProblemeOperationPerimee,
+    ReponseDeVirement,
     ResultatDUneLigne,
+    VirementAttribue,
 )
 from popote_api.security.idempotence import RouteIdempotente
 
@@ -62,6 +66,8 @@ MOIS: Final = r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$"
 RESULTATS_DE_LA_BASE: Final = {"introuvable": "not_found"}
 REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
     "aucun_foyer": REFUS["aucun_foyer"],
+    "aucune_place": REFUS["aucune_place"],
+    "place_inconnue": REFUS["place_inconnue"],
     "introuvable": (404, "operation_introuvable", "Cette opération n'existe pas."),
     "etiquette_hors_liste": (
         422,
@@ -84,6 +90,13 @@ REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
         "trop_de_regles",
         "Popote retient 500 libellés au plus : oublie une règle avant d'en retenir une autre.",
     ),
+    "pas_ta_place": (422, "reponse_pour_soi", "Réponds pour toi : ta place, ou « pas le mien »."),
+    "question_close": (409, "question_close", "Personne ne demande à qui est ce crédit."),
+    "virement_a_departager": (
+        409,
+        "virement_a_departager",
+        "Deux virements ont ce montant : chacun dit si c'est le sien.",
+    ),
 }
 
 LIT_LES_OPERATIONS: Final[LiteralString] = """
@@ -92,7 +105,16 @@ LIT_LES_OPERATIONS: Final[LiteralString] = """
            coalesce(u.display_name, s.display_name) as seat_name, o.estimated, o.household_question,
            o.validated_at, o.validated_by, v.display_name as validator_name,
            o.validated_by = auth.uid() as validated_by_me, o.scope, o.owner_person_id,
-           t.display_name as owner_name, coalesce(o.owner_person_id = auth.uid(), false) as owner_is_me
+           t.display_name as owner_name, coalesce(o.owner_person_id = auth.uid(), false) as owner_is_me,
+           (select coalesce(jsonb_agg(jsonb_build_object(
+                     'first_name', coalesce(ru.display_name, rs.display_name),
+                     'is_me', coalesce(rs.person_id = auth.uid(), false),
+                     'seat_id', r.seat_id, 'answered_at', r.claimed_at)
+                   order by r.claimed_at, r.id), '[]'::jsonb)
+              from public.budget_transfer_claim r
+              join public.budget_seat rs on rs.id = r.author_seat_id
+              left join public.user_profile ru on ru.id = rs.person_id
+             where r.operation_id = o.id) as transfer_answers
       from public.budget_operation o
       left join public.budget_charge c on c.id = o.charge_id
       left join public.budget_seat s on s.id = o.transfer_seat_id
@@ -124,6 +146,7 @@ CORRIGE_PERSO: Final[LiteralString] = (
 PERIMETRE_DE_L_OPERATION: Final[LiteralString] = (
     "select scope from public.budget_operation where id = %s and state <> 'history'"
 )
+ATTRIBUE: Final[LiteralString] = "select public.budget_attribue_un_virement(%s::uuid, %s::uuid) as resultat"
 VALIDE: Final[LiteralString] = "select public.budget_valide_les_operations(%s::jsonb) as resultat"
 
 
@@ -165,6 +188,14 @@ def operation_de_la_ligne(ligne: dict[str, Any]) -> Operation:
         owner=PersonneNommee(first_name=ligne["owner_name"], is_me=ligne["owner_is_me"])
         if ligne["owner_person_id"]
         else None,
+        transfer_answers=[
+            ReponseDeVirement(
+                person=PersonneNommee(first_name=reponse["first_name"], is_me=reponse["is_me"]),
+                seat_id=reponse["seat_id"],
+                answered_at=reponse["answered_at"],
+            )
+            for reponse in ligne["transfer_answers"]
+        ],
     )
 
 
@@ -286,9 +317,10 @@ async def liste_les_choix(
         "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération "
         "validée tant que le point de son mois ne l'est pas (`409 mois_valide`) ; pour un perso, dans le "
         "mois courant seulement (`409 mois_clos`), et par son titulaire seul (`403 compte_d_un_autre`). "
-        "L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`). `remember_rule` "
-        "retient le libellé (pour un perso, une règle à toi) : la règle est rendue (`409 trop_de_regles` "
-        "au-delà de 500, rien n'est alors rangé). "
+        "L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`) ; un crédit à "
+        "départager ne se range pas chez une place (`409 virement_a_departager` : chacun répond). "
+        "`remember_rule` retient le libellé (pour un perso, une règle à toi) : la règle est rendue "
+        "(`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). "
         '`If-Match: "v<version>"` ; version périmée : `412` avec l\'opération à jour.'
     ),
     response_model=EtiquettePosee,
@@ -327,6 +359,33 @@ async def etiquette_une_operation(
     return EtiquettePosee(
         operation=operation,
         retained_rule=await lit_une_regle(personne.curseur, regle) if regle else None,
+    )
+
+
+@router.post(
+    "/operations/{id}/transfer-attributions",
+    operation_id="attribute_budget_transfer",
+    summary="Répondre à « C'est le tien ? »",
+    description=(
+        "Deux virements attendus du même montant, un crédit que ni le libellé ni une annonce ne départage : "
+        "chacun dit si c'est le sien (`seat_id` de sa place) ou non (`seat_id: null`), et peut changer sa "
+        "réponse ; personne ne répond pour l'autre (`422 reponse_pour_soi`). Le crédit s'attribue sur un "
+        "seul « le mien » ; sans réponse, l'annonce d'une place (« C'est fait ») vaut « le mien ». "
+        "`409 question_close` : personne ne demande à qui est ce crédit ; `404 place_introuvable` : une "
+        "place hors du foyer."
+    ),
+    response_model=VirementAttribue,
+    status_code=200,
+    responses=reponses_erreur(400, 403, 404, 409, 422),
+)
+async def attribue_un_virement(
+    id: UUID, corps: AttributionDeVirement, personne: PersonneDuBudget
+) -> VirementAttribue:
+    resultat = await _appelle(personne, ATTRIBUE, (id, corps.seat_id))
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    return VirementAttribue(
+        outcome=resultat["outcome"], operation=await _lit_une_operation(personne.curseur, id)
     )
 
 
