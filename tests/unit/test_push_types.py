@@ -67,7 +67,13 @@ def test_l_essai_part_toujours_et_tout_de_suite() -> None:
 
 
 def test_aucun_type_du_budget_du_frigo_de_la_semaine_ou_du_foyer_n_est_encore_la() -> None:
-    assert [t.value for t in TypeDePush] == ["test"]
+    assert [t.value for t in TypeDePush] == [
+        "test",
+        "cook_timer_rang",
+        "cook_timer_forgotten",
+        "cook_started",
+        "cook_to_store",
+    ]
 
 
 class TestLesMondesReglables:
