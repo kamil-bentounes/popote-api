@@ -115,6 +115,7 @@ def valide() -> dict[str, Any]:
         },
         "nodes": {"cuisiner_ticket": "lire_ticket"},
         "presets": {"econome": {"tasks": {"repondre_directe": {"first": OSS}}}},
+        "caps": {"household_day_microusd": 1_000_000, "household_month_microusd": 15_000_000},
     }
 
 
@@ -426,6 +427,93 @@ def test_toutes_les_erreurs_sont_dites_ensemble() -> None:
 
     assert "gemini-pro-latest : alias mobile" in message
     assert "nœud cuisiner_lire : tâche inconnue" in message
+
+
+@pytest.mark.parametrize(
+    ("modele", "message"),
+    [
+        ({"candidate": False}, "openai/gpt-oss-120b : un modèle écarté dit pourquoi"),
+        ({"excluded_because": "moins bon"}, "openai/gpt-oss-120b : une raison d'écart sans écart"),
+    ],
+)
+def test_un_modele_ecarte_et_sa_raison_vont_ensemble(modele: dict[str, Any], message: str) -> None:
+    donnees = valide()
+    donnees["models"]["openai/gpt-oss-120b"] |= modele
+    del donnees["links"][OSS]
+    for chaine in donnees["chains"].values():
+        chaine[:] = [entree for entree in chaine if entree["link"] != OSS]
+    del donnees["presets"]["econome"]
+
+    assert message in refus(donnees)
+
+
+def test_un_modele_ecarte_n_a_aucun_maillon() -> None:
+    donnees = valide()
+    donnees["models"]["openai/gpt-oss-120b"] |= {
+        "candidate": False,
+        "excluded_because": "schéma strict non tenu",
+    }
+
+    assert f"{OSS} : le modèle openai/gpt-oss-120b est écarté" in refus(donnees)
+
+
+def test_un_maillon_en_lot_a_ses_prix_en_lot() -> None:
+    donnees = valide()
+    donnees["chains"]["estimer"][0]["batch"] = True
+
+    assert f"estimer : {FORT} n'a pas de prix en lot" in refus(donnees)
+
+    donnees["links"][FORT]["prices"] |= {"batch_input": 750_000, "batch_output": 3_750_000}
+    LlmConfig.model_validate(donnees)
+
+
+@pytest.mark.parametrize(
+    "lien",
+    [
+        {"prices": {"input": 0, "cached_input": 0, "output": 0, "audio_minute": 5_000}},
+        {"prices": {"input": 0, "cached_input": 0, "output": 0}, "neurons": {"audio_minute": 46.63}},
+    ],
+)
+def test_un_maillon_paye_a_la_minute_exige_une_duree_maximale(lien: dict[str, Any]) -> None:
+    donnees = valide()
+    donnees["models"]["whisper-large-v3"] = {"capabilities": ["audio"], "status": "ga"}
+    donnees["links"]["groq/whisper-large-v3"] = lien
+    donnees["tasks"]["transcrire"] = tache("D3", exactitude=True, capacites=["audio"], reflexion=None)
+    donnees["chains"]["transcrire"] = [{"link": "groq/whisper-large-v3"}]
+
+    assert (
+        "transcrire : groq/whisper-large-v3 se compte à la minute, la tâche n'a pas de durée maximale"
+        in refus(donnees)
+    )
+
+    donnees["tasks"]["transcrire"]["max_audio_seconds"] = 60
+    LlmConfig.model_validate(donnees)
+
+
+def test_un_palier_qui_compte_des_neurones_les_compte_sur_chaque_maillon() -> None:
+    donnees = valide()
+    donnees["providers"]["groq"]["limits"] = [{"unit": "neurons", "window": "day", "maximum": 10_000}]
+    donnees["links"][OSS]["neurons"] = {"input": 40_909, "output": 290_909}
+
+    assert f"{QWEN} : son palier compte des neurones, le maillon n'en a pas les taux" in refus(donnees)
+    assert OSS not in refus(donnees)
+
+
+def test_un_maillon_dont_la_limite_de_jetons_est_sous_le_pire_cas_est_refuse() -> None:
+    donnees = valide()
+    donnees["tasks"]["repondre_directe"]["variants"]["sans_outil"]["max_input_tokens"] = 7_500
+
+    assert (
+        f"repondre_directe : {QWEN}, le pire cas de 8100 jetons dépasse sa limite de 8000 (minute)"
+        in refus(donnees)
+    )
+
+
+def test_le_plafond_du_jour_ne_depasse_pas_celui_du_mois() -> None:
+    donnees = valide()
+    donnees["caps"]["household_day_microusd"] = 16_000_000
+
+    assert "plafonds : celui du jour dépasse celui du mois" in refus(donnees)
 
 
 def test_une_cle_en_double_dans_le_fichier_est_refusee(tmp_path: Path) -> None:
