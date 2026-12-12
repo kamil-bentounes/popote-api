@@ -1,21 +1,28 @@
-"""Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8).
+"""Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v1.md` et les outils), puis le contexte du foyer, le fil, la
-demande et la date en dernier : ce qui varie suit ce qui ne varie pas, pour le cache des fournisseurs. Le
-modèle ne voit que les lectures et la proposition d'écran du registre : aucun outil d'écriture, la défense
-contre un ordre glissé dans une donnée ne repose pas sur sa docilité. `executer_outils` lance ensemble les
-appels d'un message, deux à la fois, chacun dans sa transaction courte, et rend leurs résultats en un seul
-message ; `valider_proposition` finit le tour sur l'écran qu'un message ne fait que proposer.
+`appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le fil,
+les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit ce qui ne varie
+pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et la proposition d'écran du
+registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
+docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
+transaction courte, et rend leurs résultats en un seul message ; `valider_proposition` finit le tour sur
+l'écran qu'un message ne fait que proposer.
+
+L'aiguillage dit le niveau : `directe` part sur la chaîne du modèle léger, `outils` sur celle du fort. Le
+léger qui demande un outil, ou à qui deux nombres sont retirés, laisse le tour au fort, qui repart de son
+début : une seule réponse (§ 5, règle 12). Chaque nombre de la réponse vient de ce que le modèle a lu, jamais
+de ce qu'il a écrit (`retenue_chiffres.py`) ; un nombre retiré déclenche une reprise, dont le texte remplace
+la réponse s'il n'en retire aucun (annexe § 4).
 
 Un tour s'arrête à 4 appels au modèle, 6 outils, ou quand un appel ne tiendrait plus dans son temps : ce qui
 est déjà dit reste, suivi d'une phrase qui invite à continuer. Les prénoms partent masqués et reviennent en
 clair. Le graphe n'a pas de saver : ses échanges ne survivent pas au tour.
 """
 
-import asyncio
+import logging
 import time
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from typing import Final, Literal, Protocol, TypedDict
@@ -27,12 +34,13 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
-from popote_api.ia.graphes.etat import Answer, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Answer, Difficulty, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
-from popote_api.ia.outils.ecrans import Viewer
-from popote_api.ia.outils.outil import Destination, Outcome, ToolContext
+from popote_api.ia.outils.outil import Destination, ToolContext
 from popote_api.ia.outils.registre import Graph, Registry
+from popote_api.ia.precharge import prefetch
+from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import (
     DEADLINE_SECONDS,
     Declined,
@@ -46,16 +54,26 @@ from popote_api.ia.routeur import Outcome as RouterOutcome
 from popote_api.ia.segments import Segment, SegmentParser, merge
 from popote_api.infra.db import Base
 
+logger = logging.getLogger(__name__)
+
 GRAPH: Final[Graph] = "repondre"
-TASK: Final = "repondre_directe"
+TASKS: Final[Mapping[Difficulty, str]] = {"directe": "repondre_directe", "outils": "repondre_outils"}
 CALL_MODEL: Final = "appeler_modele"
 RUN_TOOLS: Final = "executer_outils"
 VALIDATE_PROPOSAL: Final = "valider_proposition"
 PROPOSAL: Final = "proposer_navigation"
 MAX_MODEL_CALLS: Final = 4
 MAX_TOOL_CALLS: Final = 6
-TOOLS_AT_ONCE: Final = 2
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v1.md"
+# Un nombre retiré au léger peut être une erreur de lecture ; deux disent qu'il invente : le fort reprend.
+ESCALATION_WITHDRAWALS: Final = 2
+# Les motifs d'appel (`ia_appel.motif`) : la part des escalades et des reprises se mesure.
+ESCALATION: Final = "escalade"
+NUMBER_WITHDRAWN: Final = "chiffre_retire"
+CORRECTION: Final = (
+    "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
+    "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
+)
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v2.md"
 
 AnswerIssue = Literal["ok", "quota", "limite_du_tour", "refus_modele", "panne"]
 
@@ -75,22 +93,23 @@ class Completer(Protocol):
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnswerContext:
     """Ce que le tour sait, hors de l'état. `opening` : ce que le modèle lit avant les échanges du tour ;
-    `pseudonyms` et `aliases` : les marqueurs de prénoms et les références du tour, les mêmes à chaque
-    appel ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus d'appel."""
+    `pseudonyms` et `tools` : les marqueurs de prénoms et ce que les outils savent du tour (ses références),
+    les mêmes à chaque appel ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus
+    d'appel."""
 
-    person: UUID
     household: UUID
     turn: UUID
-    viewer: Viewer
     member_names: tuple[str, ...]
-    today: date
     opening: tuple[Message, ...]
     pseudonyms: Pseudonyms
-    aliases: TurnAliases = field(default_factory=TurnAliases)
+    tools: ToolContext
     deadline: float
 
 
 class AnswerState(TypedDict, total=False):
+    # La chaîne du tour (`TASKS`), et le motif de ses appels : `escalade`, puis `chiffre_retire` en reprise.
+    task: str
+    reason: str | None
     # Les messages du modèle et des outils, jamais gardés après le tour.
     exchanges: list[Message]
     # Le maillon qui a demandé des outils : il lit leurs résultats.
@@ -98,6 +117,9 @@ class AnswerState(TypedDict, total=False):
     model_calls: int
     tool_calls: int
     said: str
+    # Les nombres retirés de `said` ; `correcting` : la reprise est demandée, son texte remplacera `said`.
+    withdrawn: int
+    correcting: bool
     destination: Destination | None
     issue: AnswerIssue | None
 
@@ -121,9 +143,11 @@ def _alternate(messages: list[Message]) -> tuple[Message, ...]:
     return tuple(merged)
 
 
-def _opening(state: ThreadState, today: date, pseudonyms: Pseudonyms) -> tuple[Message, ...]:
-    """Le contexte du foyer, le fil, puis la demande et la date : ce qui change le plus vient en dernier.
-    Ce que la personne a écrit est une donnée délimitée, jamais une consigne."""
+def _opening(
+    state: ThreadState, today: date, pseudonyms: Pseudonyms, read_ahead: Sequence[Text]
+) -> tuple[Message, ...]:
+    """Le contexte du foyer, le fil, les lectures d'avance, puis la demande et la date : ce qui change le plus
+    vient en dernier. Ce que la personne a écrit est une donnée délimitée, jamais une consigne."""
 
     def mine(text: str) -> Text:
         return Text(delimit(Provenance.MINE, pseudonyms.mask(text)))
@@ -137,8 +161,17 @@ def _opening(state: ThreadState, today: date, pseudonyms: Pseudonyms) -> tuple[M
             messages.append(Message(Role.MODEL, (Text(pseudonyms.mask(text)),)))
     demands = [*filter(None, [state.get("resumed")]), state["demand"]]
     situation = Text(f"Nous sommes le {WEEKDAYS[today.weekday()]} {today.isoformat()}.")
-    messages.append(Message(Role.USER, (*map(mine, demands), situation)))
+    messages.append(Message(Role.USER, (*read_ahead, *map(mine, demands), situation)))
     return _alternate(messages)
+
+
+def _sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
+    """Ce dont un nombre de la réponse peut venir : ce que le modèle a lu (contexte, fil, lectures d'avance,
+    demande, date) et les résultats de ses outils, `calculer` compris ; jamais ce qu'il écrit dans ce tour."""
+    for message in opening:
+        yield from (block.text for block in message.blocks if isinstance(block, Text))
+    for message in exchanges:
+        yield from (block.content for block in message.blocks if isinstance(block, ToolResult))
 
 
 def _segments(said: str, issue: AnswerIssue, destination: Destination | None) -> list[Segment]:
@@ -167,39 +200,79 @@ def build_answer_branch(
     system = PROMPT_PATH.read_text(encoding="utf-8")
     tools = registry.tools_for(GRAPH)
 
+    def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
+        message = result.as_message()
+        requested = [block for block in message.blocks if isinstance(block, ToolCall)]
+        guard = NumberGuard(allowed_numbers(_sources(turn.opening, state["exchanges"])))
+        text = guard.feed(result.text.strip()) + guard.close()
+        if guard.withdrawn:
+            logger.info(
+                "Nombre sans source retiré de la réponse",
+                extra={"ia_task": state["task"], "ia_outcome": NUMBER_WITHDRAWN},
+            )
+        withdrawn = state.get("withdrawn", 0) + guard.withdrawn
+        light = state["task"] == TASKS["directe"]
+        if light and (
+            withdrawn >= ESCALATION_WITHDRAWALS or any(call.name != PROPOSAL for call in requested)
+        ):
+            # Le fort repart du début du tour : rien du léger ne reste, la personne n'a qu'une réponse.
+            return {
+                "task": TASKS["outils"],
+                "reason": ESCALATION,
+                "exchanges": [],
+                "link": None,
+                "said": "",
+                "withdrawn": 0,
+                "correcting": False,
+                "destination": None,
+            }
+        if state.get("correcting"):
+            # Une reprise qui demande un outil ou invente encore ne remplace rien : la réponse reste filtrée.
+            if not requested and not guard.withdrawn:
+                return {"said": text, "issue": "ok"}
+            return {"issue": "ok"}
+        update: AnswerState = {
+            "exchanges": [*state["exchanges"], message],
+            "link": link,
+            "said": " ".join(part for part in (state.get("said", ""), text) if part),
+            "withdrawn": withdrawn,
+        }
+        if requested:
+            return update
+        if withdrawn:
+            update["exchanges"] = [*update["exchanges"], Message(Role.USER, (Text(CORRECTION),))]
+            return update | {"correcting": True, "reason": NUMBER_WITHDRAWN}
+        return update | {"issue": "ok"}
+
     async def call_model(state: AnswerState, runtime: Runtime[AnswerContext]) -> AnswerState:
         turn = runtime.context
         model_calls = state.get("model_calls", 0)
+        correcting = state.get("correcting", False)
         if model_calls == MAX_MODEL_CALLS or clock() + DEADLINE_SECONDS > turn.deadline:
-            return {"issue": "limite_du_tour"}
+            # Sans place pour la reprise, la réponse est finie : elle reste sans le nombre retiré.
+            return {"issue": "ok" if correcting else "limite_du_tour"}
         outcome = await router.complete(
             Request(
                 graph=GRAPH,
                 node=CALL_MODEL,
-                task=TASK,
+                task=state["task"],
                 household_id=turn.household,
-                person_id=turn.person,
+                person_id=turn.tools.person,
                 turn_id=turn.turn,
                 system=system,
                 messages=(*turn.opening, *state["exchanges"]),
                 tools=tools,
                 member_names=turn.member_names,
                 keep_link=state.get("link"),
+                reason=state.get("reason"),
             )
         )
         model_calls += 1
         match outcome:
             case Served(value=result, link=link):
-                message = result.as_message()
-                said = " ".join(part for part in (state.get("said", ""), result.text.strip()) if part)
-                wants_tools = any(isinstance(block, ToolCall) for block in message.blocks)
-                return {
-                    "model_calls": model_calls,
-                    "exchanges": [*state["exchanges"], message],
-                    "link": link,
-                    "said": said,
-                    "issue": None if wants_tools else "ok",
-                }
+                return served(state, turn, result, link) | {"model_calls": model_calls}
+            case _ if correcting:
+                return {"model_calls": model_calls, "issue": "ok"}
             case Restart():
                 # Le maillon gardé n'a pas répondu : le tour repart sur toute la chaîne, sans ses échanges.
                 return {
@@ -207,6 +280,7 @@ def build_answer_branch(
                     "exchanges": [],
                     "link": None,
                     "said": "",
+                    "withdrawn": 0,
                     "destination": None,
                 }
             case Declined():
@@ -222,17 +296,7 @@ def build_answer_branch(
         if tool_calls > MAX_TOOL_CALLS:
             return {"issue": "limite_du_tour"}
         turn = runtime.context
-        context = ToolContext(
-            base=base, person=turn.person, viewer=turn.viewer, today=turn.today, aliases=turn.aliases
-        )
-        # Chaque outil ouvre sa transaction : deux à la fois au plus, pour ne pas tenir le pool.
-        slots = asyncio.Semaphore(TOOLS_AT_ONCE)
-
-        async def run(call: ToolCall) -> Outcome:
-            async with slots:
-                return await registry.run(GRAPH, call, context)
-
-        outcomes = await asyncio.gather(*map(run, requested))
+        outcomes = await registry.run_all(GRAPH, requested, turn.tools)
         results = Message(
             Role.USER,
             tuple(
@@ -257,7 +321,7 @@ def build_answer_branch(
     def after_model(state: AnswerState) -> str:
         if state.get("issue") is not None:
             return END
-        if not state["exchanges"]:
+        if state.get("correcting") or not state["exchanges"]:
             return CALL_MODEL
         if all(call.name == PROPOSAL for call in _requested(state)):
             return VALIDATE_PROPOSAL
@@ -280,19 +344,23 @@ def build_answer_branch(
 
     async def answer(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         turn = runtime.context
-        pseudonyms = Pseudonyms(turn.member_names)
+        # L'échéance compte aussi les lectures d'avance.
+        deadline = clock() + time_limit
+        pseudonyms = Pseudonyms(turn.member_names, turn.other_member_name)
+        tool_context = ToolContext(
+            base=base, person=turn.person, viewer=turn.viewer, today=turn.today, aliases=TurnAliases()
+        )
+        read_ahead = await prefetch(registry, state.get("data_needed", []), tool_context, pseudonyms)
         result = await compiled.ainvoke(
-            {"exchanges": []},
+            {"task": TASKS[state.get("difficulty") or "directe"], "exchanges": []},
             context=AnswerContext(
-                person=turn.person,
                 household=turn.household,
                 turn=turn.turn,
-                viewer=turn.viewer,
                 member_names=turn.member_names,
-                today=turn.today,
-                opening=_opening(state, turn.today, pseudonyms),
+                opening=_opening(state, turn.today, pseudonyms, read_ahead),
                 pseudonyms=pseudonyms,
-                deadline=clock() + time_limit,
+                tools=tool_context,
+                deadline=deadline,
             ),
             # Sans saver, rien à écrire (voir `navigation_branch`).
             durability="exit",

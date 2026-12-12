@@ -9,7 +9,7 @@ comme dans le routeur. Données inventées.
 import asyncio
 import json
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
@@ -45,8 +45,12 @@ PROVIDER_TEXT = "texte-du-fournisseur"
 CATALOGUE = load_catalogue()
 
 
-def route(name: str, confidence: float = 0.9) -> str:
-    return json.dumps({"route": name, "confidence": confidence})
+def route(
+    name: str, confidence: float = 0.9, difficulty: str = "directe", data_needed: Sequence[str] = ()
+) -> str:
+    return json.dumps(
+        {"route": name, "confidence": confidence, "difficulty": difficulty, "data_needed": list(data_needed)}
+    )
 
 
 @dataclass
@@ -142,6 +146,7 @@ class Turn:
             household=HOUSEHOLD,
             viewer=Viewer(household=HOUSEHOLD, is_owner=False, other_member=OTHER),
             member_names=("Sam", "Léa"),
+            other_member_name="Léa",
             today=date(2026, 11, 20),
             started_at=STARTED_AT,
         )
@@ -238,8 +243,30 @@ async def test_le_modele_ne_choisit_que_parmi_les_branches_inscrites() -> None:
     await turn.play("qu'est-ce que je mange ce soir ?")
 
     (schema,) = turn.router.schemas
-    assert set(schema["properties"]) == {"route", "confidence"}
+    assert set(schema["properties"]) == {"route", "confidence", "difficulty", "data_needed"}
     assert schema["properties"]["route"]["enum"] == ["repondre", "naviguer"]
+    assert schema["properties"]["difficulty"]["enum"] == ["directe", "outils"]
+    assert schema["properties"]["data_needed"]["items"]["enum"] == [
+        "journee",
+        "semaine",
+        "frigo",
+        "courses",
+        "budget",
+        "recettes",
+        "foyer",
+    ]
+
+
+async def test_le_modele_dit_le_niveau_et_les_donnees_a_lire_d_avance() -> None:
+    turn = Turn(router=Router([route("repondre", 0.4, "outils", ["frigo", "semaine", "frigo"])]))
+
+    state = await turn.play("qu'est-ce que je cuisine cette semaine avec mon frigo ?")
+
+    assert (state["route"], state["difficulty"], state["data_needed"]) == (
+        "repondre",
+        "outils",
+        ["frigo", "semaine"],
+    )
 
 
 async def test_un_modele_sur_de_lui_mene_a_sa_route() -> None:
@@ -276,6 +303,7 @@ async def test_un_doute_ou_aucun_modele_mene_a_repondre(router: Router) -> None:
     state = await turn.play("je voudrais voir ce qui reste au frais")
 
     assert state["route"] == "repondre"
+    assert (state["difficulty"], state["data_needed"]) == ("directe", [])
     assert state["issue"] == "repondu"
 
 
@@ -446,14 +474,17 @@ async def test_seuls_les_douze_derniers_messages_restent() -> None:
 
 
 async def test_un_nouveau_tour_ne_garde_ni_la_reponse_ni_la_panne_du_precedent() -> None:
-    turn = Turn(router=Router([route("repondre")]), answer=FakeBranch("repondre", RuntimeError("panne")))
+    turn = Turn(
+        router=Router([route("repondre", difficulty="outils", data_needed=["frigo"])]),
+        answer=FakeBranch("repondre", RuntimeError("panne")),
+    )
     await turn.play("qu'est-ce que je mange ce soir ?")
     turn.answer = FakeBranch("repondre")
 
     state = await turn.play("Frigo")
 
     assert state["issue"] == "repondu"
-    assert state["route"] == "naviguer"
+    assert (state["route"], state["difficulty"], state["data_needed"]) == ("naviguer", "directe", [])
     assert state["answer"]["action"] == go("/frigo", "Frigo")
 
 

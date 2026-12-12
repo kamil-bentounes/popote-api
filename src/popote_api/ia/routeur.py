@@ -94,7 +94,9 @@ class Request:
     """Un appel d'un nœud : `task` le nomme quand le nœud n'est pas dans `nodes:` de la configuration.
 
     `member_names` : les prénoms du foyer, que la charge ne porte jamais. `carries_health_data` : la charge
-    porte une contrainte de santé, l'appel passe en D5. `keep_link` : un tour d'outils garde son maillon."""
+    porte une contrainte de santé, l'appel passe en D5. `keep_link` : un tour d'outils garde son maillon.
+    `reason` : pourquoi le nœud relance un appel (`escalade`, `chiffre_retire`) ; il est le motif de la
+    trace, avant celui d'un repli."""
 
     graph: str
     node: str
@@ -108,6 +110,7 @@ class Request:
     member_names: tuple[str, ...]
     carries_health_data: bool = False
     keep_link: str | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,7 +450,7 @@ class _Routing[R]:
         self.started = time.monotonic()
         self.attempts = 0
         self.skips: list[_Skip] = []
-        self.fallback_reason: str | None = None
+        self.fallback_reason = request.reason
         self.outages: list[str] = []
         self.closed_tiers: set[ProviderTier] = set()
         self.paid_closed = False

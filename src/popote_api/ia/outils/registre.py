@@ -9,8 +9,9 @@ Un appel refusé (outil inconnu, hors de son graphe, arguments faux) rend un ref
 répéter ce que le modèle a écrit : un nom ou une valeur viennent peut-être d'un texte importé.
 """
 
+import asyncio
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Final, Literal, Self, get_args
@@ -43,6 +44,7 @@ SPLIT: Final = frozenset({61, 65})
 # Les jetons d'un résultat d'outil au plus, dans le budget de contexte d'un appel (`entree_max` de 20 000) :
 # au-delà, les listes raccourcissent et disent combien elles en laissent.
 RESULT_TOKENS: Final = 1500
+TOOLS_AT_ONCE: Final = 2
 
 ToolName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z_]*[a-z]$")]
 ActionId = Annotated[str, StringConstraints(pattern=r"^T[1-9][0-9]?[ab]?$")]
@@ -145,6 +147,17 @@ class Registry:
         except ValidationError as error:
             return refuse(_describe(error, implementation.arguments))
         return await implementation.run(context, arguments, Limits(entry.rows, entry.tokens))
+
+    async def run_all(self, graph: Graph, calls: Sequence[ToolCall], context: ToolContext) -> list[Outcome]:
+        """Les appels lancés ensemble, rendus dans leur ordre. Chaque outil ouvre sa transaction : deux à la
+        fois au plus, pour ne pas tenir le pool."""
+        slots = asyncio.Semaphore(TOOLS_AT_ONCE)
+
+        async def run(call: ToolCall) -> Outcome:
+            async with slots:
+                return await self.run(graph, call, context)
+
+        return await asyncio.gather(*map(run, calls))
 
 
 def _describe(error: ValidationError, model: type[BaseModel]) -> str:

@@ -17,6 +17,10 @@ from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
 
 Route = Literal["repondre", "naviguer", "noter_repas"]
+# `directe` : un modèle léger suffit ; `outils` : la chaîne du fort, pour croiser des données ou calculer.
+Difficulty = Literal["directe", "outils"]
+# Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
+NeededData = Literal["journee", "semaine", "frigo", "courses", "budget", "recettes", "foyer"]
 Issue = Literal["repondu", "panne"]
 # Les messages plus anciens sortent de l'état ; leur résumé viendra avec la tâche `resumer`.
 MAX_MESSAGES: Final = 12
@@ -61,13 +65,17 @@ class ThreadState(TypedDict, total=False):
     # La lecture du foyer de ce tour, jamais écrite dans un point de contrôle.
     household_context: Annotated[str, UntrackedValue(str)]
     route: Route | None
+    difficulty: Difficulty | None
+    data_needed: list[NeededData]
     answer: Answer | None
     issue: Annotated[Issue | None, latest_issue]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TurnContext:
-    """Ce que la session sait du tour. `started_at` date les messages du tour."""
+    """Ce que la session sait du tour. `started_at` date les messages du tour ; `other_member_name` : le
+    prénom de l'autre membre du foyer, l'un des `member_names`, qui remplace le jeton `⟦autre⟧` à
+    l'affichage."""
 
     thread: UUID
     turn: UUID
@@ -75,5 +83,6 @@ class TurnContext:
     household: UUID
     viewer: Viewer
     member_names: tuple[str, ...]
+    other_member_name: str | None
     today: date
     started_at: datetime

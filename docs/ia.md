@@ -363,7 +363,11 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
   à `naviguer` ; « j'ai mangé … » à `noter_repas`), puis la tâche `aiguillage`, qui ne voit que les routes
   dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
-  (confiance sous 0,6), et une route sans branche reviennent à `repondre`.
+  (confiance sous 0,6), et une route sans branche reviennent à `repondre`. Le modèle dit aussi (I18,
+  `prompts/fil/aiguillage.v2.md`) le niveau, `directe` ou `outils`, et les données à lire d'avance, dans une
+  liste fermée (`journee`, `semaine`, `frigo`, `courses`, `budget`, `recettes`, `foyer`), dédoublonnée. Ils ne
+  valent que pour la route qu'il a choisie : un repli, une route par règles ou une route sans branche partent
+  en `directe`, sans rien lire d'avance.
 - **La panne** : une exception ou un délai dépassé (20 s pour l'aiguillage, 60 s pour une branche) passe par
   le gestionnaire d'erreur par défaut. Il écrit `issue = "panne"`, émet `{"event": "erreur", "issue":
   "panne"}` et arrête le tour ; le journal ne garde que le nœud et le type de l'exception, dont le message
@@ -380,18 +384,38 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 
 ## Le graphe `repondre`
 
-`ia/graphes/repondre.py` (I8) répond sur les données de la personne : `appeler_modele` (tâche
-`repondre_directe`), `executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur
-un écran proposé. La retenue des chiffres, l'aiguillage à deux niveaux et le préchargement viennent avec I18.
+`ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran proposé.
 
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v1.md`) et les outils d'abord ; puis le contexte du
-  foyer, le fil (les 12 derniers messages) et, dans le dernier message, le message repris, la demande et la
-  date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages de suite du même rôle
-  sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est délimité, jamais
-  placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un par tour) et
-  reviennent en clair dans la réponse.
+- **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
+  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation`, ou à qui deux
+  nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
+  léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
+  `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
+- **Le préchargement** (`ia/precharge.py`) : avant le premier appel, les données que l'aiguillage dit utiles
+  sont lues, deux à la fois, par les outils sans argument (`journee`, `semaine`, `frigo`, `courses`), qui
+  lisent la personne de la transaction ; `budget`, `recettes` et `foyer` demandent un argument et restent à la
+  boucle d'outils. Chaque résultat entre, masqué, avant la demande (« Résultat de `lire_le_frigo`, lu
+  d'avance : »). Il ne compte pas dans les 6 outils ; l'échéance du tour le compte.
+- **La retenue des chiffres** (`ia/retenue_chiffres.py`, annexe § 4) : chaque nombre du texte du modèle
+  (chiffres, groupés ou décimaux, ordinaux, en lettres jusqu'à 999 999, « demi », « tiers », « douzaine »…,
+  avec son unité) doit être dans l'ensemble du tour : ce que le modèle a lu (contexte, fil, lectures d'avance,
+  demande, date) et les résultats de ses outils, `calculer` compris ; jamais ce qu'il a écrit lui-même. Sinon
+  il devient « (je te l'affiche) », et le journal le dit (`ia_outcome=chiffre_retire`, sans le nombre). « un »
+  et « une » restent des articles. Un texte en flux ne lâche un nombre qu'une fois décidé (`NumberGuard`).
+- **La reprise** : une réponse finie avec un nombre retiré est renvoyée au modèle, sur le même maillon, avec
+  la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
+  n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
+  lâche, la réponse reste sans le nombre.
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v2.md`) et les outils d'abord ; puis le contexte
+  du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
+  repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
+  de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
+  délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
+  par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
+  membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures et `proposer_navigation`, aucun
-  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Semaphore(2)`), chacun dans sa
+  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -564,11 +588,12 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   qui déclare un UUID, un `dict` ou un modèle libre ne se définit pas. Les identifiants partent sous un alias
   de tour (`r1`, `r2`…), le contenu d'autrui dans un bloc `<donnee origine="…">` où chaque chevron devient `‹`
   (après NFKC, tronqué à 2000 caractères), les prénoms des membres sous un marqueur `⟦n1⟧` que le serveur
-  remet dans la réponse (un marqueur déjà écrit devient `[n1]`). Puis `GuardedClient`, le seul client que
-  tient le routeur, relit tout l'appel (consignes, messages, outils, leurs résultats et le schéma de réponse)
-  et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y trouve un UUID, même collé ou autrement
-  séparé, une adresse e-mail, un prénom de membre (accents, casse, tirets et invisibles ôtés ; un prénom d'une
-  lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son de la dictée n'a pas de texte à relire.
+  remet dans la réponse (un marqueur déjà écrit devient `[n1]`, et `⟦autre⟧`, `[autre]`). Puis
+  `GuardedClient`, le seul client que tient le routeur, relit tout l'appel (consignes, messages, outils, leurs
+  résultats et le schéma de réponse) et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y
+  trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,
+  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son
+  de la dictée n'a pas de texte à relire.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.

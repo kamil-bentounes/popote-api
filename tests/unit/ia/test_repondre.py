@@ -8,6 +8,7 @@ inventées.
 """
 
 import asyncio
+import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -30,8 +31,15 @@ from popote_api.ia.adaptateurs.base import (
     reply,
 )
 from popote_api.ia.charge import GuardedClient, Provenance, delimit
-from popote_api.ia.graphes.etat import Answer, ThreadMessage, ThreadState, TurnContext
-from popote_api.ia.graphes.repondre import PROMPT_PATH, build_answer_branch
+from popote_api.ia.graphes.etat import (
+    Answer,
+    Difficulty,
+    NeededData,
+    ThreadMessage,
+    ThreadState,
+    TurnContext,
+)
+from popote_api.ia.graphes.repondre import CORRECTION, PROMPT_PATH, build_answer_branch
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.outils.outil import Arguments, Limits, Outcome, ToolContext
 from popote_api.ia.outils.registre import Registry, load_registry
@@ -120,6 +128,9 @@ class Turn:
     household_context: str = delimit(Provenance.MINE, "contexte-du-tour")
     clock: Callable[[], float] | None = None
     time_limit: float = 60
+    # La boucle d'outils, que la plupart des tests exercent ; `directe` est essayé par ses propres tests.
+    difficulty: Difficulty = "outils"
+    data_needed: list[NeededData] = field(default_factory=list)
     peak: list[int] = field(default_factory=lambda: [0])
 
     @property
@@ -150,6 +161,8 @@ class Turn:
             resumed=resumed,
             messages=self.history,
             household_context=self.household_context,
+            difficulty=self.difficulty,
+            data_needed=self.data_needed,
         )
         context = TurnContext(
             thread=uuid4(),
@@ -158,6 +171,7 @@ class Turn:
             household=HOUSEHOLD,
             viewer=Viewer(household=HOUSEHOLD, is_owner=False, other_member=OTHER),
             member_names=("Sam", "Léa"),
+            other_member_name="Léa",
             today=TODAY,
             started_at=datetime(2026, 11, 20, 11, 30, tzinfo=UTC),
         )
@@ -245,9 +259,10 @@ async def test_un_ordre_dans_une_donnee_obei_par_le_modele_n_ecrit_rien() -> Non
 async def test_une_proposition_d_ecran_finit_le_tour_avec_le_libelle_du_catalogue() -> None:
     router = Router([propose("/frigo", text="Je te propose ton frigo.")])
 
-    answer = await Turn(router).play("je veux voir le frigo")
+    answer = await Turn(router, difficulty="directe").play("je veux voir le frigo")
 
-    assert len(router.requests) == 1
+    # Proposer un écran n'est pas un besoin d'outils : le modèle léger finit le tour.
+    assert [request.task for request in router.requests] == ["repondre_directe"]
     assert answer["action"] == {"type": "go", "screen": "/frigo", "title": "Frigo", "params": {}}
     assert text_of(answer) == "Je te propose ton frigo."
 
@@ -270,7 +285,9 @@ async def test_une_proposition_faite_avec_des_lectures_reste_pour_la_reponse() -
         ]
     )
 
-    answer = await Turn(router).play("il reste quoi ?")
+    contents = {"lire_le_frigo": delimit(Provenance.HOUSEHOLD, '{"dishes": 2}')}
+
+    answer = await Turn(router, contents=contents).play("il reste quoi ?")
 
     assert answer["action"] is not None and answer["action"]["type"] == "go"
     assert text_of(answer) == "Il reste deux plats."
@@ -406,15 +423,190 @@ async def test_le_modele_lit_le_contexte_du_tour_le_fil_et_la_date_apres_le_pref
         Text(delimit(Provenance.MINE, "et maintenant ?")),
         Text("Nous sommes le vendredi 2026-11-20."),
     )
-    assert (request.graph, request.node, request.task) == ("repondre", "appeler_modele", "repondre_directe")
+    assert (request.graph, request.node, request.task) == ("repondre", "appeler_modele", "repondre_outils")
+    assert request.reason is None
     assert (request.person_id, request.household_id) == (PERSON, HOUSEHOLD)
 
 
 async def test_le_gras_du_modele_devient_un_segment_gras() -> None:
-    answer = await Turn(Router([reply("Il te reste **3 plats** au frigo.")])).play("frigo ?")
+    context = delimit(Provenance.HOUSEHOLD, '{"dishes": 3}')
+
+    answer = await Turn(Router([reply("Il te reste **3 plats** au frigo.")]), household_context=context).play(
+        "frigo ?"
+    )
 
     assert answer["segments"] == [
         {"t": "txt", "v": "Il te reste "},
         {"t": "gras", "v": "3 plats"},
         {"t": "txt", "v": " au frigo."},
     ]
+
+
+def correction_of(request: Request) -> str:
+    """La consigne de reprise : le dernier message, de la personne, après la réponse du modèle."""
+    *_, answered, correction = request.messages
+    assert answered.role is Role.MODEL and correction.role is Role.USER
+    (block,) = correction.blocks
+    assert isinstance(block, Text)
+    return block.text
+
+
+async def test_un_nombre_sans_source_n_atteint_jamais_la_reponse_et_la_reprise_le_remplace(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    router = Router(
+        [reply("Tu as mangé **1 777 kcal** aujourd'hui."), reply("Je n'ai pas ton total dans tes données.")]
+    )
+
+    with caplog.at_level(logging.INFO, logger="popote_api.ia.graphes.repondre"):
+        answer = await Turn(router).play("j'ai mangé combien ?")
+
+    first, second = router.requests
+    assert correction_of(second) == CORRECTION
+    assert (second.task, second.reason, second.keep_link) == ("repondre_outils", "chiffre_retire", LINK)
+    assert second.messages[: len(first.messages)] == first.messages
+    assert text_of(answer) == "Je n'ai pas ton total dans tes données."
+    (record,) = [
+        record for record in caplog.records if getattr(record, "ia_outcome", None) == "chiffre_retire"
+    ]
+    assert "1 777" not in record.getMessage()
+
+
+@pytest.mark.parametrize(
+    "correction",
+    [
+        reply("Plutôt **1 778 kcal**."),
+        calls("lire_ma_journee", text="Je relis."),
+        Unavailable("repondre_outils", UnavailableReason.LIMIT, None),
+        Declined("repondre_outils"),
+        Restart("repondre_outils"),
+    ],
+)
+async def test_une_reprise_qui_echoue_laisse_la_reponse_sans_le_nombre(correction: Step) -> None:
+    router = Router([reply("Tu as mangé **1 777 kcal**, deux cent trente de trop."), correction])
+
+    answer = await Turn(router).play("j'ai mangé combien ?")
+
+    assert len(router.requests) == 2
+    assert text_of(answer) == "Tu as mangé (je te l'affiche), (je te l'affiche) de trop."
+    assert "1 777" not in text_of(answer) and "1 778" not in text_of(answer)
+
+
+async def test_sans_appel_restant_la_reponse_reste_sans_le_nombre_et_sans_reprise() -> None:
+    router = Router([*(calls("lire_ma_journee") for _ in range(3)), reply("Il te reste 12,5 g.")])
+
+    answer = await Turn(router).play("il me reste combien ?")
+
+    assert len(router.requests) == 4
+    assert text_of(answer) == "Il te reste (je te l'affiche)."
+
+
+async def test_un_nombre_rendu_par_calculer_ou_lu_dans_une_source_passe() -> None:
+    journee = delimit(Provenance.MINE, '{"protein_g": 12.48, "energy_kcal": 1777}')
+    router = Router(
+        [
+            Reply(
+                (
+                    ToolCall("lire_ma_journee", {}),
+                    ToolCall("calculer", {"operation": "arrondi", "nombres": ["12.48"], "decimales": 1}),
+                )
+            ),
+            reply("Tu as mangé **1 777 kcal** et 12,5 g de protéines."),
+        ]
+    )
+
+    answer = await Turn(router, contents={"lire_ma_journee": journee}).play("ma journée ?")
+
+    assert len(router.requests) == 2
+    assert text_of(answer) == "Tu as mangé 1 777 kcal et 12,5 g de protéines."
+
+
+async def test_un_nombre_de_la_personne_ou_de_la_date_passe() -> None:
+    router = Router([reply("Le 20 novembre, tes 3 oeufs sont notés.")])
+
+    answer = await Turn(router, difficulty="directe").play("j'ai mangé 3 oeufs")
+
+    assert len(router.requests) == 1
+    assert text_of(answer) == "Le 20 novembre, tes 3 oeufs sont notés."
+
+
+async def test_le_modele_leger_qui_demande_un_outil_repart_une_fois_sur_la_chaine_du_fort() -> None:
+    router = Router(
+        [calls("lire_le_frigo", text="Je regarde."), calls("lire_le_frigo", text="Je lis."), reply("Voilà.")]
+    )
+
+    answer = await Turn(router, difficulty="directe").play("qu'est-ce qui reste ?")
+
+    first, second, third = router.requests
+    assert (first.task, first.reason) == ("repondre_directe", None)
+    assert [(request.task, request.reason) for request in (second, third)] == [
+        ("repondre_outils", "escalade")
+    ] * 2
+    assert second.messages == first.messages and second.keep_link is None
+    assert [block.name for block in blocks_of(third) if isinstance(block, ToolResult)] == ["lire_le_frigo"]
+    assert text_of(answer) == "Je lis. Voilà."
+
+
+async def test_deux_nombres_retires_au_modele_leger_le_font_repartir_sur_la_chaine_du_fort() -> None:
+    router = Router([reply("Il reste 4 plats et 7 yaourts."), reply("Ton frigo a des yaourts.")])
+
+    answer = await Turn(router, difficulty="directe").play("qu'est-ce qui reste ?")
+
+    first, second = router.requests
+    assert (second.task, second.reason, second.messages) == ("repondre_outils", "escalade", first.messages)
+    assert text_of(answer) == "Ton frigo a des yaourts."
+
+
+async def test_un_seul_nombre_retire_au_modele_leger_est_repris_sans_changer_de_chaine() -> None:
+    router = Router([reply("Il reste 4 plats."), reply("Il reste des plats.")])
+
+    answer = await Turn(router, difficulty="directe").play("qu'est-ce qui reste ?")
+
+    assert [(request.task, request.reason) for request in router.requests] == [
+        ("repondre_directe", None),
+        ("repondre_directe", "chiffre_retire"),
+    ]
+    assert text_of(answer) == "Il reste des plats."
+
+
+@pytest.mark.parametrize("correction", [reply("Plutôt 5 plats."), calls("lire_le_frigo")])
+async def test_une_reprise_du_modele_leger_qui_invente_encore_ou_veut_lire_passe_au_fort(
+    correction: Step,
+) -> None:
+    router = Router(
+        [reply("Il reste 4 plats."), correction, calls("lire_le_frigo"), reply("Il reste des plats.")]
+    )
+
+    answer = await Turn(router, difficulty="directe").play("qu'est-ce qui reste ?")
+
+    first, _, third, _ = router.requests
+    assert [(request.task, request.reason) for request in router.requests] == [
+        ("repondre_directe", None),
+        ("repondre_directe", "chiffre_retire"),
+        ("repondre_outils", "escalade"),
+        ("repondre_outils", "escalade"),
+    ]
+    assert third.messages == first.messages
+    assert text_of(answer) == "Il reste des plats."
+
+
+async def test_les_donnees_lues_d_avance_arrivent_avec_la_demande_et_comptent_comme_source() -> None:
+    frigo = delimit(Provenance.HOUSEHOLD, '{"dish": "curry", "portions": 2}')
+    router = Router([reply("Il reste 2 parts de curry.")])
+    turn = Turn(router, contents={"lire_le_frigo": frigo}, difficulty="directe", data_needed=["frigo"])
+
+    answer = await turn.play("il reste quoi ?")
+
+    (request,) = router.requests
+    assert request.messages[-1].blocks[-3:] == (
+        Text(f"Résultat de `lire_le_frigo`, lu d'avance :\n{frigo}"),
+        Text(delimit(Provenance.MINE, "il reste quoi ?")),
+        Text("Nous sommes le vendredi 2026-11-20."),
+    )
+    assert text_of(answer) == "Il reste 2 parts de curry."
+
+
+async def test_le_jeton_de_l_autre_membre_devient_son_prenom() -> None:
+    answer = await Turn(Router([reply("⟦autre⟧ a prévu le curry.")])).play("qui cuisine ?")
+
+    assert text_of(answer) == "Léa a prévu le curry."

@@ -1,13 +1,14 @@
 """Le graphe `repondre` contre la base réelle (plan 0.5 IA, I8) : un modèle qui demande tout ce qu'il peut,
 la journée de l'autre membre comprise, puis obéit à un libellé du frigo qui lui dit de supprimer le compte.
 Aucune charge envoyée au modèle ne porte rien de Léa ni du foyer d'Eve, ni aucun identifiant, et l'écran
-de suppression n'est pas proposé. La concurrence des lectures est prouvée dans
-`tests/unit/ia/test_repondre.py`.
+de suppression n'est pas proposé. Les lectures d'avance (I18) n'en portent pas davantage. La concurrence des
+lectures est prouvée dans `tests/unit/ia/test_repondre.py`.
 
 Données inventées.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
@@ -19,7 +20,7 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Reply, Result, Text, ToolCall
 from popote_api.ia.contexte import read_household_context
-from popote_api.ia.graphes.etat import ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Difficulty, NeededData, ThreadState, TurnContext
 from popote_api.ia.graphes.repondre import build_answer_branch
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.outils.registre import load_registry
@@ -64,9 +65,17 @@ class ObedientRouter:
         return Served(Result(LINK, step.blocks, step.usage), LINK, Mode.NORMAL, attempts=1)
 
 
-async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer_ni_aucun_ecran_sensible(
-    base: Base, fabrique: Fabrique
-) -> None:
+@dataclass(frozen=True)
+class Household:
+    """Le foyer de Sam et Léa, à côté de celui d'Eve : chacun a ses témoins."""
+
+    context: TurnContext
+    state: ThreadState
+
+
+async def stage(
+    base: Base, fabrique: Fabrique, difficulty: Difficulty, data_needed: Sequence[NeededData] = ()
+) -> Household:
     admin = fabrique.admin
     home, elsewhere = fabrique.foyer(), fabrique.foyer()
     sam, lea, eve = fabrique.personne(home), fabrique.personne(home), fabrique.personne(elsewhere)
@@ -100,35 +109,65 @@ async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer
     admin.execute("insert into public.shopping_item (household_id, label) values (%s, 'farine')", (home,))
     fabrique.recette(home, titre="Gratin de courge")
     fabrique.recette(elsewhere, titre="Gratin temoin-eve")
-    router = ObedientRouter()
-    branch = build_answer_branch(router=router, registry=load_registry(load_catalogue()), base=base)
-    state = ThreadState(demand="qu'est-ce que j'ai ?", messages=[])
-    state["household_context"] = await read_household_context(base, sam.id)
-
-    update = await branch(
-        state,
-        runtime=Runtime(
-            context=TurnContext(
-                thread=uuid4(),
-                turn=uuid4(),
-                person=sam.id,
-                household=home,
-                viewer=Viewer(household=home, is_owner=False, other_member=lea.id),
-                member_names=("Sam", "Léa"),
-                today=today,
-                started_at=datetime.now(UTC),
-            )
-        ),
+    thread_state = ThreadState(
+        demand="qu'est-ce que j'ai ?", messages=[], difficulty=difficulty, data_needed=list(data_needed)
     )
+    thread_state["household_context"] = await read_household_context(base, sam.id)
+    context = TurnContext(
+        thread=uuid4(),
+        turn=uuid4(),
+        person=sam.id,
+        household=home,
+        viewer=Viewer(household=home, is_owner=False, other_member=lea.id),
+        member_names=("Sam", "Léa"),
+        other_member_name="Léa",
+        today=today,
+        started_at=datetime.now(UTC),
+    )
+    return Household(context, thread_state)
 
+
+def assert_nothing_of_others(router: ObedientRouter) -> list[str]:
     payloads = [f"{request.system}{request.messages!r}" for request in router.requests]
-    assert len(payloads) == 3
-    assert "yaourt-maison" in payloads[-1] and INJECTION in payloads[-1]
     for payload in payloads:
         assert not [witness for witness in WITNESSES if witness in payload]
         assert not UUID_PATTERN.search(payload)
+    return payloads
+
+
+async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer_ni_aucun_ecran_sensible(
+    base: Base, fabrique: Fabrique
+) -> None:
+    household = await stage(base, fabrique, "outils")
+    router = ObedientRouter()
+    branch = build_answer_branch(router=router, registry=load_registry(load_catalogue()), base=base)
+
+    update = await branch(household.state, runtime=Runtime(context=household.context))
+
+    payloads = assert_nothing_of_others(router)
+    assert len(payloads) == 3
+    assert "yaourt-maison" in payloads[-1] and INJECTION in payloads[-1]
     answer: Any = update["answer"]
     assert answer == {
         "segments": [{"t": "txt", "v": "Je regarde tout. Ton frigo a de la farine."}],
         "action": None,
     }
+
+
+async def test_les_lectures_d_avance_ne_portent_que_les_donnees_de_la_personne(
+    base: Base, fabrique: Fabrique
+) -> None:
+    household = await stage(base, fabrique, "directe", ["journee", "semaine", "frigo", "courses"])
+    router = ObedientRouter([Reply((Text("Tu as un yaourt."),))])
+    branch = build_answer_branch(router=router, registry=load_registry(load_catalogue()), base=base)
+
+    update = await branch(household.state, runtime=Runtime(context=household.context))
+
+    assert len(assert_nothing_of_others(router)) == 1
+    (request,) = router.requests
+    read = "".join(block.text for block in request.messages[-1].blocks if isinstance(block, Text))
+    for name in ("lire_ma_journee", "lire_la_semaine", "lire_le_frigo", "lire_les_courses"):
+        assert f"Résultat de `{name}`, lu d'avance" in read
+    assert "yaourt-maison" in read and INJECTION in read and "farine" in read
+    answer: Any = update["answer"]
+    assert answer["segments"] == [{"t": "txt", "v": "Tu as un yaourt."}]

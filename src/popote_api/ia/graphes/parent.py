@@ -29,7 +29,15 @@ from pydantic import BaseModel, ConfigDict, create_model
 
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
-from popote_api.ia.graphes.etat import Answer, Route, ThreadMessage, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import (
+    Answer,
+    Difficulty,
+    NeededData,
+    Route,
+    ThreadMessage,
+    ThreadState,
+    TurnContext,
+)
 from popote_api.ia.graphes.naviguer import (
     CONFIDENCE_FLOOR,
     NavigationContext,
@@ -66,7 +74,7 @@ ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
 }
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v1.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 # Des commandes qui ne disent qu'aller quelque part ; « montre-moi » ou « voir » peuvent aussi poser une
 # question (« montre-moi ce que j'ai mangé ») et passent par le modèle.
 _NAVIGATION_COMMANDS: Final = ("ouvre", "ouvrir", "emmene moi", "amene moi", "mene moi")
@@ -96,6 +104,8 @@ class RouteChoice(BaseModel):
 
     route: Route
     confidence: float
+    difficulty: Difficulty
+    data_needed: list[NeededData]
 
 
 def _route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
@@ -176,6 +186,8 @@ def build_thread_graph(
             "thread_id": expected[0],
             "person_id": expected[1],
             "route": None,
+            "difficulty": None,
+            "data_needed": [],
             "answer": None,
             "issue": None,
         }
@@ -192,7 +204,7 @@ def build_thread_graph(
             return "noter_repas"
         return None
 
-    async def by_model(demand: str, turn: TurnContext) -> Route:
+    async def by_model(demand: str, turn: TurnContext) -> RouteChoice | None:
         request = Request(
             graph="fil",
             node=ROUTE,
@@ -210,15 +222,26 @@ def build_thread_graph(
             member_names=turn.member_names,
         )
         outcome = await router.structure(request, schema)
-        if not isinstance(outcome, Served):
-            return FALLBACK
-        choice = outcome.value.value
-        return choice.route if choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
+        return outcome.value.value if isinstance(outcome, Served) else None
 
     async def route_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         demand = state["demand"]
-        route = by_rules(demand) or await by_model(demand, runtime.context)
-        return {"route": route if route in branches else FALLBACK}
+        choice = None
+        route = by_rules(demand)
+        if route is None:
+            choice = await by_model(demand, runtime.context)
+            route = choice.route if choice is not None and choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
+        if route not in branches:
+            route = FALLBACK
+        # Le niveau et les données ne valent que pour la route que le modèle a dite ; sans eux, `repondre`
+        # part en `directe` sans rien lire d'avance, et son escalade rattrape un besoin d'outils.
+        if choice is None or choice.route != route:
+            return {"route": route, "difficulty": "directe", "data_needed": []}
+        return {
+            "route": route,
+            "difficulty": choice.difficulty,
+            "data_needed": list(dict.fromkeys(choice.data_needed)),
+        }
 
     def dispatch(state: ThreadState) -> ThreadState:
         return {}

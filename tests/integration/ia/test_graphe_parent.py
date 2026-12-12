@@ -133,6 +133,7 @@ async def _play(
         household=person.foyer_id,
         viewer=Viewer(household=person.foyer_id, is_owner=False, other_member=None),
         member_names=("Sam", "Léa"),
+        other_member_name="Léa",
         today=today,
         started_at=datetime.now(UTC),
     )
