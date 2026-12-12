@@ -9,6 +9,7 @@ texte. Deux sortes de contraintes d'ordre relient ses étapes :
 Une étape a au plus un lien entrant : les liens forment des arbres, que le générateur pose d'un bloc.
 """
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from enum import StrEnum
 
@@ -58,3 +59,28 @@ class Instance:
     cooks: tuple[int, ...]  # les rangs des cuisiniers présents
     appliances: dict[str, int] = field(hash=False)  # appareil allumé -> places
     chain_gap: int
+
+
+def steps_in_cycles(instance: Instance) -> list[Step]:
+    """Les étapes prises dans une boucle, dans l'ordre de l'instance : ce qui reste quand on retire de
+    proche en proche les étapes sans prédécesseur, puis celles sans successeur (Kahn dans les deux sens)."""
+    edges = [(link.before, link.after) for link in instance.links]
+    edges += [(dependency.before, dependency.after) for dependency in instance.dependencies]
+    remaining = {step.id for step in instance.steps}
+    for forward in (True, False):
+        pending = {step: 0 for step in remaining}
+        following: dict[str, list[str]] = defaultdict(list)
+        for before, after in edges:
+            source, target = (before, after) if forward else (after, before)
+            if source in remaining and target in remaining:
+                pending[target] += 1
+                following[source].append(target)
+        free = [step for step, count in pending.items() if count == 0]
+        while free:
+            step = free.pop()
+            remaining.discard(step)
+            for target in following[step]:
+                pending[target] -= 1
+                if pending[target] == 0:
+                    free.append(target)
+    return [step for step in instance.steps if step.id in remaining]
