@@ -1480,6 +1480,19 @@ l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la déb
 dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
 gérer (le joint se reprend, `take_over`).
 
+### La banque : la garde d'un an et la purge (voie Banque K8, migration 0220)
+
+Minimisation (B-C3, D50) : une opération ne vit pas plus de 12 mois après sa date, joint comme perso ; l'historique brut d'avant la mise en
+place pas plus de 24 heures ; une lecture pas plus de 30 jours (seule la dernière réussie d'une connexion vivante reste : elle date les
+chiffres) ; une session en fermeture pas après `purge_at` ; une candidate abandonnée pas plus de 24 heures (sa session part d'abord en
+fermeture) ; une demande d'accord pas plus d'un jour après son échéance. Le foyer ne garde des mois purgés que des totaux du joint par mois
+et par poste (`budget_month_total` : des nombres, aucun libellé, jamais un compte perso), lus par le foyer seul (RLS) et exportés.
+`public.budget_purge_les_operations` est à `service_role` seul ; elle verrouille les foyers touchés avant toute ligne (§ 4.14), dans l'ordre
+de leurs identifiants, et ne journalise que des nombres. `public.budget_efface_le_foyer_d_essai` (`service_role` seul) est la seule voie
+qui efface l'historique validé d'un foyer : elle refuse tant qu'un accès est ouvert ou qu'un secret reste (`acces_ouvert`), et tant
+qu'une session coupée n'est pas fermée chez la banque (`fermeture_en_cours`) ; la session d'une candidate abandonnée n'a plus de
+connexion qui la relie au foyer : le script de K9 vérifie sa fermeture chez la banque.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
