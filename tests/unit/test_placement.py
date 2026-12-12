@@ -1,0 +1,276 @@
+"""Le placement des parts dans la semaine (spec Semaine § 5.1, plan « Semaine et Frigo » W2)."""
+
+import itertools
+import random
+from collections import Counter
+from datetime import date, timedelta
+from uuid import UUID, uuid5
+
+import pytest
+
+from popote_api.domain.placement import (
+    Freezability,
+    MealToFill,
+    Placement,
+    Portion,
+    PortionState,
+    place,
+)
+
+SAM = UUID(int=1)
+LEA = UUID(int=2)
+RANK = {SAM: 0, LEA: 1}
+SUNDAY = date(2026, 11, 15)
+_DISHES = UUID("00000000-0000-0000-0000-00000000d15e")
+_portion_ids = itertools.count(1000)
+
+
+def day(offset: int) -> date:
+    return SUNDAY + timedelta(days=offset)
+
+
+def dish_id(name: str) -> UUID:
+    return uuid5(_DISHES, name)
+
+
+def portions(
+    name: str,
+    count: int,
+    state: PortionState,
+    due_on: date,
+    *,
+    age_on: date = SUNDAY,
+    for_person_id: UUID | None = None,
+    freezable: Freezability = "no",
+) -> list[Portion]:
+    return [
+        Portion(
+            portion_id=UUID(int=next(_portion_ids)),
+            version=1,
+            dish_id=dish_id(name),
+            dish_name=name,
+            state=state,
+            due_on=due_on,
+            for_person_id=for_person_id,
+            age_on=age_on,
+            freezable=freezable,
+        )
+        for _ in range(count)
+    ]
+
+
+def dinners(first: int, last: int, *people: UUID) -> list[MealToFill]:
+    return [
+        MealToFill(day=day(offset), meal="dinner", person_id=person, slot_version=0)
+        for offset in range(first, last + 1)
+        for person in people
+    ]
+
+
+def run(portions_: list[Portion], meals: list[MealToFill]) -> Placement:
+    return place(portions_, meals, today=SUNDAY, person_rank=RANK, horizon_end=day(6))
+
+
+def table(placement: Placement) -> dict[tuple[date, UUID], str]:
+    return {(a.meal.day, a.meal.person_id): a.portion.dish_name for a in placement.assignments}
+
+
+def test_le_vecteur_d_or_du_dimanche_15_novembre() -> None:
+    parts = [
+        *portions("lasagnes", 4, "fridge", day(4)),
+        *portions("gratin", 2, "fridge", day(4)),
+        *portions("curry", 4, "freezer", date(2027, 1, 1), age_on=date(2026, 10, 3)),
+        *portions("chili", 12, "freezer", date(2027, 1, 18), age_on=date(2026, 10, 20)),
+    ]
+    placement = run(parts, dinners(0, 4, SAM, LEA))
+    menu = ["lasagnes", "lasagnes", "gratin", "curry", "curry"]
+    assert table(placement) == {
+        (day(offset), person): menu[offset] for offset in range(5) for person in (SAM, LEA)
+    }
+    assert placement.left_free == ((dish_id("chili"), "freezer", 12),)
+    assert placement.wont_last == ()
+
+
+def test_les_parts_sorties_passent_d_abord_et_aucune_ne_finit_a_jeter() -> None:
+    parts = [
+        *portions("curry", 2, "taken_out", day(2)),
+        *portions("lasagnes", 4, "fridge", day(4)),
+        *portions("gratin", 2, "fridge", day(4)),
+    ]
+    placement = run(parts, dinners(0, 4, SAM, LEA))
+    menu = {0: "curry", 1: "lasagnes", 2: "lasagnes", 3: "gratin"}
+    assert table(placement) == {
+        (day(offset), person): menu[offset] for offset in menu for person in (SAM, LEA)
+    }
+    assert placement.left_free == ()
+    assert placement.wont_last == ()
+
+
+def test_une_part_pressante_isolee_sert_un_seul_convive() -> None:
+    parts = [*portions("lasagnes", 1, "fridge", day(1)), *portions("curry", 6, "fridge", day(4))]
+    placement = run(parts, dinners(0, 1, SAM, LEA))
+    assert table(placement) == {
+        (day(0), SAM): "lasagnes",
+        (day(0), LEA): "curry",
+        (day(1), SAM): "curry",
+        (day(1), LEA): "curry",
+    }
+    assert placement.left_free == ((dish_id("curry"), "fridge", 3),)
+
+
+def test_deux_plats_d_une_part_chacun_servent_les_deux_convives() -> None:
+    parts = [*portions("lasagnes", 1, "fridge", day(3)), *portions("gratin", 1, "fridge", day(4))]
+    placement = run(parts, dinners(0, 0, SAM, LEA))
+    assert table(placement) == {(day(0), SAM): "lasagnes", (day(0), LEA): "gratin"}
+
+
+def test_aucune_part_congelee_sur_un_repas_d_aujourd_hui() -> None:
+    parts = portions("chili", 2, "freezer", date(2027, 1, 18))
+    placement = run(parts, dinners(0, 1, SAM))
+    assert table(placement) == {(day(1), SAM): "chili"}
+
+
+def test_une_part_va_avant_sa_date_jamais_le_jour_meme() -> None:
+    avant_jeudi = portions("gratin", 1, "fridge", day(4))
+    assert table(run(avant_jeudi, dinners(3, 4, SAM))) == {(day(3), SAM): "gratin"}
+    jeudi_seulement = run(avant_jeudi, dinners(4, 4, SAM))
+    assert jeudi_seulement.assignments == ()
+    assert jeudi_seulement.wont_last == ((dish_id("gratin"), 1, day(4), "no"),)
+
+
+def test_a_date_egale_le_plat_qui_a_le_plus_de_parts_puis_son_nom() -> None:
+    plus_de_parts = [*portions("blanquette", 2, "fridge", day(4)), *portions("lasagnes", 3, "fridge", day(4))]
+    assert table(run(plus_de_parts, dinners(0, 0, SAM))) == {(day(0), SAM): "lasagnes"}
+    autant = [*portions("lasagnes", 2, "fridge", day(4)), *portions("blanquette", 2, "fridge", day(4))]
+    assert table(run(autant, dinners(0, 0, SAM))) == {(day(0), SAM): "blanquette"}
+
+
+def test_le_congelateur_du_plus_ancien_au_plus_recent() -> None:
+    parts = [
+        *portions("chili", 1, "freezer", date(2027, 1, 18), age_on=date(2026, 10, 20)),
+        *portions("curry", 1, "freezer", date(2027, 1, 30), age_on=date(2026, 10, 3)),
+    ]
+    assert table(run(parts, dinners(1, 1, SAM))) == {(day(1), SAM): "curry"}
+
+
+def test_chacun_sa_part_puis_une_part_pour_personne_puis_celle_de_l_autre() -> None:
+    parts = [
+        *portions("lasagnes", 1, "fridge", day(3), for_person_id=LEA),
+        *portions("lasagnes", 1, "fridge", day(3)),
+    ]
+    placement = run(parts, dinners(0, 0, SAM, LEA))
+    kinds = {a.meal.person_id: (a.kind, a.portion.for_person_id) for a in placement.assignments}
+    assert kinds == {SAM: ("none", None), LEA: ("own", LEA)}
+
+
+def test_la_part_de_l_autre_faute_de_mieux_est_dite() -> None:
+    placement = run(portions("lasagnes", 1, "fridge", day(3), for_person_id=LEA), dinners(0, 0, SAM))
+    assert [(a.meal.person_id, a.kind) for a in placement.assignments] == [(SAM, "other")]
+
+
+def test_un_plat_entame_se_finit_sauf_si_une_date_l_interdit() -> None:
+    parts = [*portions("curry", 3, "taken_out", day(3)), *portions("gratin", 1, "fridge", day(2))]
+    placement = run(parts, dinners(0, 1, SAM, LEA))
+    assert table(placement) == {
+        (day(0), SAM): "curry",
+        (day(0), LEA): "curry",
+        (day(1), SAM): "gratin",
+        (day(1), LEA): "curry",
+    }
+
+
+def test_ce_qui_ne_tiendra_pas_est_dit_avec_sa_congelabilite() -> None:
+    parts = [
+        *portions("lasagnes", 2, "fridge", day(3), freezable="yes"),
+        *portions("gratin", 1, "fridge", day(3), freezable="check"),
+        *portions("curry", 1, "taken_out", day(2), freezable="yes"),
+        *portions("chili", 1, "freezer", date(2027, 1, 18), freezable="yes"),
+        *portions("blanquette", 1, "fridge", day(8), freezable="yes"),
+    ]
+    placement = run(parts, [])
+    assert placement.assignments == ()
+    assert set(placement.wont_last) == {
+        (dish_id("lasagnes"), 2, day(3), "yes"),
+        (dish_id("gratin"), 1, day(3), "check"),
+        (dish_id("curry"), 1, day(2), "no"),
+    }
+
+
+def test_un_foyer_d_une_personne() -> None:
+    placement = place(
+        portions("lasagnes", 2, "fridge", day(4)),
+        dinners(0, 1, SAM),
+        today=SUNDAY,
+        person_rank={SAM: 0},
+        horizon_end=day(6),
+    )
+    assert table(placement) == {(day(0), SAM): "lasagnes", (day(1), SAM): "lasagnes"}
+
+
+def test_sans_repas_vide_la_proposition_est_vide() -> None:
+    placement = run(portions("lasagnes", 2, "fridge", day(9)), [])
+    assert placement == Placement(
+        assignments=(), left_free=((dish_id("lasagnes"), "fridge", 2),), wont_last=()
+    )
+
+
+def test_un_convive_sans_rang_est_une_erreur() -> None:
+    inconnu = MealToFill(day=day(0), meal="dinner", person_id=UUID(int=3), slot_version=0)
+    with pytest.raises(KeyError):
+        run(portions("lasagnes", 1, "fridge", day(4)), [inconnu])
+
+
+def _situation(rng: random.Random) -> tuple[list[Portion], list[MealToFill]]:
+    states: list[PortionState] = ["taken_out", "fridge", "freezer"]
+    freezabilities: list[Freezability] = ["yes", "check", "no"]
+    names = ["blanquette", "chili", "curry", "gratin", "lasagnes"]
+    portions_: list[Portion] = []
+    for _ in range(rng.randrange(0, 16)):
+        name = rng.choice(names)
+        state = rng.choice(states)
+        portions_.append(
+            Portion(
+                portion_id=UUID(int=rng.getrandbits(128)),
+                version=rng.randrange(1, 5),
+                dish_id=dish_id(name),
+                dish_name=name,
+                state=state,
+                due_on=day(rng.randrange(1, 10)),
+                for_person_id=rng.choice([None, SAM, LEA]),
+                age_on=day(-rng.randrange(0, 60)),
+                freezable=rng.choice(freezabilities),
+            )
+        )
+    meals = [
+        MealToFill(day=day(offset), meal=meal, person_id=person, slot_version=rng.randrange(0, 3))
+        for offset in range(7)
+        for meal in ("lunch", "dinner")
+        for person in (SAM, LEA)
+        if rng.random() < 0.4
+    ]
+    return portions_, meals
+
+
+def test_proprietes_sur_500_situations() -> None:
+    rng = random.Random(20261115)
+    for _ in range(500):
+        portions_, meals = _situation(rng)
+        placement = run(portions_, meals)
+        shuffled_portions, shuffled_meals = portions_[:], meals[:]
+        rng.shuffle(shuffled_portions)
+        rng.shuffle(shuffled_meals)
+        assert run(shuffled_portions, shuffled_meals) == placement
+
+        placed = [a.portion.portion_id for a in placement.assignments]
+        assert len(placed) == len(set(placed))
+        seats = [(a.meal.day, a.meal.meal, a.meal.person_id) for a in placement.assignments]
+        assert len(seats) == len(set(seats))
+        assert set(seats) <= {(m.day, m.meal, m.person_id) for m in meals}
+        free = Counter({(dish, state): count for dish, state, count in placement.left_free})
+        assert len(placed) + sum(free.values()) == len(portions_)
+        assert free + Counter((a.portion.dish_id, a.portion.state) for a in placement.assignments) == Counter(
+            (p.dish_id, p.state) for p in portions_
+        )
+        for assignment in placement.assignments:
+            assert assignment.meal.day < assignment.portion.due_on
+            assert not (assignment.portion.state == "freezer" and assignment.meal.day == SUNDAY)
