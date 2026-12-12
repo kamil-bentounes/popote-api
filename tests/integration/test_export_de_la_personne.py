@@ -349,7 +349,8 @@ def seme_les_donnees_de(
     ).fetchone()
     assert saisie is not None
     admin.execute(
-        "insert into public.meal_entry_line (entry_id, extra_id, estimated) values (%s, %s, true)",
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated)"
+        " values (%s, %s, 0, true)",
         (saisie[0], extra[0]),
     )
     admin.execute(
