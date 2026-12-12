@@ -71,6 +71,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     recette: UUID  # une recette privée du foyer de `moi`
+    cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
 
 
 @dataclass(frozen=True)
@@ -421,6 +422,17 @@ def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _etat_cuisiner_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [s["id"] for s in reponse.json()["sessions"]] == [str(monde.cuisine)]
+
+
+def _etat_cuisiner_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer lit son propre état : aucune session, jamais celle du foyer de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"sessions": [], "bubble": {"situation": "nothing"}, "ringing": []}
 
 
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -936,6 +948,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("GET", "/api/v1/cooking/state"): Cas(
+        lambda _: "/api/v1/cooking/state",
+        _etat_cuisiner_chez_moi,
+        _etat_cuisiner_chez_un_autre_foyer,
+    ),
 }
 
 
@@ -1036,6 +1053,17 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Une session de cuisine du foyer de `moi`, au menu, sans équipage."""
+    session = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_session (id, household_id, target_servings, created_on)"
+        " values (%s, %s, 4, current_date)",
+        (session, moi.foyer_id),
+    )
+    return session
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Monde:
     moi = fabrique.personne(fabrique.foyer())
@@ -1071,6 +1099,7 @@ def monde(fabrique: Fabrique) -> Monde:
         version_du_plan=version,
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
+        cuisine=_session_de_cuisine(fabrique, moi),
     )
 
 
