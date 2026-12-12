@@ -1,0 +1,359 @@
+"""Le classement des menus d'une session (spec Cuisiner § 6.2) : pur, déterministe, sans base ni horloge.
+
+Une recette qu'on ne peut pas proposer est écartée d'office. Les autres sont notées seules ; les 40 meilleures
+entrent dans un faisceau qui assemble les menus recette par recette et garde, à chaque taille, les 200
+meilleurs. Un menu se note comme un tout : un aliment du placard ou un ingrédient principal n'y compte qu'une
+fois. Ses parts se répartissent ensuite au plus égal : leur somme fait la cible ou, si aucun menu ne la fait,
+le plus grand total qu'un menu atteint. À note égale, les plus petits `recipe_id` passent devant.
+"""
+
+import heapq
+import math
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Final
+from uuid import UUID
+
+from popote_api.domain.allergens import Allergen, Ingredient, Safe, verify
+from popote_api.domain.dish_type import DishType
+
+SERVING_SIZES: Final = (1, 2, 3, 4, 6, 8, 10, 12)
+MAX_BATCHES: Final = 3
+SHORTLIST: Final = 40
+BEAM_WIDTH: Final = 200
+MENU_COUNT: Final = 10
+RECENT: Final = timedelta(weeks=3)
+FRESH_DAYS: Final = 4
+EXPIRY_SCALE_DAYS: Final = 7  # un aliment qui périme dans 7 jours compte 1,5 ; aujourd'hui, 2 ; sans date, 1
+SCORE_DIGITS: Final = 9  # deux notes égales au calcul près restent égales : l'identifiant les départage
+
+
+@dataclass(frozen=True, slots=True)
+class MenuWeights:
+    pantry: float  # par aliment du placard, selon sa date
+    goals: float  # proximité moyenne des objectifs d'un repas, de 0 à 1
+    time: float  # par heure de gestes de chaque cuisinier
+    variety: float  # par ingrédient principal en double et par recette des trois dernières semaines
+    liked: float  # par recette « On aime »
+    freezable: float  # part des recettes qui se congèlent, au-delà de quatre jours de repas
+
+
+MENU_WEIGHTS: Final = MenuWeights(pantry=1.0, goals=2.0, time=1.0, variety=1.5, liked=1.0, freezable=1.0)
+
+
+@dataclass(frozen=True, slots=True)
+class StockFood:
+    food_id: UUID
+    expires_on: date | None
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    recipe_id: UUID
+    dish_type: DishType
+    servings: int | None  # les parts que la recette fait
+    never_again: bool
+    plannable: bool
+    appliances: frozenset[str]
+    ingredients: tuple[Ingredient, ...]
+    main_food: UUID | None
+    stock: tuple[StockFood, ...]  # les aliments du placard qu'elle utilise
+    minutes: int  # la somme de ses gestes
+    protein_grams: float | None  # par part
+    energy_kcal: float | None  # par part
+    liked: bool
+    last_cooked: date | None
+    freezable: bool | None  # nul : on ne sait pas, ce qui ne vaut jamais oui
+
+
+@dataclass(frozen=True, slots=True)
+class MenuContext:
+    today: date
+    cooks: int  # les cuisiniers de la dernière session
+    daily_servings: int
+    protein_target: float | None  # par repas, moyenne des membres
+    energy_target: float | None
+    allergies: frozenset[Allergen] | None  # nul : rien n'est connu, aucun filtre (D7)
+    appliances: frozenset[str] | None  # nul : aucune session rangée, aucun filtre (A18)
+    excluded_dish_types: frozenset[DishType]  # les filtres de la personne
+    excluded_foods: frozenset[UUID]
+
+
+@dataclass(frozen=True, slots=True)
+class WithStock:
+    food_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
+class Protein:
+    grams: int
+
+
+@dataclass(frozen=True, slots=True)
+class NeverTried:
+    minutes: int  # la part de chaque cuisinier
+
+
+@dataclass(frozen=True, slots=True)
+class Liked:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class Quick:
+    minutes: int
+
+
+@dataclass(frozen=True, slots=True)
+class FreezesWell:
+    pass
+
+
+type Reason = WithStock | Protein | NeverTried | Liked | Quick | FreezesWell
+
+
+@dataclass(frozen=True, slots=True)
+class MenuRecipe:
+    recipe_id: UUID
+    servings: int
+    reason: Reason
+
+
+@dataclass(frozen=True, slots=True)
+class Menu:
+    recipes: tuple[MenuRecipe, ...]  # rangées par `recipe_id`
+    servings: int
+    all_freeze: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Recipe:
+    candidate: Candidate
+    pantry: tuple[tuple[int, float], ...]  # (aliment du placard, son poids selon sa date)
+    foods: frozenset[int]  # les aliments de `pantry`
+    main_food: int | None
+    own_score: float  # ce qui ne dépend que d'elle : temps, « On aime », trois semaines
+    goals: float
+    freezable: bool
+    sizes: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Draft:
+    """Un menu en cours d'assemblage. Les recettes sont rangées par `recipe_id` : à note égale, comparer
+    les indices revient à comparer les identifiants."""
+
+    members: tuple[int, ...]
+    foods: frozenset[int]
+    main_foods: frozenset[int]
+    pantry: float
+    duplicates: int
+    own_score: float
+    goals: float
+    frozen: int
+    score: float
+
+
+_EMPTY: Final = _Draft((), frozenset(), frozenset(), 0.0, 0, 0.0, 0.0, 0, 0.0)
+
+
+def rank_menus(candidates: Iterable[Candidate], context: MenuContext, target: int) -> list[Menu]:
+    """Les dix meilleurs menus de `target` parts au plus, du meilleur au moins bon."""
+    for name, value in (
+        ("target", target),
+        ("cooks", context.cooks),
+        ("daily_servings", context.daily_servings),
+    ):
+        if value < 1:
+            raise ValueError(f"{name} vaut au moins 1, pas {value}")
+    beyond_fresh = target > FRESH_DAYS * context.daily_servings
+    prepared = (_prepare(candidate, context) for candidate in candidates)
+    offered = sorted((recipe for recipe in prepared if recipe), key=lambda recipe: recipe.candidate.recipe_id)
+    singles = heapq.nsmallest(
+        SHORTLIST, ((-score, index) for score, index in _extensions(_EMPTY, offered, beyond_fresh))
+    )
+    shortlist = [offered[index] for index in sorted(index for _, index in singles)]
+    fewest, most = (1, 1) if target < 4 else (2, 8 if target > 30 else 5)
+    level = [_EMPTY]
+    finished: list[_Draft] = []
+    for size in range(1, most + 1):
+        options = (
+            (-score, draft.members, index, draft)
+            for draft in level
+            for score, index in _extensions(draft, shortlist, beyond_fresh)
+        )
+        kept = heapq.nsmallest(BEAM_WIDTH, options)
+        level = [_grow(draft, index, shortlist[index], -negative) for negative, _, index, draft in kept]
+        if size >= fewest:
+            finished += level
+    reached = [(draft, _reachable(draft, shortlist, target)) for draft in finished]
+    total = max((totals.bit_length() - 1 for _, totals in reached), default=0)
+    if total < 1:
+        return []
+    best = heapq.nsmallest(MENU_COUNT, (draft for draft, totals in reached if totals >> total & 1), key=_rank)
+    return [_menu(draft, shortlist, total, context) for draft in best]
+
+
+def _prepare(candidate: Candidate, context: MenuContext) -> _Recipe | None:
+    """La recette prête à noter, ou rien si elle ne peut pas être proposée."""
+    servings = candidate.servings
+    if servings is None or servings < 1 or candidate.never_again or not candidate.plannable:
+        return None
+    if context.appliances is not None and not candidate.appliances <= context.appliances:
+        return None
+    if candidate.dish_type in context.excluded_dish_types or any(
+        ingredient.food_id in context.excluded_foods for ingredient in candidate.ingredients
+    ):
+        return None
+    verdict = Safe() if context.allergies is None else verify(candidate.ingredients, context.allergies)
+    if not isinstance(verdict, Safe):
+        return None
+    recent = (
+        candidate.last_cooked is not None
+        and candidate.last_cooked > context.today - RECENT
+        and not candidate.liked
+    )
+    own_score = (
+        MENU_WEIGHTS.liked * candidate.liked
+        - MENU_WEIGHTS.variety * recent
+        - MENU_WEIGHTS.time * candidate.minutes / (60 * context.cooks)
+    )
+    pantry = tuple((food.food_id.int, _pantry_weight(food, context.today)) for food in candidate.stock)
+    return _Recipe(
+        candidate=candidate,
+        pantry=pantry,
+        foods=frozenset(food for food, _ in pantry),
+        main_food=None if candidate.main_food is None else candidate.main_food.int,
+        own_score=own_score,
+        goals=_goals(candidate, context),
+        freezable=candidate.freezable is True,
+        sizes=tuple(size for size in SERVING_SIZES if size <= MAX_BATCHES * servings),
+    )
+
+
+def _pantry_weight(food: StockFood, today: date) -> float:
+    if food.expires_on is None:
+        return 1.0
+    days = max((food.expires_on - today).days, 0)
+    return 1 + EXPIRY_SCALE_DAYS / (EXPIRY_SCALE_DAYS + days)
+
+
+def _goals(candidate: Candidate, context: MenuContext) -> float:
+    """La proximité d'une part aux objectifs connus d'un repas : 1 pile dessus, 0 à zéro ou au double."""
+    pairs = (
+        (candidate.protein_grams, context.protein_target),
+        (candidate.energy_kcal, context.energy_target),
+    )
+    known = [max(0.0, 1 - abs(value - goal) / goal) for value, goal in pairs if value is not None and goal]
+    return sum(known) / len(known) if known else 0.0
+
+
+def _grow(draft: _Draft, index: int, recipe: _Recipe, score: float) -> _Draft:
+    """Le menu `draft` complété de `recipe`, dont la note `score` est déjà calculée."""
+    return _Draft(
+        members=(*draft.members, index),
+        foods=draft.foods | recipe.foods,
+        main_foods=draft.main_foods if recipe.main_food is None else draft.main_foods | {recipe.main_food},
+        pantry=draft.pantry + _pantry_gain(draft.foods, recipe),
+        duplicates=draft.duplicates + (recipe.main_food in draft.main_foods),
+        own_score=draft.own_score + recipe.own_score,
+        goals=draft.goals + recipe.goals,
+        frozen=draft.frozen + recipe.freezable,
+        score=score,
+    )
+
+
+def _extensions(draft: _Draft, recipes: list[_Recipe], beyond_fresh: bool) -> Iterator[tuple[float, int]]:
+    """La note du menu `draft` complété de chaque recette rangée après sa dernière, notée comme un tout, et
+    l'indice de cette recette. Le plus chaud du classement : ce qui ne tient qu'au menu se lit une fois."""
+    count = len(draft.members) + 1
+    own_score, pantry, foods, goals = draft.own_score, draft.pantry, draft.foods, draft.goals
+    duplicates, main_foods, frozen = draft.duplicates, draft.main_foods, draft.frozen
+    for index in range(draft.members[-1] + 1 if draft.members else 0, len(recipes)):
+        recipe = recipes[index]
+        score = (
+            own_score
+            + recipe.own_score
+            + MENU_WEIGHTS.pantry * (pantry + _pantry_gain(foods, recipe))
+            + MENU_WEIGHTS.goals * (goals + recipe.goals) / count
+            - MENU_WEIGHTS.variety * (duplicates + (recipe.main_food in main_foods))
+            + (MENU_WEIGHTS.freezable * (frozen + recipe.freezable) / count if beyond_fresh else 0.0)
+        )
+        yield round(score, SCORE_DIGITS), index
+
+
+def _pantry_gain(foods: frozenset[int], recipe: _Recipe) -> float:
+    """Le poids des aliments du placard que `recipe` ajoute à un menu qui a déjà `foods`."""
+    gain = 0.0
+    for food, weight in recipe.pantry:
+        if food not in foods:
+            gain += weight
+    return gain
+
+
+def _rank(draft: _Draft) -> tuple[float, tuple[int, ...]]:
+    return -draft.score, draft.members
+
+
+def _reachable(draft: _Draft, recipes: list[_Recipe], target: int) -> int:
+    """Les totaux de parts que le menu peut faire sans passer la cible : le bit n dit si n se fait."""
+    totals = 1
+    for index in draft.members:
+        grown = 0
+        for size in recipes[index].sizes:
+            grown |= totals << size
+        totals = grown & ((2 << target) - 1)
+    return totals
+
+
+def _menu(draft: _Draft, recipes: list[_Recipe], total: int, context: MenuContext) -> Menu:
+    chosen = [recipes[index] for index in draft.members]
+    servings = _share(total, [recipe.sizes for recipe in chosen])
+    return Menu(
+        recipes=tuple(
+            MenuRecipe(recipe.candidate.recipe_id, size, _reason(recipe.candidate, context))
+            for recipe, size in zip(chosen, servings, strict=True)
+        ),
+        servings=total,
+        all_freeze=all(recipe.freezable for recipe in chosen),
+    )
+
+
+def _share(total: int, sizes: list[tuple[int, ...]]) -> tuple[int, ...]:
+    """Les parts de chaque recette, de somme `total` et au plus égales (somme des carrés la plus petite) ;
+    à égalité, la recette au plus petit identifiant en prend le plus."""
+    best: dict[int, tuple[int, tuple[int, ...]]] = {0: (0, ())}
+    for allowed in sizes:
+        following: dict[int, tuple[int, tuple[int, ...]]] = {}
+        for reached, (squares, shares) in best.items():
+            for size in allowed:
+                if reached + size > total:
+                    break
+                option = (squares + size * size, (*shares, size))
+                current = following.get(reached + size)
+                if current is None or _fairer(option, current):
+                    following[reached + size] = option
+        best = following
+    return best[total][1]
+
+
+def _fairer(option: tuple[int, tuple[int, ...]], current: tuple[int, tuple[int, ...]]) -> bool:
+    """Moins de carrés ; à égalité, plus de parts aux premières recettes."""
+    return (option[0], current[1]) < (current[0], option[1])
+
+
+def _reason(candidate: Candidate, context: MenuContext) -> Reason:
+    if candidate.stock:
+        first = min(candidate.stock, key=lambda food: (food.expires_on or date.max, food.food_id))
+        return WithStock(first.food_id)
+    if candidate.liked:
+        return Liked()
+    if candidate.last_cooked is None:
+        return NeverTried(math.ceil(candidate.minutes / context.cooks))
+    goal = context.protein_target
+    if goal is not None and candidate.protein_grams is not None and candidate.protein_grams >= goal:
+        return Protein(round(candidate.protein_grams))
+    if candidate.freezable:
+        return FreezesWell()
+    return Quick(candidate.minutes)
