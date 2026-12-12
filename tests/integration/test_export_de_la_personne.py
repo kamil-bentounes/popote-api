@@ -131,7 +131,30 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "budget_operation",
         "owner_person_id",
     ): "opération lue sur un compte perso : effacée au départ (D44), donc jamais copiée",
+    (
+        "budget_operation",
+        "transfer_seat_id",
+    ): "opération du compte joint rangée comme le virement d'une place : la ligne est au foyer, le virement"
+    " lui-même est dans `budget_transfer`",
+    ("budget_operation", "validated_by"): TRACE_DU_FOYER,
+    (
+        "budget_advance",
+        "payer_seat_id",
+    ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"
+    " retire du virement est dans `budget_transfer`",
+    ("budget_advance", "created_by"): TRACE_DU_FOYER,
     ("mail_outbox", "person_id"): "courriel en attente d'envoi : file technique, effacée avec le compte Auth",
+    (
+        "push_outbox",
+        "person_id",
+    ): "notification en attente d'envoi : file technique, effacée avec le compte Auth",
+    ("push_essai", "person_id"): "quota des essais de notification : un compteur, effacé avec le compte Auth",
+    (
+        "push_setting",
+        "person_id",
+    ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
+    " compte",
+    ("push_subscription", "person_id"): ACCES,
     (
         "security_event",
         "person_id",

@@ -109,7 +109,7 @@ class TestRetrait:
     async def test_le_retrait_a_vingt_secondes_et_non_les_huit_d_une_route(
         self, client: httpx.AsyncClient, fabrique: Fabrique, duo: tuple[Personne, Personne]
     ) -> None:
-        # Comme le départ (§ 4.29) : le délai en vigueur est relevé dans la ligne de départ par un déclencheur
+        # Comme le départ (§ 4.33) : le délai en vigueur est relevé dans la ligne de départ par un déclencheur
         responsable, membre = duo
         admin = fabrique.admin
         admin.execute(
