@@ -291,8 +291,9 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   marqueur `integration`) : les réponses `200` et `304` sont validées contre le contrat. `test_schemathesis.py`,
   sans base, n'atteint que le `401`.
 - Gardes de la CI (job `contrat`) : le contrat régénéré doit être celui qui est versionné ; `oasdiff breaking`
-  compare à `origin/main:openapi.json` et échoue sur une rupture (niveau `ERR`) ; retirer une route sans
-  l'avoir marquée `deprecated: true` avec `x-sunset` (date au moins 30 jours après) est une rupture. Tant que
+  compare à l'`openapi.json` du main contre lequel la demande est fusionnée (premier parent du commit de fusion
+  vérifié, pas `origin/main` relu après l'attente dans la file) et échoue sur une rupture (niveau `ERR`) ; retirer
+  une route sans l'avoir marquée `deprecated: true` avec `x-sunset` (date au moins 30 jours après) est une rupture. Tant que
   `main` n'a pas de contrat, le contrôle le dit et passe. `tests/contract/` (Schemathesis, version figée)
   vérifie en mémoire : aucun 5xx (sauf le `503` de `readyz`), schéma, type de contenu et statut documentés. Le contrat décrit l'API derrière le relais.
 

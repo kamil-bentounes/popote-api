@@ -33,6 +33,7 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    "private.push_passe",
 ]
 
 I7 = ", integer" * 7
@@ -89,6 +90,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.efface_l_abonnement_push(uuid)": {"popote_api"},
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
+    "private.push_echue_depuis()": set(),
+    "private.signe_un_appel_interne(text, text)": set(),
+    "private.reveille_le_push()": set(),
+    "public.etat_du_reveil_push()": {"popote_api"},
     "public.ferme_les_autres_appareils(uuid)": {"authenticated"},
     "public.fait_tourner_et_ferme_les_autres(bytea, bytea)": {"popote_api"},
     "public.confirme_le_changement_de_mot_de_passe(uuid, uuid, text)": {"popote_api"},
@@ -441,6 +446,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La saisie (0230) : les gardes, déclencheurs seulement.
     "private.garde_la_saisie()": set(),
     "private.garde_la_ligne_de_saisie()": set(),
+    # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
+    "private.journee_de(uuid, date)": set(),
+    "private.serie_de(uuid, date)": set(),
+    "private.moment_du_repas(date, text)": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
