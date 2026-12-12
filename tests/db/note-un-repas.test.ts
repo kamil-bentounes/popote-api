@@ -433,6 +433,8 @@ describe('le rejeu : l’identifiant du client, puis la clé naturelle du repas'
       id, kind: 'addition', version: 2, finalisee: true, annulee: true, portion_id: null, prev_portion_id: null,
       prev_state: null, slot_created: false, habit_id: null,
     }])
+    const { rows } = await proprietaire.query('select tombstone from public.meal_entry where id = $1', [id])
+    expect(rows).toEqual([{ tombstone: true }])
 
     // L'ancienne appli annule le repas : le même identifiant, rejoué, ne consomme jamais la part.
     await proprietaire.query(`update public.meal_slot set state = 'prevu', eaten_at = null where id = $1`, [soir])
@@ -996,6 +998,27 @@ describe('des aliments et des lignes libres (0236) : des extras aux valeurs de l
     expect(r.status).toBe('repas_deja_note')
     expect(await extrasDuFoyer(sam)).toEqual([])
     expect(await saisies(sam)).toEqual([])
+  })
+
+  it('un ajout annulé se rejoue avec sa saisie, bien que ses lignes soient parties avec ses extras', async () => {
+    const { sam } = await foyer('ajout-annule')
+    const lasagnes = await part(sam)
+    await repas(sam, AUJOURDHUI, 'diner', 'prevu', lasagnes)
+    const yaourt = await aliment(sam, YAOURT)
+    await note(sam, { items: mange(lasagnes) })
+    const id = randomUUID()
+    const items = [dose(yaourt, 2, 'pot')]
+    await note(sam, { id, items })
+    // Ce que fera l'annulation (A8) : les extras de l'ajout retirés, ses lignes avec eux, puis la version suivante.
+    await proprietaire.query(
+      'delete from public.meal_extra x using public.meal_entry_line l where l.extra_id = x.id and l.entry_id = $1', [id])
+    await proprietaire.query('update public.meal_entry set cancelled_at = now(), version = 2 where id = $1', [id])
+
+    expect(await note(sam, { id, items })).toMatchObject({
+      status: 'ok', replay: true, outcome: 'already_done', entry: { id, version: 2, kind: 'addition' },
+    })
+    const { rows } = await proprietaire.query('select tombstone from public.meal_entry where id = $1', [id])
+    expect(rows).toEqual([{ tombstone: false }])
   })
 
   it('le rejeu rend les valeurs écrites la première fois, puis plus rien pour un extra retiré depuis', async () => {
