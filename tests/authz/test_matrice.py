@@ -15,7 +15,7 @@ import base64
 import hashlib
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -30,9 +30,11 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
-from popote_api.api import v1
+from popote_api.api import push_reglages, v1
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.push.types import DEFINITIONS, TypeDePush
+from popote_api.push.types import Monde as MondeDePush
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -42,6 +44,8 @@ VAPID = {
     "vapid_subject": "mailto:essai@notre-popote.test",
 }
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+# Le registre livré n'a aucun monde réglable : la matrice en pose un, pour que les réglages aient un objet.
+REGISTRE_AVEC_LE_BUDGET = {TypeDePush.ESSAI: replace(DEFINITIONS[TypeDePush.ESSAI], monde=MondeDePush.BUDGET)}
 
 
 def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = None) -> dict[str, str]:
@@ -326,6 +330,13 @@ def _cle_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _aliments_trouves(monde: Monde, reponse: httpx.Response) -> None:
+    # Un référentiel : les deux foyers lisent la même liste.
+    assert reponse.status_code == 200
+    aliments = reponse.json()["items"]
+    assert aliments and all("lait" in aliment["name"].lower() for aliment in aliments)
+
+
 def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert len(reponse.json()["themes"]) == 7
@@ -342,6 +353,20 @@ def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert reponse.status_code == 200
     assert reponse.json()["setup"]["state"] == "not_posed"
     assert "Électricité" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _aujourdhui_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.moi.id.hex[:6]}"
+
+
+def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre écran, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.autre.id.hex[:6]}"
+    assert f"personne-{monde.moi.id.hex[:6]}" not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -702,6 +727,25 @@ def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
     return verifie
 
 
+def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` a coupé le Budget (fixture `monde`).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": False}]}
+
+
+def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Réglages « de soi » : l'autre lit la valeur par défaut, jamais le choix de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": True}]}
+
+
+def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
+    # Chacun règle le sien : la réponse ne dit que la valeur posée, jamais une personne.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"world": "budget", "enabled": True}
+    assert str(monde.moi.id) not in reponse.text
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -718,6 +762,9 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
 
 
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/food-references"): Cas(
+        lambda _: "/api/v1/food-references?q=lait", _aliments_trouves, _aliments_trouves
+    ),
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
     ),
@@ -817,6 +864,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/today"): Cas(
+        lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
     ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
@@ -1081,6 +1131,15 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"enabled": False},
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/me/push-settings"): Cas(
+        lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/push-settings/{world}"): Cas(
+        lambda _: "/api/v1/me/push-settings/budget",
+        _push_reglage_pose,
+        _push_reglage_pose,
+        lambda _: {"enabled": True},
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -1239,6 +1298,9 @@ def monde(fabrique: Fabrique) -> Monde:
     fabrique.admin.execute(
         "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
     )
+    fabrique.admin.execute(
+        "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
+    )
     return Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -1277,6 +1339,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     )
     # Ni réseau ni Auth : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    monkeypatch.setattr(push_reglages, "DEFINITIONS", REGISTRE_AVEC_LE_BUDGET)
     return client_de(app)
 
 

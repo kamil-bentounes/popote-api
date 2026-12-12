@@ -82,6 +82,14 @@ describe('RGPD', () => {
       budget_advance: 'budget_advances',
       // La cuisine du foyer (0293)
       household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
+      // La semaine (0271)
+      meal_fill_setting: 'meal_fill_settings', week_operation: 'week_operations',
+      part_fate_pending: 'part_fates_pending', portion_taken_notice: 'portion_taken_notices',
+      // Ce que le foyer garde de ses recettes (0261)
+      recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
+      household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
+      // Ce que le foyer apprend (0266)
+      household_declared_weight: 'household_declared_weights', household_term_food: 'household_term_foods',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
     }

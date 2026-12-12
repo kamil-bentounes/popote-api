@@ -595,9 +595,17 @@ un réseau interne (API7).
 - **La connexion part vers l'IP vérifiée**, jamais vers le nom (pas de seconde résolution, donc pas de
   rebinding). Le nom ne sert qu'au SNI, à la vérification du certificat et à l'en-tête `Host`. L'IPv4
   passe d'abord ; si la connexion échoue, l'adresse vérifiée suivante est essayée.
-- **Trois redirections au plus**, chacune vérifiée comme une adresse neuve puis résolue de nouveau. Un
-  client neuf sert à chaque saut : aucun cookie, aucune connexion ouverte ne passe d'un nom à l'autre.
-  Aucun mandataire de l'environnement n'est suivi, et aucun en-tête `Authorization` n'est envoyé.
+- **Trois redirections au plus**, chacune vérifiée comme une adresse neuve. Un nom n'est résolu qu'une fois
+  par lecture : revenir sur un nom déjà vu reprend ses adresses vérifiées. Un client neuf sert à chaque
+  requête : aucun cookie, aucune connexion ouverte ne passe de l'une à l'autre. Aucun mandataire de
+  l'environnement n'est suivi, et aucun en-tête `Authorization` n'est envoyé.
+- **`robots.txt`** (RFC 9309, agent `PopoteLecture`) : lu une fois par nom et par lecture, avant la première
+  requête vers ce nom, par le même chemin (vérifications, redirections, durée commune), 500 Kio au plus. Ses
+  règles jugent **chaque saut**. Absent ou refusé (4xx) : tout est permis ; erreur serveur ou réseau : refus.
+  `infra/robots.py` applique la règle la plus longue, lit `*` et `$`, et compare les échappements sous la
+  forme de la RFC, ce que `urllib.robotparser` ne fait pas. Les motifs se jugent sans retour arrière, hors de
+  la boucle d'événements : un fichier hostile coûte quelques dixièmes de seconde de calcul, sans bloquer
+  les autres requêtes.
 - **Bornes** :
   - 10 s pour toute la chaîne, résolution comprise ;
   - un statut `200` seulement ;
@@ -1629,7 +1637,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
   avec leurs lignes (0243), ses rappels, ses
-  signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure. Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
+  signalements à l'aide, l'identifiant, le titre et la date des recettes dont elle est l'auteure.
+  Depuis 0271 : ses repas remplis (midi, soir), ses jours non notés et ses avis « on a mangé ta part » (sans qui l'a mangée). Jamais le foyer, jamais l'identifiant ni le prénom de l'autre, jamais d'adresse e-mail (elle est dans Auth). **Garde-fou** :
   `tests/integration/test_export_de_la_personne.py` lit le catalogue ; toute colonne de `public` qui désigne une personne (clé étrangère vers
   `user_profile`, `auth.users` ou une table « relais » dont une ligne est à elle : sa place du Budget, ses comptes, ses repas ; ou nom de la
   liste du plan) est soit exportée, soit une exception écrite avec sa raison (traces d'un geste sur une donnée du foyer, secrets d'accès,
