@@ -156,11 +156,30 @@ fournisseur. La reconnaissance du SDK et ses hypothèses sont dans [preuves-0.5.
   flux, réponse illisible ou flux sans raison d'arrêt → `transitoire` ; autre `4xx` → `requete` ;
   `content_filter` → `refus`.
 
-## L'adaptateur Gemini
+## L'adaptateur Cloudflare
 
+`ia/adaptateurs/cloudflare.py` : un client si `POPOTE_CLOUDFLARE_ACCOUNT_ID` et `POPOTE_CLOUDFLARE_AI_TOKEN`
+existent, qui refuse un maillon absent du catalogue Cloudflare. La reconnaissance du SDK, son défaut de
+chemin et les hypothèses non vérifiées sont dans [preuves-0.5.md](preuves-0.5.md).
+
+- **Une seule requête** (`max_retries=0`) par `client.post` du SDK (`ai.run` casse le chemin du modèle),
+  l'adresse de l'API fixée ; le client refuse de se construire si l'hôte pose une clé globale, un e-mail,
+  une clé de service ou des en-têtes Cloudflare : le SDK les enverrait avant notre jeton, ou à côté.
+- **Pas de flux** : le texte arrive d'un bloc, puis le `Result`.
+- **La réflexion** part toujours écrite (`reasoning_effort` : `low`, `medium` ou `xhigh`) : sans elle, Qwen
+  réfléchit en `xhigh` et mange le plafond de sortie. Le catalogue l'exige ; l'aiguillage, `minimal` ailleurs,
+  prend `low` sur ce maillon. Une réponse coupée au plafond (`length`) est `transitoire` : jamais rendue.
+- **La photo** part en `image_url` (`data:…;base64`) seulement si le catalogue dit que le modèle voit : le
+  routeur filtre déjà, l'adaptateur revérifie.
+- **Les neurones** : la réponse n'en dit rien ; `prix.neurons_used` les compte depuis l'usage, et une réponse
+  sans usage, ou une dictée sans durée, est `transitoire`.
+- **Les erreurs** : codes `3036` ou `4006`, ou message du quota gratuit du jour → `quota_jour`, quel que soit
+  le statut ; autre `429` → `transitoire` avec `retry-after` ; `401`, `403` → `acces_refuse` ; `408`,
+  `5xx`, délai, coupure, réponse illisible, coupée ou sans raison d'arrêt → `transitoire` ; autre `4xx` →
+  `requete` ; `content_filter` → `refus`.
+## L'adaptateur Gemini
 `ia/adaptateurs/gemini.py` : un client par palier (`gemini_gratuit`, `gemini_payant`) dont la clé existe, qui
 refuse un maillon d'un autre palier. Ce qu'il fixe :
-
 - **Une seule requête** (`attempts=1`, et `automatic_continuation` coupé : le SDK relancerait seul, facturée
   à chaque fois, une réponse qui finit par `CONTINUATION`) : les reprises sont au routeur. **La boucle
   d'outils est la nôtre** (`automatic_function_calling` désactivé) ; jamais de `temperature` ; l'API Gemini,
