@@ -19,7 +19,7 @@ from uuid import UUID
 from popote_api.domain.plan.bounds import bounds
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
 from popote_api.domain.plan.fusion import merged_from
-from popote_api.domain.plan.model import Instance, Placement, Plan, Step, precedences
+from popote_api.domain.plan.model import Instance, Link, Placement, Plan, Step, precedences
 from popote_api.domain.plan.scaling import PlanRefusal, PlanTooBig, Recipe, RecipeStep, check_size, retain
 from popote_api.domain.plan.search import SearchResult, score, search
 from popote_api.domain.plan.sentences import (
@@ -49,6 +49,7 @@ class ErrorCode(StrEnum):
     TOO_BIG = "trop_gros"
     TOO_LONG = "calcul_trop_long"
     INVALID_INPUT = "entree_invalide"
+    NO_PLAN = "sans_plan"  # un recalcul sans plan : la cuisine garde le sien
 
 
 class JobFailure(Exception):
@@ -83,7 +84,7 @@ def compute(inputs: Mapping[str, Any]) -> dict[str, Any]:
         raise JobFailure(ErrorCode.INVALID_INPUT) from refusal
     version = fingerprint(instance)
     seed = plan_seed(UUID(inputs["session_id"]), inputs_hash(version, None))
-    return _posed(instance, version, seed, search(instance, seed=seed))
+    return posed(instance, version, seed, search(instance, seed=seed))
 
 
 def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
@@ -185,14 +186,15 @@ def _recipe_step(step: Mapping[str, Any], minutes_if_missing: Decimal | None) ->
     )
 
 
-def _posed(instance: Instance, version: str, seed: int, result: SearchResult) -> dict[str, Any]:
-    posed: dict[str, Any] = {
+def posed(instance: Instance, version: str, seed: int, result: SearchResult) -> dict[str, Any]:
+    """Le plan que pose `cuisiner_pose_le_plan` : la recherche, ses phrases et ses bornes, en JSON."""
+    common: dict[str, Any] = {
         "version": version,
         "chain_gap": instance.chain_gap,
         "sequential_min": instead_of(result),
     }
     if result.plan is None:
-        return posed | {
+        return common | {
             "leave_min": None,
             "finish_min": None,
             "steps": [],
@@ -203,7 +205,7 @@ def _posed(instance: Instance, version: str, seed: int, result: SearchResult) ->
         }
     plan_score = score(result.plan)
     found = bottleneck(instance, result.plan, seed=seed)
-    return posed | {
+    return common | {
         "leave_min": plan_score.leave,
         "finish_min": plan_score.finish,
         "steps": _steps(result.plan),
@@ -227,10 +229,14 @@ def _steps(plan: Plan) -> list[dict[str, Any]]:
         plan.placements,
         key=lambda placement: (placement.start, placement.cook is None, placement.cook or 0, placement.step),
     )
-    return [_step(steps[placement.step], placement, waits_for[placement.step]) for placement in placements]
+    incoming = {link.after: link for link in plan.instance.links}
+    return [
+        _step(steps[placement.step], placement, waits_for[placement.step], incoming.get(placement.step))
+        for placement in placements
+    ]
 
 
-def _step(step: Step, placement: Placement, waits_for: set[str]) -> dict[str, Any]:
+def _step(step: Step, placement: Placement, waits_for: set[str], link: Link | None) -> dict[str, Any]:
     return {
         "id": step.id,
         "recipe_ids": list(step.recipes),
@@ -244,7 +250,10 @@ def _step(step: Step, placement: Placement, waits_for: set[str]) -> dict[str, An
         "cook": placement.cook,
         "start": placement.start,
         "duration": placement.end - placement.start,
-        # Ce que la cuisine relit sans le calcul : l'ordre des étapes, et les étapes de recette d'une fusion.
+        # Ce que la cuisine relit sans le calcul : l'ordre des étapes, les étapes de recette d'une fusion, et
+        # de quoi recalculer ce qui reste (les places prises, le lien qui tient l'étape à la précédente).
+        "places": step.places,
+        "link": None if link is None else {"before": link.before, "kind": link.kind, "max_gap": link.max_gap},
         "depends_on": sorted(waits_for),
         "origin_step_ids": list(merged_from(step.id)),
     }

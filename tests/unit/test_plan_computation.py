@@ -133,6 +133,11 @@ def test_the_plan_is_the_search_on_the_menu_the_session_retained() -> None:
               "places_plus_one": found.places_plus_one, "gain_minutes": found.gain_minutes}
     )  # fmt: skip
     steps = {s.id: s for s in result.plan.instance.steps}
+    links = {
+        link.after: {"before": link.before, "kind": link.kind.value, "max_gap": link.max_gap}
+        for link in result.plan.instance.links
+    }
+    assert links
     assert posed["steps"] == [
         {
             "id": placement.step,
@@ -147,6 +152,8 @@ def test_the_plan_is_the_search_on_the_menu_the_session_retained() -> None:
             "cook": placement.cook,
             "start": placement.start,
             "duration": placement.end - placement.start,
+            "places": steps[placement.step].places,
+            "link": links.get(placement.step),
             "depends_on": sorted(
                 {before for before, after in precedences(result.plan.instance) if after == placement.step}
             ),

@@ -177,14 +177,36 @@ et la borne de l'instance sans fusion peut dépasser le plan.
 
 - `fingerprint.fingerprint(instance)` est la version du plan : les 16 premiers octets, en hexadécimal, du
   SHA-256 du JSON canonique (clés triées, séparateurs fixes) de `PLAN_ALGO_VERSION` et de toute l'instance :
-  étapes à l'échelle, liens, dépendances, rangs des cuisiniers, appareils et places, écart d'enchaînement.
-  Un cuisinier y est un rang : aucun prénom, aucun identifiant de personne.
+  étapes à l'échelle, liens, dépendances, rangs des cuisiniers, appareils et places, écart d'enchaînement,
+  épingles d'un recalcul. Un cuisinier y est un rang : aucun prénom, aucun identifiant de personne. Une
+  instance sans épingle n'en écrit pas la clé : les versions d'avant les épingles restent les mêmes.
 - `PLAN_ALGO_VERSION` augmente quand la recherche change : les mêmes entrées ne rendent plus le même plan.
   Un test épingle la version d'une instance : la changer est une décision.
 - `fingerprint.inputs_hash(version, base_version)` sont les entrées d'un calcul : la version voulue et celle
   du plan d'où part un recalcul (nulle pour un premier plan). Mêmes entrées et même plan de départ, même plan.
 - `fingerprint.plan_seed(session_id, inputs_hash)` est la graine de la recherche : les 8 premiers octets du
   SHA-256 de la session et des entrées. Jamais `hash()`, qui change d'un processus à l'autre.
+
+## Le recalcul en cours de cuisine
+
+`replan.compute_replan(inputs)` replanifie ce qui reste quand la cuisine s'écarte du plan (tâche S13). Ses
+entrées sont les étapes pas encore finies, telles que le plan courant les a posées (l'instantané de chaque
+étape porte ses places et le lien qui la tient à la précédente, `link`), et pour celles en cours les minutes
+qui leur restent :
+
+- une étape en cours, tenue par un cuisinier encore là (ou par personne, une étape « sans toi »), devient une
+  **épingle** : elle commence à l'instant 0, avec ce cuisinier, pour ce qui lui reste. Le générateur pose
+  d'abord les groupes qui en tiennent une, ne lui essaie que ce début et ce cuisinier, même quand le plan est
+  réservé à un seul cuisinier ; `validate` refuse un plan qui la déplace (`Rule.PIN`) ; elle ne fusionne
+  pas. Une étape en cours dont le cuisinier est parti repart de zéro chez un autre ;
+- un lien ou une dépendance vers une étape finie tombe ; une étape en cours qui attend encore une étape pas
+  finie contredit les entrées (`entree_invalide`) ;
+- les étapes restantes n'ont plus d'aliment ni de geste : la fusion s'est jouée au premier plan ;
+- la version est l'empreinte de ce qui reste, la graine sort aussi de la version du plan d'où il part, et le
+  plan courant est le `previous` de la recherche : à fin égale, elle garde le plan qui change le moins de
+  cartes ;
+- aucun plan (un appareil devenu indisponible, des épingles qui se gênent) : `sans_plan`, et la cuisine garde
+  son plan.
 
 ## Ce que le plan dit
 

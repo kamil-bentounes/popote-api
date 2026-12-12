@@ -29,6 +29,7 @@ class Rule(StrEnum):
     PLACES = "places"
     OVEN_TEMPERATURE = "oven_temperature"
     OVEN_CHANGE = "oven_change"
+    PIN = "pin"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,7 +51,7 @@ def validate(plan: Plan) -> list[Violation]:
     violations += [
         Violation(Rule.PLACEMENT, (step.id,)) for step in plan.instance.steps if step.id not in placed
     ]
-    for checks in (_durations_and_cooks, _orders, _exits, _cooks_overlaps, _appliances, _oven):
+    for checks in (_durations_and_cooks, _orders, _exits, _cooks_overlaps, _appliances, _oven, _pins):
         violations += checks(plan, steps, placed)
     return list(dict.fromkeys(violations))
 
@@ -161,6 +162,15 @@ def _oven(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) -> l
             ):
                 violations.append(Violation(Rule.OVEN_CHANGE, (dish.step, following.step)))
     return violations
+
+
+def _pins(plan: Plan, steps: dict[str, Step], placed: dict[str, Placement]) -> list[Violation]:
+    """Une étape en cours commence à l'instant 0, avec le cuisinier qui la tient."""
+    return [
+        Violation(Rule.PIN, (pin.step,))
+        for pin in plan.instance.pins
+        if (placement := placed.get(pin.step)) is None or (placement.start, placement.cook) != (0, pin.cook)
+    ]
 
 
 def _is_recipe_cooking(step: Step) -> bool:
