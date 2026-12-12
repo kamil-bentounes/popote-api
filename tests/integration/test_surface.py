@@ -322,7 +322,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
     "private.budget_le_joint(uuid, timestamp with time zone)": set(),
     "private.budget_point_du(uuid, timestamp with time zone)": set(),
-    "private.budget_ouvre_le_reste(uuid, date, timestamp with time zone)": set(),
     "private.budget_ouvre_le_point(uuid, date, timestamp with time zone)": set(),
     "private.budget_parts_du_manque(public.budget_month, bigint, uuid)": set(),
     "public.budget_lit_le_point(date)": {"authenticated"},
@@ -333,6 +332,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_depenses_du_mois(uuid, date)": set(),
     "public.budget_purge_les_operations(timestamp with time zone, integer)": {"service_role"},
     "public.budget_efface_le_foyer_d_essai(uuid)": {"service_role"},
+    "private.budget_garde_le_reste()": set(),
+    "private.budget_parts_du_reste_du_mois(public.budget_month, bigint)": set(),
+    "private.budget_reste_en_json(public.budget_leftover, uuid)": set(),
+    "private.budget_ouvre_le_reste(uuid, date, bigint, timestamp with time zone)": set(),
+    "public.budget_reste_courant()": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"

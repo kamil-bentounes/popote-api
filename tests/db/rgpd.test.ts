@@ -81,6 +81,8 @@ describe('RGPD', () => {
       budget_review: 'budget_reviews',
       // Les réglages et les totaux des mois purgés (0220)
       budget_setting: 'budget_settings', budget_month_total: 'budget_month_totals',
+      // Les restes du mois (0221)
+      budget_leftover: 'budget_leftovers',
     }
 
     const oubliees = (tables as { table_name: string }[])

@@ -522,6 +522,11 @@ def _point_sans_place(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.place) not in reponse.text
 
 
+def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"leftover": None, "rule": "ask"}
+
+
 def _budget_options_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["total"]["amount_cents"] == 6500
@@ -912,6 +917,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/budget/reviews/{month}"): Cas(
         lambda _: "/api/v1/budget/reviews/2026-11", _budget_rien_a_accepter, _point_sans_place
+    ),
+    ("GET", "/api/v1/budget/leftovers/current"): Cas(
+        lambda _: "/api/v1/budget/leftovers/current", _reste_sans_question, _point_sans_place
     ),
     ("PUT", "/api/v1/budget/reviews/{month}/decision"): Cas(
         lambda _: "/api/v1/budget/reviews/2026-11/decision",
