@@ -70,6 +70,7 @@ class Crew(Sortie):
 
 
 JobState = Literal["queued", "running", "done", "failed", "superseded"]
+StepLabelCode = Literal["light_oven", "preheat", "exit_take_out", "exit_turn_off"]
 JobErrorCode = Literal["trop_gros", "calcul_abandonne", "calcul_trop_long", "entree_invalide"]
 
 
@@ -117,8 +118,9 @@ class PlanStep(Sortie):
         description="L'étape, la même d'une lecture à l'autre du plan ; à ne pas décomposer."
     )
     recipe_ids: list[UUID] = Field(description="Ses recettes : plusieurs pour une étape fusionnée.")
-    label_code: Literal["exit_take_out", "exit_turn_off"] | None = Field(
-        description="Le geste de sortie que le plan ajoute après une cuisson ; nul pour une étape de recette."
+    label_code: StepLabelCode | None = Field(
+        description="Une étape que le plan ajoute (allumer le four, le préchauffer, sortir une cuisson) ; "
+        "nul pour une étape de recette."
     )
     cook_ref: int | None = Field(description="Son cuisinier (`ref`) ; nul pour une étape qui se fait seule.")
     start_min: int = Field(description="Son début, en minutes depuis « C'est parti ! ».")

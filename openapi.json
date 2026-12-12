@@ -5433,6 +5433,8 @@
             "anyOf": [
               {
                 "enum": [
+                  "light_oven",
+                  "preheat",
                   "exit_take_out",
                   "exit_turn_off"
                 ],
@@ -5442,7 +5444,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le geste de sortie que le plan ajoute après une cuisson ; nul pour une étape de recette.",
+            "description": "Une étape que le plan ajoute (allumer le four, le préchauffer, sortir une cuisson) ; nul pour une étape de recette.",
             "title": "Label Code"
           },
           "nature": {
