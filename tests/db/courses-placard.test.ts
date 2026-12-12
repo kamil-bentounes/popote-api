@@ -227,21 +227,25 @@ describe('deux connexions', () => {
     return client
   }
 
-  /** Un foyer à lui, validé pour que deux connexions le voient : un oignon au placard, qu'une session demande. */
+  /** Un foyer à lui, validé pour que deux connexions le voient : un article au placard, qu'une session demande.
+   * L'aliment validé porte un nom qu'aucune recette ne dit : il ne détourne pas le rattachement des ingrédients. */
   async function household(name: string) {
     const actor = await makeActor(name)
     const partner = (await makeOrphan()).userId
     await owner.query(`insert into public.user_profile (id, household_id, display_name) values ($1, $2, 'Léa')`,
       [partner, actor.householdId])
-    const onion = await addFood(owner, 'Oignon')
+    const onion = await addFood(owner, 'Article du banc 0378')
     await needed([onion], 'shopping', actor.householdId)
     await stock(onion, 2, 'u', 'placard', actor.householdId)
     return { actor, partner, onion }
   }
 
-  async function forget({ actor, partner }: { actor: Actor; partner: string }) {
+  async function forget({ actor, partner, onion }: { actor: Actor; partner: string; onion: string }) {
     for (const user of [actor.userId, partner]) await admin().auth.admin.deleteUser(user)
     await admin().from('household').delete().eq('id', actor.householdId)
+    await owner.query(
+      'delete from public.recipe where id in (select recipe_id from public.recipe_ingredient where food_id = $1)', [onion])
+    await owner.query('delete from public.food where id = $1', [onion])
   }
 
   async function gesture(client: pg.Client, person: string, onion: string, commit = true) {
