@@ -566,3 +566,23 @@ table, RLS forcée. `private.ia_alerte_leve` et `private.ia_surveille` à `popot
 `private.ia_recharge` et `private.ia_remet_le_maillon` au seul compte administrateur. Index
 `ia_appel_tache` sur `ia_appel (tache, cree_le desc)` pour les 20 derniers appels d'une tâche. Le détail :
 [ia.md](ia.md#les-alertes).
+
+## L'état de l'assistant (migration 0317, plan 0.5 IA I2a)
+
+Le checkpointer de LangGraph : `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
+la forme exacte d'`AsyncPostgresSaver` (versions 0 à 9 inscrites, `setup()` jamais appelé ;
+`tests/integration/ia/test_ddl_checkpointer.py` détecte une dérive). Ni personne ni foyer : `thread_id` vaut
+`<fil>.<génération>`. RLS forcée, droits et politique à `popote_api` seul (`checkpoint_migrations` en lecture).
+
+`ia_fil (id, person_id, household_id, etat, jeton, bail_jusqu_a, generation, dernier_point_complet,
+dernier_point_generation, cree_le, derniere_activite, expire_a)` : un fil de conversation (`libre`, `en_cours`,
+`attente_validation`, `conclusion_due`), tenu par un bail de 90 secondes et un jeton ; il expire 30 jours après
+sa dernière activité. `ia_tour (fil_id, id, person_id, empreinte, etat, issue, reponse, texte, repris, cree_le,
+fini_le)` : un tour, clé d'idempotence `turn_id` ; un seul en cours par fil. `ia_bloc (id, fil_id, person_id,
+version, genre, etat, charge, valide_possible, a_recomposer, resultat, jour_bloc, expire_a, cree_le,
+modifie_le)` : une proposition à valider ; une seule en attente par fil, échue à minuit de Paris. Clés
+étrangères vers le profil et le foyer en cascade, tours et blocs suivent leur fil. RLS forcée ; `select` par
+colonnes à `authenticated` sur ses lignes (ni `jeton` ni `bail_jusqu_a`), aucune écriture directe. Les
+fonctions de `private` `ia_cree_le_fil`, `ia_ouvre_tour`, `ia_renouvelle_le_bail`, `ia_cree_le_bloc`,
+`ia_modifie_le_bloc`, `ia_prend_la_conclusion`, `ia_ferme_le_tour` et `ia_expire_les_blocs` à `popote_api`
+seul. Le détail : [ia.md](ia.md#létat-en-base).
