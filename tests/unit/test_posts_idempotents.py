@@ -18,6 +18,7 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/invitations/inspections": "inspection d'un lien : publique ; lecture sans effet, sans clé",
     "/api/v1/invitations/codes": "code d'un lien : public ; rejouer garderait un identifiant de demande",
     "/api/v1/invitations/acceptances": "acceptation d'un lien : publique ; le lien n'entre pas en base",
+    "/api/v1/invitations/renewal-requests": "nouveau lien : public ; rejouer ne met aucun mail de plus",
     "/api/v1/me/reauthentication": "réauthentification : effet naturellement idempotent",
     "/api/v1/me/household-departure": "quitter le foyer : le départ efface les réponses gardées (C6) ;"
     " rejouer rend 403 aucun_foyer",
