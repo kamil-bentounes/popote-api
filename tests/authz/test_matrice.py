@@ -259,6 +259,31 @@ def _cle_refusee_pour_les_deux(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.id) not in reponse.text
 
 
+def _index_d_export_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 1
+
+
+def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Export « de soi » : l'autre personne compte ses lignes (aucune clé), jamais les miennes.
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 0
+
+
+def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
+
+
+def _sessions_exportees_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'exporte que ses sessions, jamais celles de `moi`.
+    assert reponse.status_code == 200
+    assert len(reponse.json()["items"]) == 1
+    assert str(monde.a_viser) not in reponse.text
+
+
 def _cles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["items"]] == [str(monde.cle)]
@@ -842,6 +867,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/passkeys"): Cas(
         lambda _: "/api/v1/me/passkeys", _cles_chez_moi, _cles_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export"): Cas(
+        lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/{section}"): Cas(
+        lambda _: "/api/v1/me/export/sessions",
+        _sessions_exportees_chez_moi,
+        _sessions_exportees_chez_un_autre_foyer,
     ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
