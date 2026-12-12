@@ -306,6 +306,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_choix_d_etiquette(uuid)": {"authenticated"},
     "public.budget_etiquette_une_operation(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_valide_les_operations(jsonb)": {"authenticated"},
+    "private.budget_virement_du_montant(uuid, date, bigint)": set(),
+    "private.budget_virement_vise(uuid, date, bigint)": set(),
+    "private.budget_compte_un_credit(uuid, bigint, date)": set(),
+    "private.budget_compte_le_virement()": set(),
+    "public.budget_attribue_un_virement(uuid, uuid)": {"authenticated"},
     "private.budget_garde_le_rappel()": set(),
     "private.budget_virement_lu(uuid, uuid, uuid, timestamptz)": set(),
     "public.budget_annonce_le_virement(uuid, integer)": {"authenticated"},
@@ -435,6 +440,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_recette_nouvelle_version()": set(),
     "private.tg_recette_version_par_ses_lignes()": set(),
     "private.tg_recette_version_par_ses_arcs()": set(),
+    # La saisie (0230) : les gardes, déclencheurs seulement.
+    "private.garde_la_saisie()": set(),
+    "private.garde_la_ligne_de_saisie()": set(),
 }
 # Les rôles qui ont `usage` sur `private` : aucun tant qu'une migration n'en a pas besoin.
 USAGE_DE_PRIVATE: set[str] = set()
