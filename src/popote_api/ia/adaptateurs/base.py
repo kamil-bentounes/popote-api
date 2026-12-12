@@ -7,6 +7,7 @@ gardent leur cause (`raise … from`), jamais son texte : celui du fournisseur p
 
 import asyncio
 import logging
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -223,6 +224,15 @@ def parse_output[T: BaseModel](schema: type[T], raw: str) -> T:
             f"{'.'.join(map(str, problem['loc'])) or 'racine'} : {problem['msg']}" for problem in problems
         )
         raise InvalidOutputError(feedback) from error
+
+
+def retry_after_seconds(header: str | None) -> float | None:
+    """L'en-tête `retry-after` en secondes ; absent, illisible ou négatif, il ne dit rien."""
+    try:
+        seconds = float(header or "")
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 class ModelClient(Protocol):

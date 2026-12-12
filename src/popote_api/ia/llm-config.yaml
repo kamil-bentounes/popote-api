@@ -130,6 +130,7 @@ models:
   "@cf/qwen/qwen3.8-27b":
     capabilities: [vision, tools, json]
     status: ga
+    thinking_levels: [low, medium, xhigh]
   "@cf/openai/whisper-large-v3-turbo":
     capabilities: [audio]
     status: ga
@@ -396,7 +397,8 @@ chains:
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
     - {link: gemini_gratuit/gemini-3.5-flash-lite}
     - {link: gemini_payant/gemini-3.5-flash-lite}
-    - {link: cloudflare/@cf/qwen/qwen3.8-27b}
+    # Qwen n'a pas `minimal` sur Cloudflare.
+    - {link: cloudflare/@cf/qwen/qwen3.8-27b, thinking: low}
   repas_dit:
     - {link: groq/qwen/qwen3.8-27b, group: groq_petits_textes}
     - {link: groq/openai/gpt-oss-120b, group: groq_petits_textes}
