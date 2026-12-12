@@ -7,7 +7,9 @@ prévient l'auteur."""
 import asyncio
 import json
 import re
+import sys
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,6 +22,11 @@ from _suppression import en_tant_que, nombre
 from psycopg import errors
 from test_push_abonnements import enregistre
 from test_signalements import ajoute, ecrit_un_mot, signale
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
+
+import designe_le_proprietaire as designe
+import signalements as script
 
 pytestmark = pytest.mark.integration
 
@@ -494,3 +501,58 @@ async def test_une_reponse_attend_le_passage_qui_clot_le_signalement(
         nombre(fabrique.admin, "select count(*) from public.bug_report_message where report_id = %s", rapport)
         == 0
     )
+
+
+# ── Les scripts, de bout en bout ────────────────────────────────────────────
+
+
+def test_le_script_lit_ferme_et_se_rejoue_sans_rien_ecrire_de_plus(
+    fabrique: Fabrique,
+    proprietaire: UUID,
+    sam: Personne,
+    session: UUID,
+    rapport: UUID,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    enregistre(sam, session)
+    joint_une_image(fabrique.admin, rapport)
+    env = {script.VARIABLE_DSN: DSN_INTERNAL, script.VARIABLE_PROPRIETAIRE: str(proprietaire)}
+
+    assert script.main(["liste"], env) == 0
+    assert f"{rapport}  received  v1" in capsys.readouterr().out
+    assert script.main(["lit", str(rapport), "--dossier", str(tmp_path)], env) == 0
+    assert "| Le minuteur n'a pas sonné." in capsys.readouterr().out
+    assert (tmp_path / f"signalement-{rapport}.png").read_bytes() == b"png"
+    assert lectures(fabrique.admin, proprietaire) == [(proprietaire, rapport, None, None)]
+
+    fermeture = ["ferme", str(rapport), "--version", "1", "--mot", "Réparé dans la prochaine version."]
+    assert script.main(fermeture, env) == 0
+    assert script.main(fermeture, env) == 0
+    assert "Déjà" in capsys.readouterr().out
+    assert fabrique.admin.execute(
+        "select r.state, r.version, count(m.id) from public.bug_report r"
+        " left join public.bug_report_message m on m.report_id = r.id and m.author = 'owner'"
+        " where r.id = %s group by r.id",
+        (rapport,),
+    ).fetchone() == ("closed", 2, 1)
+    assert pushs(fabrique.admin, sam.id) == [("report_answered", f"signalement:{rapport}")]
+
+
+def test_le_script_refuse_un_autre_compte_que_le_proprietaire(
+    proprietaire: UUID, sam: Personne, capsys: pytest.CaptureFixture[str]
+) -> None:
+    env = {script.VARIABLE_DSN: DSN_INTERNAL, script.VARIABLE_PROPRIETAIRE: str(sam.id)}
+    assert script.main(["liste"], env) == 1
+    assert "pas le propriétaire désigné" in capsys.readouterr().err
+
+
+def test_designer_remplace_le_proprietaire_et_refuse_un_compte_inconnu(
+    fabrique: Fabrique, proprietaire: UUID
+) -> None:
+    autre = fabrique.compte()
+    env = {designe.VARIABLE_DSN: DSN_ADMIN}
+
+    assert designe.main([str(autre)], env) == 0
+    assert designe.main([str(uuid4())], env) == 1
+    assert fabrique.admin.execute("select person_id from private.proprietaire").fetchall() == [(autre,)]

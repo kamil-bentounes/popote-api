@@ -2013,3 +2013,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   en file `report_fixed` ou `report_answered` pour l'auteur (clé `signalement:<id>`, un rejeu n'en met pas une seconde).
 - **Rien d'autre** : les fonctions du propriétaire ne nomment que les tables des signalements, `private.proprietaire`, et les aides
   du journal, de la file push et du nettoyage ; un test relit leurs corps (`pg_get_functiondef`) et échoue sur tout autre objet.
+- **Le script (G17b) traite le texte comme une donnée hostile** : encadré, chaque ligne préfixée (un faux cadre reste dedans),
+  tronqué à 400 caractères, contrôles, bidi, largeur nulle et séquences ANSI rendus visibles, `--json` en ASCII échappé ; l'image
+  écrite en `0600` sous un nom fixe, jamais ouverte ni écrite par-dessus un lien (`O_EXCL`). Les secrets ne viennent que de
+  l'environnement, et aucune erreur de psycopg n'est affichée (elle peut citer la chaîne de connexion) : le code SQL seul.
+  Désigner le propriétaire (`ops/designe_le_proprietaire.py`) demande la chaîne `postgres` : ce n'est pas journalisé, celui qui la
+  détient peut déjà tout faire.
