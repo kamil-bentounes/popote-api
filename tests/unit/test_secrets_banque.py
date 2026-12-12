@@ -54,7 +54,12 @@ def test_une_cle_retiree_n_est_plus_lisible() -> None:
         Coffre(CLE_2, 2).dechiffre(ancien, CONTEXTE)
 
 
-@pytest.mark.parametrize("chiffre", [b"", b"\x01\x01", b"\x02" + os.urandom(40), b"\x01" + os.urandom(40)])
+# Identifiants fixes : les octets tirés changent à chaque collecte ; pytest-xdist veut la même liste partout.
+@pytest.mark.parametrize(
+    "chiffre",
+    [b"", b"\x01\x01", b"\x02" + os.urandom(40), b"\x01" + os.urandom(40)],
+    ids=["vide", "trop-court", "version-inconnue", "version-1-illisible"],
+)
 def test_chiffres_malformes_refuses_sans_message_de_la_bibliotheque(chiffre: bytes) -> None:
     with pytest.raises(SecretIllisible) as erreur:
         Coffre(CLE_1, 1).dechiffre(chiffre, CONTEXTE)
