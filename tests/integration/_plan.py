@@ -37,18 +37,19 @@ def take(job: UUID | None = None, lease_s: int = LEASE_S) -> dict[str, Any] | No
     return taken
 
 
-def wait_until_blocked(fabrique: Fabrique, function: str) -> None:
-    """Attend qu'une autre connexion attende un verrou dans `function` : l'ordre du test en dépend."""
+def wait_until_blocked(fabrique: Fabrique, function: str, connections: int = 1) -> None:
+    """Attend que `connections` autres connexions attendent un verrou dans `function` : l'ordre du test en
+    dépend."""
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         waiting = fabrique.admin.execute(
             "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query like %s",
             (f"%{function}%",),
         ).fetchone()
-        if waiting and waiting[0]:
+        if waiting and waiting[0] >= connections:
             return
         time.sleep(0.05)
-    raise AssertionError(f"aucune connexion n'attend dans {function}")
+    raise AssertionError(f"moins de {connections} connexions attendent dans {function}")
 
 
 def running_job(fabrique: Fabrique, session: UUID, *, epoch: int = 0, attempts: int = 1) -> UUID:

@@ -210,7 +210,9 @@ def test_un_rappel_n_efface_pas_le_compte_d_un_autre_changement_du_meme_ordre(no
     with comme(novembre.admin, None, garde=True) as curseur:
         curseur.execute("select private.budget_autorise('annonce', true)")
         curseur.execute(
-            "update public.budget_transfer set nudged_on = '2026-11-13', announced_at = now() where id = %s",
+            "update public.budget_transfer set nudged_on = '2026-11-13', announced_at = now(),"
+            " announced_source = 'declared'"
+            " where id = %s",
             (identifiant,),
         )
     assert virement(novembre, novembre.place_lea)[1] == version + 1
