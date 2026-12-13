@@ -45,6 +45,9 @@ TABLES = [
     # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
     "public.meal_entry_portion",
     "public.goal_change",
+    # 0453 (W16b) : les « Fini » d'un produit, gardés 24 h pour « Annuler », lus et écrits par leurs
+    # fonctions.
+    "public.product_finish",
 ]
 
 I7 = ", integer" * 7
@@ -728,6 +731,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.lieux_du_frigo(uuid, timestamptz)": set(),
     "private.article_de_rangement(jsonb)": set(),
     "public.range_des_produits(uuid, jsonb)": {"authenticated"},
+    # 0453 (W16b) : la feuille d'un produit, le changer, « Fini » et son « Annuler », la purge à 24 h.
+    "private.fiche_du_produit(uuid, uuid, date)": set(),
+    "public.produit_detail(uuid)": {"authenticated"},
+    "private.changement_de_produit(jsonb)": set(),
+    "public.change_un_produit(uuid, integer, jsonb)": {"authenticated"},
+    "private.fini_deja_la(uuid, uuid, uuid, uuid, timestamptz)": set(),
+    "public.fini_un_produit(uuid, uuid)": {"authenticated"},
+    "public.annule_un_fini(uuid)": {"authenticated"},
+    "private.purge_des_fins(timestamptz)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

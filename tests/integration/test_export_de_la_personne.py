@@ -253,6 +253,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "portion_gesture",
         "person_id",
     ): "geste annulable 30 s et purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
+    (
+        "product_finish",
+        "person_id",
+    ): "« Fini » annulable 30 s, purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
 }
 
 
