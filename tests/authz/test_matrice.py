@@ -93,6 +93,7 @@ class Monde:
     version_du_dejeuner: int
     geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
     recette: UUID  # une recette privée du foyer de `moi`
+    brouillon: UUID  # un brouillon de recette lu de `moi`, vide (version 1)
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
     au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
@@ -1149,6 +1150,22 @@ def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["state"]) == (str(monde.brouillon), "ready")
+
+
+def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
+
+
+def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "brouillon_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -2913,6 +2930,17 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable
+    ),
+    ("PUT", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"title": "Tarte"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
         _equipage_par_defaut,
@@ -3581,6 +3609,12 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, 'image/png', %s, %s)",
         (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
     )
+    brouillon = uuid4()
+    fabrique.admin.execute(
+        "insert into public.recipe_draft (id, household_id, person_id, state, source_kind, content)"
+        " values (%s, %s, %s, 'ready', 'text', '{}')",
+        (brouillon, moi.foyer_id, moi.id),
+    )
     aliment = fabrique.admin.execute(
         "insert into public.food (source, source_code, name) values ('ciqual', %s, 'Aliment de la matrice')"
         " returning id",
@@ -3621,6 +3655,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),
+        brouillon=brouillon,
         cuisine=cuisine,
         au_menu=_recette_au_menu(fabrique, moi, cuisine),
         calcul=_calcul_echoue_de(fabrique, cuisine),
