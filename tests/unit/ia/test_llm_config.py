@@ -267,6 +267,39 @@ def test_le_palier_gratuit_de_gemini_n_admet_que_du_texte(classe: str) -> None:
     assert f"gemini_gratuit : {classe} refusée, ce palier n'admet que D0 et D1" in refus(donnees)
 
 
+@pytest.mark.parametrize("capacite", ["vision", "audio"])
+def test_le_palier_gratuit_ne_recoit_ni_image_ni_son_meme_d_une_tache_classee_texte(capacite: str) -> None:
+    donnees = valide()
+    donnees["tasks"]["decrire"] = tache("D1", exactitude=False, capacites=[capacite])
+    donnees["chains"]["decrire"] = [{"link": GRATUIT}]
+
+    assert f"decrire : {GRATUIT} : le palier gratuit ne reçoit ni image ni son" in refus(donnees)
+
+
+def test_le_palier_gratuit_ne_prete_pas_sa_voix() -> None:
+    donnees = valide()
+    donnees["models"]["gemini-3.8-flash-lite-tts"] = {"capabilities": ["voice"], "status": "ga"}
+    voix_gratuite = "gemini_gratuit/gemini-3.8-flash-lite-tts"
+    donnees["links"][voix_gratuite] = {"prices": {"input": 0, "cached_input": 0, "output": 0}}
+    donnees["tasks"]["parler"] = tache("D1", exactitude=False, capacites=["voice"], reflexion=None)
+    donnees["chains"]["parler"] = [{"link": voix_gratuite}]
+
+    assert f"parler : {voix_gratuite} : le palier gratuit ne reçoit ni image ni son" in refus(donnees)
+
+
+def test_une_variante_sans_image_ne_rouvre_pas_le_palier_gratuit_a_une_tache_d_image() -> None:
+    donnees = valide()
+    donnees["tasks"]["decrire"] = {
+        **tache("D1", exactitude=False, capacites=["vision"]),
+        "variants": {
+            "court": {"max_input_tokens": 500, "max_output_tokens": 100, "required_capabilities": []}
+        },
+    }
+    donnees["chains"]["decrire"] = [{"link": GRATUIT, "variant": "court"}]
+
+    assert f"decrire : {GRATUIT} : le palier gratuit ne reçoit ni image ni son" in refus(donnees)
+
+
 def test_une_classe_a_la_fois_admise_et_datee_est_refusee() -> None:
     donnees = valide()
     donnees["providers"]["groq"]["data_classes"].append("D5")
