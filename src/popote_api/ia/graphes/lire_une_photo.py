@@ -4,7 +4,7 @@
 Un seul nœud, `lire`, sans branche, comme `ranger_une_phrase`. Les photos arrivent préparées (`infra.photos` :
 un JPEG neuf, sans métadonnées, jamais gardé) ; ce qui y est écrit est une donnée. Le modèle n'a aucun outil
 et ne rend qu'un brouillon fermé de produits (`PhotoDraft`), d'où le schéma retire tout long numéro. La route
-en fait le récapitulatif (`api.rangement`) ; rien n'est écrit.
+en fait le récapitulatif (`api.recapitulatif`) ; rien n'est écrit.
 
 Chaque genre de photo a sa tâche, déjà réglée pour la vision : le ticket est plus long à lire que l'étiquette.
 """
@@ -18,7 +18,7 @@ from uuid import UUID
 from popote_api.ia.adaptateurs.base import Block, Image, Message, Role, Text
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
 from popote_api.infra.photos import PreparedPhoto
-from popote_api.schemas.rangement import PhotoDraft, PhotoKind
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind
 
 GRAPH: Final = "lire_une_photo"
 NODE: Final = "lire"
@@ -38,7 +38,7 @@ PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "ranger" / "photo.v
 
 @dataclass(frozen=True, slots=True)
 class PhotoReader:
-    """Le lecteur de `POST /stock-photo-recaps` (`api.rangement.StockPhotoReader`)."""
+    """Le lecteur de `POST /stock-photo-recaps` (`api.recapitulatif.StockPhotoReader`)."""
 
     router: Structurer
     system: str = field(default_factory=lambda: PROMPT_PATH.read_text(encoding="utf-8"))

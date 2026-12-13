@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from popote_api.schemas.rangement import (
+from popote_api.schemas.recapitulatif import (
     RECAP_ITEMS_MAX,
     KnownProduct,
     Matches,

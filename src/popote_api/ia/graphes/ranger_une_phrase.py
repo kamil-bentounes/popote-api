@@ -3,7 +3,8 @@ W18b ; S10).
 
 Un seul nœud, `lire`, sans branche : un appel au modèle, donc pas de `StateGraph`. La phrase part comme une
 donnée (`delimit`), les prénoms du foyer remplacés par un marqueur ; le modèle n'a aucun outil et ne rend
-qu'un brouillon fermé (`RecapDraft`). La route en fait le récapitulatif (`api.rangement`) ; rien n'est écrit.
+qu'un brouillon fermé (`RecapDraft`). La route en fait le récapitulatif (`api.recapitulatif`) ; rien n'est
+écrit.
 
 La tâche est celle d'un repas dit (`repas_dit`) : le même genre de phrase, la même exactitude, la même chaîne.
 """
@@ -18,7 +19,7 @@ from pydantic import ValidationError
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
-from popote_api.schemas.rangement import RecapDraft
+from popote_api.schemas.recapitulatif import RecapDraft
 
 GRAPH: Final = "ranger_une_phrase"
 NODE: Final = "lire"
@@ -28,7 +29,7 @@ PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "ranger" / "lire.v1
 
 @dataclass(frozen=True, slots=True)
 class PhraseReader:
-    """Le lecteur de `POST /stock-recaps` (`api.rangement.StockRecapReader`)."""
+    """Le lecteur de `POST /stock-recaps` (`api.recapitulatif.StockRecapReader`)."""
 
     router: Structurer
     system: str = field(default_factory=lambda: PROMPT_PATH.read_text(encoding="utf-8"))

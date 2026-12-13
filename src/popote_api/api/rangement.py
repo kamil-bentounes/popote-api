@@ -1,298 +1,368 @@
-"""« Ranger » : `POST /api/v1/stock-recaps` lit une phrase (S10, W18b), `POST /api/v1/stock-photo-recaps`
-une photo du frigo, d'un ticket ou d'une étiquette (S11, W18c).
+"""Ranger une session (spec § 12.2 à § 12.4 ; plan Cuisiner C7c ; critères 20, 22, 38).
 
-Popote lit la phrase ou la photo et en tire un brouillon ; le serveur y rapproche « Nos produits » et le stock
-du foyer, puis rend le récapitulatif (`schemas.rangement`). Rien n'est écrit : la personne corrige le
-récapitulatif, puis l'envoie à `POST /stock-batches`, qui recalcule et borne tout. Le modèle se lit hors de
-toute transaction (`RouteSansTransaction`) : la base n'est tenue que le temps de dire si Popote est
-disponible, puis de rapprocher les noms. La photo n'est jamais gardée (`infra.photos`).
+`GET …/storage-preview` propose où ranger les barquettes du dressage et dit ce que la session a pris au
+placard ; `POST …/storages` (« Tout ranger ») range tout, une fois. La route ne garde du client que ses
+choix (frigo ou congélateur, ce qu'il reste au placard) : les barquettes et les retraits se recalculent ici,
+du dressage lu à la version envoyée, et `public.cuisiner_range_la_session` (réservée à `popote_api`, d'où
+une connexion à part) revérifie cette version sous verrou avant d'écrire, tout ou rien.
+
+Deux niveaux de rejeu : l'`Idempotency-Key` rend la réponse gardée ; la clé du corps, tirée une fois par
+« Tout ranger », rend les mêmes barquettes quand la réponse s'est perdue avant d'être gardée (l'écriture est
+validée dans sa propre transaction).
 """
 
-import math
-from dataclasses import dataclass
-from datetime import datetime
-from typing import Any, Final, LiteralString, Protocol
-from uuid import UUID, uuid4
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated, Any, Final, LiteralString
+from uuid import UUID
 
-from fastapi import APIRouter, Request
-from pydantic import TypeAdapter, ValidationError
+from fastapi import APIRouter, Path, Query, Request
+from psycopg.types.json import Jsonb
 
+from popote_api.api.dressing import (
+    DressingRead,
+    current_dressing,
+    incompatible,
+    read_dressing,
+    recipe_factor,
+    scaled_weights,
+)
+from popote_api.api.plans import NOT_FOUND
+from popote_api.domain import dressing, rangement
+from popote_api.domain.recipes import nutrition
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
-from popote_api.ia.routeur import Unavailable, UnavailableReason
-from popote_api.infra.db import Base
-from popote_api.infra.photos import MAX_PHOTOS, PHOTO_FIELD, PreparedPhoto, read_photo_form
-from popote_api.schemas.habitudes import PopoteResting
+from popote_api.formats import Jour, aujourdhui_a_paris
+from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.rangement import (
-    RECAP_ITEMS_MAX,
-    AssistantLimited,
-    KnownProduct,
-    Matches,
-    PhotoDraft,
-    PhotoKind,
-    RecapDraft,
-    StockLine,
-    StockPhotoRecap,
-    StockRecap,
-    StockRecapRequest,
-    photo_recap_of,
-    recap_of,
+    NotFreezableWarning,
+    PantryAnswer,
+    PantryCard,
+    PantryItem,
+    Placement,
+    Storage,
+    StoragePlacement,
+    StoragePreview,
+    Stored,
+    ToEatBefore,
 )
-from popote_api.security.session import PersonneDeLaSession, RouteSansTransaction
+from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(tags=["frigo"], route_class=RouteSansTransaction)
+router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
+storages_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
-AVAILABILITY: Final[LiteralString] = "select public.popote_disponible_pour_moi() as result"
-MATCH: Final[LiteralString] = "select public.rapproche_un_rangement(%s) as result"
-INSTANT: Final = TypeAdapter(datetime | None)
-KIND: Final = TypeAdapter(PhotoKind)
-KIND_FIELD: Final = "kind"
+FREEZABLE: Final[LiteralString] = "select id, freezable from public.recipe where id = any(%s)"
+# Les repas encore à servir, de chacun : une case qui a déjà sa barquette n'en attend pas une autre.
+PLANNED: Final[LiteralString] = """
+select user_profile_id, count(*)::int as meals
+  from public.meal_slot
+ where state = 'prevu' and portion_id is null and meal in ('dejeuner', 'diner') and day between %s and %s
+ group by user_profile_id
+"""
+# Dans l'ordre où la base les retire : les plus anciennes d'abord.
+STOCK: Final[LiteralString] = (
+    "select food_id, label, quantity, unit from public.stock_item"
+    " where food_id = any(%s) order by created_at, id"
+)
+STORE: Final[LiteralString] = "select public.cuisiner_range_la_session(%s, %s, %s, %s, %s, %s, %s) as result"
 
-# `{what}` : « ta phrase » ou « ta photo ».
-CANNOT_READ: Final = "Je ne peux pas lire {what} pour le moment : réessaie plus tard."
-RESTING: Final = "Popote se repose : elle ne peut pas lire {what} pour l'instant."
-LIMITED: Final = "Popote a atteint sa limite : elle pourra lire {what} à son retour."
-PHRASE: Final = "ta phrase"
-PHOTO: Final = "ta photo"
-UNKNOWN_KIND: Final = "`kind` vaut `fridge`, `receipt` ou `label`."
+TENTH: Final = Decimal("0.1")
+NO_VALUES: Final = dressing.Nutrients(
+    kcal=Decimal(0), protein_g=Decimal(0), fiber_g=Decimal(0), carb_g=Decimal(0), fat_g=Decimal(0)
+)
 
-
-class StockRecapReader(Protocol):
-    async def read(
-        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID, member_names: tuple[str, ...]
-    ) -> RecapDraft | Unavailable | None:
-        """Le brouillon que le modèle tire de `text`, ce qui l'empêche de le lire (`Unavailable`), ou rien
-        (refus du modèle, sortie refusée). `member_names` : les prénoms du foyer, qui ne partent jamais au
-        modèle. Le lecteur tient son échéance sous le délai de la requête."""
-        ...
-
-
-class StockPhotoReader(Protocol):
-    async def read(
-        self,
-        photos: tuple[PreparedPhoto, ...],
-        kind: PhotoKind,
-        *,
-        household_id: UUID,
-        person_id: UUID,
-        recap_id: UUID,
-        member_names: tuple[str, ...],
-    ) -> PhotoDraft | Unavailable | None:
-        """Le brouillon que le modèle tire des photos, ce qui l'empêche de les lire (`Unavailable`), ou rien
-        (refus du modèle, sortie refusée). Le lecteur tient son échéance sous le délai de la requête."""
-        ...
-
-
-@dataclass(frozen=True, slots=True)
-class Availability:
-    household_id: UUID
-    member_names: tuple[str, ...]
-
-
-@router.post(
-    "/stock-recaps",
-    operation_id="create_stock_recap",
-    summary="Ranger : lire une phrase",
-    description=(
-        "Ce que Popote comprend d'une phrase (« j'ai rangé 4 yaourts et il reste 200 g de café ») : "
-        "des plats tout prêts, des produits et des changements de stock, sans rien écrire. Le serveur "
-        "dit seul ce qui est « connu » (le nom est dans Nos produits, dont un plat prend alors les "
-        "valeurs) et, pour un changement de stock, quel produit du lieu et ce qu'il en reste "
-        "(`before`), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? »). "
-        "Au-delà de 30 lignes, les 30 premières et `truncated`. `id` est tiré par le client ; une "
-        "même phrase envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) "
-        "quand Popote se repose ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa "
-        "limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la phrase."
+COOKED_ON_INVALID: Final = Probleme(
+    422, "cuit_le_invalide", "« Cuit le » : aujourd'hui, ou l'un des trois jours d'avant."
+)
+INVALID_STORAGE: Final = Probleme(
+    422,
+    "rangement_invalide",
+    "Chaque barquette du dressage se range une fois, au frigo ou au congélateur : relis la proposition.",
+)
+OFF_THE_CARD: Final = Probleme(
+    422, "correction_hors_carte", "Cet aliment n'est pas sur la carte du placard de la session."
+)
+REFUSALS: Final[dict[str, Probleme]] = {
+    "session_introuvable": NOT_FOUND,
+    "cuit_le_invalide": COOKED_ON_INVALID,
+    "barquette_invraisemblable": Probleme(
+        422,
+        "barquette_invraisemblable",
+        "Une barquette dépasse ce qu'une barquette peut tenir : pèse le plat de nouveau, ou fais-en plus.",
     ),
-    response_model=StockRecap,
-    responses={
-        409: {"model": PopoteResting, "description": "Popote se repose (`popote_au_repos`)."},
-        429: {
-            "model": AssistantLimited,
-            "description": "La limite de Popote est atteinte (`limite_assistant`).",
-            "headers": {
-                "Retry-After": {
-                    "description": "Secondes jusqu'au retour de Popote, quand on le connaît.",
-                    "schema": {"type": "integer"},
-                }
-            },
-        },
-        **reponses_erreur(403, 422, 503),
-    },
-)
-async def create_stock_recap(
-    body: StockRecapRequest, request: Request, person: PersonneDeLaSession
-) -> StockRecap:
-    reader: StockRecapReader | None = request.app.state.stock_recap_reader
-    if reader is None:
-        raise _cannot_read(PHRASE)
-    base: Base = request.app.state.base
-    availability = await _availability(base, person.id, PHRASE)
-    draft = await reader.read(
-        body.text,
-        household_id=availability.household_id,
-        person_id=person.id,
-        recap_id=body.id,
-        member_names=availability.member_names,
-    )
-    match draft:
-        case RecapDraft():
-            names = {
-                item.label if item.type == "dish" else item.name for item in draft.items[:RECAP_ITEMS_MAX]
-            }
-            return recap_of(draft, await _matches(base, person.id, names))
-        case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
-            raise _limited(back_at, request.app.state.horloge(), PHRASE)
-        case Unavailable() | None:
-            raise _cannot_read(PHRASE)
+    "aucun_foyer": Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER),
+}
 
 
-@router.post(
-    "/stock-photo-recaps",
-    operation_id="create_stock_photo_recap",
-    summary="Ranger : lire une photo",
+@router.get(
+    "/{id}/storage-preview",
+    operation_id="get_cooking_storage_preview",
+    summary="Où ranger les barquettes",
     description=(
-        "Ce que Popote voit sur 1 à 3 photos d'une même chose (`kind` : l'intérieur d'un frigo, d'un "
-        "congélateur ou d'un placard, `fridge` ; un ticket de caisse, `receipt` ; l'emballage d'un "
-        "produit, `label`) : des produits, sans rien écrire. Chaque ligne dit si elle est vue (`sure`) "
-        "ou devinée (`guess`) ; aucune n'est cochée d'avance. Le serveur dit seul ce qui est « connu » "
-        "(le nom est dans Nos produits) et « déjà là » (le stock du lieu de la ligne a ce produit), lus "
-        "dans le foyer ; une quantité hors bornes revient nulle (« Combien ? ») ; une ligne qui porte un "
-        "numéro de 8 chiffres ou plus (carte, code-barres, fidélité) n'est jamais rendue. Au-delà de 30 "
-        "lignes, les 30 premières et `truncated`. Le corps est un formulaire : `kind`, puis 1 à 3 "
-        "parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune), réduites et lues sans être gardées. La "
-        "même photo envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand "
-        "Popote se repose, sans lire le formulaire ; `429 limite_assistant` (avec `back_at` et "
-        "`Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas "
-        "lire la photo."
+        "Au frigo, pour chacun, une barquette par déjeuner ou dîner prévu d'ici la limite du frigo, deux "
+        "sans rien de prévu, en alternant les recettes ; au congélateur, le reste. Une recette qui ne se "
+        "congèle pas, ou dont on ne le sait pas, reste au frigo, avec `warnings` quand il y en a plus que "
+        "de repas pour les manger à temps. `pantry` : ce que la session a pris au placard, aliment par "
+        "aliment, et le nombre d'aliments qui ne se comptent pas. `cooked_on` : aujourd'hui par défaut, "
+        "trois jours en arrière au plus (`422 cuit_le_invalide`). `409 pesee_requise` (avec `recipe_ids`) "
+        "tant qu'un plat sans poids n'est pas pesé ; `409 session_etat_incompatible` (avec `state`) hors du "
+        "rangement ; `404 session_introuvable` hors du foyer."
     ),
-    response_model=StockPhotoRecap,
-    responses={
-        409: {"model": PopoteResting, "description": "Popote se repose (`popote_au_repos`)."},
-        429: {
-            "model": AssistantLimited,
-            "description": "La limite de Popote est atteinte (`limite_assistant`).",
-            "headers": {
-                "Retry-After": {
-                    "description": "Secondes jusqu'au retour de Popote, quand on le connaît.",
-                    "schema": {"type": "integer"},
-                }
-            },
-        },
-        **reponses_erreur(400, 403, 413, 415, 422, 503),
-    },
-    openapi_extra={
-        "requestBody": {
-            "required": True,
-            "content": {
-                "multipart/form-data": {
-                    "schema": {
-                        "type": "object",
-                        "required": [KIND_FIELD, PHOTO_FIELD],
-                        "properties": {
-                            KIND_FIELD: KIND.json_schema(),
-                            PHOTO_FIELD: {
-                                "type": "array",
-                                "items": {"type": "string", "format": "binary"},
-                                "minItems": 1,
-                                "maxItems": MAX_PHOTOS,
-                            },
-                        },
-                    }
-                }
-            },
-        }
-    },
+    response_model=StoragePreview,
+    responses=reponses_erreur(403, 404, 409, 422),
 )
-async def create_stock_photo_recap(request: Request, person: PersonneDeLaSession) -> StockPhotoRecap:
-    reader: StockPhotoReader | None = request.app.state.stock_photo_reader
-    if reader is None:
-        raise _cannot_read(PHOTO)
-    base: Base = request.app.state.base
-    availability = await _availability(base, person.id, PHOTO)
-    form = await read_photo_form(request, frozenset({KIND_FIELD}))
-    try:
-        kind = KIND.validate_python(form.fields.get(KIND_FIELD))
-    except ValidationError:
-        raise Probleme(
-            422,
-            "donnees_invalides",
-            "Certaines données ne sont pas valides.",
-            errors=[{"pointer": f"/{KIND_FIELD}", "message": UNKNOWN_KIND}],
-        ) from None
-    draft = await reader.read(
-        form.photos,
-        kind,
-        household_id=availability.household_id,
-        person_id=person.id,
-        recap_id=uuid4(),
-        member_names=availability.member_names,
+async def get_cooking_storage_preview(
+    request: Request,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    cooked_on: Annotated[Jour | None, Query(description="« Cuit le » ; aujourd'hui par défaut.")] = None,
+) -> StoragePreview:
+    today = aujourdhui_a_paris()
+    cooked_on = today if cooked_on is None else cooked_on
+    if not rangement.cooked_on_allowed(cooked_on, today):
+        raise COOKED_ON_INVALID
+    read = await read_dressing(request.app.state.base, member, session_id)
+    if read.state != "to_store":
+        raise incompatible(read.state)
+    _require_weights(read)
+    cursor = member.personne.curseur
+    proposal = rangement.propose(
+        await _batches(cursor, read), await _planned(cursor, *rangement.meal_days(cooked_on, today))
     )
-    match draft:
-        case PhotoDraft():
-            names = {item.name for item in draft.items[:RECAP_ITEMS_MAX]}
-            return photo_recap_of(draft, await _matches(base, person.id, names))
-        case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
-            raise _limited(back_at, request.app.state.horloge(), PHOTO)
-        case Unavailable() | None:
-            raise _cannot_read(PHOTO)
-
-
-def _cannot_read(what: str) -> Probleme:
-    return Probleme(503, "lecture_indisponible", CANNOT_READ.format(what=what))
-
-
-def _limited(back_at: datetime | None, now: datetime, what: str) -> Probleme:
-    """`Retry-After` en secondes entières (RFC 9110 § 10.2.3), arrondi au-dessus et d'une au moins."""
-    headers = (
-        None if back_at is None else {"Retry-After": str(max(1, math.ceil((back_at - now).total_seconds())))}
-    )
-    return Probleme(
-        429,
-        "limite_assistant",
-        LIMITED.format(what=what),
-        headers=headers,
-        extensions={"back_at": INSTANT.dump_python(back_at, mode="json")},
-    )
-
-
-async def _availability(base: Base, person_id: UUID, what: str) -> Availability:
-    result = await _call(base, person_id, AVAILABILITY)
-    match result["status"]:
-        case "ok":
-            return Availability(UUID(result["household_id"]), tuple(result["member_names"]))
-        case "aucun_foyer":
-            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-        case "popote_au_repos":
-            # Le même instant que `popote.back_at` de `/me/today`, écrit de la même façon.
-            back_at = INSTANT.dump_python(INSTANT.validate_python(result["back_at"]), mode="json")
-            raise Probleme(409, "popote_au_repos", RESTING.format(what=what), extensions={"back_at": back_at})
-        case status:
-            msg = f"Statut inattendu de la base : {status}."
-            raise RuntimeError(msg)
-
-
-async def _matches(base: Base, person_id: UUID, names: set[str]) -> Matches:
-    result = await _call(base, person_id, MATCH, sorted(names))
-    return Matches(
-        products={
-            row["name"]: KnownProduct(kcal=row["kcal"], protein=row["protein"]) for row in result["products"]
-        },
-        stock={
-            (row["name"], row["place"]): StockLine(
-                product_id=UUID(row["product_id"]),
-                version=row["version"],
-                quantity=row["quantity"],
-                unit=row["unit"],
+    card = await pantry_card(cursor, read.rows, read.lines)
+    return StoragePreview(
+        version=read.version,
+        cooked_on=cooked_on,
+        to_eat_before=ToEatBefore(
+            fridge=rangement.fridge_until(cooked_on), freezer=rangement.freezer_until(cooked_on)
+        ),
+        placements=[
+            StoragePlacement(
+                recipe_id=placement.recipe_id,
+                person_id=placement.person_id,
+                fridge=placement.fridge,
+                freezer=placement.freezer,
             )
-            for row in result["stock"]
-        },
+            for placement in proposal.placements
+        ],
+        warnings=[
+            NotFreezableWarning(
+                kind="not_freezable",
+                recipe_id=warning.recipe_id,
+                count=warning.count,
+                until=rangement.fridge_until(cooked_on),
+            )
+            for warning in proposal.warnings
+        ],
+        pantry=pantry_view(card),
     )
 
 
-async def _call(base: Base, person_id: UUID, query: LiteralString, *parameters: object) -> dict[str, Any]:
-    async with base.personne(person_id) as cursor:
-        await cursor.execute(query, parameters)
+@storages_router.post(
+    "/{id}/storages",
+    operation_id="post_cooking_storage",
+    summary="Tout ranger",
+    description=(
+        "Range chaque barquette du dressage lu à `dressing_version`, au frigo ou au congélateur selon "
+        "`placements`, et retire du placard ce que la session a pris : `pantry_corrections` dit ce qu'il "
+        "reste d'un aliment de la carte (« Il reste 2 oignons »), `touch_pantry: false` n'y touche pas. "
+        "Les valeurs et les retraits se calculent ici, jamais d'après le client. Tout ou rien ; un renvoi "
+        "de la même session rend les mêmes `portion_ids`. `409 dressage_change` (avec `dressing`, le "
+        "dressage à jour) quand il a changé depuis la lecture : rien n'est rangé ; `422 rangement_invalide` "
+        "quand `placements` ne range pas chaque barquette une fois ; `422 correction_hors_carte` ; "
+        "`422 cuit_le_invalide` ; `422 barquette_invraisemblable` ; `409 pesee_requise` (avec "
+        "`recipe_ids`) ; `409 session_etat_incompatible` (avec `state`) ; `404 session_introuvable`."
+    ),
+    response_model=Stored,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cooking_storage(
+    request: Request,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    storage: Storage,
+) -> Stored:
+    base: Base = request.app.state.base
+    read = await read_dressing(base, member, session_id)
+    lots: list[dict[str, Any]] = []
+    debits: list[dict[str, Any]] = []
+    # Rangée : la base rend les barquettes de la première fois, sans rien recalculer.
+    if read.state != "stored":
+        if read.version != storage.dressing_version:
+            raise await _dressing_changed(base, member, session_id)
+        _require_weights(read)
+        lots = _lots(read, _placements(read, storage.placements))
+        if storage.touch_pantry:
+            debits = pantry_debits(await pantry_card(member.personne.curseur, read.rows, read.lines), storage)
+    async with base.connexion() as cursor:
+        await cursor.execute(
+            STORE,
+            (
+                member.personne.id,
+                session_id,
+                storage.key,
+                storage.dressing_version,
+                storage.cooked_on,
+                Jsonb(lots),
+                Jsonb(debits),
+            ),
+        )
         row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result: dict[str, Any] = row["result"]
-    return result
+    status = result["status"]
+    if status in {"ok", "replay"}:
+        return Stored(portion_ids=result["portion_ids"])
+    if status in REFUSALS:
+        raise REFUSALS[status]
+    if status == "dressage_change":
+        raise await _dressing_changed(base, member, session_id)
+    if status == "session_etat_incompatible":
+        raise incompatible(result["state"])
+    msg = f"Statut inattendu de la base : {status}."
+    raise RuntimeError(msg)
+
+
+def _require_weights(read: DressingRead) -> None:
+    if read.unweighed:
+        raise Probleme(
+            409,
+            "pesee_requise",
+            "Un plat n'a pas de poids : pèse-le avant de ranger.",
+            extensions={"recipe_ids": [str(recipe) for recipe in read.unweighed]},
+        )
+
+
+async def _dressing_changed(base: Base, member: MembreDuFoyer, session_id: UUID) -> Probleme:
+    fresh = await current_dressing(base, member, session_id)
+    return Probleme(
+        409,
+        "dressage_change",
+        "Le dressage vient de changer : regarde, et range.",
+        extensions={"dressing": fresh.model_dump(mode="json")},
+    )
+
+
+def _counts(read: DressingRead) -> dict[tuple[UUID, UUID], int]:
+    """Les barquettes de chacun, recette par recette dans l'ordre du menu, puis dans l'ordre du foyer."""
+    counts: dict[tuple[UUID, UUID], int] = {}
+    for recipe in read.dressed.recipes:
+        owners = Counter(container.for_person_id for container in recipe.containers)
+        counts |= {(recipe.recipe_id, person): owners[person] for person in read.people if owners[person]}
+    return counts
+
+
+async def _batches(cursor: Curseur, read: DressingRead) -> list[rangement.Batch]:
+    await cursor.execute(FREEZABLE, ([recipe.recipe_id for recipe in read.dressed.recipes],))
+    freezable = {row["id"]: row["freezable"] for row in await cursor.fetchall()}
+    return [
+        rangement.Batch(recipe, person, count, freezable.get(recipe))
+        for (recipe, person), count in _counts(read).items()
+    ]
+
+
+async def _planned(cursor: Curseur, first: date, last: date) -> dict[UUID, int]:
+    await cursor.execute(PLANNED, (first, last))
+    return {row["user_profile_id"]: row["meals"] for row in await cursor.fetchall()}
+
+
+def _placements(read: DressingRead, sent: Sequence[Placement]) -> dict[tuple[UUID, UUID], Placement]:
+    """Les choix du client, s'ils rangent chaque barquette du dressage une fois."""
+    placements = {(placement.recipe_id, placement.person_id): placement for placement in sent}
+    counts = _counts(read)
+    if (
+        len(placements) != len(sent)
+        or placements.keys() != counts.keys()
+        or any(placement.fridge + placement.freezer != counts[key] for key, placement in placements.items())
+    ):
+        raise INVALID_STORAGE
+    return placements
+
+
+def _lots(read: DressingRead, placements: Mapping[tuple[UUID, UUID], Placement]) -> list[dict[str, Any]]:
+    """Une barquette par élément : les premières de chacun au frigo, autant que son choix en garde."""
+    lots: list[dict[str, Any]] = []
+    for recipe in read.dressed.recipes:
+        values = read.values[recipe.recipe_id]
+        total_g = sum(container.grams for container in recipe.containers)
+        stored: Counter[UUID] = Counter()
+        for container in recipe.containers:
+            in_fridge = (
+                stored[container.for_person_id] < placements[recipe.recipe_id, container.for_person_id].fridge
+            )
+            stored[container.for_person_id] += 1
+            share = Decimal(container.grams) / total_g
+            nutrients = container.values or NO_VALUES
+            lots.append(
+                {
+                    "recipe_id": str(recipe.recipe_id),
+                    "for_user_id": str(container.for_person_id),
+                    "location": "frigo" if in_fridge else "congelateur",
+                    "grams": container.grams,
+                    "kcal": str(nutrients.kcal),
+                    "protein_g": str(nutrients.protein_g),
+                    "fiber_g": str(nutrients.fiber_g),
+                    "carb_g": str(nutrients.carb_g),
+                    "fat_g": str(nutrients.fat_g),
+                    "kcal_margin": _margin(None if values is None else values.kcal, share),
+                    "protein_g_margin": _margin(None if values is None else values.protein_g, share),
+                }
+            )
+    return lots
+
+
+def _margin(amount: nutrition.Amount | None, share: Decimal) -> str | None:
+    """La demi-largeur de la fourchette de la recette, au prorata du poids de la barquette ; nulle sans
+    fourchette."""
+    if amount is None or amount.high == amount.low:
+        return None
+    return str(((amount.high - amount.low) / 2 * share).quantize(TENTH, ROUND_HALF_UP))
+
+
+async def pantry_card(
+    cursor: Curseur, rows: Iterable[Mapping[str, Any]], lines: Mapping[UUID, Sequence[Mapping[str, Any]]]
+) -> rangement.PantryCard:
+    """Ce que les recettes de `rows` (`recipe_id`, `servings`, `recipe_servings`) prennent au placard, d'après
+    leurs lignes, sous la forme de `recipes.INGREDIENTS`."""
+    needs = []
+    for row in rows:
+        recipe_lines = lines[row["recipe_id"]]
+        factor = recipe_factor(row)
+        for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
+            if line["food_id"] is None:
+                continue
+            counted = line["qty"] is not None and line["unit"] in rangement.PIECE_UNITS
+            pieces = line["qty"] * factor.numerator / factor.denominator if counted else None
+            needs.append(rangement.Need(line["food_id"], weight.grams, pieces))
+    await cursor.execute(STOCK, (list({need.food_id for need in needs}),))
+    stock = [
+        rangement.Stock(row["food_id"], row["label"], row["quantity"], row["unit"])
+        for row in await cursor.fetchall()
+    ]
+    return rangement.pantry_card(needs, stock)
+
+
+def pantry_view(card: rangement.PantryCard) -> PantryCard:
+    return PantryCard(
+        items=[
+            PantryItem(
+                food_id=line.food_id,
+                label=line.label,
+                measure=line.measure,
+                before=float(line.before),
+                after=float(line.after),
+            )
+            for line in card.lines
+        ],
+        uncountable=card.uncountable,
+    )
+
+
+def pantry_debits(card: rangement.PantryCard, answer: PantryAnswer) -> list[dict[str, Any]]:
+    corrections = {correction.food_id: correction.remaining for correction in answer.pantry_corrections}
+    try:
+        return [debit.as_json() for debit in rangement.debits(card, corrections)]
+    except ValueError as error:
+        raise OFF_THE_CARD from error

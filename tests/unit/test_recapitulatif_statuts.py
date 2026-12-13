@@ -21,11 +21,11 @@ from fastapi import FastAPI, Request
 from PIL import Image
 from starlette.types import Message
 
-from popote_api.api.rangement import create_stock_photo_recap, create_stock_recap
+from popote_api.api.recapitulatif import create_stock_photo_recap, create_stock_recap
 from popote_api.errors import Probleme
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.photos import PreparedPhoto
-from popote_api.schemas.rangement import PhotoDraft, PhotoKind, RecapDraft, StockRecapRequest
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft, StockRecapRequest
 
 MAINTENANT = datetime(2026, 11, 20, 18, 0, tzinfo=UTC)
 FOYER = UUID("00000000-0000-4000-8000-0000000000f0")

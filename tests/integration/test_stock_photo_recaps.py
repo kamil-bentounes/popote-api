@@ -3,8 +3,8 @@
 Sam a un foyer ; Eve, un autre. Le modèle est remplacé par un lecteur qui rend un brouillon écrit d'avance :
 ici, ce que le serveur en fait (« connu », « déjà là », rien hors du foyer, rien d'écrit) et ce que le lecteur
 reçoit (les photos préparées, le genre, un identifiant tiré par le serveur). Les bornes du brouillon et du
-récapitulatif sont éprouvées par `tests/unit/test_rangement_schema.py` ; `popote_au_repos` et
-`limite_assistant` par `tests/unit/test_rangement_statuts.py`.
+récapitulatif sont éprouvées par `tests/unit/test_recapitulatif_schema.py` ; `popote_au_repos` et
+`limite_assistant` par `tests/unit/test_recapitulatif_statuts.py`.
 """
 
 import logging
@@ -23,7 +23,7 @@ from PIL import Image
 
 from popote_api.infra.db import Base
 from popote_api.infra.photos import PreparedPhoto
-from popote_api.schemas.rangement import PhotoDraft, PhotoKind
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind
 
 pytestmark = pytest.mark.integration
 

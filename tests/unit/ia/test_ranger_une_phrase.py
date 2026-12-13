@@ -20,7 +20,7 @@ from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.prix import ensure_input_within
 from popote_api.ia.routeur import Declined, Outcome, Request, Restart, Served, Unavailable, UnavailableReason
 from popote_api.ia.trace import Mode
-from popote_api.schemas.rangement import RECAP_TEXT_MAX, RecapDraft
+from popote_api.schemas.recapitulatif import RECAP_TEXT_MAX, RecapDraft
 
 QWEN = "groq/qwen/qwen3.8-27b"
 PERSONNE = UUID("00000000-0000-4000-8000-0000000000a1")

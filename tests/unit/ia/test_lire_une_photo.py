@@ -21,7 +21,7 @@ from popote_api.ia.prix import ensure_input_within
 from popote_api.ia.routeur import Declined, Outcome, Request, Restart, Served, Unavailable, UnavailableReason
 from popote_api.ia.trace import Mode
 from popote_api.infra.photos import MAX_PHOTOS, PreparedPhoto
-from popote_api.schemas.rangement import PhotoDraft, PhotoKind
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind
 
 FORT = "gemini_payant/gemini-4-hydrogen"
 PERSONNE = UUID("00000000-0000-4000-8000-0000000000a1")
