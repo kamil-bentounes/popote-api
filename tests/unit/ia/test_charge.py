@@ -21,6 +21,7 @@ from pydantic import (
 
 from popote_api.ia.adaptateurs.base import (
     Call,
+    Image,
     Message,
     Result,
     Role,
@@ -49,7 +50,7 @@ IDENTIFIANT = "3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c"
 
 
 def appel(
-    *blocs: Text | ToolCall | ToolResult, systeme: str = "Tu aides.", outils: tuple[Tool, ...] = ()
+    *blocs: Text | ToolCall | ToolResult | Image, systeme: str = "Tu aides.", outils: tuple[Tool, ...] = ()
 ) -> Call:
     return Call(
         link=MAILLON,
@@ -473,6 +474,16 @@ def test_le_masque_garde_les_signatures_du_modele() -> None:
     masque = Pseudonyms(MEMBRES).mask_call(demande)
 
     assert masque.messages[0].signatures == (b"s1", None)
+
+
+def test_une_photo_part_telle_quelle_et_son_texte_est_masque() -> None:
+    photo = Image(b"\xff\xd8Sam", "image/jpeg")
+    demande = appel(Text("Sam a pris ce frigo"), photo)
+
+    masque = Pseudonyms(MEMBRES).mask_call(demande)
+
+    check_payload(masque, MEMBRES)
+    assert masque.messages[0].blocks[1] is photo
 
 
 # --- le client gardé --------------------------------------------------------------------------------------
