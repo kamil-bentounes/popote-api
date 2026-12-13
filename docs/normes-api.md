@@ -532,6 +532,18 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `erased_now`, `anonymised`, `stays_with_household`, `not_applicable` ; `in_backups_days` : `30` ou `null`). **À
   propos** (`GET /api/v1/about`) : `{api_version, news: [{id, date, text}]}`, trois nouveautés au plus, la plus
   récente d'abord. Les deux : session, ouvertes sans foyer, `ETag` et `304`. Détail : `docs/securite.md` § 4.39.
+- **Les objectifs** (R2, `api/objectifs.py`, session et foyer ; jours de Paris, lus sur l'horloge de la base) :
+  `GET /api/v1/me/goals` (`ETag` fort, `304`) : `{bounds: {energy_kcal, protein_g: {min, max, step}}, current,
+  pending, latest, per_meal, first_time, effective_from_next, version}`, ceux de la personne seulement ; un objectif
+  est `{energy_kcal, protein_g, effective_from}` ou `null` ; `latest` est celui en attente, sinon le courant (ce
+  que « Comme avant » remet) ; `per_meal` `{energy_kcal, protein_g}` en est la part d'un repas (35 %, à 10 kcal et
+  au gramme), `null` sans objectif. `GET /api/v1/me/goals/preview?energy_kcal=&protein_g=` : `{per_meal}`, n'écrit
+  rien ; `422 objectif_hors_bornes` pour le premier hors bornes (l'énergie d'abord), ses bornes en extensions `min`,
+  `max`, `step` et `errors: [{parameter: {name, in: "query"}, message}]`. `GET
+  /api/v1/household/members/{member_id}/goals` (`ETag` fort, `304`) : `{current, pending, today: {day, energy,
+  protein: {value, goal}}}` de l'autre membre, en lecture seule (aucune route n'écrit les objectifs d'un autre) ;
+  `404 membre_introuvable` pour soi-même, une personne d'un autre foyer, inconnue ou partie. Les trois : `403
+  aucun_foyer` sans foyer. Détail : `docs/securite.md` § 4.49.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
