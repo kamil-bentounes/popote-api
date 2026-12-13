@@ -115,7 +115,7 @@ ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     ),
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
-    "aider": "comment se servir de l'appli : où trouver une fonction, comment y faire quelque chose",
+    "aider": "comment se servir de l'appli : comment y faire quelque chose, si elle sait le faire",
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"

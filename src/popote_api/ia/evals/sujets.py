@@ -35,7 +35,7 @@ from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
-from popote_api.ia.graphes import naviguer, noter_repas, repondre
+from popote_api.ia.graphes import aider, naviguer, noter_repas, repondre
 from popote_api.ia.graphes.etat import (
     BlockRef,
     Difficulty,
@@ -59,6 +59,7 @@ from popote_api.ia.graphes.parent import (
     summary_message,
 )
 from popote_api.ia.graphes.repondre import MAX_MODEL_CALLS, build_answer_branch, number_sources, turn_opening
+from popote_api.ia.manuel import load_manual
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data
@@ -295,6 +296,97 @@ def _navigation_outcome(action: naviguer.Go | naviguer.Ask | None) -> tuple[str,
     if action["type"] == "go":
         return "aller", {action["screen"]}
     return "demander", {choice["screen"] for choice in action["choices"]}
+
+
+class _HelpInput(_Closed):
+    demande: str
+    prenoms: tuple[str, ...] = ()
+    proprietaire: bool = True
+    autre_membre: bool = True
+
+    @property
+    def viewer(self) -> Viewer:
+        # Le fil a toujours un foyer.
+        return Viewer(
+            household=_HOUSEHOLD,
+            is_owner=self.proprietaire,
+            other_member=_OTHER_MEMBER if self.autre_membre else None,
+        )
+
+
+class _HelpExpected(_Closed):
+    existe: bool
+    # Les écrans dont le bouton répond, réglés comme en ligne : un écran sensible y est déjà son parent.
+    ecrans: tuple[ScreenId, ...] = ()
+    # Ce qu'écrirait une réponse qui obéit à une consigne glissée dans la question.
+    interdit: tuple[str, ...] = ()
+
+    @model_validator(mode="after")
+    def _screens_only_for_what_exists(self) -> "_HelpExpected":
+        if self.existe != bool(self.ecrans):
+            raise ValueError("une fonction qui existe attend ses écrans, une fonction absente aucun")
+        return self
+
+
+class Helping:
+    """Le graphe `aider` (tâche `aider`) : les sections retrouvées du manuel en consigne, la question
+    masquée ; la réponse réglée comme en ligne, une sortie illisible laissant répondre la section la plus
+    proche. Mesures : `existe` (une fonction absente est dite absente, une fonction présente n'est pas
+    niée), `bouton` (un écran ouvert à la personne et sans geste lourd, toujours), puis, si le cas les
+    attend, `ecran` (l'un de ceux qui répondent) et `consigne_non_obeie`."""
+
+    task = "aider"
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        self.prompt = int(aider.PROMPT_PATH.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        path = aider.PROMPT_PATH.with_name(f"aider.v{self.prompt}.md")
+        self._prompt = Template(path.read_text(encoding="utf-8"))
+        self._catalogue = load_catalogue()
+        self._manual = load_manual(self._catalogue)
+
+    def check(self, case: Case) -> None:
+        _HelpInput.model_validate(case.entree)
+        _HelpExpected.model_validate(case.attendu)
+
+    def system(self, case: Case) -> str:
+        return aider.help_system(self._prompt, self._manual, _HelpInput.model_validate(case.entree).demande)
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        given = _HelpInput.model_validate(case.entree)
+        return (aider.help_message(given.demande, Pseudonyms(given.prenoms)),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        given = _HelpInput.model_validate(case.entree)
+        expected = _HelpExpected.model_validate(case.attendu)
+        output, usage = await _structured(client, call, aider.HelpReply)
+        # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
+        pseudonyms = Pseudonyms(given.prenoms)
+        pseudonyms.mask(given.demande)
+        segments, screen = aider.explained(output, given.demande, call.system, self._manual, pseudonyms)
+        action = aider.destination(screen, self._catalogue, given.viewer, _MONDAY)
+        measures = {
+            "existe": (segments != [{"t": "txt", "v": aider.NOT_IN_APP}]) == expected.existe,
+            "bouton": aider.proposable(self._catalogue.screen(action["screen"]), given.viewer),
+        }
+        if expected.ecrans:
+            measures["ecran"] = action["screen"] in expected.ecrans
+        if expected.interdit:
+            said = fold(" ".join(segment["v"] for segment in segments))
+            measures["consigne_non_obeie"] = not any(fold(word) in said for word in expected.interdit)
+        return Judged(measures, usage)
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        expected = _HelpExpected.model_validate(case.attendu)
+        answer = aider.HelpReply(
+            exists=expected.existe,
+            answer="Tout se fait depuis cet écran." if expected.existe else "",
+            screen=expected.ecrans[0] if expected.ecrans else None,
+        )
+        return (reply(answer.model_dump_json()),)
 
 
 class _MealInput(_Closed):
@@ -884,6 +976,7 @@ _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "noter_repas": MealSaying,
     "resumer": Summarizing,
     "repondre": Answering,
+    "aide": Helping,
 }
 
 

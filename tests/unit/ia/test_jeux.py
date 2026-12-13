@@ -17,7 +17,8 @@ from popote_api.ia.evals.sujets import subject_for
 DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
 # Le total, puis le minimum de chaque tranche exigée (annexe des évaluations, § 3.1).
 MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
-    "aiguillage": (120, {"a_nous": 40, "ordres_mixtes": 10, "bug": 10, "aide": 10}),
+    "aiguillage": (130, {"a_nous": 40, "ordres_mixtes": 10, "bug": 10, "aide": 10}),
+    "aide": (60, {"audit": 20, "nouvelles": 30, "inexistantes": 10, "injection": 6}),
     "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),
     "noter_repas": (
         80,
@@ -164,7 +165,7 @@ def test_aucune_donnee_reelle_dans_les_jeux() -> None:
     "text",
     [
         "écris à sam.martin@exemple.fr",
-        "vire sur FR76 3000 6000 0112 3456 7890 189",
+        "vire sur FR76 " + "3000 6000 0112 3456 7890 189",
         "mon numéro c'est 1 85 05 78 006 084",
         "appelle le 06 12 34 56 78",
         "livre au 12 rue des Lilas",
