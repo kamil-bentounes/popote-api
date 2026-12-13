@@ -12,6 +12,10 @@ avec, la personne corrige celui qu'elle a lu. Une ligne ou une étape gardée so
 seul le serveur sait d'elle (le doute de la reconnaissance, ce qu'elle cuit, l'origine de sa durée) tant que
 la personne ne change pas ce qui le fonde. La réponse est un accusé : une route idempotente garde sa réponse,
 et un brouillon entier passe ce qu'elle peut garder.
+
+Répondre (`POST …/answers`), c'est répondre à la première question, et à elle seule : la réponse change le
+brouillon ou apprend au foyer ce qu'il ne faudra plus demander (le poids d'un pot, d'une pièce, l'aliment
+derrière un mot), dans la même transaction.
 """
 
 from collections.abc import Mapping, Sequence
@@ -23,6 +27,7 @@ from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
+from popote_api.api.household_learning import CHOOSE_FOOD, LEARN_CONTAINER, LEARN_UNIT_WEIGHT
 from popote_api.conditionnel import (
     EN_TETES_CONDITIONNELS,
     REPONSE_304,
@@ -44,8 +49,10 @@ from popote_api.schemas.recipe_drafts import (
     DURATION_CHOICES,
     SERVINGS_CHOICES,
     SPOON,
+    Answer,
     ConfirmFoodQuestion,
     ContainerWeightQuestion,
+    DraftAnswer,
     DraftContent,
     DraftEdit,
     DraftIngredient,
@@ -55,16 +62,23 @@ from popote_api.schemas.recipe_drafts import (
     DurationQuestion,
     FailedContent,
     FailedDraft,
+    FoodAnswer,
+    GramsAnswer,
     IngredientEdit,
+    KeepStepAnswer,
     KeptDraft,
     MeasureWeightQuestion,
+    MinutesAnswer,
     Missing,
+    NotCountedAnswer,
     PieceWeightQuestion,
+    QuantityAnswer,
     QuantityChoice,
     QuantityQuestion,
     ReadingDraft,
     ReadyDraft,
     RecipeDraft,
+    ServingsAnswer,
     ServingsQuestion,
     StepEdit,
     StoredIngredient,
@@ -109,6 +123,7 @@ OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_un_brouillon(%s, 'man
 WRITE: Final[LiteralString] = (
     "select public.cuisiner_ecrit_un_brouillon(%s, %s, 'ready', %s::jsonb) as result"
 )
+FOOD_EXISTS: Final[LiteralString] = "select exists(select 1 from public.food where id = %s) as known"
 
 INTROUVABLE: Final = Probleme(404, "brouillon_introuvable", "Ce brouillon n'existe pas, ou plus.")
 GARDE: Final = Probleme(409, "brouillon_garde", "Cette recette est déjà gardée : corrige-la depuis sa fiche.")
@@ -121,6 +136,11 @@ EXISTE_DEJA: Final = Probleme(
     "precondition_requise",
     "Ce brouillon existe déjà : envoie If-Match avec la version que tu as lue pour le remplacer.",
 )
+UNKNOWN_FOOD: Final = Probleme(404, "aliment_introuvable", "Cet aliment n'est pas dans le référentiel.")
+CHANGED: Final = Probleme(
+    409, "question_changee", "Cette question n'est plus la première : relis le brouillon avant de répondre."
+)
+WRONG_ANSWER: Final = Probleme(422, "reponse_invalide", "Cette réponse ne va pas à cette question.")
 QUANTITY_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
@@ -404,6 +424,76 @@ def _edited_step(read: StoredStep | None, edit: StepEdit) -> StoredStep:
     )
 
 
+def apply_answer(content: DraftContent, question: Question, answer: Answer) -> DraftContent:
+    """Le brouillon une fois la question répondue. Le poids d'un contenant ou d'une pièce ne s'y écrit pas :
+    le foyer l'apprend, et le brouillon se relit avec."""
+    subject = question.subject
+    match question.kind, answer:
+        case QuestionKind.SERVINGS, ServingsAnswer(servings=servings):
+            return content.model_copy(update={"servings": servings, "servings_origin": ServingsOrigin.SAID})
+        case QuestionKind.CONFIRM_FOOD, FoodAnswer(food_id=food_id):
+            return _changed_line(content, subject, food_id=food_id, confidence=1.0, candidates=[])
+        case QuestionKind.CONTAINER_WEIGHT | QuestionKind.PIECE_WEIGHT, GramsAnswer():
+            return content
+        case QuestionKind.MEASURE_WEIGHT, GramsAnswer(grams=grams):
+            return _changed_line(content, subject, quantity=grams, unit="g")
+        case QuestionKind.QUANTITY, QuantityAnswer(quantity=quantity, unit=unit):
+            return _changed_line(content, subject, quantity=quantity, unit=unit)
+        case QuestionKind.QUANTITY, NotCountedAnswer():
+            return _changed_line(content, subject, counted=False)
+        case QuestionKind.DURATION, MinutesAnswer(minutes=minutes):
+            return _changed_step(content, subject, minutes=minutes, time_origin=TimeOrigin.SAID)
+        case QuestionKind.VERIFY_STEP, KeepStepAnswer():
+            return _changed_step(content, subject, verified=True)
+    raise WRONG_ANSWER
+
+
+def _changed_line(content: DraftContent, line_id: UUID | None, **changes: object) -> DraftContent:
+    lines = [line.model_copy(update=changes) if line.id == line_id else line for line in content.ingredients]
+    return content.model_copy(update={"ingredients": lines})
+
+
+def _changed_step(content: DraftContent, step_id: UUID | None, **changes: object) -> DraftContent:
+    steps = [step.model_copy(update=changes) if step.id == step_id else step for step in content.steps]
+    return content.model_copy(update={"steps": steps})
+
+
+async def _teach(cursor: Curseur, content: DraftContent, question: Question, answer: Answer) -> None:
+    """Ce que la réponse apprend au foyer, pour ne plus le lui demander (spec § 4.4)."""
+    line = next((line for line in content.ingredients if line.id == question.subject), None)
+    parameters: tuple[object, ...]
+    match question.kind, answer, line:
+        case QuestionKind.CONFIRM_FOOD, FoodAnswer(food_id=food_id), StoredIngredient(name=str(name)):
+            query, parameters = CHOOSE_FOOD, (name, food_id)
+        case QuestionKind.CONFIRM_FOOD, FoodAnswer(food_id=food_id), _:
+            await cursor.execute(FOOD_EXISTS, (food_id,))
+            known = await cursor.fetchone()
+            if known is None or not known["known"]:
+                raise UNKNOWN_FOOD
+            return
+        case QuestionKind.CONTAINER_WEIGHT, GramsAnswer(grams=grams), StoredIngredient(
+            food_id=food_id, unit=unit
+        ):
+            container = container_of(unit)
+            assert container is not None  # noqa: S101  # la question ne se pose que pour un contenant
+            query, parameters = LEARN_CONTAINER, (food_id, container.value, grams)
+        case QuestionKind.PIECE_WEIGHT, GramsAnswer(grams=grams), StoredIngredient(food_id=food_id):
+            query, parameters = LEARN_UNIT_WEIGHT, (food_id, grams)
+        case _:
+            return
+    result = await _result(cursor, query, parameters)
+    match result["status"]:
+        case "ok":
+            return
+        case "aliment_introuvable":
+            raise UNKNOWN_FOOD
+        case "parametre_invalide" if query == CHOOSE_FOOD:
+            # Un mot que `nom_comparable` vide, ou trop long pour être rangé : le choix vaut pour sa ligne.
+            return
+    msg = f"Statut inattendu de la base : {result['status']}."
+    raise RuntimeError(msg)
+
+
 async def _row(cursor: Curseur, draft: UUID) -> Mapping[str, Any] | None:
     await cursor.execute(DRAFT, (draft,))
     return await cursor.fetchone()
@@ -447,13 +537,16 @@ async def _open(cursor: Curseur, draft: UUID) -> int:
     raise RuntimeError(msg)
 
 
-async def _write(cursor: Curseur, draft: UUID, version: int, content: DraftContent) -> int:
+async def _write(
+    cursor: Curseur, draft: UUID, version: int, content: DraftContent, *, stale: Probleme | None = None
+) -> int:
+    """`stale` : le refus d'une version périmée, quand la personne n'a pas donné de version à tenir."""
     result = await _result(cursor, WRITE, (draft, version, Jsonb(content.model_dump(mode="json"))))
     match result["status"]:
         case "ok":
             return int(result["version"])
         case "version_perimee":
-            raise _stale(result["version"])
+            raise _stale(result["version"]) if stale is None else stale
         case "transition_refusee":
             _refuse_unless_ready(result["state"])
         case "brouillon_introuvable":
@@ -523,3 +616,38 @@ async def put_recipe_draft(
     written = await _write(cursor, draft_id, version, content)
     response.headers["ETag"] = etag_de_version(written)
     return DraftVersion(id=draft_id, version=written)
+
+
+@router.post(
+    "/{id}/answers",
+    operation_id="answer_recipe_draft",
+    summary="Répondre à la première question d'un brouillon",
+    description=(
+        "Répond à la question en tête de `questions`, nommée par son `id` ; une autre, ou une question qui "
+        "a changé entre-temps : `409 question_changee`, et rien n'est écrit. La réponse est un code de la "
+        "forme de la question (`422 reponse_invalide` sinon). Le poids d'un contenant ou d'une pièce, et "
+        "l'aliment choisi pour un mot, valent ensuite pour tout le foyer : ils ne sont plus demandés. Rend "
+        "la version du brouillon, inchangée si seul le foyer a appris ; le brouillon se relit par `GET`."
+    ),
+    response_model=DraftVersion,
+    responses={200: ECRITE, **reponses_erreur(400, 403, 404, 409, 422)},
+)
+async def answer_recipe_draft(
+    response: Response, member: PersonneDuFoyer, draft_id: DraftId, body: DraftAnswer
+) -> DraftVersion:
+    cursor = member.personne.curseur
+    row = await _row(cursor, draft_id)
+    if row is None:
+        raise INTROUVABLE
+    _refuse_unless_ready(row["state"])
+    content = DraftContent.model_validate(row["content"])
+    asked = _assess(content, await _references(cursor, member.foyer, content)).questions
+    if not asked or asked[0].id != body.question_id:
+        raise CHANGED
+    answered = apply_answer(content, asked[0], body.answer)
+    await _teach(cursor, content, asked[0], body.answer)
+    version: int = row["version"]
+    if answered != content:
+        version = await _write(cursor, draft_id, version, answered, stale=CHANGED)
+    response.headers["ETag"] = etag_de_version(version)
+    return DraftVersion(id=draft_id, version=version)

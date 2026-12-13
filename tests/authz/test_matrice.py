@@ -3107,6 +3107,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/recipe-drafts/{id}/answers"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/answers",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"question_id": "servings", "answer": {"kind": "servings", "servings": 4}},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
         _equipage_par_defaut,

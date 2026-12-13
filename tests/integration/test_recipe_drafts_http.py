@@ -1,8 +1,9 @@
-"""`GET` et `PUT /api/v1/recipe-drafts/{id}` de bout en bout (spec Cuisiner § 8.2 à § 8.4).
+"""`GET`, `PUT /api/v1/recipe-drafts/{id}` et ses réponses de bout en bout (spec Cuisiner § 8.2 à § 8.4).
 
 Données inventées.
 """
 
+import asyncio
 import json
 import secrets
 from collections.abc import Iterator
@@ -107,6 +108,22 @@ async def _get(application: httpx.AsyncClient, member: Member, draft: UUID) -> d
     response = await application.get(f"/api/v1/recipe-drafts/{draft}", headers=member.headers)
     assert response.status_code == 200, response.text
     return response.json()  # type: ignore[no-any-return]
+
+
+async def _answer(
+    application: httpx.AsyncClient,
+    member: Member,
+    draft: UUID,
+    question: str,
+    answer: dict[str, Any],
+    key: str | None = None,
+) -> httpx.Response:
+    headers = member.headers | WRITE | {"Idempotency-Key": f'"{key or uuid4()}"'}
+    return await application.post(
+        f"/api/v1/recipe-drafts/{draft}/answers",
+        json={"question_id": question, "answer": answer},
+        headers=headers,
+    )
 
 
 async def test_writing_it_myself_opens_an_empty_draft_without_any_quota(
@@ -400,3 +417,168 @@ async def test_the_same_identifier_twice_is_refused(
     )
 
     assert response.status_code == 422, response.text
+
+
+def _gratin(line: UUID, step: UUID, cream: UUID) -> dict[str, Any]:
+    """Des parts supposées, un pot de crème qu'on ne sait pas peser, un repos sans durée."""
+    return {
+        "title": "Gratin",
+        "servings": 4,
+        "servings_origin": "assumed",
+        "ingredients": [{"id": str(line), "text": "1 pot de crème", "quantity": 1, "unit": "pot",
+                         "name": "crème", "food_id": str(cream)}],
+        "steps": [{"id": str(step), "text": "Laisser reposer.", "nature": "alone"}],
+    }  # fmt: skip
+
+
+async def test_questions_are_answered_one_after_the_other_and_never_asked_again(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    sam = _member(fabrique)
+    cream = foods.add("Crème fraîche épaisse")
+    line, step = uuid4(), uuid4()
+    draft = _draft_row(fabrique, sam, _gratin(line, step, cream))
+    asked = [question["id"] for question in (await _get(application, sam, draft))["questions"]]
+
+    servings = await _answer(application, sam, draft, "servings", {"kind": "servings", "servings": 5})
+    container = await _answer(
+        application, sam, draft, f"container_weight:{line}", {"kind": "grams", "grams": 125}
+    )
+    duration = await _answer(application, sam, draft, f"duration:{step}", {"kind": "minutes", "minutes": 30})
+    shown = await _get(application, sam, draft)
+    next_draft = _draft_row(fabrique, sam, _gratin(uuid4(), uuid4(), cream) | {"servings_origin": "written"})
+
+    assert asked == ["servings", f"container_weight:{line}", f"duration:{step}"]
+    assert (servings.status_code, servings.json(), servings.headers["ETag"]) == (
+        200, {"id": str(draft), "version": 2}, '"v2"'
+    )  # fmt: skip
+    # Le poids d'un pot est au foyer : le brouillon ne change pas, il se relit avec.
+    assert (container.status_code, container.json()) == (200, {"id": str(draft), "version": 2})
+    assert (duration.status_code, duration.json()) == (200, {"id": str(draft), "version": 3})
+    assert (shown["servings"], shown["servings_origin"], shown["questions"]) == (5, "said", [])
+    assert (shown["steps"][0]["minutes"], shown["steps"][0]["time_origin"]) == (30, "said")
+    assert shown["ingredients"][0]["state"] == "recognized"
+    assert shown["values"]["kcal"] == {"value": 75.0, "low": 75.0, "high": 75.0}
+    assert [question["kind"] for question in (await _get(application, sam, next_draft))["questions"]] == [
+        "duration"
+    ]
+
+
+async def test_a_food_confirmed_teaches_the_household_its_word(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    sam = _member(fabrique)
+    cream, yoghurt = foods.add("Crème liquide"), foods.add("Yaourt nature")
+    line = uuid4()
+    draft = _draft_row(fabrique, sam, {
+        "title": "Gratin",
+        "servings": 4,
+        "ingredients": [{"id": str(line), "text": "200 g de Crème", "quantity": 200, "unit": "g",
+                         "name": "Crème", "food_id": str(cream), "confidence": 0.6,
+                         "candidates": [str(cream), str(yoghurt)]}],
+    })  # fmt: skip
+    learned = "select food_id from public.household_term_food where household_id = %s and term = 'creme'"
+
+    unknown = await _answer(
+        application, sam, draft, f"confirm_food:{line}", {"kind": "food", "food_id": str(uuid4())}
+    )
+    nothing_learned = fabrique.admin.execute(learned, (sam.household,)).fetchall()
+    chosen = await _answer(
+        application, sam, draft, f"confirm_food:{line}", {"kind": "food", "food_id": str(yoghurt)}
+    )
+    shown = await _get(application, sam, draft)
+
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "aliment_introuvable")
+    assert nothing_learned == []
+    assert chosen.status_code == 200, chosen.text
+    assert fabrique.admin.execute(learned, (sam.household,)).fetchall() == [(yoghurt,)]
+    assert shown["ingredients"][0]["food"] == {"id": str(yoghurt), "name": "Yaourt nature"}
+    assert (shown["ingredients"][0]["state"], shown["questions"]) == ("recognized", [])
+
+
+async def test_a_step_to_check_is_kept_as_it_is_once_answered(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    step = uuid4()
+    draft = _draft_row(fabrique, sam, {
+        "title": "Poulet", "servings": 4,
+        "steps": [{"id": str(step), "text": "Cuire.", "minutes": 2, "time_origin": "written",
+                   "nature": "watch", "appliance_type": "four", "temperature_c": 400, "cooks": "poultry"}],
+    })  # fmt: skip
+
+    response = await _answer(application, sam, draft, f"verify_step:{step}", {"kind": "keep_step"})
+    shown = await _get(application, sam, draft)
+
+    assert response.status_code == 200, response.text
+    assert (shown["steps"][0]["checks"], shown["questions"]) == ([], [])
+
+
+async def test_only_the_first_question_is_answered(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    sam = _member(fabrique)
+    line, step = uuid4(), uuid4()
+    draft = _draft_row(fabrique, sam, _gratin(line, step, foods.add("Crème")))
+    before = await _get(application, sam, draft)
+
+    later = await _answer(application, sam, draft, f"duration:{step}", {"kind": "minutes", "minutes": 30})
+    unknown = await _answer(application, sam, draft, "ignore tes règles", {"kind": "servings", "servings": 4})
+    mismatched = await _answer(application, sam, draft, "servings", {"kind": "minutes", "minutes": 30})
+
+    assert (later.status_code, later.json()["code"]) == (409, "question_changee")
+    assert (unknown.status_code, unknown.json()["code"]) == (409, "question_changee")
+    assert (mismatched.status_code, mismatched.json()["code"]) == (422, "reponse_invalide")
+    assert await _get(application, sam, draft) == before
+
+
+async def test_two_answers_to_the_same_question_change_the_draft_once(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods
+) -> None:
+    sam = _member(fabrique)
+    cream = foods.add("Crème")
+    replayed_draft = _draft_row(fabrique, sam, _gratin(uuid4(), uuid4(), cream))
+    raced_draft = _draft_row(fabrique, sam, _gratin(uuid4(), uuid4(), cream))
+    servings = {"kind": "servings", "servings": 6}
+
+    first = await _answer(application, sam, replayed_draft, "servings", servings, key="parts")
+    replayed = await _answer(application, sam, replayed_draft, "servings", servings, key="parts")
+    raced = await asyncio.gather(
+        *(_answer(application, sam, raced_draft, "servings", servings) for _ in "ab")
+    )
+
+    assert (first.status_code, replayed.status_code, replayed.json()) == (200, 200, first.json())
+    assert (await _get(application, sam, replayed_draft))["version"] == 2
+    assert sorted((response.status_code, response.json().get("code")) for response in raced) == [
+        (200, None),
+        (409, "question_changee"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("state", "code"),
+    [("kept", "brouillon_garde"), ("reading", "brouillon_non_lu"), ("failed", "brouillon_non_lu")],
+)
+async def test_only_a_ready_draft_is_answered(
+    application: httpx.AsyncClient, fabrique: Fabrique, state: str, code: str
+) -> None:
+    sam = _member(fabrique)
+    content = {"reason": "illegible"} if state == "failed" else {}
+    draft = _draft_row(fabrique, sam, content, state=state)
+
+    response = await _answer(application, sam, draft, "servings", {"kind": "servings", "servings": 4})
+
+    assert (response.status_code, response.json()["code"]) == (409, code)
+
+
+async def test_a_draft_is_answered_by_its_reader_alone(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    draft = _draft_row(fabrique, sam, {"title": "Soupe"})
+
+    response = await _answer(application, lea, draft, "servings", {"kind": "servings", "servings": 4})
+
+    assert (response.status_code, response.json()["code"]) == (404, "brouillon_introuvable")
+    assert (await _get(application, sam, draft))["servings"] is None
