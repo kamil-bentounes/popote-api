@@ -38,11 +38,7 @@ from popote_api.ia.graphes.etat import (
     ThreadState,
     TurnContext,
 )
-from popote_api.ia.graphes.naviguer import (
-    CONFIDENCE_FLOOR,
-    NavigationContext,
-    NavigationState,
-)
+from popote_api.ia.graphes.naviguer import CONFIDENCE_FLOOR, NavigationContext, NavigationState
 from popote_api.ia.outils.ecrans import Catalogue, fold
 from popote_api.ia.routeur import Request, Served, Structurer
 from popote_api.ia.segments import Segment

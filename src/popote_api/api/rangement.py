@@ -50,8 +50,7 @@ from popote_api.schemas.rangement import (
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
-storages_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
 FREEZABLE: Final[LiteralString] = "select id, freezable from public.recipe where id = any(%s)"
 # Les repas encore à servir, de chacun : une case qui a déjà sa barquette n'en attend pas une autre.
@@ -160,7 +159,7 @@ async def get_cooking_storage_preview(
     )
 
 
-@storages_router.post(
+@router.post(
     "/{id}/storages",
     operation_id="post_cooking_storage",
     summary="Tout ranger",
