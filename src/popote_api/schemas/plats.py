@@ -60,6 +60,26 @@ class Freezing(PortionGesture):
     )
 
 
+class Eating(ChosenPortions):
+    id: UUID = Field(
+        description="Créé par le client, l'identifiant de la saisie : le même `id` renvoyé ne mange rien de "
+        "plus ; « Annuler » le désigne (`POST /me/meal-entries/{entry_id}/cancellations`)."
+    )
+    day: date = Field(
+        description="Le jour du repas montré à l'écran : aujourd'hui ou l'un des 7 jours passés (Paris)."
+    )
+    meal: Repas = Field(description="Le repas montré à l'écran, jamais déduit de l'heure.")
+    expired_ok: bool = Field(
+        False,
+        description="« Je l'ai mangée » : des parts à jeter, reconnues mangées sur un repas passé seulement.",
+    )
+    part_fate: PortionFate | None = Field(
+        None,
+        description=f"{FATE_DESCRIPTION} Pour la part prévue à ce repas, si elle n'est pas mangée ; nul : "
+        "elle attend sa réponse (`POST /parts/{portion_id}/fates`).",
+    )
+
+
 class Correction(ChosenPortions):
     """Un changement partiel : seuls les champs donnés changent, et il en faut au moins un."""
 

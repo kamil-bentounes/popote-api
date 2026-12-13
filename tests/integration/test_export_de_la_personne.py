@@ -306,6 +306,15 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "portion_gesture",
         "person_id",
     ): "geste annulable 30 s et purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
+    (
+        "product_finish",
+        "person_id",
+    ): "« Fini » annulable 30 s, purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
+    (
+        "meal_line_stock",
+        "person_id",
+    ): "ce qu'une ligne de repas a pris au stock, rendu à l'annulation et purgé à 8 jours : la ligne est dans"
+    " `meal_extra` ; effacé avec le profil",
 }
 
 
@@ -630,7 +639,21 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     ).fetchone()
     assert saisie is not None
     assert [(r["id"], r["kind"], r["lines"]) for r in sections["meal_entry"]] == [
-        (str(saisie[0]), "addition", [{"extra_id": str(saisie[1]), "estimated": True}])
+        (
+            str(saisie[0]),
+            "addition",
+            [
+                {
+                    "extra_id": str(saisie[1]),
+                    "estimated": True,
+                    "version": 1,
+                    "amount": None,
+                    "unit": None,
+                    "unit_g": None,
+                    "portion_id": None,
+                }
+            ],
+        )
     ]
     assert [(r["name"], r["items"]) for r in sections["habit"]] == [
         (
