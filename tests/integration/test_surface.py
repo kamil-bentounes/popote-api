@@ -724,6 +724,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_couleur_garde()": set(),
     "public.renomme_le_foyer(text, integer)": {"authenticated"},
     "public.regle_la_couleur(uuid, integer)": {"authenticated"},
+    "public.cuisiner_etat()": {"authenticated"},
+    "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_articles_a_prendre(uuid)": set(),
+    "private.cuisiner_barquettes_a_ranger(uuid)": set(),
+    "private.cuisiner_pause_les_oubliees(timestamp with time zone)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
