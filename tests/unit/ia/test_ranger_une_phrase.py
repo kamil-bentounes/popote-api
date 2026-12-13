@@ -11,15 +11,27 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from _commun import CLES_DES_MODELES, reglages
 from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
+from popote_api.ia.config import AiSettings
 from popote_api.ia.graphes.ranger_une_phrase import PhraseReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.prix import ensure_input_within
-from popote_api.ia.routeur import Declined, Outcome, Request, Restart, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import (
+    Declined,
+    Outcome,
+    Request,
+    Restart,
+    Router,
+    Served,
+    Unavailable,
+    UnavailableReason,
+)
 from popote_api.ia.trace import Mode
+from popote_api.main import create_app
 from popote_api.schemas.recapitulatif import RECAP_TEXT_MAX, RecapDraft
 
 QWEN = "groq/qwen/qwen3.8-27b"
@@ -169,3 +181,18 @@ async def test_la_plus_longue_phrase_tient_dans_l_entree_de_la_tache() -> None:
     requete = routeur.requetes[0]
     call = Call(QWEN, requete.system, requete.messages, max_output_tokens=1000, timeout_seconds=10)
     ensure_input_within(call, load_llm_config().tasks["repas_dit"].max_input_tokens)
+
+
+def test_sans_cle_de_modele_ranger_en_une_phrase_n_a_pas_de_lecteur() -> None:
+    app = create_app(reglages("local", ai=AiSettings()))
+
+    assert app.state.stock_recap_reader is None
+
+
+def test_l_instance_lit_la_phrase_de_rangement_par_le_routeur_de_l_assistant() -> None:
+    app = create_app(reglages("local", ai=AiSettings.model_validate(CLES_DES_MODELES)))
+    reader = app.state.stock_recap_reader
+
+    assert isinstance(reader, PhraseReader)
+    assert isinstance(reader.router, Router)
+    assert reader.router is app.state.menu_filter_reader.router
