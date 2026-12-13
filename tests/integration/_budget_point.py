@@ -135,3 +135,13 @@ def lit(duo: Foyers, mois: str, instant: str, personne: UUID | None = None) -> d
 
 def euros(centimes: int) -> dict[str, Any]:
     return {"amount_cents": centimes, "currency": "EUR"}
+
+
+def un_mois_avec_un_reste(duo: Foyers, reste: int, mois: str = NOVEMBRE) -> None:
+    """Les charges fixes passées et des courses qui laissent `reste` centimes sur les 400 € prévus."""
+    courses = duo.admin.execute(
+        "select id from public.budget_charge where household_id = %s and natural_key = 'courses'", (duo.a,)
+    ).fetchone()
+    assert courses is not None
+    passe_les_charges_fixes(duo, mois[:8] + "05")
+    operation(duo, reste - 40000, mois[:8] + "12", genre="post", charge_id=courses[0])

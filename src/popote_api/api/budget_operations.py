@@ -314,10 +314,11 @@ async def liste_les_operations(
     summary="Les étiquettes possibles d'une opération",
     description=(
         "La liste fermée, dans l'ordre de l'écran et selon le sens. Le joint : un débit se range sur un "
-        "poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; "
-        "les deux, « Pas pour le foyer » ou « Autre ». Ton perso : un débit sur un poste ou une charge fixe "
-        "« à moi », ou « Virement vers le joint » ; les deux, « Pas prévu » ou « Autre ». "
-        "`404 operation_introuvable` hors du foyer ; `403 compte_d_un_autre` pour le perso de l'autre."
+        "poste, une charge fixe, le remboursement d'une avance ou la reprise d'une part du reste (au montant "
+        "exact d'une part pas encore reprise) ; un crédit, sur le virement d'une place ; les deux, « Pas "
+        "pour le foyer » ou « Autre ». Ton perso : un débit sur un poste ou une charge fixe « à moi », ou "
+        "« Virement vers le joint » ; les deux, « Pas prévu » ou « Autre ». `404 operation_introuvable` hors "
+        "du foyer ; `403 compte_d_un_autre` pour le perso de l'autre."
     ),
     response_model=ChoixDEtiquettes,
     responses=reponses_erreur(403, 404, 422),
