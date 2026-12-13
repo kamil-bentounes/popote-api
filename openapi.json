@@ -18317,7 +18317,7 @@
         "type": "object"
       },
       "PopoteResting": {
-        "description": "`popote_au_repos` dit quand Popote revient : sans elle, pas de dosage proposé.",
+        "description": "`popote_au_repos` dit quand Popote revient : sans elle, ni dosage proposé ni phrase lue.",
         "properties": {
           "back_at": {
             "anyOf": [
@@ -21501,6 +21501,259 @@
           "code"
         ],
         "title": "ReauthentificationParCode",
+        "type": "object"
+      },
+      "RecapAmount": {
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle : la ligne demande « Combien ? ».",
+            "title": "Quantity"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "title": "RecapAmount",
+        "type": "object"
+      },
+      "RecapDish": {
+        "properties": {
+          "kcal_per_part": {
+            "maximum": 5000.0,
+            "minimum": 0.0,
+            "title": "Kcal Per Part",
+            "type": "integer"
+          },
+          "label": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "parts": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Parts",
+            "type": "integer"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "protein_per_part": {
+            "maximum": 500.0,
+            "minimum": 0.0,
+            "title": "Protein Per Part",
+            "type": "number"
+          },
+          "type": {
+            "const": "dish",
+            "title": "Type",
+            "type": "string"
+          },
+          "values": {
+            "description": "`known` : les valeurs de Nos produits ; `estimated` : celles du modèle.",
+            "enum": [
+              "known",
+              "estimated"
+            ],
+            "title": "Values",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "label",
+          "parts",
+          "place",
+          "kcal_per_part",
+          "protein_per_part",
+          "values"
+        ],
+        "title": "RecapDish",
+        "type": "object"
+      },
+      "RecapProduct": {
+        "properties": {
+          "name": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "pantry"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle : la ligne demande « Combien ? ».",
+            "title": "Quantity"
+          },
+          "type": {
+            "const": "product",
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "values": {
+            "description": "`known` : le produit est dans Nos produits.",
+            "enum": [
+              "known",
+              "none"
+            ],
+            "title": "Values",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "quantity",
+          "unit",
+          "place",
+          "values"
+        ],
+        "title": "RecapProduct",
+        "type": "object"
+      },
+      "RecapStockChange": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapAmount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul : le produit est fini."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StockAmount"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que le stock en dit, jamais le modèle."
+          },
+          "name": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "pantry"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "product_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul : Popote n'a pas trouvé ce produit dans ce lieu.",
+            "title": "Product Id"
+          },
+          "product_version": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Version"
+          },
+          "type": {
+            "const": "stock_change",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "place",
+          "product_id",
+          "product_version",
+          "before",
+          "after"
+        ],
+        "title": "RecapStockChange",
         "type": "object"
       },
       "RecipeItem": {
@@ -26369,6 +26622,81 @@
           "state"
         ],
         "title": "StockDishChoice",
+        "type": "object"
+      },
+      "StockRecap": {
+        "properties": {
+          "items": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "dish": "#/components/schemas/RecapDish",
+                  "product": "#/components/schemas/RecapProduct",
+                  "stock_change": "#/components/schemas/RecapStockChange"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/RecapDish"
+                },
+                {
+                  "$ref": "#/components/schemas/RecapProduct"
+                },
+                {
+                  "$ref": "#/components/schemas/RecapStockChange"
+                }
+              ]
+            },
+            "maxItems": 30,
+            "title": "Items",
+            "type": "array"
+          },
+          "understood": {
+            "description": "Faux : rien n'est reconnu dans la phrase, et `items` est vide.",
+            "title": "Understood",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "`truncated` : la phrase disait plus de 30 choses, seules les premières sont gardées.",
+            "items": {
+              "const": "truncated",
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "understood",
+          "items",
+          "warnings"
+        ],
+        "title": "StockRecap",
+        "type": "object"
+      },
+      "StockRecapRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "Tiré par le client : il désigne la lecture dans la trace de Popote.",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "Ce que la personne a rangé, en 1 à 500 caractères une fois les blancs réduits.",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "StockRecapRequest",
         "type": "object"
       },
       "StopPreview": {
@@ -97640,6 +97968,261 @@
           }
         ],
         "summary": "Ranger un lot : des plats tout prêts, des produits, des changements de stock",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
+    "/api/v1/stock-recaps": {
+      "post": {
+        "description": "Ce que Popote comprend d'une phrase (« j'ai rangé 4 yaourts et il reste 200 g de café ») : des plats tout prêts, des produits et des changements de stock, sans rien écrire. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits, dont un plat prend alors les valeurs) et, pour un changement de stock, quel produit du lieu et ce qu'il en reste (`before`), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? »). Au-delà de 30 lignes, les 30 premières et `truncated`. `id` est tiré par le client ; une même phrase envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la phrase.",
+        "operationId": "create_stock_recap",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockRecapRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockRecap"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PopoteResting"
+                }
+              }
+            },
+            "description": "Popote se repose (`popote_au_repos`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantLimited"
+                }
+              }
+            },
+            "description": "La limite de Popote est atteinte (`limite_assistant`).",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes jusqu'au retour de Popote, quand on le connaît.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ranger : lire une phrase",
         "tags": [
           "frigo"
         ]

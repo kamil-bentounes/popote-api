@@ -1011,6 +1011,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_jour(date)": {"authenticated"},
     "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
     "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
+    # 0464 (W18b) : « Ranger » en une phrase, avant et après la lecture du modèle.
+    "public.popote_disponible_pour_moi()": {"authenticated"},
+    "public.rapproche_un_rangement(text[])": {"authenticated"},
     # Régler une chose : le morceau d'écran rendu (0239), les règlements par les gestes du frigo (0459).
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
     "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},

@@ -139,6 +139,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     Sans transaction de la session, la réponse ne se garde pas : l'idempotence vient de l'effet.
     `POST /budget/bank-readings` (« Actualiser ») en est : l'`id` tiré par le client rejoue sa lecture, une
     `Idempotency-Key` envoyée est ignorée ; il est dans la liste blanche du garde.
+    `POST /stock-recaps` (« Ranger » en une phrase) aussi : il n'écrit rien, et la lecture du modèle, de quelques
+    secondes, tient sous l'échéance de la requête.
   - **Hors champ** : les `POST` sans session (connexion, acceptation d'invitation) n'ont pas de personne à qui
     rattacher une clé ; leur jeton à usage unique les protège du double envoi. Les effets longs (appel au modèle)
     sont des travaux asynchrones (§ 3.7) dont le `POST` de création est court, donc idempotent comme ci-dessus.
@@ -558,6 +560,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   products: [{product_id, label, place, unit, before, after}]}]}`, `outcome` : `followed`, `untouched` quand l'unité ne se
   convertit pas, `none` sans produit compté), nul au rejeu. Un produit vidé quitte le stock ; l'annulation de la saisie
   rend ce qu'elle a pris, en recréant un produit vidé.
+- **« Ranger » en une phrase** (plan Semaine et Frigo, W18b, S10 ; `api/recapitulatif.py`) : `POST /api/v1/stock-recaps`
+  (`{id, text}`, 1 à 500 caractères, une ligne) rend `200` et le récapitulatif (`schemas/recapitulatif.py`), sans rien écrire.
+  Le modèle (`app.state.stock_recap_reader`, le graphe `ia/graphes/ranger_une_phrase.py`) ne rend qu'un brouillon
+  fermé ; le serveur décide de « connu » et du stock d'avant (`public.rapproche_un_rangement`, 0464, le foyer seul).
+  `RouteSansTransaction` : la disponibilité de Popote et les prénoms à masquer (`public.popote_disponible_pour_moi`,
+  0465) puis le rapprochement sont deux transactions courtes, la lecture n'en tient aucune. `403 aucun_foyer`,
+  `409 popote_au_repos` (avec `back_at`), `429 limite_assistant` (avec `back_at` et `Retry-After`, arrondi à la
+  seconde au-dessus) quand le routeur dit sa limite atteinte, `503 lecture_indisponible` sans lecteur, en panne, ou
+  quand il n'a pas pu lire. Sans `Idempotency-Key` (liste blanche du garde) : rien n'est écrit, et rejouer relit la phrase.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,
