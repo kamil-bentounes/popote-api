@@ -149,6 +149,14 @@ class Kitchen:
             (household, food),
         )
 
+    def price(self, household: UUID, food: UUID, euros_per_kg: float) -> None:
+        self._admin.execute(
+            "insert into public.household_price"
+            " (household_id, label, food_id, unit, avg_price_eur, last_price_eur, last_seen_at)"
+            " values (%s, 'test', %s, 'kg', %s, %s, now() - interval '1 day')",
+            (household, food, euros_per_kg, euros_per_kg),
+        )
+
     def like(self, member: Member, recipe: UUID) -> None:
         self._admin.execute(
             "insert into public.recipe_preference (household_id, recipe_id, kind, set_by)"
@@ -262,6 +270,26 @@ async def test_ten_servings_make_a_menu_of_ten_with_a_reason_from_the_closed_lis
     assert menu["summary"] == {"servings": 10, "minutes_two": None, "estimate_cents": None}
     assert menu["reduced_to"] is None
     assert menu["allergy_notice"] == "unknown"
+
+
+async def test_the_summary_estimates_what_the_menu_shown_makes_the_household_buy(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    recipe = kitchen.recipe(member.household)
+    rice = kitchen.food("Riz")
+    kitchen.ingredient(recipe, 0, rice, 200)
+    kitchen.price(member.household, rice, 2.4)
+    session = kitchen.session(member.household, servings=3)
+
+    menu = await _menu(application, member, session)
+
+    assert [(item["recipe_id"], item["servings"]) for item in menu["menu"]] == [(str(recipe), 3)]
+    assert menu["summary"]["estimate_cents"] == 36  # 150 g de riz à 2,40 € le kilo
+
+    kitchen.ingredient(recipe, 1, kitchen.food("Oignon"), 100)  # sans prix connu
+
+    assert (await _menu(application, member, session))["summary"]["estimate_cents"] is None
 
 
 async def test_a_recipe_written_without_a_title_is_offered_without_one(

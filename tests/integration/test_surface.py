@@ -1077,6 +1077,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_repartit(jsonb, jsonb, jsonb, jsonb, jsonb, jsonb)": set(),
     "private.cuisiner_liste(uuid)": set(),
     "private.cuisiner_estimation(uuid, jsonb)": set(),
+    "private.cuisiner_estimation_du_menu(uuid, uuid, jsonb)": set(),
+    "public.cuisiner_estime_un_menu(uuid, text)": {"authenticated"},
     "private.cuisiner_quantite_prise(jsonb)": set(),
     "private.cuisiner_devine_l_article(text)": set(),
     "private.cuisiner_cle_d_un_libelle(text)": set(),
