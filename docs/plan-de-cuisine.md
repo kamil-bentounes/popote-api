@@ -177,14 +177,41 @@ et la borne de l'instance sans fusion peut dépasser le plan.
 
 - `fingerprint.fingerprint(instance)` est la version du plan : les 16 premiers octets, en hexadécimal, du
   SHA-256 du JSON canonique (clés triées, séparateurs fixes) de `PLAN_ALGO_VERSION` et de toute l'instance :
-  étapes à l'échelle, liens, dépendances, rangs des cuisiniers, appareils et places, écart d'enchaînement.
-  Un cuisinier y est un rang : aucun prénom, aucun identifiant de personne.
+  étapes à l'échelle, liens, dépendances, rangs des cuisiniers, appareils et places, écart d'enchaînement,
+  épingles d'un recalcul. Un cuisinier y est un rang : aucun prénom, aucun identifiant de personne. Une
+  instance sans épingle n'en écrit pas la clé : les versions d'avant les épingles restent les mêmes.
 - `PLAN_ALGO_VERSION` augmente quand la recherche change : les mêmes entrées ne rendent plus le même plan.
   Un test épingle la version d'une instance : la changer est une décision.
 - `fingerprint.inputs_hash(version, base_version)` sont les entrées d'un calcul : la version voulue et celle
   du plan d'où part un recalcul (nulle pour un premier plan). Mêmes entrées et même plan de départ, même plan.
 - `fingerprint.plan_seed(session_id, inputs_hash)` est la graine de la recherche : les 8 premiers octets du
   SHA-256 de la session et des entrées. Jamais `hash()`, qui change d'un processus à l'autre.
+
+## Le recalcul en cours de cuisine
+
+`replan.compute_replan(inputs)` replanifie ce qui reste quand la cuisine s'écarte du plan (tâche S13). Ses
+entrées sont les étapes pas encore finies, telles que le plan courant les a posées (l'instantané de chaque
+étape porte ses places et le lien qui la tient à la précédente, `link`), et pour celles en cours les minutes
+qui leur restent :
+
+- une étape en cours, tenue par un cuisinier encore là (ou par personne, une étape « sans toi »), devient une
+  **épingle** : elle commence à l'instant 0, avec ce cuisinier, pour ce qui lui reste. Le générateur pose
+  d'abord les groupes qui en tiennent une, ne lui essaie que ce début et ce cuisinier, même quand le plan est
+  réservé à un seul cuisinier ; `validate` refuse un plan qui la déplace (`Rule.PIN`) ; elle ne fusionne
+  pas. Une étape en cours dont le cuisinier est parti repart de zéro chez un autre ;
+- un lien ou une dépendance vers une étape finie tombe ; une étape en cours qui attend encore une étape pas
+  finie contredit les entrées (`entree_invalide`) ;
+- les étapes restantes n'ont plus d'aliment ni de geste : la fusion s'est jouée au premier plan ;
+- la version est l'empreinte de ce qui reste, la graine sort aussi de la version du plan d'où il part, et le
+  plan courant est le `previous` de la recherche : à fin égale, elle garde le plan qui change le moins de
+  cartes ;
+- aucun plan (un appareil devenu indisponible, des épingles qui se gênent) : `sans_plan`, et la cuisine garde
+  son plan.
+
+Ce qui le met en file (migration 0400) : une étape finie à plus de 5 minutes de son plan, une étape passée ou
+ratée, un départ, une arrivée, une panne, la reprise après une pause, « + 5 min » qui finit une cuisson à plus
+de 5 minutes de son plan, une recette retirée en cuisine. Un seul attend par session ; rien n'est mis en file
+en pause, la reprise en met un. L'écran qui relit sa cuisine le lance ; `pg_cron` le reprend sinon.
 
 ## Ce que le plan dit
 
@@ -217,12 +244,19 @@ bout :
    calcul est libre (`min(2, cœurs)`) : un travail qui attend sa place n'use ni bail ni essai, et son foyer
    n'a aucun travail en cours.
 2. `cuisiner_lit_les_entrees` rend le menu, les cuisiniers présents et les appareils, en une transaction.
+   Chaque étape porte aussi `household_minutes` (0398), la durée apprise ou dite du foyer pour les parts
+   écrites : le calcul la met à l'échelle à la place de la durée écrite.
 3. `computation.compute_within(inputs, JOB_MAX_S)` tourne dans un processus à part (`spawn`) : la boucle
    d'événements continue de répondre. `compute` lit les entrées, met à l'échelle, contrôle la taille, puis
    cherche avec la graine de la session ; il rend les dix clés que la pose attend. Le bail est renouvelé
    toutes les `RENEW_EVERY_S` (30 s) pendant le calcul.
 4. `cuisiner_pose_le_plan` pose le plan ; si les entrées ont changé pendant le calcul, le travail est
    `superseded` et rien n'est posé.
+
+Le temps d'un menu proposé (« 1 h 50 à deux », 0402) suit le même chemin dans un travail `preview` : ses
+entrées sont le menu proposé (`menu_hash`), avec les cuisiniers et les appareils de la session, sinon de la
+dernière, sinon du foyer (`private.cuisiner_entrees_d_un_apercu`) ; la pose garde `finish_min` dans
+`preview_minutes`, sans toucher à la session.
 
 Un échec connu abandonne le travail avec son code (`cuisiner_abandonne_le_travail`) : `trop_gros` au-delà de
 `MAX_PLAN_STEPS`, `entree_invalide` pour une recette disparue, une durée ou une nature manquante, un appareil
