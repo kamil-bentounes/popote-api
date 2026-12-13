@@ -673,6 +673,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_limite()": {"authenticated"},
     "private.ia_etat_de_popote(uuid, timestamptz)": set(),
     "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
+    # Le reste du jour du maillon qui sert en mode réduit (0328, I17e) : lu par l'API sous la personne.
+    "public.ia_reste_du_maillon(text, text)": {"authenticated"},
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},

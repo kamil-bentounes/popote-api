@@ -467,7 +467,18 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   est déjà dit et ajoute « Je n'ai pas fini de chercher : demande-moi de continuer. » ; un outil de trop
   n'est pas lancé.
 - **Les issues** : `ok`, `limite_du_tour`, `quota` (le routeur dit `limite`), `refus_modele`, `panne` (aucun
-  maillon) ; chacune a sa phrase, ajoutée à ce qui est déjà dit.
+  maillon) ; chacune a sa phrase, ajoutée à ce qui est déjà dit. Celle de `quota` dit le repos et son heure de
+  retour (`back_at`), lue de P9.
+- **Le mode réduit** (I17e, `ia/mode_reduit.py`, migration 0328) : quand le maillon qui répond est réduit, la
+  réponse commence par « Je suis en mode réduit. Je réponds avec un autre modèle (*nom*) ; il me reste *n*
+  réponses d'ici *heure*. Retour à la normale *heure*. ». Le nom est le `label` du fournisseur et le modèle,
+  lus de `llm-config.yaml`, jamais écrits dans le code. Le reste et son heure viennent des compteurs du maillon
+  servi (`public.ia_reste_du_maillon(tâche, maillon)` : les pires cas de la tâche que ses fenêtres d'un jour, et
+  celles de son palier, tiennent encore, consommé et réservé compris ; la fin de la plus contraignante, à
+  l'heure du fournisseur) ; la cause et le retour à la normale, de `ia_limite()`. Sans fenêtre d'un jour, la
+  phrase du reste se tait. La fin (`fin`) porte les mêmes valeurs : `served_by`, `reduced_reason`,
+  `remaining_today`, `back_at`. Un maillon `equivalent` sert en `normal`, sans bandeau. Les heures se disent à
+  Paris.
 - **Les prompts** (`prompts/<graphe>/<nom>.v<N>.md`) ne changent jamais une fois fusionnés : `prompts.lock`
   garde l'empreinte SHA-256 de chacun, et `tests/unit/ia/test_prompts.py` échoue sur un fichier modifié ou
   absent du verrou. Un changement est un nouveau fichier `v<N+1>`.
@@ -540,7 +551,7 @@ l'assistant, rendu en `text/event-stream`.
   maillons ne se comptent pas. Le cycle de vie publie donc `llm-config.yaml` en tâche de fond (30 s au plus) ;
   un échec se dit au journal sans empêcher l'API de démarrer.
 - **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
-  encore au graphe ; `remaining_today`, `served_by` et `reduced_reason` viennent avec I17e.
+  encore au graphe.
 
 ## Les alertes
 
