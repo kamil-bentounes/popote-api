@@ -125,7 +125,9 @@ language sql stable set search_path = '' as $$
       'connected', exists (select 1 from branches b where b.granted_by = p_personne),
       'to_sort', (select count(*) from private.budget_ops_perso_de(p_foyer, p_personne) o
                    where o.state in ('proposed', 'to_tell') and not public.budget_attend_le_credit(o.link_state, o.op_date)),
-      'read_state', private.budget_fraicheur((select min(b.last_ok_read_at) from branches b where b.granted_by = p_personne),
+      -- Un compte jamais lu est le moins récent de tous : un autre, lu ce matin, ne le cache pas.
+      'read_state', private.budget_fraicheur((select b.last_ok_read_at from branches b where b.granted_by = p_personne
+                                               order by b.last_ok_read_at nulls first limit 1),
                                              public.maintenant())),
     'partner', jsonb_build_object('connected', exists (select 1 from branches b where b.granted_by is distinct from p_personne))) $$;
 
