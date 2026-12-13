@@ -69,6 +69,18 @@ tools:
     graphs: [repondre]
     rows: 1
     tokens: 100
+  # Ne fait que proposer : le récapitulatif vient du serveur, et la personne le valide d'un toucher (spec Foyer
+  # § 9.4). Les actions T81 et T84 restent `reserve` : leur écriture n'est pas un outil du modèle.
+  proposer_reglage:
+    description: >-
+      Propose à la personne qui parle de changer l'un de ses propres réglages : ses objectifs, un sujet de
+      notifications, les repas à remplir ou sa couleur. N'écrit rien : l'appli lui montre le changement, et
+      elle seule le valide. Rien d'autre ne se règle ainsi (le nom du foyer, les appareils, le mail, la
+      banque, les objectifs de l'autre) : pour ceux-là, propose leur écran.
+    level: N
+    graphs: [repondre]
+    rows: 1
+    tokens: 100
 
 actions:
   - {id: T1, level: L, status: actif, tool: lire_ma_journee, label: "Lire le repas du moment"}

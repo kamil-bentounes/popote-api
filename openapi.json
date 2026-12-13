@@ -2064,7 +2064,8 @@
               "recapitulatif",
               "navigation",
               "fait",
-              "dosage"
+              "dosage",
+              "reglage"
             ],
             "title": "Kind",
             "type": "string"
@@ -2078,7 +2079,9 @@
                   "part_plus_disponible",
                   "aucun_plat_prevu",
                   "part_non_eligible",
-                  "repas_deja_note"
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
                 ],
                 "type": "string"
               },
@@ -2086,7 +2089,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
             "title": "Recompose Reason"
           },
           "state": {
@@ -24802,6 +24805,8 @@
           "/foyer/retirer/$id",
           "/reglages/objectifs",
           "/reglages/notifications",
+          "/reglages/foyer",
+          "/reglages/cuisine",
           "/reglages/aide/bug"
         ],
         "title": "ScreenId",
@@ -101591,7 +101596,7 @@
     },
     "/api/v1/threads/{id}/blocks/{block_id}/validations": {
       "post": {
-        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau.",
+        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `reglage` applique le réglage (« C'est réglé. ») ; s'il a changé depuis le bloc (`409 reglage_change`), ou si la couleur vient d'être prise (`409 couleur_prise`), rien ne s'écrit et le bloc se recompose de même.",
         "operationId": "validate_thread_block",
         "parameters": [
           {
@@ -101712,7 +101717,7 @@
                 }
               }
             },
-            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`) ou le repas a changé (`moment_change`) : avec le bloc.",
+            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas ou le réglage a changé (`moment_change`, `reglage_change`), ou la couleur vient d'être prise (`couleur_prise`) : avec le bloc.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

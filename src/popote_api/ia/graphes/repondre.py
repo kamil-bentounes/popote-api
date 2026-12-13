@@ -2,11 +2,13 @@
 
 `appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
-ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et la proposition
-d'écran du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas
-sur sa docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
+ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
+du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
+docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
 transaction courte, et rend leurs résultats en un seul message ; `valider_proposition` finit le tour sur
-l'écran qu'un message ne fait que proposer.
+l'écran qu'un message ne fait que proposer. Un réglage proposé, ou la phrase que le serveur écrit à sa place
+(une question, une couleur prise), finit le tour dès l'outil : la réponse est un bloc `reglage` à valider
+d'un toucher, ou cette phrase, jamais la prose du modèle.
 
 L'aiguillage dit le niveau : `directe` part sur la chaîne du modèle léger, `outils` sur celle du fort. Le
 léger qui demande un outil, ou à qui deux nombres sont retirés, laisse le tour au fort, qui repart de son
@@ -33,7 +35,9 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
+from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext, plain_text
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
@@ -62,7 +66,7 @@ TASKS: Final[Mapping[Difficulty, str]] = {"directe": "repondre_directe", "outils
 CALL_MODEL: Final = "appeler_modele"
 RUN_TOOLS: Final = "executer_outils"
 VALIDATE_PROPOSAL: Final = "valider_proposition"
-PROPOSAL: Final = "proposer_navigation"
+PROPOSALS: Final = frozenset({"proposer_navigation", "proposer_reglage"})
 MAX_MODEL_CALLS: Final = 4
 MAX_TOOL_CALLS: Final = 6
 # Un nombre retiré au léger peut être une erreur de lecture ; deux disent qu'il invente : le fort reprend.
@@ -127,6 +131,9 @@ class AnswerState(TypedDict, total=False):
     withdrawn: int
     correcting: bool
     destination: Destination | None
+    # Le réglage proposé, ou la phrase écrite par le serveur : l'un ou l'autre est la réponse.
+    setting: SettingContent | None
+    reply: str | None
     # Le mode du dernier appel au modèle, sa tâche et son maillon ; `back_at` : le retour d'un maillon quand
     # la chaîne est au repos.
     mode: AnswerMode
@@ -211,6 +218,7 @@ def build_answer_branch(
     branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel. Servie en mode réduit, la réponse
     le dit d'abord, avec ce que `read_reduced` lit des compteurs."""
     system = PROMPT_PATH.read_text(encoding="utf-8")
+    blocks = DatabaseBlocks(base)
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
 
@@ -227,7 +235,7 @@ def build_answer_branch(
         withdrawn = state.get("withdrawn", 0) + guard.withdrawn
         light = state["task"] == TASKS["directe"]
         if light and (
-            withdrawn >= ESCALATION_WITHDRAWALS or any(call.name != PROPOSAL for call in requested)
+            withdrawn >= ESCALATION_WITHDRAWALS or any(call.name not in PROPOSALS for call in requested)
         ):
             # Le fort repart du début du tour : rien du léger ne reste, la personne n'a qu'une réponse.
             return {
@@ -239,6 +247,8 @@ def build_answer_branch(
                 "withdrawn": 0,
                 "correcting": False,
                 "destination": None,
+                "setting": None,
+                "reply": None,
             }
         if state.get("correcting"):
             # Une reprise qui demande un outil ou invente encore ne remplace rien : la réponse reste filtrée.
@@ -308,6 +318,8 @@ def build_answer_branch(
                     "said": "",
                     "withdrawn": 0,
                     "destination": None,
+                    "setting": None,
+                    "reply": None,
                 }
             case Declined():
                 return {"model_calls": model_calls, "issue": "refus_modele"}
@@ -340,11 +352,14 @@ def build_answer_branch(
         destinations = [outcome.destination for outcome in outcomes if outcome.destination is not None]
         if destinations:
             update["destination"] = destinations[-1]
+        for outcome in outcomes:
+            if outcome.setting is not None or outcome.reply is not None:
+                update |= {"setting": outcome.setting, "reply": outcome.reply, "issue": "ok"}
         return update
 
     async def validate_proposal(state: AnswerState, runtime: Runtime[AnswerContext]) -> AnswerState:
-        """Le message ne fait que proposer un écran : le serveur le valide, et le tour finit sans rappeler le
-        modèle ; refusé, le refus retourne au modèle, qui l'explique."""
+        """Le message ne fait que proposer un écran ou un réglage : le serveur le valide, et le tour finit
+        sans rappeler le modèle ; refusé, le refus retourne au modèle, qui l'explique."""
         update = await run_tools(state, runtime)
         if "issue" not in update and "destination" in update:
             update["issue"] = "ok"
@@ -355,7 +370,7 @@ def build_answer_branch(
             return END
         if state.get("correcting") or not state["exchanges"]:
             return CALL_MODEL
-        if all(call.name == PROPOSAL for call in _requested(state)):
+        if all(call.name in PROPOSALS for call in _requested(state)):
             return VALIDATE_PROPOSAL
         return RUN_TOOLS
 
@@ -399,7 +414,9 @@ def build_answer_branch(
         )
         issue = result["issue"]
         assert issue is not None  # noqa: S101  # chaque fin du graphe pose son issue
-        destination = result.get("destination")
+        setting, server_reply = result.get("setting"), result.get("reply")
+        # Un réglage, ou la phrase du serveur, est toute la réponse : ni la prose du modèle, ni un écran.
+        destination = result.get("destination") if setting is None and server_reply is None else None
         action = (
             None
             if destination is None
@@ -416,9 +433,16 @@ def build_answer_branch(
             )
         else:
             closing = _CLOSINGS[issue]
-        segments = _segments(said, closing, destination)
+        update: ThreadState = {}
+        if setting is not None:
+            update["pending_block"] = await blocks.create_setting(turn, setting)
+            segments = list(setting.summary)
+        elif server_reply is not None:
+            segments = [Segment(t="txt", v=pseudonyms.unmask(server_reply))]
+        else:
+            segments = _segments(said, closing, destination)
         if mode != "reduced":
-            return {
+            return update | {
                 "answer": Answer(
                     segments=segments,
                     action=action,
@@ -431,7 +455,7 @@ def build_answer_branch(
             }
         reduced = await read_reduced(turn.person, result["served_task"], result["served_link"])
         notice = announcement(reduced, turn.started_at) + (" " if segments else "")
-        return {
+        return update | {
             "answer": Answer(
                 segments=merge([Segment(t="txt", v=notice), *segments]),
                 action=action,

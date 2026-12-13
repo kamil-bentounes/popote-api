@@ -206,20 +206,22 @@ RecomposeReason = Literal[
     "aucun_plat_prevu",
     "part_non_eligible",
     "repas_deja_note",
+    "reglage_change",
+    "couleur_prise",
 ]
 
 
 class Block(Sortie):
     id: UUID
     version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
-    kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
+    kind: Literal["recapitulatif", "navigation", "fait", "dosage", "reglage"]
     day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
     expires_at: datetime
     state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
     can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
     recompose_reason: RecomposeReason | None = Field(
-        description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
-        "bloc ne se valide pas d'ici là. `null` sinon."
+        description="Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le "
+        "serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon."
     )
     content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
 

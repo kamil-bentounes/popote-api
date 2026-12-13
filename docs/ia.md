@@ -374,7 +374,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
   session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
   `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
-  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  un `fait` par `ia_enregistre_le_fait`, un `reglage` par `applique_un_reglage` (0542), une `navigation` sans
+  rien. Le bloc ne passe `valide`, avec la réponse
   de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
   changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
   rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
@@ -515,10 +516,11 @@ repas avant la validation.
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un réglage
+proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre qu'une proposition, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -544,8 +546,8 @@ repas avant la validation.
   délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
-- **Les outils** : ceux que le registre donne à `repondre`, des lectures et `proposer_navigation`, aucun
-  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+- **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
+  `proposer_reglage`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -875,6 +877,15 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   les paramètres qui tiennent (`settle_params`). Un écran `sensitive` (supprimer son compte, partir, retirer
   l'autre membre, la banque) n'est pas dans son schéma : l'assistant ne le propose jamais, on y va en le
   demandant (graphe `naviguer`).
+- **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
+  parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
+  (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
+  réglage (`ia_recapitule_un_reglage`, 0542) et écrit le récapitulatif par un gabarit (`ia/gabarits_reglage.py`) ;
+  le tour finit sans rappeler le modèle, sur un bloc `reglage` en attente, ou sur la phrase du serveur qui le
+  remplace (quel sujet de notifications, une couleur déjà prise, un réglage déjà en place). La prose du modèle
+  et un écran proposé plus tôt dans le tour tombent. Le bloc ne s'applique qu'au toucher de validation (« oui »
+  écrit n'est qu'un message) : « C'est réglé. » ; s'il a changé depuis (`409 reglage_change`) ou si la couleur
+  vient d'être prise (`409 couleur_prise`), il se recompose sans modèle.
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les

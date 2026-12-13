@@ -169,6 +169,19 @@ screens:
     synonyms: [alertes, rappels, notifs]
     intents: [je reçois trop de rappels]
 
+  # Ce qui ne se règle pas en parlant (spec Foyer § 9.4) : l'assistant en propose l'écran.
+  - id: /reglages/foyer
+    title: Réglages du foyer
+    summary: Le nom du foyer, la couleur de chacun, l'invitation et le départ.
+    synonyms: [nom du foyer, couleurs du foyer]
+    intents: [je veux renommer le foyer]
+
+  - id: /reglages/cuisine
+    title: Réglages de la cuisine
+    summary: Les appareils de la cuisine, où ranger les aliments, et ce que Popote a retenu.
+    synonyms: [mes appareils, four, autocuiseur, rangement des aliments]
+    intents: [j'ai un nouvel appareil]
+
   # Le chemin du plan Foyer (G14 à G16). Une demande qui parle d'un bug n'est jamais envoyée à un modèle
   # (spec Foyer § 10.1).
   - id: /reglages/aide/bug

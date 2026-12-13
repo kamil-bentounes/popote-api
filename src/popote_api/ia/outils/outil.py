@@ -15,6 +15,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from popote_api.ia.charge import Projection, Provenance, TurnAliases
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.infra.db import Base
 
@@ -55,8 +56,13 @@ class Destination:
 
 @dataclass(frozen=True, slots=True)
 class Outcome:
+    """`content` : ce que le modèle lit. Ce qui finit le tour sans lui : un écran proposé (`destination`), un
+    réglage à valider (`setting`), ou une phrase écrite par le serveur (`reply`)."""
+
     content: str
     destination: Destination | None = None
+    setting: SettingContent | None = None
+    reply: str | None = None
 
 
 class Refusal(Projection):

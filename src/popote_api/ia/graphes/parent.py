@@ -103,7 +103,8 @@ MAX_EARLIER_MESSAGES: Final = 24
 MEMBER: Final = "un membre du foyer"
 FALLBACK: Final[Route] = "repondre"
 ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
-    "repondre": "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes",
+    "repondre": "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ou un de "
+    "ses réglages (objectifs, notifications, repas à remplir, couleur)",
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
 }
@@ -202,8 +203,11 @@ def _appended(state: ThreadState, messages: list[ThreadMessage]) -> ThreadState:
 
 
 def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
-    """Ce que la validation a écrit, dit par un gabarit : « Tout est noté. », combien de choses, et ce qui
-    reste de la journée quand le repas est d'aujourd'hui et qu'un objectif est posé."""
+    """Ce que la validation a écrit, dit par un gabarit : « C'est réglé. » pour un réglage ; pour un repas,
+    « Tout est noté. », combien de choses, et ce qui reste de la journée quand le repas est d'aujourd'hui et
+    qu'un objectif est posé."""
+    if "reglage" in effect:
+        return [Segment(t="gras", v="C'est réglé.")]
     segments = [Segment(t="gras", v="Tout est noté.")]
     match effect.get("lines"):
         case list(lines) if len(lines) > 1:

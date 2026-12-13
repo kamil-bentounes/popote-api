@@ -26,4 +26,6 @@ class ScreenId(StrEnum):
     FOYER_RETIRER_ID = "/foyer/retirer/$id"
     REGLAGES_OBJECTIFS = "/reglages/objectifs"
     REGLAGES_NOTIFICATIONS = "/reglages/notifications"
+    REGLAGES_FOYER = "/reglages/foyer"
+    REGLAGES_CUISINE = "/reglages/cuisine"
     REGLAGES_AIDE_BUG = "/reglages/aide/bug"

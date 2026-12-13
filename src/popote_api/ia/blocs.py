@@ -2,9 +2,9 @@
 
 Un bloc vit dans `ia_bloc` (0317), un seul en attente par fil : le nouveau remplace l'ancien. Sa charge est
 écrite par le serveur, jamais par le client, et la validation (`public.ia_valide_le_bloc`, I13b) la relit
-pour écrire : la cible et les lignes qui s'écrivent sont celles que la personne a vues. Les fonctions qui
-font bouger un bloc sont réservées à `popote_api` (`base.connexion()`), avec la personne et le foyer de la
-session ; le résultat d'une validation se lit sous la RLS de la personne.
+pour écrire : la cible et les lignes qui s'écrivent, ou le réglage (`gabarits_reglage.py`), sont ceux que la
+personne a vus. Les fonctions qui font bouger un bloc sont réservées à `popote_api` (`base.connexion()`), avec
+la personne et le foyer de la session ; le résultat d'une validation se lit sous la RLS de la personne.
 """
 
 from collections.abc import Mapping
@@ -16,6 +16,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
 from popote_api.infra.db import Base
 
@@ -127,10 +128,18 @@ class DatabaseBlocks:
 
     async def create(self, turn: TurnContext, recap: MealRecap) -> BlockRef:
         """Un bloc `recapitulatif` en attente, à la version 1 ; celui qui attendait est abandonné."""
-        content = recap.model_dump(mode="json")
-        parameters = (turn.household, turn.person, turn.thread, turn.token, "recapitulatif", Jsonb(content))
+        return await self._create(turn, "recapitulatif", recap)
+
+    async def create_setting(self, turn: TurnContext, setting: SettingContent) -> BlockRef:
+        """Un bloc `reglage` en attente, à la version 1 ; celui qui attendait est abandonné."""
+        return await self._create(turn, "reglage", setting)
+
+    async def _create(self, turn: TurnContext, kind: str, content: MealRecap | SettingContent) -> BlockRef:
+        parameters = (turn.household, turn.person, turn.thread, turn.token, kind)
         async with self.base.connexion() as cursor:
-            await cursor.execute(CREATE, (*parameters, recap.can_validate))
+            await cursor.execute(
+                CREATE, (*parameters, Jsonb(content.model_dump(mode="json")), content.can_validate)
+            )
             row = await cursor.fetchone()
         block: Mapping[str, Any] | None = None if row is None else row["bloc"]
         if block is None:
@@ -138,11 +147,18 @@ class DatabaseBlocks:
         return BlockRef(id=str(block["id"]), version=block["version"])
 
     async def modify(
-        self, *, household: UUID, person: UUID, thread: UUID, block: UUID, version: int, recap: MealRecap
+        self,
+        *,
+        household: UUID,
+        person: UUID,
+        thread: UUID,
+        block: UUID,
+        version: int,
+        content: MealRecap | SettingContent,
     ) -> Modified:
-        """Le récapitulatif `recap` en version suivante de `block`, s'il est encore à cette `version`."""
-        content = Jsonb(recap.model_dump(mode="json"))
-        parameters = (household, person, thread, block, version, content, recap.can_validate)
+        """La charge `content` en version suivante de `block`, s'il est encore à cette `version`."""
+        charge = Jsonb(content.model_dump(mode="json"))
+        parameters = (household, person, thread, block, version, charge, content.can_validate)
         async with self.base.connexion() as cursor:
             await cursor.execute(MODIFY, parameters)
             row = await cursor.fetchone()
