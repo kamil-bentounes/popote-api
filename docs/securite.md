@@ -568,6 +568,9 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
   (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
   recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
+- D'un ticket lu ne restent que libellés, quantités et prix (`domain/receipt.py`) : la validation de la
+  lecture retire numéros de carte (masqués compris), de fidélité, codes-barres et toute suite de 8 chiffres,
+  avant que le cache ne la garde ou qu'une route ne la rende (`docs/ia.md`, « Lire un ticket »).
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
   sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
@@ -2657,6 +2660,13 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
 - **L'arrêt** : `public.cuisiner_arrete_la_session` est réservée à `popote_api` (la route calcule la carte du placard) ; elle revérifie sous verrou les recettes à demander et à débiter, et arrête les minuteurs, dont les rappels encore en file passent à `dropped`. Ordre des verrous : foyer, personne, session, étapes, lignes du placard (`AGENTS.md`).
 - **Les rappels** : voir § 4.27. Un départ de la cuisine ne touche aucun minuteur (critère 16) : les rappels déjà en file sonnent encore chez celui qui est parti, textes constants sans nom de plat ni chiffre.
 - **Prénom d'un invité** : le `display_name` d'un cuisinier sans compte n'est rendu qu'à la personne qui l'a ajouté.
+- **La phrase du menu** (S6c2, `ia/graphes/filtres_du_menu.py`) : le modèle ne reçoit que la phrase, comme une donnée encadrée (`delimit` : une balise
+  qu'elle porte ne referme pas le bloc), les prénoms du foyer remplacés par un marqueur puis rendus dans les noms d'aliments, et les codes du
+  catalogue des appareils ; ni objectif, ni montant, ni recette, ni identifiant. Il n'a aucun outil et ne rend qu'une sortie fermée ; le serveur
+  n'en garde que ce que `menu_filters.understand` reconnaît (énumération, catalogue, aliments des recettes proposables, durée bornée) : un filtre
+  injecté ou inventé est ignoré. Une phrase qui nomme une allergie, un régime de soin ou de croyance part en classe D5 (lexique de la garde des
+  faits) : jamais à un palier qui entraîne sur les données. La lecture se fait hors de toute transaction (`RouteSansTransaction`) et après la vérification du foyer et
+  de la session : une demande d'un autre foyer ou d'une session lancée ne coûte rien du quota de Popote.
 
 ### 4.67 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
 
@@ -2675,3 +2685,16 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
 - **Preuves** : `tests/integration/test_ia_semaine_frigo.py` parcourt tout le JSON lu par Sam (aucun prénom de Léa,
   aucune clé `kcal`, `goal`, `gauge`, `target` ni `first_name`, aucune case de Léa qui ne soit prévue), y compris la
   semaine rendue par un bloc ; `tests/integration/test_surface.py` fixe les droits.
+### 4.68 Le monde Cuisiner : ce qui part avec une personne, ce que la nuit efface (voie Cuisiner C10, migration 0385)
+
+- **Le départ** : `quitte_le_foyer` (0185) supprime le profil, et les clés étrangères font le reste. Les brouillons de
+  lecture (`recipe_draft.person_id`, `on delete cascade`) partent avec lui : sept jours au plus, ils ne s'archivent pas.
+  Chaque trace laissée au foyer (qui a créé la session ou ajouté un cuisinier, le cuisinier lui-même, un geste, une ligne
+  cochée ou ajoutée, une opération rattachée ou refusée) passe à nul (`on delete set null`) ; la ligne reste au foyer et
+  sort avec lui (F10). Un cuisinier parti garde sa place, `present = false` et `departed_at` posés par le déclencheur de
+  `cook_session_cook`. Le garde-fou de l'export (`test_export_de_la_personne.py`) échoue sur une colonne neuve qui
+  désigne une personne sans y être classée. Preuve : `tests/db/depart-cuisiner.test.ts`.
+- **La conservation** : `private.cuisiner_purge_la_cuisine()` retire chaque nuit les gestes et les minuteurs de plus de
+  90 jours et les sessions finies depuis plus de 2 ans (une session en cours n'est jamais retirée, si vieille soit-elle).
+  Une barquette n'est jamais effacée : `portion.cook_session_id` passe à nul. Exécutable par aucun rôle de l'application,
+  seul `pg_cron` l'appelle ; elle rend et journalise des nombres, jamais un contenu.

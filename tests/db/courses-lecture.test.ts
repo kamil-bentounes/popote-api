@@ -1,6 +1,7 @@
 /**
  * Ce que la migration 0373 doit tenir : `private.cuisiner_estimation`, ce que coûtera la liste d'après les derniers
- * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2). Chaque cas
+ * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2), qui dit
+ * depuis 0382 qui a ajouté une ligne à la main, et depuis 0383 l'âge du dernier prix (`rayons.test.ts`). Chaque cas
  * joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -214,18 +215,21 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         aisle: 'dry_savory',
         lines: [{
           line_key: `food:${rice}`, name: 'Riz', state: 'to_buy', to_buy: [{ amount: 200, unit: 'g' }],
-          at_home: [{ amount: 100, unit: 'g' }], at_home_unknown: false, taken: null, checked_by: null,
-          needs: [{ session_id: session, amount: 300, unit: 'g' }], for: forRisotto, recurring: false, version: 0,
+          at_home: [{ amount: 100, unit: 'g' }], at_home_unknown: false, taken: null, checked_by: null, added_by: null,
+          needs: [{ session_id: session, amount: 300, unit: 'g' }], for: forRisotto, recurring: false,
+          last_price_age_days: 1, version: 0,
         }],
       }],
       at_home: [{
         line_key: `food:${onion}`, name: 'Oignon', state: 'at_home', to_buy: [], at_home: [{ amount: 5, unit: 'piece' }],
-        at_home_unknown: false, taken: null, checked_by: null, needs: [{ session_id: session, amount: 3, unit: 'piece' }],
-        for: forRisotto, recurring: false, version: 0,
+        at_home_unknown: false, taken: null, checked_by: null, added_by: null,
+        needs: [{ session_id: session, amount: 3, unit: 'piece' }], for: forRisotto, recurring: false,
+        last_price_age_days: null, version: 0,
       }],
       counts: { done: 0, total: 1 },
       estimate_cents: 48,
       checked_by: {},
+      added_by: {},
       last_aisle_of_other: null,
     })
   }))
@@ -285,6 +289,18 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
     expect(list.estimate_cents).toBe(72)
   }))
 
+  it('dit qui a ajouté une ligne à la main (0382)', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    await menu('Riz blanc', [{ food: rice, qty: 300, unit: 'g' }])
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, label, aisle, detached, added_by)
+       values ($1, 'label:essuie-tout', 'Essuie-tout', 'cleaning', true, $2)`, [sam.householdId, lea])
+    const list = await readAs(sam.userId)
+    expect(list.aisles.map((aisle: { lines: { name: string; added_by: string | null }[] }) =>
+      aisle.lines.map(line => [line.name, line.added_by]))).toEqual([[['Riz', null]], [['Essuie-tout', lea]]])
+    expect(list.added_by).toEqual({ [lea]: { name: 'Léa' } })
+  }))
+
   it('un aliment ajouté à la main sans quantité retire l’estimation', rolledBack(async () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
     const milk = await addFood(owner, 'Lait', null, 'produits laitiers et assimilés')
@@ -310,7 +326,7 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
     const rice = await addFood(owner, 'Riz', null, CEREALS)
     await menu('Riz blanc', [{ food: rice, qty: 300, unit: 'g' }])
     expect(await readAs(neighbour.userId)).toEqual({
-      aisles: [], at_home: [], counts: { done: 0, total: 0 }, estimate_cents: null, checked_by: {},
+      aisles: [], at_home: [], counts: { done: 0, total: 0 }, estimate_cents: null, checked_by: {}, added_by: {},
       last_aisle_of_other: null,
     })
   }))

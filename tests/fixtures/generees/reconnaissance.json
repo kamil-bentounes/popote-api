@@ -1,0 +1,1022 @@
+[
+ {
+  "ecrit": "farine",
+  "code": "9436",
+  "confiance": 1
+ },
+ {
+  "ecrit": "de la farine",
+  "code": "9436",
+  "confiance": 1
+ },
+ {
+  "ecrit": "farine de blé",
+  "code": "9435",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "farine complète",
+  "code": "9550",
+  "confiance": 0.675
+ },
+ {
+  "ecrit": "sucre",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sucre glace",
+  "code": "31017",
+  "confiance": 0.675
+ },
+ {
+  "ecrit": "sucre roux",
+  "code": "31017",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cassonade",
+  "code": "31017",
+  "confiance": 1
+ },
+ {
+  "ecrit": "beurre",
+  "code": "16400",
+  "confiance": 1
+ },
+ {
+  "ecrit": "beurre doux",
+  "code": "16400",
+  "confiance": 1
+ },
+ {
+  "ecrit": "beurre demi-sel",
+  "code": "16402",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "beurre fondu",
+  "code": "16403",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "huile",
+  "code": "17270",
+  "confiance": 1
+ },
+ {
+  "ecrit": "huile d'olive",
+  "code": "17270",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "huile de tournesol",
+  "code": "17440",
+  "confiance": 1
+ },
+ {
+  "ecrit": "œuf",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "oeufs",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "jaunes d’œufs",
+  "code": "22002",
+  "confiance": 0.747
+ },
+ {
+  "ecrit": "blanc d'oeuf",
+  "code": "22001",
+  "confiance": 0.747
+ },
+ {
+  "ecrit": "lait",
+  "code": "19023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lait demi-écrémé",
+  "code": "19041",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lait de coco",
+  "code": "18041",
+  "confiance": 1
+ },
+ {
+  "ecrit": "crème",
+  "code": "19415",
+  "confiance": 1
+ },
+ {
+  "ecrit": "crème fraîche",
+  "code": "19415",
+  "confiance": 0.756
+ },
+ {
+  "ecrit": "crème liquide",
+  "code": "19415",
+  "confiance": 0.957
+ },
+ {
+  "ecrit": "fromage blanc",
+  "code": "19501",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fromage frais",
+  "code": "19501",
+  "confiance": 1
+ },
+ {
+  "ecrit": "yaourt",
+  "code": "19600",
+  "confiance": 1
+ },
+ {
+  "ecrit": "yaourt grec",
+  "code": "19593",
+  "confiance": 0.54
+ },
+ {
+  "ecrit": "parmesan",
+  "code": "12120",
+  "confiance": 1
+ },
+ {
+  "ecrit": "gruyère",
+  "code": "12115",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "emmental",
+  "code": "12115",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "mozzarella",
+  "code": "19590",
+  "confiance": 0.472
+ },
+ {
+  "ecrit": "feta",
+  "code": "12066",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "chèvre",
+  "code": "19200",
+  "confiance": 0.667
+ },
+ {
+  "ecrit": "riz",
+  "code": "9104",
+  "confiance": 0.787
+ },
+ {
+  "ecrit": "riz basmati",
+  "code": "9119",
+  "confiance": 1
+ },
+ {
+  "ecrit": "riz au lait",
+  "code": "39212",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pâtes",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "spaghetti",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "semoule",
+  "code": "9610",
+  "confiance": 0.675
+ },
+ {
+  "ecrit": "quinoa",
+  "code": "9340",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lentilles",
+  "code": "20505",
+  "confiance": 0.551
+ },
+ {
+  "ecrit": "lentilles corail",
+  "code": "20535",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pois chiches",
+  "code": "20516",
+  "confiance": 1
+ },
+ {
+  "ecrit": "haricots rouges",
+  "code": "20525",
+  "confiance": 1
+ },
+ {
+  "ecrit": "haricots verts",
+  "code": "20061",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomate",
+  "code": "20047",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomates",
+  "code": "20047",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomates cerises",
+  "code": "20172",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tomates séchées",
+  "code": "20189",
+  "confiance": 1
+ },
+ {
+  "ecrit": "coulis de tomates",
+  "code": "20260",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "concentré de tomates",
+  "code": "20047",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "oignon",
+  "code": "20034",
+  "confiance": 1
+ },
+ {
+  "ecrit": "oignons rouges",
+  "code": "20238",
+  "confiance": 1
+ },
+ {
+  "ecrit": "échalote",
+  "code": "20097",
+  "confiance": 1
+ },
+ {
+  "ecrit": "ail",
+  "code": "11000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "gousse d’ail",
+  "code": "11000",
+  "confiance": 0.667
+ },
+ {
+  "ecrit": "carotte",
+  "code": "20009",
+  "confiance": 1
+ },
+ {
+  "ecrit": "carottes",
+  "code": "20009",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poireaux",
+  "code": "20039",
+  "confiance": 1
+ },
+ {
+  "ecrit": "courgette",
+  "code": "20020",
+  "confiance": 1
+ },
+ {
+  "ecrit": "aubergine",
+  "code": "20053",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivron rouge",
+  "code": "20087",
+  "confiance": 1
+ },
+ {
+  "ecrit": "champignons de Paris",
+  "code": "20056",
+  "confiance": 1
+ },
+ {
+  "ecrit": "épinards",
+  "code": "20059",
+  "confiance": 1
+ },
+ {
+  "ecrit": "brocoli",
+  "code": "20057",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chou-fleur",
+  "code": "20016",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pomme de terre",
+  "code": "4008",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "pommes de terre",
+  "code": "4008",
+  "confiance": 1
+ },
+ {
+  "ecrit": "patate douce",
+  "code": "4101",
+  "confiance": 1
+ },
+ {
+  "ecrit": "potimarron",
+  "code": "20139",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "butternut",
+  "code": "20139",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "concombre",
+  "code": "20210",
+  "confiance": 1
+ },
+ {
+  "ecrit": "avocat",
+  "code": "13004",
+  "confiance": 1
+ },
+ {
+  "ecrit": "citron",
+  "code": "13009",
+  "confiance": 1
+ },
+ {
+  "ecrit": "jus de citron",
+  "code": "2007",
+  "confiance": 1
+ },
+ {
+  "ecrit": "orange",
+  "code": "13034",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pomme",
+  "code": "13111",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poire",
+  "code": "13107",
+  "confiance": 1
+ },
+ {
+  "ecrit": "banane",
+  "code": "13005",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fraises",
+  "code": "13014",
+  "confiance": 1
+ },
+ {
+  "ecrit": "framboises",
+  "code": "13015",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chocolat",
+  "code": "31005",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "chocolat noir",
+  "code": "31005",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "cacao",
+  "code": "18100",
+  "confiance": 0.608
+ },
+ {
+  "ecrit": "levure chimique",
+  "code": "11046",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "levure de boulanger",
+  "code": "11010",
+  "confiance": 1
+ },
+ {
+  "ecrit": "maïzena",
+  "code": "9510",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fécule de maïs",
+  "code": "9510",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel fin",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "gros sel",
+  "code": "11083",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fleur de sel",
+  "code": "11083",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poivre",
+  "code": "11015",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "un peu de sel",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "paprika",
+  "code": "11049",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cumin",
+  "code": "11042",
+  "confiance": 1
+ },
+ {
+  "ecrit": "curry",
+  "code": "11005",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cannelle",
+  "code": "11025",
+  "confiance": 1
+ },
+ {
+  "ecrit": "muscade",
+  "code": "11048",
+  "confiance": 0.667
+ },
+ {
+  "ecrit": "persil",
+  "code": "11014",
+  "confiance": 1
+ },
+ {
+  "ecrit": "basilic",
+  "code": "11033",
+  "confiance": 1
+ },
+ {
+  "ecrit": "coriandre",
+  "code": "11026",
+  "confiance": 1
+ },
+ {
+  "ecrit": "thym",
+  "code": "11070",
+  "confiance": 1
+ },
+ {
+  "ecrit": "laurier",
+  "code": "11053",
+  "confiance": 1
+ },
+ {
+  "ecrit": "menthe",
+  "code": "11027",
+  "confiance": 1
+ },
+ {
+  "ecrit": "ciboulette",
+  "code": "11003",
+  "confiance": 0.667
+ },
+ {
+  "ecrit": "eau",
+  "code": "18066",
+  "confiance": 1
+ },
+ {
+  "ecrit": "eau froide",
+  "code": "18066",
+  "confiance": 1
+ },
+ {
+  "ecrit": "eau tiède",
+  "code": "18066",
+  "confiance": 1
+ },
+ {
+  "ecrit": "bouillon de volaille",
+  "code": "11174",
+  "confiance": 0.81
+ },
+ {
+  "ecrit": "vin blanc",
+  "code": "5215",
+  "confiance": 1
+ },
+ {
+  "ecrit": "vinaigre balsamique",
+  "code": "11091",
+  "confiance": 1
+ },
+ {
+  "ecrit": "moutarde",
+  "code": "11013",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sauce soja",
+  "code": "11104",
+  "confiance": 1
+ },
+ {
+  "ecrit": "miel",
+  "code": "31008",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sirop d’érable",
+  "code": "31034",
+  "confiance": 1
+ },
+ {
+  "ecrit": "poulet",
+  "code": "36017",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "blanc de poulet",
+  "code": "36017",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "cuisses de poulet",
+  "code": "36024",
+  "confiance": 0.747
+ },
+ {
+  "ecrit": "bœuf haché",
+  "code": "6250",
+  "confiance": 1
+ },
+ {
+  "ecrit": "steak haché",
+  "code": "28927",
+  "confiance": 0.5
+ },
+ {
+  "ecrit": "porc",
+  "code": "28104",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lardons",
+  "code": "16530",
+  "confiance": 0.675
+ },
+ {
+  "ecrit": "jambon",
+  "code": "28900",
+  "confiance": 0.907
+ },
+ {
+  "ecrit": "dés de jambon",
+  "code": "28900",
+  "confiance": 0.907
+ },
+ {
+  "ecrit": "saumon",
+  "code": "26161",
+  "confiance": 1
+ },
+ {
+  "ecrit": "thon",
+  "code": "26053",
+  "confiance": 1
+ },
+ {
+  "ecrit": "cabillaud",
+  "code": "26043",
+  "confiance": 1
+ },
+ {
+  "ecrit": "crevettes",
+  "code": "10021",
+  "confiance": 1
+ },
+ {
+  "ecrit": "amandes en poudre",
+  "code": "15000",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "noisettes",
+  "code": "15004",
+  "confiance": 1
+ },
+ {
+  "ecrit": "noix",
+  "code": "15023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pignons de pin",
+  "code": "15025",
+  "confiance": 1
+ },
+ {
+  "ecrit": "raisins secs",
+  "code": "13046",
+  "confiance": 1
+ },
+ {
+  "ecrit": "graines de sésame",
+  "code": "15010",
+  "confiance": 0.747
+ },
+ {
+  "ecrit": "tofu",
+  "code": "20904",
+  "confiance": 0.81
+ },
+ {
+  "ecrit": "pâte feuilletée",
+  "code": "23420",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pâte brisée",
+  "code": "23410",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pain",
+  "code": "7000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chapelure",
+  "code": "7500",
+  "confiance": 1
+ },
+ {
+  "ecrit": "ŒUFS",
+  "code": "22000",
+  "confiance": 1
+ },
+ {
+  "ecrit": "OIGNONS bio",
+  "code": "20034",
+  "confiance": 1
+ },
+ {
+  "ecrit": "quelques feuilles de menthe",
+  "code": "11027",
+  "confiance": 0.667
+ },
+ {
+  "ecrit": "zblorg",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "xyzzy quelque chose",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "ustensile",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "de la",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "   ",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "123",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ecrit": "maizena",
+  "code": "9510",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fecule de mais",
+  "code": "9510",
+  "confiance": 1
+ },
+ {
+  "ecrit": "vergeoise",
+  "code": "31017",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme fraiche",
+  "code": "19415",
+  "confiance": 0.756
+ },
+ {
+  "ecrit": "gruyere",
+  "code": "12115",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "filet de poulet",
+  "code": "36017",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "escalope de poulet",
+  "code": "36017",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "pates",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "pate",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "tagliatelles",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "penne",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "macaroni",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sucre en poudre",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme",
+  "code": "19415",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme liquide",
+  "code": "19415",
+  "confiance": 0.957
+ },
+ {
+  "ecrit": "yaourt nature",
+  "code": "19600",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lentille",
+  "code": "20505",
+  "confiance": 0.551
+ },
+ {
+  "ecrit": "coulis de tomate",
+  "code": "20260",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "concentre de tomates",
+  "code": "20047",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "eau chaude",
+  "code": "18066",
+  "confiance": 1
+ },
+ {
+  "ecrit": "eau tiede",
+  "code": "18066",
+  "confiance": 1
+ },
+ {
+  "ecrit": "soja sauce",
+  "code": "11104",
+  "confiance": 1
+ },
+ {
+  "ecrit": "des de jambon",
+  "code": "28900",
+  "confiance": 0.907
+ },
+ {
+  "ecrit": "sauce tomate",
+  "code": "20260",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "eau de fleur d oranger",
+  "code": "18044",
+  "confiance": 0.583
+ },
+ {
+  "ecrit": "amidon de mais",
+  "code": "9510",
+  "confiance": 1
+ },
+ {
+  "ecrit": "courge butternut",
+  "code": "20139",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "courge potimarron",
+  "code": "20139",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "creme fraiche epaisse",
+  "code": "19415",
+  "confiance": 0.756
+ },
+ {
+  "ecrit": "poulet filet sans peau cru",
+  "code": "36017",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "lard fume",
+  "code": "16530",
+  "confiance": 0.675
+ },
+ {
+  "ecrit": "pomme de terre chair ferme",
+  "code": "4008",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "beurre 82 mg doux",
+  "code": "16400",
+  "confiance": 1
+ },
+ {
+  "ecrit": "farine de ble tendre froment t55",
+  "code": "9436",
+  "confiance": 1
+ },
+ {
+  "ecrit": "riz blanc cuit non sale",
+  "code": "9104",
+  "confiance": 0.787
+ },
+ {
+  "ecrit": "pates seches standard crues",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sucre blanc",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme de lait 30 mg epaisse",
+  "code": "19415",
+  "confiance": 1
+ },
+ {
+  "ecrit": "creme de lait 30 mg liquide",
+  "code": "19415",
+  "confiance": 0.957
+ },
+ {
+  "ecrit": "fromage blanc aliment moyen",
+  "code": "19501",
+  "confiance": 1
+ },
+ {
+  "ecrit": "yaourt lait fermente ou specialite laitiere nature",
+  "code": "19600",
+  "confiance": 1
+ },
+ {
+  "ecrit": "jambon cuit superieur",
+  "code": "28900",
+  "confiance": 0.907
+ },
+ {
+  "ecrit": "lentille bouillie cuite eau",
+  "code": "20505",
+  "confiance": 0.551
+ },
+ {
+  "ecrit": "chocolat noir croquer tablette",
+  "code": "31005",
+  "confiance": 0.837
+ },
+ {
+  "ecrit": "tomate coulis appertise puree",
+  "code": "20260",
+  "confiance": 0.734
+ },
+ {
+  "ecrit": "tomate concentre",
+  "code": "20047",
+  "confiance": 0.9
+ },
+ {
+  "ecrit": "huile olive vierge extra",
+  "code": "17270",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel blanc alimentaire iode non fluore",
+  "code": "11058",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sel marin gris non iode non fluore",
+  "code": "11083",
+  "confiance": 1
+ },
+ {
+  "ecrit": "eau du robinet",
+  "code": "18066",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sauce soja preemballee",
+  "code": "11104",
+  "confiance": 1
+ },
+ {
+  "ecrit": "lait entier uht",
+  "code": "19023",
+  "confiance": 1
+ }
+]
