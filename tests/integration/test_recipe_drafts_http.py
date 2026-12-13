@@ -582,3 +582,245 @@ async def test_a_draft_is_answered_by_its_reader_alone(
 
     assert (response.status_code, response.json()["code"]) == (404, "brouillon_introuvable")
     assert (await _get(application, sam, draft))["servings"] is None
+
+
+class Keeper:
+    """Garde des brouillons par la route ; les recettes gardées sont retirées à la fin (aucune clé étrangère
+    de la recette vers le foyer : la fabrique ne les emporte pas)."""
+
+    def __init__(self, application: httpx.AsyncClient, fabrique: Fabrique) -> None:
+        self._application, self._admin = application, fabrique.admin
+        self._drafts: list[UUID] = []
+
+    async def keep(
+        self,
+        member: Member,
+        draft: UUID,
+        version: int | None = 1,
+        *,
+        force: bool = False,
+        key: str | None = None,
+    ) -> httpx.Response:
+        self._drafts.append(draft)
+        headers = member.headers | WRITE | {"Idempotency-Key": f'"{key or uuid4()}"'}
+        if version is not None:
+            headers |= {"If-Match": f'"v{version}"'}
+        return await self._application.post(
+            f"/api/v1/recipe-drafts/{draft}/keeps", json={"force": force}, headers=headers
+        )
+
+    def clean(self) -> None:
+        self._admin.execute(
+            "delete from public.recipe where id in"
+            " (select kept_recipe_id from public.recipe_draft where id = any(%s))",
+            (self._drafts,),
+        )
+
+
+@pytest.fixture
+def keeper(application: httpx.AsyncClient, fabrique: Fabrique) -> Iterator[Keeper]:
+    built = Keeper(application, fabrique)
+    yield built
+    built.clean()
+
+
+def _complete(cream: UUID) -> dict[str, Any]:
+    """Tout y est : les parts écrites, 200 g de crème reconnue, deux étapes chronométrées."""
+    return {
+        "title": "Gratin",
+        "servings": 4,
+        "ingredients": [
+            {"id": str(uuid4()), "text": "200 g de crème", "quantity": 200, "unit": "g",
+             "food_id": str(cream)},
+            {"id": str(uuid4()), "text": "Sel", "counted": False},
+        ],
+        "steps": [
+            {"id": str(uuid4()), "text": "Mélanger.", "nature": "hands", "minutes": 5,
+             "time_origin": "written"},
+            {"id": str(uuid4()), "text": "Enfourner.", "nature": "alone", "minutes": 30,
+             "time_origin": "estimated", "appliance_type": "four", "temperature_c": 180},
+        ],
+    }  # fmt: skip
+
+
+async def test_a_kept_draft_becomes_the_household_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    cream = foods.add("Crème fraîche")
+    draft = _draft_row(fabrique, sam, _complete(cream))
+    before = await _get(application, sam, draft)
+
+    response = await keeper.keep(sam, draft)
+    recipe = response.json()["recipe_id"]
+    sheet = await application.get(f"/api/v1/recipes/{recipe}", headers=lea.headers)
+    stored = fabrique.admin.execute(
+        "select origin, visibility, plannable from public.recipe where id = %s", (recipe,)
+    ).fetchone()
+
+    assert response.status_code == 201, response.text
+    assert response.headers["Location"] == f"/api/v1/recipes/{recipe}"
+    assert stored == ("manuelle", "privee", True)
+    assert sheet.status_code == 200, sheet.text
+    shown = sheet.json()
+    assert (shown["title"], shown["servings"], shown["servings_origin"]) == ("Gratin", 4, "written")
+    assert [(line["text"], line["state"], line["food"]) for line in shown["ingredients"]] == [
+        ("200 g de crème", "recognized", {"id": str(cream), "name": "Crème fraîche"}),
+        ("Sel", "seasoning", None),
+    ]
+    assert [
+        (step["text"], step["nature"], step["minutes"], step["time_origin"]) for step in shown["steps"]
+    ] == [
+        ("Mélanger.", "hands", 5, "written"),
+        ("Enfourner.", "alone", 30, "estimated"),
+    ]
+    assert shown["values"]["kcal"] == before["values"]["kcal"]
+    assert await _get(application, sam, draft) == {
+        "id": str(draft), "version": 2, "source": "text", "state": "kept", "recipe_id": recipe,
+    }  # fmt: skip
+
+
+async def test_keeping_twice_gives_one_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    cream = foods.add("Crème")
+    pressed_twice = _draft_row(fabrique, sam, _complete(cream))
+    two_phones = _draft_row(fabrique, sam, _complete(cream))
+
+    first = await keeper.keep(sam, pressed_twice, key="garder")
+    replayed = await keeper.keep(sam, pressed_twice, key="garder")
+    other_key = await keeper.keep(sam, pressed_twice, version=1)
+    raced = await asyncio.gather(*(keeper.keep(sam, two_phones) for _ in "ab"))
+    count = fabrique.admin.execute(
+        "select count(*) from public.recipe where owner_household_id = %s", (sam.household,)
+    ).fetchone()
+
+    assert (first.status_code, replayed.status_code, replayed.json()) == (201, 201, first.json())
+    assert (other_key.status_code, other_key.json()) == (200, first.json())
+    assert sorted(response.status_code for response in raced) == [200, 201]
+    assert raced[0].json() == raced[1].json()
+    assert count == (2,)
+
+
+async def test_a_stale_or_missing_version_keeps_nothing(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _complete(foods.add("Crème")))
+    fabrique.admin.execute("update public.recipe_draft set version = 3 where id = %s", (draft,))
+
+    stale = await keeper.keep(sam, draft, version=2)
+    missing = await keeper.keep(sam, draft, version=None)
+
+    assert (stale.status_code, stale.json()["code"], stale.headers["ETag"]) == (
+        412, "precondition_echouee", '"v3"'
+    )  # fmt: skip
+    assert (missing.status_code, missing.json()["code"]) == (428, "precondition_requise")
+    assert (await _get(application, sam, draft))["state"] == "ready"
+
+
+async def test_an_incomplete_draft_is_not_kept(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _complete(foods.add("Crème")) | {"title": None})
+
+    response = await keeper.keep(sam, draft, force=True)
+
+    assert (response.status_code, response.json()["code"]) == (409, "brouillon_incomplet")
+    assert (await _get(application, sam, draft))["state"] == "ready"
+
+
+async def test_questions_left_are_kept_only_anyway_and_stay_marked(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _gratin(uuid4(), uuid4(), foods.add("Crème")))
+
+    refused = await keeper.keep(sam, draft)
+    kept = await keeper.keep(sam, draft, force=True)
+    sheet = await application.get(f"/api/v1/recipes/{kept.json()['recipe_id']}", headers=sam.headers)
+    stored = fabrique.admin.execute(
+        "select r.plannable, n.recipe_id from public.recipe r"
+        " left join public.recipe_nutrition n on n.recipe_id = r.id where r.id = %s",
+        (kept.json()["recipe_id"],),
+    ).fetchone()
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "questions_restantes")
+    assert kept.status_code == 201, kept.text
+    shown = sheet.json()
+    assert (shown["servings_origin"], shown["ingredients"][0]["state"], shown["steps"][0]["minutes"]) == (
+        "assumed", "how_much", None
+    )  # fmt: skip
+    assert shown["values"] is None
+    assert stored == (False, None)
+
+
+async def test_an_invented_step_to_verify_is_never_kept(
+    application: httpx.AsyncClient, fabrique: Fabrique, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    content = {
+        "title": "Poulet", "servings": 4,
+        "steps": [{"id": str(uuid4()), "text": "Cuire.", "minutes": 2, "time_origin": "estimated",
+                   "nature": "watch", "appliance_type": "four", "temperature_c": 180, "cooks": "poultry"}],
+    }  # fmt: skip
+    invented = _draft_row(fabrique, sam, content, source="invented")
+    read = _draft_row(fabrique, sam, content)
+
+    refused = await keeper.keep(sam, invented, force=True)
+    kept = await keeper.keep(sam, read, force=True)
+    origin = fabrique.admin.execute(
+        "select origin from public.recipe where id = %s", (kept.json()["recipe_id"],)
+    ).fetchone()
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "etape_a_verifier")
+    assert kept.status_code == 201, kept.text
+    assert origin == ("manuelle",)
+
+
+async def test_an_invented_recipe_is_kept_as_generated(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    draft = _draft_row(fabrique, sam, _complete(foods.add("Crème")), source="invented")
+
+    response = await keeper.keep(sam, draft)
+    origin = fabrique.admin.execute(
+        "select origin from public.recipe where id = %s", (response.json()["recipe_id"],)
+    ).fetchone()
+
+    assert response.status_code == 201, response.text
+    assert origin == ("generee",)
+
+
+@pytest.mark.parametrize(
+    ("state", "code"),
+    [("kept", "brouillon_garde"), ("reading", "brouillon_non_lu"), ("failed", "brouillon_non_lu")],
+)
+async def test_only_a_ready_draft_is_kept(fabrique: Fabrique, keeper: Keeper, state: str, code: str) -> None:
+    sam = _member(fabrique)
+    content = {"reason": "illegible"} if state == "failed" else {}
+    draft = _draft_row(fabrique, sam, content, state=state)
+
+    response = await keeper.keep(sam, draft)
+
+    assert (response.status_code, response.json()["code"]) == (409, code)
+
+
+async def test_a_draft_is_kept_by_its_reader_alone(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, keeper: Keeper
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    draft = _draft_row(fabrique, sam, _complete(foods.add("Crème")))
+    expired = _draft_row(fabrique, sam, _complete(foods.add("Crème")), expired=True)
+
+    by_lea = await keeper.keep(lea, draft)
+    by_sam = await keeper.keep(sam, expired)
+
+    assert (by_lea.status_code, by_lea.json()["code"]) == (404, "brouillon_introuvable")
+    assert (by_sam.status_code, by_sam.json()["code"]) == (404, "brouillon_introuvable")
+    assert (await _get(application, sam, draft))["state"] == "ready"

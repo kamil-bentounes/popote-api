@@ -8,7 +8,8 @@ d'autre ; la base n'en vérifie que la taille, l'API la revalide à chaque lectu
 
 `DraftEdit` est ce que la personne écrit (« L'écrire moi-même », chaque correction) : la même forme, sans ce
 que seul le serveur sait (confiance, candidats, ce qu'une étape cuit). `DraftAnswer` répond à la première
-question, par un code (`{kind: "grams", grams: 125}`), jamais par une phrase.
+question, par un code (`{kind: "grams", grams: 125}`), jamais par une phrase. `DraftKeep` le garde en recette
+du foyer.
 
 Les bornes sont celles de la spec § 4.2 : un brouillon qui les passe est refusé, jamais tronqué.
 """
@@ -195,6 +196,17 @@ class DraftVersion(Sortie):
 
     id: UUID
     version: int
+
+
+class DraftKeep(Entree):
+    force: bool = Field(
+        default=False,
+        description="« Garder quand même » : les questions restantes restent marquées sur la fiche.",
+    )
+
+
+class KeptRecipe(Sortie):
+    recipe_id: UUID = Field(description="La recette du foyer, à relire par `GET /recipes/{id}`.")
 
 
 class ServingsAnswer(Entree):

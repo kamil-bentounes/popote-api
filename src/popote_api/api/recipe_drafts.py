@@ -16,9 +16,12 @@ et un brouillon entier passe ce qu'elle peut garder.
 Répondre (`POST …/answers`), c'est répondre à la première question, et à elle seule : la réponse change le
 brouillon ou apprend au foyer ce qu'il ne faudra plus demander (le poids d'un pot, d'une pièce, l'aliment
 derrière un mot), dans la même transaction.
+
+Garder (`POST …/keeps`), c'est écrire la recette du foyer que le brouillon décrit, telle que la relecture la
+montre : ses valeurs par part seulement si elles sont connues. Un second appui rend la même recette.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
@@ -38,7 +41,7 @@ from popote_api.conditionnel import (
 )
 from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.draft import Assessment, Line, Step, assess
-from popote_api.domain.recipes.durations import TimeOrigin
+from popote_api.domain.recipes.durations import TimeOrigin, load_type_of
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, Weight, container_of
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
@@ -56,6 +59,7 @@ from popote_api.schemas.recipe_drafts import (
     DraftContent,
     DraftEdit,
     DraftIngredient,
+    DraftKeep,
     DraftQuestion,
     DraftStep,
     DraftVersion,
@@ -67,6 +71,7 @@ from popote_api.schemas.recipe_drafts import (
     IngredientEdit,
     KeepStepAnswer,
     KeptDraft,
+    KeptRecipe,
     MeasureWeightQuestion,
     MinutesAnswer,
     Missing,
@@ -123,6 +128,7 @@ OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_un_brouillon(%s, 'man
 WRITE: Final[LiteralString] = (
     "select public.cuisiner_ecrit_un_brouillon(%s, %s, 'ready', %s::jsonb) as result"
 )
+KEEP: Final[LiteralString] = "select public.cuisiner_garde_une_recette(%s, %s, %s::jsonb) as result"
 FOOD_EXISTS: Final[LiteralString] = "select exists(select 1 from public.food where id = %s) as known"
 
 INTROUVABLE: Final = Probleme(404, "brouillon_introuvable", "Ce brouillon n'existe pas, ou plus.")
@@ -141,6 +147,19 @@ CHANGED: Final = Probleme(
     409, "question_changee", "Cette question n'est plus la première : relis le brouillon avant de répondre."
 )
 WRONG_ANSWER: Final = Probleme(422, "reponse_invalide", "Cette réponse ne va pas à cette question.")
+INCOMPLETE: Final = Probleme(
+    409,
+    "brouillon_incomplet",
+    "Il manque le titre, les parts, ou un ingrédient ou une étape : complète le brouillon pour le garder.",
+)
+STEP_TO_VERIFY: Final = Probleme(
+    409,
+    "etape_a_verifier",
+    "Une étape inventée est à vérifier : relis-la ou corrige-la avant de garder la recette.",
+)
+QUESTIONS_LEFT: Final = Probleme(
+    409, "questions_restantes", "Il reste des questions : réponds-y, ou garde la recette quand même."
+)
 QUANTITY_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
 
 LUE: Final[dict[int | str, dict[str, Any]]] = {
@@ -494,6 +513,82 @@ async def _teach(cursor: Curseur, content: DraftContent, question: Question, ans
     raise RuntimeError(msg)
 
 
+def recipe_to_keep(
+    content: DraftContent,
+    assessment: Assessment,
+    *,
+    known_foods: Collection[UUID],
+    invented: bool,
+    force: bool,
+) -> dict[str, Any]:
+    """La recette qu'écrit `cuisiner_garde_une_recette`, ou le refus de garder (spec § 8.3, § 8.6).
+
+    `known_foods` : les aliments que le référentiel a encore ; un autre ne s'écrit pas, la ligne garde son
+    texte.
+    """
+    if _missing(content):
+        raise INCOMPLETE
+    if invented and any(assessment.checks):
+        raise STEP_TO_VERIFY
+    if assessment.questions and not force:
+        raise QUESTIONS_LEFT
+    return {
+        "title": content.title,
+        "servings": content.servings,
+        "servings_origin": ServingsOrigin.ASSUMED
+        if content.servings_origin is ServingsOrigin.ASSUMED
+        else ServingsOrigin.WRITTEN,
+        "plannable": bool(content.steps) and all(step.minutes is not None for step in content.steps),
+        "ingredients": [
+            {
+                "rank": rank,
+                "text": line.text,
+                "food_id": str(line.food_id) if line.food_id in known_foods else None,
+                "quantity": line.quantity,
+                "unit": line.unit,
+                "grams": None if weight.grams is None else float(weight.grams),
+                "confidence": line.confidence,
+                "state": weight.state,
+            }
+            for rank, (line, weight) in enumerate(
+                zip(content.ingredients, assessment.weights, strict=True), 1
+            )
+        ],
+        "steps": [
+            {
+                "rank": rank,
+                "text": step.text,
+                "load_type": load_type_of(step.nature),
+                "minutes": step.minutes,
+                "time_origin": step.time_origin,
+                "scale_rule": step.scale_rule,
+                "appliance_type": step.appliance_type,
+                "temperature_c": step.temperature_c,
+                "needs_check": bool(codes),
+            }
+            for rank, (step, codes) in enumerate(zip(content.steps, assessment.checks, strict=True), 1)
+        ],
+        "nutrition": _kept_values(assessment.values),
+    }
+
+
+def _kept_values(values: nutrition.ServingValues | nutrition.UnknownValues | None) -> dict[str, float] | None:
+    if not isinstance(values, nutrition.ServingValues) or values.grams.value <= 0:
+        return None
+    return {
+        "grams": float(values.grams.value),
+        "kcal": float(values.kcal.value),
+        "protein_g": float(values.protein_g.value),
+        "fiber_g": float(values.fiber_g.value),
+        "carb_g": float(values.carb_g.value),
+        "fat_g": float(values.fat_g.value),
+        "kcal_margin": float(values.kcal.high - values.kcal.value),
+        "protein_g_margin": float(values.protein_g.value - values.protein_g.low),
+        # Des valeurs connues pèsent chaque ligne comptée : elles couvrent toute la recette.
+        "coverage": 1,
+    }
+
+
 async def _row(cursor: Curseur, draft: UUID) -> Mapping[str, Any] | None:
     await cursor.execute(DRAFT, (draft,))
     return await cursor.fetchone()
@@ -651,3 +746,67 @@ async def answer_recipe_draft(
         version = await _write(cursor, draft_id, version, answered, stale=CHANGED)
     response.headers["ETag"] = etag_de_version(version)
     return DraftVersion(id=draft_id, version=version)
+
+
+@router.post(
+    "/{id}/keeps",
+    operation_id="keep_recipe_draft",
+    summary="Garder un brouillon en recette du foyer",
+    description=(
+        'Avec `If-Match: "v<version>"` (`428` sans), écrit la recette privée du foyer : ses lignes, ses '
+        "étapes enchaînées dans l'ordre, et ses valeurs par part si elles sont connues. `201` et "
+        "`Location` ; un brouillon déjà gardé rend sa recette (`200`), quelle que soit la version "
+        "envoyée : double appui, deux téléphones. Refus : version périmée `412` ; `409 brouillon_incomplet` "
+        "(titre, parts, ni ingrédient ni étape) ; `409 questions_restantes` sans `force` (« Garder quand "
+        "même » : les manques restent marqués, les valeurs inconnues) ; `409 etape_a_verifier` pour une "
+        "recette inventée, même avec `force` ; `409 brouillon_non_lu`, ou `409 brouillon_garde` si sa "
+        "recette a été supprimée."
+    ),
+    response_model=KeptRecipe,
+    responses={
+        201: {
+            "model": KeptRecipe,
+            "description": "La recette est gardée.",
+            "headers": {"Location": {"description": "La recette.", "schema": {"type": "string"}}},
+        },
+        **reponses_erreur(400, 403, 404, 409, 412, 422, 428),
+    },
+)
+async def keep_recipe_draft(
+    request: Request, response: Response, member: PersonneDuFoyer, draft_id: DraftId, body: DraftKeep
+) -> KeptRecipe:
+    cursor = member.personne.curseur
+    expected = exige_une_version(request)
+    row = await _row(cursor, draft_id)
+    if row is None:
+        raise INTROUVABLE
+    if row["state"] == "kept" and row["kept_recipe_id"] is not None:
+        return KeptRecipe(recipe_id=row["kept_recipe_id"])
+    _refuse_unless_ready(row["state"])
+    if row["version"] != expected:
+        raise _stale(row["version"])
+    content = DraftContent.model_validate(row["content"])
+    references = await _references(cursor, member.foyer, content)
+    recipe = recipe_to_keep(
+        content,
+        _assess(content, references),
+        known_foods=references.foods.keys(),
+        invented=row["source_kind"] == "invented",
+        force=body.force,
+    )
+    result = await _result(cursor, KEEP, (draft_id, expected, Jsonb(recipe)))
+    match result["status"]:
+        case "ok":
+            response.status_code = 201
+            response.headers["Location"] = f"/api/v1/recipes/{result['recipe_id']}"
+            return KeptRecipe(recipe_id=result["recipe_id"])
+        case "deja_gardee":
+            return KeptRecipe(recipe_id=result["recipe_id"])
+        case "version_perimee":
+            raise _stale(result["version"])
+        case "transition_refusee":
+            _refuse_unless_ready(result["state"])
+        case "brouillon_introuvable":
+            raise INTROUVABLE
+    msg = f"Statut inattendu de la base : {result['status']}."
+    raise RuntimeError(msg)

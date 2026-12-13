@@ -1268,6 +1268,12 @@ def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
 
 
+def _brouillon_incomplet(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est vide : il le trouve, et il manque de quoi le garder.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "brouillon_incomplet"
+
+
 def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "brouillon_introuvable"
@@ -3112,6 +3118,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _brouillon_ecrit,
         _brouillon_introuvable,
         lambda _: {"question_id": "servings", "answer": {"kind": "servings", "servings": 4}},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/keeps"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/keeps",
+        _brouillon_incomplet,
+        _brouillon_introuvable,
+        lambda _: {"force": True},
+        entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
