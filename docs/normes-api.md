@@ -667,9 +667,12 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   exported_at, format_version: 1}` + `Content-Disposition: attachment; filename="popote-mes-donnees-AAAA-MM-JJ.json"` (jour
   à Paris) ; puis `GET /api/v1/me/export/{section}?limit=&cursor=` (`limit` de 1 à 500, 500 par défaut) rend
   `{section, items, next_cursor}`. Sections, dans l'ordre : `donnees` (`{table, data}`, vivantes ou la copie du départ),
-  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte`, `reglages` (`{table, data}`), puis `foyer.<table>` pour
+  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte`, `reglages` (`{table, data}`), `assistant_fils` (ses fils
+  avec leurs tours, leurs blocs, leur résumé et leurs messages au format de `GET /threads/{id}`), `assistant_faits`
+  (ses faits « moi »), `assistant_usage` (ses appels de l'assistant, sans contenu), puis `foyer.<table>` pour
   chaque table rangée au foyer dans le registre (la ligne telle que la personne la lit, aucune sans foyer : G20b) ;
-  `sortie`, `compte` et `reglages` tiennent en une page (un curseur y est un `400`). Le curseur porte la clé native de la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
+  `sortie`, `compte` et `reglages` tiennent en une page (un curseur y est un `400`). Le curseur porte la clé native de
+  la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
   ci-dessus) : une page se redemande au même curseur. `400 curseur_invalide` ; `404 section_introuvable` ; `422` ;
   `403 reauthentification_requise` sur les deux routes (preuve de plus de 5 minutes, E-A1 : la refaire puis reprendre
   au même curseur). Ouvertes sans foyer. Aucune écriture, aucun événement. Détail : `docs/securite.md` § 4.36 et § 4.61.

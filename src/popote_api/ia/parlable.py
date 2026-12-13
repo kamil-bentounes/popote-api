@@ -3,7 +3,8 @@
 Un montant ne se dit jamais à voix haute : la personne d'à côté l'entendrait. La phrase qui en porte un
 devient « Je te l'affiche. », le texte à l'écran restant entier. Le repérage est volontairement large (tout
 ce qui a l'air d'une somme) : une phrase de trop remplacée gêne moins qu'un montant entendu. Une somme écrite
-en lettres sans monnaie ni mot de dépense lui échappe : le drapeau `parlable` des segments la couvre.
+en lettres sans monnaie ni mot de dépense (« il en reste trente ») lui échappe : c'est la limite connue
+du repérage.
 """
 
 import re
