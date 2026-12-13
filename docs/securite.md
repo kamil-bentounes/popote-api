@@ -2151,6 +2151,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
   sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
   `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+- **Les routes (G15, `api/signalements.py`)** : elles passent la session de la requête et jamais l'identifiant de la personne ; aucune
+  ne change l'état d'un signalement. Le corps refuse tout champ que le serveur possède (`device_os`, `person_id`, `state`...) ; une autre
+  personne, même du foyer, reçoit pour le signalement de Sam le même `404 signalement_introuvable` que pour un inconnu, et une liste
+  vide. Le texte ressort tel quel en `application/json`, n'est ni journalisé ni envoyé ailleurs (un test vérifie qu'aucun appel réseau
+  ne part). Le refus du onzième du jour est levé avant l'idempotence : rien n'est gardé, la même clé repasse une fois la place libre.
 
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
@@ -2238,6 +2243,58 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
+
+### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
+
+- **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,
+  sans paramètre ; `415` sinon). Le middleware borne le corps à 2 Mio et 64 Kio sur ce seul chemin (`limites.IMAGE_PATH`), la route à
+  2 Mio (`413 image_trop_lourde`). Le type est lu dans le contenu (Pillow limité à JPEG et PNG), la taille annoncée (16 Mpx) et les
+  passes d'un JPEG progressif sont contrôlées avant tout décodage, puis l'image est redressée, réduite à 2048 px, reconstruite à partir
+  des seuls pixels et réencodée : EXIF (position, appareil), ICC, XMP, commentaires, morceaux de texte et images suivantes (APNG, MPO)
+  ne survivent pas. Tout ce qui ne se lit pas rend `422 image_invalide`.
+- **Le décodage est borné** : il passe par le réservoir des photos (deux à la fois, § 6.1) sous un délai de 5 s (`503 delai_depasse`,
+  `Retry-After: 10`) ; un décodage pas encore commencé est annulé avec la requête. Un signalement inconnu, d'un autre ou clos est
+  refusé avant tout décodage.
+- **Une image par signalement ouvert** : `joint_une_image` (`authenticated` seul) prend la ligne du signalement `for no key update`
+  comme `ajoute_un_mot` ; deux envois simultanés ne joignent pas deux images, et une clôture ne croise pas un envoi. L'empreinte
+  SHA-256 des octets reçus fait l'idempotence (les mêmes : `200 already_done` ; d'autres : `409 image_deja_jointe`) : la route est
+  hors `RouteIdempotente`, pour ne pas garder 2 Mio de réponse de plus.
+- **Lue par son auteur seul** : `bug_report_image` n'a aucun droit ni politique ; `l_image_d_un_signalement` (`authenticated` seul) ne
+  rend que l'image d'un signalement de la personne. Une autre personne, même du foyer, reçoit le même `404 image_introuvable` que pour
+  un signalement sans image. L'image ressort avec le type gardé en base (l'un des deux, `check`),
+  `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff` et `Cache-Control: no-store`. Elle n'est ni
+  journalisée ni envoyée à un modèle (I-A8, comme le texte).
+- **Effacement** : le passage à Réparé ou Fermé l'efface dans la même transaction (`private.tg_signalement_efface_l_image`, quel que
+  soit l'auteur du passage) ; l'effacement du compte l'emporte avec le signalement (cascade).
+
+### 4.55 L'outil du propriétaire (Foyer et réglages G17a, migration 0306 ; script : `ops/signalements.py`)
+
+- **Aucune route** : seul un script local lit les signalements des autres. Il se connecte en `popote_internal`, seul rôle qui exécute
+  `private.owner_liste`, `owner_lit`, `owner_passe` et `owner_repond` ; ni l'API (`popote_api`), ni une personne (`authenticated`), ni
+  `anon`, ni `service_role`. `tests/unit/test_aucune_route_proprietaire.py` vérifie que l'application et `openapi.json` n'ont aucun
+  chemin `owner` ni de `bug-report` hors de `/api/v1/me/`.
+- **Un compte désigné par son UUID** dans `private.proprietaire` (une ligne au plus, aucun droit, RLS forcée), jamais par une adresse
+  (elle se reprend) ni dans `instance_setting` (lisible par tout `authenticated`). Chaque fonction refuse
+  (`insufficient_privilege`) un autre compte que celui-là, et tout compte quand personne n'est désigné. Le compte effacé, la
+  désignation part avec lui. Le mot de passe de `popote_internal` reste la vraie clé : l'UUID n'est qu'une seconde serrure, qui empêche
+  un autre script interne de lire par erreur.
+- **Lire laisse une trace** : la liste ne rend ni le texte ni les mots (l'état, l'écran, la version, les dates, l'image oui ou non,
+  les mots comptés). `owner_lit` rend l'envoi, ses mots et son image, jamais la personne, et écrit `signalement_lu_par_proprietaire`
+  dans la même transaction : `person_id` = le propriétaire, `target_id` = le signalement, aucun texte. Un signalement inconnu ne rend
+  rien et n'écrit rien.
+- **Deux gestes bornés** : passer l'état (Vu, Réparé, Fermé ; la version lue est obligatoire, sinon `transition_refusee` ; Réparé et
+  Fermé sont définitifs, la garde de 0300 le tient aussi) et répondre par un mot (`author = 'owner'`, nettoyé comme celui d'une
+  personne, 1 à 1 000 caractères, vingt au plus, comptés à part des vingt de la personne). Les deux prennent la ligne du signalement
+  `for no key update`, comme `ajoute_un_mot` : un mot n'arrive jamais après la clôture. Réparé ou Fermé efface l'image (0305) et met
+  en file `report_fixed` ou `report_answered` pour l'auteur (clé `signalement:<id>`, un rejeu n'en met pas une seconde).
+- **Rien d'autre** : les fonctions du propriétaire ne nomment que les tables des signalements, `private.proprietaire`, et les aides
+  du journal, de la file push et du nettoyage ; un test relit leurs corps (`pg_get_functiondef`) et échoue sur tout autre objet.
+- **Le script (G17b) traite le texte comme une donnée hostile** : encadré, chaque ligne préfixée (un faux cadre reste dedans),
+  tronqué à 400 caractères, contrôles, bidi, largeur nulle et séquences ANSI rendus visibles, `--json` en ASCII échappé ; l'image
+  écrite en `0600` sous un nom fixe, jamais ouverte ni écrite par-dessus un lien (`O_EXCL`). Les secrets ne viennent que de
+  l'environnement, et aucune erreur de psycopg n'est affichée (elle peut citer la chaîne de connexion) : le code SQL seul.
+  Désigner le propriétaire (`ops/designe_le_proprietaire.py`) demande la chaîne `postgres` : ce n'est pas journalisé, celui qui la
+  détient peut déjà tout faire.
 
 ### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 

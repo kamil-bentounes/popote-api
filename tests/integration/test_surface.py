@@ -45,13 +45,15 @@ TABLES = [
     "private.budget_reveil_passe",
     "private.push_registre_sql",
     "public.goal_change",
+    "public.bug_report_image",
+    "private.proprietaire",
 ]
 
 I7 = ", integer" * 7
 # Les fonctions de 0.4 et les rôles qui peuvent les exécuter (rôle COURANT). Une migration en ajoute.
 EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.journalise(text, uuid, uuid, uuid, bytea, bytea, text)": {"popote_api", "service_role"},
-    "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text)": set(),
+    "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text, uuid)": set(),
     "public.cree_session(uuid, bytea, text, text, bytea)": {"popote_api", "service_role"},
     "public.session_courante(bytea)": {"popote_api", "service_role"},
     "public.fait_tourner_session(bytea, bytea)": {"popote_api", "service_role"},
@@ -760,6 +762,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_ma_journee(date)": {"authenticated"},
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
+    "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
+    "public.l_image_d_un_signalement(uuid)": {"authenticated"},
+    "private.tg_signalement_efface_l_image()": set(),
+    "private.verifie_le_proprietaire(uuid)": set(),
+    "private.owner_liste(uuid, boolean)": {"popote_internal"},
+    "private.owner_lit(uuid, uuid)": {"popote_internal"},
+    "private.owner_passe(uuid, uuid, text, integer)": {"popote_internal"},
+    "private.owner_repond(uuid, uuid, uuid, text)": {"popote_internal"},
     # 0321 : la suite des lectures de l'assistant, au foyer.
     "private.ia_lieu_lisible(text)": {"authenticated"},
     "private.ia_recherche_lisible(text)": {"authenticated"},
