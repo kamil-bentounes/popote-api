@@ -202,6 +202,7 @@ class TestDefi:
                 ([cle, banc.empreintes.cle_ip_requise("198.51.100.7")],),
             )
 
+    @pytest.mark.serie("compte les défis vivants de toute la base")
     async def test_au_dela_du_plafond_de_defis_vivants_la_reponse_est_429(
         self, base: Base, fabrique: Fabrique, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -558,6 +559,7 @@ class TestLimites:
 
 
 class TestPannes:
+    @pytest.mark.serie("pose un déclencheur sur login_session")
     async def test_une_erreur_de_base_a_la_creation_de_la_session_rend_503_et_laisse_le_defi_valable(
         self, banc: BancDeConnexion
     ) -> None:

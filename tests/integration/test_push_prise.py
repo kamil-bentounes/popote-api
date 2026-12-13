@@ -10,7 +10,7 @@ from _connexions import ADMIN_LOCAL, DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from psycopg import errors
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("prend et purge les pushs de toute la base")]
 
 LOT = "Z" * 87
 AUTH = "A" * 22

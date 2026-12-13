@@ -201,6 +201,7 @@ def test_aucune_fonction_pure_ne_lit_une_table_ni_l_horloge(connexion: psycopg.C
     )
 
 
+@pytest.mark.serie("mesure une durée")
 def test_cent_mille_repartitions_en_moins_de_deux_secondes(connexion: psycopg.Connection[Any]) -> None:
     import time
 

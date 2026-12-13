@@ -31,7 +31,7 @@ from _budget_point import (
 )
 from _fabrique import Fabrique
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("tourne le calendrier de tous les foyers")]
 
 CALENDRIER = "select private.budget_tourne_le_calendrier(%s)"
 
