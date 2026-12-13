@@ -41,7 +41,7 @@ def _session(fabrique: Fabrique, household: UUID, *, state: str = "menu", day: d
     session = uuid4()
     fabrique.admin.execute(
         "insert into public.cook_session (id, household_id, target_servings, day, created_on)"
-        " values (%s, %s, 4, %s, current_date)",
+        " values (%s, %s, 4, %s, public.aujourdhui())",
         (session, household, day),
     )
     path = {"menu": [], "shopping": ["shopping"], "ready": ["ready"], "cooking": ["ready", "cooking"]}[state]
