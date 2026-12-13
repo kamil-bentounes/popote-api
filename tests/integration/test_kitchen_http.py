@@ -143,6 +143,66 @@ class TestReading:
         assert [other["display_name"] for other in kitchen["others"]] == [None, None]
 
 
+class TestMyCook:
+    """`my_cook_id` : le cuisinier que le téléphone fait agir (« Je m'en vais »), nul hors de la cuisine ;
+    `my_absent_cook_id` : le même hors de la cuisine, qui dit « Je suis là ! » depuis son téléphone."""
+
+    async def test_a_member_reads_his_own_cook(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, _ = crew(fabrique)
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["my_cook_id"] == cook_ids(fabrique, session)[1]
+        assert response.json()["my_absent_cook_id"] is None
+
+    async def test_the_screen_shared_with_a_guest_reads_the_guest(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+
+        response = await read_kitchen(application, headers, session, cook_id=guest)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["my_cook_id"] == str(guest)
+
+    async def test_a_member_outside_the_crew_has_none(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, _, _ = crew(fabrique)
+        outsider = fabrique.personne(household_of(fabrique, session)).id
+        earlier_session_cook(fabrique, session, person_id=outsider)
+
+        response = await read_kitchen(application, cookie(fabrique.session(outsider)), session)
+
+        assert response.status_code == 200, response.text
+        assert (response.json()["my_cook_id"], response.json()["my_absent_cook_id"]) == (None, None)
+
+    @pytest.mark.parametrize(
+        ("read", "absence"),
+        [("his_own", "departed"), ("the_guest", "departed"), ("his_own", "unchecked_at_the_start")],
+    )
+    async def test_a_cook_out_of_the_kitchen_reads_himself_as_absent(
+        self, application: httpx.AsyncClient, fabrique: Fabrique, read: str, absence: str
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+        parameters = {"cook_id": guest} if read == "the_guest" else {}
+        rank = 2 if parameters else 1
+        fabrique.admin.execute(
+            "update public.cook_session_cook set present = false, departed_at = %s"
+            " where session_id = %s and rank = %s",
+            (NOW if absence == "departed" else None, session, rank),
+        )
+
+        response = await read_kitchen(application, headers, session, **parameters)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["my_cook_id"] is None
+        assert response.json()["my_absent_cook_id"] == cook_ids(fabrique, session)[rank]
+
+
 class TestRefusals:
     async def test_a_guest_another_member_added_is_not_his_to_read(
         self, application: httpx.AsyncClient, fabrique: Fabrique

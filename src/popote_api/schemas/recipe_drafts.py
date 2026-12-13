@@ -136,7 +136,9 @@ class DraftContent(Entree):
         return self
 
 
-ReadingFailure = Literal["illegible", "too_large"]
+ReadingFailure = Literal[
+    "illegible", "too_large", "link_refused", "quota_exhausted", "assistant_limited", "unavailable"
+]
 
 
 class FailedContent(Entree):
@@ -431,7 +433,9 @@ class FailedDraft(_DraftHead):
 
     state: Literal["failed"] = "failed"
     reason: ReadingFailure = Field(
-        description="`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long."
+        description="`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : "
+        "la page ne se lit pas ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se "
+        "repose ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée."
     )
 
 

@@ -575,6 +575,16 @@ def test_un_maillon_paye_a_la_minute_exige_une_duree_maximale(lien: dict[str, An
     LlmConfig.model_validate(donnees)
 
 
+def test_une_tache_qui_ecoute_un_son_dit_sa_duree_maximale() -> None:
+    donnees = valide()
+    donnees["tasks"]["transcrire"] = tache("D3", exactitude=True, capacites=["audio"], reflexion=None)
+
+    assert "transcrire : une tâche qui écoute un son dit sa durée maximale" in refus(donnees)
+
+    donnees["tasks"]["transcrire"]["max_audio_seconds"] = 60
+    LlmConfig.model_validate(donnees)
+
+
 def test_un_palier_qui_compte_des_neurones_les_compte_sur_chaque_maillon() -> None:
     donnees = valide()
     donnees["providers"]["groq"]["limits"] = [{"unit": "neurons", "window": "day", "maximum": 10_000}]

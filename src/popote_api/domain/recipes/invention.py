@@ -1,0 +1,128 @@
+"""Ce que le serveur vérifie d'une recette inventée avant de la montrer (spec Cuisiner § 8.5, § 8.6) : pur.
+
+Le modèle n'écrit que des mots ; le serveur les a déjà lus par ses propres règles (aliments, grammes,
+durées, valeurs). Ici, il juge ce qu'il a lu, dans cet ordre : une recette qu'il ne peut pas vérifier
+entière est incomplète ; puis aucun aliment ne contient une allergie du foyer, ni un allergène qu'on ne
+peut pas exclure (§ 4.7) ; puis le périmètre choisi (le frigo seul, ou trois courses au plus) ; enfin une
+part reste dans les bornes de masse et d'énergie. Une étape « à vérifier » (une cuisson trop courte, un
+four trop chaud) ne refuse pas l'invention : elle se montre, et empêche de la garder tant qu'elle n'est
+pas relue.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final
+from uuid import UUID
+
+from popote_api.domain.allergens import (
+    Allergen,
+    AllergenContent,
+    Blocked,
+    Ingredient,
+    Unverifiable,
+    verify,
+)
+from popote_api.domain.recipes.durations import StepNature
+from popote_api.domain.recipes.nutrition import ServingValues, UnknownValues
+from popote_api.domain.recipes.plausibility import GRAMS_PER_SERVING, KCAL_PER_SERVING
+from popote_api.domain.recipes.quantity import SEASONING_SUBGROUPS, Food, LineState
+
+# Ce qu'une cuisine a toujours : ni le frigo ni les courses n'en parlent. Par sous-groupe, pas par l'état
+# de la ligne : « une pincée de gruyère » est un assaisonnement, pas un ingrédient qui échappe au frigo.
+AT_HAND_SUBGROUPS: Final = SEASONING_SUBGROUPS | {"eaux"}
+_READ_STATES: Final = frozenset({LineState.RECOGNIZED, LineState.SEASONING})
+
+
+WISH_MAX: Final = 300  # caractères d'une envie
+
+
+class Scope(StrEnum):
+    FRIDGE = "fridge"
+    PLUS3 = "plus3"
+    FREE = "free"
+
+
+# Combien d'aliments peuvent manquer au placard ; `FREE` n'a pas de limite.
+MISSING_AT_MOST: Final[Mapping[Scope, int]] = {Scope.FRIDGE: 0, Scope.PLUS3: 3}
+
+
+class Why(StrEnum):
+    INCOMPLETE = "incomplete"
+    ALLERGEN = "allergen"
+    NEEDS_INGREDIENT = "needs_ingredient"
+    IMPLAUSIBLE = "implausible"
+
+
+@dataclass(frozen=True, slots=True)
+class InventedLine:
+    food: Food | None
+    state: LineState
+
+
+@dataclass(frozen=True, slots=True)
+class InventedStep:
+    nature: StepNature | None
+    minutes: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Invention:
+    """Ce que le serveur a lu de la recette inventée : ses lignes, ses étapes, ses valeurs par part."""
+
+    lines: tuple[InventedLine, ...]
+    steps: tuple[InventedStep, ...]
+    values: ServingValues | UnknownValues | None
+
+
+@dataclass(frozen=True, slots=True)
+class HouseholdLimits:
+    """`pantry` : les aliments du stock du foyer ; `allergens` : ce que contient chaque aliment connu."""
+
+    pantry: frozenset[UUID]
+    allergies: frozenset[Allergen]
+    allergens: Mapping[UUID, AllergenContent]
+
+
+@dataclass(frozen=True, slots=True)
+class Held:
+    to_buy: tuple[UUID, ...]  # les aliments absents du placard, dans l'ordre de la recette
+
+
+@dataclass(frozen=True, slots=True)
+class NotHeld:
+    why: Why
+    food: UUID | None = None  # l'aliment en cause, pour un allergène ou un ingrédient manquant
+
+
+def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Held | NotHeld:
+    values = invention.values
+    foods = _foods(invention)
+    if foods is None or not invention.steps or not isinstance(values, ServingValues):
+        return NotHeld(Why.INCOMPLETE)
+    if any(step.nature is None or step.minutes is None for step in invention.steps):
+        return NotHeld(Why.INCOMPLETE)
+    verdict = verify(
+        (Ingredient(food.id, household.allergens.get(food.id)) for food in foods), household.allergies
+    )
+    if isinstance(verdict, Blocked | Unverifiable):
+        return NotHeld(Why.ALLERGEN, verdict.ingredient.food_id)
+    to_buy = tuple(
+        dict.fromkeys(
+            food.id
+            for food in foods
+            if food.subgroup not in AT_HAND_SUBGROUPS and food.id not in household.pantry
+        )
+    )
+    allowed = MISSING_AT_MOST.get(scope)
+    if allowed is not None and len(to_buy) > allowed:
+        return NotHeld(Why.NEEDS_INGREDIENT, to_buy[0])
+    if KCAL_PER_SERVING.excludes(values.kcal.value) or GRAMS_PER_SERVING.excludes(values.grams.value):
+        return NotHeld(Why.IMPLAUSIBLE)
+    return Held(to_buy)
+
+
+def _foods(invention: Invention) -> list[Food] | None:
+    """L'aliment de chaque ligne, si le serveur les a toutes lues (pesées, ou assaisonnements)."""
+    foods = [line.food for line in invention.lines if line.state in _READ_STATES and line.food is not None]
+    return foods if foods and len(foods) == len(invention.lines) else None

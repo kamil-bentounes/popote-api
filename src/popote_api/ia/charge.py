@@ -10,7 +10,8 @@ qu'il parte.
 import re
 import types
 import unicodedata
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -21,6 +22,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from popote_api.ia.adaptateurs.base import (
+    AudioChunk,
     Block,
     Call,
     Image,
@@ -41,15 +43,18 @@ class Provenance(StrEnum):
     HOUSEHOLD = "foyer"
     OTHER_MEMBER = "autre"
     SYSTEM = "systeme"
+    # Le résumé du fil : écrit par un modèle, donc non fiable.
+    SUMMARY = "resume"
 
 
-def delimit(origin: Provenance, text: str, max_chars: int = 2_000) -> str:
-    """Un contenu que le modèle lit comme une donnée : il ne peut ni fermer son bloc ni en ouvrir un autre."""
+def delimit(origin: Provenance, text: str, max_chars: int | None = 2_000) -> str:
+    """Un contenu que le modèle lit comme une donnée : il ne peut ni fermer son bloc ni en ouvrir un autre.
+    Sans `max_chars`, il part entier : le plafond de jetons de la tâche le refuse s'il est trop long."""
     # Chaque chevron devient un guillemet simple, qui n'ouvre aucune balise : chercher les seules balises
     # laisserait passer leurs variantes (accents, invisibles, homoglyphes). NFKC d'abord, pour qu'un chevron
     # pleine chasse ou petit soit un chevron.
     content = unicodedata.normalize("NFKC", text).replace("<", "\u2039")
-    if len(content) > max_chars:
+    if max_chars is not None and len(content) > max_chars:
         content = f"{content[:max_chars]} (tronqué : {max_chars} caractères sur {len(content)})"
     return f'<donnee origine="{origin}">{content}</donnee>'
 
@@ -207,18 +212,18 @@ def _names_pattern(names: tuple[str, ...]) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![^\W_])(?:{'|'.join(alternatives)})(?![^\W_])")
 
 
-def _name_spans(pattern: re.Pattern[str] | None, text: str) -> list[tuple[int, int]]:
-    """Les prénoms du texte, en positions de l'original, sans chevauchement."""
-    if pattern is None:
-        return []
+def _spans(patterns: Iterable[re.Pattern[str]], text: str) -> list[tuple[int, int]]:
+    """Ce que les motifs trouvent dans le texte plié, en positions de l'original ; deux trouvailles qui se
+    touchent n'en font qu'une."""
     found = {
         (origins[match.start()], origins[match.end() - 1] + 1)
         for folded, origins in _foldings(text)
+        for pattern in patterns
         for match in pattern.finditer(folded)
     }
     spans: list[tuple[int, int]] = []
     for start, stop in sorted(found):
-        if spans and start < spans[-1][1]:
+        if spans and start <= spans[-1][1]:
             spans[-1] = (spans[-1][0], max(spans[-1][1], stop))
         else:
             spans.append((start, stop))
@@ -231,6 +236,11 @@ _MARKER = re.compile(r"⟦n\d+⟧")
 OTHER_MEMBER = "⟦autre⟧"
 # Un marqueur déjà écrit (par un membre, ou dans le contenu d'autrui) se confondrait avec un prénom.
 _MARKER_BRACKETS = str.maketrans("⟦⟧", "[]")
+
+
+def without_markers(text: str, replacement: str) -> str:
+    """Un marqueur ne vaut que pour le tour qui l'a posé : un texte gardé d'un tour à l'autre n'en a aucun."""
+    return _MARKER.sub(replacement, text.replace(OTHER_MEMBER, replacement))
 
 
 @dataclass
@@ -256,7 +266,7 @@ class Pseudonyms:
         text = text.translate(_MARKER_BRACKETS)
         pieces: list[str] = []
         end = 0
-        for start, stop in _name_spans(self._pattern, text):
+        for start, stop in _spans(() if self._pattern is None else (self._pattern,), text):
             surface = text[start:stop]
             marker = self._markers.setdefault(surface, f"⟦n{len(self._markers) + 1}⟧")
             pieces += [text[end:start], marker]
@@ -315,6 +325,20 @@ _IDENTIFIER = re.compile(r"[0-9a-f]{8}[\W_]?[0-9a-f]{4}[\W_]?[0-9a-f]{4}[\W_]?[0
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
+REDACTED_CONTACT = "[contact masqué]"
+
+
+def redact_contacts(text: str) -> str:
+    """Un texte qui n'est pas d'un membre (une page, une recette collée) part sans ses adresses ni ses
+    identifiants, que `check_payload` refuserait : ils ne servent pas à le lire et ne reviennent pas."""
+    pieces: list[str] = []
+    end = 0
+    for start, stop in _spans((_IDENTIFIER, _ADDRESS), text):
+        pieces += [text[end:start], REDACTED_CONTACT]
+        end = stop
+    return "".join([*pieces, text[end:]])
+
+
 def _strings(value: Any) -> Iterator[str]:
     """Les textes d'une valeur JSON ; tout autre type (ensemble, octets, UUID, objet) est refusé, puisqu'on
     ne sait pas ce que l'adaptateur en écrira."""
@@ -364,9 +388,15 @@ def check_payload(
     """Parcourt tout ce qui part (consignes, messages, outils et leurs résultats) ; refuse l'appel au
     moindre identifiant, adresse ou prénom de membre. Une valeur seule (des kilocalories sans nom) ne se voit
     pas ici : seule la projection la retient."""
+    kinds = forbidden_kinds([*_payload_strings(call), *_strings(response_schema)], member_names)
+    if kinds:
+        raise PayloadRefusedError(kinds)
+
+
+def forbidden_kinds(texts: Iterable[str], member_names: tuple[str, ...]) -> frozenset[str]:
+    """Ce qui ne part jamais vers un modèle et que ces textes portent : identifiant, adresse ou prénom."""
     pattern = _names_pattern(member_names)
     kinds: set[str] = set()
-    texts = [*_payload_strings(call), *_strings(response_schema)]
     for text in texts:
         for folded, _ in _foldings(text):
             if _IDENTIFIER.search(folded):
@@ -375,8 +405,7 @@ def check_payload(
                 kinds.add("adresse")
             if pattern is not None and pattern.search(folded):
                 kinds.add("prenom")
-    if kinds:
-        raise PayloadRefusedError(frozenset(kinds))
+    return frozenset(kinds)
 
 
 @dataclass(frozen=True)
@@ -397,5 +426,14 @@ class GuardedClient:
         return await self.inner.structure(call, schema)
 
     async def transcribe(self, call: TranscriptionCall) -> Result:
-        # Du son, aucun texte à vérifier : la classe D3 décide seule où il peut partir.
+        # Le son, la classe D3 décide seule où il peut partir ; le vocabulaire est du texte, vérifié ici.
+        kinds = forbidden_kinds(call.vocabulary, self.member_names)
+        if kinds:
+            raise PayloadRefusedError(kinds)
         return await self.inner.transcribe(call)
+
+    async def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        check_payload(call, self.member_names)
+        async with aclosing(self.inner.speak(call)) as events:
+            async for event in events:
+                yield event
