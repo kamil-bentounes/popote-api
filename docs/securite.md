@@ -658,6 +658,11 @@ un réseau interne (API7).
 - Clé des routes internes : `POPOTE_INTERNAL_SECRET` (et `POPOTE_INTERNAL_SECRET_PRECEDENT` pendant une
   rotation), propre à chaque environnement, 32 caractères ASCII au moins, posée comme variable secrète du
   conteneur. Sans elle, `/internal/*` répond `404` à tout. Format et règles : `normes-api.md` § 3.10.
+- Clé du jeton de synchro des gestes hors ligne : `POPOTE_SYNC_TOKEN_KEY` (et `POPOTE_SYNC_TOKEN_KEY_PREVIOUS`
+  pendant une rotation), 32 octets en base64, propre à chaque environnement, `SecretStr`. Elle signe (HMAC-SHA256)
+  l'heure du serveur rendue à une personne pour une session ; le geste hors ligne en tire son heure, que seule
+  l'API, sous `popote_api`, peut donner à la base. Sans elle, aucun geste hors ligne n'est accepté. Procédure :
+  `exploitation.md`, « La clé du jeton de synchro ».
 - Dans le gestionnaire de secrets de l'hébergeur, jamais dans un dépôt ; `gitleaks` à chaque envoi.
 - Déploiement par identité fédérée (OIDC) quand l'hébergeur le permet ; sinon une clé limitée au projet, à
   durée courte, renouvelée. Procédure écrite pour changer chaque secret.
@@ -1767,6 +1772,7 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - **Appareil prêté** : l'abonnement meurt avec sa session (déclencheur sur `revoked_at`, cascade à la suppression). Une session échue n'est pas révoquée : l'envoi ne retient que les sessions non révoquées et non échues.
 - **SSRF** : la base ne fait que borner la forme de l'adresse (`https`, sans identifiants) ; la liste blanche des services de push est celle de N2a, vérifiée de nouveau avant chaque envoi (N4b), sans suivre de redirection.
 - **Réglages** : un interrupteur par monde, sans donnée sensible ; supprimé avec le compte par `private.efface_les_donnees_push` et, en secours, par la cascade.
+- **Les rappels de la cuisine** (S9c, migration 0395) : mis en file par des triggers dans la transaction du geste, seulement pour les cuisiniers présents, sans `departed_at` et toujours membres du foyer de la session au moment de la mise en file. Reste ouvert : qui quitte le foyer après peut recevoir encore, dans l'heure, un texte constant déjà en file ; la condition revérifiée à l'envoi (0297) le fermera une fois dans la pile. Textes constants, sans nom de plat ni chiffre. Un geste qui arrête un minuteur passe à `dropped` ses lignes encore `queued` ; une ligne déjà prise part quand même (« annulation tardive », sans rien d'intime à dire).
 
 ### 4.28 Les routes d'abonnement push (notifications N2a et N2b ; code : `push/`, `api/push_abonnements.py`)
 
@@ -2608,7 +2614,44 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Jamais un rappel périmé** : l'état est relu juste avant l'envoi ; la ligne meurt le soir même et la conduite de nuit est
   `abandonner` : un rappel qui n'a pas pu partir n'arrive jamais le lendemain.
 
-### 4.65 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
+### 4.65 Ce que je mange : les goûts et les allergies de chacun (amendement n° 14, migration 0350 ; code : `api/food_preferences.py`)
+
+- **Donnée de santé, accord explicite** (RGPD art. 9(2)(a)) : `PUT /me/allergies` exige `consent` au booléen `true`, rien
+  d'autre (`1`, `"true"` ou `null` : `422`, rien d'écrit) ; la base le redemande (`p_consent is not true` lève) et horodate
+  l'accord à chaque enregistrement (`consented_at`). « Aucune allergie » est une ligne à la liste vide, distincte de « rien
+  dit » (pas de ligne). Les allergènes sont les quatorze du règlement UE 1169/2011 : `private.allergenes()` porte la liste,
+  la contrainte de la table la vérifie (un nul compris).
+- **Le retrait efface** : `DELETE /me/allergies` supprime la ligne, et avec elle les réponses gardées pour un rejeu des
+  écritures de « Ce que je mange » de la personne (elles portent sa ligne, donc ses allergies ; le chemin gardé est décodé
+  avant d'être comparé). Les autres réponses gardées restent. Rejouée après le retrait, une vieille clé refait l'écriture :
+  c'est le prix de ne rien garder des allergies retirées.
+- **Qui lit, qui écrit** : les deux tables n'ont aucun droit (RLS forcée, sans politique) ; les cinq fonctions `security
+  definer` lisent `auth.uid()` et ne reçoivent que la session. Chacun lit les membres présents de son foyer (arbitrage
+  Foyer : l'autre voit ses allergies) et n'écrit que les siennes. Une personne partie règle encore les siennes et retire
+  encore son accord ; elle n'apparaît plus chez son ancien foyer, dont le filtre ne compte plus ses allergies.
+- **Concurrence** : chaque écriture prend le verrou de la personne puis sa session vivante (`private.verrouille_ma_session`),
+  comme 0292 ; pendant un effacement, elle trouve la session partie et rend `401` sans rien recréer.
+- **Effacement et export** : les deux tables sont au registre de l'effacement (Auth en panne, elles partent quand même) et à
+  la section `reglages` de l'export de la personne ; au registre de l'export, `food_preferences` est un contenu que l'autre
+  membre lit déjà (§ 4.60).
+- **Journaux** : aucun allergène n'est écrit dans un journal ; la réponse est `no-store` comme toute réponse authentifiée.
+- **Le filtre des recettes** (interface de 0265) : `private.allergies_du_foyer` rend l'union des allergies des membres ;
+  `private.allergies_connues` est vrai quand chaque membre a répondu, ou dès qu'un allergène est dit. Un appelant qui ne
+  filtre que si elles sont connues ne laisse ainsi jamais passer une allergie dite parce que l'autre n'a pas répondu ; en
+  échange, « je ne connais pas tes allergies » ne se dit plus dans ce cas mixte.
+### 4.66 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349 et 0390 à 0405)
+
+Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), deux téléphones par HTTP.
+
+- **Tables** : les tables `cook_*` ont toutes la RLS activée et forcée, cadrée sur le foyer de la session ; `authenticated` n'y a que `select`, aucun autre rôle n'a de droit de table. Toute écriture passe par une fonction `security definer` à `search_path` fixé, qui revérifie le foyer et le cuisinier.
+- **L'heure d'un geste** : le client ne donne jamais d'instant (un corps avec `at` est refusé en `422`). En ligne, l'heure est celle de la base. Hors ligne, l'API tire l'heure du jeton de synchro (§ 7.4 : HMAC-SHA256, lié à la session et à la personne, vérifié avant tout décodage) plus le temps écoulé mesuré par l'appareil, dans les bornes de `domain/gestures.py` (pas plus de 2 s dans le futur, 12 h au plus après le jeton ni plus vieille que 12 h). La base revérifie ces bornes et y ajoute les siennes (0394). `public.cuisiner_geste_hors_ligne` est exécutable par `popote_api` seul : aucun rôle de personne ne peut donner une heure.
+- **Rejeu** : la clé d'un geste est gardée avec son auteur ; la même file renvoyée rend les mêmes réponses sans rien refaire, et la clé d'une autre personne rend `403 geste_d_un_autre_compte`.
+- **Le recalcul** : les travaux (`cook_job`) sont pris, lus et posés par des fonctions réservées à `popote_api` (0399), sous bail ; un travail d'une époque passée est remplacé, jamais posé. Le calcul est déterministe : les mêmes entrées redonnent la même version.
+- **L'arrêt** : `public.cuisiner_arrete_la_session` est réservée à `popote_api` (la route calcule la carte du placard) ; elle revérifie sous verrou les recettes à demander et à débiter, et arrête les minuteurs, dont les rappels encore en file passent à `dropped`. Ordre des verrous : foyer, personne, session, étapes, lignes du placard (`AGENTS.md`).
+- **Les rappels** : voir § 4.27. Un départ de la cuisine ne touche aucun minuteur (critère 16) : les rappels déjà en file sonnent encore chez celui qui est parti, textes constants sans nom de plat ni chiffre.
+- **Prénom d'un invité** : le `display_name` d'un cuisinier sans compte n'est rendu qu'à la personne qui l'a ajouté.
+
+### 4.67 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
 
 - **Menace** : un outil de Popote lit la semaine du foyer et la rend au modèle ; le modèle la redit, ou une injection la
   fait sortir. Ce que l'écran montre de l'autre membre (son prénom, ses repas notés, mangés ou sautés) passerait alors

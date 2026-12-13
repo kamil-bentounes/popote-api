@@ -235,6 +235,7 @@ describe('0337 · la table des travaux', () => {
       ...overrides,
     })
     const running = { state: 'running', attempts: 1, locked_until: new Date() }
+    const ANY_HASH = '0'.repeat(64)
 
     it.each<[string, Record<string, unknown>, string]>([
       ['un genre inconnu', { kind: 'menu' }, '23514'],
@@ -248,6 +249,9 @@ describe('0337 · la table des travaux', () => {
       ['une heure de fin sur un travail en attente', { finished_at: new Date() }, '23514'],
       ['un quatrième essai', { ...running, attempts: 4 }, '23514'],
       ['une époque négative', { inputs_epoch: -1 }, '23514'],
+      ['un aperçu sans son menu', { kind: 'preview' }, '23514'],
+      ['un menu sur un plan', { menu_hash: ANY_HASH }, '23514'],
+      ["un temps sur un aperçu qui n'est pas fini", { kind: 'preview', menu_hash: ANY_HASH, preview_minutes: 5 }, '23514'],
     ])('%s', async (_, overrides, code) => {
       const session = await readySession()
       await expect(insertJob(row(session, cook.householdId, overrides))).rejects.toMatchObject({ code })
@@ -257,7 +261,7 @@ describe('0337 · la table des travaux', () => {
       const session = await readySession()
       await insertJob(row(session, cook.householdId))
       await expect(insertJob(row(session, cook.householdId))).rejects.toMatchObject({ code: '23505' })
-      await insertJob(row(session, cook.householdId, { kind: 'preview' }))
+      await insertJob(row(session, cook.householdId, { kind: 'preview', menu_hash: ANY_HASH }))
     })
 
     it('un second travail en cours pour le foyer, même sur une autre session (23505)', async () => {
@@ -400,9 +404,9 @@ describe('0341 · les entrées d’une session', () => {
           yield_servings: 2,
           steps: [
             { rank: 1, load_type: 'actif', minutes: 5, scale_rule: null, appliance: null, temperature: null,
-              chained: false, depends_on: [], food: null, gesture: null, cut: null },
+              chained: false, depends_on: [], food: null, gesture: null, cut: null, household_minutes: null },
             { rank: 2, load_type: 'passif', minutes: null, scale_rule: null, appliance: 'four', temperature: null,
-              chained: false, depends_on: [], food: null, gesture: null, cut: null },
+              chained: false, depends_on: [], food: null, gesture: null, cut: null, household_minutes: null },
           ],
         },
       }],
