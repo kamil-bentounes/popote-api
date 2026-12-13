@@ -36,8 +36,12 @@ LISTE_BLANCHE: dict[str, str] = {
     " levés, pour garder ce que la base a constaté ; la version la rend idempotente (`ia_bloc.resultat`)",
     "/api/v1/threads/{id}/blocks/{block_id}/modifications": "correction d'un bloc : à la version vue, une"
     " seule fois ; rejouée, la version dépassée est refusée avec le bloc à jour",
+    "/api/v1/assistant/voix": "voix de Popote : un flux, sans corps connu d'avance ; rejouée, elle redit la"
+    " même réponse, que le plafond du jour du foyer borne",
     "/api/v1/budget/bank-readings": "« Actualiser » : l'`id` du client rejoue sa lecture ; garder la réponse"
     " tiendrait la transaction de la session pendant l'appel à la banque",
+    "/api/v1/assistant/etiquettes": "lecture d'une étiquette : elle n'écrit rien, et les mêmes photos"
+    " relues sortent du cache sans modèle ; garder la réponse tiendrait la session pendant l'appel",
     "/api/v1/stock-recaps": "« Ranger » en une phrase : un récapitulatif sans écriture ; garder la réponse"
     " tiendrait la transaction de la session pendant la lecture du modèle",
 }

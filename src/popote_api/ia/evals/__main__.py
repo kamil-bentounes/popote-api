@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Final
 
 from popote_api.ia.adaptateurs.base import ModelClient, SimulatedModel, Step
-from popote_api.ia.assistant import close_clients, model_clients
+from popote_api.ia.assistant import build_clients, close_clients
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.evals.execution import run
 from popote_api.ia.evals.jeux import Dataset, DatasetError, load_dataset
@@ -127,9 +127,9 @@ async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -
     if arguments.simule:
         client: ModelClient = _simulated(dataset, subjects, link)
     else:
-        clients = model_clients(AiSettings(), config)
+        clients = build_clients(AiSettings(), config)
         if (found := clients.get(ProviderTier(tier_of(link)))) is None:
-            await close_clients(clients)
+            await close_clients(clients.values())
             raise StartRefusedError(f"aucune clé pour le palier {tier_of(link)}")
         client = found
     try:
@@ -145,7 +145,7 @@ async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -
     except ValueError as error:
         raise StartRefusedError(str(error)) from error
     finally:
-        await close_clients(clients)
+        await close_clients(clients.values())
     baseline = read_baselines(arguments.baselines, dataset.name)
     comparison = compare(runs[0], runs[1], baseline) if len(runs) == 2 else None
     accepted, reasons = (

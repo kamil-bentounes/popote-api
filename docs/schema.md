@@ -1019,6 +1019,15 @@ Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`)
 `a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
 ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
 
+## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
+
+`ia_voix_du_jour (household_id, debut_jour, dites)` : les réponses dites par la voix de Popote, par foyer et
+par jour de l'assistant (6 h à 6 h, Paris), 8 au plus ; supprimée avec le foyer. Aucun droit de table, RLS
+forcée. `private.ia_dit_une_reponse(foyer)` (`security definer`, à `popote_api` seul) compte une réponse si
+le foyer n'a pas atteint 8 et rend vrai, sinon faux ; elle efface les jours passés. Hors de l'export : un
+nombre, sans contenu. Table et fonction neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
+la migration. Le détail : [ia.md](ia.md#la-voix-de-popote).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |

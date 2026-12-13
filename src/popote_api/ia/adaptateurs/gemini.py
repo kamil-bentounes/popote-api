@@ -8,8 +8,8 @@ n'exécute rien. Les signatures de réflexion du modèle reviennent telles que r
 import asyncio
 import math
 import warnings
-from collections.abc import AsyncIterator, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Sequence
+from contextlib import aclosing, contextmanager
 from contextvars import ContextVar
 from enum import StrEnum
 from typing import Any
@@ -21,6 +21,7 @@ from pydantic import BaseModel, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
+    AudioChunk,
     Block,
     Call,
     DailyQuotaError,
@@ -34,6 +35,7 @@ from popote_api.ia.adaptateurs.base import (
     RequestError,
     Result,
     Role,
+    SpeechCutError,
     Structured,
     Text,
     TextDelta,
@@ -86,6 +88,7 @@ def _thinking_levels() -> dict[ThinkingLevel, types.ThinkingLevel]:
 
 _THINKING_LEVELS = _thinking_levels()
 _TRANSCRIPTION_INSTRUCTION = "Transcris fidèlement cet enregistrement, sans rien ajouter ni commenter."
+_DICTATION_LANGUAGE = "fr-FR"
 
 
 # Les réponses HTTP ouvertes par le flux en cours : le SDK ne ferme celle d'un flux abandonné qu'au passage du
@@ -131,14 +134,48 @@ class GeminiClient:
         return model_id_of(link)
 
     async def stream(self, call: Call) -> AsyncIterator[TextDelta | Result]:
+        answer = _Answer()
+        async with aclosing(self._chunks(call, request_config(call))) as chunks:
+            async for chunk in chunks:
+                for text in answer.add(chunk):
+                    yield TextDelta(text)
+        yield answer.result(call.link)
+
+    async def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        if call.voice is None:
+            raise ValueError(f"{call.link} parle sans voix écrite")
+        config = _single_request(call.timeout_seconds)
+        config.max_output_tokens = call.max_output_tokens
+        config.response_modalities = [types.Modality.AUDIO]
+        config.speech_config = types.SpeechConfig(
+            voice_config=types.VoiceConfig(
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=call.voice)
+            )
+        )
+        answer = _Answer()
+        async with aclosing(self._chunks(call, config)) as chunks:
+            async for chunk in chunks:
+                answer.add(chunk)
+                for part in _parts(chunk):
+                    if part.inline_data is not None and part.inline_data.data:
+                        _check_pcm(part.inline_data.mime_type)
+                        yield AudioChunk(part.inline_data.data)
+                if chunk.candidates and chunk.candidates[0].finish_reason == types.FinishReason.MAX_TOKENS:
+                    raise SpeechCutError()
+        yield answer.result(call.link)
+
+    async def _chunks(
+        self, call: Call, config: types.GenerateContentConfig
+    ) -> AsyncGenerator[types.GenerateContentResponse]:
+        """Les morceaux de la réponse ; à ouvrir avec `aclosing`, pour que la réponse HTTP se ferme dès que
+        l'appelant s'arrête, même sur une erreur : la génération est facturée tant qu'elle court."""
         model = self._model(call.link)
         deadline = asyncio.get_running_loop().time() + call.timeout_seconds
-        answer = _Answer()
         with _translated_errors():
             # Le délai borne chaque attente du fournisseur, jamais le temps que l'appelant met à consommer.
             async with asyncio.timeout_at(deadline):
                 chunks = await self._client.aio.models.generate_content_stream(
-                    model=model, contents=_contents(call.messages), config=request_config(call)
+                    model=model, contents=_contents(call.messages), config=config
                 )
             opened: list[httpx.Response] = []
             try:
@@ -151,12 +188,10 @@ class GeminiClient:
                         break
                     finally:
                         _OPENED.reset(remembering)
-                    for text in answer.add(chunk):
-                        yield TextDelta(text)
+                    yield chunk
             finally:
                 for response in opened:
                     await response.aclose()
-        yield answer.result(call.link)
 
     async def structure[T: BaseModel](self, call: Call, schema: type[T]) -> Structured[T]:
         config = request_config(call).model_copy(
@@ -176,7 +211,11 @@ class GeminiClient:
         contents = [
             types.Content(role=Role.USER.value, parts=[types.Part(text=_TRANSCRIPTION_INSTRUCTION), audio])
         ]
-        response = await self._generate(call, contents, _single_request(call.timeout_seconds))
+        config = _single_request(call.timeout_seconds)
+        config.audio_transcription_config = types.AudioTranscriptionConfig(
+            language_codes=[_DICTATION_LANGUAGE], custom_vocabulary=list(call.vocabulary) or None
+        )
+        response = await self._generate(call, contents, config)
         answer = _Answer()
         answer.add(response)
         return answer.result(call.link)
@@ -283,6 +322,19 @@ def _part(block: Block, signature: bytes | None) -> types.Part:
             )
         case Image(data=data, mime_type=mime_type):
             return types.Part(inline_data=types.Blob(data=data, mime_type=mime_type))
+
+
+def _parts(chunk: types.GenerateContentResponse) -> list[types.Part]:
+    content = chunk.candidates[0].content if chunk.candidates else None
+    return (content.parts if content is not None else None) or []
+
+
+def _check_pcm(mime_type: str | None) -> None:
+    """Le client joue du PCM 16 bits à 24 kHz (`audio/L16;codec=pcm;rate=24000`) : un autre format serait un
+    bruit, il ne part pas."""
+    main, *parameters = (mime_type or "").lower().replace(" ", "").split(";")
+    if main != "audio/l16" or "rate=24000" not in parameters:
+        raise InvalidOutputError("le son n'est pas du PCM 16 bits à 24 kHz")
 
 
 class _Answer:

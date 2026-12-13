@@ -83,6 +83,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "ia/quota_cuisiner.py",
     # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
     "ia/trace.py",
+    # Compter une réponse dite au plafond du jour du foyer : une fonction réservée à `popote_api`, qui ne
+    # rend qu'un booléen (J2).
+    "ia/voix.py",
     # Lever une alerte de l'assistant, surveiller le solde et le coût : des types, des noms de maillon et de
     # tâche, aucune donnée d'un membre (I17g).
     "ia/alertes.py",

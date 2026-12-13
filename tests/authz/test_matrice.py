@@ -2171,6 +2171,13 @@ def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fait) not in reponse.text
 
 
+def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
+    # Le fil de la personne, sans ce tour : la voix n'a rien à dire. Une réponse dite est dans
+    # `tests/integration/ia/test_voix_route.py`.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "tour_introuvable"
+
+
 def _bloc_valide(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["block"]["id"], reponse.json()["block"]["state"]) == (str(monde.bloc), "validated")
@@ -2191,6 +2198,13 @@ def _limite_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # Chaque foyer lit la limite de son assistant : rien de l'autre n'y entre.
     assert reponse.status_code == 200
     assert reponse.json()["mode"] in {"normal", "reduced", "rest"}
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _compteur_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Chaque foyer lit le compteur de son assistant, en pourcentages : rien de l'autre n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json().keys() == {"today", "month", "blocking", "warn_threshold"}
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -3141,6 +3155,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/assistant/limite"): Cas(
         lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
     ),
+    ("GET", "/api/v1/me/popote-usage"): Cas(
+        lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
+    ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
     ("GET", "/api/v1/assistant/faits"): Cas(
         lambda _: "/api/v1/assistant/faits", _faits_chez_moi, _faits_chez_un_autre_foyer
@@ -3155,6 +3172,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
         lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
+    ),
+    ("POST", "/api/v1/assistant/transcriptions"): Cas(
+        lambda _: "/api/v1/assistant/transcriptions",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/assistant/voix"): Cas(
+        lambda _: "/api/v1/assistant/voix",
+        _tour_introuvable,
+        _fil_introuvable,
+        lambda monde: {"thread_id": str(monde.fil), "turn_id": str(uuid4())},
+    ),
+    ("POST", "/api/v1/assistant/etiquettes"): Cas(
+        lambda _: "/api/v1/assistant/etiquettes", _assistant_indisponible, _assistant_indisponible
     ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
