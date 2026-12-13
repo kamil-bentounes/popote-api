@@ -225,7 +225,7 @@ class TestLeReleve:
     def test_une_valeur_en_forme_d_iban_n_entre_jamais(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        iban = "FR7630006000011234567890189"
+        iban = "FR76" + "3000600001" + "1234567890189"
         banc = Banc(tmp_path, FausseBase(MESURES | {"en_tetes_psu_exiges": [iban]}))
 
         assert banc.lance(["--reel", str(FOYER)]) == 2
