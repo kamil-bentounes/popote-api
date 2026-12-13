@@ -755,6 +755,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ligne_hors_saisie(uuid, uuid)": set(),
     "public.change_une_ligne(uuid, integer, numeric, text, date, text)": {"authenticated"},
     "public.retire_une_ligne(uuid, integer, date, text)": {"authenticated"},
+    # 0462 (W19) : Popote dans la Semaine et le Frigo, ses lectures et ses écritures de bloc.
+    "private.semaine_pour_popote(jsonb)": set(),
+    "public.ia_lit_semaine()": {"authenticated"},
+    "public.ia_lit_frigo(text)": {"authenticated"},
+    "public.ia_lit_jour(date)": {"authenticated"},
+    "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
+    "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

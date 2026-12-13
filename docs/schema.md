@@ -1190,6 +1190,24 @@ passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni
 I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
 de la migration.
 
+## Popote dans la Semaine et le Frigo (migration 0462, plan Semaine et Frigo W19)
+
+Les fonctions que les outils de Popote appellent pour la Semaine et le Frigo. Aucune ne prend de personne ni de foyer
+(`auth.uid()`, son foyer courant ; sans foyer, `{status: aucun_foyer}`). Elles rendent les codes et les nombres des écrans,
+identifiants compris (un bloc les renvoie ; le code pose ses alias avant le modèle) ; un nom de plat ou de produit sort tel
+quel, comme une donnée.
+
+| Fonction | Droits | Ce qu'elle fait |
+|---|---|---|
+| `ia_lit_semaine()` | `authenticated` seul, `security definer` | `{status, week}` : `semaine_etat()` projetée par `private.semaine_pour_popote`. `people` : `person_id`, `is_me`, `color_slot` (aucun prénom) ; mes cases en entier ; de l'autre, ses cases `planned` seulement, sans `needs_noting` ni `skipped` ; pas de `cards` ; la bulle sans `taker_first_name`. |
+| `ia_lit_frigo(p_place)` | `authenticated` seul, `security definer` | `{status, place, dishes?, products}` : un lieu (`fridge`, `freezer`, `pantry`) de `private.lieux_du_frigo`, comme `frigo_etat` ; un autre lieu, `parametre_invalide`. |
+| `ia_lit_jour(p_day)` | `authenticated` seul, `security definer` | `{status, day}` : `jour_detail(auth.uid(), jour)`, aujourd'hui si nul ; au-delà d'un an, `ia_jour_hors_de_portee` (`22023`, comme 0320). |
+| `private.ia_ecrit_un_repas(p_bloc, p_day, p_meal, p_persons)` | aucun rôle | `change_un_repas` avec `p_op` = le bloc ; ses statuts tels quels, la semaine relue (`week`) projetée comme `ia_lit_semaine`. |
+| `private.ia_ecrit_un_rangement(p_bloc, p_items)` | aucun rôle | `range_des_produits` avec `p_batch` = le bloc. |
+
+Un bloc validé deux fois n'agit qu'une fois : l'identifiant du bloc est celui de l'opération (`week_operation`). Les deux
+écritures n'ont pas de route : la validation d'un bloc (plan IA, I13) les appelle. Retour arrière : en tête de la migration.
+
 ## Les signalements de bug (migration 0299, Foyer et réglages G14a)
 
 Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle

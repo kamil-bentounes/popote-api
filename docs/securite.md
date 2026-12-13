@@ -2126,3 +2126,21 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
+
+### 4.65 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
+
+- **Menace** : un outil de Popote lit la semaine du foyer et la rend au modèle ; le modèle la redit, ou une injection la
+  fait sortir. Ce que l'écran montre de l'autre membre (son prénom, ses repas notés, mangés ou sautés) passerait alors
+  dans une conversation à laquelle il n'a pas consenti.
+- **Parade** : `ia_lit_semaine` choisit ses champs un à un (`private.semaine_pour_popote`) au lieu de retirer ceux de
+  trop : un champ que l'écran gagnera n'y passera pas sans décision. De l'autre : son identifiant, sa couleur et ses
+  repas prévus ; ni prénom, ni `needs_noting`, ni `skipped`, ni cartes (qui regroupent les convives, mangé compris) ; la
+  bulle perd `taker_first_name`. La semaine relue d'un bloc « repas » passe par la même projection : un refus
+  `semaine_changee` ne la rend pas telle que l'écran la lit. `ia_lit_jour` ne lit que moi (pas de paramètre de personne,
+  alors que `jour_detail` lit aussi l'autre). Les noms de plats et de produits sortent comme des données (une
+  injection dans un nom ne change rien ici ; la délimitation est celle du plan IA).
+- **Écritures** : `private.ia_ecrit_un_repas` et `private.ia_ecrit_un_rangement` sont fermées à tout rôle ; seule la
+  validation d'un bloc (`security definer`, plan IA I13) les appelle, avec l'identifiant du bloc pour clé de rejeu.
+- **Preuves** : `tests/integration/test_ia_semaine_frigo.py` parcourt tout le JSON lu par Sam (aucun prénom de Léa,
+  aucune clé `kcal`, `goal`, `gauge`, `target` ni `first_name`, aucune case de Léa qui ne soit prévue), y compris la
+  semaine rendue par un bloc ; `tests/integration/test_surface.py` fixe les droits.
