@@ -765,7 +765,7 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   santé. Valider deux fois le même fait rend celui qui existe.
 - **La correction** (`private.ia_corrige_un_fait`, `If-Match` : `version_requise` puis `version_perimee`) change
   l'objet ou la portée, jamais la catégorie, et repousse la revue ; la suppression rend vrai si le fait était
-  visible. Toutes deux à `popote_api`, pour les routes `/assistant/faits`.
+  visible. Toutes deux à `popote_api`, pour les routes ci-dessous.
 - **Les bornes** : 60 faits par personne et 60 pour le foyer (`ia_fait_plafond`, une file par portée) ; revue à
   12 mois (`revoir_le`, « Toujours vrai ? ») ; sans réponse 30 jours plus tard, `private.ia_purge_les_faits()`
   (cron `ia-faits-revue`, 03:47 UTC) efface le fait.
@@ -780,6 +780,12 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   retiens rien de médical… », sans rappeler le modèle ; sinon le serveur pose `garde_sante: false` dans la
   charge. Le lexique coûte des faux positifs (« sans lactose par goût ») : on échoue vers le refus. `aime` et
   la correction par la personne (son choix direct, à l'écran) ne passent pas par la garde.
+- **Les routes** (`api/assistant.py`) : `GET /assistant/faits` lit, sous la RLS, les faits de la personne et
+  ceux du foyer avec leur libellé et `revoir_le` ; `PATCH /assistant/faits/{id}` (`If-Match`) change l'objet
+  ou la portée, et un corps vide confirme le fait (« Toujours vrai ? ») ; `DELETE` le supprime (`204`). Un
+  fait `moi` de l'autre membre ou d'un autre foyer rend `404`. Avant d'écrire, le `PATCH` qui change de portée
+  ou d'objet refuse `409 fait_deja_retenu` et `409 faits_au_plafond` ; deux corrections concurrentes vers
+  le même objet finissent en `409 conflit`.
 
 ## Ce qui ne sort pas
 
