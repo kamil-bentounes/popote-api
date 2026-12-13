@@ -564,7 +564,10 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   décodage : une bombe de pixels ou de passes est refusée sans être allouée ni parcourue. Deux photos au plus
   se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
   JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
-  survivent pas, avant tout envoi au modèle.
+  survivent pas, avant tout envoi au modèle. Son empreinte (`PreparedPhoto.fingerprint`, SHA-256 de ce JPEG
+  neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
+  (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
+  recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
   sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
@@ -2086,6 +2089,19 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Export** : ses signalements et leurs mots, réponses du propriétaire comprises, sont dans `export_my_data` (`bug_reports`,
   `bug_report_messages`) et dans la copie du départ : ce qu'elle a écrit relève de son droit d'accès. Seul le compteur `version` n'y est pas.
 
+### 4.47 Les signalements : la garde des passages, les mots, la purge (Foyer et réglages G14b, migration 0300 ; R9)
+
+- **La RLS ne compare pas l'avant et l'après, le déclencheur si** : `bug_report_garde` gèle ce qui a été envoyé (identifiant, personne,
+  écran, version, références, appareil, date) et n'admet que les passages Reçu → Vu → Réparé ou Fermé (Vu facultatif) ; Réparé et
+  Fermé sont définitifs. `version` et `state_at` ne changent qu'avec l'état, `fixed_seen_at` une fois et sur un réparé. Une fonction
+  du propriétaire (G17) fautive est arrêtée par la base, pas par sa propre prudence. `bug_report_message_garde` fait de même pour un mot.
+- **Un mot n'arrive jamais après la clôture** : `ajoute_un_mot` prend la ligne du signalement `for no key update` avant de lire son état,
+  et le passage du propriétaire attend la même ligne ; deux mots simultanés ne passent pas le vingtième. Le corps est nettoyé comme le
+  texte (§ 4.46). Un signalement inconnu et celui d'un autre rendent le même `signalement_introuvable`.
+- **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
+  sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
+  `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
 - **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
@@ -2098,6 +2114,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   Les calculs communs (`objectif_en_vigueur`, `objectif_en_attente`, `journee_calculee`) n'ont **aucune garde** : fermés
   à tous les rôles, ils ne sont appelés que par une fonction gardée, qui borne la personne et le foyer avant eux. Aucune
   fonction d'écriture ne prend un membre en paramètre.
+- **Les routes (G3a, `api/objectifs.py`)** : `GET /household/members/{member_id}/goals` rend `404 membre_introuvable`
+  pour toute absence de ligne, sans dire laquelle des quatre raisons vaut ; aucune route ne sert une autre méthode sur
+  ce chemin (un test énumère les routes des objectifs : rien que des `GET`). L'aperçu (`/me/goals/preview`) n'ouvre
+  aucune requête après la vérification du foyer : il ne lit ni n'écrit d'objectif.
 - **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
   `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
   minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
@@ -2113,6 +2133,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
+
 ### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
 
 - **Le foyer, jamais un paramètre** : `PATCH` et `DELETE /foods/{id}` appellent `corrige_un_produit` et `retire_un_produit`
@@ -2127,3 +2148,30 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
+
+### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+
+- **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
+  politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
+  `current_household()`, jamais d'un paramètre : la chose d'un autre foyer est `element_introuvable`, comme une chose inconnue, et
+  son oubli n'écrit aucun instantané. Le genre n'entre dans un nom de fonction (`format('%I')`) qu'après avoir été trouvé au
+  registre ; les fonctions de `private` ne sont exécutables par personne.
+- **Le foyer, pas la personne** : les trois genres de 0294 sont appris du foyer ; les deux membres les lisent et les oublient. Seule
+  l'annulation est à la personne : l'oubli de Sam est `oubli_introuvable` pour Léa, et son identifiant `identifiant_pris`.
+  La base ne reconnaît le rejeu que tant que l'instantané vit (15 s) ; au-delà, la route (`POST /me/forgettings`, G10) le
+  reconnaît par `RouteIdempotente`, qui garde la réponse 24 h : un rejeu tardif ne refait pas un oubli annulé.
+- **L'instantané** est une copie de ce qui vient d'être oublié : il ne vit que 15 s (10 s d'annulation, à l'horloge de la base), est
+  effacé à chaque appel de la personne et chaque nuit, et part avec le compte (registre de l'effacement, 0290). L'export ne le
+  porte pas : ce qu'il copie est déjà dans l'export, ou vient d'être oublié à la demande de la personne.
+- **Annuler n'écrase rien** : si Popote a réappris entre-temps (une pesée, une durée, un rayon, ou une ligne écrite en direct par
+  l'ancienne appli, même un rayon qu'elle apprend pendant l'annulation, sans le verrou du foyer), l'annulation rend
+  `deja_reappris` et ne touche à rien ; un magasin ou un aliment disparus rendent
+  `source_disparue`. Une pesée restaurée perd sa ligne de recette ou son cycle disparus, une durée son appareil retiré du catalogue,
+  comme le ferait leur clé étrangère.
+- **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.
+  Rien d'autre ne bouge : un test compare, avant et après, toutes les tables du foyer et les sessions de la personne.
+- **Verrous** : le foyer (relu sous le verrou : un départ concurrent rend `aucun_foyer`), puis la personne, puis les lignes
+  (`aisle_order` triées, la seule table que l'ancienne appli met à jour en place). Deux croix simultanées sur la même chose : la
+  seconde attend et rend `element_introuvable`.
+- **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
+  la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
