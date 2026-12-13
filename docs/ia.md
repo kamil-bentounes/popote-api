@@ -695,6 +695,22 @@ n'est jamais une erreur.
 - **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
   rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
 
+## Mesurer la latence de la voix
+
+`ops/ia_mesure_latence.py` (socle 0.6, J4) appelle chaque maillon de `transcrire`, `repondre_directe` et
+`parler`, sans le routeur, 30 fois, et écrit p50 et p95 dans `evals/ia/rapports/latence-<date>.md` :
+jusqu'au texte entier pour une transcription, jusqu'au premier morceau de texte pour une réponse, jusqu'au
+premier paquet de son pour la voix. `--wake-url` (le `readyz` de l'essai, conteneur arrêté) mesure d'abord
+le réveil réel, ce que la personne sentira à la première phrase de la journée.
+
+- **Payante, donc gardée** : rien ne part sans `POPOTE_EVAL_REEL=1` et `--budget-usd` (0,40 $ au plus). Le
+  pire cas de chaque appel est réservé avant lui, un appel en échec le compte entier : la passe s'arrête au
+  plafond sans le dépasser (« Plafond atteint » dans le rapport). Un réveil manqué arrête tout avant le
+  premier appel payant.
+- **La voix** : tant que `parler` n'a pas de voix réglée (J3), la mesure parle avec `Kore`.
+- **La passe réelle** se fait par le responsable, sur l'essai ; le rapport se commite avec le choix qu'il
+  éclaire.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
