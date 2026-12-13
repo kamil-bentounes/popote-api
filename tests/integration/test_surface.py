@@ -750,6 +750,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_des_prises_de_stock(timestamptz)": set(),
     # 0456 (W10) : le détail d'un jour.
     "public.jour_detail(uuid, date)": {"authenticated"},
+    # 0457 (W14) : changer ou retirer une ligne du jour.
+    "private.quantite_dite(numeric, text)": set(),
+    "private.ligne_hors_saisie(uuid, uuid)": set(),
+    "public.change_une_ligne(uuid, integer, numeric, text, date, text)": {"authenticated"},
+    "public.retire_une_ligne(uuid, integer, date, text)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
