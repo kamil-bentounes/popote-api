@@ -461,6 +461,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_clot_la_cuisine"
     "(uuid, timestamp with time zone, timestamp with time zone, jsonb)": set(),
     "public.cuisiner_termine_quand_meme(uuid, jsonb)": {"authenticated"},
+    "private.cuisiner_recettes_a_demander(uuid, timestamp with time zone)": set(),
+    "public.cuisiner_avant_l_arret(uuid)": {"authenticated"},
+    "public.cuisiner_arrete_la_session(uuid, uuid, jsonb, uuid[], jsonb)": {"popote_api"},
     "private.cuisiner_geste_de_minuteur(uuid, text, uuid, uuid, timestamp with time zone)": set(),
     "public.cuisiner_geste_de_minuteur(uuid, uuid, text, uuid)": {"authenticated"},
     "public.cuisiner_lance_un_minuteur(uuid, uuid, integer, text)": {"authenticated"},

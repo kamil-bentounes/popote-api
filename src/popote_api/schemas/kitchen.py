@@ -12,6 +12,7 @@ from pydantic import Field, model_validator
 from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
+from popote_api.schemas.rangement import PantryAnswer, PantryCard
 from popote_api.schemas.recipes import IngredientFood
 
 
@@ -339,6 +340,32 @@ class SessionEnded(Sortie):
     )
     finished: CookingEnd | None = Field(
         description="Le bilan d'une session cuite ; nul pour une session arrêtée."
+    )
+
+
+class StopQuestion(Sortie):
+    recipe_id: UUID
+    started: bool = Field(
+        description="Commencée : une de ses étapes est finie, en cours, ou au four. Pas cuite, elle montre "
+        "la carte du placard ; pas commencée, elle laisse ses ingrédients au placard."
+    )
+
+
+class StopPreview(Sortie):
+    recipes: list[StopQuestion] = Field(
+        description="Les recettes pas finies, dans l'ordre du menu : « il est cuit ? »."
+    )
+    pantry: PantryCard = Field(
+        description="Ce que les recettes commencées parmi `not_cooked` ont pris au placard, retiré à l'arrêt."
+    )
+
+
+class SessionStop(PantryAnswer):
+    cooked: dict[UUID, bool] = Field(
+        max_length=8,
+        description=(
+            "Pour chaque recette de `recipes`, ni plus ni moins : est-elle cuite ? Le menu en a 8 au plus."
+        ),
     )
 
 

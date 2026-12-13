@@ -64,6 +64,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Ranger est réservé à `popote_api` (C7) : la personne vient de la session, les barquettes et les retraits
     # du placard sont recalculés ici ; l'écriture, toute ou rien, a sa propre transaction et sa clé de rejeu.
     "api/rangement.py",
+    # Arrêter la session débite le placard comme ranger (S12a2) : réservé à `popote_api`, la personne vient de
+    # la session, les recettes à débiter et leurs retraits sont recalculés ici et revérifiés sous verrou.
+    "api/kitchen_stop.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
