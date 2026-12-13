@@ -87,12 +87,18 @@ connexion ne soit ouverte sur le modèle, `pg_cron` ne connaît que la base `pos
 
 Un test est marqué `serie("raison")` quand il touche ou lit un état commun à toute la base, ou mesure une
 durée : purges, file des mails (`vide_la_file` prend toutes les lignes), coupe-circuit global des mails,
-plafond des défis vivants, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
+plafond des défis vivants, catalogue commun des appareils, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
 La CI les joue seuls après la phase parallèle. La collecte refuse un `serie` sans raison, et un test
 `integration` et `perf` qui n'est pas `serie` (`tests/conftest.py`). Une requête d'administrateur qui ne filtre pas par foyer lit les
-lignes des autres processus : elle se corrige plutôt que de se marquer. Le coupe-circuit global des mails
+lignes des autres processus : elle se corrige plutôt que de se marquer. De même, un nettoyage ne retire que
+ce que son test a posé : un `delete` sur une portée entière (créneaux d'invitation, défis de connexion
+anonymes) efface ceux d'un test voisin, qui voit alors sa limite ou son défi disparaître. Les réglages de
+l'instance et le miroir des chaînes de l'assistant ne se marquent pas : leurs fixtures (`tests/integration/_ia.py`)
+prennent un même verrou consultatif, et les tests qui les posent passent un à un. Le coupe-circuit global des mails
 (60 par heure) est remis à zéro par les tests qui l'éprouvent ; relevé pendant une phase parallèle, il n'a pas
-dépassé 9.
+dépassé 9. Le pool des tests attend une connexion 10 s au lieu des 2 s de la production : sous la charge, la
+première connexion dépassait parfois ce délai, et le test prenait un 503 `base_indisponible` qui n'était pas
+le sien.
 
 Un test HTTP passait la moitié de son temps à construire l'application. FastAPI 0.162, quand il inclut un
 routeur sans préfixe, prépare le contexte de chaque route (un `TypeAdapter` pydantic par paramètre) pour vérifier
