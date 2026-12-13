@@ -462,7 +462,7 @@ class MissingIngredient(Entree):
         return self
 
 
-class Replacement(Sortie):
+class IngredientReplacement(Sortie):
     food_id: UUID = Field(description="À rendre en `replacement_food_id` avec `choice: replace`.")
     name: str
     quantities: list[Quantity] = Field(
@@ -481,7 +481,7 @@ class IngredientMissing(Sortie):
     )
     step_id: str
     food_id: UUID
-    replacement: Replacement | None = Field(
+    replacement: IngredientReplacement | None = Field(
         description="Le voisin sûr de l'aliment, qui respecte les allergies dites du foyer ; nul s'il n'y en "
         "a pas."
     )

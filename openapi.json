@@ -10804,7 +10804,7 @@
           "replacement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/popote_api__schemas__kitchen__Replacement"
+                "$ref": "#/components/schemas/IngredientReplacement"
               },
               {
                 "type": "null"
@@ -10840,6 +10840,35 @@
           "finished"
         ],
         "title": "IngredientMissing",
+        "type": "object"
+      },
+      "IngredientReplacement": {
+        "properties": {
+          "food_id": {
+            "description": "À rendre en `replacement_food_id` avec `choice: replace`.",
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantities": {
+            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant.",
+            "items": {
+              "$ref": "#/components/schemas/Quantity-Output"
+            },
+            "title": "Quantities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "food_id",
+          "name",
+          "quantities"
+        ],
+        "title": "IngredientReplacement",
         "type": "object"
       },
       "IngredientResolution": {
@@ -16752,7 +16781,7 @@
           "replacement": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/popote_api__schemas__semaine__Replacement"
+                "$ref": "#/components/schemas/Replacement"
               },
               {
                 "type": "null"
@@ -22873,6 +22902,37 @@
           "recurring"
         ],
         "title": "RepetitionDAvance",
+        "type": "object"
+      },
+      "Replacement": {
+        "properties": {
+          "dish_id": {
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "portion_version": {
+            "minimum": 1.0,
+            "title": "Portion Version",
+            "type": "integer"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dish_id",
+          "short_name",
+          "portion_id",
+          "portion_version"
+        ],
+        "title": "Replacement",
         "type": "object"
       },
       "ReponseAuDoublePaiement": {
@@ -29403,35 +29463,6 @@
         "title": "GestureCancelled",
         "type": "object"
       },
-      "popote_api__schemas__kitchen__Replacement": {
-        "properties": {
-          "food_id": {
-            "description": "À rendre en `replacement_food_id` avec `choice: replace`.",
-            "format": "uuid",
-            "title": "Food Id",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "quantities": {
-            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant.",
-            "items": {
-              "$ref": "#/components/schemas/Quantity-Output"
-            },
-            "title": "Quantities",
-            "type": "array"
-          }
-        },
-        "required": [
-          "food_id",
-          "name",
-          "quantities"
-        ],
-        "title": "Replacement",
-        "type": "object"
-      },
       "popote_api__schemas__plats__GestureCancelled": {
         "properties": {
           "dish": {
@@ -29602,37 +29633,6 @@
           "lines"
         ],
         "title": "Pantry",
-        "type": "object"
-      },
-      "popote_api__schemas__semaine__Replacement": {
-        "properties": {
-          "dish_id": {
-            "format": "uuid",
-            "title": "Dish Id",
-            "type": "string"
-          },
-          "portion_id": {
-            "format": "uuid",
-            "title": "Portion Id",
-            "type": "string"
-          },
-          "portion_version": {
-            "minimum": 1.0,
-            "title": "Portion Version",
-            "type": "integer"
-          },
-          "short_name": {
-            "title": "Short Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "dish_id",
-          "short_name",
-          "portion_id",
-          "portion_version"
-        ],
-        "title": "Replacement",
         "type": "object"
       }
     },
