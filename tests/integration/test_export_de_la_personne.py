@@ -150,6 +150,9 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("shopping_line", "checked_by"): TRACE_DU_FOYER,
     ("cook_extension_decision", "decided_by"): TRACE_DU_FOYER,
     ("cook_storage", "stored_by"): TRACE_DU_FOYER,
+    ("shopping_line", "added_by"): TRACE_DU_FOYER,
+    ("cook_cost_link", "linked_by"): TRACE_DU_FOYER,
+    ("cook_cost_refusal", "refused_by"): TRACE_DU_FOYER,
     (
         "invitation",
         "created_by",
