@@ -2508,3 +2508,29 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   Aucune fonction PL/pgSQL de 0290 à 0309 n'a une sortie du nom d'une colonne, sauf une liste fermée de collisions relues à la
   main (la colonne n'apparaît dans le corps que comme cible d'un `set` ou dans un texte), gardées pour ne pas changer le contrat
   de l'API qui tourne. Une collision nouvelle, ou une exception qui n'en est plus une, fait échouer le test.
+
+### 4.64 Ce que je mange : les goûts et les allergies de chacun (amendement n° 14, migration 0350 ; code : `api/food_preferences.py`)
+
+- **Donnée de santé, accord explicite** (RGPD art. 9(2)(a)) : `PUT /me/allergies` exige `consent` au booléen `true`, rien
+  d'autre (`1`, `"true"` ou `null` : `422`, rien d'écrit) ; la base le redemande (`p_consent is not true` lève) et horodate
+  l'accord à chaque enregistrement (`consented_at`). « Aucune allergie » est une ligne à la liste vide, distincte de « rien
+  dit » (pas de ligne). Les allergènes sont les quatorze du règlement UE 1169/2011 : `private.allergenes()` porte la liste,
+  la contrainte de la table la vérifie (un nul compris).
+- **Le retrait efface** : `DELETE /me/allergies` supprime la ligne, et avec elle les réponses gardées pour un rejeu des
+  écritures de « Ce que je mange » de la personne (elles portent sa ligne, donc ses allergies ; le chemin gardé est décodé
+  avant d'être comparé). Les autres réponses gardées restent. Rejouée après le retrait, une vieille clé refait l'écriture :
+  c'est le prix de ne rien garder des allergies retirées.
+- **Qui lit, qui écrit** : les deux tables n'ont aucun droit (RLS forcée, sans politique) ; les cinq fonctions `security
+  definer` lisent `auth.uid()` et ne reçoivent que la session. Chacun lit les membres présents de son foyer (arbitrage
+  Foyer : l'autre voit ses allergies) et n'écrit que les siennes. Une personne partie règle encore les siennes et retire
+  encore son accord ; elle n'apparaît plus chez son ancien foyer, dont le filtre ne compte plus ses allergies.
+- **Concurrence** : chaque écriture prend le verrou de la personne puis sa session vivante (`private.verrouille_ma_session`),
+  comme 0292 ; pendant un effacement, elle trouve la session partie et rend `401` sans rien recréer.
+- **Effacement et export** : les deux tables sont au registre de l'effacement (Auth en panne, elles partent quand même) et à
+  la section `reglages` de l'export de la personne ; au registre de l'export, `food_preferences` est un contenu que l'autre
+  membre lit déjà (§ 4.60).
+- **Journaux** : aucun allergène n'est écrit dans un journal ; la réponse est `no-store` comme toute réponse authentifiée.
+- **Le filtre des recettes** (interface de 0265) : `private.allergies_du_foyer` rend l'union des allergies des membres ;
+  `private.allergies_connues` est vrai quand chaque membre a répondu, ou dès qu'un allergène est dit. Un appelant qui ne
+  filtre que si elles sont connues ne laisse ainsi jamais passer une allergie dite parce que l'autre n'a pas répondu ; en
+  échange, « je ne connais pas tes allergies » ne se dit plus dans ce cas mixte.

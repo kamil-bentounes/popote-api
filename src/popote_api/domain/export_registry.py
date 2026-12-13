@@ -18,6 +18,7 @@ class PersonalContent(StrEnum):
     PROFILE = "profile"
     EMAIL_ADDRESS = "email_address"
     SETTINGS = "settings"
+    FOOD_PREFERENCES = "food_preferences"
     NOTED_MEALS = "noted_meals"
     HABITS = "habits"
     GOAL_CHANGES = "goal_changes"
@@ -83,6 +84,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.push_setting": PersonalContent.SETTINGS,
     "public.rappel_reglage": PersonalContent.SETTINGS,
     "public.meal_fill_setting": PersonalContent.SETTINGS,
+    "public.person_food_preference": PersonalContent.FOOD_PREFERENCES,
+    "public.person_allergy": PersonalContent.FOOD_PREFERENCES,
     "public.meal_entry": PersonalContent.NOTED_MEALS,
     "public.meal_entry_line": PersonalContent.NOTED_MEALS,
     "public.day_not_noted": PersonalContent.NOTED_MEALS,
@@ -272,7 +275,8 @@ HOUSEHOLD_TABLES: Final = tuple(
 )
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
-_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE})
+# Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
+_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES})
 
 # Ce qui, de l'autre membre, ne sort jamais du téléchargement de la personne, ni ne se lit dans l'appli.
 NEVER_FROM_THE_OTHER_MEMBER: Final = tuple(

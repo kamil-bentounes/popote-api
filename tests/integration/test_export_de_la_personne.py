@@ -219,6 +219,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): "préférence de la voix, liée au compte Auth et non au profil : elle survit au départ, effacée avec le"
     " compte",
+    (
+        "person_food_preference",
+        "person_id",
+    ): "goûts de « Ce que je mange », liés au compte Auth : ils survivent au départ, effacés avec le compte,"
+    " lus par l'export du foyer (section `reglages`)",
+    (
+        "person_allergy",
+        "person_id",
+    ): "allergies et leur accord, liés au compte Auth : ils survivent au départ, effacés avec le compte ou au"
+    " retrait de l'accord, lus par l'export du foyer (section `reglages`)",
     ("push_subscription", "person_id"): ACCES,
     (
         "security_event",
