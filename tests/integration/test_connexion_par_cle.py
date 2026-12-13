@@ -62,6 +62,7 @@ class BancDeConnexion:
         reponse = await (client or self.client()).post(DEFIS, headers=ECRITURE)
         assert reponse.status_code == 200, reponse.text
         options: dict[str, Any] = reponse.json()["options"]
+        self.defis.append(_octets(options["challenge"]))
         return options
 
     async def poste(
@@ -81,6 +82,11 @@ class BancDeConnexion:
 
     def lignes(self, requete: str, *valeurs: object) -> list[Ligne]:
         return self.fabrique.admin.execute(requete, valeurs).fetchall()
+
+    def retire_ses_defis(self) -> None:
+        """Un défi de connexion n'a ni personne ni session : seuls ceux que ce banc a demandés sont à lui."""
+        retire = "delete from public.webauthn_challenge where challenge = any(%s)"
+        self.fabrique.admin.execute(retire, (self.defis,))
 
     def sessions_de_la_cle(self) -> list[Ligne]:
         return self.lignes(
@@ -122,10 +128,7 @@ async def banc(
     admin.execute(
         "delete from public.security_event where person_id = %s or ip_hash = %s", (banc.moi.id, cle_ip)
     )
-    admin.execute(
-        "delete from public.webauthn_challenge where purpose = 'authentication' and expires_at < now() + "
-        "interval '1 hour'"
-    )
+    banc.retire_ses_defis()
 
 
 def sans_bruit(reponse: httpx.Response) -> tuple[int, dict[str, Any], dict[str, str]]:
@@ -166,6 +169,7 @@ class TestDefi:
         )
         assert tuple(ligne) == ("authentication", None, None)
 
+    @pytest.mark.serie("compte les défis vivants de toute la base")
     async def test_une_origine_non_admise_rend_403_sans_defi_ni_creneau(self, banc: BancDeConnexion) -> None:
         avant = banc.defis_vivants()
         reponse = await banc.client().post(
@@ -194,13 +198,14 @@ class TestDefi:
             assert (refus.status_code, refus.json()["code"]) == (429, "trop_de_requetes")
             assert 0 < int(refus.headers["retry-after"]) <= 900
             # Une autre IP n'est pas touchée.
-            assert (await banc.client("198.51.100.7").post(DEFIS, headers=ECRITURE)).status_code == 200
+            await banc.options(banc.client("198.51.100.7"))
         finally:
             cle = banc.empreintes.cle_ip_requise(banc.ip)
             fabrique.admin.execute(
                 "delete from public.login_throttle where key = any(%s)",
                 ([cle, banc.empreintes.cle_ip_requise("198.51.100.7")],),
             )
+            banc.retire_ses_defis()
 
     @pytest.mark.serie("compte les défis vivants de toute la base")
     async def test_au_dela_du_plafond_de_defis_vivants_la_reponse_est_429(
@@ -224,10 +229,7 @@ class TestDefi:
             fabrique.admin.execute(
                 "delete from public.login_throttle where key = %s", (banc.empreintes.cle_ip_requise(banc.ip),)
             )
-            fabrique.admin.execute(
-                "delete from public.webauthn_challenge where purpose = 'authentication' and expires_at < "
-                "now() + interval '1 hour'"
-            )
+            banc.retire_ses_defis()
 
 
 # ── La connexion ────────────────────────────────────────────────────────────
@@ -538,10 +540,7 @@ class TestLimites:
                 "delete from public.security_event where ip_hash = any(%s) or person_id = %s",
                 (cles, banc.moi.id),
             )
-            fabrique.admin.execute(
-                "delete from public.webauthn_challenge where purpose = 'authentication' and expires_at < "
-                "now() + interval '1 hour'"
-            )
+            banc.retire_ses_defis()
 
     async def test_le_refus_ecrit_connexion_ratee_avec_la_cle_de_l_ip_et_jamais_l_ip(
         self, banc: BancDeConnexion
