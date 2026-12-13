@@ -1,17 +1,18 @@
-"""W17, A-4 à A-6 : P1 et ses morceaux lisent la base d'avant MS11 comme celle d'après.
+"""W17, A-4 à A-6 : P1, P2 et leurs morceaux ont les formes de MS11 (0459), et elles seules.
 
-L'API se déploie avant la migration qui change les valeurs (expand, puis contract) : pendant l'entre-deux,
-chaque modèle doit accepter l'ancienne forme et la nouvelle, sinon la base fraîchement migrée fait tomber
-l'appli en 500.
+0459 part avant ce code : la base rend déjà ces formes. Les anciennes (`discard_thawed`, la sortie sans
+plat, le prochain repas sans genre, la ligne sans libellé) sont refusées : un monde qui les rendrait encore
+serait un défaut.
 """
 
 from typing import Any
 from uuid import uuid4
 
 import pytest
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
 from popote_api.schemas.aujourdhui import Chore, MealRow, NextMeal
+from popote_api.schemas.choses import ChoreResolution
 
 CHORE: TypeAdapter[Any] = TypeAdapter(Chore)
 MOMENT = {"day": "2026-11-18", "meal": "dinner"}
@@ -32,10 +33,6 @@ def test_la_ligne_du_repas_dit_pas_la_ou_autre_chose_de_prevu(state: str) -> Non
     ligne = MealRow.model_validate(_ligne(state=state, label=label))
 
     assert (ligne.state, ligne.dish, ligne.label) == (state, None, label)
-
-
-def test_la_ligne_du_repas_d_avant_sans_libelle_se_lit() -> None:
-    assert MealRow.model_validate(_ligne(state="nothing_planned")).label is None
 
 
 @pytest.mark.parametrize(
@@ -62,19 +59,24 @@ def test_les_choses_a_faire_de_ms11_se_lisent(kind: str, champs: dict[str, Any])
 
 
 @pytest.mark.parametrize(
-    "ancienne",
+    ("modele", "ancienne"),
     [
-        {"kind": "discard_thawed", "dish_short_name": "Gratin", "portion_ids": [str(uuid4())]}
-        | {"thawed_on": "2026-11-12"},
-        {"kind": "take_out", "dish_short_name": "Gratin", "portion_ids": [str(uuid4())], "for": MOMENT},
+        (
+            CHORE,
+            {"kind": "discard_thawed", "dish_short_name": "Gratin", "portion_ids": [str(uuid4())]}
+            | {"thawed_on": "2026-11-12"},
+        ),
+        (
+            CHORE,
+            {"kind": "take_out", "dish_short_name": "Gratin", "portion_ids": [str(uuid4())], "for": MOMENT},
+        ),
+        (TypeAdapter(NextMeal), MOMENT | {"short_name": "Gratin"}),
+        (TypeAdapter(MealRow), _ligne(state="nothing_planned")),
     ],
 )
-def test_les_choses_a_faire_d_avant_ms11_se_lisent_encore(ancienne: dict[str, Any]) -> None:
-    assert CHORE.validate_python(ancienne).kind == ancienne["kind"]
-
-
-def test_le_prochain_repas_d_avant_ms11_est_une_part() -> None:
-    assert NextMeal.model_validate(MOMENT | {"short_name": "Gratin"}).kind == "portion"
+def test_les_formes_d_avant_ms11_sont_refusees(modele: TypeAdapter[Any], ancienne: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        modele.validate_python(ancienne)
 
 
 @pytest.mark.parametrize(("kind", "short_name"), [("other", "Resto"), ("away", None)])
@@ -82,3 +84,13 @@ def test_le_prochain_repas_peut_etre_autre_chose_ou_pas_la(kind: str, short_name
     prochain = NextMeal.model_validate(MOMENT | {"kind": kind, "short_name": short_name})
 
     assert (prochain.kind, prochain.short_name) == (kind, short_name)
+
+
+def test_regler_jette_sans_confirmer_par_defaut_et_refuse_l_ancien_genre() -> None:
+    parts = [str(uuid4())]
+
+    assert (
+        ChoreResolution.model_validate({"kind": "discard", "portion_ids": parts}).confirmed_not_eaten is False
+    )
+    with pytest.raises(ValidationError):
+        ChoreResolution.model_validate({"kind": "discard_thawed", "portion_ids": parts})

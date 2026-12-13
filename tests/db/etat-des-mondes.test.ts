@@ -1,6 +1,6 @@
 /**
- * L'état des mondes de l'écran « Aujourd'hui » : la tuile Semaine, la tuile Frigo et la chose à faire (migration
- * 0232), la tuile Cuisiner, la ligne du repas et l'écran entier tel que `public.aujourdhui_etat` le compose (0233).
+ * L'état des mondes de l'écran « Aujourd'hui » : la tuile Semaine (0232, puis 0459), la tuile Cuisiner, la ligne du
+ * repas et l'écran entier tel que `public.aujourdhui_etat` le compose (0233, puis 0459).
  *
  * Les fonctions vivent dans `private` : seul leur propriétaire les exécute, comme le fera la fonction qui compose
  * l'écran. Une connexion directe en propriétaire (qui passe outre la RLS) les appelle : seul le foyer passé en
@@ -36,6 +36,9 @@ const SOIR = '2027-03-10T19:30:00+01:00'
 
 type Foyer = { sam: Actor; lea: Actor }
 
+/** Une part sans échéance donnée reste bonne au moment de référence : sinon `due_on` partirait du jour réel de sa pose. */
+const BONNE_JUSQU_AU = { frigo: '2027-03-20T12:00:00+01:00', congelateur: '2027-06-01T12:00:00+02:00' }
+
 async function rejoint(membre: Actor, hote: Actor) {
   expect((await db.from('user_profile').update({ household_id: hote.householdId }).eq('id', membre.userId)).error)
     .toBeNull()
@@ -66,7 +69,7 @@ async function parts(membre: Actor, label: string, nombre: number, options: Part
   const ligne = {
     household_id: membre.householdId, label, grams: 340, kcal: 480, protein_g: 31, fiber_g: 5, carb_g: 40, fat_g: 15,
     recipe_id: options.recipeId ?? null, location: options.location ?? 'frigo', state: options.state ?? 'au_frais',
-    expires_at: options.expiresAt ?? null,
+    expires_at: options.expiresAt ?? BONNE_JUSQU_AU[options.location ?? 'frigo'],
   }
   const { data, error } = await db.from('portion').insert(Array.from({ length: nombre }, () => ligne)).select()
   expect(error).toBeNull()
@@ -83,12 +86,6 @@ async function repas(membre: Actor, jour: string, meal: string, state: 'prevu' |
   }).select().single()
   expect(error).toBeNull()
   return data!.id as string
-}
-
-async function decongeleeLe(portionId: string, membre: Actor, instant: string) {
-  expect((await db.from('portion_event').insert({
-    portion_id: portionId, household_id: membre.householdId, kind: 'decongelee', at: instant,
-  })).error).toBeNull()
 }
 
 /** Appelle une fonction de `private` comme son propriétaire, avec `auth.uid()` = l'appelant. */
@@ -108,10 +105,6 @@ const etat = <T = Record<string, unknown>>(fonction: string, appelant: Actor, no
 
 const semaine = (appelant: Actor, now = SOIR, jour = AUJOURDHUI, meal = 'diner') =>
   etat('etat_monde_semaine', appelant, now, jour, meal)
-const frigo = (appelant: Actor, now = SOIR, jour = AUJOURDHUI, meal = 'diner') =>
-  etat('etat_monde_frigo', appelant, now, jour, meal)
-const chose = (appelant: Actor, now = SOIR, jour = AUJOURDHUI, meal = 'diner') =>
-  etat<Record<string, unknown> | null>('chose_a_faire', appelant, now, jour, meal)
 
 describe('les codes de repas : la base dit dejeuner et diner, l’API lunch et dinner', () => {
   it('convertit les deux repas de l’écran et rend null pour le petit-déjeuner et la collation', async () => {
@@ -154,8 +147,8 @@ describe('la tuile Semaine : les deux prochains repas prévus du foyer, après c
     const attendu = {
       state: 'upcoming',
       next: [
-        { day: AUJOURDHUI, meal: 'dinner', short_name: 'Chili con carne' },
-        { day: DEMAIN, meal: 'lunch', short_name: 'Curry de légumes' },
+        { day: AUJOURDHUI, meal: 'dinner', kind: 'portion', short_name: 'Chili con carne' },
+        { day: DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Curry de légumes' },
       ],
     }
     expect(await semaine(sam, MIDI, AUJOURDHUI, 'dejeuner')).toEqual(attendu)
@@ -167,7 +160,7 @@ describe('la tuile Semaine : les deux prochains repas prévus du foyer, après c
     await repas(sam, AUJOURDHUI, 'diner', 'prevu', await part(sam, 'Lasagnes aux légumes'))
     await repas(sam, APRES_DEMAIN, 'dejeuner', 'prevu', await part(sam, 'Chili con carne'))
     expect(await semaine(sam)).toEqual({
-      state: 'upcoming', next: [{ day: APRES_DEMAIN, meal: 'lunch', short_name: 'Chili con carne' }],
+      state: 'upcoming', next: [{ day: APRES_DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Chili con carne' }],
     })
   })
 
@@ -198,164 +191,15 @@ describe('la tuile Semaine : les deux prochains repas prévus du foyer, après c
     expect(await semaine(sam)).toEqual({
       state: 'upcoming',
       next: [
-        { day: DEMAIN, meal: 'lunch', short_name: 'Tajine' },
-        { day: DEMAIN, meal: 'dinner', short_name: 'Burger' },
+        { day: DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Tajine' },
+        { day: DEMAIN, meal: 'dinner', kind: 'portion', short_name: 'Burger' },
       ],
     })
   })
 })
 
-describe('la tuile Frigo : les parts encore à manger, à sortir et à jeter', () => {
-  const vide = { state: 'empty', portions: 0, dishes: 0, to_take_out: 0, to_discard: 0, single_dish: null }
-
-  it('vide : une part mangée, jetée ou d’un autre foyer ne compte pas', async () => {
-    const { sam } = await foyer('frigo-vide')
-    await part(sam, 'Mangée', { state: 'mangee' })
-    await part(sam, 'Jetée', { state: 'jetee' })
-    const voisin = await makeActor('frigo-vide-voisin')
-    await parts(voisin, 'Chez le voisin', 3)
-    expect(await frigo(sam)).toEqual(vide)
-  })
-
-  it('un seul plat : ses parts au frigo et au congélateur, et son nom court', async () => {
-    const { sam } = await foyer('frigo-un-plat')
-    const chili = await recette('Chili')
-    await parts(sam, 'Chili con carne', 8, { recipeId: chili })
-    await parts(sam, 'Chili con carne', 4, { recipeId: chili, location: 'congelateur' })
-    expect(await frigo(sam)).toEqual({
-      state: 'ok', portions: 12, dishes: 1, to_take_out: 0, to_discard: 0,
-      single_dish: { short_name: 'Chili con carne', portions: 12 },
-    })
-  })
-
-  it('plusieurs plats : le nombre de plats, sans plat seul', async () => {
-    const { sam, lea } = await foyer('frigo-plats')
-    await parts(sam, 'Chili con carne', 12, { location: 'congelateur' })
-    await parts(lea, 'Lasagnes aux légumes', 6)
-    expect(await frigo(lea)).toEqual({
-      state: 'ok', portions: 18, dishes: 2, to_take_out: 0, to_discard: 0, single_dish: null,
-    })
-  })
-
-  it('à sortir : une part du congélateur posée sur un repas prévu d’aujourd’hui ou plus tard, dès 24 h avant', async () => {
-    const { sam, lea } = await foyer('frigo-sortir')
-    await repas(sam, DEMAIN, 'dejeuner', 'prevu', await part(sam, 'Chili con carne', { location: 'congelateur' }))
-    await repas(sam, HIER, 'diner', 'prevu', await part(sam, 'Chili con carne', { location: 'congelateur' }))
-    await repas(lea, DEMAIN, 'dejeuner', 'saute', await part(lea, 'Chili con carne', { location: 'congelateur' }))
-    await repas(lea, DEMAIN, 'collation', 'prevu', await part(lea, 'Chili con carne', { location: 'congelateur' }))
-    await repas(lea, DEMAIN, 'diner', 'prevu',
-      await part(lea, 'Chili con carne', { state: 'decongelee', expiresAt: '2027-03-11T20:00:00+01:00' }))
-    const voisin = await makeActor('frigo-sortir-voisin')
-    await repas(voisin, DEMAIN, 'dejeuner', 'prevu', await part(voisin, 'Chili', { location: 'congelateur' }))
-
-    const aSortir = (now: string) => frigo(sam, now, AUJOURDHUI, 'dejeuner')
-    expect(await aSortir('2027-03-10T11:59:59+01:00')).toMatchObject({ state: 'ok', portions: 5, to_take_out: 0 })
-    expect(await aSortir('2027-03-10T12:00:00+01:00')).toEqual({
-      state: 'to_take_out', portions: 5, dishes: 1, to_take_out: 1, to_discard: 0,
-      single_dish: { short_name: 'Chili con carne', portions: 5 },
-    })
-  })
-
-  it('à jeter : une part décongelée échue n’est plus comptée, et « à jeter » passe avant « à sortir »', async () => {
-    const { sam } = await foyer('frigo-jeter')
-    await part(sam, 'Curry de légumes', { state: 'decongelee', expiresAt: SOIR })
-    await part(sam, 'Curry de légumes', { state: 'decongelee', expiresAt: '2027-03-10T19:30:01+01:00' })
-    await part(sam, 'Riz cantonais', { expiresAt: '2027-03-01T12:00:00+01:00' })
-    await repas(sam, DEMAIN, 'dejeuner', 'prevu', await part(sam, 'Chili con carne', { location: 'congelateur' }))
-    expect(await frigo(sam)).toEqual({
-      state: 'to_discard', portions: 3, dishes: 3, to_take_out: 1, to_discard: 1, single_dish: null,
-    })
-  })
-
-  it('« Mangé » retire une part ; une part sortie du congélateur reste comptée', async () => {
-    const { sam } = await foyer('frigo-mange')
-    const [premiere] = await parts(sam, 'Lasagnes aux légumes', 3)
-    await part(sam, 'Lasagnes aux légumes', { state: 'decongelee', expiresAt: '2027-03-11T12:00:00+01:00' })
-    expect(await frigo(sam)).toMatchObject({ portions: 4 })
-    await repas(sam, AUJOURDHUI, 'diner', 'mange', premiere)
-    expect(await frigo(sam)).toMatchObject({ state: 'ok', portions: 3, single_dish: { portions: 3 } })
-  })
-})
-
-describe('la chose à faire : jeter d’abord, puis sortir pour le prochain repas', () => {
-  it('rien à faire : null', async () => {
-    const { sam } = await foyer('chose-rien')
-    await parts(sam, 'Chili con carne', 2, { location: 'congelateur' })
-    expect(await chose(sam)).toBeNull()
-  })
-
-  it('une part à jeter passe devant une part à sortir, la plus anciennement décongelée d’abord', async () => {
-    const { sam } = await foyer('chose-jeter')
-    await repas(sam, DEMAIN, 'dejeuner', 'prevu', await part(sam, 'Lasagnes aux légumes', { location: 'congelateur' }))
-    const curry = await parts(sam, 'Curry de légumes', 2, { state: 'decongelee', expiresAt: '2027-03-08T10:00:00+01:00' })
-    for (const id of curry) await decongeleeLe(id, sam, '2027-03-07T10:00:00+01:00')
-    const chili = await parts(sam, 'Chili con carne aux haricots', 2,
-      { state: 'decongelee', expiresAt: '2027-03-06T10:00:00+01:00' })
-    await decongeleeLe(chili[0], sam, '2027-03-05T10:00:00+01:00')
-    // Décongelée, recongelée, puis décongelée de nouveau : la dernière décongélation fait foi.
-    await decongeleeLe(chili[1], sam, '2027-03-01T10:00:00+01:00')
-    // Le 5 à 0 h 30 à Paris, le 4 en UTC : le jour est celui de Paris.
-    await decongeleeLe(chili[1], sam, '2027-03-05T00:30:00+01:00')
-    expect(await chose(sam)).toEqual({
-      kind: 'discard_thawed', dish_short_name: 'Chili con carne haricots', portion_ids: [...chili].sort(),
-      thawed_on: '2027-03-05',
-    })
-  })
-
-  it('jeter passe aussi devant une sortie à l’échéance plus proche : la priorité est un rang, pas une date', async () => {
-    const { sam } = await foyer('chose-rang')
-    await repas(sam, AUJOURDHUI, 'dejeuner', 'prevu', await part(sam, 'Lasagnes aux légumes', { location: 'congelateur' }))
-    const curry = await part(sam, 'Curry de légumes', { state: 'decongelee', expiresAt: '2027-03-10T19:00:00+01:00' })
-    expect(await chose(sam)).toMatchObject({ kind: 'discard_thawed', portion_ids: [curry] })
-  })
-
-  it('sans décongélation écrite, une part posée décongelée compte depuis le jour de sa pose', async () => {
-    const { sam } = await foyer('chose-pose')
-    const id = await part(sam, 'Curry de légumes', { state: 'decongelee', expiresAt: '2027-03-08T10:00:00+01:00' })
-    const { data } = await db.from('portion').select('created_at').eq('id', id).single()
-    const jourDeParis = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' })
-      .format(new Date(data!.created_at as string))
-    expect(await chose(sam)).toMatchObject({ portion_ids: [id], thawed_on: jourDeParis })
-  })
-
-  it('à sortir : le prochain repas qui en a, avec les parts de tout le foyer pour ce plat', async () => {
-    const { sam, lea } = await foyer('chose-sortir')
-    const chili = [
-      await part(sam, 'Chili con carne', { location: 'congelateur' }),
-      await part(lea, 'Chili con carne', { location: 'congelateur' }),
-    ]
-    await repas(sam, DEMAIN, 'dejeuner', 'prevu', chili[0])
-    await repas(lea, DEMAIN, 'dejeuner', 'prevu', chili[1])
-    await repas(sam, AUJOURDHUI, 'diner', 'prevu', await part(sam, 'Lasagnes aux légumes'))
-    await repas(lea, DEMAIN, 'diner', 'prevu', await part(lea, 'Gratin', { location: 'congelateur' }))
-    expect(await chose(sam, '2027-03-10T20:00:00+01:00')).toEqual({
-      kind: 'take_out', dish_short_name: 'Chili con carne', portion_ids: [...chili].sort(),
-      for: { day: DEMAIN, meal: 'lunch' },
-    })
-  })
-
-  it('deux plats au même repas : l’ordre ne dépend que des identifiants, et Sam et Léa voient la même chose', async () => {
-    const { sam, lea } = await foyer('chose-ordre')
-    const ids = [
-      await part(sam, 'Chili con carne', { location: 'congelateur' }),
-      await part(lea, 'Curry de légumes', { location: 'congelateur' }),
-    ]
-    await repas(sam, DEMAIN, 'dejeuner', 'prevu', ids[0])
-    await repas(lea, DEMAIN, 'dejeuner', 'prevu', ids[1])
-    const premier = [...ids].sort()[0]
-    const attendu = { kind: 'take_out', portion_ids: [premier], for: { day: DEMAIN, meal: 'lunch' } }
-    expect(await chose(sam)).toMatchObject(attendu)
-    expect(await chose(lea)).toEqual(await chose(sam))
-  })
-
-  it('cinquante parts au plus : les plus anciennes échues d’abord', async () => {
-    const { sam } = await foyer('chose-cinquante')
-    const vieilles = await parts(sam, 'Chili con carne', 30, { state: 'decongelee', expiresAt: '2027-03-01T10:00:00+01:00' })
-    const recentes = await parts(sam, 'Chili con carne', 25, { state: 'decongelee', expiresAt: '2027-03-02T10:00:00+01:00' })
-    const attendues = [...[...vieilles].sort(), ...[...recentes].sort().slice(0, 20)]
-    expect((await chose(sam))!.portion_ids).toEqual(attendues)
-  })
-})
+// La tuile Frigo et la chose à faire rendent `private.etat_du_frigo` et `private.chose_a_faire_du_foyer` (0459) :
+// leurs règles sont éprouvées dans `frigo-etat.test.ts`, l'égalité dans `amendements-aujourdhui.test.ts`.
 
 // ── L'écran entier (0233) ─────────────────────────────────────────────────────────────────────────────────────
 
@@ -464,6 +308,7 @@ describe('la ligne du repas : lue sur ma case, jamais sur celle de l’autre', (
     expect((await ecran(sam))!.meal_row).toEqual({
       state: 'planned',
       dish: { name: 'Lasagnes aux légumes', short_name: 'Lasagnes légumes', image_id: lasagnes, portion_id: portion },
+      label: null,
       last_entry: null,
       other_ate_planned: null,
     })
@@ -513,17 +358,18 @@ describe('la ligne du repas : lue sur ma case, jamais sur celle de l’autre', (
     })
   })
 
-  it('rien de prévu : ni case, ni case prévue sans barquette (un extra planifié ne fait pas un plat), ni repas sauté', async () => {
-    const { sam } = await foyer('ligne-rien')
-    const resto = await repas(sam, DEMAIN, 'diner', 'prevu', null)
-    await extraDe(sam, resto, 'Restaurant', true)
-    await repas(sam, APRES_DEMAIN, 'diner', 'saute', await part(sam, 'Lasagnes aux légumes'))
-    for (const jour of [AUJOURDHUI, DEMAIN, APRES_DEMAIN]) {
-      expect((await ecran(sam, { jour }))!.meal_row).toEqual({
-        state: 'nothing_planned', dish: null, last_entry: null, other_ate_planned: null,
-      })
-    }
-  })
+  it('rien de prévu : ni case, ni case prévue sans barquette, ni repas sauté ; un extra planifié n’est pas un plat',
+    async () => {
+      const { sam } = await foyer('ligne-rien')
+      await repas(sam, AUJOURDHUI, 'diner', 'prevu', null)
+      const resto = await repas(sam, DEMAIN, 'diner', 'prevu', null)
+      await extraDe(sam, resto, 'Restaurant', true)
+      await repas(sam, APRES_DEMAIN, 'diner', 'saute', await part(sam, 'Lasagnes aux légumes'))
+      const rien = { state: 'nothing_planned', dish: null, label: null, last_entry: null, other_ate_planned: null }
+      expect((await ecran(sam))!.meal_row).toEqual(rien)
+      expect((await ecran(sam, { jour: APRES_DEMAIN }))!.meal_row).toEqual(rien)
+      expect((await ecran(sam, { jour: DEMAIN }))!.meal_row).toEqual({ ...rien, state: 'other_planned', label: 'Restaurant' })
+    })
 
   it('le plat de Léa ne devient jamais celui de Sam', async () => {
     const { sam, lea } = await foyer('ligne-lea')
@@ -577,11 +423,11 @@ describe('l’écran entier : une lecture, les faits de la personne seule', () =
     expect(deSam).toEqual({
       person: { first_name: 'ecran-entier-sam', color_slot: 1 },
       streak: { days: 2, counts_today: true },
-      meal_row: { state: 'nothing_planned', dish: null, last_entry: null, other_ate_planned: null },
+      meal_row: { state: 'nothing_planned', dish: null, label: null, last_entry: null, other_ate_planned: null },
       journey: { goals_set: true, energy: { value: 480, goal: 2000 }, protein: { value: 31, goal: 120 } },
       chore: deSam.chore,
       worlds: {
-        week: { state: 'upcoming', next: [{ day: DEMAIN, meal: 'lunch', short_name: 'Curry de légumes' }] },
+        week: { state: 'upcoming', next: [{ day: DEMAIN, meal: 'lunch', kind: 'portion', short_name: 'Curry de légumes' }] },
         fridge: deSam.worlds.fridge,
         budget: { state: 'not_set' },
         kitchen: { state: 'new_session', highlight: false, suggested_day: '2027-03-14' },

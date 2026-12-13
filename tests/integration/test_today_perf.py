@@ -31,7 +31,7 @@ def test_l_ecran_d_un_an_d_historique_se_lit_en_100_ms_au_p95_et_ne_laisse_rien(
     assert ecran["streak"]["days"] > 0
     assert ecran["meal_row"]["state"] == "planned"
     assert ecran["meal_row"]["other_ate_planned"] == {"first_name": "Léa"}
-    assert ecran["chore"]["kind"] == "discard_thawed"
+    assert ecran["chore"]["kind"] == "discard"
     assert ecran["worlds"]["week"]["state"] == "upcoming"
     assert len(resultat.durees_ms) == mesure_today.APPELS
     assert "Execution Time" in resultat.plan_le_plus_lent
