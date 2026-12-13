@@ -20,6 +20,7 @@ CE_QUE_JE_MANGE = "goûts et allergies de la personne : partie, elle règle enco
 DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
 DE_LA_CONFIGURATION = "lue de `llm-config.yaml`, la même pour tous : rien du foyer n'y entre"
+DU_MENU_LU_PAR_LE_MODELE = "lit la phrase hors transaction : chacune des siennes dit `aucun_foyer` elle-même"
 DES_ECRANS = "les écrans ouverts à la personne : sans foyer, elle a encore les siens (Mon compte)"
 DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit ses notifications et son aide"
 LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
@@ -60,6 +61,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
     ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
     ("GET", "/api/v1/me/settings"): DE_L_ECRAN_DES_REGLAGES,
+    ("POST", "/api/v1/cooking-sessions/{id}/menu-proposals"): DU_MENU_LU_PAR_LE_MODELE,
     ("GET", "/api/v1/me/notification-settings"): DES_REGLAGES_PUSH,
     ("GET", "/api/v1/me/push-subscriptions/{id}/deliveries"): DE_L_APPAREIL,
     ("POST", "/api/v1/me/bug-reports"): DES_SIGNALEMENTS,

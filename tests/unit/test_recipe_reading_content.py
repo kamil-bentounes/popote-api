@@ -9,8 +9,8 @@ from decimal import Decimal
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
-from popote_api.api.recipe_readings import draft_content
 
+from popote_api.api.recipe_readings import draft_content
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
 from popote_api.domain.recipes.food_recognition import Candidate, Recognition
 from popote_api.domain.recipes.plausibility import CookedFood

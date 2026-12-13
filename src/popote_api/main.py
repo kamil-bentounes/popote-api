@@ -27,8 +27,10 @@ from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
 from popote_api.ia.assistant import build_assistant
+from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
+from popote_api.ia.routeur import DatabaseStore, Router
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -170,10 +172,14 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
-    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
-    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
-    # lecteur simulé.
-    app.state.menu_filter_reader = None
+    # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; les tests y
+    # posent un lecteur simulé.
+    # Il partage les clients de l'assistant, qui les ferme à l'arrêt.
+    app.state.menu_filter_reader = (
+        PhraseFilterReader(Router(llm_config, assistant.clients, DatabaseStore(base)))
+        if assistant is not None
+        else None
+    )
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.page_reader = read_page

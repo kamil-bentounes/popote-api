@@ -597,6 +597,22 @@ cache pour l'une d'elles lève avant toute lecture).
   `efface_l_ia_de` l'appelle à tout départ) ; la suppression du foyer les emporte en cascade ;
   `private.ia_cache_purge` (pg_cron, chaque heure) retire les expirées.
 
+## Lire un ticket
+
+`ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
+une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
+receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+
+- **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
+  quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
+  CB ou un « n° », ou qui porte un numéro Luhn de 13 à 19 chiffres ou un code-barres (EAN-8, UPC-A, EAN-13,
+  GTIN-14), et retire des autres toute suite de 8 chiffres ou plus, masqués compris (`4970 12•• …`). Une
+  lecture n'existe que nettoyée : ni le cache ni la réponse n'en voient une autre. Les nombres sont bornés
+  (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
+- **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
+  permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+
 ## Le réglage de modèle par tâche
 
 Le foyer choisit un **préréglage** (`presets` de `llm-config.yaml`) et, s'il le veut, le **premier maillon**
