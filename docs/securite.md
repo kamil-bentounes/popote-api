@@ -2367,7 +2367,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
 
-### 4.59 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349 et 0390 à 0405)
+### 4.60 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349 et 0390 à 0405)
 
 Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), deux téléphones par HTTP.
 
