@@ -32,6 +32,7 @@ CONTROLES = [
         "/api/v1/me/today",
         "/api/v1/me/goals",
         "/api/v1/me/week",
+        "/api/v1/me/review",
         "/api/v1/me/fridge",
         "/api/v1/me/placement-settings",
         "/api/v1/me/placement-proposal",
