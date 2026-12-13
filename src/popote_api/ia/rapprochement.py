@@ -5,17 +5,30 @@ Par ordre de confiance : les valeurs dites par la personne, le plat prévu du re
 fois les grammes, l'arrondi de `note_un_repas`) ; une valeur qui ne vient ni de la personne, ni d'un
 aliment, ni du plat prévu est estimée par le modèle et la ligne le dit (`estime`) : une règle, pas un choix
 du modèle. Sans quantité, la ligne est « à préciser » et pose sa question.
+
+Recomposer (I13b2 : une correction de la personne, le repas qu'elle répond, le repas qui a changé) se fait
+sans modèle : une valeur qu'il faudrait estimer reprend celle de la ligne d'avant, à l'échelle de la
+quantité, ou la ligne demande ses calories.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final, LiteralString, Protocol
 from uuid import UUID, uuid4
 
-from popote_api.domain.moment import REPAS_BASE
+from popote_api.domain.moment import REPAS_BASE, Repas
 from popote_api.domain.valeurs import valeurs_pour
-from popote_api.ia.blocs import Quantity, Question, RecapLine
+from popote_api.ia.blocs import (
+    MAX_KCAL,
+    MAX_PROTEIN_G,
+    MealRecap,
+    Quantity,
+    Question,
+    RecapLine,
+    compose_recap,
+)
 from popote_api.ia.graphes.etat import MealTarget
 from popote_api.ia.outils.ecrans import fold
 from popote_api.infra.db import Base
@@ -23,6 +36,7 @@ from popote_api.infra.db import Base
 QUANTITY_QUESTION: Final = Question(
     text="Quelle quantité, à peu près ?", answers=["Une poignée, 30 g", "Un paquet, 150 g", "Autre"]
 )
+_UNIT: Final = Decimal(1)
 _TENTH: Final = Decimal("0.1")
 MAX_GRAMS: Final = Decimal(5000)
 VALUES_QUESTION: Final = Question(text="Combien de calories, à peu près ?", answers=[])
@@ -63,12 +77,35 @@ PLANNED_DISH: Final[LiteralString] = """
      where p.id = %s
 """
 
+# La part prévue au repas, que `note_un_repas` (0286) accepte : au frais ou décongelée, et pas à jeter, sauf
+# sur un repas déjà fini (le rattrapage, A-1). La fin du repas est celle de `private.fin_du_repas` (0272),
+# que la personne ne peut pas appeler.
+PLANNED_PORTION: Final[LiteralString] = """
+    select s.portion_id
+      from public.meal_slot s
+      join public.portion p on p.id = s.portion_id
+     where s.user_profile_id = auth.uid() and s.day = %(day)s and s.meal = %(meal)s and s.state = 'prevu'
+       and p.state in ('au_frais', 'decongelee')
+       and (p.due_on > public.aujourdhui()
+            or (%(day)s + case %(meal)s when 'dejeuner' then time '15:00' else time '24:00' end)
+               at time zone 'Europe/Paris' <= public.maintenant())
+"""
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SaidLine:
     """Une ligne telle que la personne l'a dite, bornes déjà vérifiées."""
 
     label: str
+    quantity: Quantity | None
+    kcal: int | None
+    protein_g: Decimal | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Correction:
+    """Ce que la personne corrige d'une ligne : ce qu'elle donne remplace ce qu'elle avait dit."""
+
     quantity: Quantity | None
     kcal: int | None
     protein_g: Decimal | None
@@ -127,6 +164,15 @@ class DatabaseFoodFinder:
             if row is None
             else PlannedDish(row["label"], row["kcal"], row["protein_g"], row["already_noted"])
         )
+
+    async def planned_portion(self, person: UUID, day: date, meal: Repas) -> UUID | None:
+        """La part prévue à ce repas, si sa validation l'accepterait : la cible d'un récapitulatif recomposé
+        la reprend du planning, jamais d'un client."""
+        async with self.base.personne(person) as cursor:
+            await cursor.execute(PLANNED_PORTION, {"day": day, "meal": REPAS_BASE[meal]})
+            row = await cursor.fetchone()
+        portion: UUID | None = None if row is None else row["portion_id"]
+        return portion
 
     async def foods(self, person: UUID, labels: Sequence[str]) -> list[Found]:
         found: list[Found] = []
@@ -260,7 +306,81 @@ def _from_planned_dish(said: SaidLine, dish: PlannedDish) -> RecapLine:
         mark="compris",
         source="plat_prevu",
         quantity=Quantity(value=1, unit="portion"),
-        kcal=int(dish.kcal.quantize(Decimal(1), ROUND_HALF_UP)),
+        kcal=int(dish.kcal.quantize(_UNIT, ROUND_HALF_UP)),
         protein_g=float(dish.protein_g.quantize(_TENTH, ROUND_HALF_UP)),
         already_noted=dish.already_noted,
     )
+
+
+async def recompose(
+    finder: FoodFinder,
+    person: UUID,
+    lines: Sequence[RecapLine],
+    target: MealTarget | None,
+    corrections: Mapping[UUID, Correction],
+    *,
+    everything: bool,
+) -> MealRecap:
+    """Les lignes corrigées, ou toutes quand le repas a changé (`everything`), rapprochées de nouveau ; les
+    autres telles quelles. Chaque ligne garde son identifiant : la personne corrige celle qu'elle a vue."""
+    again = [line for line in lines if everything or line.id in corrections]
+    redone: dict[UUID, RecapLine] = {}
+    if again:
+        said = [_said_again(line, corrections.get(line.id)) for line in again]
+        planned = None if target is None else await finder.planned_dish(person, target)
+        found = await finder.foods(person, [line.label for line in said])
+        for before, line, food in zip(again, said, found, strict=True):
+            redone[before.id] = _without_model(reconcile(line, food, planned), before).model_copy(
+                update={"id": before.id}
+            )
+    return compose_recap(target, [redone.get(line.id, line) for line in lines])
+
+
+def _said_again(line: RecapLine, correction: Correction | None) -> SaidLine:
+    """La correction remplace les valeurs dites ; sans elle, une ligne `dit` les garde."""
+    if correction is not None:
+        return SaidLine(
+            label=line.label,
+            quantity=correction.quantity or line.quantity,
+            kcal=correction.kcal,
+            protein_g=correction.protein_g,
+        )
+    said = line.source == "dit"
+    return SaidLine(
+        label=line.label,
+        quantity=line.quantity,
+        kcal=line.kcal if said else None,
+        protein_g=None if not said or line.protein_g is None else Decimal(str(line.protein_g)),
+    )
+
+
+def _without_model(line: RecapLine, before: RecapLine) -> RecapLine:
+    """Ce qu'il faudrait estimer reprend la valeur d'avant, à l'échelle de la quantité dans la même unité ;
+    sinon, ou au-delà de ce qu'une ligne peut porter, la ligne demande ses calories."""
+    if line.mark != "estime":
+        return line
+    ratio = _ratio(before.quantity, line.quantity)
+    kcal = line.kcal if line.kcal is not None else _scaled(before.kcal, ratio, _UNIT)
+    protein = (
+        Decimal(str(line.protein_g))
+        if line.protein_g is not None
+        else _scaled(before.protein_g, ratio, _TENTH)
+    )
+    if kcal is None or protein is None or kcal > MAX_KCAL or protein > MAX_PROTEIN_G:
+        source = "dit" if line.source == "dit" else None
+        return line.model_copy(update={"mark": "a_preciser", "source": source, "question": VALUES_QUESTION})
+    return line.model_copy(update={"kcal": int(kcal), "protein_g": float(protein)})
+
+
+def _ratio(before: Quantity | None, after: Quantity | None) -> Decimal | None:
+    if before == after:
+        return _UNIT
+    if before is None or after is None or before.unit != after.unit:
+        return None
+    return Decimal(str(after.value)) / Decimal(str(before.value))
+
+
+def _scaled(value: float | None, ratio: Decimal | None, step: Decimal) -> Decimal | None:
+    if value is None or ratio is None:
+        return None
+    return (Decimal(str(value)) * ratio).quantize(step, ROUND_HALF_UP)

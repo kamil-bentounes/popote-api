@@ -26,10 +26,17 @@ Mark = Literal["compris", "estime", "a_preciser"]
 Source = Literal["dit", "foyer", "plat_prevu", "ciqual", "modele"]
 
 MAX_LINES: Final = 20
+MAX_QUANTITY: Final = 5000
+MAX_KCAL: Final = 5000
+MAX_PROTEIN_G: Final = 500
 MAX_ANSWERS: Final = 4
 MEAL_QUESTION: Final = "C'était à quel repas ?"
 
 CREATE: Final[LiteralString] = "select private.ia_cree_le_bloc(%s, %s, %s, %s, %s, %s, %s) as bloc"
+# La version suivante, recomposée : le motif `a_recomposer` est levé.
+MODIFY: Final[LiteralString] = (
+    "select issue, bloc from private.ia_modifie_le_bloc(%s, %s, %s, %s, %s, %s, %s, null)"
+)
 # Un bloc qui n'est pas `valide` n'a rien écrit : son résultat n'est pas une conclusion.
 RESULT: Final[LiteralString] = (
     "select resultat from public.ia_bloc where id = %s and fil_id = %s and person_id = %s and etat = 'valide'"
@@ -42,7 +49,7 @@ class _Closed(BaseModel):
 
 # Des nombres JSON, pas des chaînes : `float`, arrondis par le serveur avant d'entrer ici.
 class Quantity(_Closed):
-    value: Annotated[float, Field(gt=0, le=5000, allow_inf_nan=False)]
+    value: Annotated[float, Field(gt=0, le=MAX_QUANTITY, allow_inf_nan=False)]
     unit: Unit
 
 
@@ -58,8 +65,8 @@ class RecapLine(_Closed):
     mark: Mark
     label: Annotated[str, Field(min_length=1, max_length=80)]
     quantity: Quantity | None
-    kcal: Annotated[int, Field(ge=0, le=5000)] | None
-    protein_g: Annotated[float, Field(ge=0, le=500, allow_inf_nan=False)] | None
+    kcal: Annotated[int, Field(ge=0, le=MAX_KCAL)] | None
+    protein_g: Annotated[float, Field(ge=0, le=MAX_PROTEIN_G, allow_inf_nan=False)] | None
     source: Source | None
     food_id: UUID | None
     question: Question | None
@@ -106,6 +113,15 @@ class StaleTurnError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class Modified:
+    """`issue` : `modifie`, `bloc_introuvable` (sans bloc), `bloc_version_perimee`, `bloc_expire` ou
+    `bloc_deja_traite` ; `block` : la ligne de `ia_bloc` après l'appel, telle que `to_jsonb` la rend."""
+
+    issue: str
+    block: Mapping[str, Any] | None
+
+
+@dataclass(frozen=True, slots=True)
 class DatabaseBlocks:
     base: Base
 
@@ -120,6 +136,19 @@ class DatabaseBlocks:
         if block is None:
             raise StaleTurnError
         return BlockRef(id=str(block["id"]), version=block["version"])
+
+    async def modify(
+        self, *, household: UUID, person: UUID, thread: UUID, block: UUID, version: int, recap: MealRecap
+    ) -> Modified:
+        """Le récapitulatif `recap` en version suivante de `block`, s'il est encore à cette `version`."""
+        content = Jsonb(recap.model_dump(mode="json"))
+        parameters = (household, person, thread, block, version, content, recap.can_validate)
+        async with self.base.connexion() as cursor:
+            await cursor.execute(MODIFY, parameters)
+            row = await cursor.fetchone()
+        if row is None:
+            raise RuntimeError("ia_modifie_le_bloc rend toujours une issue")
+        return Modified(row["issue"], row["bloc"])
 
     async def result(self, turn: TurnContext, block: UUID) -> Mapping[str, Any] | None:
         """Ce que la validation a écrit, ou `None` si le bloc n'a pas été validé."""
