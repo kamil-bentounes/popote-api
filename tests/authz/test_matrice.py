@@ -485,6 +485,16 @@ def _part_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["portions"][0]["for_person_id"] is None
 
 
+def _ma_part_mangee_hier_soir(monde: Monde) -> dict[str, Any]:
+    return _ma_part(monde) | {"day": _hier().isoformat(), "meal": "dinner"}
+
+
+def _part_mangee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert (reponse.json()["entry"]["kind"], reponse.json()["entry"]["day"]) == ("meal", _hier().isoformat())
+    assert reponse.json()["dish"] is None  # sa seule part mangée, le plat n'a plus rien à montrer
+
+
 def _part_retiree_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["dish"] is None  # sa seule part retirée, le plat n'a plus rien à montrer
@@ -1719,6 +1729,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _part_retiree_chez_moi,
         _part_d_un_autre_foyer_introuvable,
         corps=_ma_part_en_moins,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/eatings"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/eatings",
+        _part_mangee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_mangee_hier_soir,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/parts/{portion_id}/fates"): Cas(
