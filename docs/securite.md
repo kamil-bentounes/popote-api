@@ -2334,6 +2334,20 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   appliquée par la passe dès qu'un type de ce monde existe. `kitchen` et `test` ne sont pas des interrupteurs (`404`).
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession` ; une personne partie lit et règle encore les siennes.
 
+### 4.57 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
+
+- **Foyer exigé** : les trois routes prennent `PersonneDuFoyer` (`403 aucun_foyer`) ; un départ pendant l'écriture, que la fonction
+  voit sous le verrou du foyer, rend aussi `403 aucun_foyer` et n'écrit rien. Le foyer n'est jamais un paramètre : l'autre foyer lit
+  et règle sa propre cuisine, et un produit de mon foyer lui est `404 produit_introuvable` (matrice d'autorisation).
+- **Version** : l'`ETag` du `GET` et de chaque `200` est `"v<version>"` ; une écriture exige `If-Match` sous cette forme (`428`
+  absent, `400` sous une autre forme, `*` compris). La base juge la version sous le verrou du foyer : de deux écritures sur la même
+  version, une seule passe ; l'autre reçoit `412` avec la cuisine à jour (`current`) et sa version (`ETag`).
+- **Idempotence** : les écritures passent par `RouteIdempotente` ; chaque refus est levé en `Probleme` avant que la réponse soit
+  gardée, et un rejeu rend la même réponse, `ETag` compris, sans refaire l'effet.
+- **Entrées** : le code d'appareil du chemin suit `[a-z0-9_-]{1,64}` (`422` sinon : un octet nul ferait échouer psycopg en
+  `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
+  `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
+
 ### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
@@ -2439,6 +2453,18 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   nulle part : question posée.
 - **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
   mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.
+
+### 4.62 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
+
+- **`security definer` pour l'assemblage seul** : `push_subscription`, `login_session` et `bug_report` ne se lisent pas par
+  `authenticated`. Les six fournisseurs `private.carte_*` sont `invoker`, sans aucun droit : ils ne s'exécutent que sous le
+  propriétaire, depuis l'assemblage (`test_surface`).
+- **Aucun identifiant reçu** : chaque fournisseur lit `auth.uid()` et `public.current_household()` lui-même ; le seul
+  paramètre venu de la requête est la session, qui ne sert qu'à dire « cet appareil » parmi les abonnements **de la personne**
+  (la session d'un autre ne rend jamais `this_device`). Léa ne lit ni les objectifs ni les signalements de Sam.
+- **Pas d'horloge choisie** (B19) : l'assemblage lit `public.maintenant()` ; les sessions actives se jugent à l'horloge
+  réelle, comme partout ailleurs.
+- **Sans foyer**, la réponse ne dit que la personne (deux champs nuls), les notifications et l'aide.
 
 ### 4.63 Les preuves de Foyer et réglages (G24 ; tests : `test_interblocages_foyer.py`, `test_effacement_foyer.py`, `sorties-prefixees.test.ts`)
 
