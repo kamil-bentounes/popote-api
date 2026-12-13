@@ -720,6 +720,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # « En manger une » depuis la fiche (0451) : le cœur d'écriture gagne le drapeau qui remplace le prévu.
     "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)": set(),
     "public.mange_des_parts(uuid, uuid, date, text, jsonb, boolean, text, date, text)": {"authenticated"},
+    # 0452 (Semaine et Frigo, W16a) : la version et l'aliment d'un produit, les trois lieux, le lot.
+    "private.tg_stock_item_zz_version()": set(),
+    "private.aliment_du_produit(uuid, text)": set(),
+    "private.tg_stock_item_aliment()": set(),
+    "private.tg_aliment_lie_les_produits()": set(),
+    "private.lieux_du_frigo(uuid, timestamptz)": set(),
+    "private.article_de_rangement(jsonb)": set(),
+    "public.range_des_produits(uuid, jsonb)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

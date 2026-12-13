@@ -12,7 +12,7 @@ barquette peut naître sans session de cuisine — un plat tout prêt acheté de
 est un REPAS, il se mange depuis la semaine et pèse dans les calories du jour.
 Sa provenance est gelée par `tg_portion_source`, sans quoi le bilan mélangerait
 ce qu'on a cuisiné et ce qu'on a acheté. `stock_item` porte désormais
-`frozen_at` comme `portion`.
+`frozen_at` comme `portion`, et une `version` comme elle (migration 0452).
 
 La péremption (D29) reste de quatre jours au frigo et trois mois au
 congélateur, mais elle ne s'applique plus que faute de mieux : une date donnée à
@@ -761,6 +761,24 @@ ou attend sa réponse (D20) ; choisie elle-même, elle est mangée. Sur un repas
 `devenir_non_eligible` en `part_non_eligible`, et joint la fiche relue (`dish`, `public.plat_detail`) à toute réponse
 hors `donnees_invalides`, `cible_impossible` et `identifiant_deja_utilise`. `public.annule_une_saisie` rend les parts et
 le plat prévu. Retour arrière : en tête de la migration.
+
+## Ranger des produits (migration 0452, plan Semaine et Frigo W16a)
+
+`stock_item` gagne `version` (montée par `stock_item_zz_version` à chaque changement de ce que le client lit),
+`thawed_on` (le jour où le produit a quitté le congélateur, qui interdit de le recongeler) et `aliment_id` (l'aliment
+du foyer au même nom comparable, posé par `stock_item_aliment` d'où que la ligne vienne et suivi par
+`aliment_lie_les_produits` quand un aliment est appris ou renommé). Aucune des trois ne s'écrit par un client.
+
+`public.range_des_produits(p_batch, p_items)` (`security definer`, `authenticated`) écrit un lot de 1 à 50 articles,
+tout ou rien : des plats tout prêts (`dish` : des parts `achete` cuisinées aujourd'hui, bonnes jusqu'à la date donnée,
+sinon quatre jours au frigo ou 90 au congélateur), des produits (`product`), et des changements de stock
+(`stock_change` : `set`, `add`, `remove` ou `finish`) sur un produit à la version lue. `private.article_de_rangement`
+normalise chaque article, clés exactes. Un produit absent, d'un autre foyer ou d'une autre version refuse tout le lot
+(`produit_change`, avec les trois lieux relus) ; un produit fini ou ramené à rien est supprimé et proposé aux courses
+(`shopping_offers`). Une date d'emballage est inclusive : `expires_at` est le lendemain à 0 h, Paris. Le lot se rejoue
+par son identifiant (`week_operation` de genre `stock_batch`, comparé à l'empreinte des articles normalisés).
+`public.frigo_etat` rend la version de chaque produit ; ses trois lieux (`private.lieux_du_frigo`) sont aussi la réponse
+du lot. Retour arrière : en tête de la migration.
 
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
