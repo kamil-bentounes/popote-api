@@ -47,13 +47,14 @@ class Provenance(StrEnum):
     SUMMARY = "resume"
 
 
-def delimit(origin: Provenance, text: str, max_chars: int = 2_000) -> str:
-    """Un contenu que le modèle lit comme une donnée : il ne peut ni fermer son bloc ni en ouvrir un autre."""
+def delimit(origin: Provenance, text: str, max_chars: int | None = 2_000) -> str:
+    """Un contenu que le modèle lit comme une donnée : il ne peut ni fermer son bloc ni en ouvrir un autre.
+    Sans `max_chars`, il part entier : le plafond de jetons de la tâche le refuse s'il est trop long."""
     # Chaque chevron devient un guillemet simple, qui n'ouvre aucune balise : chercher les seules balises
     # laisserait passer leurs variantes (accents, invisibles, homoglyphes). NFKC d'abord, pour qu'un chevron
     # pleine chasse ou petit soit un chevron.
     content = unicodedata.normalize("NFKC", text).replace("<", "\u2039")
-    if len(content) > max_chars:
+    if max_chars is not None and len(content) > max_chars:
         content = f"{content[:max_chars]} (tronqué : {max_chars} caractères sur {len(content)})"
     return f'<donnee origine="{origin}">{content}</donnee>'
 
@@ -211,18 +212,18 @@ def _names_pattern(names: tuple[str, ...]) -> re.Pattern[str] | None:
     return re.compile(rf"(?<![^\W_])(?:{'|'.join(alternatives)})(?![^\W_])")
 
 
-def _name_spans(pattern: re.Pattern[str] | None, text: str) -> list[tuple[int, int]]:
-    """Les prénoms du texte, en positions de l'original, sans chevauchement."""
-    if pattern is None:
-        return []
+def _spans(patterns: Iterable[re.Pattern[str]], text: str) -> list[tuple[int, int]]:
+    """Ce que les motifs trouvent dans le texte plié, en positions de l'original ; deux trouvailles qui se
+    touchent n'en font qu'une."""
     found = {
         (origins[match.start()], origins[match.end() - 1] + 1)
         for folded, origins in _foldings(text)
+        for pattern in patterns
         for match in pattern.finditer(folded)
     }
     spans: list[tuple[int, int]] = []
     for start, stop in sorted(found):
-        if spans and start < spans[-1][1]:
+        if spans and start <= spans[-1][1]:
             spans[-1] = (spans[-1][0], max(spans[-1][1], stop))
         else:
             spans.append((start, stop))
@@ -265,7 +266,7 @@ class Pseudonyms:
         text = text.translate(_MARKER_BRACKETS)
         pieces: list[str] = []
         end = 0
-        for start, stop in _name_spans(self._pattern, text):
+        for start, stop in _spans(() if self._pattern is None else (self._pattern,), text):
             surface = text[start:stop]
             marker = self._markers.setdefault(surface, f"⟦n{len(self._markers) + 1}⟧")
             pieces += [text[end:start], marker]
@@ -322,6 +323,20 @@ class PayloadRefusedError(ModelError):
 # ou collés à une lettre, restent des identifiants (une empreinte de 32 caractères aussi, et tant mieux).
 _IDENTIFIER = re.compile(r"[0-9a-f]{8}[\W_]?[0-9a-f]{4}[\W_]?[0-9a-f]{4}[\W_]?[0-9a-f]{4}[\W_]?[0-9a-f]{12}")
 _ADDRESS = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+REDACTED_CONTACT = "[contact masqué]"
+
+
+def redact_contacts(text: str) -> str:
+    """Un texte qui n'est pas d'un membre (une page, une recette collée) part sans ses adresses ni ses
+    identifiants, que `check_payload` refuserait : ils ne servent pas à le lire et ne reviennent pas."""
+    pieces: list[str] = []
+    end = 0
+    for start, stop in _spans((_IDENTIFIER, _ADDRESS), text):
+        pieces += [text[end:start], REDACTED_CONTACT]
+        end = stop
+    return "".join([*pieces, text[end:]])
 
 
 def _strings(value: Any) -> Iterator[str]:
