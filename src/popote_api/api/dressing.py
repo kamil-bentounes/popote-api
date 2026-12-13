@@ -12,7 +12,7 @@ version du dressage sous le verrou de la session.
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from typing import Annotated, Any, Final, LiteralString
@@ -121,7 +121,7 @@ REFUSALS: Final[dict[str, Probleme]] = {
 async def get_cooking_dressing(
     request: Request, member: PersonneDuFoyer, session_id: Annotated[UUID, Path(alias="id")]
 ) -> Response:
-    body = await _dressing(request.app.state.base, member, session_id)
+    body = await current_dressing(request.app.state.base, member, session_id)
     return repond_ou_304(request, etag_de_version(body.version), body.model_dump(mode="json"))
 
 
@@ -161,7 +161,7 @@ async def set_cooking_dressing(
             "Le dressage a changé depuis que tu l'as lu : relis-le avant de réessayer.",
             headers={"ETag": etag_de_version(result["version"])},
         )
-    body = await _dressing(request.app.state.base, member, session_id)
+    body = await current_dressing(request.app.state.base, member, session_id)
     response.headers["ETag"] = etag_de_version(body.version)
     return body
 
@@ -204,53 +204,97 @@ async def post_cooking_dressing_weighing(
     return WeighingAccepted(version=result["version"], weighed_g=weighing.grams)
 
 
-async def _dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> Dressing:
+@dataclass(frozen=True, slots=True)
+class DressingRead:
+    """Le dressage lu dans la transaction de la personne : l'écran en tire sa vue, le rangement ses lots.
+
+    `rows` : les recettes cuites, dans l'ordre du menu ; `dressed` ne porte que celles qui ont un poids.
+    """
+
+    state: str
+    version: int
+    rows: list[dict[str, Any]]
+    lines: Mapping[UUID, list[dict[str, Any]]]
+    people: list[UUID]
+    estimates: Mapping[UUID, Decimal | None]
+    splits: Mapping[UUID, dict[UUID, int] | None]
+    values: Mapping[UUID, nutrition.ServingValues | None]
+    dressed: dressing.Dressing
+
+    @property
+    def unweighed(self) -> list[UUID]:
+        """Les recettes qui attendent la balance : ni estimation ni pesée."""
+        return [
+            row["recipe_id"]
+            for row in self.rows
+            if self.estimates[row["recipe_id"]] is None and row["weighed_g"] is None
+        ]
+
+
+async def read_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> DressingRead:
     cursor = member.personne.curseur
-    version, rows = await _recipes(cursor, session_id)
+    state, version, rows = await _recipes(cursor, session_id)
     lines = await _lines(cursor, session_id)
     await cursor.execute(MEMBERS)
     people = [row["id"] for row in await cursor.fetchall()]
     targets = await _targets(base, session_id, member.personne.id)
     members = [dressing.Member(person, rank, targets.get(person)) for rank, person in enumerate(people)]
 
-    cooked: dict[UUID, dressing.CookedRecipe] = {}
+    cooked: list[dressing.CookedRecipe] = []
     estimates: dict[UUID, Decimal | None] = {}
     splits: dict[UUID, dict[UUID, int] | None] = {}
+    values: dict[UUID, nutrition.ServingValues | None] = {}
     for row in rows:
         recipe_lines = lines[row["recipe_id"]]
         estimates[row["recipe_id"]] = estimated_g = _estimated_g(row, recipe_lines)
         splits[row["recipe_id"]] = split = _split(row, people)
+        values[row["recipe_id"]] = recipe_values = _values(row, recipe_lines)
         if estimated_g is None and row["weighed_g"] is None:
             continue  # « Pèse le plat » : sans poids, rien à partager.
-        cooked[row["recipe_id"]] = dressing.CookedRecipe(
-            recipe_id=row["recipe_id"],
-            containers=row["containers"],
-            estimated_g=estimated_g or Decimal(row["weighed_g"]),
-            weighed_g=row["weighed_g"],
-            totals=_totals(row, recipe_lines),
-            split=split,
+        cooked.append(
+            dressing.CookedRecipe(
+                recipe_id=row["recipe_id"],
+                containers=row["containers"],
+                estimated_g=estimated_g or Decimal(row["weighed_g"]),
+                weighed_g=row["weighed_g"],
+                totals=None if recipe_values is None else _nutrients(recipe_values),
+                split=split,
+            )
         )
-    views = {
-        view.recipe_id: view
-        for view in dressing.dress(list(cooked.values()), members).for_member(member.personne.id)
-    }
+    return DressingRead(
+        state, version, rows, lines, people, estimates, splits, values, dressing.dress(cooked, members)
+    )
+
+
+async def current_dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> Dressing:
+    read = await read_dressing(base, member, session_id)
+    views = {view.recipe_id: view for view in read.dressed.for_member(member.personne.id)}
     return Dressing(
-        version=version,
+        version=read.version,
         recipes=[
-            _dressed(row, splits[row["recipe_id"]], estimates[row["recipe_id"]], views.get(row["recipe_id"]))
-            for row in rows
+            _dressed(
+                row,
+                read.splits[row["recipe_id"]],
+                read.estimates[row["recipe_id"]],
+                views.get(row["recipe_id"]),
+            )
+            for row in read.rows
         ],
     )
 
 
-async def _recipes(cursor: Curseur, session_id: UUID) -> tuple[int, list[dict[str, Any]]]:
+async def _recipes(cursor: Curseur, session_id: UUID) -> tuple[str, int, list[dict[str, Any]]]:
     await cursor.execute(RECIPES, (session_id,))
     rows = await cursor.fetchall()
     if not rows:
         raise NOT_FOUND
     if rows[0]["state"] not in READABLE_STATES:
-        raise _incompatible(rows[0]["state"])
-    return rows[0]["dressing_version"], [row for row in rows if row["recipe_id"] is not None]
+        raise incompatible(rows[0]["state"])
+    return (
+        rows[0]["state"],
+        rows[0]["dressing_version"],
+        [row for row in rows if row["recipe_id"] is not None],
+    )
 
 
 async def _lines(cursor: Curseur, session_id: UUID) -> defaultdict[UUID, list[dict[str, Any]]]:
@@ -270,20 +314,22 @@ async def _targets(base: Base, session_id: UUID, person_id: UUID) -> dict[UUID, 
 
 async def _estimate(member: MembreDuFoyer, session_id: UUID, recipe_id: UUID) -> Decimal | None:
     cursor = member.personne.curseur
-    _, rows = await _recipes(cursor, session_id)
+    _, _, rows = await _recipes(cursor, session_id)
     row = next((row for row in rows if row["recipe_id"] == recipe_id), None)
     if row is None:
         raise NOT_DRESSED
     return _estimated_g(row, (await _lines(cursor, session_id))[recipe_id])
 
 
-def _factor(row: Mapping[str, Any]) -> Fraction:
+def recipe_factor(row: Mapping[str, Any]) -> Fraction:
+    """Les parts cuisinées sur les parts écrites ; 1 quand la recette ne les écrit pas."""
     written = row["recipe_servings"]
     return Fraction(1) if written is None else scale_factor(servings=row["servings"], recipe_servings=written)
 
 
-def _scaled_weights(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> list[Weight]:
-    factor = _factor(row)
+def scaled_weights(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> list[Weight]:
+    """Le poids de chaque ligne gelée, aux parts cuisinées."""
+    factor = recipe_factor(row)
 
     def scaled(grams: Decimal | None) -> Decimal | None:
         return None if grams is None else grams * factor.numerator / factor.denominator
@@ -298,31 +344,34 @@ def _estimated_g(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> 
     """Le poids cuit des ingrédients pesés ; nul sous un gramme, et quand aucun n'est pesé."""
     estimated = dressing.estimate_weight(
         dressing.IngredientWeight(weight.grams, line["cooking_yield"])
-        for weight, line in zip(_scaled_weights(row, lines), lines, strict=True)
+        for weight, line in zip(scaled_weights(row, lines), lines, strict=True)
         if weight.grams is not None
     )
     return estimated if estimated.quantize(WHOLE, ROUND_HALF_UP) >= 1 else None
 
 
-def _totals(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> dressing.Nutrients | None:
-    """Les valeurs de la recette entière, aux parts cuisinées ; inconnues comme sur la fiche (R1)."""
+def _values(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> nutrition.ServingValues | None:
+    """Les valeurs de la recette entière, aux parts cuisinées, avec leurs bornes ; inconnues comme sur la
+    fiche (R1)."""
     if row["recipe_servings"] is None:
         return None
     computed = nutrition.values_per_serving(
         [
             (weight, None if line["nutrients"] is None else nutrition.per_100g(line["nutrients"]))
-            for weight, line in zip(_scaled_weights(row, lines), lines, strict=True)
+            for weight, line in zip(scaled_weights(row, lines), lines, strict=True)
         ],
         servings=1,
     )
-    if isinstance(computed, nutrition.UnknownValues):
-        return None
+    return None if isinstance(computed, nutrition.UnknownValues) else computed
+
+
+def _nutrients(values: nutrition.ServingValues) -> dressing.Nutrients:
     return dressing.Nutrients(
-        kcal=computed.kcal.value,
-        protein_g=computed.protein_g.value,
-        fiber_g=computed.fiber_g.value,
-        carb_g=computed.carb_g.value,
-        fat_g=computed.fat_g.value,
+        kcal=values.kcal.value,
+        protein_g=values.protein_g.value,
+        fiber_g=values.fiber_g.value,
+        carb_g=values.carb_g.value,
+        fat_g=values.fat_g.value,
     )
 
 
@@ -370,14 +419,14 @@ async def _write(member: MembreDuFoyer, sql: LiteralString, parameters: tuple[An
     if status in REFUSALS:
         raise REFUSALS[status]
     if status == "session_etat_incompatible":
-        raise _incompatible(result["state"])
+        raise incompatible(result["state"])
     if status not in {"ok", "version_perimee"}:
         msg = f"Statut inattendu de la base : {status}."
         raise RuntimeError(msg)
     return result
 
 
-def _incompatible(state: str) -> Probleme:
+def incompatible(state: str) -> Probleme:
     return Probleme(
         409,
         "session_etat_incompatible",

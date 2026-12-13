@@ -52,8 +52,8 @@ class Table:
         self.eaters.append(eater)
         return eater
 
-    def rice_and_chicken(self, title: str = "Riz au poulet") -> UUID:
-        recipe = self.kitchen.recipe(title, household=self.household, servings=4)
+    def rice_and_chicken(self, title: str = "Riz au poulet", *, freezable: bool | None = None) -> UUID:
+        recipe = self.kitchen.recipe(title, household=self.household, servings=4, freezable=freezable)
         self.kitchen.ingredient(recipe, 1, "400 g de riz", food=self.rice, quantity=400, unit="g", grams=400)
         self.kitchen.ingredient(
             recipe, 2, "600 g de poulet", food=self.chicken, quantity=600, unit="g", grams=600

@@ -26,6 +26,7 @@ from popote_api.api import (
     moi,
     plans,
     push_abonnements,
+    rangement,
     reauthentification,
     recipes,
 )
@@ -63,6 +64,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     kitchen.gestures_router,
     dressing.router,
     dressing.weighings_router,
+    rangement.router,
+    rangement.storages_router,
     cles.routeur_des_defis,
     cles.routeur_des_cles,
     cles.routeur_de_gestion,

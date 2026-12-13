@@ -31,6 +31,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
 from popote_api.api import v1
+from popote_api.formats import aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
@@ -1096,6 +1097,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_au_menu_refusee,
         _session_de_cuisine_introuvable,
         lambda monde: {"recipe_id": str(monde.recette), "grams": 800},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/storage-preview"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/storage-preview",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/storages"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/storages",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {
+            "key": str(uuid4()),
+            "dressing_version": 1,
+            "cooked_on": aujourdhui_a_paris().isoformat(),
+            "placements": [],
+        },
         avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}"): Cas(
