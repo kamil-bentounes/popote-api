@@ -143,7 +143,8 @@ def test_l_auteur_du_plan_ne_se_change_que_sous_le_reglage_des_fonctions_d_accor
         )
 
 
-def test_un_depart_garde_la_place_et_les_charges(foyers: Foyers) -> None:
+def test_le_profil_qui_part_libere_la_place_sans_toucher_aux_charges(foyers: Foyers) -> None:
+    # Les charges de la place partent avec le départ (`budget_apres_un_depart`, 0225), pas avec le profil.
     pose(foyers, scope="seat", owner_seat_id=foyers.place_lea)
     foyers.admin.execute("delete from public.user_profile where id = %s", (foyers.lea,))
     assert foyers.admin.execute(
