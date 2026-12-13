@@ -1471,6 +1471,45 @@ def _ligne_deja_sortie_du_placard(monde: Monde, reponse: httpx.Response) -> None
     assert reponse.json() == {"outcome": "already_done", "line_key": monde.ligne, "version": 1}
 
 
+def _ligne_a_reprendre(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "resume_later"
+
+
+def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : un aliment inventé n'en est pas un remplaçant sûr.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "remplacant_refuse"
+    assert monde.ligne in reponse.text
+
+
+def _ligne_pas_une_recette_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : ajoutée à la main, aucune recette ne la demande.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "pas_une_recette"
+    assert monde.ligne in reponse.text
+
+
+def _courses_finies(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["blocking"] == []
+
+
+def _aucune_course_proposee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [], "speakable": False}
+
+
+def _pas_encore_de_cout(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cents_per_part": None, "approximate": False, "speakable": False}
+
+
+def _operation_de_courses_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "operation_introuvable"
+
+
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
     assert reponse.status_code == 409
@@ -3126,7 +3165,6 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _plus_de_menu,
         _session_de_cuisine_introuvable,
         lambda _: {"mode": "another", "rank": 9},
-        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/menu-confirmations"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-confirmations",
@@ -3418,6 +3456,60 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_deja_sortie_du_placard,
         _ligne_changee_chez_un_autre_foyer,
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/not-found"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/not-found",
+        _ligne_a_reprendre,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"choice": "later"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/substitutions"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/substitutions",
+        _remplacant_refuse_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"food_id": str(uuid4())},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/at-home"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home",
+        _ligne_pas_une_recette_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/shopping-completions"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/shopping-completions",
+        _courses_finies,
+        _session_de_cuisine_introuvable,
+        lambda _: {"mode": "have_them"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost-candidates"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-candidates",
+        _aucune_course_proposee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost",
+        _pas_encore_de_cout,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links/refusals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links/refusals",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
         avec_cle_d_idempotence=True,
     ),
 }
