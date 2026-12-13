@@ -127,6 +127,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     budget_banque_choix.router,
     budget_etat.router,
     budget_lecture.router,
+    budget_lecture.routeur_de_l_actualisation,
     budget_mise_en_place.router,
     budget_operations.router,
     budget_partage.router,

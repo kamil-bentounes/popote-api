@@ -2,7 +2,8 @@
 
 Montée sur le routeur `/api/v1` : toute route qu'on y ajoute l'exige, sans que son auteur y pense. Elle rend
 la personne ET le curseur de la transaction où la session a été lue : la route travaille dans cette
-transaction, avec la RLS de la personne (un seul emprunt au pool par requête).
+transaction, avec la RLS de la personne (un seul emprunt au pool par requête). Une route qui appelle un
+service extérieur se déclare `RouteSansTransaction` : la connexion revient au pool avant qu'elle commence.
 """
 
 import logging
@@ -14,6 +15,7 @@ from typing import Annotated, Any, Final
 from uuid import UUID
 
 from fastapi import Depends, Request
+from fastapi.routing import APIRoute
 from fastapi.security import APIKeyCookie
 
 from popote_api.config import NOM_DU_COOKIE_DE_SESSION
@@ -58,7 +60,18 @@ class PersonneConnectee:
     reauth_at: datetime
     # Ce qui identifie la session sans la révéler : la clé de la limite de débit par personne.
     empreinte_de_session: bytes
-    curseur: Curseur
+    curseur: Curseur  # fermé dans une `RouteSansTransaction` : s'en servir lève
+
+
+class RouteSansTransaction(APIRoute):
+    """Une route qui appelle un service extérieur : la session lue, sa connexion revient au pool avant elle.
+
+    Un appel extérieur dure des secondes ; tenir pendant ce temps l'un des cinq emplacements du pool
+    affamerait les autres requêtes de l'instance (`503 base_indisponible`). La route ouvre ses transactions,
+    courtes, par `base.personne(id)`. Elle ne garde pas sa réponse (`RouteIdempotente` l'écrit dans la
+    transaction de la session) : son idempotence vient de son effet, écrite dans la liste blanche de
+    `tests/unit/test_posts_idempotents.py`.
+    """
 
 
 def _refus(raison: str) -> Probleme:
@@ -89,6 +102,8 @@ async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnecte
         # La limite par personne ne se compte qu'une fois la session validée : un cookie inventé n'ouvre
         # aucun compteur. Sa clé est l'identifiant de la personne (toutes ses sessions comptent ensemble).
         await limite_par_personne(request, str(lue.personne))
+        if isinstance(request.scope.get("route"), RouteSansTransaction):
+            await pile.aclose()
         yield PersonneConnectee(lue.personne, lue.session, lue.reauth_at, empreinte, curseur)
 
 

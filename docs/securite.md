@@ -1458,12 +1458,15 @@ avec la personne ; ce que l'appelant dit des en-têtes ne vaut qu'une fois la le
 compte ; une banque qui limite le débit n'est plus lue sans la personne pendant 6 heures (blocage lui aussi par personne et par banque, joint et perso confondus) ; un tour du matin ou du soir ne se répète pas avant 5 heures ; le tour du matin et du soir n'est jamais refusé
 par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
 Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
-perdre l'accès arrête le consentement et supprime sa session.
+perdre l'accès arrête le consentement et supprime sa session. « N nouvelles » (`new_count`, migration 0442) ne compte que les opérations qui
+se montrent : l'historique d'avant le suivi, jamais montré, n'y entre pas.
 
 ### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
 
 La route enchaîne quatre temps sans en tenir aucun à la fois : réserver (la base juge la pause, le quota, le blocage et le périmètre),
-lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien.
+lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien. La
+transaction de la session elle-même est rendue avant la route (`RouteSansTransaction`) : vingt-cinq « Actualiser » simultanés ne
+prennent aucun `503`, et l'`id` tiré par le client tient lieu de clé d'idempotence.
 La session et les `uid` ne sont déchiffrés qu'en mémoire, pour la durée de la requête ; un secret illisible fait échouer la lecture ou
 passer le compte, jamais la route. Les en-têtes `Psu-*` ne partent que si la banque les liste tous et que l'application peut les fournir
 (`Psu-Geo-Location` jamais) ; un refus de la banque est repris une seule fois sans eux. Chaque appel envoyé compte une requête.
@@ -1517,7 +1520,8 @@ connexion déjà rangée n'est jamais mise en fermeture par ce repli (validation
 ### La banque : choisir les comptes et débrancher (voie Banque K4c, routes `/budget/bank-connections`, migration 0202)
 
 `GET /budget/bank-connections` se lit sous la RLS dans la transaction de la personne : tout le foyer voit les consentements non révoqués
-(le joint d'abord), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
+(le joint d'abord ; un échu dont le remplaçant a repris les comptes n'y est plus : ses comptes restants sont tous choisis, donc
+visibles de tout le foyer, et chacun en voit la même liste), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
 proposés d'une candidate ne se montrent qu'à son donneur (politique `budget_bank_account_lecture`, 0172). Aucune colonne secrète n'est lue :
 ni session, ni `uid`, ni identité de compte. Les écritures se jugent d'abord sur la connexion lue sous la RLS : hors du foyer `404
 connexion_introuvable`, l'autre membre `403 compte_d_un_autre` (il la voit déjà), puis `If-Match` (`428`, `400`, `412` avec `current`).
@@ -1682,6 +1686,25 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
   jamais, et pose `lock_timeout` et `statement_timeout` dans chaque transaction de foyer.
 - Une charge sans échéance ne vit qu'au brouillon (deux déclencheurs) : les calculs d'un mois posé ne la rencontrent jamais.
 - Tests : `test_budget_reprise_ancien.py`, `test_budget_partage_http.py`, `test_surface.py`.
+
+### Popote dans le Budget : ses lectures et ses écritures de bloc (voie Cœur C12, migration 0226)
+
+- **Pas d'identifiant d'appelant.** Les dix fonctions `public.*` sont `security definer`, `search_path` vide, à `authenticated` seul ;
+  aucun paramètre ne nomme une personne ni un foyer : `auth.uid()` et `current_household()` bornent tout, sans foyer `aucun_foyer`. Une
+  place, un poste ou une opération d'un autre foyer se répond comme une ligne qui n'existe pas (`place_inconnue`, liste vide,
+  `introuvable`), et un bloc ne se rejoue que dans son foyer. Un test tient la liste fermée de ces règles : toute
+  `public.budget_lit_*` nouvelle doit y entrer.
+- **Lire n'écrit pas.** Les lectures sont `stable` : `budget_lit_etat` rend B1 sans ouvrir le mois (contrairement à `budget_etat`), et
+  aucune ne retient quoi que ce soit. Les listes s'arrêtent à 50 lignes, une limite sous 1 est refusée (`parametre_invalide`).
+- **Le libellé est une donnée, pas une consigne.** Ce qui arrive à Popote passe par `private.budget_libelle_pour_popote` : adresses,
+  liens, IBAN, montants, dates et numéros retirés, une civilité et les deux mots qui la suivent, tout mot d'un nom du foyer (profil et
+  place), 60 caractères au mot près. Le nettoyage réduit ce qui sort ; il ne rend pas le libellé sûr : le plan IA le délimite (X2).
+- **Le perso.** `budget_lit_perso` lit le perso d'une place du foyer (B-C4 : les deux membres le lisent), jamais dans un agrégat (D40) ;
+  seule une correction par le titulaire l'écrit (`compte_d_un_autre` pour l'autre, même en rejouant le bloc d'un autre).
+- **Un bloc n'agit qu'une fois.** La clé est l'identifiant du bloc, retenue sur la ligne écrite sous le verrou du foyer ; un refus ne la
+  retient pas, et le rejeu ne vaut que sur la même ligne. Aucun outil ne paie, n'annonce un virement, ne branche une banque ni ne valide à
+  la place du titulaire.
+- Tests : `test_budget_ia.py`, `test_surface.py`.
 
 ### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
 
@@ -2519,6 +2542,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   Aucune fonction PL/pgSQL de 0290 à 0309 n'a une sortie du nom d'une colonne, sauf une liste fermée de collisions relues à la
   main (la colonne n'apparaît dans le corps que comme cible d'un `set` ou dans un texte), gardées pour ne pas changer le contrat
   de l'API qui tourne. Une collision nouvelle, ou une exception qui n'en est plus une, fait échouer le test.
+
+### 4.64 Les rappels du frigo et de la semaine (Semaine et Frigo W20, migration 0461)
+
+- **Ce qui sort de la base** : le prénom du destinataire (premier mot, 40 signes) et, pour le frigo, le nom court d'un plat de son
+  foyer (80 signes) ; ni quantité, ni date, ni repas de quelqu'un d'autre, ni montant. La borne de 0297/0298 retire toute autre clé.
+- **La personne et le foyer sont des paramètres** : les états, les conditions, les paramètres et les planifications ne sont
+  exécutables par aucun rôle applicatif ; ils ne sont appelés que par `pg_cron` et par `push_condition_vraie` et `push_parametres`
+  (0297), qui ne reçoivent qu'un identifiant de ligne de la file. Le foyer est toujours celui du profil de la personne : un
+  autre foyer n'est jamais lu, ni notifié.
+- **Jamais un rappel périmé** : l'état est relu juste avant l'envoi ; la ligne meurt le soir même et la conduite de nuit est
+  `abandonner` : un rappel qui n'a pas pu partir n'arrive jamais le lendemain.
 
 ### 4.65 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
 

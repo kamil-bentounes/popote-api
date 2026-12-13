@@ -109,6 +109,7 @@ class FauxEnableBanking:
         redirections_permises: tuple[str, ...] = REDIRECTIONS_PERMISES,
         types_de_solde: tuple[str, ...] = ("CLBD", "ITAV"),
         avec_un_compte_bloque: bool = False,
+        avec_un_second_perso: bool = False,
     ) -> None:
         self._cle_publique = cle_publique
         self._application_id = application_id
@@ -116,7 +117,9 @@ class FauxEnableBanking:
         self._redirections = redirections_permises
         self.types_de_solde = types_de_solde
         self.avec_un_compte_bloque = avec_un_compte_bloque
+        self.avec_un_second_perso = avec_un_second_perso
         self.etat = _Etat()
+        self._ajoutees: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.app = Starlette(
             routes=[
                 Route("/aspsps", self._aspsps, methods=["GET"]),
@@ -332,6 +335,15 @@ class FauxEnableBanking:
                 self._soldes_du(2),
             ),
         ]
+        if self.avec_un_second_perso:
+            comptes.append(
+                _Compte(
+                    str(uuid.uuid4()),
+                    "second",
+                    "FR76" + "3000600001" + "24681357902" + "46",
+                    self._soldes_du(3),
+                )
+            )
         if self.avec_un_compte_bloque:
             comptes.append(_Compte(None, "bloqué", "FR76" + "3000600001" + "55555555555" + "34", {}))
         session = _Session(str(uuid.uuid4()), comptes, autorisation.valid_until, self._maintenant())
@@ -419,6 +431,27 @@ class FauxEnableBanking:
         session.statut = "CLOSED"
         return JSONResponse({"message": "Session fermée."})
 
+    # --- le scénario ---
+
+    def ajoute_une_operation(self, compte: str, jour: date, centimes: int, libelle: str) -> None:
+        """Une opération posée de plus sur le compte nommé (`joint`, `personnel`, `second`) ; < 0 : débit."""
+        rang = len(self._ajoutees[compte])
+        self._ajoutees[compte].append(
+            {
+                "_jour": jour.isoformat(),
+                "status": "BOOK",
+                "credit_debit_indicator": "CRDT" if centimes > 0 else "DBIT",
+                "transaction_amount": {
+                    "currency": "EUR",
+                    "amount": f"{abs(centimes) // 100}.{abs(centimes) % 100:02d}",
+                },
+                "booking_date": jour.isoformat(),
+                "value_date": jour.isoformat(),
+                "remittance_information": [libelle],
+                "entry_reference": f"ref-{compte}-ajoutee-{rang:02d}",
+            }
+        )
+
     # --- les lectures ---
 
     async def _soldes(self, requete: Request) -> Response:
@@ -472,13 +505,17 @@ class FauxEnableBanking:
             decalage = lien[2]
         if refus := self._presence(requete, str(compte.uid)):
             return refus
-        toutes = [
-            o
-            for rang in range(OPERATIONS_PAR_COMPTE)
-            if (o := self._operation(compte, rang, aujourd_hui))
-            and (not depart or date.fromisoformat(o["_jour"]) >= depart)
-            and (not fin or date.fromisoformat(o["_jour"]) <= fin)
-        ]
+        generees = [self._operation(compte, rang, aujourd_hui) for rang in range(OPERATIONS_PAR_COMPTE)]
+        toutes = sorted(
+            (
+                o
+                for o in [*generees, *self._ajoutees[compte.nom]]
+                if (not depart or date.fromisoformat(o["_jour"]) >= depart)
+                and (not fin or date.fromisoformat(o["_jour"]) <= fin)
+            ),
+            key=lambda o: str(o["_jour"]),
+            reverse=True,
+        )
         page = toutes[decalage : decalage + TAILLE_DE_PAGE]
         reponse: dict[str, Any] = {
             "transactions": [{k: v for k, v in o.items() if k != "_jour"} for o in page]
