@@ -2223,6 +2223,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   nomme dans les messages de `infra/mails.py`, toute mention du nom (`custom_name`, `household.name`…) dans les modules des
   mails, et toute variable des gabarits d'Auth hors de `.ConfirmationURL`, `.Email`, `.NewEmail` et `.Token` ; un test
   d'intégration vérifie qu'une invitation partie d'un foyer renommé ne porte pas son nom.
+
 ### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
 
 - **Le foyer, jamais un paramètre** : `PATCH` et `DELETE /foods/{id}` appellent `corrige_un_produit` et `retire_un_produit`
