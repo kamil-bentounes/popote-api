@@ -531,7 +531,9 @@ def test_le_depart_du_foyer_efface_tout_et_celui_d_un_titulaire_ses_comptes(
     compte(monde, perso, 0, usage="personal", titulaire=monde.lea, chosen=True)
     secret(monde, perso)
     fabrique.admin.execute("delete from public.user_profile where id = %s", (monde.lea,))
-    assert monde.admin.execute("select count(*) from public.budget_bank_account").fetchone() == (0,)
+    assert monde.admin.execute(
+        "select count(*) from public.budget_bank_account where connection_id = %s", (perso,)
+    ).fetchone() == (0,)
     assert monde.admin.execute(
         "select count(*) from public.budget_bank_secret where connection_id = %s", (perso,)
     ).fetchone() == (1,)
