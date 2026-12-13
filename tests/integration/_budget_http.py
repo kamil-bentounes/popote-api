@@ -40,9 +40,8 @@ class Acteur:
         self, methode: str, chemin: str, corps: Any = None, *, cle: str | None = None, **entetes: str
     ) -> httpx.Response:
         en_tetes = self.entetes(**entetes)
-        en_tetes["Idempotency-Key"] = f'"{cle or uuid4()}"' if methode in {"POST", "PATCH"} else ""
-        if methode not in {"POST", "PATCH"}:
-            del en_tetes["Idempotency-Key"]
+        if methode in {"POST", "PATCH", "PUT"}:
+            en_tetes["Idempotency-Key"] = f'"{cle or uuid4()}"'
         return await self.client.request(methode, chemin, json=corps, headers=en_tetes)
 
     async def brouillon(self) -> dict[str, Any]:
