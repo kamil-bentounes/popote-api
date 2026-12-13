@@ -42,6 +42,7 @@ TABLES = [
     "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
+    "public.goal_change",
 ]
 
 I7 = ", integer" * 7
@@ -394,6 +395,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
     "private.budget_reconnait_un_double_paiement(uuid, uuid[])": set(),
     "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
+    "private.budget_le_joint(uuid, timestamp with time zone)": set(),
+    "private.budget_point_du(uuid, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_reste(uuid, date, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_point(uuid, date, timestamp with time zone)": set(),
+    "private.budget_parts_du_manque(public.budget_month, bigint, uuid)": set(),
+    "public.budget_lit_le_point(date)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
@@ -648,6 +655,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    # Les objectifs datés (0301) : la personne règle et lit les siens par deux fonctions, rien d'autre.
+    "private.bornes_des_objectifs()": set(),
+    "private.jour_d_effet(timestamptz, boolean)": set(),
+    "private.objectif_de(uuid, date)": set(),
+    "public.mes_objectifs()": {"authenticated"},
+    "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),

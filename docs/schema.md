@@ -1018,3 +1018,22 @@ de la migration.
 ## Le quota de l'assistant (migration 0310, plan 0.5 IA I4a)
 
 `ia_quota (portee, household_id, person_id, debut, consomme_microusd, reserve_microusd)` : une ligne d'agrégat par portée (`global_mois`, `foyer_mois`, `foyer_jour`, `personne_jour`) et par fenêtre (jour et mois de 6 h, Paris), unique `nulls not distinct`. `ia_reservation` : un pire cas réservé avant un appel payant, réglé (`reglee`) ou imputé en entier au bout de 5 minutes (`expiree`), avec la version du taux ; pas de clé étrangère vers le foyer (une réservation d'un foyer supprimé doit encore rendre la réserve globale), `person_id` mis à `null` au départ. `ia_taux_change (version, usd_par_eur, valable_depuis)` : ajout seulement. Aucun droit de table, RLS forcée ; la politique `instance_setting_read` cache désormais `ia_solde_prepaye_microusd` aux membres ; `private.ia_reserve` et `private.ia_regle` sont à `popote_api` seul, qui a `usage` sur `private` pour elles ; `private.ia_reserve_expirees` n'est qu'à pg_cron. Réglages : `assistant_actif`, `ia_paliers_coupes`, `ia_plafond_jour_microusd`, `ia_plafond_foyer_max_eur`, `ia_solde_prepaye_microusd`, `ia_seuil_jaune_pct`. Le détail : [ia.md](ia.md#le-quota-de-dépense).
+
+## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
+
+Un objectif changé vaut le **lendemain** (jour de Paris) ; le tout premier vaut dès aujourd'hui ; un second changement le
+même jour remplace le premier ; un jour d'avant le premier objectif n'est jugé contre rien. Chaque ligne de
+`nutrition_target` écrite par l'API commence à minuit de Paris.
+
+| Objet | Rôle |
+|---|---|
+| `private.objectif_de(p_person, p_day)` | Le **seul** lecteur de l'objectif d'un jour : la ligne la plus récente qui a pris effet au plus tard ce jour-là. Ne rend rien pour une autre personne que `auth.uid()` ni hors de son foyer courant. `journee_de` (0231) le prend désormais : chaque jour est jugé contre l'objectif de ce jour, plus contre le dernier. |
+| `private.bornes_des_objectifs()`, `private.jour_d_effet(p_instant, p_first_time)` | Les bornes et le pas (énergie 1200–4000 par 50, protéines 40–250 par 5) et le jour d'effet, les mêmes que `popote_api.domain.goals` ; `tests/integration/test_objectifs_alignement.py` les aligne. |
+| `public.goal_change` | Une ligne par appui accepté (`id` = identifiant de l'appui, `effective_on`, les deux valeurs, `replaced_by` quand un appui du même jour l'a remplacé). Aucun droit, RLS forcée : seule `regle_mes_objectifs` l'écrit ; `export_my_data` et la copie du départ la rendent (`goal_changes`). Effacée avec le compte (registre de 0290). |
+| `public.regle_mes_objectifs(p_id, p_energy, p_protein, p_effective_on)` | Écrit un changement ; rend `(outcome, effective_from)` : `ok`, `already_done` (rejeu du même appui, même remplacé), `identifiant_deja_utilise` (même identifiant, autre corps ou autre personne), `hors_bornes`, `date_d_effet_changee` (minuit est passé depuis l'aperçu : rien n'est écrit, la bonne date revient), `aucun_foyer`. Remplace toute ligne future, y compris celles de l'ancienne appli ; fibres, glucides et lipides suivent la ligne d'avant. |
+| `public.mes_objectifs()` | L'objectif courant (`current_*`, `current_from`), celui en attente (`pending_*`, `pending_from`), `first_time`, `effective_from_next` (la date d'effet d'un changement fait maintenant) et `version` (change avec l'une ou l'autre ligne). Aucune ligne sans foyer. |
+| `public.nutrition_target_courante` | La vue de l'ancienne appli ne rend plus une ligne qui n'a pas encore pris effet (`valid_from <= maintenant()`). |
+
+Les deux fonctions publiques sont `security definer`, exécutables par `authenticated` seul, et se bornent à `auth.uid()` et
+à son foyer ; l'instant est `public.maintenant()`, jamais un paramètre. Voir `docs/securite.md` § 4.49. Retour arrière : en
+tête de la migration.
