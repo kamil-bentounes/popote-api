@@ -25,8 +25,11 @@ from popote_api.api import (
 )
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
+from popote_api.ia.adaptateurs.clients import provider_clients
+from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
+from popote_api.ia.routeur import DatabaseStore, Router
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -72,6 +75,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     mails = cree_envoi_mail(settings)
     plan_worker = PlanWorker(base)
     client_push = nouveau_client()
+    model_clients = provider_clients(settings.ai, llm_config)
 
     @asynccontextmanager
     async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
@@ -123,6 +127,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
         finally:
             await retour_banque.laisse_finir_les_echanges()
             await plan_worker.close()
+            for model_client in model_clients.values():
+                await model_client.aclose()
             await client_push.aclose()
             await base.ferme()
 
@@ -155,10 +161,11 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
-    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
-    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
-    # lecteur simulé.
-    app.state.menu_filter_reader = None
+    # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; les tests y
+    # posent un lecteur simulé.
+    app.state.menu_filter_reader = (
+        PhraseFilterReader(Router(llm_config, model_clients, DatabaseStore(base))) if model_clients else None
+    )
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
