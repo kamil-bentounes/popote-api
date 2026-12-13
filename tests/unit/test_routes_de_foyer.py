@@ -17,6 +17,8 @@ DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le
 DES_PREFERENCES = "préférence de la personne ou de sa session : une personne partie la règle encore (0292)"
 DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
+DE_LA_CONFIGURATION = "lue de `llm-config.yaml`, la même pour tous : rien du foyer n'y entre"
+DES_ECRANS = "les écrans ouverts à la personne : sans foyer, elle a encore les siens (Mon compte)"
 DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit ses notifications et son aide"
 LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
@@ -120,6 +122,8 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/stock-recaps"): SANS_TRANSACTION,
+    ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
+    ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
 }
 
 

@@ -6,7 +6,15 @@ import pytest
 from pydantic import ValidationError
 
 from popote_api.ia.config import ProviderTier
-from popote_api.ia.llm_config import CONFIG_PATH, ChainEntry, LlmConfig, Task, load_llm_config
+from popote_api.ia.llm_config import (
+    CONFIG_PATH,
+    ChainEntry,
+    DatedSetting,
+    Estimate,
+    LlmConfig,
+    Task,
+    load_llm_config,
+)
 
 TACHES_DU_ROUTEUR = {
     "aiguillage",
@@ -58,6 +66,25 @@ HYPOTHESES_DU_BUDGET: dict[str, tuple[str, int, int, int]] = {
     "parler": ("gemini_payant/gemini-3.8-flash-lite-tts", 75, 500, 0),
 }
 DICTEE_SECONDES = 25
+# Appels par jour d'un foyer en usage fort, au départ (B : 5 % des 50 réponses avec outils), même script.
+VOLUMES_DU_BUDGET: dict[str, float] = {
+    "aiguillage": 14,
+    "repas_dit": 3,
+    "estimer": 1.5,
+    "repondre_directe": 47.5,
+    "repondre_outils": 2.5,
+    "resumer": 4,
+    "aider": 3,
+    "lire_recette_texte": 2,
+    "lire_recette_photo": 1,
+    "lire_ticket": 1,
+    "lire_etiquette": 2,
+    "lire_frigo": 1,
+    "inventer": 2,
+    "extraire_filtres": 2,
+    "classer_operations": 3,
+    "parler": 8,
+}
 
 
 @pytest.fixture(scope="module")
@@ -91,12 +118,30 @@ def test_chaque_tache_du_routeur_a_sa_chaine(configuration: LlmConfig) -> None:
     assert set(configuration.chains) == TACHES_DU_ROUTEUR
 
 
+def test_la_dictee_les_reponses_et_le_repas_dit_ne_gardent_jamais_leur_lecture(
+    configuration: LlmConfig,
+) -> None:
+    gardees = {nom for nom, tache in configuration.tasks.items() if tache.result_cache}
+
+    assert gardees.isdisjoint({"transcrire", "repondre_directe", "repondre_outils", "repas_dit"})
+    assert {
+        "lire_recette_texte",
+        "lire_recette_photo",
+        "lire_ticket",
+        "lire_etiquette",
+        "lire_frigo",
+    } <= gardees
+
+
 def test_aucun_maillon_n_est_admis_avant_les_rapports(configuration: LlmConfig) -> None:
     assert all(configuration.admitted_chain(tache) == () for tache in TACHES_DU_ROUTEUR)
 
 
 def test_le_palier_gratuit_attend_la_decision_datee(configuration: LlmConfig) -> None:
-    assert not configuration.providers[ProviderTier.GEMINI_FREE].active
+    gratuit = configuration.providers[ProviderTier.GEMINI_FREE]
+
+    assert not gratuit.active
+    assert gratuit.activated_by == DatedSetting.FREE_GEMINI_ACCEPTED == "ia_gemini_gratuit_accepte_le"
 
 
 def test_les_noeuds_des_plans_voisins_gardent_leur_nom(configuration: LlmConfig) -> None:
@@ -121,6 +166,20 @@ def test_le_cout_vise_suit_le_budget_a_5_pour_cent(configuration: LlmConfig, tac
 
     assert premier.link == maillon
     assert configuration.tasks[tache].target_cost_microusd == pytest.approx(cout, rel=0.05)
+
+
+def test_l_estimation_d_une_tache_est_celle_du_budget(configuration: LlmConfig) -> None:
+    attendues = {
+        tache: Estimate(
+            calls_per_day=volume,
+            input_tokens=HYPOTHESES_DU_BUDGET[tache][1],
+            output_tokens=HYPOTHESES_DU_BUDGET[tache][2],
+            thinking_tokens=HYPOTHESES_DU_BUDGET[tache][3],
+        )
+        for tache, volume in VOLUMES_DU_BUDGET.items()
+    }
+
+    assert {nom: tache.estimate for nom, tache in configuration.tasks.items() if tache.estimate} == attendues
 
 
 def test_le_cout_vise_de_la_dictee_suit_le_prix_a_la_minute(configuration: LlmConfig) -> None:

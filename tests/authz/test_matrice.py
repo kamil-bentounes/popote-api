@@ -84,6 +84,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    fil: UUID  # un fil de l'assistant de `moi`
     complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
     magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
     oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
@@ -2000,6 +2001,60 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     }
 
 
+def _modeles_du_foyer(preset: str) -> Callable[[Monde, httpx.Response], None]:
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        # Un réglage « de son foyer » : chacun lit et règle le sien, rien de l'autre foyer n'y paraît.
+        assert reponse.status_code == 200
+        assert reponse.json()["preset"] == preset
+        assert str(monde.moi.id) not in reponse.text
+        assert str(monde.moi.foyer_id) not in reponse.text
+
+    return verifie
+
+
+def _services_des_donnees(_: Monde, reponse: httpx.Response) -> None:
+    # Lue de la configuration, la même pour tous.
+    assert reponse.status_code == 200
+    assert reponse.json()["services"]
+
+
+def _fil_cree(monde: Monde, reponse: httpx.Response) -> None:
+    # Un fil neuf, à la personne qui l'a demandé : jamais celui de `moi`.
+    assert reponse.status_code == 201
+    assert reponse.json()["id"] != str(monde.fil)
+
+
+def _fils_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [fil["id"] for fil in reponse.json()["items"]] == [str(monde.fil)]
+
+
+def _fils_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+
+
+def _fil_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.fil)
+
+
+def _fil_efface_chez_moi(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "fil_introuvable"
+    assert str(monde.fil) not in reponse.text
+
+
+def _ecrans(_: Monde, reponse: httpx.Response) -> None:
+    # Le catalogue, filtré par ce que la personne peut ouvrir : rien d'un autre foyer n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json()["screens"]
+
+
 def _appris_pour_soi(monde: Monde, reponse: httpx.Response) -> None:
     # Le chemin ne nomme que l'aliment, commun à tous : chaque foyer apprend pour lui, jamais pour un autre.
     assert reponse.status_code == 200
@@ -2883,6 +2938,37 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _revoque_chez_moi,
         _revoque_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/assistant/modeles"): Cas(
+        lambda _: "/api/v1/assistant/modeles", _modeles_du_foyer("equilibre"), _modeles_du_foyer("equilibre")
+    ),
+    ("PUT", "/api/v1/assistant/modeles"): Cas(
+        lambda _: "/api/v1/assistant/modeles",
+        _modeles_du_foyer("econome"),
+        _modeles_du_foyer("econome"),
+        lambda _: {"preset": "econome"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/assistant/modeles/{task}"): Cas(
+        lambda _: "/api/v1/assistant/modeles/aider",
+        _modeles_du_foyer("equilibre"),
+        _modeles_du_foyer("equilibre"),
+        lambda _: {"first": None},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/assistant/services"): Cas(
+        lambda _: "/api/v1/assistant/services", _services_des_donnees, _services_des_donnees
+    ),
+    ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("POST", "/api/v1/threads"): Cas(
+        lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
+    ),
+    ("GET", "/api/v1/threads"): Cas(lambda _: "/api/v1/threads", _fils_chez_moi, _fils_chez_un_autre_foyer),
+    ("GET", "/api/v1/threads/{id}"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}", _fil_chez_moi, _fil_introuvable
+    ),
+    ("DELETE", "/api/v1/threads/{id}"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}", _fil_efface_chez_moi, _fil_introuvable
+    ),
     ("GET", "/api/v1/me/remembered"): Cas(
         lambda _: "/api/v1/me/remembered", _retenu_chez_moi, _retenu_chez_un_autre_foyer
     ),
@@ -3378,6 +3464,8 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    fil = fabrique.admin.execute("select private.ia_cree_le_fil(%s, %s)", (moi.foyer_id, moi.id)).fetchone()
+    assert fil is not None
     cuisine = _session_de_cuisine(fabrique, moi)
     perso, suggestion = _perso_de(fabrique, moi)
     aliment_du_foyer = fabrique.admin.execute(
@@ -3522,6 +3610,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        fil=fil[0],
         complement=complement,
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
