@@ -296,8 +296,8 @@ async def _dictation_limit(request: Request, member: PersonneDuFoyer) -> MembreD
     return member
 
 
-async def _require_popote_awake(cursor: Curseur) -> None:
-    """Le verdict de P9, avant de lire le son : Popote au repos n'écoute pas."""
+async def require_popote_awake(cursor: Curseur) -> None:
+    """Le verdict de P9, avant de lire le son ou la photo : Popote au repos n'écoute pas."""
     reading = await limite.read(cursor)
     if reading.limit.available:
         return
@@ -311,7 +311,7 @@ async def _require_popote_awake(cursor: Curseur) -> None:
     )
 
 
-async def _not_served(
+async def not_served(
     cursor: Curseur, outcome: routeur.Unavailable | routeur.Declined | routeur.Restart, code: str, detail: str
 ) -> Probleme:
     """`429 limite_assistant` quand la chaîne entière se repose et dit jusqu'à quand ; `503 code` sinon."""
@@ -370,7 +370,7 @@ async def transcribe(
     request: Request, member: Annotated[MembreDuFoyer, Depends(_dictation_limit, scope="function")]
 ) -> Transcription:
     cursor = member.personne.curseur
-    await _require_popote_awake(cursor)
+    await require_popote_awake(cursor)
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
@@ -404,7 +404,7 @@ async def transcribe(
         vocabulary,
     )
     if not isinstance(outcome, routeur.Served):
-        raise await _not_served(cursor, outcome, "dictee_indisponible", CANNOT_HEAR)
+        raise await not_served(cursor, outcome, "dictee_indisponible", CANNOT_HEAR)
     return Transcription(
         text=outcome.value.text.strip(), usage=TranscriptionUsage(audio_seconds=dictation.seconds)
     )
@@ -496,7 +496,7 @@ async def speak(
 
 CANNOT_READ: Final = "Je ne peux pas lire de photo maintenant. Écris-le, je le note."
 UNREADABLE_LABEL: Final = "Je n'arrive pas à lire cette étiquette."
-LABEL_READER: Final = (
+PHOTO_READER: Final = (
     "select p.household_id, nullif(btrim(p.display_name), '') as name,"
     " nullif(btrim(o.display_name), '') as other_name"
     " from public.user_profile p"
@@ -561,11 +561,11 @@ async def read_food_label(
 ) -> LabelReading:
     base = request.app.state.base
     async with base.personne(person.id) as cursor:
-        await cursor.execute(LABEL_READER)
+        await cursor.execute(PHOTO_READER)
         reader = await cursor.fetchone()
         if reader is None:
             raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-        await _require_popote_awake(cursor)
+        await require_popote_awake(cursor)
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
@@ -591,7 +591,7 @@ async def read_food_label(
         reading = None
     else:
         async with base.personne(person.id) as cursor:
-            raise await _not_served(cursor, outcome, "lecture_indisponible", CANNOT_READ)
+            raise await not_served(cursor, outcome, "lecture_indisponible", CANNOT_READ)
     if reading is None:
         raise Probleme(422, "etiquette_illisible", UNREADABLE_LABEL)
     return reading

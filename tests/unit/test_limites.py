@@ -277,11 +277,10 @@ NEAR_MISSES = [
 FORM = {"Content-Type": "multipart/form-data; boundary=x"}
 
 
-@pytest.mark.parametrize("path", PHOTO_PATHS)
-async def test_a_photo_path_accepts_a_multipart_form_or_json(path: str) -> None:
+async def test_the_recipe_reading_path_accepts_a_multipart_form_or_json() -> None:
     app = TypeJson(lit_tout)
-    multipart = await client(app).post(path, content=b"x", headers=FORM)
-    json_body = await client(app).post(path, content=b"{}", headers=JSON)
+    multipart = await client(app).post(PHOTO_PATHS[0], content=b"x", headers=FORM)
+    json_body = await client(app).post(PHOTO_PATHS[0], content=b"{}", headers=JSON)
     assert (multipart.status_code, json_body.status_code) == (200, 200)
 
 
@@ -356,17 +355,20 @@ async def test_the_dictation_path_keeps_one_mebibyte() -> None:
 
 
 LABELS = "/api/v1/assistant/etiquettes"
+PHOTO_ONLY = pytest.mark.parametrize("path", [LABELS, "/api/v1/receipt-readings"])
 
 
+@PHOTO_ONLY
 @pytest.mark.parametrize("type_media", ["multipart/form-data; boundary=x", "Multipart/Form-Data; boundary=x"])
-async def test_the_label_path_takes_a_photo_form(type_media: str) -> None:
-    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"x", headers={"Content-Type": type_media})
+async def test_the_photo_only_paths_take_a_photo_form(path: str, type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers={"Content-Type": type_media})
     assert r.status_code == 200
 
 
+@PHOTO_ONLY
 @pytest.mark.parametrize("type_media", ["application/json", "image/jpeg", "multipart/mixed; boundary=x"])
-async def test_the_label_path_refuses_anything_but_a_photo_form(type_media: str) -> None:
-    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"{}", headers={"Content-Type": type_media})
+async def test_the_photo_only_paths_refuse_anything_but_a_photo_form(path: str, type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"{}", headers={"Content-Type": type_media})
     assert (r.status_code, r.json()["detail"]) == (
         415,
         "Le corps doit être un formulaire de photos (multipart/form-data).",

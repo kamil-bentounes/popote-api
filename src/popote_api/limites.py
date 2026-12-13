@@ -46,12 +46,12 @@ TYPE_MERGE_PATCH = "application/merge-patch+json"  # RFC 7396, `PATCH` seulement
 FORM_TYPE = "multipart/form-data"  # sur `PHOTO_PATHS` seulement ; la frontière est lue par `infra.photos`
 # La dictée envoie son son brut, lu en mémoire par `ia.transcription` : ce type seul, sur ce chemin seul.
 DICTATION_PATH = "/api/v1/assistant/transcriptions"
-# Une étiquette ne se lit que sur photo : le formulaire seul, jamais du JSON.
-LABEL_PATH = "/api/v1/assistant/etiquettes"
-EXPECTED_BODY = {
-    DICTATION_PATH: "Le corps doit être un son WAV (audio/wav).",
-    LABEL_PATH: "Le corps doit être un formulaire de photos (multipart/form-data).",
-}
+# Une étiquette et un ticket ne se lisent que sur photo : le formulaire seul, jamais du JSON.
+PHOTO_ONLY_PATHS = frozenset({"/api/v1/assistant/etiquettes", "/api/v1/receipt-readings"})
+PHOTO_FORM_EXPECTED = "Le corps doit être un formulaire de photos (multipart/form-data)."
+EXPECTED_BODY = {DICTATION_PATH: "Le corps doit être un son WAV (audio/wav)."} | dict.fromkeys(
+    PHOTO_ONLY_PATHS, PHOTO_FORM_EXPECTED
+)
 LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon toute limite
 
 
@@ -139,15 +139,15 @@ class Delai:
 def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
     """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré.
 
-    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS` (et lui seul sur `LABEL_PATH`), une image nue
-    sur `IMAGE_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
+    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS` (et lui seul sur `PHOTO_ONLY_PATHS`), une
+    image nue sur `IMAGE_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
     """
     if len(valeurs) != 1:
         return False
     type_media, *parametres = (morceau.strip() for morceau in valeurs[0].split(";"))
     if path == DICTATION_PATH:
         return type_media.lower() == WAV_MIME_TYPE and not parametres
-    if path == LABEL_PATH:
+    if path in PHOTO_ONLY_PATHS:
         return type_media.lower() == FORM_TYPE
     if type_media.lower() == FORM_TYPE and PHOTO_PATHS.fullmatch(path):
         return True

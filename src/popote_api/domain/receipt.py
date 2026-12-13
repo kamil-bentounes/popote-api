@@ -38,6 +38,10 @@ _CARD_LENGTHS: Final = range(13, 20)
 _BARCODE_LENGTHS: Final = frozenset({8, 12, 13, 14})
 
 
+Store = Annotated[str, BeforeValidator(sans_controle), Field(max_length=LABEL_MAX)]
+TotalCents = Annotated[int, Field(ge=0, le=TOTAL_MAX)]
+
+
 class ReceiptLine(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -55,14 +59,17 @@ class ReceiptLine(BaseModel):
     price_cents: Annotated[int, Field(ge=-LINE_PRICE_MAX, le=LINE_PRICE_MAX)] | None
 
 
+Lines = Annotated[list[ReceiptLine], Field(max_length=LINES_MAX)]
+
+
 class Receipt(BaseModel):
     """La lecture d'un ticket, `TicketLu` du plan Cuisiner."""
 
     model_config = ConfigDict(extra="forbid")
 
-    store: Annotated[str, BeforeValidator(sans_controle), Field(max_length=LABEL_MAX)] | None
-    lines: Annotated[list[ReceiptLine], Field(max_length=LINES_MAX)]
-    total_cents: Annotated[int, Field(ge=0, le=TOTAL_MAX)] | None
+    store: Store | None
+    lines: Lines
+    total_cents: TotalCents | None
 
     @model_validator(mode="after")
     def _keep_only_labels_quantities_and_prices(self) -> Self:

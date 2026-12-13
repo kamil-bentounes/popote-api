@@ -189,6 +189,19 @@ async def test_a_fourth_photo_is_refused_before_anything_is_decoded_or_read_furt
     assert stream.read < len(stream.chunks)
 
 
+async def test_a_route_that_reads_one_photo_refuses_the_second_before_decoding(
+    preparations: list[int],
+) -> None:
+    stream = Stream(form(photo(jpeg()), photo(jpeg()), photo(jpeg())), chunk_size=256)
+
+    with pytest.raises(PhotoRefused) as refused:
+        await read_photo_form(request(stream), TEXT_FIELDS, max_photos=1)
+
+    assert (refused.value.reason, refused.value.max_photos) == (Refusal.TOO_MANY, 1)
+    assert preparations == []
+    assert stream.read < len(stream.chunks)
+
+
 async def test_a_photo_of_four_mebibytes_reaches_the_decoder(preparations: list[int]) -> None:
     assert await refusal_of(form(photo(b"x" * PHOTO_MAX_BYTES))) is Refusal.UNREADABLE
     assert preparations == [PHOTO_MAX_BYTES]
@@ -356,6 +369,22 @@ async def test_a_body_above_eight_mebibytes_is_refused_before_the_route() -> Non
 
     assert (response.status_code, response.json()["code"]) == (413, "corps_trop_gros")
     assert reached == []
+
+
+@pytest.mark.parametrize(
+    ("max_photos", "detail"), [(1, "Envoie une seule photo."), (3, "Envoie 3 photos au plus.")]
+)
+async def test_the_refusal_says_how_many_photos_the_route_reads(max_photos: int, detail: str) -> None:
+    app = create_app(reglages("local"))
+
+    @app.post(PATH)
+    async def reading(request: Request) -> None:
+        await read_photo_form(request, TEXT_FIELDS, max_photos=max_photos)
+
+    response = await post(app, form(*(photo(jpeg()) for _ in range(max_photos + 1))))
+
+    assert (response.status_code, response.json()["code"]) == (422, "photos_trop_nombreuses")
+    assert response.json()["detail"] == detail
 
 
 @pytest.mark.parametrize(

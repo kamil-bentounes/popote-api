@@ -130,6 +130,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
     ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
     ("POST", "/api/v1/assistant/etiquettes"): SANS_TRANSACTION,
+    ("POST", "/api/v1/receipt-readings"): SANS_TRANSACTION,
 }
 
 

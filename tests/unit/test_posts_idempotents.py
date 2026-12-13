@@ -42,6 +42,9 @@ LISTE_BLANCHE: dict[str, str] = {
     " tiendrait la transaction de la session pendant l'appel à la banque",
     "/api/v1/assistant/etiquettes": "lecture d'une étiquette : elle n'écrit rien, et les mêmes photos"
     " relues sortent du cache sans modèle ; garder la réponse tiendrait la session pendant l'appel",
+    "/api/v1/receipt-readings": "lecture d'un ticket : la même photo de la même personne rend le même"
+    " brouillon (clé unique en base), sans modèle ni quota ; garder la réponse tiendrait la session pendant"
+    " l'appel",
 }
 # Les `PUT` publiés avant que la clé ne les couvre : le front les envoie sans clé, les y obliger casserait
 # l'appli en ligne. Liste fermée : un `PUT` neuf a sa clé.
