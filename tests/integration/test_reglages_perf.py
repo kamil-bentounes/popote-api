@@ -17,7 +17,10 @@ import mesure_reglages
 pytestmark = [pytest.mark.integration, pytest.mark.perf, pytest.mark.serie("mesure une durée")]
 
 
-def test_les_reglages_d_un_foyer_de_trois_ans_se_lisent_en_100_ms_au_p95_et_ne_laissent_rien() -> None:
+def test_les_reglages_d_un_foyer_de_trois_ans_se_lisent_en_100_ms_au_p95_et_ne_laissent_rien(
+    popote_available: str,
+) -> None:
+    del popote_available  # la carte Popote compte vraiment, comme sur l'essai
     with connecte(DSN_ADMIN) as connexion:
         resultat = mesure_reglages.mesure(connexion)
         restant = connexion.execute(
@@ -36,6 +39,7 @@ def test_les_reglages_d_un_foyer_de_trois_ans_se_lisent_en_100_ms_au_p95_et_ne_l
     assert cartes["kitchen"]["state"] == "set"
     assert cartes["household"] == {"state": "two"}
     assert cartes["help"] == {"open_reports": 4, "fixed_unseen": 1}
+    assert cartes["popote"] == {"state": "ok", "remaining_pct": 100, "blocking": None}
     assert len(resultat.durees_ms) == mesure_reglages.APPELS
     assert "Execution Time" in resultat.plan_le_plus_lent
     assert resultat.centile(95) <= mesure_reglages.SEUIL_P95_MS

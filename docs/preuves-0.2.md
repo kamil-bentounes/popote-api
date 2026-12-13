@@ -366,6 +366,8 @@ annulée : rien ne reste sur la base.
 - Base locale (13/12/2026, PostgreSQL 17.6, machine chargée) : p50 9,8 ms, p95 15,1 ms, p99 18,7 ms. Le plan de
   l'appel le plus lent montre 202 pages lues dans le cache. `tests/integration/test_reglages_perf.py` rejoue
   cette mesure à chaque CI et échoue au-delà de 100 ms.
+- Base locale, avec la carte Popote (0543 : la limite de l'assistant comptée, une chaîne et des plafonds posés ;
+  13/12/2026, machine chargée) : p50 20,3 ms, p95 25,9 ms, p99 31,7 ms. La mesure de l'essai se fait après 0543.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
 
