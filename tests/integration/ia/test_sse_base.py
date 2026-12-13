@@ -10,6 +10,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -69,7 +70,9 @@ class Links:
     routing: str
     answer: str
 
-    def config(self, answer_chain: list[dict[str, Any]] | None = None) -> LlmConfig:
+    def config(
+        self, answer_chain: list[dict[str, Any]] | None = None, also_answering: tuple[str, ...] = ()
+    ) -> LlmConfig:
         """Le catalogue livré, l'aiguillage et les deux réponses servis d'abord par les maillons du test. Ceux
         livrés chez Groq sortent des chaînes ; les autres restent pour les préréglages, sans client ou sans
         budget ils ne servent pas."""
@@ -88,6 +91,7 @@ class Links:
             ("aiguillage", [{"link": self.routing, "admission": ADMITTED}]),
             ("repondre_directe", answering),
             ("repondre_outils", answering),
+            *((task, answering) for task in also_answering),
         ):
             shipped = [entry for entry in data["chains"][task] if not entry["link"].startswith("groq/")]
             data["chains"][task] = [*ours, *shipped]
@@ -218,6 +222,9 @@ async def test_un_tour_diffuse_fil_etat_texte_puis_fin_et_garde_sa_reponse(world
         "action": None,
         "mode": "normal",
         "back_at": None,
+        "served_by": None,
+        "reduced_reason": None,
+        "remaining_today": None,
     }
     TurnReply.model_validate(stream[3][1])  # la fin suit le contrat publié
     assert response.headers["cache-control"] == "no-store, no-transform"
@@ -228,6 +235,51 @@ async def test_un_tour_diffuse_fil_etat_texte_puis_fin_et_garde_sa_reponse(world
         [{"t": "txt", "v": "Qu'est-ce que je mange ce soir ?"}],
         segments,
     ]
+
+
+async def test_un_repas_dit_depuis_l_accueil_finit_sur_un_recapitulatif_qui_attend_sa_validation(
+    world: World,
+) -> None:
+    world.fabrique.admin.execute(
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite_g)"
+        " values (%s, 'Yaourt de la ferme', 60, 4, 125)",
+        (world.household,),
+    )
+    line = {
+        "label": "Yaourt de la ferme",
+        "quantity": {"value": 2, "unit": "piece"},
+        "kcal": None,
+        "protein_g": None,
+    }
+    said = {"meal": None, "days_ago": None, "for_other": False, "lines": [line], "not_understood": []}
+    world.serve(
+        {world.links.answer: [reply(json.dumps(said))]}, world.links.config(also_answering=("repas_dit",))
+    )
+    row = world.fabrique.admin.execute("select public.aujourdhui()").fetchone()
+    assert row is not None
+    target = {"day": row[0].isoformat(), "meal": "lunch", "portion_id": None}
+    thread = world.thread()
+
+    stream = events(await send(world.sam, thread, body("J'ai mangé deux yaourts de la ferme", target=target)))
+
+    assert [name for name, _ in stream] == ["fil", "etat", "texte", "fin"]
+    said_back = [
+        {"t": "txt", "v": "Voici "},
+        {"t": "gras", "v": "ton déjeuner"},
+        {"t": "txt", "v": " : vérifie, puis valide."},
+    ]
+    assert stream[3][1]["segments"] == said_back
+    assert world.turns(thread) == [("fini", "repondu")]
+    state = world.fabrique.admin.execute("select etat from public.ia_fil where id = %s", (thread,)).fetchone()
+    assert state == ("attente_validation",)
+    read = (await world.sam.lit(f"{THREADS}/{thread}")).json()
+    block = read["pending_block"]
+    assert (block["kind"], block["version"], block["can_validate"]) == ("recapitulatif", 1, True)
+    assert block["content"]["target"] == target
+    assert [(line["label"], line["kcal"]) for line in block["content"]["lines"]] == [
+        ("Yaourt de la ferme", 150)
+    ]
+    assert read["messages"][-1]["block_ref"] == {"id": block["id"], "version": 1}
 
 
 async def test_un_outil_appele_se_dit_par_son_nom_avant_la_reponse(world: World) -> None:
@@ -266,15 +318,46 @@ async def test_un_texte_du_modele_reste_du_texte_inerte(world: World) -> None:
     assert text["segments"] == [{"t": "txt", "v": f"{forged} "}, {"t": "gras", "v": "vrai gras"}]
 
 
-async def test_une_reponse_d_un_modele_plus_leger_est_un_200_qui_le_dit(world: World) -> None:
-    # Le seul maillon de la réponse qui ait un client est admis `reduit`.
+async def test_une_reponse_d_un_modele_plus_leger_dit_son_nom_son_reste_et_le_retour_lus_des_compteurs(
+    world: World,
+) -> None:
+    # Le seul maillon de la réponse qui ait un client est admis `reduit`, dix réponses par jour ; celui du
+    # miroir, à son niveau, se repose une heure : `ia_limite()` dit `reduced`.
+    world.fabrique.admin.execute(
+        "insert into public.ia_chaine_maillon (tache, rang, maillon, niveau, pire_cas_microusd,"
+        " selectionnable, reduit, pire_cas_unites, lignes_requises, lignes_sante)"
+        " values ('repondre_directe', 2, %s, 'reduit', 0, true, true, '{\"requests\": 1}', '{}', '{}')",
+        (world.links.answer,),
+    )
+    world.fabrique.admin.execute(
+        "insert into public.ia_maillon_limite (maillon, unite, fenetre, plafond)"
+        " values (%s, 'requests', 'day', 10)",
+        (world.links.answer,),
+    )
+    world.rest_popote("repos", "1 hour")
     config = world.links.config([{"link": world.links.answer, "admission": REDUCED}])
     world.serve({world.links.routing: [reply(TO_ANSWER)], world.links.answer: [reply("Un gratin.")]}, config)
 
     stream = events(await send(world.sam, world.thread(), body("Une idée ?")))
 
     assert [name for name, _ in stream] == ["fil", "etat", "texte", "fin"]
-    assert named(stream, "fin")[0]["mode"] == "reduced"
+    [end] = named(stream, "fin")
+    limit = (await world.sam.lit("/api/v1/assistant/limite")).json()
+    assert limit["mode"] == "reduced"
+    label = config.label_of(world.links.answer)
+    assert (end["mode"], end["served_by"], end["reduced_reason"], end["remaining_today"]) == (
+        "reduced",
+        label,
+        limit["cause"],
+        9,
+    )
+    assert datetime.fromisoformat(end["back_at"]) == datetime.fromisoformat(limit["back_at"])
+    text = "".join(segment["v"] for segment in end["segments"])
+    assert text.startswith(
+        f"Je suis en mode réduit. Je réponds avec un autre modèle ({label}) ; il me reste 9 réponses d'ici "
+    )
+    assert text.endswith(" Un gratin.")
+    TurnReply.model_validate(end)
 
 
 async def test_une_limite_atteinte_en_route_met_le_tour_au_repos_et_le_dit(world: World, base: Base) -> None:
