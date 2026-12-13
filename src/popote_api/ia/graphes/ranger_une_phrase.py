@@ -7,6 +7,8 @@ qu'un brouillon fermé (`RecapDraft`). La route en fait le récapitulatif (`api.
 écrit.
 
 La tâche est celle d'un repas dit (`repas_dit`) : le même genre de phrase, la même exactitude, la même chaîne.
+Une phrase qui dit une contrainte de santé part en classe D5 (amendement n° 14 du plan IA), comme celle du
+menu : le lexique est celui de la garde des faits.
 """
 
 from dataclasses import dataclass, field
@@ -18,6 +20,7 @@ from pydantic import ValidationError
 
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
+from popote_api.ia.outils.sante import HealthLexicon, load_health_lexicon
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
 from popote_api.schemas.recapitulatif import RecapDraft
 
@@ -33,6 +36,7 @@ class PhraseReader:
 
     router: Structurer
     system: str = field(default_factory=lambda: PROMPT_PATH.read_text(encoding="utf-8"))
+    health: HealthLexicon = field(default_factory=load_health_lexicon)
 
     async def read(
         self,
@@ -54,6 +58,7 @@ class PhraseReader:
             system=self.system,
             messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(text))),)),),
             member_names=member_names,
+            carries_health_data=self.health.mentioned_in((text,)),
         )
         match await self.router.structure(request, RecapDraft):
             case Served(value=structured):
