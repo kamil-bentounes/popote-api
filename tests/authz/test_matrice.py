@@ -40,6 +40,7 @@ from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.schemas.recapitulatif import RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -640,6 +641,32 @@ def _produit_fini_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _produit_d_un_autre_foyer_change(monde: Monde, reponse: httpx.Response) -> None:
     # Le produit d'un autre foyer se lit comme un produit changé : rien de lui, ni de son foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (409, "produit_change")
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+class LecteurDuRiz:
+    """Le modèle de « Ranger » : quelle que soit la phrase, il reste un paquet de riz au placard."""
+
+    async def read(
+        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID, member_names: tuple[str, ...]
+    ) -> RecapDraft:
+        after = {"quantity": 1, "unit": "paquet"}
+        return RecapDraft.model_validate(
+            {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}
+        )
+
+
+def _mon_riz_rapproche(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    ligne = reponse.json()["items"][0]
+    assert (ligne["product_id"], ligne["before"]) == (str(monde.produit), {"quantity": 1, "unit": "paquet"})
+
+
+def _riz_d_un_autre_foyer_pas_trouve(monde: Monde, reponse: httpx.Response) -> None:
+    # Le rapprochement ne lit que le foyer : le riz de `moi` n'est pas celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["product_id"] is None
     for trace in (monde.produit, monde.moi.foyer_id):
         assert str(trace) not in reponse.text
 
@@ -2412,6 +2439,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_mon_produit_fini,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/stock-recaps"): Cas(
+        lambda _: "/api/v1/stock-recaps",
+        _mon_riz_rapproche,
+        _riz_d_un_autre_foyer_pas_trouve,
+        corps=lambda _: {"id": str(uuid4()), "text": "Il me reste un paquet de riz."},
+    ),
     ("GET", "/api/v1/products/{product_id}"): Cas(
         lambda monde: f"/api/v1/products/{monde.produit}",
         _feuille_du_produit_chez_moi,
@@ -4059,8 +4092,9 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
         mail_provider="local",
         **VAPID,
     )
-    # Ni réseau ni Auth ni service de push : la matrice garde l'autorisation.
+    # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    app.state.stock_recap_reader = LecteurDuRiz()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
