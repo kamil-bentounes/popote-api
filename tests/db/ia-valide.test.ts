@@ -317,6 +317,27 @@ describe('ce que la validation refuse', () => {
       })
     })
 
+  it('l’identifiant du bloc déjà pris par une autre saisie : `bloc_deja_traite`, rien d’écrit de plus', async () => {
+    await scenario(async () => {
+      const m = await monde()
+      const { fil, bloc } = await propose(m.f, m.sam, recapitulatif(m))
+      // La personne a noté, sous l'identifiant du bloc qu'elle peut lire, autre chose que le récapitulatif.
+      await admin.query(`select set_config('request.jwt.claims', $1, true)`,
+        [JSON.stringify({ sub: m.sam, role: 'authenticated' })])
+      await admin.query('set local role authenticated')
+      const { rows: [direct] } = await admin.query(`select public.note_un_repas($1, $2, 'diner', $2, 'diner', null,
+          '[{"type": "free", "label": "Un œuf", "kcal": 70, "protein_g": 6, "grams": null, "estimated": false}]') as r`, [bloc, AUJOURDHUI])
+      await admin.query('reset role')
+      expect(direct.r).toMatchObject({ status: 'ok' })
+
+      expect(await valide(m.sam, fil, bloc, 1)).toMatchObject({ issue: 'bloc_deja_traite',
+        bloc: { version: 1, etat: 'attente' } })
+      expect(await blocEnBase(bloc)).toMatchObject({ version: 1, etat: 'attente', resultat: null })
+      expect(await saisies(m.sam)).toEqual([{ id: bloc }])
+      expect(await etatDuFil(fil)).toBe('attente_validation')
+    })
+  })
+
   it('le bloc d’une autre personne, même du foyer, ou d’un autre fil : `bloc_introuvable`, sans le bloc', async () => {
     await scenario(async () => {
       const m = await monde()

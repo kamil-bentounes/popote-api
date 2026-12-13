@@ -14,7 +14,8 @@
 --  - Un repas qui a changé depuis le récapitulatif (`repas_change`, `part_plus_disponible`, …, `moment_change` pour une
 --    cible sortie de la semaine) : rien n'est écrit, le bloc passe à la version suivante, `a_recomposer` porte le
 --    motif ; tant qu'il n'est pas recomposé, le valider rend encore `a_recomposer` (l'abandonner reste possible). Un
---    conflit est rendu ; seule une vraie erreur lève, et annule tout : le bloc reste en attente.
+--    conflit est rendu ; seule une vraie erreur lève, et annule tout : le bloc reste en attente. Son identifiant
+--    déjà pris par une autre saisie (`identifiant_deja_utilise`) : `bloc_deja_traite`, rien d'écrit.
 --  - Le fil libre ou qui attendait la validation passe `conclusion_due` pour 30 secondes : l'API prend la conclusion
 --    (`private.ia_prend_la_conclusion`) et reprend le graphe. Un tour en cours garde son jeton et conclut lui-même.
 --  - Rejouée (même bloc, même version, même action), elle rend ce qui a été écrit, sans rien écrire.
@@ -121,6 +122,10 @@ begin
           p_bloc, (bloc.charge #>> '{target,day}')::date,
           case bloc.charge #>> '{target,meal}' when 'lunch' then 'dejeuner' when 'dinner' then 'diner' end,
           p_today_day, p_today_meal, null, private.ia_lignes_du_recapitulatif(bloc.charge));
+        -- L'identifiant du bloc, que la personne lit, a déjà servi à une autre saisie : rien de ce bloc ne s'écrira.
+        if v_ecrit ->> 'status' = 'identifiant_deja_utilise' then
+          return pg_catalog.jsonb_build_object('issue', 'bloc_deja_traite', 'bloc', pg_catalog.to_jsonb(bloc));
+        end if;
         v_motif := case v_ecrit ->> 'status'
                      when 'ok' then null
                      when 'cible_impossible' then 'moment_change'

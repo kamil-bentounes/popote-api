@@ -365,7 +365,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
   rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
   recomposé (l'abandon reste possible). Refus rendus avec le bloc : `bloc_version_perimee`, `bloc_expire`,
-  `bloc_deja_traite`, `bloc_incomplet` ; `bloc_introuvable` sans lui. Un fil libre ou en attente de validation
+  `bloc_deja_traite` (aussi quand une autre saisie a pris son identifiant), `bloc_incomplet` ; `bloc_introuvable`
+  sans lui. Un fil libre ou en attente de validation
   passe `conclusion_due` (30 secondes) : l'API prend la conclusion et reprend le graphe ; un tour en cours
   conclut lui-même.
 - **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
