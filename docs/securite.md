@@ -2086,6 +2086,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
 - **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
   avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
+- **La condition relue avant chaque envoi** (G13a, `push/passe.py`) : la passe la lit pour toute ligne d'un type qui en déclare une,
+  à chaque prise (reprise et sortie de report comprises), après les heures calmes : fausse ou ligne disparue, la ligne est écartée
+  (`dropped`), jamais décalée. Les conditions déclarées en Python et celles inscrites en base sont comparées par un test d'intégration :
+  une condition déclarée mais non inscrite laisserait tout partir.
+- **Le garde-fou du texte formé** (G13b, `push/garde_texte.py`) : la passe ne lit les paramètres que pour un gabarit qui en
+  nomme, ne garde que `prenom`, `plat` et `jours`, forme le texte en mémoire (une valeur n'est jamais relue comme un gabarit) et
+  le refuse s'il porte un montant (un chiffre et une monnaie, dans un sens ou dans l'autre, chiffres pleine chasse et espaces
+  insécables compris), s'il lui manque un paramètre ou s'il dépasse 200 signes (la charge utile reste sous 1 024 octets) : la
+  ligne est abandonnée, jamais envoyée avec un trou, et le journal ne dit que le type et la raison. Un test d'introspection
+  échoue si une fonction de paramètres inscrite cite une table du Budget : aucun libellé de banque n'y entre par construction.
+
 ### 4.45 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
 
 - **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
@@ -2151,6 +2162,21 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   personne, même du foyer, reçoit pour le signalement de Sam le même `404 signalement_introuvable` que pour un inconnu, et une liste
   vide. Le texte ressort tel quel en `application/json`, n'est ni journalisé ni envoyé ailleurs (un test vérifie qu'aucun appel réseau
   ne part). Le refus du onzième du jour est levé avant l'idempotence : rien n'est gardé, la même clé repasse une fois la place libre.
+
+### 4.48 La relance des journées (Foyer et réglages G12b, migration 0298)
+
+- **Ce qui sort de la base** : le prénom (premier mot, 40 signes), un nombre de 1 à 7 et une forme parmi trois valeurs fermées ; ni repas,
+  ni aliment, ni quantité. La borne de 0297 retire toute autre valeur de `forme` : elle choisit un gabarit, jamais un texte.
+- **La personne est un paramètre** : `private.jours_vides` lit les repas de quiconque ; elle n'est exécutable par aucun rôle applicatif
+  (comme la planification, la condition et les paramètres) et n'est appelée que par `pg_cron` et par `push_condition_vraie` et
+  `push_parametres` (0297), qui ne reçoivent qu'un identifiant de ligne de la file.
+- **Le jour vient de la clé de la ligne, validée** : une clé qui n'est pas `jour:` suivi d'une date réelle rend la condition fausse ; elle ne
+  lève pas (une date impossible est refusée par `pg_input_is_valid`, sans exception dans la passe).
+- **La forme choisit un gabarit, jamais un texte** (G13c, `push/types.py`) : la passe lit `forme` comme les autres paramètres et
+  prend le gabarit du registre qui porte ce nom ; une forme absente ou inconnue abandonne la ligne (`forme_inconnue`). Le nombre de
+  jours en lettres (`jours_mot`, de « Deux » à « Sept ») est tiré de `jours` en Python : une valeur `jours_mot` venue de la base est
+  ignorée. Une définition à laquelle manque une forme ne se construit pas : l'appli refuse de démarrer plutôt que d'abandonner
+  chaque relance en silence.
 
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
@@ -2290,6 +2316,23 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   l'environnement, et aucune erreur de psycopg n'est affichée (elle peut citer la chaîne de connexion) : le code SQL seul.
   Désigner le propriétaire (`ops/designe_le_proprietaire.py`) demande la chaîne `postgres` : ce n'est pas journalisé, celui qui la
   détient peut déjà tout faire.
+
+### 4.56 L'écran Notifications (Foyer et réglages G11, migration 0296 ; code : `api/push_reglages.py`, `api/push_abonnements.py`)
+
+- **Lire sans droit de table** : `push_subscription`, `push_outbox` et `login_session` restent fermées à `authenticated` ; les deux
+  fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête ou l'identifiant d'un
+  abonnement. Elles ne rendent ni adresse, ni clé, ni texte : la date d'un envoi et son type, que la route traduit en sujet du registre
+  (`sujet_des_envois`) ; un type retiré du registre n'est pas montré.
+- **L'abonnement d'un autre** : `mes_derniers_envois` filtre sur la personne avant toute lecture de la file et rend `null` pour un
+  abonnement inconnu ou d'une autre personne : `404 abonnement_push_introuvable`, la même réponse dans les deux cas. La file est lue
+  par `subscription_id` ET `person_id` (la clé étrangère composite de 0190 les lie déjà).
+- **Cet appareil** : seul l'abonnement de la session de la requête est désigné ; le nombre d'appareils ne compte que les sessions
+  actives (une session échue ne reçoit plus rien, `prend_les_pushs` l'écarte).
+- **Les heures calmes** sont des constantes du code (`push/calme.py`) : aucune route ne les écrit, un test parcourt le contrat
+  (`tests/unit/test_push_calme.py`).
+- **Les quatre interrupteurs se règlent toujours** (P-A5), même un monde qui ne gouverne encore aucun type : la valeur est gardée et
+  appliquée par la passe dès qu'un type de ce monde existe. `kitchen` et `test` ne sont pas des interrupteurs (`404`).
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession` ; une personne partie lit et règle encore les siennes.
 
 ### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 
