@@ -3340,6 +3340,22 @@
         "title": "DepartDuFoyer",
         "type": "object"
       },
+      "DishType": {
+        "enum": [
+          "soup",
+          "salad",
+          "gratin",
+          "pie",
+          "curry",
+          "stew",
+          "pasta",
+          "rice",
+          "oven_dish",
+          "other"
+        ],
+        "title": "DishType",
+        "type": "string"
+      },
       "DuringCookingPhrase": {
         "description": "Une recette se prépare pendant qu'une autre cuit.",
         "properties": {
@@ -3837,6 +3853,25 @@
           "retained_rule"
         ],
         "title": "EtiquettePosee",
+        "type": "object"
+      },
+      "ExcludedFood": {
+        "properties": {
+          "food_id": {
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "food_id",
+          "name"
+        ],
+        "title": "ExcludedFood",
         "type": "object"
       },
       "FailedStep": {
@@ -4930,6 +4965,10 @@
             "description": "La recette à changer : avec `change` seulement.",
             "title": "Card"
           },
+          "filters": {
+            "$ref": "#/components/schemas/MenuFilterChoice",
+            "description": "Les filtres en vigueur, que la proposition précédente a rendus ; aucun par défaut."
+          },
           "menu_hash": {
             "anyOf": [
               {
@@ -4954,6 +4993,20 @@
             "title": "Mode",
             "type": "string"
           },
+          "phrase": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que la personne dit du menu (« Pas de soupe ») : avec `propose` seulement.",
+            "title": "Phrase"
+          },
           "rank": {
             "anyOf": [
               {
@@ -4973,6 +5026,114 @@
           "mode"
         ],
         "title": "MenuDemand",
+        "type": "object"
+      },
+      "MenuFilterChoice": {
+        "additionalProperties": false,
+        "description": "Les filtres en vigueur, tels que la dernière proposition les a rendus.",
+        "properties": {
+          "exclude_dish_types": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DishType"
+            },
+            "maxItems": 10,
+            "title": "Exclude Dish Types",
+            "type": "array"
+          },
+          "exclude_foods": {
+            "default": [],
+            "description": "Des aliments (`food_id`).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Exclude Foods",
+            "type": "array"
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chaque recette proposée tient dans ce temps.",
+            "title": "Max Minutes"
+          },
+          "want_appliance": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z_]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le code d'un appareil du catalogue : au moins un plat du menu s'en sert.",
+            "title": "Want Appliance"
+          }
+        },
+        "title": "MenuFilterChoice",
+        "type": "object"
+      },
+      "MenuFilterSet": {
+        "properties": {
+          "exclude_dish_types": {
+            "description": "Rangés par code.",
+            "items": {
+              "$ref": "#/components/schemas/DishType"
+            },
+            "title": "Exclude Dish Types",
+            "type": "array"
+          },
+          "exclude_foods": {
+            "description": "Rangés.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Exclude Foods",
+            "type": "array"
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Chaque recette proposée tient dans ce temps.",
+            "title": "Max Minutes"
+          },
+          "want_appliance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Un code d'appareil : au moins un plat du menu s'en sert.",
+            "title": "Want Appliance"
+          }
+        },
+        "required": [
+          "exclude_dish_types",
+          "exclude_foods",
+          "want_appliance",
+          "max_minutes"
+        ],
+        "title": "MenuFilterSet",
         "type": "object"
       },
       "MenuItem": {
@@ -5076,6 +5237,10 @@
             "description": "`unknown` : les allergies du foyer ne sont pas connues, et le menu ne les filtre pas.",
             "title": "Allergy Notice"
           },
+          "filters": {
+            "$ref": "#/components/schemas/MenuFilterSet",
+            "description": "Les filtres en vigueur, à rendre tels quels avec les demandes suivantes (`filters`)."
+          },
           "menu": {
             "description": "Rangées par `recipe_id`.",
             "items": {
@@ -5115,6 +5280,17 @@
           },
           "summary": {
             "$ref": "#/components/schemas/MenuSummary"
+          },
+          "understood": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnderstoodFilters"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que `phrase` a ajouté aux filtres, pour le récapitulatif (« Sans soupe : compris. ») ; nul sans phrase, ou quand elle ne dit aucun filtre : le menu affiché ne change pas."
           }
         },
         "required": [
@@ -5124,7 +5300,9 @@
           "summary",
           "reduced_to",
           "all_freeze",
-          "allergy_notice"
+          "allergy_notice",
+          "filters",
+          "understood"
         ],
         "title": "MenuProposal",
         "type": "object"
@@ -10160,6 +10338,56 @@
           "late"
         ],
         "title": "TuileVirement",
+        "type": "object"
+      },
+      "UnderstoodFilters": {
+        "properties": {
+          "exclude_dish_types": {
+            "description": "Rangés par code.",
+            "items": {
+              "$ref": "#/components/schemas/DishType"
+            },
+            "title": "Exclude Dish Types",
+            "type": "array"
+          },
+          "exclude_foods": {
+            "description": "Rangés par `food_id`.",
+            "items": {
+              "$ref": "#/components/schemas/ExcludedFood"
+            },
+            "title": "Exclude Foods",
+            "type": "array"
+          },
+          "max_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Minutes"
+          },
+          "want_appliance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Want Appliance"
+          }
+        },
+        "required": [
+          "exclude_dish_types",
+          "exclude_foods",
+          "want_appliance",
+          "max_minutes"
+        ],
+        "title": "UnderstoodFilters",
         "type": "object"
       },
       "ValidationDemandee": {
@@ -23068,7 +23296,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-proposals": {
       "post": {
-        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
+        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue ni le reste d'un menu à changer. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `503 lecture_indisponible` quand Popote ne peut pas lire la phrase.",
         "operationId": "propose_cooking_menu",
         "parameters": [
           {

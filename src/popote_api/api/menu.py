@@ -11,8 +11,15 @@ sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte 
 la transaction validée (`BackgroundTasks`), comme un plan ; le client le suit par `minutes_job_id`. Le même
 menu reprend le même calcul, et rend son temps une fois fini. `estimate_cents` attend l'estimation des
 courses : nul pour l'instant, ce que le contrat permet (« affichée seulement quand elle est connue »).
+
+Les filtres de la personne ne s'écrivent nulle part : chaque proposition rend ceux en vigueur, que le client
+renvoie avec la demande suivante. Une phrase est lue par `app.state.menu_filter_reader`, qui ne reçoit
+qu'elle et les codes du catalogue des appareils ; `menu_filters.understand` ne garde de sa lecture que ce qui
+est dans l'énumération, le catalogue et les aliments des recettes proposables.
 """
 
+from collections.abc import Mapping
+from dataclasses import replace
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
@@ -24,6 +31,7 @@ from popote_api.domain.menu import (
     FreezesWell,
     Liked,
     Menu,
+    MenuFilters,
     MenuLine,
     NeverTried,
     Protein,
@@ -33,15 +41,19 @@ from popote_api.domain.menu import (
     change_recipe,
     rank_menus,
 )
+from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, MenuFilterReader, combine, understand
 from popote_api.domain.menu_proposal import MenuInputs, read_inputs
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.menu import (
     ConfirmedMenu,
+    ExcludedFood,
     FreezesWellReason,
     LikedReason,
     MenuConfirmation,
     MenuDemand,
+    MenuFilterChoice,
+    MenuFilterSet,
     MenuItem,
     MenuProposal,
     MenuReason,
@@ -49,6 +61,7 @@ from popote_api.schemas.menu import (
     NeverTriedReason,
     ProteinReason,
     QuickReason,
+    UnderstoodFilters,
     WithStockReason,
 )
 from popote_api.security.idempotence import RouteIdempotente
@@ -63,6 +76,7 @@ SHOWN: Final[LiteralString] = (
     "select menu from public.cook_menu_proposal"
     " where session_id = %s and hash = %s and inputs_epoch = %s and expires_at > public.maintenant()"
 )
+CATALOGUE: Final[LiteralString] = "select code from public.appliance_catalog"
 RETAINED: Final[LiteralString] = (
     "select recipe_id, servings from public.cook_session_recipe"
     " where session_id = %s and dropped_at is null order by recipe_id"
@@ -74,6 +88,12 @@ NO_MORE_MENU: Final = Probleme(
 )
 STALE_MENU: Final = Probleme(409, "menu_perime", "Ce menu n'est plus à jour : demande-m'en un autre.")
 CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'est pas dans le menu affiché.")
+TOO_MANY_FILTERS: Final = Probleme(
+    422, "trop_de_filtres", "Tu écartes déjà trop d'aliments : retire des filtres avant d'en ajouter."
+)
+CANNOT_READ: Final = Probleme(
+    503, "lecture_indisponible", "Je ne peux pas lire ta phrase pour le moment : réessaie plus tard."
+)
 
 
 @router.post(
@@ -93,10 +113,16 @@ CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'e
         "plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une "
         "recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de "
         "plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 "
-        "session_etat_incompatible` (avec `state`) une fois la cuisine lancée."
+        "session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) "
+        "écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et "
+        "veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà "
+        "retenue ni le reste d'un menu à changer. Avec `propose`, `phrase` y ajoute ce qu'elle dit "
+        "(`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; "
+        "`422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. "
+        "`503 lecture_indisponible` quand Popote ne peut pas lire la phrase."
     ),
     response_model=MenuProposal,
-    responses=reponses_erreur(403, 404, 409, 422),
+    responses=reponses_erreur(403, 404, 409, 422, 503),
 )
 async def propose_cooking_menu(
     request: Request,
@@ -107,19 +133,28 @@ async def propose_cooking_menu(
 ) -> MenuProposal:
     curseur = member.personne.curseur
     inputs = read_inputs(_checked(await _call(curseur, INPUTS, session_id)))
+    filters = _chosen(demand.filters)
+    understood = None
+    if demand.phrase is not None:
+        understood = await _understood(curseur, request.app.state.menu_filter_reader, demand.phrase, inputs)
+        if understood is not None:
+            filters = combine(filters, understood)
+    if len(filters.excluded_foods) > MAX_EXCLUDED_FOODS:  # la demande suivante ne pourrait plus les rendre
+        raise TOO_MANY_FILTERS
+    context = replace(inputs.context, filters=filters)
     rank: int | None = None
     if demand.menu_hash is not None and demand.card is not None:  # `change` : le modèle les lui réserve
         shown = await _shown(curseur, session_id, demand.menu_hash, inputs.epoch)
         if all(line.recipe_id != demand.card for line in shown):
             raise CARD_NOT_IN_MENU
-        changed = change_recipe(inputs.candidates, inputs.context, inputs.target, shown, demand.card)
+        changed = change_recipe(inputs.candidates, context, inputs.target, shown, demand.card)
         if changed is None:
             raise NO_MORE_MENU
         menu = changed
     else:
         kept = await _retained(curseur, session_id) if demand.mode == "complete" else ()
         rank = 0 if demand.rank is None else demand.rank + 1
-        menus = rank_menus(inputs.candidates, inputs.context, inputs.target, kept)
+        menus = rank_menus(inputs.candidates, context, inputs.target, kept)
         if rank >= len(menus):
             raise NO_MORE_MENU
         menu = menus[rank]
@@ -128,7 +163,15 @@ async def propose_cooking_menu(
     preview = proposed["preview"]
     if preview is not None and preview["to_start"]:
         background.add_task(request.app.state.plan_worker.start, UUID(preview["id"]))
-    return _proposal(proposed["hash"], rank, menu, inputs, preview)
+    return _proposal(
+        proposed["hash"],
+        rank,
+        menu,
+        inputs,
+        preview,
+        filters=_filter_set(filters),
+        understood=None if understood is None else _understood_set(understood, inputs.food_names),
+    )
 
 
 @router.post(
@@ -169,6 +212,47 @@ async def _call(curseur: Curseur, query: LiteralString, *parameters: object) -> 
     return result
 
 
+def _chosen(choice: MenuFilterChoice) -> MenuFilters:
+    return MenuFilters(
+        excluded_dish_types=frozenset(choice.exclude_dish_types),
+        excluded_foods=frozenset(choice.exclude_foods),
+        wanted_appliance=choice.want_appliance,
+        max_minutes=choice.max_minutes,
+    )
+
+
+async def _understood(
+    curseur: Curseur, reader: MenuFilterReader | None, phrase: str, inputs: MenuInputs
+) -> MenuFilters | None:
+    if reader is None:
+        raise CANNOT_READ
+    await curseur.execute(CATALOGUE)
+    appliances = frozenset(row["code"] for row in await curseur.fetchall())
+    reading = await reader.read(phrase, appliances)
+    return understand(reading, inputs.food_names, appliances)
+
+
+def _filter_set(filters: MenuFilters) -> MenuFilterSet:
+    return MenuFilterSet(
+        exclude_dish_types=sorted(filters.excluded_dish_types),
+        exclude_foods=sorted(filters.excluded_foods),
+        want_appliance=filters.wanted_appliance,
+        max_minutes=filters.max_minutes,
+    )
+
+
+def _understood_set(understood: MenuFilters, names: Mapping[UUID, str]) -> UnderstoodFilters:
+    """Ce que la phrase a dit, ses aliments nommés : `understand` ne les prend que parmi `names`."""
+    return UnderstoodFilters(
+        exclude_dish_types=sorted(understood.excluded_dish_types),
+        exclude_foods=[
+            ExcludedFood(food_id=food, name=names[food]) for food in sorted(understood.excluded_foods)
+        ],
+        want_appliance=understood.wanted_appliance,
+        max_minutes=understood.max_minutes,
+    )
+
+
 async def _shown(curseur: Curseur, session_id: UUID, menu_hash: str, epoch: int) -> list[MenuLine]:
     """Le menu affiché, tant qu'il vaut pour les entrées du moment."""
     await curseur.execute(SHOWN, (session_id, menu_hash, epoch))
@@ -203,7 +287,14 @@ def _checked(result: dict[str, Any]) -> dict[str, Any]:
 
 
 def _proposal(
-    menu_hash: str, rank: int | None, menu: Menu, inputs: MenuInputs, preview: dict[str, Any] | None
+    menu_hash: str,
+    rank: int | None,
+    menu: Menu,
+    inputs: MenuInputs,
+    preview: dict[str, Any] | None,
+    *,
+    filters: MenuFilterSet,
+    understood: UnderstoodFilters | None,
 ) -> MenuProposal:
     return MenuProposal(
         menu_hash=menu_hash,
@@ -227,6 +318,8 @@ def _proposal(
         reduced_to=menu.servings if menu.servings < inputs.target else None,
         all_freeze=menu.all_freeze,
         allergy_notice="unknown" if inputs.context.allergies is None else None,
+        filters=filters,
+        understood=understood,
     )
 
 

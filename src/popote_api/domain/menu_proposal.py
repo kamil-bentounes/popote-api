@@ -15,7 +15,7 @@ from uuid import UUID
 from popote_api.domain.allergens import Allergen, AllergenContent, Ingredient
 from popote_api.domain.dish_type import dish_type
 from popote_api.domain.goals import per_meal
-from popote_api.domain.menu import Candidate, MenuContext, StockFood
+from popote_api.domain.menu import Candidate, MenuContext, MenuFilters, StockFood
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,8 +46,7 @@ def read_inputs(inputs: Mapping[str, Any]) -> MenuInputs:
             energy_target=energy,
             allergies=_allergens(inputs["allergies"]),
             appliances=None if inputs["appliances"] is None else frozenset(inputs["appliances"]),
-            excluded_dish_types=frozenset(),
-            excluded_foods=frozenset(),
+            filters=MenuFilters(),
         ),
         titles={UUID(recipe["id"]): recipe["title"] for recipe in recipes},
         pictured=frozenset(UUID(recipe["id"]) for recipe in recipes if recipe["pictured"]),

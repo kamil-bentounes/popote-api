@@ -6,6 +6,11 @@ meilleurs. Un menu se note comme un tout : un aliment du placard ou un ingrédie
 fois. Ses parts se répartissent ensuite au plus égal : leur somme fait la cible ou, si aucun menu ne la fait,
 le plus grand total qu'un menu atteint. À note égale, les plus petits `recipe_id` passent devant.
 
+Les filtres de la personne écartent une recette (type de plat, aliment, temps), sauf l'appareil voulu, qui
+porte sur le menu entier : au moins un de ses plats s'en sert. Le faisceau garde alors à part les meilleurs
+menus qui ne s'en servent pas encore, pour qu'ils puissent l'ajouter sans céder leur place à ceux qui s'en
+servent déjà.
+
 « J'en propose » (§ 6.3) part des recettes que la personne a retenues, et « Changer » (§ 6.2) du reste du
 menu : ces recettes-là restent telles quelles, même si un filtre les écarterait d'une proposition, et comptent
 dans la note de ce qu'on leur ajoute.
@@ -16,7 +21,7 @@ import math
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Final
+from typing import Any, Final
 from uuid import UUID
 
 from popote_api.domain.allergens import Allergen, Ingredient, Safe, verify
@@ -73,6 +78,17 @@ class Candidate:
 
 
 @dataclass(frozen=True, slots=True)
+class MenuFilters:
+    """Ce que la personne a demandé : « Pas de soupe », « sans épinards », « plutôt au four », « en moins
+    d'une demi-heure »."""
+
+    excluded_dish_types: frozenset[DishType] = frozenset()
+    excluded_foods: frozenset[UUID] = frozenset()
+    wanted_appliance: str | None = None  # au moins un plat du menu s'en sert
+    max_minutes: int | None = None  # chaque recette proposée tient dans ce temps
+
+
+@dataclass(frozen=True, slots=True)
 class MenuContext:
     today: date
     cooks: int  # les cuisiniers de la dernière session
@@ -81,8 +97,7 @@ class MenuContext:
     energy_target: float | None
     allergies: frozenset[Allergen] | None  # nul : rien n'est connu, aucun filtre (D7)
     appliances: frozenset[str] | None  # nul : aucune session rangée, aucun filtre (A18)
-    excluded_dish_types: frozenset[DishType]  # les filtres de la personne
-    excluded_foods: frozenset[UUID]
+    filters: MenuFilters
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +162,7 @@ class _Recipe:
     own_score: float  # ce qui ne dépend que d'elle : temps, « On aime », trois semaines
     goals: float
     freezable: bool
+    wished: bool  # elle se sert de l'appareil voulu, ou aucun ne l'est
     largest: int  # les parts qu'elle fait au plus : trois fois les siennes
     sizes: tuple[int, ...]
 
@@ -166,10 +182,11 @@ class _Draft:
     own_score: float
     goals: float
     frozen: int
+    wished: bool
     score: float
 
 
-_EMPTY: Final = _Draft((), 0, frozenset(), frozenset(), 0.0, 0, 0.0, 0.0, 0, 0.0)
+_EMPTY: Final = _Draft((), 0, frozenset(), frozenset(), 0.0, 0, 0.0, 0.0, 0, False, 0.0)
 
 
 def rank_menus(
@@ -192,8 +209,10 @@ def rank_menus(
     seed = _seed(recipe for recipe, _ in held)
     kept_ids = {line.recipe_id for line in kept}
     offered = _offered(recipes, context, lambda recipe: recipe.candidate.recipe_id not in kept_ids)
-    singles = heapq.nsmallest(
-        SHORTLIST, ((-score, index) for score, index in _extensions(seed, offered, beyond_fresh))
+    singles = _best_of_each_lane(
+        SHORTLIST,
+        ((-score, index) for score, index in _extensions(seed, offered, beyond_fresh)),
+        lambda option: offered[option[1]].wished,
     )
     shortlist = [offered[index] for index in sorted(index for _, index in singles)]
     level = [seed]
@@ -204,10 +223,12 @@ def rank_menus(
             for draft in level
             for score, index in _extensions(draft, shortlist, beyond_fresh)
         )
-        survivors = heapq.nsmallest(BEAM_WIDTH, options)
+        survivors = _best_of_each_lane(
+            BEAM_WIDTH, options, lambda option: option[3].wished or shortlist[option[2]].wished
+        )
         level = [_grow(draft, index, shortlist[index], -negative) for negative, _, index, draft in survivors]
         if size >= fewest:
-            finished += level
+            finished += (draft for draft in level if draft.wished)
     reached = [(draft, _reachable(draft, shortlist, remaining)) for draft in finished]
     total = max((totals.bit_length() - 1 for _, totals in reached), default=0)
     if total < 1:
@@ -237,8 +258,15 @@ def change_recipe(
     if held is None:
         return None
     rest = {recipe.candidate.recipe_id for recipe, _ in held}
+    rest_wished = any(recipe.wished for recipe, _ in held)
     pool = _offered(
-        recipes, context, lambda recipe: recipe.candidate.recipe_id not in rest and servings <= recipe.largest
+        recipes,
+        context,
+        lambda recipe: (
+            recipe.candidate.recipe_id not in rest
+            and servings <= recipe.largest
+            and (rest_wished or recipe.wished)
+        ),
     )
     beyond_fresh = target > FRESH_DAYS * context.daily_servings
     scores = _extensions(_seed(recipe for recipe, _ in held), pool, beyond_fresh)
@@ -285,8 +313,11 @@ def _offered(
 def _allowed(candidate: Candidate, context: MenuContext) -> bool:
     if context.appliances is not None and not candidate.appliances <= context.appliances:
         return False
-    if candidate.dish_type in context.excluded_dish_types or any(
-        ingredient.food_id in context.excluded_foods for ingredient in candidate.ingredients
+    filters = context.filters
+    if filters.max_minutes is not None and candidate.minutes > filters.max_minutes:
+        return False
+    if candidate.dish_type in filters.excluded_dish_types or any(
+        ingredient.food_id in filters.excluded_foods for ingredient in candidate.ingredients
     ):
         return False
     return context.allergies is None or isinstance(verify(candidate.ingredients, context.allergies), Safe)
@@ -316,6 +347,7 @@ def _prepare(candidate: Candidate, servings: int, context: MenuContext) -> _Reci
     )
     pantry = tuple((food.food_id.int, _pantry_weight(food, context.today)) for food in candidate.stock)
     largest = MAX_BATCHES * servings
+    wanted = context.filters.wanted_appliance
     return _Recipe(
         candidate=candidate,
         pantry=pantry,
@@ -324,6 +356,7 @@ def _prepare(candidate: Candidate, servings: int, context: MenuContext) -> _Reci
         own_score=own_score,
         goals=_goals(candidate, context),
         freezable=candidate.freezable is True,
+        wished=wanted is None or wanted in candidate.appliances,
         largest=largest,
         sizes=tuple(size for size in SERVING_SIZES if size <= largest),
     )
@@ -367,6 +400,7 @@ def _grow(draft: _Draft, index: int | None, recipe: _Recipe, score: float) -> _D
         own_score=draft.own_score + recipe.own_score,
         goals=draft.goals + recipe.goals,
         frozen=draft.frozen + recipe.freezable,
+        wished=draft.wished or recipe.wished,
         score=score,
     )
 
@@ -388,6 +422,17 @@ def _extensions(draft: _Draft, recipes: list[_Recipe], beyond_fresh: bool) -> It
             + (MENU_WEIGHTS.freezable * (frozen + recipe.freezable) / count if beyond_fresh else 0.0)
         )
         yield round(score, SCORE_DIGITS), index
+
+
+def _best_of_each_lane[Option: tuple[Any, ...]](
+    count: int, options: Iterable[Option], wished: Callable[[Option], bool]
+) -> list[Option]:
+    """Les `count` meilleures options qui se servent de l'appareil voulu, et les `count` meilleures des
+    autres. Sans appareil voulu, toutes s'en servent : c'est un seul classement."""
+    lanes: tuple[list[Option], list[Option]] = ([], [])
+    for option in options:
+        lanes[wished(option)].append(option)
+    return heapq.nsmallest(count, lanes[True]) + heapq.nsmallest(count, lanes[False])
 
 
 def _pantry_gain(foods: frozenset[int], recipe: _Recipe) -> float:

@@ -20,6 +20,7 @@ from popote_api.domain.menu import (
     Liked,
     Menu,
     MenuContext,
+    MenuFilters,
     MenuLine,
     NeverTried,
     Protein,
@@ -39,8 +40,7 @@ CONTEXT = MenuContext(
     energy_target=None,
     allergies=None,
     appliances=None,
-    excluded_dish_types=frozenset(),
-    excluded_foods=frozenset(),
+    filters=MenuFilters(),
 )
 LONG_AGO = date(2026, 1, 1)
 SPINACH = UUID(int=1001)
@@ -87,6 +87,10 @@ def kept(*numbered: tuple[int, int]) -> tuple[MenuLine, ...]:
     return tuple(MenuLine(UUID(int=number), servings) for number, servings in numbered)
 
 
+def filtered(**filters: object) -> MenuContext:
+    return replace(CONTEXT, filters=MenuFilters(**filters))  # type: ignore[arg-type]
+
+
 def allergic_to(allergen: Allergen, *, unverifiable: bool = False) -> Ingredient:
     content = frozenset({allergen})
     if unverifiable:
@@ -114,15 +118,19 @@ class TestExcluded:
         assert first_choices([recipe(1, **changes), recipe(2)], context) == [2]
 
     def test_a_recipe_of_an_excluded_dish_type_never_is_offered(self) -> None:
-        context = replace(CONTEXT, excluded_dish_types=frozenset({DishType.SOUP, DishType.PIE}))
+        context = filtered(excluded_dish_types=frozenset({DishType.SOUP, DishType.PIE}))
         candidates = [recipe(1, dish_type=DishType.SOUP), recipe(2, dish_type=DishType.SALAD), recipe(3)]
         assert first_choices(candidates, context) == [2, 3]
 
     def test_a_recipe_with_an_excluded_food_never_is_offered(self) -> None:
-        context = replace(CONTEXT, excluded_foods=frozenset({SPINACH}))
+        context = filtered(excluded_foods=frozenset({SPINACH}))
         with_spinach = (Ingredient(RICE, None), Ingredient(SPINACH, None))
         candidates = [recipe(1, ingredients=with_spinach), recipe(2, ingredients=(Ingredient(RICE, None),))]
         assert first_choices(candidates, context) == [2]
+
+    def test_a_recipe_longer_than_the_time_limit_never_is_offered(self) -> None:
+        candidates = [recipe(1, minutes=31), recipe(2, minutes=30), recipe(3, minutes=5)]
+        assert first_choices(candidates, filtered(max_minutes=30)) == [3, 2]
 
     def test_without_known_allergies_nothing_is_filtered(self) -> None:
         unknown = recipe(1, ingredients=(Ingredient(None, None), allergic_to(Allergen.PEANUT)))
@@ -413,7 +421,7 @@ class TestChange:
         assert lines(menu) == [(2, 5), (3, 5)]
 
     def test_a_recipe_that_cannot_be_offered_never_comes_in(self) -> None:
-        context = replace(CONTEXT, excluded_dish_types=frozenset({DishType.SOUP}))
+        context = filtered(excluded_dish_types=frozenset({DishType.SOUP}))
         soup, never = recipe(3, dish_type=DishType.SOUP), recipe(4, never_again=True)
         candidates = [recipe(1), recipe(2), soup, never, recipe(5)]
         menu = change_recipe(candidates, context, 8, kept((1, 4), (2, 4)), UUID(int=2))
@@ -441,6 +449,78 @@ class TestChange:
     def test_a_card_outside_the_menu_is_refused(self) -> None:
         with pytest.raises(ValueError, match="card"):
             change_recipe([recipe(1), recipe(2)], CONTEXT, 8, kept((1, 4)), UUID(int=2))
+
+
+OVEN = frozenset({"four"})
+WANTS_OVEN = filtered(wanted_appliance="four")
+
+
+class TestWantedAppliance:
+    """« Plutôt un plat au four » : au moins un plat du menu se sert de l'appareil voulu."""
+
+    def test_every_menu_has_a_dish_using_it(self) -> None:
+        candidates = [*(recipe(n, liked=True) for n in range(1, 7)), recipe(7, appliances=OVEN)]
+        assert 7 not in recipe_numbers(rank_menus(candidates, CONTEXT, 8)[0])
+        menus = rank_menus(candidates, WANTS_OVEN, 8)
+        assert menus
+        assert all(7 in recipe_numbers(menu) for menu in menus)
+
+    def test_a_dish_ranked_beyond_the_shortlist_still_comes_in(self) -> None:
+        liked = [recipe(n, liked=True) for n in range(1, menu_module.SHORTLIST + 6)]
+        slow = recipe(99, appliances=OVEN, minutes=240)
+        menus = rank_menus([*liked, slow], WANTS_OVEN, 8)
+        assert menus
+        assert all(99 in recipe_numbers(menu) for menu in menus)
+
+    def test_the_beam_keeps_menus_that_can_still_take_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(menu_module, "BEAM_WIDTH", 1)
+        candidates = [*(recipe(n, liked=True) for n in range(1, 6)), recipe(6, appliances=OVEN)]
+        menus = rank_menus(candidates, WANTS_OVEN, 12)
+        assert menus
+        assert all(6 in recipe_numbers(menu) for menu in menus)
+
+    def test_a_menu_of_one_recipe_is_a_dish_using_it(self) -> None:
+        assert first_choices([recipe(1, liked=True), recipe(2, appliances=OVEN)], WANTS_OVEN) == [2]
+
+    def test_without_any_dish_using_it_there_is_no_menu(self) -> None:
+        assert rank_menus([recipe(1), recipe(2, appliances=frozenset({"plaques"}))], WANTS_OVEN, 8) == []
+
+    def test_a_kept_dish_using_it_is_enough(self) -> None:
+        candidates = [recipe(1, appliances=OVEN), recipe(2, liked=True), recipe(3, appliances=OVEN)]
+        assert lines(rank_menus(candidates, WANTS_OVEN, 8, kept((1, 4)))[0]) == [(1, 4), (2, 4)]
+
+    def test_without_a_kept_dish_using_it_one_is_added(self) -> None:
+        candidates = [recipe(1), recipe(2, liked=True), recipe(3, appliances=OVEN)]
+        menus = rank_menus(candidates, WANTS_OVEN, 8, kept((1, 4)))
+        assert menus
+        assert all(3 in recipe_numbers(menu) for menu in menus)
+
+    def test_a_change_keeps_a_dish_using_it(self) -> None:
+        candidates = [
+            recipe(1, appliances=OVEN),
+            recipe(2, liked=True),
+            recipe(3),
+            recipe(4, appliances=OVEN, minutes=60),
+        ]
+        menu = kept((1, 4), (2, 4))
+        changed = change_recipe(candidates, WANTS_OVEN, 8, menu, UUID(int=1))
+        assert changed is not None
+        assert lines(changed) == [(2, 4), (4, 4)]
+        changed = change_recipe(candidates, WANTS_OVEN, 8, menu, UUID(int=2))
+        assert changed is not None
+        assert lines(changed) == [(1, 4), (3, 4)]
+
+    @settings(max_examples=60, derandomize=True, deadline=None)
+    @given(seed=st.integers(0, 10_000), target=st.integers(1, 40))
+    def test_every_menu_keeps_the_wish(self, seed: int, target: int) -> None:
+        draw = random.Random(seed)
+        candidates = [
+            replace(candidate, appliances=OVEN if draw.random() < 0.2 else frozenset())
+            for candidate in random_candidates(seed, 30)
+        ]
+        wished = {candidate.recipe_id for candidate in candidates if candidate.appliances}
+        for menu in rank_menus(candidates, replace(GOALS, filters=WANTS_OVEN.filters), target):
+            assert {line.recipe_id for line in menu.recipes} & wished
 
 
 def random_candidates(seed: int, count: int) -> list[Candidate]:

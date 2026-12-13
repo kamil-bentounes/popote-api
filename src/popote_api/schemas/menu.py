@@ -3,11 +3,30 @@
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, model_validator
 
+from popote_api.domain.dish_type import DishType
 from popote_api.domain.menu import MENU_COUNT
+from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, MAX_MINUTES
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.cooking_sessions import SessionState
+
+
+class MenuFilterChoice(Entree):
+    """Les filtres en vigueur, tels que la dernière proposition les a rendus."""
+
+    exclude_dish_types: list[DishType] = Field(default=[], max_length=len(DishType))
+    exclude_foods: list[UUID] = Field(
+        default=[], max_length=MAX_EXCLUDED_FOODS, description="Des aliments (`food_id`)."
+    )
+    want_appliance: str | None = Field(
+        default=None,
+        pattern="^[a-z_]{1,40}$",
+        description="Le code d'un appareil du catalogue : au moins un plat du menu s'en sert.",
+    )
+    max_minutes: int | None = Field(
+        default=None, ge=1, le=MAX_MINUTES, description="Chaque recette proposée tient dans ce temps."
+    )
 
 
 class MenuDemand(Entree):
@@ -28,10 +47,23 @@ class MenuDemand(Entree):
         default=None, pattern="^[0-9a-f]{64}$", description="Le menu affiché : avec `change` seulement."
     )
     card: UUID | None = Field(default=None, description="La recette à changer : avec `change` seulement.")
+    phrase: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = (
+        Field(
+            default=None,
+            description="Ce que la personne dit du menu (« Pas de soupe ») : avec `propose` seulement.",
+        )
+    )
+    filters: MenuFilterChoice = Field(
+        default_factory=MenuFilterChoice,
+        description="Les filtres en vigueur, que la proposition précédente a rendus ; aucun par défaut.",
+    )
 
     @model_validator(mode="after")
     def _fields_follow_the_mode(self) -> Self:
         changing = self.mode == "change"
+        if self.phrase is not None and self.mode != "propose":
+            msg = "`phrase` accompagne `propose`"
+            raise ValueError(msg)
         if self.mode == "another" and self.rank is None:
             msg = "`another` demande `rank`"
             raise ValueError(msg)
@@ -119,6 +151,25 @@ class MenuSummary(Sortie):
     )
 
 
+class MenuFilterSet(Sortie):
+    exclude_dish_types: list[DishType] = Field(description="Rangés par code.")
+    exclude_foods: list[UUID] = Field(description="Rangés.")
+    want_appliance: str | None = Field(description="Un code d'appareil : au moins un plat du menu s'en sert.")
+    max_minutes: int | None = Field(description="Chaque recette proposée tient dans ce temps.")
+
+
+class ExcludedFood(Sortie):
+    food_id: UUID
+    name: str
+
+
+class UnderstoodFilters(Sortie):
+    exclude_dish_types: list[DishType] = Field(description="Rangés par code.")
+    exclude_foods: list[ExcludedFood] = Field(description="Rangés par `food_id`.")
+    want_appliance: str | None
+    max_minutes: int | None
+
+
 class MenuProposal(Sortie):
     menu_hash: str = Field(description="L'empreinte du menu, à rendre pour le valider (« Ça me va »).")
     rank: int | None = Field(
@@ -135,6 +186,15 @@ class MenuProposal(Sortie):
     all_freeze: bool = Field(description="« Tout se congèle » : chaque recette se congèle, sans doute aucun.")
     allergy_notice: Literal["unknown"] | None = Field(
         description="`unknown` : les allergies du foyer ne sont pas connues, et le menu ne les filtre pas."
+    )
+    filters: MenuFilterSet = Field(
+        description="Les filtres en vigueur, à rendre tels quels avec les demandes suivantes (`filters`)."
+    )
+    understood: UnderstoodFilters | None = Field(
+        description=(
+            "Ce que `phrase` a ajouté aux filtres, pour le récapitulatif (« Sans soupe : compris. ») ; nul "
+            "sans phrase, ou quand elle ne dit aucun filtre : le menu affiché ne change pas."
+        )
     )
 
 
