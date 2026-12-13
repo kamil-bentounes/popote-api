@@ -1,8 +1,9 @@
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import Field
 
+from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin
 from popote_api.domain.recipes.quantity import LineState
 from popote_api.errors import ProblemDetails
@@ -68,6 +69,10 @@ class Amount(Sortie):
     low: float
     high: float
 
+    @classmethod
+    def of(cls, amount: nutrition.Amount) -> Self:
+        return cls(value=float(amount.value), low=float(amount.low), high=float(amount.high))
+
 
 class ServingValues(Sortie):
     """Par part de la recette telle qu'elle est écrite, avec la fourchette des poids estimés."""
@@ -79,6 +84,18 @@ class ServingValues(Sortie):
     fat_g: Amount
     salt_g: Amount
     grams: Amount
+
+    @classmethod
+    def of(cls, values: nutrition.ServingValues) -> Self:
+        return cls(
+            kcal=Amount.of(values.kcal),
+            protein_g=Amount.of(values.protein_g),
+            fiber_g=Amount.of(values.fiber_g),
+            carb_g=Amount.of(values.carb_g),
+            fat_g=Amount.of(values.fat_g),
+            salt_g=Amount.of(values.salt_g),
+            grams=Amount.of(values.grams),
+        )
 
 
 class ValuesUnknown(Sortie):

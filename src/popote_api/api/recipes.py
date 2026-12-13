@@ -43,7 +43,6 @@ from popote_api.domain.recipes.servings import (
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.pagination import CurseurInvalide, Page, curseur_invalide
 from popote_api.schemas.recipes import (
-    Amount,
     IngredientFood,
     Preference,
     PreferenceChange,
@@ -314,10 +313,6 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
     )
 
 
-def _amount(amount: nutrition.Amount) -> Amount:
-    return Amount(value=float(amount.value), low=float(amount.low), high=float(amount.high))
-
-
 def _values(
     weights: Sequence[Weight], rows: Sequence[Mapping[str, Any]], written: int | None
 ) -> tuple[ServingValues | None, ValuesUnknown | None]:
@@ -332,15 +327,7 @@ def _values(
     )
     if isinstance(computed, nutrition.UnknownValues):
         return None, ValuesUnknown(reason=computed.reason, count=computed.count)
-    return ServingValues(
-        kcal=_amount(computed.kcal),
-        protein_g=_amount(computed.protein_g),
-        fiber_g=_amount(computed.fiber_g),
-        carb_g=_amount(computed.carb_g),
-        fat_g=_amount(computed.fat_g),
-        salt_g=_amount(computed.salt_g),
-        grams=_amount(computed.grams),
-    ), None
+    return ServingValues.of(computed), None
 
 
 @router.get(
