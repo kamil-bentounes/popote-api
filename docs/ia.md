@@ -417,8 +417,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
 - **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
   à `naviguer` ; « j'ai mangé … » à `noter_repas` ; un appel à l'aide sans autre mot, « aide », « au
-  secours », à `aider`), puis la tâche `aiguillage`, qui ne voit que les routes
-  dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
+  secours », à `aider` ; pendant une déclaration de charges, un montant ou une réponse courte, « rien »,
+  « c'est tout », à `declarer_charges`, sauf une question), puis la tâche `aiguillage`, qui ne voit que les
+  routes dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
   (confiance sous 0,6), et une route sans branche reviennent à `repondre`. Le modèle dit aussi (I18,
   `prompts/fil/aiguillage.v2.md`) le niveau, `directe` ou `outils`, et les données à lire d'avance, dans une
   liste fermée (`journee`, `semaine`, `frigo`, `courses`, `budget`, `recettes`, `foyer`), dédoublonnée. Ils ne
@@ -506,6 +507,29 @@ repas avant la validation.
 - **Sans modèle** : la section la plus proche répond telle quelle, avec son bouton ; à défaut, un texte fixe
   et l'accueil.
 
+## Le graphe `declarer_charges`
+
+`ia/graphes/declarer_charges.py` (I20) remplit le brouillon du Budget en conversation, thème par thème ; rien
+ne s'y pose avant la validation d'un bloc `charges`.
+
+- **Le brouillon fait foi** : `ia_lit_le_brouillon()`, sous la session de la personne, à chaque tour ; jamais
+  l'historique, qui ne garde que 12 messages. Hors brouillon (aucun budget, posé, en pause), un texte fixe et
+  le bouton du Budget, sans modèle. L'état du fil (`charges`) ne garde que ce que le brouillon ne sait pas :
+  le thème demandé, les thèmes où il n'y a rien, les lignes dites mais pas encore validées, le bloc qui les
+  porte et si les oublis ont été rappelés. Un conteneur mort ne perd que ces lignes en attente.
+- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v1.md`) : les charges que la phrase
+  dit, en vrac ou à cheval sur deux thèmes, et les thèmes où il n'y a rien. La phrase part masquée et
+  délimitée, avec ce que Popote vient de demander ; un libellé qui ressemble à un ordre reste un nom.
+- **Les lignes** : un montant que la phrase ne porte pas (retenue des chiffres) est écarté et redemandé ; une
+  charge trimestrielle ou annuelle sans mois aussi. La pastille du catalogue donne la nature et borne le
+  thème ; un code hors du catalogue est oublié. Une charge déjà posée (même pastille ou même nom) n'est pas
+  reproposée ; une ligne redite remplace celle qui attendait. Les lignes en attente reviennent dans chaque
+  nouveau bloc jusqu'à leur validation (`ia_cree_le_bloc` abandonne le bloc précédent) ; celles d'un bloc que
+  la personne abandonne ne reviennent pas (`abandoned_block`).
+- **La suite** : le thème demandé le reste jusqu'à « rien » ; ensuite, le premier thème où rien n'est posé, dit
+  ou écarté. Les sept faits, les oublis fréquents sont rappelés une fois, puis un tour sans ligne termine.
+  Validé, le bloc se conclut par « Tout est noté. N charges dans ton budget. ».
+
 ## Valider et corriger un bloc
 
 `api/thread_blocks.py` (I13b2) ; aucun modèle n'y est appelé, ni de quota pris.
@@ -515,7 +539,8 @@ repas avant la validation.
   notée pour un récapitulatif validé (`meal_entry`, comme `POST /me/meal-entries`). Les refus d'un bloc
   (`409`, `410`, `422 bloc_incomplet`) sont **rendus** avec le bloc, pas levés : la transaction se valide et
   garde ce que la base a constaté. Un bloc `a_recomposer` rend `409 moment_change` et se recompose après la
-  réponse. Hors de `RouteIdempotente` par exemption écrite : la version rend la route idempotente.
+  réponse. Un bloc `charges` refusé par le Budget rend `409 charges_refusees` (le motif et la ligne). Hors de
+  `RouteIdempotente` par exemption écrite : la version rend la route idempotente.
 - **La conclusion** (`ia/conclusion.py`) tourne après la réponse, sous 15 secondes : `fil.take_conclusion`
   prend le fil `conclusion_due` (sans point complet, il le rend), reprend `valider` si le graphe y attend ce
   bloc, puis ferme le fil `fini`. Une panne, un délai ou une coupure le ferment `interrompu` ; un tour qui a

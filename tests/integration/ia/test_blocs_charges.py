@@ -1,5 +1,5 @@
 """Valider un bloc `charges` (plan socle 0.5 IA, I20) : `POST /api/v1/threads/{id}/blocks/{block_id}/
-validations` pose les charges dites dans le Budget du foyer, toutes ou aucune.
+validations` pose les charges dites dans le Budget du foyer, toutes ou aucune ; le graphe les relit.
 
 Contre la base réelle et l'application complète ; le bloc est celui qu'un tour `declarer_charges` aurait
 laissé. Données inventées.
@@ -17,6 +17,7 @@ from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique, Personne
 from _ia import Settings
 
+from popote_api.ia.graphes.declarer_charges import DatabaseDrafts
 from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
@@ -111,3 +112,16 @@ async def test_une_charge_existante_a_un_autre_montant_refuse_tout_le_bloc(house
     )
     assert (problem["block"]["id"], problem["block"]["state"]) == (str(block), "pending")
     assert household.charges() == [("Eau", 8000)]
+
+
+async def test_le_graphe_lit_le_brouillon_que_la_personne_voit(base: Base, household: Household) -> None:
+    thread, block = household.block(ELECTRICITY, WATER)
+    assert (await validate(household.sam, thread, block)).status_code == 200
+
+    draft = await DatabaseDrafts(base).read(household.person.id)
+
+    assert draft.state == "drafting"
+    assert sorted((charge.label, charge.code, charge.theme) for charge in draft.charges) == [
+        ("Eau", "water", 1),
+        ("Électricité", "electricity", 1),
+    ]

@@ -20,7 +20,7 @@ from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
 from popote_api.ia.trace import Mode
 
-Route = Literal["repondre", "naviguer", "noter_repas", "aider"]
+Route = Literal["repondre", "naviguer", "noter_repas", "aider", "declarer_charges"]
 # `directe` : un modèle léger suffit ; `outils` : la chaîne du fort, pour croiser des données ou calculer.
 Difficulty = Literal["directe", "outils"]
 # Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
@@ -87,6 +87,19 @@ def latest_issue(_current: Issue | None, new: Issue | None) -> Issue | None:
     return new
 
 
+class ChargesProgress(TypedDict):
+    """Ce que le brouillon du Budget ne sait pas d'une déclaration de charges (`declarer_charges.py`) :
+    `theme`, le dernier thème demandé ; `nothing`, ceux où la personne n'a rien ; `said`, les lignes du
+    dernier bloc (`DeclaredCharge` en JSON), redites tant qu'elles ne sont pas posées ; `reminded`, les
+    oublis fréquents rappelés."""
+
+    theme: int | None
+    nothing: list[int]
+    said: list[dict[str, Any]]
+    block: str | None
+    reminded: bool
+
+
 class ThreadState(TypedDict, total=False):
     # Les copies de contrôle : l'identité d'exécution vient de la session, par `TurnContext`.
     thread_id: str
@@ -110,6 +123,10 @@ class ThreadState(TypedDict, total=False):
     decision: Decision | None
     # Ce que la validation a écrit (`ia_bloc.resultat`), relu pour conclure.
     effect: dict[str, Any] | None
+    # Le dernier bloc que la personne a abandonné : ses lignes ne reviennent pas.
+    abandoned_block: str | None
+    # Une déclaration de charges en cours, nulle sinon : les réponses courtes y vont (`parent.rule_route`).
+    charges: ChargesProgress | None
     issue: Annotated[Issue | None, latest_issue]
 
 

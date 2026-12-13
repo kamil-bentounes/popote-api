@@ -14,6 +14,7 @@ from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.aider import build_help_branch
+from popote_api.ia.graphes.declarer_charges import DatabaseDrafts, build_charges_branch
 from popote_api.ia.graphes.naviguer import build_navigate_graph
 from popote_api.ia.graphes.noter_repas import build_meal_graph, meal_branch
 from popote_api.ia.graphes.parent import build_thread_graph, navigation_branch
@@ -57,6 +58,9 @@ class Assistant:
                 "naviguer": navigation_branch(build_navigate_graph(router, self.catalogue)),
                 "noter_repas": meal_branch(build_meal_graph(router, DatabaseFoodFinder(base), blocks)),
                 "aider": build_help_branch(router, self.catalogue, self.manual),
+                "declarer_charges": build_charges_branch(
+                    router, DatabaseDrafts(base), blocks, self.catalogue
+                ),
             },
             checkpointer=memory.saver,
         )

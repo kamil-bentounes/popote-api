@@ -116,6 +116,7 @@ ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
     "aider": "comment se servir de l'appli : comment y faire quelque chose, si elle sait le faire",
+    "declarer_charges": "dire les charges du foyer pour son budget (loyer, crédits…) et leur montant",
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"
@@ -126,6 +127,22 @@ _MEAL_STATEMENTS: Final = ("j ai mange", "j ai bu", "j ai pris")
 # Un appel à l'aide sans autre mot : « comment je… » reste au modèle, qui sait qu'on demande aussi comment
 # cuire le riz.
 _HELP_CALLS: Final = frozenset({"aide", "a l aide", "au secours", "besoin d aide", "j ai besoin d aide"})
+# Pendant une déclaration de charges, une réponse courte à la question du thème ; une question (« ? ») reste
+# au modèle.
+_NOTHING_TO_DECLARE: Final = frozenset(
+    {
+        "rien",
+        "non",
+        "non rien",
+        "aucun",
+        "aucune",
+        "rien d autre",
+        "c est tout",
+        "c est bon",
+        "suivant",
+        "on passe",
+    }
+)
 _NOT_FOUND: Final = "Je ne trouve pas cet écran. Tu peux le chercher dans le menu."
 _ABANDONED: Final = "D'accord, je ne note rien."
 
@@ -229,9 +246,11 @@ def routing_message(demand: str, member_names: tuple[str, ...]) -> Message:
     return Message(Role.USER, (Text(delimit(Provenance.MINE, Pseudonyms(member_names).mask(demand))),))
 
 
-def rule_route(demand: str, catalogue: Catalogue) -> Route | None:
+def rule_route(demand: str, catalogue: Catalogue, *, declaring: bool = False) -> Route | None:
     """La route que des règles sans modèle tranchent : un écran nommé, un ordre d'y aller, un repas dit,
-    un appel à l'aide."""
+    un appel à l'aide ; pendant une déclaration de charges (`declaring`), un montant ou « rien »."""
+    if declaring and _continues_the_declaration(demand):
+        return "declarer_charges"
     if catalogue.by_keyword(demand) or catalogue.exact(demand):
         return "naviguer"
     if _starts_with(demand, _NAVIGATION_COMMANDS):
@@ -241,6 +260,12 @@ def rule_route(demand: str, catalogue: Catalogue) -> Route | None:
     if fold(demand) in _HELP_CALLS:
         return "aider"
     return None
+
+
+def _continues_the_declaration(demand: str) -> bool:
+    if "?" in demand or _starts_with(demand, (*_MEAL_STATEMENTS, *_NAVIGATION_COMMANDS)):
+        return False
+    return any(character.isdigit() for character in demand) or fold(demand) in _NOTHING_TO_DECLARE
 
 
 def model_routing(choice: RouteChoice | None) -> ThreadState:
@@ -275,6 +300,11 @@ def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
     if "fait" in effect:
         return [Segment(t="gras", v="C'est retenu.")]
     segments = [Segment(t="gras", v="Tout est noté.")]
+    match effect.get("charges"):
+        case [_]:
+            return [*segments, Segment(t="txt", v=" Une charge dans ton budget.")]
+        case list(charges):
+            return [*segments, Segment(t="txt", v=f" {len(charges)} charges dans ton budget.")]
     match effect.get("lines"):
         case list(lines) if len(lines) > 1:
             segments.append(Segment(t="txt", v=f" {len(lines)} choses d'un coup."))
@@ -383,7 +413,7 @@ def build_thread_graph(
 
     async def route_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         demand = state["demand"]
-        route = rule_route(demand, catalogue)
+        route = rule_route(demand, catalogue, declaring=state.get("charges") is not None)
         if route is None:
             # Le schéma ne propose au modèle que les routes prêtes.
             return model_routing(await by_model(demand, runtime.context))
@@ -478,7 +508,11 @@ def build_thread_graph(
             role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None
         )
         answer = Answer(segments=segments, action=None, mode="normal", back_at=None)
-        return _appended(state, [message]) | {"answer": answer, "pending_block": None, "issue": "repondu"}
+        update = _appended(state, [message]) | {"answer": answer, "pending_block": None, "issue": "repondu"}
+        block = state.get("pending_block")
+        if effect is None and block is not None:
+            update["abandoned_block"] = block["id"]
+        return update
 
     def fail(state: ThreadState, error: NodeError) -> Command[Any]:
         # Le message d'une exception peut porter le texte d'un fournisseur : seuls son type et le nœud
