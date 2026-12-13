@@ -169,7 +169,7 @@ def _alternate(messages: list[Message]) -> tuple[Message, ...]:
     return tuple(merged)
 
 
-def _opening(
+def turn_opening(
     state: ThreadState, today: date, pseudonyms: Pseudonyms, read_ahead: Sequence[Text]
 ) -> tuple[Message, ...]:
     """Le contexte du foyer, le fil, les lectures d'avance, puis la demande et la date : ce qui change le plus
@@ -194,7 +194,7 @@ def _opening(
     return _alternate(messages)
 
 
-def _sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
+def number_sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
     """Ce dont un nombre de la réponse peut venir : ce que le modèle a lu (contexte, fil, lectures d'avance,
     demande, date) et les résultats de ses outils, `calculer` compris ; jamais ce qu'il écrit dans ce tour."""
     for message in opening:
@@ -246,11 +246,13 @@ def build_answer_branch(
     blocks: FactWriter,
     clock: Callable[[], float] = time.monotonic,
     time_limit: float = BRANCH_TIMEOUT,
+    prompt: Path = PROMPT_PATH,
 ) -> Branch:
     """La branche `repondre` du fil. `time_limit` : le temps du tour, depuis l'entrée dans la branche ; un
     appel au modèle ne part que si son échéance (`DEADLINE_SECONDS`) y tient, pour que le fil, qui coupe la
-    branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel."""
-    system = PROMPT_PATH.read_text(encoding="utf-8")
+    branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel. `prompt` : la consigne, qu'une
+    évaluation compare à une autre."""
+    system = prompt.read_text(encoding="utf-8")
     lexicon = load_health_lexicon()
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
@@ -258,7 +260,7 @@ def build_answer_branch(
     def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
         message = result.as_message()
         requested = [block for block in message.blocks if isinstance(block, ToolCall)]
-        guard = NumberGuard(allowed_numbers(_sources(turn.opening, state["exchanges"])))
+        guard = NumberGuard(allowed_numbers(number_sources(turn.opening, state["exchanges"])))
         text = guard.feed(result.text.strip()) + guard.close()
         if guard.withdrawn:
             logger.info(
@@ -430,7 +432,7 @@ def build_answer_branch(
                 household=turn.household,
                 turn=turn.turn,
                 member_names=turn.member_names,
-                opening=_opening(state, turn.today, pseudonyms, read_ahead),
+                opening=turn_opening(state, turn.today, pseudonyms, read_ahead),
                 pseudonyms=pseudonyms,
                 tools=tool_context,
                 deadline=deadline,
