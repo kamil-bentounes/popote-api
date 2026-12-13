@@ -70,7 +70,7 @@ async def _gesture(
 ) -> httpx.Response:
     """Coche (`PUT`, 300 g) ou décoche (`DELETE`) la ligne."""
     body = RICE_300 if method == "PUT" else None
-    return await application.request(method, _taken_url(line_key), json=body, headers=headers | WRITE)
+    return await application.request(method, _taken_url(line_key), json=body, headers=headers | _once())
 
 
 @pytest.fixture
@@ -306,7 +306,7 @@ async def test_lea_checks_a_line_and_sam_sees_it(
     shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
 
     response = await application.put(
-        _taken_url(f"food:{rice}"), json=RICE_300, headers=lea.headers | WRITE | {"If-Match": '"v0"'}
+        _taken_url(f"food:{rice}"), json=RICE_300, headers=lea.headers | _once() | {"If-Match": '"v0"'}
     )
 
     assert response.status_code == 200, response.text
@@ -332,9 +332,9 @@ async def test_checking_again_is_already_done(
     rice = shop.food("Riz", None)
     shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
     url = _taken_url(f"food:{rice}")
-    await application.put(url, json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'})
+    await application.put(url, json=RICE_300, headers=sam.headers | _once() | {"If-Match": '"v0"'})
 
-    again = await application.put(url, json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'})
+    again = await application.put(url, json=RICE_300, headers=sam.headers | _once() | {"If-Match": '"v0"'})
 
     assert again.status_code == 200, again.text
     assert again.headers["ETag"] == '"v1"'
@@ -350,7 +350,7 @@ async def test_the_last_line_makes_the_session_ready(
     fabrique.admin.execute("update public.cook_session set state = 'shopping' where id = %s", (session,))
 
     response = await application.put(
-        _taken_url(f"food:{rice}"), json=RICE_300, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+        _taken_url(f"food:{rice}"), json=RICE_300, headers=sam.headers | _once() | {"If-Match": '"v0"'}
     )
 
     assert response.status_code == 200, response.text
@@ -365,12 +365,12 @@ async def test_a_line_that_changed_answers_409_with_the_list(
     rice = shop.food("Riz", None)
     shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
     url = _taken_url(f"food:{rice}")
-    await application.put(url, json=RICE_300, headers=lea.headers | WRITE | {"If-Match": '"v0"'})
+    await application.put(url, json=RICE_300, headers=lea.headers | _once() | {"If-Match": '"v0"'})
 
     response = await application.put(
         url,
         json={"taken": [{"amount": 250, "unit": "g"}]},
-        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
     )
 
     assert response.status_code == 409, response.text
@@ -389,7 +389,7 @@ async def test_another_household_cannot_check_the_line(
     shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
 
     response = await application.put(
-        _taken_url(f"food:{rice}"), json=RICE_300, headers=neighbour.headers | WRITE | {"If-Match": '"v0"'}
+        _taken_url(f"food:{rice}"), json=RICE_300, headers=neighbour.headers | _once() | {"If-Match": '"v0"'}
     )
 
     assert response.status_code == 409
@@ -434,7 +434,7 @@ async def test_a_taken_quantity_out_of_bounds_is_422(
     response = await application.put(
         _taken_url(f"food:{uuid4()}"),
         json={"taken": taken},
-        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
     )
 
     assert response.status_code == 422, response.text
@@ -716,10 +716,10 @@ async def test_lea_moves_a_line_to_another_aisle(application: httpx.AsyncClient,
     url = _aisle_url("label:bidule-du-banc")
 
     moved = await application.put(
-        url, json={"aisle": "frozen"}, headers=lea.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"aisle": "frozen"}, headers=lea.headers | _once() | {"If-Match": '"v1"'}
     )
     again = await application.put(
-        url, json={"aisle": "frozen"}, headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"aisle": "frozen"}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
     )
 
     assert moved.status_code == 200, moved.text
@@ -742,7 +742,7 @@ async def test_a_line_of_a_recipe_moves_without_being_written_before(
     response = await application.put(
         _aisle_url(f"food:{rice}"),
         json={"aisle": "dry_savory"},
-        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
     )
 
     assert response.status_code == 200, response.text
@@ -761,10 +761,10 @@ async def test_moving_a_stale_line_answers_409_with_the_list(
     url = _aisle_url("label:bidule-du-banc")
 
     stale = await application.put(
-        url, json={"aisle": "frozen"}, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+        url, json={"aisle": "frozen"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
     )
     elsewhere = await application.put(
-        url, json={"aisle": "frozen"}, headers=neighbour.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"aisle": "frozen"}, headers=neighbour.headers | _once() | {"If-Match": '"v1"'}
     )
 
     assert stale.status_code == 409, stale.text
@@ -792,7 +792,7 @@ async def test_a_malformed_move_is_refused(
     status: int,
 ) -> None:
     sam = _member(fabrique)
-    headers = sam.headers | WRITE | ({"If-Match": if_match} if if_match else {})
+    headers = sam.headers | _once() | ({"If-Match": if_match} if if_match else {})
 
     response = await application.put(_aisle_url("label:bidule-du-banc"), json=body, headers=headers)
 
@@ -868,13 +868,13 @@ async def test_sam_puts_an_item_back_every_time_then_stops(
     url = _recurring_url("label:piles")
 
     marked = await application.put(
-        url, json={"recurring": True}, headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"recurring": True}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
     )
     again = await application.put(
-        url, json={"recurring": True}, headers=lea.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"recurring": True}, headers=lea.headers | _once() | {"If-Match": '"v1"'}
     )
     stopped = await application.put(
-        url, json={"recurring": False}, headers=lea.headers | WRITE | {"If-Match": '"v2"'}
+        url, json={"recurring": False}, headers=lea.headers | _once() | {"If-Match": '"v2"'}
     )
 
     assert marked.status_code == 200, marked.text
@@ -899,7 +899,7 @@ async def test_an_item_of_a_recipe_does_not_come_back_by_itself(
     response = await application.put(
         _recurring_url(f"food:{rice}"),
         json={"recurring": True},
-        headers=sam.headers | WRITE | {"If-Match": '"v0"'},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
     )
 
     assert response.status_code == 409, response.text
@@ -916,10 +916,10 @@ async def test_marking_a_stale_line_answers_409_with_the_list(
     url = _recurring_url("label:piles")
 
     stale = await application.put(
-        url, json={"recurring": True}, headers=sam.headers | WRITE | {"If-Match": '"v2"'}
+        url, json={"recurring": True}, headers=sam.headers | _once() | {"If-Match": '"v2"'}
     )
     elsewhere = await application.put(
-        url, json={"recurring": True}, headers=neighbour.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"recurring": True}, headers=neighbour.headers | _once() | {"If-Match": '"v1"'}
     )
 
     assert stale.status_code == 409, stale.text
@@ -952,7 +952,7 @@ async def test_a_malformed_removal_or_mark_is_refused(
     status: int,
 ) -> None:
     sam = _member(fabrique)
-    headers = sam.headers | WRITE | ({"If-Match": if_match} if if_match else {})
+    headers = sam.headers | _once() | ({"If-Match": if_match} if if_match else {})
     url = _line_url(path) if method == "DELETE" else _recurring_url(path)
 
     response = await application.request(method, url, json=body, headers=headers)
@@ -972,7 +972,7 @@ async def test_a_person_without_a_household_cannot_remove_or_mark(
         method,
         _line_url("label:piles") + suffix,
         json=body,
-        headers=cookie(fabrique.session(account)) | WRITE | {"If-Match": '"v1"'},
+        headers=cookie(fabrique.session(account)) | _once() | {"If-Match": '"v1"'},
     )
 
     assert response.status_code == 403

@@ -52,8 +52,7 @@ from popote_api.schemas.shopping_list import (
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"])
-adding_router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/shopping-lines", tags=["cuisiner"], route_class=RouteIdempotente)
 
 ADD: Final[LiteralString] = "select public.cuisiner_ajoute_un_article(%s, %s, %s) as result"
 CHECK: Final[LiteralString] = "select public.cuisiner_coche(%s, %s, %s) as result"
@@ -154,7 +153,7 @@ async def uncheck_shopping_line(
     )
 
 
-@adding_router.post(
+@router.post(
     "",
     operation_id="add_shopping_item",
     summary="Ajouter un article à la liste",
@@ -278,7 +277,7 @@ async def mark_shopping_line_recurring(
     )
 
 
-@adding_router.post(
+@router.post(
     "/{line_key}/at-home-outs",
     operation_id="report_at_home_out",
     summary="Dire « Je n'en ai plus » d'un article de « Déjà chez toi »",
@@ -311,7 +310,7 @@ async def report_at_home_out(
     )
 
 
-@adding_router.post(
+@router.post(
     "/{line_key}/not-found",
     operation_id="report_shopping_line_not_found",
     summary="Dire « Pas trouvé » d'une ligne à acheter",
@@ -348,7 +347,7 @@ async def report_shopping_line_not_found(
     )
 
 
-@adding_router.post(
+@router.post(
     "/{line_key}/substitutions",
     operation_id="substitute_shopping_line",
     summary="Dire « D'accord » au remplaçant proposé",

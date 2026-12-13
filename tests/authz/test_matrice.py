@@ -14,8 +14,9 @@ Un cas dit, pour sa route, quel chemin vise la ressource de mon foyer et ce que 
 import base64
 import hashlib
 import os
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -30,9 +31,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 
-from popote_api.api import v1
+from popote_api.api import push_reglages, v1
+from popote_api.formats import PARIS
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.push.types import DEFINITIONS, TypeDePush
+from popote_api.push.types import Monde as MondeDePush
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -42,6 +46,8 @@ VAPID = {
     "vapid_subject": "mailto:essai@notre-popote.test",
 }
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+# Le registre livré n'a aucun monde réglable : la matrice en pose un, pour que les réglages aient un objet.
+REGISTRE_AVEC_LE_BUDGET = {TypeDePush.ESSAI: replace(DEFINITIONS[TypeDePush.ESSAI], monde=MondeDePush.BUDGET)}
 
 
 def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = None) -> dict[str, str]:
@@ -66,11 +72,31 @@ class Monde:
     place: UUID  # la place de `moi` dans le budget de son foyer
     charge: UUID  # une charge du budget de son foyer
     regle: UUID  # une règle retenue de son foyer
+    avance: UUID  # une avance confirmée de `moi`, à se faire rembourser (version 1)
     operation: UUID  # une opération du joint de son foyer, à ranger (version 1)
+    perso: UUID  # un débit « Pas prévu » du compte perso de `moi`
+    suggestion: UUID  # une suggestion de charge ouverte sur `perso`
+    virement: UUID  # un crédit du joint de son foyer, plus récent, à départager (« C'est le tien ? »)
+    lien: UUID  # un débit du perso de `moi` : « C'est ton virement vers le joint ? »
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
+    part: UUID  # cette part, version 1
+    dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
+    version_du_dejeuner: int
+    geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
     recette: UUID  # une recette privée du foyer de `moi`
+    cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
+    au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
+    calcul: UUID  # un calcul de plan échoué de la session `cuisine`
+    aliment_du_foyer: UUID  # un aliment du foyer de `moi`
+    saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
+    a_jeter: UUID  # une part décongelée échue du foyer de `moi`
+    plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
+    jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
+    habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
+    aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
 
 
@@ -80,7 +106,7 @@ class Cas:
     chez_moi: Callable[[Monde, httpx.Response], None]
     chez_un_autre_foyer: Callable[[Monde, httpx.Response], None]
     corps: Callable[[Monde], dict[str, Any]] | None = None  # le corps JSON d'une écriture, le même pour tous
-    avec_cle_d_idempotence: bool = False  # un `POST` à effet exige `Idempotency-Key`
+    avec_cle_d_idempotence: bool = False  # un `POST` ou un `PUT` à effet exige `Idempotency-Key`
     entetes: Callable[[Monde], dict[str, str]] | None = None  # en-têtes de plus (`If-Match`)
 
 
@@ -95,6 +121,21 @@ def _me_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["id"] == str(monde.autre.id)
     assert reponse.json()["household"]["id"] == str(monde.autre.foyer_id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _prenom_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.moi.id)
+    assert reponse.json()["display_name"] == "Renommée"
+
+
+def _prenom_change_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer change SON prénom ; rien de `moi` n'est nommé (resté intact : gardé
+    # en base par `test_moi.py`).
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.autre.id)
     assert str(monde.moi.id) not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
 
@@ -256,6 +297,31 @@ def _cle_refusee_pour_les_deux(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.id) not in reponse.text
 
 
+def _index_d_export_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 1
+
+
+def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Export « de soi » : l'autre personne compte ses lignes (aucune clé), jamais les miennes.
+    assert reponse.status_code == 200
+    comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
+    assert comptes["cles"] == 0
+
+
+def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.a_viser) in [i["id"] for i in reponse.json()["items"]]
+
+
+def _sessions_exportees_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'exporte que ses sessions, jamais celles de `moi`.
+    assert reponse.status_code == 200
+    assert len(reponse.json()["items"]) == 1
+    assert str(monde.a_viser) not in reponse.text
+
+
 def _cles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["items"]] == [str(monde.cle)]
@@ -286,6 +352,13 @@ def _cle_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _aliments_trouves(monde: Monde, reponse: httpx.Response) -> None:
+    # Un référentiel : les deux foyers lisent la même liste.
+    assert reponse.status_code == 200
+    aliments = reponse.json()["items"]
+    assert aliments and all("lait" in aliment["name"].lower() for aliment in aliments)
+
+
 def _budget_catalogue(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert len(reponse.json()["themes"]) == 7
@@ -305,6 +378,422 @@ def _budget_etat_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _aujourdhui_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.moi.id.hex[:6]}"
+
+
+def _aujourdhui_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre écran, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["person"]["first_name"] == f"personne-{monde.autre.id.hex[:6]}"
+    assert f"personne-{monde.moi.id.hex[:6]}" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _semaine_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["me"] == str(monde.moi.id)
+
+
+def _semaine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit sa propre semaine, rien de la mienne.
+    assert reponse.status_code == 200
+    assert reponse.json()["me"] == str(monde.autre.id)
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _reglage_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : la même réponse dans les deux foyers, chacun pour soi.
+    assert (reponse.status_code, reponse.json()) == (200, {"fill_meals": None})
+
+
+def _reglage_ecrit(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()) == (200, {"fill_meals": {"lunch": True, "dinner": False}})
+
+
+def _proposition_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Sans réglage, rien n'est placé ; la part neuve du foyer se lit à son curseur.
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["state"] == "needs_meals"
+    assert reponse.json()["fresh_cursor"] is not None
+
+
+def _proposition_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit ses propres faits, sans part neuve, rien des miens.
+    assert reponse.status_code == 200
+    assert reponse.json()["fresh_cursor"] is None
+    for trace in (monde.plat, monde.moi.id, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _frigo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    plats = {plat["dish_id"] for plat in reponse.json()["places"]["fridge"]["dishes"]}
+    assert plats == {str(monde.plat), str(monde.plat_a_jeter)}
+
+
+def _frigo_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre foyer lit son propre frigo, vide, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json()["places"]["fridge"]["dishes"] == []
+    assert str(monde.plat) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _fiche_du_plat_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["dish"]["dish_id"] == str(monde.plat)
+
+
+def _parts_choisies_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert len(reponse.json()["portions"]) == 1
+
+
+def _plat_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un plat d'un autre foyer se lit comme un plat inconnu, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "introuvable"
+    assert str(monde.plat) not in reponse.text
+
+
+def _ma_part(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "parts": [{"portion_id": str(monde.part), "version": 1}]}
+
+
+def _ma_part_sans_lacher(monde: Monde) -> dict[str, Any]:
+    return _ma_part(monde) | {"release_planned": False}
+
+
+def _ma_part_pour_nous_deux(monde: Monde) -> dict[str, Any]:
+    return {"parts": [{"portion_id": str(monde.part), "version": 1}], "for_person_id": None}
+
+
+def _ma_part_en_moins(monde: Monde) -> dict[str, Any]:
+    return {"parts": [{"portion_id": str(monde.part), "version": 1}], "reason": "fewer"}
+
+
+def _part_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["dish"]["portions"][0]["for_person_id"] is None
+
+
+def _part_retiree_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["dish"] is None  # sa seule part retirée, le plat n'a plus rien à montrer
+
+
+def _part_jetee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    assert reponse.json()["dish"] is None  # sa seule part jetée, le plat n'a plus rien à montrer
+
+
+def _part_pas_sortie_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # La part est au frigo : la route a lu mon plat, et dit pourquoi elle ne la sort pas.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
+
+
+def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
+
+
+def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le plat d'un autre foyer se lit comme un plat inconnu : rien de lui, ni de sa part.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    for trace in (monde.part, monde.plat, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _geste_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"dish": None, "restored": [], "not_restored": []}
+
+
+def _geste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste d'un autre foyer se lit comme un geste inconnu.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _yaourt_du_jour(monde: Monde) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "day": datetime.now(PARIS).date().isoformat(),
+        "meal": "lunch",
+        "items": [
+            {"type": "food", "food_id": str(monde.aliment_du_foyer), "quantity": {"amount": 1, "unit": "pot"}}
+        ],
+    }
+
+
+def _repas_note_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["lines"] == [{"index": 0, "result": "noted", "kcal": 80, "protein_g": 8.0}]
+
+
+def _repas_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'aliment d'un autre foyer : le même refus qu'un aliment inconnu, rien de lui dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert str(monde.aliment_du_foyer) not in reponse.text
+    assert "Yaourt" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _mon_soir_de_demain(monde: Monde) -> str:
+    demain = datetime.now(PARIS).date() + timedelta(days=1)
+    return f"/api/v1/meal-choices?day={demain.isoformat()}&meal=dinner&person_id={monde.moi.id}"
+
+
+def _plats_posables_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [choix["portion_id"] for choix in reponse.json()["choices"]] == [str(monde.part)]
+
+
+def _repas_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le repas d'une personne d'un autre foyer se lit comme celui d'une inconnue, sans rien de ses plats.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    for trace in (monde.part, monde.plat, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _demain_soir_pour_moi(monde: Monde) -> dict[str, Any]:
+    """Ma part sur mon soir de demain : posée chez moi, la semaine d'un autre foyer ne la prend pas."""
+    demain = datetime.now(PARIS).date() + timedelta(days=1)
+    assignment = {
+        "day": demain.isoformat(),
+        "meal": "dinner",
+        "person_id": str(monde.moi.id),
+        "portion_id": str(monde.part),
+        "portion_version": 1,
+        "slot_version": 0,
+    }
+    return {"id": str(uuid4()), "assignments": [assignment], "fresh_cursor": None}
+
+
+def _placement_pose_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    soirs = [jour["meals"][1]["slots"][0] for jour in reponse.json()["week_patch"]["days"]]
+    assert [case["plan"]["portion_id"] for case in soirs if case["plan"]] == [str(monde.part)]
+
+
+def _placement_refuse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Un convive et une part d'un autre foyer : la semaine a changé, rien des miens dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "semaine_changee")
+    for trace in (monde.part, monde.plat, monde.moi.id, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _mon_plat_demain_soir(monde: Monde) -> dict[str, Any]:
+    demain = datetime.now(PARIS).date() + timedelta(days=1)
+    convive = {
+        "person_id": str(monde.moi.id),
+        "slot_version": 0,
+        "plan": {"kind": "portion", "dish_id": str(monde.plat)},
+    }
+    return {"id": str(uuid4()), "day": demain.isoformat(), "meal": "dinner", "persons": [convive]}
+
+
+def _repas_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    soirs = [jour["meals"][1]["slots"][0] for jour in reponse.json()["week_patch"]["days"]]
+    assert [case["plan"]["portion_id"] for case in soirs if case["plan"]] == [str(monde.part)]
+
+
+def _repas_d_un_autre_foyer_inchange(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon repas, changé depuis un autre foyer : introuvable, sans rien de ma semaine ni de mes parts.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    for trace in (monde.part, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _mon_dejeuner_vers_le_soir(monde: Monde) -> dict[str, Any]:
+    def bout(meal: str, version: int) -> dict[str, Any]:
+        convive = {"person_id": str(monde.moi.id), "slot_version": version}
+        return {"day": monde.dejeuner.isoformat(), "meal": meal, "persons": [convive]}
+
+    return {"id": str(uuid4()), "from": bout("lunch", monde.version_du_dejeuner), "to": bout("dinner", 0)}
+
+
+def _repas_deplace_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    jour = next(j for j in reponse.json()["week_patch"]["days"] if j["day"] == monde.dejeuner.isoformat())
+    assert [repas["slots"][0]["plan"] for repas in jour["meals"]] == [
+        None,
+        {"kind": "other", "label": "Resto"},
+    ]
+
+
+def _je_le_fais(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "choice": "manual", "fresh_cursor": None}
+
+
+def _reponse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+    assert [p["person_id"] for p in reponse.json()["week_patch"]["people"]] == [str(monde.moi.id)]
+
+
+def _reponse_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « De soi » : l'autre répond pour son foyer, et lit sa semaine, jamais la mienne.
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+    assert [p["person_id"] for p in reponse.json()["week_patch"]["people"]] == [str(monde.autre.id)]
+    assert str(monde.moi.id) not in reponse.text
+
+
+def _saisie_annulee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    entree = reponse.json()["entry"]
+    assert (entree["id"], entree["version"], entree["cancelled"]) == (str(monde.saisie), 2, True)
+
+
+def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une saisie désignée par son identifiant : introuvable, sans dire qu'elle existe ni rien du foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "saisie_introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jete_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["resolved"], reponse.json()["skipped"]) == (1, 0)
+
+
+def _rien_a_jeter_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # La part d'un autre foyer : passée comme une part inconnue, rien d'elle ni de son foyer dans la réponse.
+    corps = reponse.json()
+    assert reponse.status_code == 200
+    assert (corps["resolved"], corps["skipped"], corps["resolution_id"]) == (0, 1, None)
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jete_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["restored"] == 1
+
+
+def _jete_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _aliments_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [a["id"] for a in reponse.json()["items"]] == [str(monde.aliment_du_foyer)]
+
+
+def _aliments_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.aliment_du_foyer) not in reponse.text
+
+
+def _le_yaourt_rejoue(monde: Monde) -> dict[str, Any]:
+    """L'aliment de mon foyer, renvoyé sous son `id` et avec son contenu : un rejeu."""
+    return {
+        "id": str(monde.aliment_du_foyer),
+        "name": "Yaourt nature",
+        "basis": "per_100g",
+        "kcal": 80,
+        "protein_g": 8,
+        "portion_g": 100,
+        "unit": "pot",
+        "source": "manual",
+    }
+
+
+def _yaourt_rejoue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.aliment_du_foyer)
+
+
+def _identifiant_pris_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'`id` d'un aliment d'un autre foyer : le même refus qu'un `id` pris chez soi, rien de l'aliment.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "identifiant_deja_utilise")
+    assert "food" not in reponse.json()
+    assert "Yaourt" not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _produit_corrige_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["name"]) == (str(monde.aliment_du_foyer), "Yaourt grec")
+
+
+def _produit_retire_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _produit_introuvable_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit de mon foyer : introuvable ailleurs, comme un inconnu, et resté intact (`test_aliments.py`).
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "produit_introuvable")
+    assert "current" not in reponse.json()
+    assert "yaourt" not in reponse.text.casefold()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _version_du_produit(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
+
+
+def _habitudes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [h["id"] for h in reponse.json()["items"]] == [str(monde.habitude)]
+
+
+def _habitudes_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.habitude) not in reponse.text
+
+
+def _mon_yaourt_rejoue(monde: Monde) -> dict[str, Any]:
+    """Mon habitude, renvoyée sous son `id` et avec ses lignes : un rejeu."""
+    return {
+        "id": str(monde.habitude),
+        "name": "Mon yaourt",
+        "items": [{"food_id": str(monde.aliment_du_foyer), "usual_quantity": 2}],
+    }
+
+
+def _habitude_rejouee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.habitude)
+
+
+def _aliment_inconnu_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'aliment de mon foyer est inconnu ailleurs : refusé avant que l'`id` de mon habitude soit seulement lu.
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert [e["pointer"] for e in reponse.json()["errors"]] == ["/items/0/food_id"]
+    assert "yaourt" not in reponse.text.casefold()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _habitude_dosee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Sans objectifs : les quantités habituelles.
+    assert reponse.status_code == 200
+    assert (reponse.json()["mode"], [i["quantity"] for i in reponse.json()["items"]]) == ("usual", [2])
+
+
+def _habitude_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "habitude_introuvable")
+    assert "yaourt" not in reponse.text.casefold()
+
+
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [r["id"] for r in reponse.json()["items"]] == [str(monde.regle)]
@@ -316,15 +805,51 @@ def _budget_regles_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert str(monde.regle) not in reponse.text
 
 
+def _avance_reglee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["version"]) == (str(monde.avance), 1)
+
+
+def _geste_sur_l_avance(statut: int, issue: str) -> Callable[[Monde, httpx.Response], None]:
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == statut
+        assert (reponse.json()["outcome"], reponse.json()["advance"]["id"]) == (issue, str(monde.avance))
+
+    return verifie
+
+
+def _avance_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une avance désignée par son identifiant : introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "avance_introuvable"
+
+
 def _operations_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [o["id"] for o in reponse.json()["items"]] == [str(monde.operation)]
+    assert [o["id"] for o in reponse.json()["items"]] == [
+        str(monde.perso),
+        str(monde.virement),
+        str(monde.operation),
+        str(monde.lien),
+    ]
+
+
+def _mon_compte_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["owner"]["is_me"], reponse.json()["can_manage"]) == (True, True)
+
+
+def _mon_compte_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["owner"]["is_me"], reponse.json()["can_manage"]) == (True, True)
 
 
 def _operations_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.operation) not in reponse.text
+    assert str(monde.virement) not in reponse.text
+    assert str(monde.lien) not in reponse.text
 
 
 def _choix_d_etiquettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -344,6 +869,13 @@ def _operation_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une opération désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "operation_introuvable"
+
+
+def _virement_attribue(monde: Monde, reponse: httpx.Response) -> None:
+    # Seule personne du foyer, `moi` dit « le mien » : les réponses s'accordent.
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "attributed"
+    assert reponse.json()["operation"]["label"]["seat_id"] == str(monde.place)
 
 
 def _operation_validee(monde: Monde, reponse: httpx.Response) -> None:
@@ -415,7 +947,9 @@ def _budget_regle_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 def _recettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [r["id"] for r in reponse.json()["items"]] == [str(monde.recette)]
+    assert sorted(r["id"] for r in reponse.json()["items"]) == sorted(
+        [str(monde.recette), str(monde.au_menu)]
+    )
 
 
 def _recettes_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -443,6 +977,116 @@ def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["cooks"] == [{"person_id": str(monde.moi.id), "name": None}]
+
+
+def _equipage_pose(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["cooks"] == [{"person_id": None, "name": "Max"}]
+    assert reponse.json()["version"] == 2
+
+
+def _session_de_cuisine_rejouee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.cuisine)
+
+
+def _identifiant_de_session_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # L'identifiant est celui d'une session de `moi` : l'autre foyer apprend qu'il est pris, rien d'autre.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+    assert "target_servings" not in reponse.text
+
+
+def _session_de_cuisine_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["state"]) == (str(monde.cuisine), "menu")
+
+
+def _session_de_cuisine_reglee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["target_servings"], reponse.json()["version"]) == (6, 2)
+
+
+def _session_de_cuisine_annulee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["state"] == "cancelled"
+
+
+def _recette_deja_au_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert (reponse.json()["code"], reponse.json()["servings"]) == ("recette_deja_retenue", 4)
+
+
+def _parts_de_la_recette_reglees(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["version"] == 2
+    assert [(r["recipe_id"], r["servings"]) for r in reponse.json()["recipes"]] == [(str(monde.au_menu), 2)]
+
+
+def _recette_retiree_du_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["recipes"]) == (2, [])
+
+
+def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "session_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "session_etat_incompatible"
+    assert reponse.json()["state"] == "menu"
+
+
+def _geste_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "geste_introuvable"
+
+
+def _plan_pas_calcule(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "plan_introuvable"
+
+
+def _cuisine_au_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["session_state"] == "menu"
+    assert reponse.json()["current"] is None
+
+
+def _calcul_echoue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {
+        "id": str(monde.calcul),
+        "state": "failed",
+        "error_code": "trop_gros",
+        "plan_version": None,
+    }
+
+
+def _calcul_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "travail_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _etat_cuisiner_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [s["id"] for s in reponse.json()["sessions"]] == [str(monde.cuisine)]
+
+
+def _etat_cuisiner_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer lit son propre état : aucune session, jamais celle du foyer de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"sessions": [], "bubble": {"situation": "nothing"}, "ringing": []}
 
 
 def _liste_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -555,6 +1199,40 @@ def _budget_revenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["seat_id"] == str(monde.place)
 
 
+def _suggestion_deja_proposee(monde: Monde, reponse: httpx.Response) -> None:
+    # Une suggestion par opération : celle qui existe revient, sous un autre identifiant client.
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["operation_id"]) == (str(monde.suggestion), str(monde.perso))
+
+
+def _suggestion_validee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["suggestion"]["id"] == str(monde.suggestion)
+    assert reponse.json()["operation"]["id"] == str(monde.perso)
+
+
+def _suggestion_ecartee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["state"] == "dismissed"
+
+
+def _suggestion_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une suggestion est à son seul titulaire : hors de lui, introuvable, sans dire qu'elle existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "suggestion_introuvable"
+    assert str(monde.perso) not in reponse.text
+
+
+def _reponse_pour_le_foyer_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["operation"]["id"] == str(monde.perso)
+
+
+def _reponse_au_lien_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["label"]["kind"]) == (str(monde.lien), "transfer_to_joint")
+
+
 def _budget_place_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une place désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
@@ -612,6 +1290,13 @@ def _budget_brouillon_perime_chez_un_autre_foyer(monde: Monde, reponse: httpx.Re
 def _budget_rien_a_accepter(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "plan_non_pose"
+    assert str(monde.place) not in reponse.text
+
+
+def _point_sans_place(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'a pas de budget : il n'y a pas de place, et rien du mien ne passe.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "aucune_place"
     assert str(monde.place) not in reponse.text
 
 
@@ -684,6 +1369,18 @@ def _une_charge(_: Monde) -> dict[str, Any]:
     }
 
 
+def _registre_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"]
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
+def _a_propos_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"api_version", "news"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
 def _push_config_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {"enabled": True, "public_key": VAPID["vapid_public_key"]}
@@ -720,6 +1417,57 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _push_essai_en_file(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 202
+    assert reponse.json() == {"state": "queued"}
+
+
+def _push_essai_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "abonnement_push_introuvable"
+    assert str(monde.abonnement) not in reponse.text
+
+
+def _preferences_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": True}, "device": {"hands_free": False}}
+
+
+def _preferences_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre lit les siennes, jamais celles de `moi` (qui a allumé « Popote parle »).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"person": {"speak_replies": False}, "device": {"hands_free": False}}
+
+
+def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
+    # Route « de soi » : chacun règle la sienne ; la réponse ne nomme personne.
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == 200
+        assert (reponse.json()["key"], reponse.json()["enabled"]) == (cle, False)
+        assert str(monde.moi.id) not in reponse.text
+
+    return verifie
+
+
+def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` a coupé le Budget (fixture `monde`).
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": False}]}
+
+
+def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Réglages « de soi » : l'autre lit la valeur par défaut, jamais le choix de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [{"world": "budget", "enabled": True}]}
+
+
+def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
+    # Chacun règle le sien : la réponse ne dit que la valeur posée, jamais une personne.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"world": "budget", "enabled": True}
+    assert str(monde.moi.id) not in reponse.text
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -735,7 +1483,18 @@ def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     }
 
 
+def _appris_pour_soi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le chemin ne nomme que l'aliment, commun à tous : chaque foyer apprend pour lui, jamais pour un autre.
+    assert reponse.status_code == 200
+    assert reponse.json()["food_id"] == str(monde.aliment)
+    assert str(monde.moi.foyer_id) not in reponse.text
+    assert str(monde.autre.foyer_id) not in reponse.text
+
+
 MATRICE: dict[tuple[str, str], Cas] = {
+    ("GET", "/api/v1/food-references"): Cas(
+        lambda _: "/api/v1/food-references?q=lait", _aliments_trouves, _aliments_trouves
+    ),
     ("GET", "/api/v1/household"): Cas(
         lambda _: "/api/v1/household", _foyer_chez_moi, _foyer_chez_un_autre_foyer
     ),
@@ -745,6 +1504,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _retrait_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/me"): Cas(lambda _: "/api/v1/me", _me_chez_moi, _me_chez_un_autre_foyer),
+    ("PATCH", "/api/v1/me"): Cas(
+        lambda _: "/api/v1/me",
+        _prenom_change_chez_moi,
+        _prenom_change_chez_un_autre_foyer,
+        lambda _: {"display_name": "Renommée"},
+        avec_cle_d_idempotence=True,
+    ),
     ("DELETE", "/api/v1/me"): Cas(
         lambda _: "/api/v1/me", _suppression_chez_moi, _suppression_chez_un_autre_foyer
     ),
@@ -809,6 +1575,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/me/passkeys"): Cas(
         lambda _: "/api/v1/me/passkeys", _cles_chez_moi, _cles_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/me/export"): Cas(
+        lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/{section}"): Cas(
+        lambda _: "/api/v1/me/export/sessions",
+        _sessions_exportees_chez_moi,
+        _sessions_exportees_chez_un_autre_foyer,
+    ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_renommee_chez_moi,
@@ -820,6 +1594,182 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_supprimee_chez_moi,
         _cle_introuvable_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/today"): Cas(
+        lambda _: "/api/v1/me/today", _aujourdhui_chez_moi, _aujourdhui_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/week"): Cas(
+        lambda _: "/api/v1/me/week", _semaine_chez_moi, _semaine_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/placement-settings"): Cas(
+        lambda _: "/api/v1/me/placement-settings", _reglage_chez_moi, _reglage_chez_moi
+    ),
+    ("PUT", "/api/v1/me/placement-settings"): Cas(
+        lambda _: "/api/v1/me/placement-settings",
+        _reglage_ecrit,
+        _reglage_ecrit,
+        lambda _: {"fill_meals": {"lunch": True, "dinner": False}},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/placement-proposal"): Cas(
+        lambda _: "/api/v1/me/placement-proposal", _proposition_chez_moi, _proposition_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/placements"): Cas(
+        lambda _: "/api/v1/me/placements",
+        _placement_pose_chez_moi,
+        _placement_refuse_chez_un_autre_foyer,
+        corps=_demain_soir_pour_moi,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/placement-answers"): Cas(
+        lambda _: "/api/v1/me/placement-answers",
+        _reponse_chez_moi,
+        _reponse_chez_un_autre_foyer,
+        corps=_je_le_fais,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/meal-choices"): Cas(
+        _mon_soir_de_demain, _plats_posables_chez_moi, _repas_d_un_autre_foyer_introuvable
+    ),
+    ("POST", "/api/v1/meal-changes"): Cas(
+        lambda _: "/api/v1/meal-changes",
+        _repas_change_chez_moi,
+        _repas_d_un_autre_foyer_inchange,
+        corps=_mon_plat_demain_soir,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/meal-moves"): Cas(
+        lambda _: "/api/v1/meal-moves",
+        _repas_deplace_chez_moi,
+        _repas_d_un_autre_foyer_inchange,
+        corps=_mon_dejeuner_vers_le_soir,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/fridge"): Cas(
+        lambda _: "/api/v1/me/fridge", _frigo_chez_moi, _frigo_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/dishes/{dish_id}"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}", _fiche_du_plat_chez_moi, _plat_introuvable
+    ),
+    ("GET", "/api/v1/dishes/{dish_id}/selections"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/selections?gesture=eat&count=1",
+        _parts_choisies_chez_moi,
+        _plat_introuvable,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/discards"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/discards",
+        _part_jetee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/take-outs"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/take-outs",
+        _part_pas_sortie_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/freezings"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/freezings",
+        _part_congelee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_sans_lacher,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/corrections"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/corrections",
+        _part_corrigee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_pour_nous_deux,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/dishes/{dish_id}/removals"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/removals",
+        _part_retiree_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_en_moins,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/gestures/{gesture_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/gestures/{monde.geste}/cancellations",
+        _geste_annule_chez_moi,
+        _geste_introuvable,
+        corps=lambda _: {},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/meal-entries"): Cas(
+        lambda _: "/api/v1/me/meal-entries",
+        _repas_note_chez_moi,
+        _repas_refuse_chez_un_autre_foyer,
+        corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/meal-entries/{entry_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/me/meal-entries/{monde.saisie}/cancellations",
+        _saisie_annulee,
+        _saisie_introuvable,
+        lambda _: {"entry_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/members/{person_id}/meal-entries"): Cas(
+        lambda monde: f"/api/v1/members/{monde.moi.id}/meal-entries",
+        _repas_note_chez_moi,
+        _personne_introuvable,
+        corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/chore-resolutions"): Cas(
+        lambda _: "/api/v1/me/chore-resolutions",
+        _jete_chez_moi,
+        _rien_a_jeter_chez_un_autre_foyer,
+        lambda monde: {"kind": "discard_thawed", "portion_ids": [str(monde.a_jeter)]},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/chore-resolutions/{resolution_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/me/chore-resolutions/{monde.jete}/cancellations",
+        _jete_annule_chez_moi,
+        _jete_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/foods"): Cas(
+        lambda _: "/api/v1/foods", _aliments_chez_moi, _aliments_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/foods"): Cas(
+        lambda _: "/api/v1/foods",
+        _yaourt_rejoue_chez_moi,
+        _identifiant_pris_chez_un_autre_foyer,
+        _le_yaourt_rejoue,
+        avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/foods/{id}"): Cas(
+        lambda monde: f"/api/v1/foods/{monde.aliment_du_foyer}",
+        _produit_corrige_chez_moi,
+        _produit_introuvable_chez_un_autre_foyer,
+        lambda _: {"name": "Yaourt grec"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_du_produit,
+    ),
+    ("DELETE", "/api/v1/foods/{id}"): Cas(
+        lambda monde: f"/api/v1/foods/{monde.aliment_du_foyer}",
+        _produit_retire_chez_moi,
+        _produit_introuvable_chez_un_autre_foyer,
+        entetes=_version_du_produit,
+    ),
+    ("GET", "/api/v1/me/habits"): Cas(
+        lambda _: "/api/v1/me/habits", _habitudes_chez_moi, _habitudes_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/habits"): Cas(
+        lambda _: "/api/v1/me/habits",
+        _habitude_rejouee_chez_moi,
+        _aliment_inconnu_chez_un_autre_foyer,
+        _mon_yaourt_rejoue,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/habits/{habit_id}/dosage"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}/dosage",
+        _habitude_dosee_chez_moi,
+        _habitude_introuvable,
     ),
     ("GET", "/api/v1/me/budget"): Cas(
         lambda _: "/api/v1/me/budget", _budget_etat_chez_moi, _budget_etat_chez_un_autre_foyer
@@ -835,6 +1785,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/budget/operations"): Cas(
         lambda _: "/api/v1/budget/operations", _operations_chez_moi, _operations_chez_un_autre_foyer
     ),
+    ("GET", "/api/v1/budget/personal-accounts/{seat_id}/overview"): Cas(
+        lambda monde: f"/api/v1/budget/personal-accounts/{monde.place}/overview",
+        _mon_compte_chez_moi,
+        _budget_place_introuvable,
+    ),
     ("GET", "/api/v1/budget/label-choices"): Cas(
         lambda monde: f"/api/v1/budget/label-choices?operation_id={monde.operation}",
         _choix_d_etiquettes_chez_moi,
@@ -847,6 +1802,52 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"label": {"kind": "other"}, "remember_rule": False},
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/personal-charge-suggestions"): Cas(
+        lambda _: "/api/v1/budget/personal-charge-suggestions",
+        _suggestion_deja_proposee,
+        _operation_introuvable,
+        lambda monde: {"id": str(uuid4()), "operation_id": str(monde.perso)},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/personal-charge-suggestions/{id}/validations"): Cas(
+        lambda monde: f"/api/v1/budget/personal-charge-suggestions/{monde.suggestion}/validations",
+        _suggestion_validee,
+        _suggestion_introuvable,
+        lambda _: {
+            "name": "Pharmacie",
+            "amount": {"amount_cents": 1800, "currency": "EUR"},
+            "period": "month",
+            "theme": 6,
+        },
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/personal-charge-suggestions/{id}/dismissals"): Cas(
+        lambda monde: f"/api/v1/budget/personal-charge-suggestions/{monde.suggestion}/dismissals",
+        _suggestion_ecartee,
+        _suggestion_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/household-answers"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.perso}/household-answers",
+        _reponse_pour_le_foyer_rendue,
+        _operation_introuvable,
+        lambda _: {"answer": "no"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/transfer-link-answers"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.lien}/transfer-link-answers",
+        _reponse_au_lien_rendue,
+        _operation_introuvable,
+        lambda _: {"answer": "yes"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/operations/{id}/transfer-attributions"): Cas(
+        lambda monde: f"/api/v1/budget/operations/{monde.virement}/transfer-attributions",
+        _virement_attribue,
+        _operation_introuvable,
+        lambda monde: {"seat_id": str(monde.place)},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/budget/operation-validations"): Cas(
         lambda _: "/api/v1/budget/operation-validations",
@@ -977,6 +1978,50 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("PATCH", "/api/v1/budget/advances/{avance_id}"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}",
+        _avance_reglee,
+        _avance_introuvable,
+        lambda _: {"recurring": False},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/confirmations"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/confirmations",
+        _geste_sur_l_avance(200, "already_done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/cancellations",
+        _geste_sur_l_avance(201, "done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/budget/advances/{avance_id}/reimbursements"): Cas(
+        lambda monde: f"/api/v1/budget/advances/{monde.avance}/reimbursements",
+        _geste_sur_l_avance(200, "already_done"),
+        _avance_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/reviews/{month}"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11", _budget_rien_a_accepter, _point_sans_place
+    ),
+    ("PUT", "/api/v1/budget/reviews/{month}/decision"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11/decision",
+        _budget_rien_a_accepter,
+        _point_sans_place,
+        lambda _: {"choice": "pay_more"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/reviews/{month}/validations"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11/validations",
+        _budget_rien_a_accepter,
+        _point_sans_place,
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",
         _budget_rien_a_accepter,
@@ -1008,6 +2053,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_charge_introuvable,
         entetes=_version_de_la_charge,
     ),
+    ("GET", "/api/v1/me/data-retention"): Cas(
+        lambda _: "/api/v1/me/data-retention", _registre_le_meme_pour_tous, _registre_le_meme_pour_tous
+    ),
+    ("GET", "/api/v1/about"): Cas(
+        lambda _: "/api/v1/about", _a_propos_le_meme_pour_tous, _a_propos_le_meme_pour_tous
+    ),
     ("GET", "/api/v1/push-config"): Cas(
         lambda _: "/api/v1/push-config", _push_config_chez_moi, _push_config_chez_moi
     ),
@@ -1028,6 +2079,38 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_abonnement_retire,
         _push_abonnement_introuvable,
     ),
+    ("POST", "/api/v1/me/push-subscriptions/{id}/test-notifications"): Cas(
+        lambda monde: f"/api/v1/me/push-subscriptions/{monde.abonnement}/test-notifications",
+        _push_essai_en_file,
+        _push_essai_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/preferences"): Cas(
+        lambda _: "/api/v1/me/preferences", _preferences_chez_moi, _preferences_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/preferences/speak_replies",
+        _preference_reglee("speak_replies"),
+        _preference_reglee("speak_replies"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/device-preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/device-preferences/hands_free",
+        _preference_reglee("hands_free"),
+        _preference_reglee("hands_free"),
+        lambda _: {"enabled": False},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/push-settings"): Cas(
+        lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/push-settings/{world}"): Cas(
+        lambda _: "/api/v1/me/push-settings/budget",
+        _push_reglage_pose,
+        _push_reglage_pose,
+        lambda _: {"enabled": True},
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -1045,12 +2128,149 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         lambda _: {"kind": "like"},
         entetes=lambda _: {"If-Match": '"v0"'},
+        avec_cle_d_idempotence=True,
     ),
     ("DELETE", "/api/v1/recipes/{id}"): Cas(
         lambda monde: f"/api/v1/recipes/{monde.recette}",
         _recette_supprimee,
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
+        _equipage_par_defaut,
+        _session_de_cuisine_introuvable,
+    ),
+    ("PUT", "/api/v1/cooking-sessions/{id}/crew"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
+        _equipage_pose,
+        _session_de_cuisine_introuvable,
+        lambda _: {"cooks": [{"name": "Max"}], "appliances": []},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/plans"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"job_id": "8f6b2c4e-1d3a-4e5f-9a7b-0c1d2e3f4a5b"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/plans/current"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans/current",
+        _plan_pas_calcule,
+        _session_de_cuisine_introuvable,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/kitchen"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/kitchen",
+        _cuisine_au_menu,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/gestures"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/gestures",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"key": str(uuid4()), "kind": "done", "target_id": "r1:1"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/gesture-cancellations"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/gesture-cancellations",
+        _geste_de_cuisine_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"key": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/steps/{step_id}/claims"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/steps/r1:1/claims",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"helped_cook_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/starts"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/starts",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"plan_version": "0" * 32},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plan-jobs/{monde.calcul}",
+        _calcul_echoue,
+        _calcul_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions"): Cas(
+        lambda _: "/api/v1/cooking-sessions",
+        _session_de_cuisine_rejouee,
+        _identifiant_de_session_pris,
+        lambda monde: {"id": str(monde.cuisine), "target_servings": 4},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}",
+        _session_de_cuisine_chez_moi,
+        _session_de_cuisine_introuvable,
+    ),
+    ("PATCH", "/api/v1/cooking-sessions/{id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}",
+        _session_de_cuisine_reglee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"target_servings": 6},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cancellations",
+        _session_de_cuisine_annulee,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/household/container-weights/{food_id}/{container}"): Cas(
+        lambda monde: f"/api/v1/household/container-weights/{monde.aliment}/pot",
+        _appris_pour_soi,
+        _appris_pour_soi,
+        lambda _: {"grams": 125},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/household/unit-weights/{food_id}"): Cas(
+        lambda monde: f"/api/v1/household/unit-weights/{monde.aliment}",
+        _appris_pour_soi,
+        _appris_pour_soi,
+        lambda _: {"grams": 110},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/household/ingredient-resolutions/{term}"): Cas(
+        lambda _: "/api/v1/household/ingredient-resolutions/creme",
+        _appris_pour_soi,
+        _appris_pour_soi,
+        lambda monde: {"food_id": str(monde.aliment)},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/recipes"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes",
+        _recette_deja_au_menu,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipe_id": str(monde.au_menu), "servings": 2},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes/{monde.au_menu}",
+        _parts_de_la_recette_reglees,
+        _session_de_cuisine_introuvable,
+        lambda _: {"servings": 2},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes/{monde.au_menu}",
+        _recette_retiree_du_menu,
+        _session_de_cuisine_introuvable,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/cooking/state"): Cas(
+        lambda _: "/api/v1/cooking/state",
+        _etat_cuisiner_chez_moi,
+        _etat_cuisiner_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/shopping-list"): Cas(
         lambda _: "/api/v1/shopping-list", _liste_chez_moi, _liste_chez_un_autre_foyer
@@ -1061,6 +2281,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_changee_chez_un_autre_foyer,
         lambda _: {"taken": [{"amount": 1, "unit": "piece"}]},
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/shopping-lines"): Cas(
         lambda _: "/api/v1/shopping-lines",
@@ -1075,6 +2296,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_changee_chez_un_autre_foyer,
         lambda _: {"aisle": "drinks"},
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
     ("DELETE", "/api/v1/shopping-lines/{line_key}/taken"): Cas(
         lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/taken",
@@ -1094,6 +2316,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_changee_chez_un_autre_foyer,
         lambda _: {"recurring": True},
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/shopping-lines/{line_key}/at-home-outs"): Cas(
         lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home-outs",
@@ -1189,6 +2412,23 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
     return place[0], charge[0], version[0], regle[0]
 
 
+def _avance_de(fabrique: Fabrique, moi: Personne, place: UUID, charge: UUID) -> UUID:
+    """Une avance de `moi` sur la charge, confirmée et à se faire rembourser : aucun virement n'en dépend."""
+    avance = fabrique.admin.execute(
+        "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
+        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s, current_date,"
+        " date_trunc('month', current_date), 'reimburse', 'confirmed', %s, 6500) returning id",
+        (moi.foyer_id, place, moi.id),
+    ).fetchone()
+    assert avance is not None
+    fabrique.admin.execute(
+        "insert into public.budget_advance_line (advance_id, position, kind, charge_id, label, amount_cents)"
+        " values (%s, 1, 'fixed', %s, 'Électricité', 6500)",
+        (avance[0], charge),
+    )
+    return avance[0]
+
+
 def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     """Une opération du joint du foyer de `moi`, proposée sur sa charge : à ranger, en version 1."""
     operation = fabrique.admin.execute(
@@ -1199,6 +2439,55 @@ def _operation_de(fabrique: Fabrique, moi: Personne, charge: UUID) -> UUID:
     ).fetchone()
     assert operation is not None
     return operation[0]
+
+
+def _perso_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID]:
+    """Un débit « Pas prévu » du perso de `moi`, ce mois-ci, et la suggestion de charge ouverte dessus.
+
+    Daté du 3 : après le virement du 2 décembre 2026, pour que la liste ne départage pas les deux
+    par leur identifiant tiré au hasard.
+    """
+    operation = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
+        " label, dedupe_key, state, label_kind, counted_month) values (%s, 'personal', %s,"
+        " public.budget_mois_courant() + 2, -1800, 'PHARMACIE DU CENTRE', %s, 'proposed', 'unplanned',"
+        " public.budget_mois_courant()) returning id",
+        (moi.foyer_id, moi.id, uuid4().bytes * 2),
+    ).fetchone()
+    assert operation is not None
+    suggestion = fabrique.admin.execute(
+        "insert into public.budget_personal_charge_suggestion (id, household_id, owner_person_id,"
+        " operation_id, theme, suggested_code) values (gen_random_uuid(), %s, %s, %s, 6, 'pharmacy')"
+        " returning id",
+        (moi.foyer_id, moi.id, operation[0]),
+    ).fetchone()
+    assert suggestion is not None
+    return operation[0], suggestion[0]
+
+
+def _virement_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un crédit du joint du foyer de `moi` que rien ne départage : « C'est le tien ? »."""
+    virement = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, op_date, amount_cents, label, dedupe_key,"
+        " state, household_question, counted_month) values (%s, 'household', '2026-12-02', 37200,"
+        " 'VIREMENT RECU', %s, 'to_tell', 'whose_transfer', '2026-12-01') returning id",
+        (moi.foyer_id, uuid4().bytes * 2),
+    ).fetchone()
+    assert virement is not None
+    return virement[0]
+
+
+def _lien_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un débit du perso de `moi` du montant de son virement, sans crédit qui le confirme."""
+    lien = fabrique.admin.execute(
+        "insert into public.budget_operation (household_id, scope, owner_person_id, op_date, amount_cents,"
+        " label, dedupe_key, state, household_question, counted_month) values (%s, 'personal', %s,"
+        " '2026-11-30', -69100, 'VIREMENT PERMANENT 0423', %s, 'to_tell', 'transfer_to_joint', '2026-11-01')"
+        " returning id",
+        (moi.foyer_id, moi.id, uuid4().bytes * 2),
+    ).fetchone()
+    assert lien is not None
+    return lien[0]  # type: ignore[no-any-return]
 
 
 def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
@@ -1218,8 +2507,44 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Une session de cuisine du foyer de `moi`, au menu, sans équipage."""
+    session = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_session (id, household_id, target_servings, created_on)"
+        " values (%s, %s, 4, current_date)",
+        (session, moi.foyer_id),
+    )
+    return session
+
+
+def _recette_au_menu(fabrique: Fabrique, moi: Personne, session: UUID) -> UUID:
+    """Une recette du foyer de `moi`, pour 4 parts, retenue pour 4 parts dans la session."""
+    recette = fabrique.recette(moi.foyer_id)
+    fabrique.admin.execute("update public.recipe set yield_servings = 4 where id = %s", (recette,))
+    fabrique.admin.execute(
+        "insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)"
+        " values (%s, %s, 'Au menu', 4, 1)",
+        (session, recette),
+    )
+    return recette
+
+
+def _calcul_echoue_de(fabrique: Fabrique, session: UUID) -> UUID:
+    """Un calcul de plan échoué : la lecture ne le relance pas."""
+    job = uuid4()
+    fabrique.admin.execute(
+        "insert into public.cook_job"
+        " (id, session_id, household_id, kind, inputs_epoch, state, error_code, finished_at)"
+        " select %s, s.id, s.household_id, 'plan', s.inputs_epoch, 'failed', 'trop_gros', now()"
+        " from public.cook_session s where s.id = %s",
+        (job, session),
+    )
+    return job
+
+
 @pytest.fixture
-def monde(fabrique: Fabrique) -> Monde:
+def monde(fabrique: Fabrique) -> Iterator[Monde]:
     moi = fabrique.personne(fabrique.foyer())
     lien = fabrique.admin.execute(
         "select id from private.cree_invitation_par_mail(%s, %s, 'Léa', 'lea@invites.test', now())",
@@ -1239,13 +2564,99 @@ def monde(fabrique: Fabrique) -> Monde:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
+    cuisine = _session_de_cuisine(fabrique, moi)
+    perso, suggestion = _perso_de(fabrique, moi)
+    aliment_du_foyer = fabrique.admin.execute(
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite, unite_g)"
+        " values (%s, 'Yaourt nature', 80, 8, 'pot', 100) returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert aliment_du_foyer is not None
+    saisie = uuid4()
+    fabrique.admin.execute(
+        "insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)"
+        " values (%s, %s, %s, %s, 'dejeuner', 'addition', true, %s)",
+        (saisie, moi.foyer_id, moi.id, datetime.now(PARIS).date(), bytes(32)),
+    )
+    a_jeter, jetee = (
+        fabrique.admin.execute(
+            "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
+            " location, state, expires_at) values (%s, 'Lasagnes', 340, 480, 31, 5, 40, 15, 'frigo', %s,"
+            " now() - interval '1 hour') returning id, dish_id",
+            (moi.foyer_id, etat),
+        ).fetchone()
+        for etat in ("decongelee", "jetee")
+    )
+    assert a_jeter is not None and jetee is not None
+    jete = fabrique.admin.execute(
+        "insert into public.chore_resolution (household_id, created_at, undo_until)"
+        " values (%s, now(), now() + interval '1 hour') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert jete is not None
+    fabrique.admin.execute(
+        "insert into public.chore_resolution_portion (portion_id, resolution_id) values (%s, %s)",
+        (jetee[0], jete[0]),
+    )
+    habitude = uuid4()
+    fabrique.admin.execute(
+        "insert into public.habit (id, household_id, person_id, name) values (%s, %s, %s, 'Mon yaourt')",
+        (habitude, moi.foyer_id, moi.id),
+    )
+    fabrique.admin.execute(
+        "insert into public.habit_item"
+        " (habit_id, position, food_id, name, mode, unit_label, unit_g, usual_quantity) values"
+        " (%s, 0, %s, 'Yaourt nature', 'unit', 'pot', 100, 2)",
+        (habitude, aliment_du_foyer[0]),
+    )
+    part = fabrique.admin.execute(
+        "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
+        " expires_at) values (%s, 'Chili', 340, 480, 31, 5, 40, 15, now() + interval '3 days')"
+        " returning dish_id, id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert part is not None
+    dejeuner = datetime.now(PARIS).date() + timedelta(days=3)
+    case = fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state)"
+        " values (%s, %s, %s, 'dejeuner', 'prevu') returning id",
+        (moi.foyer_id, moi.id, dejeuner),
+    ).fetchone()
+    assert case is not None
+    fabrique.admin.execute(
+        "insert into public.meal_extra (household_id, meal_slot_id, label, planifie)"
+        " values (%s, %s, 'Resto', true)",
+        (moi.foyer_id, case[0]),
+    )
+    version_du_dejeuner = fabrique.admin.execute(
+        "select version from public.meal_slot where id = %s", (case[0],)
+    ).fetchone()
+    assert version_du_dejeuner is not None
+    geste = uuid4()
+    fabrique.admin.execute(
+        "insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)"
+        " values (%s, %s, %s, 'discard', %s, public.maintenant())",
+        (geste, moi.foyer_id, moi.id, hashlib.sha256(geste.bytes).digest()),
+    )
+    fabrique.admin.execute(
+        "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
+    )
+    fabrique.admin.execute(
+        "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
+    )
+    aliment = fabrique.admin.execute(
+        "insert into public.food (source, source_code, name) values ('ciqual', %s, 'Aliment de la matrice')"
+        " returning id",
+        (f"matrice-{uuid4().hex}",),
+    ).fetchone()
+    assert aliment is not None
     ligne = "label:matrice"
     fabrique.admin.execute(
         "insert into public.shopping_line (household_id, line_key, label, detached)"
         " values (%s, %s, 'Matrice', true)",
         (moi.foyer_id, ligne),
     )
-    return Monde(
+    yield Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
         a_viser=a_viser,
@@ -1254,13 +2665,34 @@ def monde(fabrique: Fabrique) -> Monde:
         place=place,
         charge=charge,
         regle=regle,
+        avance=_avance_de(fabrique, moi, place, charge),
         operation=_operation_de(fabrique, moi, charge),
+        perso=perso,
+        suggestion=suggestion,
+        virement=_virement_de(fabrique, moi),
+        lien=_lien_de(fabrique, moi),
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
+        cuisine=cuisine,
+        au_menu=_recette_au_menu(fabrique, moi, cuisine),
+        calcul=_calcul_echoue_de(fabrique, cuisine),
+        aliment_du_foyer=aliment_du_foyer[0],
+        aliment=aliment[0],
+        plat=part[0],
+        part=part[1],
+        dejeuner=dejeuner,
+        version_du_dejeuner=version_du_dejeuner[0],
+        geste=geste,
+        saisie=saisie,
+        a_jeter=a_jeter[0],
+        plat_a_jeter=a_jeter[1],
+        jete=jete[0],
+        habitude=habitude,
         ligne=ligne,
     )
+    fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 
 
 def _cas(methode: str, chemin: str) -> Cas:
@@ -1281,8 +2713,12 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
         mail_provider="local",
         **VAPID,
     )
-    # Ni réseau ni Auth : la matrice garde l'autorisation.
+    # Ni réseau ni Auth ni service de push : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    app.state.client_push = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
+    )
+    monkeypatch.setattr(push_reglages, "DEFINITIONS", REGISTRE_AVEC_LE_BUDGET)
     return client_de(app)
 
 
