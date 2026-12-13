@@ -4,7 +4,8 @@
 parti ! », à l'heure de la base. L'écran la relit toutes les 3 s : `ETag` fort sur l'état sans l'heure du
 serveur, qui change à chaque lecture, et `304`. Elle lance aussi le recalcul qui attend (S13c) : un geste
 qui défait le plan le met en file dans sa transaction, et l'écran qui relit sa cuisine le fait partir sans
-attendre la reprise de `pg_cron`.
+attendre la reprise de `pg_cron`. Le dos de chaque carte : les lignes d'ingrédients copiées avec les parts à
+« C'est parti ! », mises à l'échelle ici par le calcul de la fiche.
 
 `POST …/gestures` : le geste et sa clé s'écrivent sous le verrou de la session, « Fait » dans
 `public.cuisiner_fait`, « Passer » dans `public.cuisiner_passe`, « Sorti » et « + 5 min » dans
@@ -20,7 +21,9 @@ l'appui en est tirée, bornée, et seule `popote_api` peut la donner, dans `publ
 `public.cuisiner_lance_un_minuteur`.
 """
 
+from collections.abc import Mapping
 from datetime import datetime
+from decimal import Decimal
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
@@ -37,9 +40,11 @@ from popote_api.domain.gestures import (
     read_sync_token,
     sign_sync_token,
 )
+from popote_api.domain.recipes.servings import scale_factor, scaled_quantity
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.kitchen import (
+    CardIngredient,
     CustomTimer,
     CustomTimerStarted,
     ForcedFinish,
@@ -113,7 +118,8 @@ FOREIGN_COOK: Final = Probleme(
         "ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce "
         "qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans "
         "compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session "
-        "sans carte. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le "
+        "sans carte. Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois "
+        "la dernière étape finie, `finished` porte le bilan. La lecture lance le "
         "recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 "
         "geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer."
     ),
@@ -626,9 +632,35 @@ async def _kitchen(
         else None
     )
     kitchen = Kitchen.model_validate(
-        result["kitchen"] | {"server_now": result["server_now"], "sync_token": token}
+        _at_the_servings(result["kitchen"]) | {"server_now": result["server_now"], "sync_token": token}
     )
     return kitchen.model_dump(mode="json")
+
+
+def _at_the_servings(kitchen: dict[str, Any]) -> dict[str, Any]:
+    """Le dos des cartes aux parts de la session : la base copie les lignes avec les parts, la mise à
+    l'échelle est celle de la fiche (R3)."""
+    current = kitchen["current"]
+    return kitchen | {
+        "current": None if current is None else _card_at_the_servings(current),
+        "ahead": [_card_at_the_servings(card) for card in kitchen["ahead"]],
+    }
+
+
+def _card_at_the_servings(card: dict[str, Any]) -> dict[str, Any]:
+    return card | {"ingredients": [_ingredient_at_the_servings(line) for line in card["ingredients"]]}
+
+
+def _ingredient_at_the_servings(line: Mapping[str, Any]) -> CardIngredient:
+    quantity = line["quantity"]
+    factor = scale_factor(servings=line["servings"], recipe_servings=line["recipe_servings"])
+    return CardIngredient(
+        recipe_id=line["recipe_id"],
+        text=line["text"],
+        quantity=None if quantity is None else float(scaled_quantity(Decimal(quantity), factor)),
+        unit=line["unit"],
+        food=line["food"],
+    )
 
 
 async def _call(cursor: Curseur, sql: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:

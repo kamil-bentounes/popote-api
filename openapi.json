@@ -1149,6 +1149,14 @@
             "title": "Duration Min",
             "type": "integer"
           },
+          "ingredients": {
+            "description": "Le dos de la carte : les lignes que l'étape demande, recette par recette, dans l'ordre de la recette ; vide pour une étape que le plan ajoute ou que la recette ne lie à aucune ligne.",
+            "items": {
+              "$ref": "#/components/schemas/CardIngredient"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          },
           "label_code": {
             "anyOf": [
               {
@@ -1241,10 +1249,68 @@
           "appliance",
           "temperature",
           "recipe_ids",
+          "ingredients",
           "passable",
           "not_before"
         ],
         "title": "CardAhead",
+        "type": "object"
+      },
+      "CardIngredient": {
+        "properties": {
+          "food": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngredientFood"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'aliment reconnu ; nul sinon."
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas.",
+            "title": "Quantity"
+          },
+          "recipe_id": {
+            "format": "uuid",
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "text": {
+            "description": "La ligne de la recette copiée à « C'est parti ! », brute : à afficher.",
+            "title": "Text",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "text",
+          "quantity",
+          "unit",
+          "food"
+        ],
+        "title": "CardIngredient",
         "type": "object"
       },
       "Catalogue": {
@@ -3044,6 +3110,14 @@
             "title": "Given At",
             "type": "string"
           },
+          "ingredients": {
+            "description": "Le dos de la carte : les lignes que l'étape demande, recette par recette, dans l'ordre de la recette ; vide pour une étape que le plan ajoute ou que la recette ne lie à aucune ligne.",
+            "items": {
+              "$ref": "#/components/schemas/CardIngredient"
+            },
+            "title": "Ingredients",
+            "type": "array"
+          },
           "label_code": {
             "anyOf": [
               {
@@ -3123,6 +3197,7 @@
           "appliance",
           "temperature",
           "recipe_ids",
+          "ingredients",
           "passable",
           "given_at"
         ],
@@ -22367,7 +22442,7 @@
     },
     "/api/v1/cooking-sessions/{id}/kitchen": {
       "get": {
-        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
+        "description": "Le cuisinier lu est celui de la personne, ou `cook_id`, un cuisinier sans compte qu'elle a ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session sans carte. Chaque carte porte au dos ses lignes d'ingrédients aux parts de la session. Une fois la dernière étape finie, `finished` porte le bilan. La lecture lance le recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer.",
         "operationId": "get_cooking_kitchen",
         "parameters": [
           {

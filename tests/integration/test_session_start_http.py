@@ -23,7 +23,13 @@ from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
 
-COPIED: dict[str, Any] = {"state": "todo", "done_at": None, "done_by": None, "timer_started_by_gesture": None}
+COPIED: dict[str, Any] = {
+    "state": "todo",
+    "done_at": None,
+    "done_by": None,
+    "timer_started_by_gesture": None,
+    "ingredients": [],
+}
 
 
 @pytest.fixture

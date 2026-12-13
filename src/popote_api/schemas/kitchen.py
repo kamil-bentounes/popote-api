@@ -12,6 +12,17 @@ from pydantic import Field, model_validator
 from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
+from popote_api.schemas.recipes import IngredientFood
+
+
+class CardIngredient(Sortie):
+    recipe_id: UUID
+    text: str = Field(description="La ligne de la recette copiée à « C'est parti ! », brute : à afficher.")
+    quantity: float | None = Field(
+        description="Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas."
+    )
+    unit: str | None
+    food: IngredientFood | None = Field(description="L'aliment reconnu ; nul sinon.")
 
 
 class Card(Sortie):
@@ -27,6 +38,10 @@ class Card(Sortie):
     appliance: str | None
     temperature: int | None = Field(description="En degrés Celsius.")
     recipe_ids: list[UUID] = Field(description="Ses recettes : plusieurs pour une étape fusionnée.")
+    ingredients: list[CardIngredient] = Field(
+        description="Le dos de la carte : les lignes que l'étape demande, recette par recette, dans l'ordre "
+        "de la recette ; vide pour une étape que le plan ajoute ou que la recette ne lie à aucune ligne."
+    )
     passable: bool = Field(description="« Passer » est permis : aucune étape à faire ne l'attend.")
 
 

@@ -61,14 +61,15 @@ DOIVENT_AVOIR_UN_TEMOIN = {
     "recipe_step",
     "recipe_nutrition",
     "recipe_step_dependency",
+    "recipe_step_ingredient",
 }
 REFUS_D_ECRITURE = (psycopg.errors.InsufficientPrivilege, psycopg.errors.ForeignKeyViolation)
 
 
 @pytest.fixture
 def catalogue(fabrique: Fabrique) -> Iterator[UUID]:
-    """Une recette du catalogue partagé (sans foyer propriétaire), ses étapes liées, un ingrédient, sa
-    nutrition. Le catalogue ne part pas avec un foyer : elle est effacée à la main."""
+    """Une recette du catalogue partagé (sans foyer propriétaire), ses étapes liées, un ingrédient lié à la
+    première, sa nutrition. Le catalogue ne part pas avec un foyer : elle est effacée à la main."""
     admin = fabrique.admin
     recette = uuid4()
     admin.execute(
@@ -88,9 +89,15 @@ def catalogue(fabrique: Fabrique) -> Iterator[UUID]:
         "insert into public.recipe_step_dependency (before_id, after_id) values (%s, %s)",
         (etapes[0][0], etapes[1][0]),
     )
-    admin.execute(
-        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values (%s, 1, '200 g de riz')",
+    ingredient = admin.execute(
+        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values (%s, 1, '200 g de riz')"
+        " returning id",
         (recette,),
+    ).fetchone()
+    assert ingredient is not None
+    admin.execute(
+        "insert into public.recipe_step_ingredient (step_id, ingredient_id) values (%s, %s)",
+        (etapes[0][0], ingredient[0]),
     )
     admin.execute(
         "insert into public.recipe_nutrition"

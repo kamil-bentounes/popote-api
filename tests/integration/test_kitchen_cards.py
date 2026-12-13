@@ -115,6 +115,7 @@ def card(step_id: str, **overrides: object) -> dict[str, Any]:
         "appliance": None,
         "temperature": None,
         "recipe_ids": [str(RECIPE)],
+        "ingredients": [],
         "passable": True,
     } | overrides
 
