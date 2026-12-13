@@ -1179,6 +1179,21 @@ def _courses_finies(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["blocking"] == []
 
 
+def _aucune_course_proposee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [], "speakable": False}
+
+
+def _pas_encore_de_cout(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cents_per_part": None, "approximate": False, "speakable": False}
+
+
+def _operation_de_courses_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "operation_introuvable"
+
+
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
     assert reponse.status_code == 409
@@ -2365,6 +2380,30 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _courses_finies,
         _session_de_cuisine_introuvable,
         lambda _: {"mode": "have_them"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost-candidates"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-candidates",
+        _aucune_course_proposee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost",
+        _pas_encore_de_cout,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links/refusals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links/refusals",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
         avec_cle_d_idempotence=True,
     ),
 }
