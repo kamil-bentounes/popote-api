@@ -28,6 +28,11 @@ class TypeDePush(StrEnum):
     RELANCE_DES_JOURNEES = "day_reminder"
     SIGNALEMENT_REPARE = "report_fixed"
     SIGNALEMENT_REPONDU = "report_answered"
+    # La file SQL de la cuisine écrit ces valeurs et ces durées de vie (migration 0395).
+    MINUTEUR_SONNE = "cook_timer_rang"
+    MINUTEUR_OUBLIE = "cook_timer_forgotten"
+    SESSION_COMMENCE = "cook_started"
+    SESSION_A_RANGER = "cook_to_store"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -137,5 +142,50 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         aux_heures_calmes="differer",
         une_par_jour=False,
         sujet_des_envois="household",
+    ),
+    TypeDePush.MINUTEUR_SONNE: DefinitionDePush(
+        type=TypeDePush.MINUTEUR_SONNE,
+        texte="Un minuteur a sonné.",
+        chemin="/cuisiner",
+        ttl_s=3600,
+        urgence="high",
+        monde=None,
+        aux_heures_calmes="passer",
+        une_par_jour=False,
+        sujet_des_envois="kitchen",
+    ),
+    TypeDePush.MINUTEUR_OUBLIE: DefinitionDePush(
+        type=TypeDePush.MINUTEUR_OUBLIE,
+        texte="Un minuteur attend toujours.",
+        chemin="/cuisiner",
+        ttl_s=3600,
+        urgence="high",
+        monde=None,
+        aux_heures_calmes="passer",
+        une_par_jour=False,
+        sujet_des_envois="kitchen",
+    ),
+    TypeDePush.SESSION_COMMENCE: DefinitionDePush(
+        type=TypeDePush.SESSION_COMMENCE,
+        texte="La session commence.",
+        chemin="/cuisiner",
+        ttl_s=900,
+        urgence="normal",
+        monde=None,
+        aux_heures_calmes="passer",
+        une_par_jour=False,
+        sujet_des_envois="kitchen",
+    ),
+    # Mis en file une heure après la fin de la cuisson : un plat cuit se range dans les deux heures.
+    TypeDePush.SESSION_A_RANGER: DefinitionDePush(
+        type=TypeDePush.SESSION_A_RANGER,
+        texte="La session attend d'être rangée.",
+        chemin="/cuisiner",
+        ttl_s=3600,
+        urgence="normal",
+        monde=None,
+        aux_heures_calmes="passer",
+        une_par_jour=False,
+        sujet_des_envois="kitchen",
     ),
 }

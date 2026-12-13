@@ -89,8 +89,127 @@ le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la varian
 pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
 estimée (3 octets par jeton, large pour le français) dépasse le plafond ne part pas.
 
+## Le protocole des modèles et le prix
+
+`ia/adaptateurs/base.py` est ce que le routeur sait d'un modèle, sans aucun SDK : l'appel (`Call`, en blocs
+neutres : texte, appel et résultat d'outil), le résultat (maillon servi, blocs, usage normalisé : entrée hors
+cache, cache, sortie, réflexion, secondes d'audio), le protocole `ModelClient` (`stream`, `structure`,
+`transcribe`) et les erreurs typées que chaque adaptateur lève, une seule fois, avec la cause gardée et un
+message fixe (jamais le texte du fournisseur) : `transitoire`, `quota_jour`, `solde_nul`, `acces_refuse`,
+`refus`, `requete`, `sortie_invalide`, `entree_trop_longue`. Une sortie hors schéma est reprise **une fois**
+sur le même maillon (`structure_with_one_retry`), avec ce qui n'allait pas mais sans les valeurs, puis
+refusée : jamais une valeur devinée. `SimulatedModel` rejoue des réponses écrites par maillon et garde chaque
+appel tel qu'il est parti : la CI n'appelle jamais un vrai modèle. `log_call` écrit une ligne par appel par
+les seuls champs `ia_*` du journal, sans contenu.
+
+`ia/prix.py` compte en micro-dollars, arrondi au-dessus : le coût réel d'après l'usage, et la **réserve**,
+le pire cas d'un appel (entrée et sortie maximales de la tâche ou de la variante du maillon, au prix du lot
+pour une entrée en lot, durée d'audio maximale pour la dictée), jamais une estimation. Un appel dont l'entrée
+estimée (3 octets par jeton, large pour le français ; 1120 jetons par photo, le plafond de Gemini à sa
+résolution par défaut) dépasse le plafond ne part pas.
+
+## L'adaptateur Gemini
+
+`ia/adaptateurs/gemini.py` : un client par palier (`gemini_gratuit`, `gemini_payant`) dont la clé existe, qui
+refuse un maillon d'un autre palier. Ce qu'il fixe :
+
+- **Une seule requête** (`attempts=1`, et `automatic_continuation` coupé : le SDK relancerait seul, facturée
+  à chaque fois, une réponse qui finit par `CONTINUATION`) : les reprises sont au routeur. **La boucle
+  d'outils est la nôtre** (`automatic_function_calling` désactivé) ; jamais de `temperature` ; l'API Gemini,
+  jamais Vertex, quelle que soit la variable `GOOGLE_GENAI_USE_VERTEXAI` de l'hôte.
+- **Le délai de l'appel** borne chaque attente du fournisseur, jamais le temps que l'appelant met à lire le
+  flux. Un flux abandonné ou trop lent **ferme sa réponse HTTP** sur-le-champ : le SDK ne le fait qu'au
+  passage du ramasse-miettes, et la génération facturée continuerait d'ici là.
+- **Les signatures de réflexion** (`thought_signature`) reviennent telles que reçues dans le tour d'outils, par
+  `Result.as_message()` ; `Message.signatures` vit le temps du tour, jamais dans l'état du graphe.
+- **L'usage** : entrée hors cache et hors son (le son se paie à la minute, compté à 32 jetons par seconde),
+  jetons d'outils compris ; une pensée n'est jamais rendue.
+- **Les erreurs**, par le code et le statut : `429` → `quota_jour` seulement si Google nomme un quota du jour
+  (`QuotaFailure`, `quotaId` en `PerDay`), sinon `transitoire` avec le `RetryInfo` ; `402` → `solde_nul` ;
+  `401`, `403`, `400 FAILED_PRECONDITION` et le `400` d'une clé fausse ou expirée (`API_KEY_INVALID`) →
+  `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
+  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
+- **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
+
+## L'adaptateur Groq
+
+`ia/adaptateurs/groq.py` : un client si `POPOTE_GROQ_API_KEY` existe, qui refuse un maillon d'un autre
+fournisseur. La reconnaissance du SDK et ses hypothèses sont dans [preuves-0.5.md](preuves-0.5.md).
+
+- **Une seule requête** (`max_retries=0`), l'adresse de l'API fixée (une variable `GROQ_BASE_URL` de l'hôte
+  est ignorée), jamais de `temperature`, le raisonnement retiré de la réponse (`include_reasoning=False`).
+  Le client refuse de se construire si l'hôte pose `GROQ_CUSTOM_HEADERS` : le SDK placerait ces en-têtes
+  après la clé.
+- **Les restes** : chaque réponse rend dans `Result.remaining` ce que disent ses en-têtes, les requêtes du
+  jour et les jetons de la minute, avec leur remise à zéro ; un en-tête illisible est ignoré.
+- **Aucun modèle Groq ne voit** : une photo lève avant tout envoi, même si le routeur se trompait.
+- **La sortie structurée** part en JSON strict, sans flux ni outil (Groq ne les combine pas) : chaque objet
+  du schéma est fermé et chaque propriété requise, une valeur absente s'écrit `null` ; Pydantic revalide.
+- **Le tour d'outils** : nos blocs ne gardent pas l'identifiant d'un appel ; l'adaptateur en donne un à
+  chaque appel du modèle et le rend au premier résultat du même outil, dans l'ordre.
+- **La dictée** : 25 Mo au plus (`entree_trop_longue` sans envoi), `verbose_json` pour la durée, 10 s
+  comptées au moins.
+- **Les erreurs** : `429` → `quota_jour` si les requêtes du jour sont à zéro ou si le message nomme une
+  limite du jour, sinon `transitoire` avec `retry-after` ; `401`, `403` → `acces_refuse` ; schéma ou outil
+  rejeté par Groq (`json_validate_failed`, `tool_use_failed`) → `sortie_invalide` ; `408`, `413` d'une
+  requête plus grosse que la minute, `498` (capacité pleine), `5xx`, délai, coupure, erreur au milieu du
+  flux, réponse illisible ou flux sans raison d'arrêt → `transitoire` ; autre `4xx` → `requete` ;
+  `content_filter` → `refus`.
+
+## L'adaptateur Cloudflare
+
+`ia/adaptateurs/cloudflare.py` : un client si `POPOTE_CLOUDFLARE_ACCOUNT_ID` et `POPOTE_CLOUDFLARE_AI_TOKEN`
+existent, qui refuse un maillon absent du catalogue Cloudflare. La reconnaissance du SDK, son défaut de
+chemin et les hypothèses non vérifiées sont dans [preuves-0.5.md](preuves-0.5.md).
+
+- **Une seule requête** (`max_retries=0`) par `client.post` du SDK (`ai.run` casse le chemin du modèle),
+  l'adresse de l'API fixée ; le client refuse de se construire si l'hôte pose une clé globale, un e-mail,
+  une clé de service ou des en-têtes Cloudflare : le SDK les enverrait avant notre jeton, ou à côté.
+- **Pas de flux** : le texte arrive d'un bloc, puis le `Result`.
+- **La réflexion** part toujours écrite (`reasoning_effort` : `low`, `medium` ou `xhigh`) : sans elle, Qwen
+  réfléchit en `xhigh` et mange le plafond de sortie. Le catalogue l'exige ; l'aiguillage, `minimal` ailleurs,
+  prend `low` sur ce maillon. Une réponse coupée au plafond (`length`) est `transitoire` : jamais rendue.
+- **La photo** part en `image_url` (`data:…;base64`) seulement si le catalogue dit que le modèle voit : le
+  routeur filtre déjà, l'adaptateur revérifie.
+- **Les neurones** : la réponse n'en dit rien ; `prix.neurons_used` les compte depuis l'usage, et une réponse
+  sans usage, ou une dictée sans durée, est `transitoire`.
+- **Les erreurs** : codes `3036` ou `4006`, ou message du quota gratuit du jour → `quota_jour`, quel que soit
+  le statut ; autre `429` → `transitoire` avec `retry-after` ; `401`, `403` → `acces_refuse` ; `408`,
+  `5xx`, délai, coupure, réponse illisible, coupée ou sans raison d'arrêt → `transitoire` ; autre `4xx` →
+  `requete` ; `content_filter` → `refus`.
+## L'adaptateur Gemini
+`ia/adaptateurs/gemini.py` : un client par palier (`gemini_gratuit`, `gemini_payant`) dont la clé existe, qui
+refuse un maillon d'un autre palier. Ce qu'il fixe :
+- **Une seule requête** (`attempts=1`, et `automatic_continuation` coupé : le SDK relancerait seul, facturée
+  à chaque fois, une réponse qui finit par `CONTINUATION`) : les reprises sont au routeur. **La boucle
+  d'outils est la nôtre** (`automatic_function_calling` désactivé) ; jamais de `temperature` ; l'API Gemini,
+  jamais Vertex, quelle que soit la variable `GOOGLE_GENAI_USE_VERTEXAI` de l'hôte.
+- **Le délai de l'appel** borne chaque attente du fournisseur, jamais le temps que l'appelant met à lire le
+  flux. Un flux abandonné ou trop lent **ferme sa réponse HTTP** sur-le-champ : le SDK ne le fait qu'au
+  passage du ramasse-miettes, et la génération facturée continuerait d'ici là.
+- **Les signatures de réflexion** (`thought_signature`) reviennent telles que reçues dans le tour d'outils, par
+  `Result.as_message()` ; `Message.signatures` vit le temps du tour, jamais dans l'état du graphe.
+- **L'usage** : entrée hors cache et hors son (le son se paie à la minute, compté à 32 jetons par seconde),
+  jetons d'outils compris ; une pensée n'est jamais rendue.
+- **Les erreurs**, par le code et le statut : `429` → `quota_jour` seulement si Google nomme un quota du jour
+  (`QuotaFailure`, `quotaId` en `PerDay`), sinon `transitoire` avec le `RetryInfo` ; `402` → `solde_nul` ;
+  `401`, `403`, `400 FAILED_PRECONDITION` et le `400` d'une clé fausse ou expirée (`API_KEY_INVALID`) →
+  `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
+  bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
+
 ## Ce qui ne sort pas
 
+- **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
+  (valeurs simples, énumérations de textes ou d'entiers, projections de même provenance) sous leur provenance
+  (`moi`, `foyer`, `autre`, `systeme`) ; une projection ouverte, dont un sérialiseur réécrit les valeurs, ou
+  qui déclare un UUID, un `dict` ou un modèle libre ne se définit pas. Les identifiants partent sous un alias
+  de tour (`r1`, `r2`…), le contenu d'autrui dans un bloc `<donnee origine="…">` où chaque chevron devient `‹`
+  (après NFKC, tronqué à 2000 caractères), les prénoms des membres sous un marqueur `⟦n1⟧` que le serveur
+  remet dans la réponse (un marqueur déjà écrit devient `[n1]`). Puis `GuardedClient`, le seul client que
+  tient le routeur, relit tout l'appel (consignes, messages, outils, leurs résultats et le schéma de réponse)
+  et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y trouve un UUID, même collé ou autrement
+  séparé, une adresse e-mail, un prénom de membre (accents, casse, tirets et invisibles ôtés ; un prénom d'une
+  lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son de la dictée n'a pas de texte à relire.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.

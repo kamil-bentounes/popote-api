@@ -92,6 +92,12 @@ class ConfigurationPush(Sortie):
     )
 
 
+class EssaiEnFile(Sortie):
+    """L'essai attend son envoi, qui part juste après la réponse."""
+
+    state: Literal["queued"]
+
+
 class ReglagePush(Sortie):
     """L'interrupteur d'un monde pour la personne : son choix, ou la valeur par défaut du monde."""
 
