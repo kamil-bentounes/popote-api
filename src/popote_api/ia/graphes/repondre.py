@@ -1,10 +1,10 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le fil,
-les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit ce qui ne varie
-pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et la proposition d'écran du
-registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
-docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
+`appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le résumé
+du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
+ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et la proposition
+d'écran du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas
+sur sa docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
 transaction courte, et rend leurs résultats en un seul message ; `valider_proposition` finit le tour sur
 l'écran qu'un message ne fait que proposer.
 
@@ -23,7 +23,7 @@ import logging
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Final, Literal, Protocol, TypedDict
 from uuid import UUID
@@ -34,9 +34,10 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
-from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext, plain_text
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
+from popote_api.ia.mode_reduit import ReducedReader, announcement, rest_notice
 from popote_api.ia.outils.outil import Destination, ToolContext
 from popote_api.ia.outils.registre import Graph, Registry
 from popote_api.ia.precharge import prefetch
@@ -74,12 +75,14 @@ CORRECTION: Final = (
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v2.md"
+# Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
+SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 
 AnswerIssue = Literal["ok", "quota", "limite_du_tour", "refus_modele", "panne"]
 
+# Au repos (`quota`), la fin dit l'heure de retour : `mode_reduit.rest_notice`.
 _CLOSINGS: Final[Mapping[AnswerIssue, str]] = {
     "ok": "",
-    "quota": "J'ai atteint ma limite pour le moment. Réessaie un peu plus tard.",
     "limite_du_tour": "Je n'ai pas fini de chercher : demande-moi de continuer.",
     "refus_modele": "Je ne peux pas répondre à cette demande.",
     "panne": "Je ne peux pas répondre pour le moment. Réessaie dans un instant.",
@@ -88,6 +91,9 @@ _CLOSINGS: Final[Mapping[AnswerIssue, str]] = {
 
 class Completer(Protocol):
     async def complete(self, request: Request) -> RouterOutcome[Result]: ...
+
+
+# Ce que les compteurs disent du maillon servi en mode réduit : la personne, la tâche, le maillon.
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -121,18 +127,17 @@ class AnswerState(TypedDict, total=False):
     withdrawn: int
     correcting: bool
     destination: Destination | None
-    # Le mode du dernier appel au modèle ; `back_at` : le retour d'un maillon quand la chaîne est au repos.
+    # Le mode du dernier appel au modèle, sa tâche et son maillon ; `back_at` : le retour d'un maillon quand
+    # la chaîne est au repos.
     mode: AnswerMode
+    served_task: str
+    served_link: str
     back_at: str | None
     issue: AnswerIssue | None
 
 
 def _requested(state: AnswerState) -> list[ToolCall]:
     return [block for block in state["exchanges"][-1].blocks if isinstance(block, ToolCall)]
-
-
-def _plain(segments: list[Segment]) -> str:
-    return "".join(f"**{segment['v']}**" if segment["t"] == "gras" else segment["v"] for segment in segments)
 
 
 def _alternate(messages: list[Message]) -> tuple[Message, ...]:
@@ -155,9 +160,12 @@ def _opening(
     def mine(text: str) -> Text:
         return Text(delimit(Provenance.MINE, pseudonyms.mask(text)))
 
-    messages = [Message(Role.USER, (Text(pseudonyms.mask(state["household_context"])),))]
-    for message in state.get("messages", []):
-        text = _plain(message["segments"])
+    opening = [Text(pseudonyms.mask(state["household_context"]))]
+    if summary := state.get("summary"):
+        opening.append(Text(f"{SUMMARY_LABEL}{delimit(Provenance.SUMMARY, pseudonyms.mask(summary))}"))
+    messages = [Message(Role.USER, tuple(opening))]
+    for message in [*state.get("earlier", []), *state.get("messages", [])]:
+        text = plain_text(message["segments"])
         if message["role"] == "person":
             messages.append(Message(Role.USER, (mine(text),)))
         else:
@@ -177,15 +185,15 @@ def _sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator
         yield from (block.content for block in message.blocks if isinstance(block, ToolResult))
 
 
-def _segments(said: str, issue: AnswerIssue, destination: Destination | None) -> list[Segment]:
-    if not said and destination is not None and issue == "ok":
+def _segments(said: str, closing: str, destination: Destination | None) -> list[Segment]:
+    if not said and not closing and destination is not None:
         return [
             Segment(t="txt", v="Je te propose d'ouvrir "),
             Segment(t="gras", v=destination.title),
             Segment(t="txt", v="."),
         ]
     parser = SegmentParser()
-    text = " ".join(part for part in (said, _CLOSINGS[issue]) if part)
+    text = " ".join(part for part in (said, closing) if part)
     return merge([*parser.feed(text), *parser.close()])
 
 
@@ -194,12 +202,14 @@ def build_answer_branch(
     router: Completer,
     registry: Registry,
     base: Base,
+    read_reduced: ReducedReader,
     clock: Callable[[], float] = time.monotonic,
     time_limit: float = BRANCH_TIMEOUT,
 ) -> Branch:
     """La branche `repondre` du fil. `time_limit` : le temps du tour, depuis l'entrée dans la branche ; un
     appel au modèle ne part que si son échéance (`DEADLINE_SECONDS`) y tient, pour que le fil, qui coupe la
-    branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel."""
+    branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel. Servie en mode réduit, la réponse
+    le dit d'abord, avec ce que `read_reduced` lit des compteurs."""
     system = PROMPT_PATH.read_text(encoding="utf-8")
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
@@ -274,7 +284,12 @@ def build_answer_branch(
         model_calls += 1
         match outcome:
             case Served(value=result, link=link, mode=mode):
-                return served(state, turn, result, link) | {"model_calls": model_calls, "mode": mode.value}
+                return served(state, turn, result, link) | {
+                    "model_calls": model_calls,
+                    "mode": mode.value,
+                    "served_task": state["task"],
+                    "served_link": link,
+                }
             case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
                 rest: AnswerState = {
                     "model_calls": model_calls,
@@ -393,12 +408,38 @@ def build_answer_branch(
             )
         )
         said = pseudonyms.unmask(result.get("said", ""))
+        mode = result.get("mode", "normal")
+        back_at = result.get("back_at")
+        if issue == "quota":
+            closing = rest_notice(
+                None if back_at is None else datetime.fromisoformat(back_at), turn.started_at
+            )
+        else:
+            closing = _CLOSINGS[issue]
+        segments = _segments(said, closing, destination)
+        if mode != "reduced":
+            return {
+                "answer": Answer(
+                    segments=segments,
+                    action=action,
+                    mode=mode,
+                    back_at=back_at,
+                    served_by=None,
+                    reduced_reason=None,
+                    remaining_today=None,
+                )
+            }
+        reduced = await read_reduced(turn.person, result["served_task"], result["served_link"])
+        notice = announcement(reduced, turn.started_at) + (" " if segments else "")
         return {
             "answer": Answer(
-                segments=_segments(said, issue, destination),
+                segments=merge([Segment(t="txt", v=notice), *segments]),
                 action=action,
-                mode=result.get("mode", "normal"),
-                back_at=result.get("back_at"),
+                mode=mode,
+                back_at=None if reduced.back_at is None else reduced.back_at.isoformat(),
+                served_by=reduced.served_by,
+                reduced_reason=reduced.reason,
+                remaining_today=reduced.remaining_today,
             )
         }
 

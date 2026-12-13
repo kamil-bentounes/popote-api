@@ -93,6 +93,9 @@ class FakeBranch:
                 action=None,
                 mode="normal",
                 back_at=None,
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
             )
         }
 
@@ -112,6 +115,16 @@ class ContextReader:
 
 
 @dataclass
+class Effects:
+    """Ce que la validation a écrit, par bloc ; un bloc absent n'a pas été validé."""
+
+    written: dict[UUID, dict[str, Any]] = field(default_factory=dict)
+
+    async def __call__(self, turn: TurnContext, block: UUID) -> dict[str, Any] | None:
+        return self.written.get(block)
+
+
+@dataclass
 class Turn:
     """Un fil d'essai : son graphe, ses branches, son saver, et ce que chaque tour a fait passer."""
 
@@ -122,6 +135,7 @@ class Turn:
     routing_timeout: float = 5
     branch_timeout: float = 5
     saver: InMemorySaver = field(default_factory=InMemorySaver)
+    effects: Effects = field(default_factory=Effects)
     events: list[Any] = field(default_factory=list)
 
     @property
@@ -141,6 +155,7 @@ class Turn:
             router=self.router,
             catalogue=CATALOGUE,
             read_context=self.reader,
+            read_effect=self.effects,
             branches=self.branches,
             checkpointer=self.saver,
             routing_timeout=self.routing_timeout,
@@ -156,6 +171,8 @@ class Turn:
             other_member_name="Léa",
             today=date(2026, 11, 20),
             started_at=STARTED_AT,
+            token=uuid4(),
+            target=None,
         )
         config: RunnableConfig = {"configurable": {"thread_id": f"{thread}.0"}}
         async for event in graph.astream(
@@ -501,6 +518,7 @@ def test_un_graphe_sans_branche_repondre_ne_se_construit_pas() -> None:
             router=Router(),
             catalogue=CATALOGUE,
             read_context=ContextReader(),
+            read_effect=Effects(),
             branches={},
             checkpointer=None,
         )

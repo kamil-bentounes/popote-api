@@ -8,6 +8,9 @@ jamais interdit. `base.connexion()` : ces fonctions sont réservées à `popote_
 Le bail dure 90 s ; `holding_the_lease` le renouvelle pendant le tour et coupe le tour dès qu'il est perdu.
 Un processus suspendu qui revient après qu'un autre a repris le fil ne ferme rien : son jeton n'est plus
 celui du fil.
+
+La conclusion d'une validation (I13b2) tient le fil de la même façon, sans tour : `take_conclusion` prend le
+fil que la validation a laissé `conclusion_due`, et la ferme comme un tour.
 """
 
 import asyncio
@@ -31,6 +34,9 @@ OPEN = (
     " from private.ia_ouvre_tour(%s, %s, %s, %s, %s, %s)"
 )
 RENEW = "select private.ia_renouvelle_le_bail(%s, %s, %s, %s) as renewed"
+TAKE_CONCLUSION = "select jeton, generation from private.ia_prend_la_conclusion(%s, %s, %s)"
+# Lu sous la personne, une fois le fil pris : aucun tour ne peut plus déplacer son dernier point complet.
+LAST_COMPLETE = "select dernier_point_complet, dernier_point_generation from public.ia_fil where id = %s"
 CLOSE = "select private.ia_ferme_le_tour(%s, %s, %s, %s, %s, %s, %s, %s, %s) as closed"
 
 # Le bail dure 90 s : trois renouvellements manqués avant qu'un autre tour puisse prendre le fil.
@@ -49,15 +55,21 @@ class LeaseLostError(Exception):
     """Le jeton n'est plus celui du fil : un autre tour l'a repris, rien de ce tour ne s'écrit plus."""
 
 
-@dataclass(frozen=True, slots=True)
-class Turn:
-    """Un tour ouvert. `resumed_text` : le message d'un tour coupé, rendu une seule fois au tour qui suit."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Lease:
+    """Le fil tenu par son jeton, à la génération où ce qui le tient écrit."""
 
     household: UUID
     person: UUID
-    turn: UUID
     token: UUID
     generation: Generation
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Turn(Lease):
+    """Un tour ouvert. `resumed_text` : le message d'un tour coupé, rendu une seule fois au tour qui suit."""
+
+    turn: UUID
     resumed_text: str | None
 
 
@@ -119,7 +131,12 @@ async def open_turn(
         status, detail = _REFUSALS[issue]
         raise Probleme(status, issue, detail)
     opened = Turn(
-        household, person, turn, row["jeton"], Generation(thread, row["generation"]), row["texte_repris"]
+        household=household,
+        person=person,
+        token=row["jeton"],
+        generation=Generation(thread, row["generation"]),
+        turn=turn,
+        resumed_text=row["texte_repris"],
     )
     try:
         await _prepare_the_generation(
@@ -148,9 +165,9 @@ async def _prepare_the_generation(
         await memory.prune(generation)
 
 
-async def renew_lease(base: Base, turn: Turn) -> bool:
+async def renew_lease(base: Base, lease: Lease) -> bool:
     """Faux si le jeton n'est plus celui du fil."""
-    row = await _call(base, RENEW, (turn.household, turn.person, turn.generation.thread, turn.token))
+    row = await _call(base, RENEW, (lease.household, lease.person, lease.generation.thread, lease.token))
     renewed: bool = row["renewed"]
     return renewed
 
@@ -206,20 +223,74 @@ async def finish_turn(base: Base, memory: Memory, turn: Turn, *, issue: str, res
         if not await renew_lease(base, turn):
             raise LeaseLostError from None
         raise
-    if not await _close(base, turn, "fini", issue, Jsonb(response), point):
+    if not await _close(base, turn, turn.turn, "fini", issue, Jsonb(response), point):
         raise LeaseLostError
 
 
 async def interrupt_turn(base: Base, turn: Turn, *, issue: str) -> None:
     """Coupe le tour : la génération suivante repartira du dernier point complet. Un tour déjà repris par un
     autre ne coupe rien, celui qui l'a repris l'a déjà coupé."""
-    await _close(base, turn, "interrompu", issue, None, None)
+    await _close(base, turn, turn.turn, "interrompu", issue, None, None)
+
+
+async def take_conclusion(
+    base: Base, memory: Memory, *, household: UUID, person: UUID, thread: UUID
+) -> Lease | None:
+    """Prend le fil qu'une validation laisse à conclure et prépare sa génération, comme un tour qui s'ouvre.
+
+    `None` si un tour l'a repris entre-temps, ou si aucun tour complet n'y a laissé de point : il n'y a alors
+    rien à reprendre, et le fil se libère aussitôt.
+    """
+    async with base.connexion() as cursor:
+        await cursor.execute(TAKE_CONCLUSION, (household, person, thread))
+        row = await cursor.fetchone()
+    if row is None:
+        return None
+    lease = Lease(
+        household=household,
+        person=person,
+        token=row["jeton"],
+        generation=Generation(thread, row["generation"]),
+    )
+    try:
+        async with base.personne(person) as cursor:
+            await cursor.execute(LAST_COMPLETE, (thread,))
+            points = await cursor.fetchone()
+        if points is None or points["dernier_point_complet"] is None:
+            await interrupt_conclusion(base, lease, issue="rien_a_conclure")
+            return None
+        await _prepare_the_generation(
+            memory, lease.generation, points["dernier_point_complet"], points["dernier_point_generation"]
+        )
+    except BaseException:
+        await interrupt_conclusion(base, lease, issue="panne")
+        raise
+    return lease
+
+
+async def finish_conclusion(base: Base, memory: Memory, lease: Lease) -> None:
+    """Ferme la conclusion sur le dernier point de sa génération ; `LeaseLostError` si le jeton a changé."""
+    point = await memory.last_point(lease.generation)
+    if not await _close(base, lease, None, "fini", "repondu", None, point):
+        raise LeaseLostError
+
+
+async def interrupt_conclusion(base: Base, lease: Lease, *, issue: str) -> None:
+    """Rend le fil sans conclusion : le tour suivant repartira du dernier point complet."""
+    await _close(base, lease, None, "interrompu", issue, None, None)
 
 
 async def _close(
-    base: Base, turn: Turn, state: str, issue: str, response: Jsonb | None, point: UUID | None
+    base: Base,
+    lease: Lease,
+    turn: UUID | None,
+    state: str,
+    issue: str,
+    response: Jsonb | None,
+    point: UUID | None,
 ) -> bool:
-    parameters = (turn.household, turn.person, turn.generation.thread, turn.token, turn.turn, state, issue)
+    """`turn` : le tour que le jeton tient, nul pour une conclusion."""
+    parameters = (lease.household, lease.person, lease.generation.thread, lease.token, turn, state, issue)
     row = await _call(base, CLOSE, (*parameters, response, point))
     closed: bool = row["closed"]
     return closed
