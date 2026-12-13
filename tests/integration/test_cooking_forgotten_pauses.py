@@ -15,7 +15,7 @@ import pytest
 from _connexions import DSN_ADMIN
 from _fabrique import Fabrique
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("modifie une tâche pg_cron commune")]
 
 Row = tuple[object, ...]
 NOW = datetime(2001, 1, 1, 12, tzinfo=UTC)

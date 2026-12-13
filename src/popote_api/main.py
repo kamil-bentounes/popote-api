@@ -181,7 +181,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(connexion.router)
     app.include_router(invitations_publiques.router)
     app.include_router(budget_banque_retour.router)
-    app.include_router(v1.cree_routeur())
+    app.include_router(v1.cree_routeur(), prefix=v1.PREFIXE)
     errors.installe(app)
     erreurs_base.installe(app)
     contrat.installe(app)

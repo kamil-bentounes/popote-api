@@ -704,6 +704,8 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **Les notifications des virements du Budget** (0440, Budget cœur C11b, c, d, h) : quatre types inscrits au registre de 0297, sous le seul interrupteur `budget`. `private.budget_notifie(type, personne, clé, durée)` est le garde commun : il ne met en file que pour une personne qui a une place d'un budget posé, avec un envoi immédiat (`now()`). L'état d'un virement est celui de l'écran (`private.budget_virements_lus`, par `private.budget_etats_des_virements`) : ni place sans personne, ni part à confirmer, ni virement de 0 €. `budget_transfer_due` (le jour de préparation à 9 h de Paris, `private.budget_rappel_virement_a_preparer`, clé = le mois suivant `AAAA-MM`, virement `to_pay`) ; `budget_transfer_late` (le 6 à 9 h, `private.budget_rappel_virement_en_retard`, clé = le mois, virement `late`) ; `budget_transfer_nudge` (mis en file par `budget_rappelle_le_virement` dans sa transaction, pour l'autre, clé `jour:<date de Paris>` ; la condition tombe dès que le virement rappelé ce jour-là est reçu ou annoncé) ; `budget_partner_transferred` (de 9 h à 21 h, `private.budget_rappel_l_autre_a_vire`, pour qui n'a pas viré quand l'autre a viré, sur le mois que montrent les virements, clé `<personne>:<AAAA-MM>`). Les textes ne disent que le prénom de l'autre membre (`private.push_parametres_budget_l_autre`, lu dans `user_profile`), jamais un montant.
 
+**Les autres notifications du Budget** (0441, Budget cœur C11a, e, f, g, i) : cinq types de plus au registre, par le même garde. `budget_share_to_confirm` (déclencheur `budget_plan_part_a_confirmer` quand le plan passe à `posed`, pour chaque autre place occupée sans « D'accord », clé `<place>:<version>` ; la condition tombe dès la part acceptée) ; `budget_to_sort` (le crochet `private.budget_apres_classement`, après une lecture du soir réussie ou sa reprise jusqu'à 3 h : le joint prévient chaque membre, un perso son titulaire, s'il a des opérations à ranger selon les comptes de l'écran, `private.budget_a_ranger_de` ; clé `<personne>:<jour du soir>`, le jour commençant à 21 h de Paris ; l'heure calme l'abandonne) ; `budget_bank_access` (à 9 h de Paris, `private.budget_rappel_acces_banque`, sept jours avant la fin d'un accord vivant et le jour même, pour qui l'a donné, clé `<accord>:7j` ou `:0j` ; sans interrupteur, rangée sous `budget` ; la condition tombe dès l'accord renouvelé) ; `budget_month_review` (le 1er, `private.budget_rappel_point_du_mois`, dès que `private.budget_point_du` rend le mois d'avant et tant qu'il n'est pas validé, pour chaque membre, clé `<foyer>:<AAAA-MM>`) ; `budget_proposal` (déclencheur `budget_proposal_a_l_autre` à l'ouverture d'une proposition, pour l'autre place occupée, clé `<place>:<proposition>` ; la condition tombe dès la proposition close). Les déclencheurs et le crochet ne lèvent jamais : un échec de mise en file laisse un avertissement et ne défait pas l'écriture.
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |
@@ -832,7 +834,8 @@ règles en remplaçant sa fonction (`create or replace`, même signature), jamai
 Seuls le déjeuner et le dîner comptent. « À sortir » ne vise qu'un repas d'aujourd'hui ou plus tard : une case restée
 `prevu` un jour passé ne demande plus rien. Une part du frigo périmée sans avoir été décongelée n'est pas signalée (limite
 provisoire, que le parcours du frigo reprendra). Le foyer passé en paramètre borne chaque lecture. Retour arrière : en tête
-de la migration.
+de la migration. 0459 remplace les quatre fournisseurs et laisse `seuils_du_frigo` et `parts_du_frigo` sans lecteur
+(section 0459, plus bas).
 
 ## L'écran « Aujourd'hui » en une lecture (migration 0233, parcours « Aujourd'hui » A5b)
 
@@ -1080,6 +1083,8 @@ exécutable par `authenticated` seul. Retour arrière : en tête de la migration
 
 ## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
 
+Remplacé par 0459 (plus bas) : l'API n'appelle plus ces deux fonctions, retirées avec leurs tables à la migration suivante.
+
 | Table | Rôle |
 |---|---|
 | `chore_resolution` | Un « Jeté » qui a jeté au moins une part : `household_id` (cascade), `created_at`, `undo_until` (30 s plus tard, à `public.maintenant()`), `cancelled_at` et `restored` (posés ensemble par l'annulation, le nombre de parts rendues). |
@@ -1098,6 +1103,31 @@ ne reprennent pas la part. `tg_portion_journal` note désormais `remise` quand u
 mangée) : le jour de décongélation affiché reste le bon. Verrous : les parts par identifiant, puis les cases par
 identifiant (l'ordre de `choisir_un_repas`) ; l'annulation prend les parts, puis le « Jeté ». `security definer`,
 exécutables par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## « Aujourd'hui » lit les règles de la Semaine et du Frigo (migration 0459, Semaine et Frigo W17, A-4 à A-6)
+
+Les règles provisoires de 0232, 0233 et 0239 cèdent la place à la seule définition de chaque règle ; les signatures des
+fournisseurs ne changent pas.
+
+| Fonction | Ce qu'elle rend désormais |
+|---|---|
+| `private.etat_monde_frigo(…)` | `private.etat_du_frigo` (0275) : une part du frigo ou du congélateur périmée est à jeter ; `to_take_out` compte toutes les parts dues. |
+| `private.chose_a_faire(…)` | `private.chose_a_faire_du_foyer` (0275) : `ask_eaten`, `discard` (`origin`, `due_on`, `taken_out_on`), `take_out` (dès 17 h la veille du repas), `ask_fate` ; chacune porte `dish_id`. |
+| `private.etat_monde_semaine(…)` | Les deux prochains repas prévus du foyer, lus dans `private.repas_effectifs`, jusqu'à sa dernière case et au plus quatre semaines : `kind` (`portion`, `other`, `away`) et `short_name`. À un repas, ce que le plus de membres font (une recette fait un plat, sinon le libellé) ; à égalité, un plat, puis « Resto », puis « pas là ». |
+| `private.etat_monde_cuisine(…)`, `meal_row` | Lus dans `private.repas_effectifs` : « Resto » et « pas là » comptent comme prévus. `meal_row.state` gagne `away` et `other_planned`, et `meal_row.label` (le libellé de « Resto »). |
+
+`public.regle_une_chose(p_kind, p_portions, p_confirmed_not_eaten, p_today_day, p_today_meal)` règle la chose par les
+gestes du frigo (0283, 0284), sous leurs verrous (repas, parts, cases) : `discard` jette une part à jeter, sauf une part
+encore liée à son repas passé tant que `p_confirmed_not_eaten` est faux ; `take_out` sort une part que
+`private.refus_de_sortir` laisse sortir. Une part qui n'est plus à régler, d'un autre foyer ou inconnue compte dans
+`skipped` ; des parts de deux plats rendent `plusieurs_plats`, sans rien écrire. Le geste écrit (`portion_gesture`) est
+le règlement : `resolution_id` et `undo_until` dès qu'une part est réglée. `public.annule_un_reglement(p_resolution,
+p_today_day, p_today_meal)` l'annule par `private.annule_un_geste_core` (30 s à l'heure de la base ; une part n'est rendue
+que si rien ne l'a changée depuis) et rend `{status: 'ok', restored, outcome, today}`, `reglement_introuvable` ou, avec
+`today`, `annulation_trop_tard`. Tout geste du foyer s'annule par là, comme par `public.annule_un_geste`. Verrous : ceux
+des gestes ; l'annulation prend le geste, puis le cœur. `security definer`, exécutables par `authenticated` seul.
+L'ancienne `regle_une_chose` à quatre paramètres et `annule_un_jete` restent jusqu'à la migration suivante. Retour
+arrière : en tête de la migration.
 
 ## Apprendre un aliment (migration 0240, parcours « Aujourd'hui » A10a)
 

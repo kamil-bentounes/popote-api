@@ -32,15 +32,20 @@ PASSES = {
 }
 
 
-@pytest.fixture
-def abonnes(fabrique: Fabrique, duo: Foyers) -> Foyers:  # noqa: F811
-    """Le budget de novembre, Sam et Léa abonnés, chacun sous son prénom."""
-    commence_en_novembre(duo)
-    for personne, prenom in ((duo.sam, "Sam Martin"), (duo.lea, "Léa")):
-        abonne(fabrique, Personne(personne, duo.a))
-        duo.admin.execute(
+def abonne_les_deux(fabrique: Fabrique, foyers: Foyers) -> None:
+    """Sam et Léa abonnés, chacun sous son prénom."""
+    for personne, prenom in ((foyers.sam, "Sam Martin"), (foyers.lea, "Léa")):
+        abonne(fabrique, Personne(personne, foyers.a))
+        foyers.admin.execute(
             "update public.user_profile set display_name = %s where id = %s", (prenom, personne)
         )
+
+
+@pytest.fixture
+def abonnes(fabrique: Fabrique, duo: Foyers) -> Foyers:  # noqa: F811
+    """Le budget de novembre, Sam et Léa abonnés."""
+    commence_en_novembre(duo)
+    abonne_les_deux(fabrique, duo)
     return duo
 
 

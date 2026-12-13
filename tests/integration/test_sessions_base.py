@@ -459,6 +459,7 @@ def existe(admin: psycopg.Connection[Ligne], session: UUID) -> bool:
     )
 
 
+@pytest.mark.serie("lance une purge globale")
 def test_la_purge_garde_trente_jours_moins_une_seconde_et_efface_trente_jours_plus_une(
     admin: psycopg.Connection[Ligne], personne: UUID
 ) -> None:

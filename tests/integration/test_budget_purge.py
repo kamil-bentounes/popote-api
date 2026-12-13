@@ -27,7 +27,10 @@ from _budget_point import (
 from _connexions import DSN_ADMIN
 from _course import course
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("la purge supprime les opérations échues de toute la base"),
+]
 
 Curseur = psycopg.Cursor[tuple[Any, ...]]
 PURGE = "select public.budget_purge_les_operations(%s, %s)"

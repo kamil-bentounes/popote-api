@@ -362,6 +362,7 @@ def test_deux_cents_paires_croisees_ne_s_interbloquent_pas(cles: list[bytes]) ->
 # ── Purge ───────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.serie("lance une purge globale")
 def test_la_purge_efface_les_lignes_sans_activite_depuis_24_h_par_lots_et_est_idempotente(
     admin: psycopg.Connection[Ligne], cles: list[bytes]
 ) -> None:
