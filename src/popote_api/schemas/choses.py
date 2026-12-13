@@ -1,6 +1,6 @@
-"""Les modèles de `/me/chore-resolutions` : régler la chose à faire, annuler un « Jeté » (« Aujourd'hui »).
+"""Les modèles de `/me/chore-resolutions` : régler la chose à faire, annuler ce règlement (P2).
 
-`public.regle_une_chose` (0239) vérifie de nouveau les bornes : la route refuse d'abord, pour qu'un corps hors
+`public.regle_une_chose` (0459) vérifie de nouveau les bornes : la route refuse d'abord, pour qu'un corps hors
 contrat soit un `422` lisible et jamais une erreur de la base.
 """
 
@@ -18,8 +18,8 @@ PARTS_MAX: Final = 50
 
 
 class ChoreResolution(Entree):
-    kind: Literal["discard_thawed", "take_out"] = Field(
-        description="`discard_thawed` : « Jeté » ; `take_out` : « Je les sors »."
+    kind: Literal["discard", "take_out"] = Field(
+        description="`discard` : « Jeté » ; `take_out` : « Je les sors »."
     )
     portion_ids: list[UUID] = Field(
         min_length=1,
@@ -27,7 +27,14 @@ class ChoreResolution(Entree):
         json_schema_extra={"uniqueItems": True},
         description=(
             "`chore.portion_ids` lus dans `GET /me/today`, sans doublon. Une part qui n'est plus à régler, "
-            "d'un autre foyer ou inconnue est ignorée et comptée dans `skipped`."
+            "d'un autre foyer ou inconnue est ignorée et comptée dans `skipped`. Les parts d'un seul plat."
+        ),
+    )
+    confirmed_not_eaten: bool = Field(
+        False,
+        description=(
+            "`discard` : vrai quand la personne a répondu « Non » à « Tu l'as mangée ? » ; sans lui, une "
+            "part encore liée à un repas passé pas noté est ignorée."
         ),
     )
 
@@ -63,10 +70,10 @@ class ChoreResolved(Sortie):
     resolved: int = Field(ge=0, le=PARTS_MAX)
     skipped: int = Field(ge=0, le=PARTS_MAX)
     resolution_id: UUID | None = Field(
-        description="Le « Jeté » à annuler ; nul pour `take_out`, ou quand rien n'a été jeté."
+        description="Le règlement à annuler, « Jeté » comme « Je les sors » ; nul quand rien n'a été réglé."
     )
     undo_until: datetime | None = Field(
-        description="L'instant du serveur jusqu'auquel le « Jeté » s'annule ; nul comme `resolution_id`."
+        description="L'instant du serveur jusqu'auquel le règlement s'annule ; nul comme `resolution_id`."
     )
     patch: ChorePatchWithOutcome
 
@@ -75,7 +82,10 @@ class DiscardCancelled(Sortie):
     restored: int = Field(
         ge=0,
         le=PARTS_MAX,
-        description="Les parts rendues ; une part reprise ou passée à un autre état depuis ne l'est pas.",
+        description=(
+            "Les parts remises dans leur état d'avant le règlement ; une part changée depuis ne l'est pas. "
+            "Une annulation rejouée rend le même nombre, sans effet."
+        ),
     )
     patch: ChorePatchWithOutcome
 

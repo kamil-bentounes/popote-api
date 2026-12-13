@@ -15,9 +15,11 @@ from uuid import uuid4
 
 import pytest
 import yaml
+from _connexions import DSN_API, DSN_INTERNAL
 from _fabrique import Fabrique, Personne
 from _ia import Settings
 from psycopg import sql
+from psycopg.conninfo import make_conninfo
 from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import (
@@ -38,7 +40,7 @@ from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
 from popote_api.ia.prix import worst_case_microusd
 from popote_api.ia.routeur import DatabaseStore, Request, Router, Served, Unavailable, UnavailableReason
-from popote_api.infra.db import Base
+from popote_api.infra.db import TAILLE_MAX_GRAPHE, Base, cree_pool
 
 pytestmark = pytest.mark.integration
 
@@ -59,6 +61,8 @@ def config_routing_to(link: str, price: int, task: str = TASK) -> LlmConfig:
     data["chains"] = {
         task: [{**entry, "admission": admission} for entry in chain] for task, chain in data["chains"].items()
     }
+    for entry in data["chains"]["parler"]:
+        entry["voice"] = "Kore"  # admis, un maillon qui parle exige sa voix écrite
     tier = link.split("/", 1)[0]
     others = [entry for entry in data["chains"][task] if not entry["link"].startswith(f"{tier}/")]
     data["chains"][task] = [{"link": link, "admission": admission}, *others]
@@ -165,10 +169,30 @@ async def test_le_plafond_du_foyer_tient_sous_50_appels_simultanes_payants(
     assert len(trace_rows(fabrique, graph)) == CALLS
 
 
+@pytest.fixture
+async def named_base() -> AsyncIterator[tuple[Base, str]]:
+    """Une `Base` dont chaque connexion porte un `application_name` à elle : les autres processus de
+    pytest-xdist ont leurs propres transactions `popote_api`, qu'on ne doit pas lui imputer."""
+    name = f"routeur-{uuid4().hex}"
+    pools = [
+        cree_pool(make_conninfo(dsn, application_name=name), size)
+        for dsn, size in ((DSN_API, 5), (DSN_INTERNAL, 2), (DSN_API, TAILLE_MAX_GRAPHE))
+    ]
+    for pool in pools:
+        await pool.open(wait=False)
+    api, internal, graph = pools
+    try:
+        yield Base(api, internal, graphe=graph), name
+    finally:
+        for pool in pools:
+            await pool.close()
+
+
 @pytest.mark.parametrize("link", ["groq"], indirect=True)
 async def test_aucune_transaction_n_est_ouverte_pendant_l_appel_au_modele(
-    base: Base, fabrique: Fabrique, settings: Settings, link: str, graph: str
+    named_base: tuple[Base, str], fabrique: Fabrique, settings: Settings, link: str, graph: str
 ) -> None:
+    base, application_name = named_base
     model = Holding()
     router = Router(config_routing_to(link, 0), {ProviderTier.GROQ: model}, DatabaseStore(base))
     person = fabrique.personne(fabrique.foyer())
@@ -177,7 +201,8 @@ async def test_aucune_transaction_n_est_ouverte_pendant_l_appel_au_modele(
     await asyncio.wait_for(model.started.wait(), timeout=5)
     open_transactions = fabrique.admin.execute(
         "select count(*) from pg_catalog.pg_stat_activity"
-        " where usename = 'popote_api' and state like 'idle in transaction%'"
+        " where application_name = %s and state like 'idle in transaction%%'",
+        (application_name,),
     ).fetchone()
     model.release.set()
     outcome = await call

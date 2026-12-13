@@ -13,7 +13,7 @@ import pytest
 from _fabrique import Fabrique
 from _suppression import FoyerSeme, en_tant_que, seme_foyer
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compare le contenu de toute la base")]
 
 RACINE = Path(__file__).resolve().parents[2]
 EXCLUES = {"security_event", "login_session"}

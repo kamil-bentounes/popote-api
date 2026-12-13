@@ -204,10 +204,12 @@ class Probleme(Exception):
         detail: str,
         headers: Mapping[str, str] | None = None,
         extensions: Mapping[str, Any] | None = None,
+        errors: list[dict[str, Any]] | None = None,
     ) -> None:
+        """`errors` : pour un `422` métier, le champ ou le paramètre en cause, comme ceux de la validation."""
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
-        self.extensions = extensions
+        self.extensions, self.errors = extensions, errors
 
 
 # Le statut que rend une fonction de la base : le statut HTTP, le code, le texte.
@@ -215,9 +217,14 @@ Refus = Mapping[str, tuple[int, str, str]]
 
 
 def refus_de_la_base(
-    refus: Refus, resultat: Mapping[str, Any], morceau: type[BaseModel], server_now: datetime
+    refus: Refus,
+    resultat: Mapping[str, Any],
+    morceau: type[BaseModel],
+    server_now: datetime,
+    extensions: Mapping[str, Any] | None = None,
 ) -> Probleme:
-    """Le refus que désigne `resultat["status"]` ; un `409` porte l'état à jour (`today`) à `server_now`.
+    """Le refus que désigne `resultat["status"]` ; un `409` porte l'état à jour (`today`) à `server_now`, et
+    `extensions` s'il y en a.
 
     À lever avant que `RouteIdempotente` garde la réponse : un refus n'est jamais rejoué comme un succès.
     """
@@ -229,7 +236,8 @@ def refus_de_la_base(
     if http != 409:
         return Probleme(http, code, detail)
     today = morceau.model_validate(resultat["today"] | {"server_now": server_now})
-    return Probleme(http, code, detail, extensions={"today": today.model_dump(mode="json", by_alias=True)})
+    champs = {**(extensions or {}), "today": today.model_dump(mode="json", by_alias=True)}
+    return Probleme(http, code, detail, extensions=champs)
 
 
 def _identifiant(request: Request) -> str:
@@ -358,7 +366,13 @@ def installe(app: FastAPI) -> None:
     @app.exception_handler(Probleme)
     async def _probleme(request: Request, exc: Probleme) -> JSONResponse:
         return reponse(
-            request, exc.status, exc.code, exc.detail, headers=exc.headers, extensions=exc.extensions
+            request,
+            exc.status,
+            exc.code,
+            exc.detail,
+            errors=exc.errors,
+            headers=exc.headers,
+            extensions=exc.extensions,
         )
 
     @app.exception_handler(AuthIndisponible)

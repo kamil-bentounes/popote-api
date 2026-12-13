@@ -305,6 +305,7 @@ class TestNoteLEnvoi:
         assert await self.note(base, moi.id, id_, "accepted_by_provider") is False
 
 
+@pytest.mark.serie("lance une purge globale")
 class TestPurge:
     def test_la_purge_efface_l_adresse_des_liens_finis_et_garde_celle_d_un_lien_en_grace(
         self, fabrique: Fabrique, moi: Personne
