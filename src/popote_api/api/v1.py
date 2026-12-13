@@ -12,6 +12,7 @@ from popote_api.api import (
     appareils,
     assistant,
     aujourdhui,
+    bilan,
     budget_avances,
     budget_banque,
     budget_banque_choix,
@@ -91,6 +92,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     rattrapage.router,
     jours_et_prises.router,
     semaine.router,
+    bilan.router,
     jour.router,
     jour.lines_router,
     frigo.router,
@@ -180,6 +182,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_de_gestion,
     assistant.router,
     threads.router,
+    threads.turn_router,
     food_references.router,
 )
 

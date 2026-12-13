@@ -5,6 +5,8 @@
 # avec `params`. `title`, `synonyms` : une demande qui n'est que l'un d'eux y mène sans modèle. `intents` : des
 # exemples donnés au modèle. `keywords` : un seul d'entre eux dans la demande y mène sans modèle, et la demande
 # ne part alors jamais à un modèle. `available: false` : l'écran n'existe pas encore dans le front.
+# `sensitive: true` : un geste lourd (supprimer, partir, retirer, la banque) ; on y va en le demandant (graphe
+# `naviguer`), mais l'assistant ne le propose jamais de lui-même (`proposer_navigation`).
 #
 # Hors liste, parce qu'on n'y emmène pas : `/sans-foyer` et `/bienvenue` (le front y mène seul selon l'état de la
 # personne), les routes publiques (`/accueil`, `/adieu`, `/entrer…`, `/invitation`) et `/budget/banque/retour`
@@ -85,12 +87,14 @@ screens:
     summary: Relier le compte joint du foyer pour suivre ses opérations.
     synonyms: [banque, compte joint, connecter la banque]
     intents: [je veux relier notre banque]
+    sensitive: true
 
   - id: /budget/banque/perso
     title: Brancher un compte perso
     summary: Relier un compte personnel, dont seuls les virements vers le foyer comptent.
     synonyms: [compte perso, compte personnel]
     intents: [je veux ajouter mon compte à moi]
+    sensitive: true
 
   # Sans le paramètre `compte` (un compte perso, que l'assistant ne connaît pas), c'est le compte joint.
   - id: /budget/banque/renouveler
@@ -98,12 +102,14 @@ screens:
     summary: Prolonger l'accord donné à la banque quand il arrive à échéance.
     synonyms: [renouveler la banque, accès à la banque]
     intents: [la banque ne se met plus à jour]
+    sensitive: true
 
   - id: /budget/banque/reprendre
     title: Reprendre le compte joint
     summary: Reprendre à son nom le compte joint branché par l'autre membre.
     synonyms: [reprendre la banque]
     intents: [je veux reprendre le compte joint à mon nom]
+    sensitive: true
 
   - id: /compte
     title: Mon compte
@@ -119,18 +125,21 @@ screens:
     synonyms: [supprimer mon compte, effacer mon compte, fermer mon compte]
     intents: [je veux supprimer mes données]
     open_without_household: true
+    sensitive: true
 
   - id: /compte/partir
     title: Tu pars ?
     summary: Quitter le foyer ou supprimer son compte.
     synonyms: [partir, quitter popote]
     intents: [je ne veux plus utiliser popote]
+    sensitive: true
 
   - id: /compte/quitter
     title: Quitter le foyer
     summary: Quitter le foyer en gardant son compte.
     synonyms: [partir du foyer]
     intents: [je veux quitter le foyer]
+    sensitive: true
 
   - id: /foyer
     title: Notre foyer
@@ -146,6 +155,7 @@ screens:
     params:
       - {name: id, kind: other_member}
     owner_only: true
+    sensitive: true
 
   - id: /reglages/objectifs
     title: Mes objectifs

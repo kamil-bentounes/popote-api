@@ -2,7 +2,6 @@ from collections.abc import AsyncIterator
 
 import pytest
 from _connexions import DSN_API
-from _ia import settings  # noqa: F401  # fixture reprise du module partagé
 
 from popote_api.infra.db import TAILLE_MAX_GRAPHE, Base, Pool, cree_pool
 
