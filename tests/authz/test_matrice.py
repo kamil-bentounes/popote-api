@@ -1079,6 +1079,25 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"plan_version": "0" * 32},
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/cooking-sessions/{id}/dressing"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("PUT", "/api/v1/cooking-sessions/{id}/dressing"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipes": [{"recipe_id": str(monde.recette), "containers": 2, "split": None}]},
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/dressing/weighings"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing/weighings",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipe_id": str(monde.recette), "grams": 800},
+        avec_cle_d_idempotence=True,
+    ),
     ("GET", "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plan-jobs/{monde.calcul}",
         _calcul_echoue,

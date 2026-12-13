@@ -1,0 +1,386 @@
+"""Le dressage d'une session à ranger (spec § 12.1, § 12.3 ; plan Cuisiner C6 ; A22, T6).
+
+`GET …/dressing` dérive les barquettes de l'instantané posé à « C'est cuit ! » : le poids cuit estimé et
+les valeurs de chaque recette se calculent comme la fiche (R1), aux parts cuisinées. Les objectifs des
+membres, lus par `public.cuisiner_cibles_du_dressage` (réservée à `popote_api`, d'où une connexion à part),
+ne vont qu'au calcul : la réponse est la vue de l'appelant, `Dressing.for_member`.
+
+`PUT …/dressing` (`If-Match`) pose le nombre de barquettes et leur partage ; `POST …/dressing/weighings`
+pose le poids pesé, confirmé hors de la moitié au double de l'estimation. Chaque écriture incrémente la
+version du dressage sous le verrou de la session.
+"""
+
+from collections import defaultdict
+from collections.abc import Mapping, Sequence
+from dataclasses import replace
+from decimal import ROUND_HALF_UP, Decimal
+from fractions import Fraction
+from typing import Annotated, Any, Final, LiteralString
+from uuid import UUID
+
+from fastapi import APIRouter, Path, Request, Response
+from psycopg.types.json import Jsonb
+
+from popote_api.api.plans import NOT_FOUND
+from popote_api.api.recipes import weight_of
+from popote_api.conditionnel import (
+    EN_TETES_CONDITIONNELS,
+    REPONSE_304,
+    etag_de_version,
+    exige_une_version,
+    repond_ou_304,
+)
+from popote_api.domain import dressing
+from popote_api.domain.recipes import nutrition
+from popote_api.domain.recipes.quantity import Weight
+from popote_api.domain.recipes.servings import scale_factor
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.infra.db import Base, Curseur
+from popote_api.schemas.dressing import (
+    DressedRecipe,
+    Dressing,
+    DressingChange,
+    DressingComplement,
+    DressingDiagnosis,
+    DressingShare,
+    Weighing,
+    WeighingAccepted,
+)
+from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
+
+router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
+weighings_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
+
+# Une requête : la version et l'état des recettes se lisent ensemble, l'`ETag` ne précède jamais le contenu.
+RECIPES: Final[LiteralString] = """
+select s.state, s.dressing_version, d.recipe_id, d.containers, d.split, d.weighed_g,
+       d.snapshot ->> 'title' as title, (d.snapshot ->> 'servings')::int as servings,
+       (d.snapshot ->> 'recipe_servings')::int as recipe_servings
+  from public.cook_session s
+  left join public.cook_dressing_recipe d on d.session_id = s.id and d.cooked
+  left join public.cook_session_recipe r on r.session_id = d.session_id and r.recipe_id = d.recipe_id
+ where s.id = %s
+ order by r.position
+"""
+# Les lignes gelées, sous la forme de `recipes.INGREDIENTS` : `weight_of` les lit telles quelles.
+LINES: Final[LiteralString] = """
+select d.recipe_id, line.*
+  from public.cook_dressing_recipe d
+ cross join lateral jsonb_to_recordset(d.snapshot -> 'lines')
+       as line(food_id uuid, ciqual_subgroup text, qty numeric, unit text, state text,
+               grams_reference numeric, confidence numeric, nutrients jsonb, cooking_yield numeric)
+ where d.session_id = %s and d.cooked
+"""
+# L'ordre du foyer (`api/foyer.py`) : il départage les grammes et fait tourner les barquettes de reste.
+MEMBERS: Final[LiteralString] = (
+    "select id from public.user_profile order by (role = 'owner') desc, created_at, id"
+)
+TARGETS: Final[LiteralString] = (
+    "select person_id, kcal, protein_g from public.cuisiner_cibles_du_dressage(%s, %s)"
+)
+DRESS: Final[LiteralString] = "select public.cuisiner_dresse(%s, %s, %s) as result"
+WEIGH: Final[LiteralString] = "select public.cuisiner_pese(%s, %s, %s) as result"
+
+READABLE_STATES: Final = frozenset({"to_store", "stored"})
+WHOLE: Final = Decimal(1)
+
+NOT_DRESSED: Final = Probleme(
+    422, "recette_non_dressee", "Cette recette n'a pas été cuite dans cette session : elle ne se dresse pas."
+)
+REFUSALS: Final[dict[str, Probleme]] = {
+    "session_introuvable": NOT_FOUND,
+    "recette_non_dressee": NOT_DRESSED,
+    "partage_hors_du_foyer": Probleme(
+        409, "partage_hors_du_foyer", "Une personne du partage n'est pas du foyer : relis le dressage."
+    ),
+    "aucun_foyer": Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER),
+}
+
+
+@router.get(
+    "/{id}/dressing",
+    operation_id="get_cooking_dressing",
+    summary="Les barquettes de chacun",
+    description=(
+        "Pour chaque recette cuite, dans l'ordre du menu : le nombre de barquettes, le poids estimé ou pesé, "
+        "et les barquettes de chacun avec leur poids, au prorata du repas visé de chacun quand les valeurs "
+        "de la recette sont connues, à parts égales sinon. `diagnosis` et `complement` sont ceux de "
+        "l'appelant seul. Aucun objectif n'y figure. `ETag` et `version` portent la version du dressage, "
+        "à rendre dans `If-Match` pour le changer ; `304` si elle n'a pas bougé. "
+        "`409 session_etat_incompatible` (avec `state`) avant la fin de la cuisine ; "
+        "`404 session_introuvable` hors du foyer."
+    ),
+    response_model=Dressing,
+    responses={
+        200: {"headers": {"ETag": {"description": "La version du dressage.", "schema": {"type": "string"}}}},
+        304: REPONSE_304,
+        **reponses_erreur(403, 404, 409, 412, 422),
+    },
+)
+async def get_cooking_dressing(
+    request: Request, member: PersonneDuFoyer, session_id: Annotated[UUID, Path(alias="id")]
+) -> Response:
+    body = await _dressing(request.app.state.base, member, session_id)
+    return repond_ou_304(request, etag_de_version(body.version), body.model_dump(mode="json"))
+
+
+@router.put(
+    "/{id}/dressing",
+    operation_id="set_cooking_dressing",
+    summary="Poser le nombre de barquettes et leur partage",
+    description=(
+        "Pour les recettes données : le nombre de barquettes, et leur partage (« 3 pour moi, 1 pour Léa ») "
+        "ou `null` pour des parts égales. Les autres recettes ne changent pas. Rend le dressage à jour. "
+        '`If-Match: "v<version>"` porte la version lue ; version périmée : `412` avec la version à jour. '
+        "Reposer le même dressage ne change pas la version. `409 partage_hors_du_foyer` pour une personne "
+        "qui n'est pas du foyer ; `422 recette_non_dressee` pour une recette qui n'a pas été cuite ; "
+        "`409 session_etat_incompatible` (avec `state`) hors du rangement."
+    ),
+    response_model=Dressing,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": {"ETag": {"description": "La nouvelle version.", "schema": {"type": "string"}}}},
+        **reponses_erreur(400, 403, 404, 409, 412, 422, 428),
+    },
+)
+async def set_cooking_dressing(
+    request: Request,
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    change: DressingChange,
+) -> Dressing:
+    version = exige_une_version(request)
+    recipes = [recipe.model_dump(mode="json") for recipe in change.recipes]
+    result = await _write(member, DRESS, (session_id, version, Jsonb(recipes)))
+    if result["status"] == "version_perimee":
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "Le dressage a changé depuis que tu l'as lu : relis-le avant de réessayer.",
+            headers={"ETag": etag_de_version(result["version"])},
+        )
+    body = await _dressing(request.app.state.base, member, session_id)
+    response.headers["ETag"] = etag_de_version(body.version)
+    return body
+
+
+@weighings_router.post(
+    "/{id}/dressing/weighings",
+    operation_id="post_cooking_dressing_weighing",
+    summary="Peser un plat",
+    description=(
+        "Pose le poids du plat entier, sans le récipient : les barquettes se partagent ce poids, leurs "
+        "valeurs ne changent pas. Moins de la moitié ou plus du double du poids estimé : `422 "
+        "poids_hors_bornes` avec `confirm_required`, à renvoyer avec `confirm: true` (« 1 180 g, sans le "
+        "récipient ? »). Rend la nouvelle version ; l'écran relit le dressage. `422 recette_non_dressee` "
+        "pour une recette qui n'a pas été cuite ; `409 session_etat_incompatible` (avec `state`) hors du "
+        "rangement ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=WeighingAccepted,
+    responses={
+        200: {"headers": {"ETag": {"description": "La nouvelle version.", "schema": {"type": "string"}}}},
+        **reponses_erreur(403, 404, 409, 422),
+    },
+)
+async def post_cooking_dressing_weighing(
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    weighing: Weighing,
+) -> WeighingAccepted:
+    if not weighing.confirm:
+        estimated_g = await _estimate(member, session_id, weighing.recipe_id)
+        if estimated_g is not None and dressing.needs_confirmation(estimated_g, weighing.grams):
+            raise Probleme(
+                422,
+                "poids_hors_bornes",
+                "Ce poids est loin de l'estimation : est-ce bien sans le récipient ?",
+                extensions={"confirm_required": True},
+            )
+    result = await _write(member, WEIGH, (session_id, weighing.recipe_id, weighing.grams))
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return WeighingAccepted(version=result["version"], weighed_g=weighing.grams)
+
+
+async def _dressing(base: Base, member: MembreDuFoyer, session_id: UUID) -> Dressing:
+    cursor = member.personne.curseur
+    version, rows = await _recipes(cursor, session_id)
+    lines = await _lines(cursor, session_id)
+    await cursor.execute(MEMBERS)
+    people = [row["id"] for row in await cursor.fetchall()]
+    targets = await _targets(base, session_id, member.personne.id)
+    members = [dressing.Member(person, rank, targets.get(person)) for rank, person in enumerate(people)]
+
+    cooked: dict[UUID, dressing.CookedRecipe] = {}
+    estimates: dict[UUID, Decimal | None] = {}
+    splits: dict[UUID, dict[UUID, int] | None] = {}
+    for row in rows:
+        recipe_lines = lines[row["recipe_id"]]
+        estimates[row["recipe_id"]] = estimated_g = _estimated_g(row, recipe_lines)
+        splits[row["recipe_id"]] = split = _split(row, people)
+        if estimated_g is None and row["weighed_g"] is None:
+            continue  # « Pèse le plat » : sans poids, rien à partager.
+        cooked[row["recipe_id"]] = dressing.CookedRecipe(
+            recipe_id=row["recipe_id"],
+            containers=row["containers"],
+            estimated_g=estimated_g or Decimal(row["weighed_g"]),
+            weighed_g=row["weighed_g"],
+            totals=_totals(row, recipe_lines),
+            split=split,
+        )
+    views = {
+        view.recipe_id: view
+        for view in dressing.dress(list(cooked.values()), members).for_member(member.personne.id)
+    }
+    return Dressing(
+        version=version,
+        recipes=[
+            _dressed(row, splits[row["recipe_id"]], estimates[row["recipe_id"]], views.get(row["recipe_id"]))
+            for row in rows
+        ],
+    )
+
+
+async def _recipes(cursor: Curseur, session_id: UUID) -> tuple[int, list[dict[str, Any]]]:
+    await cursor.execute(RECIPES, (session_id,))
+    rows = await cursor.fetchall()
+    if not rows:
+        raise NOT_FOUND
+    if rows[0]["state"] not in READABLE_STATES:
+        raise _incompatible(rows[0]["state"])
+    return rows[0]["dressing_version"], [row for row in rows if row["recipe_id"] is not None]
+
+
+async def _lines(cursor: Curseur, session_id: UUID) -> defaultdict[UUID, list[dict[str, Any]]]:
+    await cursor.execute(LINES, (session_id,))
+    lines: defaultdict[UUID, list[dict[str, Any]]] = defaultdict(list)
+    for row in await cursor.fetchall():
+        lines[row["recipe_id"]].append(row)
+    return lines
+
+
+async def _targets(base: Base, session_id: UUID, person_id: UUID) -> dict[UUID, dressing.DailyTargets]:
+    async with base.connexion() as cursor:
+        await cursor.execute(TARGETS, (session_id, person_id))
+        rows = await cursor.fetchall()
+    return {row["person_id"]: dressing.DailyTargets(row["kcal"], row["protein_g"]) for row in rows}
+
+
+async def _estimate(member: MembreDuFoyer, session_id: UUID, recipe_id: UUID) -> Decimal | None:
+    cursor = member.personne.curseur
+    _, rows = await _recipes(cursor, session_id)
+    row = next((row for row in rows if row["recipe_id"] == recipe_id), None)
+    if row is None:
+        raise NOT_DRESSED
+    return _estimated_g(row, (await _lines(cursor, session_id))[recipe_id])
+
+
+def _factor(row: Mapping[str, Any]) -> Fraction:
+    written = row["recipe_servings"]
+    return Fraction(1) if written is None else scale_factor(servings=row["servings"], recipe_servings=written)
+
+
+def _scaled_weights(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> list[Weight]:
+    factor = _factor(row)
+
+    def scaled(grams: Decimal | None) -> Decimal | None:
+        return None if grams is None else grams * factor.numerator / factor.denominator
+
+    return [
+        replace(weight, grams=scaled(weight.grams), low=scaled(weight.low), high=scaled(weight.high))
+        for weight in map(weight_of, lines)
+    ]
+
+
+def _estimated_g(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> Decimal | None:
+    """Le poids cuit des ingrédients pesés ; nul sous un gramme, et quand aucun n'est pesé."""
+    estimated = dressing.estimate_weight(
+        dressing.IngredientWeight(weight.grams, line["cooking_yield"])
+        for weight, line in zip(_scaled_weights(row, lines), lines, strict=True)
+        if weight.grams is not None
+    )
+    return estimated if estimated.quantize(WHOLE, ROUND_HALF_UP) >= 1 else None
+
+
+def _totals(row: Mapping[str, Any], lines: Sequence[Mapping[str, Any]]) -> dressing.Nutrients | None:
+    """Les valeurs de la recette entière, aux parts cuisinées ; inconnues comme sur la fiche (R1)."""
+    if row["recipe_servings"] is None:
+        return None
+    computed = nutrition.values_per_serving(
+        [
+            (weight, None if line["nutrients"] is None else nutrition.per_100g(line["nutrients"]))
+            for weight, line in zip(_scaled_weights(row, lines), lines, strict=True)
+        ],
+        servings=1,
+    )
+    if isinstance(computed, nutrition.UnknownValues):
+        return None
+    return dressing.Nutrients(
+        kcal=computed.kcal.value,
+        protein_g=computed.protein_g.value,
+        fiber_g=computed.fiber_g.value,
+        carb_g=computed.carb_g.value,
+        fat_g=computed.fat_g.value,
+    )
+
+
+def _split(row: Mapping[str, Any], people: Sequence[UUID]) -> dict[UUID, int] | None:
+    """Le partage posé ; s'il nomme quelqu'un qui a quitté le foyer depuis, les parts redeviennent égales."""
+    if row["split"] is None:
+        return None
+    split = {UUID(person): count for person, count in row["split"].items()}
+    return split if split.keys() <= set(people) else None
+
+
+def _dressed(
+    row: Mapping[str, Any],
+    split: dict[UUID, int] | None,
+    estimated_g: Decimal | None,
+    view: dressing.RecipeView | None,
+) -> DressedRecipe:
+    return DressedRecipe(
+        recipe_id=row["recipe_id"],
+        title=row["title"],
+        containers=row["containers"],
+        split=split,
+        estimated_g=None if estimated_g is None else int(estimated_g.quantize(WHOLE, ROUND_HALF_UP)),
+        weighed_g=row["weighed_g"],
+        values_unknown=view is None or view.values_unknown,
+        shares=[]
+        if view is None
+        else [DressingShare(person_id=share.person_id, grams=list(share.grams)) for share in view.shares],
+        diagnosis=None
+        if view is None or view.diagnosis is None
+        else DressingDiagnosis(kind=view.diagnosis.kind, proposed_count=view.diagnosis.proposed_count),
+        complement=None
+        if view is None or view.complement is None
+        else DressingComplement(food="skyr", grams=view.complement.grams),
+    )
+
+
+async def _write(member: MembreDuFoyer, sql: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:
+    cursor = member.personne.curseur
+    await cursor.execute(sql, parameters)
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    status = result["status"]
+    if status in REFUSALS:
+        raise REFUSALS[status]
+    if status == "session_etat_incompatible":
+        raise _incompatible(result["state"])
+    if status not in {"ok", "version_perimee"}:
+        msg = f"Statut inattendu de la base : {status}."
+        raise RuntimeError(msg)
+    return result
+
+
+def _incompatible(state: str) -> Probleme:
+    return Probleme(
+        409,
+        "session_etat_incompatible",
+        "Le dressage se fait une fois la cuisine finie, jusqu'au rangement.",
+        extensions={"state": state},
+    )

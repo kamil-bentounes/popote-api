@@ -449,6 +449,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_prend_une_etape(uuid, text, uuid, uuid)": {"authenticated"},
     "private.cuisiner_prepare_le_dressage(uuid)": set(),
     "public.cuisiner_cibles_du_dressage(uuid, uuid)": {"popote_api"},
+    "public.cuisiner_dresse(uuid, integer, jsonb)": {"authenticated"},
+    "public.cuisiner_pese(uuid, uuid, integer)": {"authenticated"},
     "private.cuisiner_bilan(uuid)": set(),
     "private.cuisiner_finit_la_cuisson(uuid, timestamp with time zone)": set(),
     "private.cuisiner_finit_les_cuissons(timestamp with time zone)": set(),

@@ -275,7 +275,8 @@ def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> S
     )
 
 
-def _weight_of(row: Mapping[str, Any]) -> Weight:
+def weight_of(row: Mapping[str, Any]) -> Weight:
+    """Le poids d'une ligne lue par `INGREDIENTS`, ou de la même ligne gelée dans l'instantané du dressage."""
     derived = catalogue_weight(
         food_id=row["food_id"],
         subgroup=row["ciqual_subgroup"],
@@ -378,7 +379,7 @@ async def get_recipe(
     await curseur.execute(STEPS, (recipe_id,))
     step_rows = await curseur.fetchall()
 
-    weights = [_weight_of(row) for row in ingredient_rows]
+    weights = [weight_of(row) for row in ingredient_rows]
     values, values_unknown = _values(weights, ingredient_rows, written)
     steps = [_sheet_step(row) for row in step_rows]
     times = recipe_times(steps, factor)
