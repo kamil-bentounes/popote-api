@@ -68,9 +68,17 @@ class ShoppingLine(Sortie):
     at_home: list[Quantity] = Field(description="Ce que le placard couvre (« tu en as 300 g »).")
     at_home_unknown: bool = Field(description="Un article du placard sans quantité comparable (« un pot »).")
     checked_by: UUID | None = Field(description="La personne qui l'a cochée ; son nom est dans `checked_by`.")
+    added_by: UUID | None = Field(
+        description="La personne qui l'a ajoutée à la main ; son nom est dans `added_by`. Nulle pour une "
+        "ligne d'une recette ou gardée par « Je repasserai »."
+    )
     needs: list[SessionNeed]
     for_: LinePurpose = Field(alias="for", description="Pour quoi l'article est là.")
     recurring: bool = Field(description="« Le remettre à chaque fois ».")
+    last_price_age_days: int | None = Field(
+        description="L'âge, en jours de Paris, du dernier prix du foyer pour l'aliment (moins de 12 mois) ; "
+        "nul sans prix, ou pour une ligne sans aliment."
+    )
     version: int = Field(
         description='À rendre dans `If-Match: "v<version>"` pour un geste sur la ligne ; 0 : jamais écrite.'
     )
@@ -99,7 +107,10 @@ class LastAisleOfOther(Sortie):
 
 
 class ShoppingList(Sortie):
-    aisles: list[AisleLines] = Field(description="Dans l'ordre du magasin ; un rayon vide n'y est pas.")
+    aisles: list[AisleLines] = Field(
+        description="Dans l'ordre où le foyer parcourt son magasin, appris de ses cochages ; un rayon jamais "
+        "coché à son rang dans l'ordre par défaut. Un rayon vide n'y est pas."
+    )
     at_home: list[ShoppingLine] = Field(
         description="« Déjà chez toi » : ce que le placard couvre entièrement."
     )
@@ -110,6 +121,9 @@ class ShoppingList(Sortie):
     )
     checked_by: dict[UUID, CheckingPerson] = Field(
         description="Le nom de chaque personne qui a coché une ligne."
+    )
+    added_by: dict[UUID, CheckingPerson] = Field(
+        description="Le nom de chaque personne qui a ajouté une ligne à la main."
     )
     last_aisle_of_other: LastAisleOfOther | None
 
@@ -128,10 +142,10 @@ class TakenQuantity(Entree):
 
 class TakenChange(Entree):
     taken: list[TakenQuantity] = Field(
-        min_length=1,
         max_length=2,
         description="Ce que la personne a pris, tel qu'elle l'avait sous les yeux : une ou deux quantités "
-        "d'unités distinctes (« Courgettes 300 g + 2 »). Au plus 100 000 g, 10 000 cl, 1 000 pièces.",
+        "d'unités distinctes (« Courgettes 300 g + 2 »), au plus 100 000 g, 10 000 cl, 1 000 pièces ; "
+        "vide pour une ligne qui ne dit pas combien acheter. Pour une ligne `partly`, le reste `to_buy`.",
     )
 
     @model_validator(mode="after")
@@ -256,3 +270,81 @@ class AtHomeOut(Sortie):
     )
     line_key: str
     version: int = Field(description="La version de la ligne, que le geste n'écrit pas.")
+
+
+class NotFoundChoice(Entree):
+    choice: Literal["replace", "later", "without"] = Field(
+        description="`replace` : un remplaçant ; `later` : « Je repasserai » ; `without` : « On fait sans »."
+    )
+
+
+class Proposal(Sortie):
+    food_id: UUID = Field(description="À rendre à `POST …/substitutions` pour dire « D'accord ».")
+    name: str
+    aisle: Aisle
+    quantities: list[Quantity] = Field(
+        description="Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment "
+        "remplacé."
+    )
+
+
+NotFoundOutcome = Literal["proposed", "resume_later", "removed", "remove_recipe", "already_done"]
+
+
+class NotFoundLine(Sortie):
+    outcome: NotFoundOutcome = Field(
+        description="`proposed` : la réponse à `replace`, rien n'a changé ; `resume_later` : la ligne "
+        "est « à reprendre » ; `removed` : la ligne a quitté la liste ; `remove_recipe` : l'article "
+        "compte dans des recettes, c'est elles qu'il faut retirer, rien n'a changé ; `already_done` : "
+        "c'était déjà fait."
+    )
+    proposal: Proposal | None = Field(
+        description="Pour `proposed`, le remplaçant sûr ; nul sans voisin sûr (« Je n'ai pas de remplaçant "
+        "sûr ») et hors de `replace`."
+    )
+    allergies_known: bool | None = Field(
+        description="Pour `proposed` : `false` tant que le foyer n'a pas dit ses allergies, le remplaçant "
+        "n'a pas pu en tenir compte ; nul hors de `replace`."
+    )
+    recipes: list[RecipeToRemove] = Field(
+        description="Pour `remove_recipe`, les recettes où l'article compte ; vide sinon."
+    )
+    ready_sessions: list[UUID] = Field(
+        description="Pour `removed`, les sessions que « On fait sans » a rendues prêtes ; vide sinon."
+    )
+
+
+class SubstitutionChoice(Entree):
+    food_id: UUID = Field(description="Le remplaçant proposé par `not-found`.")
+
+
+class SubstitutedLine(Sortie):
+    outcome: Literal["replaced"]
+    line_key: str = Field(description="La ligne du remplaçant, qui prend la place de l'article.")
+    ready_sessions: list[UUID] = Field(
+        description="Les sessions que le remplaçant, déjà au placard, a rendues prêtes."
+    )
+
+
+class AtHomeLine(Sortie):
+    outcome: Literal["at_home", "already_done"] = Field(
+        description="`already_done` : la ligne était déjà dans « Déjà chez toi » ; rien n'a changé."
+    )
+    ready_sessions: list[UUID] = Field(description="Les sessions que ce geste a rendues prêtes.")
+    shopping_list: ShoppingList
+
+
+class ShoppingCompletion(Entree):
+    mode: Literal["have_them", "keep_them", "remove"] = Field(
+        description="Pour les articles qui restent à la session : `have_them` « Je les ai déjà », "
+        "`keep_them` « Je repasserai », `remove` « Enlève-les »."
+    )
+
+
+class FinishedShopping(Sortie):
+    state: Literal["menu", "shopping", "ready"] = Field(description="L'état de la session après le choix.")
+    blocking: list[str] = Field(
+        description="Les lignes qui retiennent encore la session : un ingrédient qui compte (ou, pour "
+        "`keep_them`, une ligne déjà prise en partie). L'écran pose pour chacune la question de « Pas "
+        "trouvé »."
+    )

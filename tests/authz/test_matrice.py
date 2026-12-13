@@ -40,6 +40,7 @@ from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.schemas.recapitulatif import RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -641,6 +642,32 @@ def _produit_fini_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _produit_d_un_autre_foyer_change(monde: Monde, reponse: httpx.Response) -> None:
     # Le produit d'un autre foyer se lit comme un produit changé : rien de lui, ni de son foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (409, "produit_change")
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+class LecteurDuRiz:
+    """Le modèle de « Ranger » : quelle que soit la phrase, il reste un paquet de riz au placard."""
+
+    async def read(
+        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID, member_names: tuple[str, ...]
+    ) -> RecapDraft:
+        after = {"quantity": 1, "unit": "paquet"}
+        return RecapDraft.model_validate(
+            {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}
+        )
+
+
+def _mon_riz_rapproche(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    ligne = reponse.json()["items"][0]
+    assert (ligne["product_id"], ligne["before"]) == (str(monde.produit), {"quantity": 1, "unit": "paquet"})
+
+
+def _riz_d_un_autre_foyer_pas_trouve(monde: Monde, reponse: httpx.Response) -> None:
+    # Le rapprochement ne lit que le foyer : le riz de `moi` n'est pas celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["product_id"] is None
     for trace in (monde.produit, monde.moi.foyer_id):
         assert str(trace) not in reponse.text
 
@@ -1454,6 +1481,45 @@ def _ligne_deja_sortie_du_placard(monde: Monde, reponse: httpx.Response) -> None
     # Le placard du monde n'a rien de la ligne : le geste l'atteint et n'a rien à en sortir.
     assert reponse.status_code == 200
     assert reponse.json() == {"outcome": "already_done", "line_key": monde.ligne, "version": 1}
+
+
+def _ligne_a_reprendre(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "resume_later"
+
+
+def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : un aliment inventé n'en est pas un remplaçant sûr.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "remplacant_refuse"
+    assert monde.ligne in reponse.text
+
+
+def _ligne_pas_une_recette_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : ajoutée à la main, aucune recette ne la demande.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "pas_une_recette"
+    assert monde.ligne in reponse.text
+
+
+def _courses_finies(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["blocking"] == []
+
+
+def _aucune_course_proposee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [], "speakable": False}
+
+
+def _pas_encore_de_cout(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cents_per_part": None, "approximate": False, "speakable": False}
+
+
+def _operation_de_courses_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "operation_introuvable"
 
 
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -2374,6 +2440,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _produit_d_un_autre_foyer_change,
         corps=_mon_produit_fini,
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/stock-recaps"): Cas(
+        lambda _: "/api/v1/stock-recaps",
+        _mon_riz_rapproche,
+        _riz_d_un_autre_foyer_pas_trouve,
+        corps=lambda _: {"id": str(uuid4()), "text": "Il me reste un paquet de riz."},
     ),
     ("GET", "/api/v1/products/{product_id}"): Cas(
         lambda monde: f"/api/v1/products/{monde.produit}",
@@ -3460,6 +3532,60 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/not-found"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/not-found",
+        _ligne_a_reprendre,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"choice": "later"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/substitutions"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/substitutions",
+        _remplacant_refuse_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"food_id": str(uuid4())},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/at-home"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home",
+        _ligne_pas_une_recette_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/shopping-completions"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/shopping-completions",
+        _courses_finies,
+        _session_de_cuisine_introuvable,
+        lambda _: {"mode": "have_them"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost-candidates"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-candidates",
+        _aucune_course_proposee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost",
+        _pas_encore_de_cout,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links/refusals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links/refusals",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
 }
 
 
@@ -3958,8 +4084,9 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
         mail_provider="local",
         **VAPID,
     )
-    # Ni réseau ni Auth ni service de push : la matrice garde l'autorisation.
+    # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    app.state.stock_recap_reader = LecteurDuRiz()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )

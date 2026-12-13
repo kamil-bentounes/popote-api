@@ -37,7 +37,6 @@ const SORTIES_ADMISES: Record<string, string> = {
   'public.regle_un_appareil.etat': 'absente du corps',
   'public.regle_un_appareil.version': 'cible d’un `set` d’`update`, qui ne peut être qu’une colonne',
   'public.retenu_oublie.etat': 'absente du corps',
-  'public.retenu_oublie.undo_until': 'absente du corps',
   'public.retenu_page.etat': 'absente du corps',
   'public.retire_un_produit.etat': 'absente du corps',
   'public.retire_un_produit.version': 'seulement dans un texte d’erreur',

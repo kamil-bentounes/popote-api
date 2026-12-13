@@ -67,6 +67,7 @@ from popote_api.ia.graphes.parent import (
 )
 from popote_api.ia.graphes.repondre import MAX_MODEL_CALLS, build_answer_branch, number_sources, turn_opening
 from popote_api.ia.manuel import load_manual
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data
@@ -914,6 +915,10 @@ class _ReadingCursor:
         return self.row
 
 
+async def _never_reduced(person: UUID, task: str, link: str) -> Reduced:
+    raise RuntimeError(f"{link} est évalué à son niveau : le mode réduit ne se lit pas")
+
+
 class _NoWrite:
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
         return BlockRef(id=str(UUID(int=7)), version=1)
@@ -1031,6 +1036,7 @@ class Answering:
             registry=self._registry,
             base=cast(Base, _Readings(given.readings())),
             blocks=_NoWrite(),
+            read_reduced=_never_reduced,
             clock=lambda: 0.0,
             prompt=self._prompt,
         )
