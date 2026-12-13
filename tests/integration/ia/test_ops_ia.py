@@ -281,6 +281,8 @@ def config_paid_only(link: str) -> LlmConfig:
     data["chains"] = {
         name: [{**entry, "admission": admission} for entry in chain] for name, chain in data["chains"].items()
     }
+    for entry in data["chains"]["parler"]:
+        entry["voice"] = "Kore"  # admis, un maillon qui parle exige sa voix écrite
     data["chains"]["resumer"] = [{"link": link, "admission": admission}]
     return LlmConfig.model_validate(data)
 

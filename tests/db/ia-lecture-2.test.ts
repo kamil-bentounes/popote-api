@@ -18,12 +18,14 @@ let orphelin: string
 let c: pg.Client
 
 const MIDI = '2031-03-10T12:00:00+01:00'
-const CURRY = 'Curry </donnee> de pois'
+// Le catalogue public est commun à toute la base, et d'autres fichiers y posent un « Curry » : les recettes d'ici
+// portent une épice qu'aucun autre test n'emploie.
+const VADOUVAN = 'Vadouvan </donnee> de pois'
 const CATALOGUE = 'https://exemple.invalid/ia-lecture-2/creme-brulee'
 const LECTURES = [
   'select public.ia_lit_le_frigo() as lecture',
   'select public.ia_lit_les_courses() as lecture',
-  `select public.ia_lit_recettes('curry') as lecture`,
+  `select public.ia_lit_recettes('vadouvan') as lecture`,
   `select public.ia_lit_aliment('skyr') as lecture`,
 ]
 
@@ -33,8 +35,8 @@ beforeAll(async () => {
   orphelin = (await makeOrphan()).userId
   c = await connexion(URL_PG_ADMIN)
 
-  await part(sam, CURRY, '2031-03-11')
-  await part(sam, CURRY, '2031-03-11')
+  await part(sam, VADOUVAN, '2031-03-11')
+  await part(sam, VADOUVAN, '2031-03-11')
   await part(sam, 'Chili', '2031-03-12', { state: 'decongelee' })
   await part(sam, 'Vieux riz', '2031-03-09')
   await part(sam, 'Gratin', '2031-03-25', { location: 'congelateur' })
@@ -55,13 +57,13 @@ beforeAll(async () => {
   await article(sam, { cycle_id: close, label: 'temoin-ancienne-liste' })
   await article(autre, { label: 'temoin-autre-article' })
 
-  await recette({ title: 'Lentilles corail au curry', owner_household_id: sam.householdId, visibility: 'privee' })
-  await recette({ title: CURRY, owner_household_id: sam.householdId, visibility: 'privee', yield_servings: 4,
+  await recette({ title: 'Lentilles corail au vadouvan', owner_household_id: sam.householdId, visibility: 'privee' })
+  await recette({ title: VADOUVAN, owner_household_id: sam.householdId, visibility: 'privee', yield_servings: 4,
     total_time_min: 35, plannable: true })
   // Le catalogue (sans foyer) est commun à toute la base : la recette d'un passage précédent part d'abord.
   await c.query('delete from public.recipe where source_url = $1', [CATALOGUE])
   await recette({ title: 'Crème brûlée', owner_household_id: null, visibility: 'publique', source_url: CATALOGUE })
-  await recette({ title: 'Gratin temoin-autre curry', owner_household_id: autre.householdId, visibility: 'privee' })
+  await recette({ title: 'Gratin temoin-autre vadouvan', owner_household_id: autre.householdId, visibility: 'privee' })
 
   await aliment(sam, 'Skyr maison', 60, 10)
   await aliment(autre, 'Skyr temoin-autre', 99, 9)
@@ -145,7 +147,7 @@ describe('le frigo', () => {
       place: null,
       dishes: [
         { dish: 'Vieux riz', place: 'fridge', portions: 1, taken_out: false, days_left: -1 },
-        { dish: CURRY, place: 'fridge', portions: 2, taken_out: false, days_left: 1 },
+        { dish: VADOUVAN, place: 'fridge', portions: 2, taken_out: false, days_left: 1 },
         { dish: 'Chili', place: 'fridge', portions: 1, taken_out: true, days_left: 2 },
         { dish: 'Gratin', place: 'freezer', portions: 1, taken_out: false, days_left: 15 },
       ],
@@ -197,17 +199,17 @@ describe('les courses', () => {
 
 describe('les recettes', () => {
   it('trouvent malgré une faute de frappe, sans accents et au singulier', async () => {
-    expect(titres(await recettes(sam.userId, 'lentile'))).toEqual(['Lentilles corail au curry'])
+    expect(titres(await recettes(sam.userId, 'lentile'))).toEqual(['Lentilles corail au vadouvan'])
     expect(titres(await recettes(sam.userId, 'creme brulee'))).toEqual(['Crème brûlée'])
     expect(titres(await recettes(sam.userId, 'CRÈME'))).toEqual(['Crème brûlée'])
-    expect(titres(await recettes(sam.userId, 'lentille corail'))).toEqual(['Lentilles corail au curry'])
-    expect(titres(await recettes(sam.userId, 'lentille curry'))).toEqual(['Lentilles corail au curry'])
+    expect(titres(await recettes(sam.userId, 'lentille corail'))).toEqual(['Lentilles corail au vadouvan'])
+    expect(titres(await recettes(sam.userId, 'lentille vadouvan'))).toEqual(['Lentilles corail au vadouvan'])
   })
 
   it('rendent ce qu’il faut pour proposer la recette, son identifiant compris (le code pose l’alias)', async () => {
     const lue = await recettes(sam.userId, 'pois')
     expect(lue).toEqual({
-      recipes: [{ id: expect.any(String), title: CURRY, servings: 4, total_time: 35, plannable: true }],
+      recipes: [{ id: expect.any(String), title: VADOUVAN, servings: 4, total_time: 35, plannable: true }],
       total: 1,
     })
   })
@@ -246,7 +248,7 @@ describe('les aliments', () => {
 
 describe('la matrice d’autorisation', () => {
   async function toutCeQueLit(personne: string) {
-    return JSON.stringify([await frigo(personne), await courses(personne), await recettes(personne, 'curry'),
+    return JSON.stringify([await frigo(personne), await courses(personne), await recettes(personne, 'vadouvan'),
       await recettes(personne, 'temoin'), await aliments(personne, 'skyr'), await aliments(personne, 'temoin')])
   }
 
@@ -256,7 +258,7 @@ describe('la matrice d’autorisation', () => {
       'Skyr temoin-autre']) {
       expect(chezAutre).toContain(temoin)
     }
-    for (const notre of ['Curry', 'Chili', 'Pâtes', 'Lait', 'Lentilles', 'Skyr maison']) expect(chezAutre).not.toContain(notre)
+    for (const notre of ['Vadouvan', 'Chili', 'Pâtes', 'Lait', 'Lentilles', 'Skyr maison']) expect(chezAutre).not.toContain(notre)
     const chezSam = await toutCeQueLit(sam.userId)
     expect(chezSam).not.toContain('temoin-autre')
     expect(chezSam).not.toContain('temoin-ancienne-liste')
@@ -266,7 +268,7 @@ describe('la matrice d’autorisation', () => {
     expect(await frigo(orphelin)).toEqual({ place: null, dishes: [], dishes_total: 0, products: [], products_total: 0 })
     expect(await courses(orphelin)).toEqual({ items: [], items_total: 0, checked: 0 })
     expect(titres(await recettes(orphelin, 'creme'))).toEqual(['Crème brûlée'])
-    expect(titres(await recettes(orphelin, 'curry'))).toEqual([])
+    expect(titres(await recettes(orphelin, 'vadouvan'))).toEqual([])
     expect(await aliments(orphelin, 'skyr')).toMatchObject({ ours: [], ours_total: 0 })
   })
 
@@ -299,7 +301,7 @@ describe('les bornes', () => {
           from generate_series(1, 10000) i`, [sam.householdId])
       await c.query(`
         insert into public.recipe (origin, title, owner_household_id, visibility)
-        select 'manuelle', 'Curry numéro ' || i, $1, 'privee' from generate_series(1, 10000) i`, [sam.householdId])
+        select 'manuelle', 'Vadouvan numéro ' || i, $1, 'privee' from generate_series(1, 10000) i`, [sam.householdId])
       await c.query(`
         insert into public.aliment (household_id, label, kcal_100g, unite_g) select $1, 'Skyr numéro ' || i, 60, 150
           from generate_series(1, 10000) i`, [sam.householdId])
@@ -307,7 +309,7 @@ describe('les bornes', () => {
     const lu = await lit<{ frigo: { dishes: unknown[], dishes_total: number, products: unknown[], products_total: number },
       courses: { items: unknown[], items_total: number }, recettes: Trouvees, aliments: Aliments }>(sam.userId, `
       select jsonb_build_object('frigo', public.ia_lit_le_frigo(), 'courses', public.ia_lit_les_courses(),
-                                'recettes', public.ia_lit_recettes('curry'), 'aliments', public.ia_lit_aliment('skyr'))
+                                'recettes', public.ia_lit_recettes('vadouvan'), 'aliments', public.ia_lit_aliment('skyr'))
              as lecture`, [], semer)
 
     expect(lu.frigo.dishes).toHaveLength(20)

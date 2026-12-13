@@ -1,10 +1,13 @@
-"""Les routes des habitudes de la personne : `GET` et `POST /me/habits` (plan « Aujourd'hui », P6, A10c).
+"""Les routes des habitudes de la personne : `GET` et `POST /me/habits` (plan « Aujourd'hui », P6, A10c),
+`PATCH` et `DELETE /me/habits/{habit_id}` (plan « Foyer et réglages », G10b).
 
 `public.enregistre_une_habitude` (0241) a ses propres tests (`tests/db/habitudes.test.ts`) ; ici, la
 traduction de ses statuts en réponses, les bornes que la route refuse d'abord, et la liste : de la personne
-seule, la plus récente d'abord, chaque ligne disant si son aliment est encore celui de l'instantané.
+seule, la plus récente d'abord, chaque ligne disant si son aliment est encore celui de l'instantané. Corriger
+et supprimer (0304) : la version, la personne seule, les lignes jugées comme à l'enregistrement.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -14,6 +17,8 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
+from _connexions import DSN_API, connecte
+from _course import attend_un_verrou
 from _fabrique import Fabrique
 
 from popote_api.infra.db import Base
@@ -49,6 +54,33 @@ class Foyer:
 
     async def liste(self, personne: UUID, params: dict[str, Any] | None = None) -> httpx.Response:
         return await self.client.get(HABITUDES, params=params, headers=self._en_tetes(personne, None))
+
+    async def corrige(
+        self, personne: UUID, habitude: object, corps: object, *, version: int | None, cle: str | None = None
+    ) -> httpx.Response:
+        return await self.client.patch(
+            f"{HABITUDES}/{habitude}",
+            json=corps,
+            headers=self._en_tetes(personne, cle or str(uuid4())) | _si_la_version(version),
+        )
+
+    async def supprime(self, personne: UUID, habitude: object, *, version: int | None) -> httpx.Response:
+        return await self.client.delete(
+            f"{HABITUDES}/{habitude}", headers=self._en_tetes(personne, None) | _si_la_version(version)
+        )
+
+    def nom_et_version(self, habitude: object) -> tuple[Any, ...] | None:
+        """Ce que la base garde de l'habitude ; rien quand elle n'existe plus."""
+        return self.fabrique.admin.execute(
+            "select name, version from public.habit where id = %s", (habitude,)
+        ).fetchone()
+
+    def lignes(self, habitude: object) -> list[tuple[Any, ...]]:
+        return self.fabrique.admin.execute(
+            "select food_id, usual_quantity::int from public.habit_item where habit_id = %s"
+            " order by position",
+            (habitude,),
+        ).fetchall()
 
     def aliment(self, label: str, kcal: float, unite: str, unite_g: float, foyer: UUID | None = None) -> UUID:
         ligne = self.fabrique.admin.execute(
@@ -93,6 +125,10 @@ async def foyer(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique)
         yield habitudes
 
 
+def _si_la_version(version: int | None) -> dict[str, str]:
+    return {} if version is None else {"If-Match": f'"v{version}"'}
+
+
 def du_probleme(reponse: httpx.Response) -> dict[str, Any]:
     return {champ: reponse.json()[champ] for champ in CHAMPS_DU_PROBLEME}
 
@@ -134,6 +170,7 @@ async def test_mon_dessert_s_enregistre_avec_l_unite_et_le_pas_de_chaque_aliment
             },
         ],
         "last_used_at": None,
+        "version": 1,
     }
 
 
@@ -448,3 +485,349 @@ async def test_une_ligne_n_est_disponible_que_si_l_unite_de_l_aliment_n_a_pas_ch
         2,
     )
     assert ligne["available"] is disponible
+
+
+# ── Corriger et supprimer ────────────────────────────────────────────────────
+
+
+async def _enregistree(foyer: Foyer, **remplace: Any) -> str:
+    corps = foyer.dessert(**remplace)
+    assert (await foyer.enregistre(foyer.sam, corps)).status_code == 201
+    return str(corps["id"])
+
+
+async def test_corriger_le_nom_et_les_lignes_rend_l_habitude_a_jour_et_sa_nouvelle_version(
+    foyer: Foyer,
+) -> None:
+    habitude = await _enregistree(foyer)
+
+    reponse = await foyer.corrige(
+        foyer.sam,
+        habitude,
+        {"name": "  Mon goûter ", "items": [{"food_id": str(foyer.granola), "usual_quantity": 30}]},
+        version=1,
+    )
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.headers["etag"] == '"v2"'
+    assert reponse.json() == {
+        "id": habitude,
+        "name": "Mon goûter",
+        "items": [
+            {
+                "food_id": str(foyer.granola),
+                "name": "Granola",
+                "unit": "g",
+                "step": 5,
+                "usual_quantity": 30,
+                "available": True,
+            }
+        ],
+        "last_used_at": None,
+        "version": 2,
+    }
+    assert (await foyer.liste(foyer.sam)).json()["items"] == [reponse.json()]
+
+
+async def test_le_nom_seul_garde_les_lignes_telles_qu_enregistrees(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    foyer.fabrique.admin.execute(
+        "update public.aliment set unite = 'bol', unite_g = 125 where id = %s", (foyer.fromage_blanc,)
+    )
+
+    reponse = await foyer.corrige(foyer.sam, habitude, {"name": "Mon dessert du soir"}, version=1)
+
+    ligne = reponse.json()["items"][0]
+    assert (ligne["unit"], ligne["usual_quantity"], ligne["available"]) == ("pot", 2, False)
+    assert reponse.json()["version"] == 2
+
+
+async def test_des_lignes_corrigees_reprennent_l_aliment_tel_qu_il_est(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    foyer.fabrique.admin.execute(
+        "update public.aliment set label = 'Skyr', unite = 'bol', unite_g = 125 where id = %s",
+        (foyer.fromage_blanc,),
+    )
+
+    reponse = await foyer.corrige(
+        foyer.sam,
+        habitude,
+        {"items": [{"food_id": str(foyer.fromage_blanc), "usual_quantity": 1}]},
+        version=1,
+    )
+
+    [ligne] = reponse.json()["items"]
+    assert (ligne["name"], ligne["unit"], ligne["usual_quantity"], ligne["available"]) == (
+        "Skyr",
+        "bol",
+        1,
+        True,
+    )
+    assert reponse.json()["name"] == "Mon dessert"
+
+
+async def test_un_corps_vide_ou_qui_ne_change_rien_garde_la_version(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    memes_lignes = foyer.dessert()["items"]
+
+    vide = await foyer.corrige(foyer.sam, habitude, {}, version=1)
+    identique = await foyer.corrige(
+        foyer.sam, habitude, {"name": "Mon dessert", "items": memes_lignes}, version=1
+    )
+    casse = await foyer.corrige(foyer.sam, habitude, {"name": "MON DESSERT"}, version=1)
+
+    assert (vide.status_code, vide.headers["etag"], vide.json()["version"]) == (200, '"v1"', 1)
+    assert (identique.status_code, identique.json()["version"]) == (200, 1)
+    # Son propre nom, autrement écrit : un changement, jamais un conflit avec elle-même.
+    assert (casse.status_code, casse.json()["name"], casse.json()["version"]) == (200, "MON DESSERT", 2)
+
+
+async def test_reprendre_l_habitude_pour_un_repas_ne_change_pas_sa_version(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    # L'écriture même de `public.note_un_repas` (0241) quand un repas reprend l'habitude.
+    foyer.fabrique.admin.execute(
+        "update public.habit set times_used = times_used + 1, last_used_at = now() where id = %s", (habitude,)
+    )
+
+    corrigee = await foyer.corrige(foyer.sam, habitude, {"name": "Mon goûter"}, version=1)
+    supprimee = await foyer.supprime(foyer.sam, habitude, version=2)
+
+    assert corrigee.status_code == 200, corrigee.text
+    assert supprimee.status_code == 204
+
+
+async def test_une_version_perimee_rend_412_et_l_habitude_a_jour_sans_rien_ecrire(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    a_jour = (await foyer.corrige(foyer.sam, habitude, {"name": "Mon goûter"}, version=1)).json()
+
+    corrigee = await foyer.corrige(foyer.sam, habitude, {"name": "Mon encas"}, version=1)
+    supprimee = await foyer.supprime(foyer.sam, habitude, version=1)
+
+    for reponse in (corrigee, supprimee):
+        assert (reponse.status_code, reponse.json()["code"]) == (412, "precondition_echouee")
+        assert reponse.headers["etag"] == '"v2"'
+        assert reponse.json()["current"] == a_jour
+    assert foyer.nom_et_version(habitude) == ("Mon goûter", 2)
+    assert foyer.lignes(habitude) == [(foyer.fromage_blanc, 2), (foyer.granola, 40)]
+
+
+@pytest.mark.parametrize("ecriture", ["corrige", "supprime"])
+async def test_sans_if_match_rend_428_sans_rien_ecrire(foyer: Foyer, ecriture: str) -> None:
+    habitude = await _enregistree(foyer)
+
+    if ecriture == "corrige":
+        reponse = await foyer.corrige(foyer.sam, habitude, {"name": "Mon goûter"}, version=None)
+    else:
+        reponse = await foyer.supprime(foyer.sam, habitude, version=None)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (428, "precondition_requise")
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+@pytest.mark.parametrize("ecriture", ["corrige", "supprime"])
+@pytest.mark.parametrize("qui", ["lea", "eve"])
+async def test_l_habitude_d_un_autre_rend_le_meme_404_qu_une_inconnue(
+    foyer: Foyer, ecriture: str, qui: str
+) -> None:
+    habitude = await _enregistree(foyer)
+    personne = getattr(foyer, qui)
+
+    async def ecrit(cible: object) -> httpx.Response:
+        if ecriture == "corrige":
+            return await foyer.corrige(personne, cible, {"name": "Le goûter de Léa"}, version=1)
+        return await foyer.supprime(personne, cible, version=1)
+
+    d_un_autre, inconnue = await ecrit(habitude), await ecrit(uuid4())
+
+    assert (d_un_autre.status_code, d_un_autre.json()["code"]) == (404, "habitude_introuvable")
+    assert du_probleme(d_un_autre) == du_probleme(inconnue)
+    assert d_un_autre.json().keys() == inconnue.json().keys()
+    assert "dessert" not in d_un_autre.text.casefold()
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+@pytest.mark.parametrize("ecriture", ["corrige", "supprime"])
+async def test_sans_foyer_rien_ne_se_corrige_ni_ne_se_supprime(foyer: Foyer, ecriture: str) -> None:
+    sans_foyer = foyer.fabrique.compte()
+
+    if ecriture == "corrige":
+        reponse = await foyer.corrige(sans_foyer, uuid4(), {"name": "Mon goûter"}, version=1)
+    else:
+        reponse = await foyer.supprime(sans_foyer, uuid4(), version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (403, "aucun_foyer")
+
+
+async def test_un_nom_pris_par_une_autre_de_mes_habitudes_rend_409_avec_elle(foyer: Foyer) -> None:
+    gouter = (await foyer.enregistre(foyer.sam, foyer.dessert(name="Goûter"))).json()
+    habitude = await _enregistree(foyer)
+
+    reponse = await foyer.corrige(foyer.sam, habitude, {"name": " goûter "}, version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "habitude_existe")
+    assert reponse.json()["habit"] == gouter
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+async def test_un_nom_pris_pendant_la_correction_rend_409_avec_l_habitude_qui_l_a_pris(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    gouter = uuid4()
+
+    def enregistre_le_gouter_sans_valider(a: Any) -> None:
+        a.execute("set local role authenticated")
+        a.execute(
+            "select set_config('request.jwt.claims', %s, true)",
+            (f'{{"sub": "{foyer.sam}", "role": "authenticated"}}',),
+        )
+        a.execute(
+            "select public.enregistre_une_habitude(%s, 'Goûter', %s, %s)", (gouter, [foyer.granola], [30])
+        )
+
+    # `enregistre_une_habitude` ne prend pas le verrou de la personne : la correction bute sur l'index unique.
+    with connecte(DSN_API) as a:
+        enregistre_le_gouter_sans_valider(a)
+        correction = asyncio.create_task(foyer.corrige(foyer.sam, habitude, {"name": "goûter"}, version=1))
+        try:
+            await attend_un_verrou(foyer.fabrique.admin, "corrige_une_habitude", a.info.backend_pid)
+        except BaseException:
+            a.rollback()
+            await asyncio.gather(correction, return_exceptions=True)
+            raise
+        a.commit()
+        reponse = await correction
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "habitude_existe")
+    assert reponse.json()["habit"]["id"] == str(gouter)
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+async def test_un_aliment_d_un_autre_foyer_dans_la_correction_est_pointe(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    ailleurs = foyer.aliment("Granola d'Ève", 400, "g", 1, foyer.fabrique.foyer())
+    lignes = [
+        {"food_id": str(foyer.granola), "usual_quantity": 40},
+        {"food_id": str(ailleurs), "usual_quantity": 40},
+    ]
+
+    reponse = await foyer.corrige(foyer.sam, habitude, {"items": lignes}, version=1)
+
+    assert pointeurs(reponse) == ["/items/1/food_id"]
+    assert "Ève" not in reponse.text
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+async def test_une_quantite_hors_du_domaine_de_l_aliment_est_pointee_dans_la_correction(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+
+    reponse = await foyer.corrige(
+        foyer.sam, habitude, {"items": [{"food_id": str(foyer.granola), "usual_quantity": 42}]}, version=1
+    )
+
+    assert pointeurs(reponse) == ["/items/0/usual_quantity"]
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+async def test_plus_de_10_000_kcal_dans_la_correction_est_pointe_sur_les_lignes(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    huile = foyer.aliment("Huile", 900, "g", 1)
+
+    reponse = await foyer.corrige(
+        foyer.sam, habitude, {"items": [{"food_id": str(huile), "usual_quantity": 200}] * 6}, version=1
+    )
+
+    assert pointeurs(reponse) == ["/items"]
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+@pytest.mark.parametrize(
+    ("corps", "pointeur"),
+    [
+        ({"name": None}, "/name"),
+        ({"name": " "}, "/name"),
+        ({"name": "\u0000\u0007"}, "/name"),
+        ({"name": "x" * 81}, "/name"),
+        ({"items": None}, "/items"),
+        ({"items": []}, "/items"),
+        ({"items": [{"food_id": str(uuid4()), "usual_quantity": 2}] * 7}, "/items"),
+        ({"items": [{"food_id": str(uuid4()), "usual_quantity": 0}]}, "/items/0/usual_quantity"),
+        ({"items": [{"food_id": str(uuid4()), "usual_quantity": "2"}]}, "/items/0/usual_quantity"),
+        ({"items": [{"food_id": str(uuid4())}]}, "/items/0/usual_quantity"),
+        ({"id": str(uuid4())}, "/id"),
+        ({"times_used": 3}, "/times_used"),
+    ],
+    ids=[
+        "nom-nul",
+        "nom-blanc",
+        "nom-de-controle",
+        "nom-trop-long",
+        "lignes-nulles",
+        "sans-ligne",
+        "sept-lignes",
+        "quantite-nulle",
+        "quantite-en-texte",
+        "quantite-absente",
+        "id",
+        "champ-du-serveur",
+    ],
+)
+async def test_une_correction_hors_contrat_rend_422_pointe_sans_rien_ecrire(
+    foyer: Foyer, corps: dict[str, Any], pointeur: str
+) -> None:
+    habitude = await _enregistree(foyer)
+
+    reponse = await foyer.corrige(foyer.sam, habitude, corps, version=1)
+
+    assert pointeur in pointeurs(reponse)
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+async def test_sans_cle_d_idempotence_rien_n_est_corrige(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+
+    reponse = await foyer.client.patch(
+        f"{HABITUDES}/{habitude}",
+        json={"name": "Mon goûter"},
+        headers=cookie(foyer.fabrique.session(foyer.sam)) | ECRITURE | {"If-Match": '"v1"'},
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (400, "cle_idempotence_manquante")
+    assert foyer.nom_et_version(habitude) == ("Mon dessert", 1)
+
+
+async def test_la_meme_cle_rejoue_la_correction_au_lieu_d_un_412(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+
+    premiere = await foyer.corrige(foyer.sam, habitude, {"name": "Mon goûter"}, version=1, cle="appui")
+    rejouee = await foyer.corrige(foyer.sam, habitude, {"name": "Mon goûter"}, version=1, cle="appui")
+
+    assert (rejouee.status_code, rejouee.json()) == (200, premiere.json())
+    assert foyer.nom_et_version(habitude) == ("Mon goûter", 2)
+
+
+async def test_deux_corrections_de_la_meme_version_ensemble_n_en_ecrivent_qu_une(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+
+    reponses = await asyncio.gather(
+        foyer.corrige(foyer.sam, habitude, {"name": "Mon goûter"}, version=1),
+        foyer.corrige(foyer.sam, habitude, {"name": "Mon encas"}, version=1),
+    )
+
+    assert sorted(r.status_code for r in reponses) == [200, 412]
+    gagnante = next(r for r in reponses if r.status_code == 200)
+    assert foyer.nom_et_version(habitude) == (gagnante.json()["name"], 2)
+    assert next(r for r in reponses if r.status_code == 412).json()["current"] == gagnante.json()
+
+
+async def test_une_habitude_supprimee_ne_se_lit_plus_et_ne_se_supprime_pas_deux_fois(foyer: Foyer) -> None:
+    habitude = await _enregistree(foyer)
+    gardee = await _enregistree(foyer, name="Goûter")
+    chez_lea = (await foyer.enregistre(foyer.lea, foyer.dessert())).json()["id"]
+
+    reponse = await foyer.supprime(foyer.sam, habitude, version=1)
+    encore = await foyer.supprime(foyer.sam, habitude, version=1)
+
+    assert (reponse.status_code, reponse.content) == (204, b"")
+    assert (foyer.nom_et_version(habitude), foyer.lignes(habitude)) == (None, [])
+    assert [h["id"] for h in (await foyer.liste(foyer.sam)).json()["items"]] == [gardee]
+    assert [h["id"] for h in (await foyer.liste(foyer.lea)).json()["items"]] == [chez_lea]
+    assert (encore.status_code, encore.json()["code"]) == (404, "habitude_introuvable")
