@@ -276,3 +276,15 @@ durée, une température hors borne) ; ce qui ne tiendrait qu'en tronquant rend
 `422 recette_trop_grande`. Toute lecture arrêtée, quota épuisé ou délai de la
 requête compris, écrit le brouillon `failed` avec sa raison : la même demande le
 relit aussitôt, sans attendre la fin du bail. Le texte source n'est pas gardé.
+
+Des photos (1 à 3 pages d'une même recette) passent par leur propre route,
+`POST /api/v1/recipe-photo-readings`, un formulaire `id` et `photo` lu par flux
+(`infra/photos.py`) puis la même suite, avec `source: photo`. Le serveur ne lit
+pas ce qu'une photo écrit : le nœud `cuisiner_lire_photo` (tâche
+`lire_recette_photo`) recopie titre, parts, ingrédients et étapes dans un schéma
+fermé (`CopiedRecipe`, sans outil, un champ de trop est refusé), et les parts ne
+sont « écrites » que si les mots recopiés portent leur nombre. La garantie des
+pointeurs ne vaut donc pas ici : un texte injecté sur la photo peut être recopié,
+et seule la relecture du brouillon par la personne l'arrête. Les photos ne sont
+gardées nulle part ; leur lecture l'est 10 minutes pour le foyer (cache de
+résultats sur l'empreinte des JPEG ré-encodés).

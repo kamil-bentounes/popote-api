@@ -147,6 +147,7 @@ def test_le_palier_gratuit_attend_la_decision_datee(configuration: LlmConfig) ->
 def test_les_noeuds_des_plans_voisins_gardent_leur_nom(configuration: LlmConfig) -> None:
     assert configuration.nodes == {
         "cuisiner_lire": "lire_recette_texte",
+        "cuisiner_lire_photo": "lire_recette_photo",
         "cuisiner_inventer": "inventer",
         "cuisiner_filtres": "extraire_filtres",
         "cuisiner_ticket": "lire_ticket",

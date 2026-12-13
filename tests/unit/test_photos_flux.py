@@ -32,7 +32,7 @@ BOUNDARY = "frontiere-de-sam"
 FORM_TYPE = f"multipart/form-data; boundary={BOUNDARY}"
 DRAFT_ID = "5d0c1f9e-3b8a-4f43-9a51-2f1f3c7d8e01"
 TEXT_FIELDS = frozenset({"id"})
-PATH = "/api/v1/recipe-readings"
+PATH = "/api/v1/recipe-photo-readings"
 
 
 def jpeg(colour: str = "orange") -> bytes:

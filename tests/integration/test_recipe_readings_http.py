@@ -1,5 +1,6 @@
-"""`POST /api/v1/recipe-readings` de bout en bout (spec Cuisiner § 8.2, § 8.6) : le modèle et la page sont
-simulés, la base, les référentiels, le quota et le brouillon sont réels.
+"""`POST /api/v1/recipe-readings` et `POST /api/v1/recipe-photo-readings` de bout en bout (spec Cuisiner
+§ 8.2, § 8.6) : le modèle et la page sont simulés, la base, les référentiels, le quota et le brouillon sont
+réels.
 
 Recettes et pages inventées.
 """
@@ -9,6 +10,7 @@ import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,11 +19,13 @@ import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 from fastapi import FastAPI
+from PIL import Image
 
 from popote_api.domain.recipes.reading import Failure, Written
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.db import Base
 from popote_api.infra.link_reading import LinkRefused, Page, Reason
+from popote_api.infra.photos import PreparedPhoto
 
 pytestmark = pytest.mark.integration
 
@@ -53,6 +57,22 @@ class FakeReader:
         self.calls.append(
             {"text": text, "household": household_id, "person": person_id, "names": member_names}
         )
+        return self._outcome()
+
+    async def read_photos(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> Written | Failure | Unavailable:
+        self.calls.append(
+            {"photos": photos, "household": household_id, "person": person_id, "names": member_names}
+        )
+        return self._outcome()
+
+    def _outcome(self) -> Written | Failure | Unavailable:
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
@@ -455,3 +475,180 @@ async def test_nothing_of_the_source_is_kept(reading: Reading, fabrique: Fabriqu
     row = fabrique.admin.execute("select content from public.recipe_draft where id = %s", (draft,)).fetchone()
     assert row is not None
     assert "note privée" not in json.dumps(row[0])
+
+
+# ── Des photos (R8c) ─────────────────────────────────────────────────────────
+
+PHOTOS_PATH = "/api/v1/recipe-photo-readings"
+
+
+def _image(colour: str, image_format: str = "JPEG") -> bytes:
+    output = BytesIO()
+    Image.new("RGB", (64, 48), colour).save(output, format=image_format)
+    return output.getvalue()
+
+
+async def _post_photos(
+    reading: Reading, member: Member, fields: dict[str, str], *photos: bytes
+) -> httpx.Response:
+    # Les champs en parties sans nom de fichier : sans photo, `data=` seul partirait en urlencoded.
+    parts = [(name, (None, value)) for name, value in fields.items()]
+    parts += [("photo", (f"page-{rank}.jpg", photo, "image/jpeg")) for rank, photo in enumerate(photos)]
+    return await reading.client.post(PHOTOS_PATH, files=parts, headers=member.headers | WRITE)
+
+
+def _stored_objects(fabrique: Fabrique) -> int:
+    row = fabrique.admin.execute("select count(*) from storage.objects").fetchone()
+    assert row is not None
+    return int(row[0])  # type: ignore[call-overload]
+
+
+async def test_photos_become_a_ready_draft_and_count_one_reading(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+
+    response = await _post_photos(reading, sam, {"id": str(draft)}, _image("orange"), _image("white", "PNG"))
+
+    assert response.status_code == 201, response.text
+    assert response.json() == {"draft_id": str(draft)}
+    [call] = reading.reader.calls
+    assert (call["household"], call["person"]) == (sam.household, sam.person)
+    assert [photo.jpeg[:2] for photo in call["photos"]] == [b"\xff\xd8", b"\xff\xd8"]
+    read = await _draft(reading, sam, draft)
+    assert (read["state"], read["source"], read["title"], read["servings_origin"]) == (
+        "ready",
+        "photo",
+        "Gâteau de Sam",
+        "written",
+    )
+    assert _used(fabrique, sam) == 1
+
+
+async def test_photos_without_servings_ask_for_them_first(reading: Reading, fabrique: Fabrique) -> None:
+    """Critère 5 : les parts sont supposées, leur question vient en tête, les valeurs attendent la réponse."""
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.reader.outcome = Written("Gâteau de Sam", None, False, CAKE.lines, CAKE.steps)
+
+    response = await _post_photos(reading, sam, {"id": str(draft)}, _image("orange"))
+
+    assert response.status_code == 201, response.text
+    read = await _draft(reading, sam, draft)
+    assert (read["servings"], read["servings_origin"], read["values"]) == (None, "assumed", None)
+    assert read["values_unknown"]["reason"] == "no_servings"
+    assert read["questions"][0]["kind"] == "servings"
+
+
+async def test_the_same_photos_again_return_the_draft_without_reading_twice(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    await _post_photos(reading, sam, {"id": str(draft)}, _image("orange"))
+
+    again = await _post_photos(reading, sam, {"id": str(draft)}, _image("orange"))
+
+    assert (again.status_code, again.json()) == (200, {"draft_id": str(draft)})
+    assert len(reading.reader.calls) == 1
+    assert _used(fabrique, sam) == 1
+
+
+async def test_an_unavailable_model_leaves_the_photo_draft_failed_without_counting(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.reader.outcome = Unavailable("lire_recette_photo", UnavailableReason.OUTAGE, None)
+
+    response = await _post_photos(reading, sam, {"id": str(draft)}, _image("orange"))
+
+    assert response.status_code == 503, response.text
+    assert response.json()["code"] == "assistant_indisponible"
+    assert _used(fabrique, sam) == 0
+    assert (await _draft(reading, sam, draft))["reason"] == "unavailable"
+
+
+@pytest.mark.parametrize(
+    ("fields", "photos", "code"),
+    [
+        ({}, 1, "donnees_invalides"),
+        ({"id": "pas-un-identifiant"}, 1, "donnees_invalides"),
+        ({"id": str(UUID(int=7))}, 0, "donnees_invalides"),
+        ({"id": str(UUID(int=7))}, 4, "photos_trop_nombreuses"),
+    ],
+    ids=["sans-id", "id-invalide", "sans-photo", "quatre-photos"],
+)
+async def test_a_form_that_cannot_be_read_opens_no_draft(
+    reading: Reading, fabrique: Fabrique, fields: dict[str, str], photos: int, code: str
+) -> None:
+    sam = _member(fabrique)
+
+    response = await _post_photos(reading, sam, fields, *(_image("orange") for _ in range(photos)))
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == code
+    assert reading.reader.calls == []
+    row = fabrique.admin.execute(
+        "select count(*) from public.recipe_draft where person_id = %s", (sam.person,)
+    ).fetchone()
+    assert row == (0,)
+
+
+async def test_a_missing_identifier_is_pointed_at(reading: Reading, fabrique: Fabrique) -> None:
+    response = await _post_photos(reading, _member(fabrique), {}, _image("orange"))
+
+    assert [error["pointer"] for error in response.json()["errors"]] == ["/id"]
+
+
+async def test_without_a_model_photos_are_refused_before_opening_a_draft(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.app.state.recipe_reader = None
+
+    response = await _post_photos(reading, sam, {"id": str(draft)}, _image("orange"))
+
+    assert response.status_code == 503, response.text
+    missing = await reading.client.get(f"/api/v1/recipe-drafts/{draft}", headers=sam.headers)
+    assert missing.status_code == 404
+
+
+async def test_photos_are_kept_nowhere(reading: Reading, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    objects_before = _stored_objects(fabrique)
+    photo = _image("orange")
+
+    response = await _post_photos(reading, sam, {"id": str(draft)}, photo)
+
+    assert response.status_code == 201, response.text
+    assert _stored_objects(fabrique) == objects_before
+    row = fabrique.admin.execute("select content from public.recipe_draft where id = %s", (draft,)).fetchone()
+    assert row is not None
+    assert photo.hex() not in json.dumps(row[0])
+
+
+async def test_a_photo_form_sent_to_the_text_reading_is_refused(reading: Reading, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+
+    response = await reading.client.post(
+        "/api/v1/recipe-readings",
+        data={"id": str(uuid4())},
+        files=[("photo", ("page.jpg", _image("orange"), "image/jpeg"))],
+        headers=sam.headers | WRITE,
+    )
+
+    assert response.status_code == 415, response.text
+    assert reading.reader.calls == []
+
+
+async def test_json_sent_to_the_photo_reading_is_refused(reading: Reading, fabrique: Fabrique) -> None:
+    sam = _member(fabrique)
+
+    response = await reading.client.post(PHOTOS_PATH, json=_text(uuid4()), headers=sam.headers | WRITE)
+
+    assert response.status_code == 415, response.text
+    assert reading.reader.calls == []

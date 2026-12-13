@@ -265,7 +265,7 @@ async def test_une_ecriture_sans_corps_ni_type_passe(methode: str) -> None:
     assert r.status_code == 200
 
 
-PHOTO_PATHS = ["/api/v1/recipe-readings", "/api/v1/receipt-readings"]
+PHOTO_PATHS = ["/api/v1/receipt-readings"]
 NEAR_MISSES = [
     "/api/v1/recipe-readings/",
     "/api/v1/recipe-readings/abc",
@@ -300,6 +300,14 @@ async def test_a_photo_path_still_refuses_any_other_type(type_media: str) -> Non
 async def test_a_multipart_form_is_refused_outside_the_photo_paths(path: str) -> None:
     r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers=FORM)
     assert r.status_code == 415
+
+
+async def test_a_text_reading_is_json_only_and_keeps_one_mebibyte() -> None:
+    """Ses photos ont leur propre chemin, `/recipe-photo-readings`."""
+    path = "/api/v1/recipe-readings"
+    form = await client(TypeJson(lit_tout)).post(path, content=b"x", headers=FORM)
+    large = await client(TailleMax(lit_tout)).post(path, content=b"x" * (TAILLE_MAX_OCTETS + 1), headers=JSON)
+    assert (form.status_code, large.status_code) == (415, 413)
 
 
 @pytest.mark.parametrize("path", PHOTO_PATHS)
@@ -356,33 +364,48 @@ async def test_the_dictation_path_keeps_one_mebibyte() -> None:
 
 
 LABELS = "/api/v1/assistant/etiquettes"
+RECIPE_PHOTOS = "/api/v1/recipe-photo-readings"
+FORM_ONLY_PATHS = [LABELS, RECIPE_PHOTOS]
 
 
+@pytest.mark.parametrize("path", FORM_ONLY_PATHS)
 @pytest.mark.parametrize("type_media", ["multipart/form-data; boundary=x", "Multipart/Form-Data; boundary=x"])
-async def test_the_label_path_takes_a_photo_form(type_media: str) -> None:
-    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"x", headers={"Content-Type": type_media})
+async def test_a_form_only_path_takes_a_photo_form(path: str, type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers={"Content-Type": type_media})
     assert r.status_code == 200
 
 
+@pytest.mark.parametrize("path", FORM_ONLY_PATHS)
 @pytest.mark.parametrize("type_media", ["application/json", "image/jpeg", "multipart/mixed; boundary=x"])
-async def test_the_label_path_refuses_anything_but_a_photo_form(type_media: str) -> None:
-    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"{}", headers={"Content-Type": type_media})
+async def test_a_form_only_path_refuses_anything_but_a_photo_form(path: str, type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"{}", headers={"Content-Type": type_media})
     assert (r.status_code, r.json()["detail"]) == (
         415,
         "Le corps doit être un formulaire de photos (multipart/form-data).",
     )
 
 
-@pytest.mark.parametrize("path", [f"{LABELS}/", f"{LABELS}x", "/api/v1/assistant"])
-async def test_a_photo_form_is_refused_beside_the_label_path(path: str) -> None:
+@pytest.mark.parametrize(
+    "path",
+    [
+        f"{LABELS}/",
+        f"{LABELS}x",
+        "/api/v1/assistant",
+        f"{RECIPE_PHOTOS}/",
+        f"{RECIPE_PHOTOS}x",
+        "/api/v1/recipe-photo",
+    ],
+)
+async def test_a_photo_form_is_refused_beside_the_form_only_paths(path: str) -> None:
     r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers=FORM)
     assert r.status_code == 415
 
 
-async def test_the_label_path_takes_eight_mebibytes() -> None:
+@pytest.mark.parametrize("path", FORM_ONLY_PATHS)
+async def test_a_form_only_path_takes_eight_mebibytes(path: str) -> None:
     app = TailleMax(lit_tout)
-    exact = await client(app).post(LABELS, content=b"x" * PHOTO_BODY_MAX_BYTES, headers=FORM)
-    over = await client(app).post(LABELS, content=b"x" * (PHOTO_BODY_MAX_BYTES + 1), headers=FORM)
+    exact = await client(app).post(path, content=b"x" * PHOTO_BODY_MAX_BYTES, headers=FORM)
+    over = await client(app).post(path, content=b"x" * (PHOTO_BODY_MAX_BYTES + 1), headers=FORM)
     assert (exact.status_code, over.status_code) == (200, 413)
 
 
@@ -513,6 +536,7 @@ async def test_un_delai_apres_le_debut_de_la_reponse_est_journalise_sans_nouvell
 
 LONG_READING_PATHS = [
     "/api/v1/recipe-readings",
+    "/api/v1/recipe-photo-readings",
     "/api/v1/receipt-readings",
     "/api/v1/recipe-inventions",
     "/api/v1/recipe-drafts/5d0c1f9e-3b8a-4f43-9a51-2f1f3c7d8e01/adjustments",

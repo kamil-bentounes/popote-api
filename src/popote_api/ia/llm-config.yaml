@@ -502,6 +502,7 @@ chains:
 # Les noms de nœuds des plans d'API voisins ne changent pas.
 nodes:
   cuisiner_lire: lire_recette_texte
+  cuisiner_lire_photo: lire_recette_photo
   cuisiner_inventer: inventer
   cuisiner_filtres: extraire_filtres
   cuisiner_ticket: lire_ticket

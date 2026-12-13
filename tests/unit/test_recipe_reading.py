@@ -23,6 +23,7 @@ from popote_api.domain.recipes.reading import (
     segments,
     written_by_model,
     written_by_pointers,
+    written_by_transcription,
     written_by_web_recipe,
 )
 from popote_api.domain.recipes.step_reading import DurationRow, StepReader
@@ -254,6 +255,38 @@ def test_une_recette_publiee_sans_titre_ni_parts_en_reste_sans() -> None:
     )
 
     written = written_by_web_recipe(recipe)
+
+    assert (written.title, written.servings, written.servings_written) == (None, None, False)
+
+
+def test_une_photo_recopiee_garde_ses_textes_nettoyes_et_ses_parts_ecrites() -> None:
+    written = written_by_transcription(
+        " Tarte\taux pommes ",
+        6,
+        "Pour six gourmands",
+        ["1 pâte\nbrisée", " ", "3 pommes"],
+        ["Cuire\x0b 30 minutes.", ""],
+    )
+
+    assert written == Written(
+        title="Tarte aux pommes",
+        servings=6,
+        servings_written=True,
+        lines=("1 pâte brisée", "3 pommes"),
+        steps=("Cuire 30 minutes.",),
+    )
+
+
+@pytest.mark.parametrize("servings_words", [None, "", "Pour 4 personnes", "Pour 16 personnes"], ids=repr)
+def test_des_parts_que_la_photo_n_ecrit_pas_sont_supposees(servings_words: str | None) -> None:
+    """Le modèle seul voit la photo : il cite les mots qui disent les parts, et ces mots doivent les dire."""
+    written = written_by_transcription("Tarte", 6, servings_words, ["3 pommes"], [])
+
+    assert (written.servings, written.servings_written) == (6, False)
+
+
+def test_une_photo_sans_parts_en_reste_sans() -> None:
+    written = written_by_transcription(None, None, None, ["3 pommes"], [])
 
     assert (written.title, written.servings, written.servings_written) == (None, None, False)
 

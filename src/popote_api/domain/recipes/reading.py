@@ -195,6 +195,24 @@ def written_by_model(title: str, servings: int, lines: Iterable[str], steps: Ite
     )
 
 
+def written_by_transcription(
+    title: str | None,
+    servings: int | None,
+    servings_words: str | None,
+    lines: Iterable[str],
+    steps: Iterable[str],
+) -> Written:
+    """Ce que des photos écrivent, recopié par le modèle : seul à les voir, il cite les mots qui disent les
+    parts, et les parts ne sont écrites que si ces mots portent ce nombre."""
+    return Written(
+        title=_clean(title or "") or None,
+        servings=servings,
+        servings_written=servings is not None and _writes_number(servings_words or "", servings),
+        lines=_cleaned_all(lines),
+        steps=_cleaned_all(steps),
+    )
+
+
 def ingredient_names(written: Written) -> tuple[str, ...]:
     """Le nom de chaque ligne, tel que le foyer a pu l'apprendre."""
     return tuple(name for name in (read_line(text).name for text in written.lines) if name)

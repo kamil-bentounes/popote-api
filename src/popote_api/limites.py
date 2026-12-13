@@ -22,7 +22,7 @@ journal = logging.getLogger(__name__)
 MEBIBYTE = 1024 * 1024
 TAILLE_MAX_OCTETS = MEBIBYTE
 # Les lectures de photos (spec § 6.1) : jusqu'à 3 photos, chacune bornée à son tour par `infra.photos`.
-PHOTO_PATHS = re.compile(r"/api/v1/((recipe|receipt)-readings|assistant/etiquettes)")
+PHOTO_PATHS = re.compile(r"/api/v1/(recipe-photo-readings|receipt-readings|assistant/etiquettes)")
 PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
 # L'image d'un signalement est son corps entier : 2 Mio, refusés par la route (`image_trop_lourde`), plus une
 # marge pour que ce refus-là, plus clair, passe avant celui du middleware.
@@ -35,7 +35,8 @@ DELAI_SECONDES = 25.0
 # Une lecture ou une invention de recette attend le modèle en une seule requête, un tour de l'assistant le
 # diffuse ; le relais les attend 90 s.
 LONG_READING_PATHS = re.compile(
-    r"/api/v1/(recipe-readings|receipt-readings|recipe-inventions|recipe-drafts/[^/]+/adjustments"
+    r"/api/v1/(recipe-readings|recipe-photo-readings|receipt-readings|recipe-inventions"
+    r"|recipe-drafts/[^/]+/adjustments"
     r"|threads/[^/]+/messages)"
 )
 LONG_READING_SECONDS = 75.0
@@ -46,11 +47,13 @@ TYPE_MERGE_PATCH = "application/merge-patch+json"  # RFC 7396, `PATCH` seulement
 FORM_TYPE = "multipart/form-data"  # sur `PHOTO_PATHS` seulement ; la frontière est lue par `infra.photos`
 # La dictée envoie son son brut, lu en mémoire par `ia.transcription` : ce type seul, sur ce chemin seul.
 DICTATION_PATH = "/api/v1/assistant/transcriptions"
-# Une étiquette ne se lit que sur photo : le formulaire seul, jamais du JSON.
+# Une étiquette et une recette en photos ne se lisent que sur photo : le formulaire seul, jamais du JSON.
 LABEL_PATH = "/api/v1/assistant/etiquettes"
+RECIPE_PHOTOS_PATH = "/api/v1/recipe-photo-readings"
+FORM_ONLY_PATHS = frozenset({LABEL_PATH, RECIPE_PHOTOS_PATH})
 EXPECTED_BODY = {
     DICTATION_PATH: "Le corps doit être un son WAV (audio/wav).",
-    LABEL_PATH: "Le corps doit être un formulaire de photos (multipart/form-data).",
+    **dict.fromkeys(FORM_ONLY_PATHS, "Le corps doit être un formulaire de photos (multipart/form-data)."),
 }
 LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon toute limite
 
@@ -139,15 +142,15 @@ class Delai:
 def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
     """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré.
 
-    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS` (et lui seul sur `LABEL_PATH`), une image nue
-    sur `IMAGE_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
+    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS` (et lui seul sur `FORM_ONLY_PATHS`), une image
+    nue sur `IMAGE_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
     """
     if len(valeurs) != 1:
         return False
     type_media, *parametres = (morceau.strip() for morceau in valeurs[0].split(";"))
     if path == DICTATION_PATH:
         return type_media.lower() == WAV_MIME_TYPE and not parametres
-    if path == LABEL_PATH:
+    if path in FORM_ONLY_PATHS:
         return type_media.lower() == FORM_TYPE
     if type_media.lower() == FORM_TYPE and PHOTO_PATHS.fullmatch(path):
         return True

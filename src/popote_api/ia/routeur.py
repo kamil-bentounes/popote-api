@@ -172,7 +172,9 @@ type Outcome[R] = Served[R] | Unavailable | Declined | Restart
 class Structurer(Protocol):
     """Ce qu'un graphe demande au routeur : une sortie structurée, ou ce qui l'empêche."""
 
-    async def structure[T: BaseModel](self, request: Request, schema: type[T]) -> Outcome[Structured[T]]: ...
+    async def structure[T: BaseModel](
+        self, request: Request, schema: type[T], cache_input: CacheInput | None = None
+    ) -> Outcome[Structured[T]]: ...
 
 
 class RouterStore(Protocol):

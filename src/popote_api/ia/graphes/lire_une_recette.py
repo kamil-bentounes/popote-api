@@ -1,5 +1,5 @@
-"""Le lecteur d'une recette (spec Cuisiner § 8.2, voie R8b) : un texte collé, une dictée ou une page sans
-recette publiée devient ce que la source écrit (`domain.recipes.reading.Written`).
+"""Le lecteur d'une recette (spec Cuisiner § 8.2, voie R8b et R8c) : un texte collé, une dictée, une page sans
+recette publiée ou de 1 à 3 photos deviennent ce que la source écrit (`domain.recipes.reading.Written`).
 
 Un appel au nœud `cuisiner_lire` (tâche `lire_recette_texte`), donc pas de `StateGraph`. Le texte part comme
 une donnée (`delimit`), en segments numérotés, ses adresses et identifiants retirés, les prénoms du foyer
@@ -8,6 +8,10 @@ serveur ne garde que les mots qu'ils désignent dans la source.
 
 Le texte part entier : une troncature ferait perdre une fin de recette sans le dire. Le plafond de jetons de
 la tâche le refuse s'il est trop long (`InputTooLongError`), et la lecture est alors « trop grande ».
+
+Des photos partent seules au nœud `cuisiner_lire_photo` (tâche `lire_recette_photo`), préparées par
+`infra.photos` (un JPEG neuf, sans métadonnées, jamais gardé). Le serveur ne voit pas ce qu'elles écrivent :
+le modèle le recopie (`CopiedRecipe`), sans outil, et ne fait que remplir un brouillon que la personne relit.
 """
 
 from dataclasses import dataclass, field
@@ -25,14 +29,23 @@ from popote_api.domain.recipes.reading import (
     Written,
     segments,
     written_by_pointers,
+    written_by_transcription,
 )
-from popote_api.ia.adaptateurs.base import InputTooLongError, Message, Role, Text
+from popote_api.ia.adaptateurs.base import Image, InputTooLongError, Message, Role, Text
+from popote_api.ia.cache import CacheInput
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit, redact_contacts
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
+from popote_api.infra.photos import PreparedPhoto
 
 GRAPH: Final = "lire_une_recette"
 NODE: Final = "cuisiner_lire"  # sa tâche, `lire_recette_texte`, vient de `nodes` dans llm-config.yaml
 PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire.v1.md"
+PHOTO_NODE: Final = "cuisiner_lire_photo"  # sa tâche, `lire_recette_photo`
+PHOTO_PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "lire_photo.v1.md"
+PHOTO_PROMPT_VERSION: Final = "cuisiner/lire_photo.v1"
+# La lecture des photos ne passe par aucune table de correspondance : la clé du cache n'en a pas de version.
+NO_TABLE: Final = "aucune"
+JPEG: Final = "image/jpeg"
 
 # Bornes larges : une recette plus grande qu'un brouillon doit passer le schéma pour que le serveur la dise
 # « trop grande » ; une sortie non valide serait reprise jusqu'à l'indisponibilité.
@@ -67,12 +80,26 @@ class RecipePointers(BaseModel):
     steps: list[PointedStep] = Field(max_length=200)
 
 
+class CopiedRecipe(BaseModel):
+    """Ce que le modèle recopie des photos, rien d'autre ; le serveur en lit les quantités et les durées."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    is_recipe: bool
+    title: Words | None
+    servings: Annotated[int, Field(ge=1, le=20)] | None
+    servings_words: Words | None
+    ingredients: list[Words] = Field(max_length=200)
+    steps: list[Words] = Field(max_length=200)
+
+
 @dataclass(frozen=True, slots=True)
 class RecipeReader:
-    """Le lecteur de `POST /recipe-readings` (`api.recipe_readings`)."""
+    """Le lecteur de `POST /recipe-readings` et de `POST /recipe-photo-readings` (`api.recipe_readings`)."""
 
     router: Structurer
     prompt: str = field(default_factory=lambda: PROMPT_PATH.read_text(encoding="utf-8"))
+    photo_prompt: str = field(default_factory=lambda: PHOTO_PROMPT_PATH.read_text(encoding="utf-8"))
 
     async def read(
         self, text: str, *, household_id: UUID, person_id: UUID, member_names: tuple[str, ...]
@@ -123,3 +150,45 @@ class RecipeReader:
                 return Failure.ILLEGIBLE
             case Unavailable() as unavailable:
                 return unavailable
+
+    async def read_photos(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> Written | Failure | Unavailable:
+        request = Request(
+            graph=GRAPH,
+            node=PHOTO_NODE,
+            household_id=household_id,
+            person_id=person_id,
+            turn_id=uuid4(),
+            system=self.photo_prompt,
+            messages=(Message(Role.USER, tuple(Image(photo.jpeg, JPEG) for photo in photos)),),
+            member_names=member_names,
+        )
+        try:
+            outcome = await self.router.structure(request, CopiedRecipe, _photos_cache_input(photos))
+        except InputTooLongError:
+            return Failure.TOO_LARGE
+        match outcome:
+            case Served(value=structured) if structured.value.is_recipe:
+                copied = structured.value
+                return written_by_transcription(
+                    copied.title, copied.servings, copied.servings_words, copied.ingredients, copied.steps
+                )
+            case Served() | Declined() | Restart():
+                return Failure.ILLEGIBLE
+            case Unavailable() as unavailable:
+                return unavailable
+
+
+def _photos_cache_input(photos: tuple[PreparedPhoto, ...]) -> CacheInput:
+    """Les mêmes photos, dans le même ordre, sont la même lecture."""
+    return CacheInput(
+        prompt_version=PHOTO_PROMPT_VERSION,
+        table_version=NO_TABLE,
+        normalized_input=" ".join(photo.fingerprint for photo in photos),
+    )

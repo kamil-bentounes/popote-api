@@ -1,4 +1,5 @@
-"""Le corps de `POST /recipe-readings` et sa réponse (spec Cuisiner § 8.2)."""
+"""Le corps de `POST /recipe-readings`, le champ du formulaire de `POST /recipe-photo-readings` et leur
+réponse (spec Cuisiner § 8.2)."""
 
 from typing import Annotated, Final, Literal
 from uuid import UUID
@@ -37,6 +38,12 @@ class LinkReading(Entree):
 
 
 RecipeReading = Annotated[TextReading | LinkReading, Field(discriminator="kind")]
+
+
+class PhotoReading(Entree):
+    """Le champ texte du formulaire ; ses photos se lisent par flux (`infra.photos.read_photo_form`)."""
+
+    id: DraftId
 
 
 class ReadingResult(Sortie):
