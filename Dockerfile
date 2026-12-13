@@ -18,6 +18,8 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev \
 USER 10001
 # La valeur la plus stricte par défaut : l'essai la remplace au déploiement.
 ENV POPOTE_ENV=prod
+# langgraph la lit à l'import : un point de reprise ne désérialise que les types qu'il connaît.
+ENV LANGGRAPH_STRICT_MSGPACK=true
 # Le SHA du commit, rendu par /api/healthz : le déploiement vérifie que c'est cette image qui répond.
 # En dernier, pour que sa variation n'invalide aucune couche de dépendances.
 ARG POPOTE_VERSION=inconnue

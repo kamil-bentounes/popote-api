@@ -22,10 +22,10 @@ from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.kitchen import (
+    CookingKitchen,
     Gesture,
     GestureCancellation,
     GestureCancelled,
-    Kitchen,
     StepClaim,
     StepClaimed,
     StepDone,
@@ -60,7 +60,7 @@ FOREIGN_COOK: Final = Probleme(
         "avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 "
         "session_introuvable` hors du foyer."
     ),
-    response_model=Kitchen,
+    response_model=CookingKitchen,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         200: {
@@ -265,7 +265,7 @@ async def _kitchen(cursor: Curseur, session_id: UUID, cook_id: UUID | None) -> d
     result = row["result"]
     if result["status"] != "ok":
         raise _refused(result["status"])
-    kitchen = Kitchen.model_validate(result["kitchen"] | {"server_now": result["server_now"]})
+    kitchen = CookingKitchen.model_validate(result["kitchen"] | {"server_now": result["server_now"]})
     return kitchen.model_dump(mode="json")
 
 
