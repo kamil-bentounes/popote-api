@@ -670,6 +670,31 @@ l'assistant, rendu en `text/event-stream`.
 - **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
   n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
 
+## La voix de Popote
+
+`POST /assistant/voix` (socle 0.6, J2, `api/assistant.py`, `ia/voix.py`, `ia/parlable.py`, migration 0351) :
+le corps est `{thread_id, turn_id}` d'un tour fini de la personne, la réponse un flux `text/event-stream`.
+Le texte est déjà à l'écran : quand Popote ne peut pas parler, l'appareil lit avec sa voix à lui, et ce
+n'est jamais une erreur.
+
+- **Les événements** : `phrases` (toutes, d'abord), `son` (`sentence`, `pcm` en base 64 : PCM 16 bits signé
+  petit-boutiste, 24 kHz, mono), puis `fin` (`device_from`, le rang de la première phrase que l'appareil
+  lit, `null` si Popote a tout dit ; `reason`). Une phrase coupée en plein son se relit en entier.
+- **Ce qui ne se dit pas** : une phrase qui porte un montant devient « Je te l'affiche. » (`parlable.py`) ;
+  une phrase qui porte un prénom, un identifiant ou une adresse ne part jamais au fournisseur : elle et les
+  suivantes vont à l'appareil (`donnee_personnelle`), sans alerte.
+- **Le plafond** : 8 réponses dites par jour et par foyer (`ia_voix_du_jour`, de 6 h à 6 h,
+  `private.ia_dit_une_reponse`), compté avant le premier appel : une réponse redite ou en panne compte.
+  Sans maillon admis, rien n'est compté. Au-delà, `plafond`.
+- **Le routeur** : une phrase est un appel de la tâche `parler`, sans reprise de correction (la voix la
+  lirait) ; un son commencé ne se reprend sur aucun autre maillon (`voix_coupee`, payé au pire cas). La voix
+  s'arrête d'elle-même à 23 s, sous les 25 s de la requête (`delai`), et avec le client s'il s'en va. La
+  route ne tient aucune transaction pendant le flux.
+- **Le débit** : 8 voix par minute et par personne (`VOIX`, `429 trop_de_requetes`). Pas de clé
+  d'idempotence : rejouée, la voix redit la même réponse, que le plafond borne.
+- **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
+  rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,

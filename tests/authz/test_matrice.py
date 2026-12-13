@@ -1920,6 +1920,13 @@ def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fil) not in reponse.text
 
 
+def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
+    # Le fil de la personne, sans ce tour : la voix n'a rien à dire. Une réponse dite est dans
+    # `tests/integration/ia/test_voix_route.py`.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "tour_introuvable"
+
+
 def _bloc_valide(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["block"]["id"], reponse.json()["block"]["state"]) == (str(monde.bloc), "validated")
@@ -2802,6 +2809,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _assistant_indisponible,
         _assistant_indisponible,
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/assistant/voix"): Cas(
+        lambda _: "/api/v1/assistant/voix",
+        _tour_introuvable,
+        _fil_introuvable,
+        lambda monde: {"thread_id": str(monde.fil), "turn_id": str(uuid4())},
     ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True

@@ -68,6 +68,8 @@ ECRITURE = Politique("write", 30, 60)
 TOURS = Politique("turns", 8, 60)
 # Une dictée appelle un modèle de transcription : sa limite à elle, comme celle des tours.
 DICTEES = Politique("dictations", 8, 60)
+# Une voix appelle la synthèse phrase par phrase : sa limite à elle aussi.
+VOIX = Politique("voices", 8, 60)
 # Par adresse : plus large, car plusieurs personnes (et leurs téléphones, qui relisent toutes les 3 s)
 # peuvent partager une adresse.
 LECTURE_PAR_ADRESSE = Politique("read", 600, 60)
@@ -256,6 +258,11 @@ async def limite_des_tours(request: Request, personne: str) -> None:
 async def limite_des_dictees(request: Request, personne: str) -> None:
     """La limite des dictées, après celle des écritures."""
     _limite_de_l_assistant(request, personne, DICTEES)
+
+
+async def limite_des_voix(request: Request, personne: str) -> None:
+    """La limite des voix, après celle des écritures."""
+    _limite_de_l_assistant(request, personne, VOIX)
 
 
 def _limite_de_l_assistant(request: Request, personne: str, politique: Politique) -> None:

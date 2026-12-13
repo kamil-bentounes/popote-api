@@ -1,7 +1,7 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), et la dictée (socle 0.6,
-J1). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), la dictée et la voix
+(socle 0.6, J1 et J2). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -336,6 +336,11 @@ class Transcription(Sortie):
 
     text: str = Field(description="Ce que la personne a dit, à relire avant de l'envoyer.")
     usage: TranscriptionUsage
+
+
+class VoiceRequest(Entree):
+    thread_id: UUID = Field(description="Le fil du tour.")
+    turn_id: UUID = Field(description="Le tour fini dont la réponse est dite.")
 
 
 class DictationResting(ProblemDetails, Sortie):

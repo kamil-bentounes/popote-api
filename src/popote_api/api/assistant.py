@@ -1,6 +1,6 @@
 """`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
 données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a), la limite du foyer (P9) et
-la dictée (socle 0.6, J1).
+la dictée et la voix de Popote (socle 0.6, J1 et J2).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -10,6 +10,7 @@ données de tout le foyer. Comme toute écriture d'un connecté, chaque `PUT` ex
 
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import partial
 from typing import Annotated, Final
 from uuid import uuid4
 
@@ -21,7 +22,7 @@ from popote_api.api.threads import session_facts
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import Instant, Montant, jour_a_paris
-from popote_api.ia import limite, reglage, routeur
+from popote_api.ia import fil, limite, reglage, routeur, voix
 from popote_api.ia.adaptateurs.base import Result
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.llm_config import LlmConfig, PresetName
@@ -45,13 +46,16 @@ from popote_api.schemas.assistant import (
     TaskSetting,
     Transcription,
     TranscriptionUsage,
+    VoiceRequest,
 )
-from popote_api.security.debit import limite_des_dictees
+from popote_api.security.debit import limite_des_dictees, limite_des_voix
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
 from popote_api.security.session import MembreDuFoyer, PersonneDeLaSession, PersonneDuFoyer
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=RouteIdempotente)
+# La voix n'a pas de clé d'idempotence : la rejouer redirait la même réponse, que le plafond du jour borne.
+voice_router = APIRouter(prefix="/assistant", tags=["assistant"])
 
 READ_DESCRIPTION = (
     "Les coûts sont en euros au taux du jour, au centime supérieur. La liste ne montre que les tâches qui "
@@ -390,4 +394,88 @@ async def transcribe(
         raise await _not_served(cursor, outcome)
     return Transcription(
         text=outcome.value.text.strip(), usage=TranscriptionUsage(audio_seconds=dictation.seconds)
+    )
+
+
+async def _voice_limit(request: Request, member: PersonneDuFoyer) -> MembreDuFoyer:
+    await limite_des_voix(request, str(member.personne.id))
+    return member
+
+
+@voice_router.post(
+    "/voix",
+    operation_id="speak_assistant_turn",
+    summary="La voix de Popote, en flux",
+    description=(
+        "Dit la réponse d'un tour fini, phrase par phrase. Rend `text/event-stream` : `phrases` "
+        "(`sentences`, les phrases à dire, d'abord ; une phrase qui porte un montant devient « Je te "
+        "l'affiche. »), `son` (`sentence`, son rang ; `pcm`, en base 64, du PCM 16 bits signé "
+        "petit-boutiste, 24 kHz, mono), puis `fin` : `device_from`, le rang de la première phrase que "
+        "l'appareil lit avec sa voix à lui (`null` si Popote a tout dit), et `reason` : `plafond` "
+        "(8 réponses dites par jour et par foyer), `donnee_personnelle` (la phrase porte un prénom, un "
+        "identifiant ou une adresse), `indisponible`, `panne` ou `delai`. Une phrase coupée en plein son se "
+        "relit en entier. Que Popote ne puisse pas parler n'est jamais une erreur. 8 voix par minute et par "
+        "personne : "
+        "au-delà, `429 trop_de_requetes`. Un fil d'un autre, d'un autre foyer ou échu : "
+        "`404 fil_introuvable` ; un tour absent ou pas fini : `404 tour_introuvable`. `403 aucun_foyer` "
+        "sans foyer."
+    ),
+    response_model=None,
+    responses={
+        200: {
+            "description": "Le flux de la voix.",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **reponses_erreur(403, 404, 422, 429),
+    },
+)
+async def speak(
+    request: Request,
+    member: Annotated[MembreDuFoyer, Depends(_voice_limit, scope="function")],
+    body: VoiceRequest,
+) -> Response:
+    cursor = member.personne.curseur
+    await cursor.execute(
+        "select 1 from public.ia_fil where id = %s and household_id = %s and expire_a > public.maintenant()",
+        (body.thread_id, member.foyer),
+    )
+    if await cursor.fetchone() is None:
+        raise fil.thread_not_found()
+    await cursor.execute(
+        "select reponse from public.ia_tour where fil_id = %s and id = %s and etat = 'fini'",
+        (body.thread_id, body.turn_id),
+    )
+    turn = await cursor.fetchone()
+    if turn is None:
+        raise Probleme(404, "tour_introuvable", "Ce tour n'a pas de réponse à dire.")
+    facts = await session_facts(member)
+    names = tuple(name for name in (facts["name"], facts["other_name"]) if name is not None)
+    base = request.app.state.base
+    assistant: Assistant | None = request.app.state.assistant
+    voice, sentence_seconds = None, 0.0
+    # Sans maillon admis, l'appareil lit tout, sans compter la réponse au plafond du jour.
+    if assistant is not None and assistant.config.admitted_chain(voix.SPEAKING_TASK):
+        voice = voix.popote_voice(
+            assistant.voice_router(base),
+            routeur.Request(
+                graph="voix",
+                node=voix.SPEAKING_TASK,
+                task=voix.SPEAKING_TASK,
+                household_id=member.foyer,
+                person_id=member.personne.id,
+                turn_id=body.turn_id,
+                system="",
+                messages=(),
+                member_names=names,
+            ),
+        )
+        sentence_seconds = assistant.config.tasks[voix.SPEAKING_TASK].timeout_seconds
+    return voix.VoiceStream(
+        voix.Speech(
+            sentences=voix.speakable_sentences(turn["reponse"]["segments"]),
+            member_names=names,
+            voice=voice,
+            sentence_seconds=sentence_seconds,
+            count_spoken_answer=partial(voix.count_spoken_answer, base, member.foyer),
+        )
     )

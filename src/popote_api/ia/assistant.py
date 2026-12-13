@@ -64,6 +64,10 @@ class Assistant:
             self.config, self.clients, DatabaseStore(base), deadline_seconds=DICTATION_DEADLINE_SECONDS
         )
 
+    def voice_router(self, base: Base) -> Router:
+        """Le délai de chaque phrase est celui que la voix lui laisse (`voix.popote_voice`)."""
+        return Router(self.config, self.clients, DatabaseStore(base))
+
     async def aclose(self) -> None:
         for client in self.clients.values():
             if isinstance(client, _Closable):
