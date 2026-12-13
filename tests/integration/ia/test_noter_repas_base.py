@@ -22,6 +22,7 @@ from popote_api.ia.blocs import DatabaseBlocks, StaleTurnError
 from popote_api.ia.graphes.etat import MealTarget, TurnContext
 from popote_api.ia.graphes.noter_repas import build_meal_graph, meal_branch
 from popote_api.ia.memoire import Memory
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.rapprochement import DatabaseFoodFinder, Found, HouseholdFood
 from popote_api.ia.routeur import Outcome, Request, Served
@@ -179,6 +180,10 @@ class Router:
         return Served(_Structured(schema.model_validate_json(json.dumps(said))), "simule", Mode.NORMAL, 1)
 
 
+async def _never_reduced(person: UUID, task: str, link: str) -> Reduced:
+    raise AssertionError(f"{link} répond à son niveau : le mode réduit ne se lit pas")
+
+
 @dataclass(frozen=True)
 class _Structured:
     value: Any
@@ -188,7 +193,9 @@ async def test_le_recapitulatif_attend_dans_un_bloc_et_rien_ne_s_ecrit_au_repas(
     base: Base, fabrique: Fabrique, homes: Homes
 ) -> None:
     context = await _turn(base, homes.sam, homes.today)
-    branch = meal_branch(build_meal_graph(Router(), DatabaseFoodFinder(base), DatabaseBlocks(base)))
+    branch = meal_branch(
+        build_meal_graph(Router(), DatabaseFoodFinder(base), DatabaseBlocks(base)), _never_reduced
+    )
     before = _counts(fabrique)
 
     update = await branch({"demand": "J'ai mangé deux yaourts"}, Runtime(context=context))
@@ -212,7 +219,7 @@ async def test_un_nouveau_recapitulatif_remplace_celui_qui_attendait(
 ) -> None:
     context = await _turn(base, homes.sam, homes.today)
     blocks = DatabaseBlocks(base)
-    branch = meal_branch(build_meal_graph(Router(), DatabaseFoodFinder(base), blocks))
+    branch = meal_branch(build_meal_graph(Router(), DatabaseFoodFinder(base), blocks), _never_reduced)
 
     await branch({"demand": "J'ai mangé deux yaourts"}, Runtime(context=context))
     await branch({"demand": "J'ai mangé deux yaourts"}, Runtime(context=context))
@@ -223,7 +230,9 @@ async def test_un_nouveau_recapitulatif_remplace_celui_qui_attendait(
 async def test_un_jeton_perime_n_ecrit_aucun_bloc(base: Base, fabrique: Fabrique, homes: Homes) -> None:
     context = await _turn(base, homes.sam, homes.today)
     stale = _context(homes.sam, context.thread, None, homes.today)
-    branch = meal_branch(build_meal_graph(Router(), DatabaseFoodFinder(base), DatabaseBlocks(base)))
+    branch = meal_branch(
+        build_meal_graph(Router(), DatabaseFoodFinder(base), DatabaseBlocks(base)), _never_reduced
+    )
 
     with pytest.raises(StaleTurnError):
         await branch({"demand": "J'ai mangé deux yaourts"}, Runtime(context=stale))
@@ -236,7 +245,7 @@ async def test_le_resultat_ne_se_lit_que_d_un_bloc_valide_de_la_personne(
 ) -> None:
     context = await _turn(base, homes.sam, homes.today)
     blocks = DatabaseBlocks(base)
-    branch = meal_branch(build_meal_graph(Router(), DatabaseFoodFinder(base), blocks))
+    branch = meal_branch(build_meal_graph(Router(), DatabaseFoodFinder(base), blocks), _never_reduced)
     update = await branch({"demand": "J'ai mangé deux yaourts"}, Runtime(context=context))
     block = UUID(update["pending_block"]["id"])
 

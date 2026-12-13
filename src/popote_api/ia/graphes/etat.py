@@ -25,6 +25,8 @@ Difficulty = Literal["directe", "outils"]
 NeededData = Literal["journee", "semaine", "frigo", "courses", "budget", "recettes", "foyer"]
 Issue = Literal["repondu", "panne"]
 Decision = Literal["valider", "abandonner"]
+# Ce qui écarte le premier maillon fermé de la réponse (`public.ia_limite()`, 0323) ; le contrat la reprend.
+LimitCause = Literal["day", "month", "global", "balance", "removed", "off", "outage"]
 # La fenêtre des derniers messages, celle que `GET /threads/{id}` relit ; les plus anciens passent dans
 # `earlier`, que le modèle lit encore jusqu'à ce que la tâche `resumer` les replie (`parent.py`).
 MAX_MESSAGES: Final = 12
@@ -49,12 +51,17 @@ AnswerMode = Literal["normal", "reduced", "rest"]
 
 
 class Answer(TypedDict):
-    """`mode` : celui du dernier appel au modèle ; `back_at` (ISO 8601) : le retour d'un maillon, au repos."""
+    """`mode` : celui du dernier appel au modèle ; `back_at` (ISO 8601) : le retour d'un maillon au repos, ou
+    le retour à la normale en mode réduit. `served_by`, `reduced_reason`, `remaining_today` : nuls hors du
+    mode réduit (`mode_reduit.Reduced`)."""
 
     segments: list[Segment]
     action: Go | Ask | None
     mode: AnswerMode
     back_at: str | None
+    served_by: str | None
+    reduced_reason: LimitCause | None
+    remaining_today: int | None
 
 
 def keep_latest(current: list[ThreadMessage], new: list[ThreadMessage]) -> list[ThreadMessage]:

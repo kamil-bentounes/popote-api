@@ -246,7 +246,17 @@ def navigation_branch(
             case _:
                 segments = _text(_NOT_FOUND)
         # Le bouton vient du catalogue, sans modèle pour le dire : la réponse est complète.
-        return {"answer": Answer(segments=segments, action=action, mode="normal", back_at=None)}
+        return {
+            "answer": Answer(
+                segments=segments,
+                action=action,
+                mode="normal",
+                back_at=None,
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
+            )
+        }
 
     return navigate
 
@@ -442,7 +452,15 @@ def build_thread_graph(
         message = ThreadMessage(
             role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None
         )
-        answer = Answer(segments=segments, action=None, mode="normal", back_at=None)
+        answer = Answer(
+            segments=segments,
+            action=None,
+            mode="normal",
+            back_at=None,
+            served_by=None,
+            reduced_reason=None,
+            remaining_today=None,
+        )
         return _appended(state, [message]) | {"answer": answer, "pending_block": None, "issue": "repondu"}
 
     def fail(state: ThreadState, error: NodeError) -> Command[Any]:

@@ -134,9 +134,9 @@ async def read_product(request: Request, member: PersonneDuFoyer, product_id: UU
 @router.patch(
     "/products/{product_id}",
     operation_id="update_product",
-    summary="Changer la quantité, l'unité, le lieu ou la date d'un produit",
+    summary="Changer le nom, la quantité, l'unité, le lieu ou la date d'un produit",
     description=(
-        "Seuls les champs donnés changent ; `null` efface la quantité, l'unité ou la date. "
+        "Seuls les champs donnés changent ; `null` efface la quantité, l'unité ou la date, jamais le nom. "
         '`If-Match: "v<version>"` (la `version` de la feuille ou du frigo) ; version périmée : `412` avec '
         "le produit à jour (`current`). Un produit décongelé ne retourne pas au congélateur "
         "(`409 recongelation_interdite`) ; une unité sans quantité : `422 donnees_invalides`. La réponse "

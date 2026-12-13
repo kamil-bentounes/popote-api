@@ -10,6 +10,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -221,6 +222,9 @@ async def test_un_tour_diffuse_fil_etat_texte_puis_fin_et_garde_sa_reponse(world
         "action": None,
         "mode": "normal",
         "back_at": None,
+        "served_by": None,
+        "reduced_reason": None,
+        "remaining_today": None,
     }
     TurnReply.model_validate(stream[3][1])  # la fin suit le contrat publié
     assert response.headers["cache-control"] == "no-store, no-transform"
@@ -314,15 +318,46 @@ async def test_un_texte_du_modele_reste_du_texte_inerte(world: World) -> None:
     assert text["segments"] == [{"t": "txt", "v": f"{forged} "}, {"t": "gras", "v": "vrai gras"}]
 
 
-async def test_une_reponse_d_un_modele_plus_leger_est_un_200_qui_le_dit(world: World) -> None:
-    # Le seul maillon de la réponse qui ait un client est admis `reduit`.
+async def test_une_reponse_d_un_modele_plus_leger_dit_son_nom_son_reste_et_le_retour_lus_des_compteurs(
+    world: World,
+) -> None:
+    # Le seul maillon de la réponse qui ait un client est admis `reduit`, dix réponses par jour ; celui du
+    # miroir, à son niveau, se repose une heure : `ia_limite()` dit `reduced`.
+    world.fabrique.admin.execute(
+        "insert into public.ia_chaine_maillon (tache, rang, maillon, niveau, pire_cas_microusd,"
+        " selectionnable, reduit, pire_cas_unites, lignes_requises, lignes_sante)"
+        " values ('repondre_directe', 2, %s, 'reduit', 0, true, true, '{\"requests\": 1}', '{}', '{}')",
+        (world.links.answer,),
+    )
+    world.fabrique.admin.execute(
+        "insert into public.ia_maillon_limite (maillon, unite, fenetre, plafond)"
+        " values (%s, 'requests', 'day', 10)",
+        (world.links.answer,),
+    )
+    world.rest_popote("repos", "1 hour")
     config = world.links.config([{"link": world.links.answer, "admission": REDUCED}])
     world.serve({world.links.routing: [reply(TO_ANSWER)], world.links.answer: [reply("Un gratin.")]}, config)
 
     stream = events(await send(world.sam, world.thread(), body("Une idée ?")))
 
     assert [name for name, _ in stream] == ["fil", "etat", "texte", "fin"]
-    assert named(stream, "fin")[0]["mode"] == "reduced"
+    [end] = named(stream, "fin")
+    limit = (await world.sam.lit("/api/v1/assistant/limite")).json()
+    assert limit["mode"] == "reduced"
+    label = config.label_of(world.links.answer)
+    assert (end["mode"], end["served_by"], end["reduced_reason"], end["remaining_today"]) == (
+        "reduced",
+        label,
+        limit["cause"],
+        9,
+    )
+    assert datetime.fromisoformat(end["back_at"]) == datetime.fromisoformat(limit["back_at"])
+    text = "".join(segment["v"] for segment in end["segments"])
+    assert text.startswith(
+        f"Je suis en mode réduit. Je réponds avec un autre modèle ({label}) ; il me reste 9 réponses d'ici "
+    )
+    assert text.endswith(" Un gratin.")
+    TurnReply.model_validate(end)
 
 
 async def test_une_limite_atteinte_en_route_met_le_tour_au_repos_et_le_dit(world: World, base: Base) -> None:
