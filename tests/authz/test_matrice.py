@@ -27,12 +27,14 @@ from _client import application_de_test, client_de, cookie
 from _commun import reglages
 from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne
+from _fixtures import PROJET_LOCAL
 from _retenu import magasin
 from _routes import routes_de_l_api
 from _suppression import en_tant_que
 from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
+from fake_storage import FakeStorage
 from fastapi import APIRouter, FastAPI
 from PIL import Image
 
@@ -1277,6 +1279,15 @@ def _preference_posee(monde: Monde, reponse: httpx.Response) -> None:
 
 def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
+
+
+def _photo_gardee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _image_de_la_recette(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.headers["content-type"], reponse.content) == ("image/png", IMAGE)
 
 
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -3212,6 +3223,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("PUT", "/api/v1/recipes/{id}/photo"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/photo",
+        _photo_gardee,
+        _recette_introuvable,
+        entetes=lambda _: {"Content-Type": "image/png"},
+        octets=IMAGE,
+    ),
+    ("GET", "/api/v1/images/{id}"): Cas(
+        lambda monde: f"/api/v1/images/{monde.recette}", _image_de_la_recette, _image_introuvable
+    ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
         _equipage_par_defaut,
@@ -4057,7 +4078,22 @@ def _cas(methode: str, chemin: str) -> Cas:
 
 
 @pytest.fixture
-def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
+def stockage(fabrique: Fabrique, monde: Monde) -> FakeStorage:
+    """Le stockage simulé, qui garde l'image de la recette de `moi`."""
+    chemin = f"{monde.moi.foyer_id}/{monde.recette}.png"
+    with fabrique.admin.transaction():
+        # La garde laisse écrire `image_path` à une personne du foyer, pas à l'administrateur des tests.
+        fabrique.admin.execute("set local session_replication_role = replica")
+        fabrique.admin.execute(
+            "update public.recipe set image_path = %s where id = %s", (chemin, monde.recette)
+        )
+    stockage = FakeStorage()
+    stockage.objects[f"photos-des-plats/{chemin}"] = (IMAGE, "image/png")
+    return stockage
+
+
+@pytest.fixture
+def client(base: Base, monkeypatch: pytest.MonkeyPatch, stockage: FakeStorage) -> httpx.AsyncClient:
     # Le poivre : sans lui, la réauthentification refuse de compter. L'IP ne bloque pas la matrice.
     app = application_de_test(
         base,
@@ -4071,6 +4107,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     app.state.stock_recap_reader = LecteurDuRiz()
+    app.state.storage = stockage.client(PROJET_LOCAL)
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )

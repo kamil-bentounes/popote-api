@@ -22,6 +22,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from popote_api import suivi
 from popote_api.infra.auth_admin import AuthIndisponible, CompteDejaExistant
 from popote_api.infra.photos import MAX_PHOTOS, PHOTO_MAX_BYTES, PhotoRefused, Refusal
+from popote_api.infra.storage import StorageUnavailable
 from popote_api.journal import CONTEXTE
 from popote_api.routes_publiques import PUBLIQUES_DE_V1
 from popote_api.security.signature import ETAT_SIGNATURE_VERIFIEE, PREFIXE_INTERNE
@@ -383,6 +384,16 @@ def installe(app: FastAPI) -> None:
         journal.warning("Auth indisponible : %s", exc, exc_info=exc, extra=contexte)
         return reponse(
             request, 503, CODE_AUTH_INDISPONIBLE, "Le service des comptes ne répond pas pour l'instant."
+        )
+
+    @app.exception_handler(StorageUnavailable)
+    async def _stockage_indisponible(request: Request, exc: StorageUnavailable) -> JSONResponse:
+        # Le texte de l'exception ne porte que le statut rendu par le stockage, jamais la clé.
+        _identifiant(request)
+        contexte = {nom: getattr(request.state, nom, None) for nom in CONTEXTE}
+        journal.warning("Stockage indisponible : %s", exc, exc_info=exc, extra=contexte)
+        return reponse(
+            request, 503, "stockage_indisponible", "Les images ne sont pas joignables pour l'instant."
         )
 
     @app.exception_handler(CompteDejaExistant)

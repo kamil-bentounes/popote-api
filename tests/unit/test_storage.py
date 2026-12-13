@@ -1,0 +1,209 @@
+"""Le client du stockage de Supabase, contre un serveur simulé : ce qui part, revient ou est refusé."""
+
+import logging
+from collections.abc import Callable
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from pydantic import SecretStr
+
+from popote_api import errors
+from popote_api.config import Settings
+from popote_api.infra.storage import (
+    MAX_OBJECT_BYTES,
+    Storage,
+    StorageUnavailable,
+    StoredImage,
+    create_storage,
+)
+
+URL = "http://stockage.test"
+KEY = "sb_secret_cle-de-demonstration"
+HOUSEHOLD = "0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f"
+DISH = f"{HOUSEHOLD}/plat-1.jpg"
+SITE = "catalogue/quiche.webp"
+NO_SUCH_KEY = {"statusCode": "404", "error": "not_found", "message": "Object not found", "code": "NoSuchKey"}
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+def storage(handler: Handler) -> tuple[Storage, list[httpx.Request]]:
+    sent: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return handler(request)
+
+    return Storage(URL, SecretStr(KEY), transport=httpx.MockTransport(record)), sent
+
+
+def answer(status: int = 200, **kwargs: object) -> Handler:
+    return lambda _: httpx.Response(status, **kwargs)  # type: ignore[arg-type]
+
+
+async def test_a_photo_is_put_in_the_dish_bucket_with_the_secret_key_alone_and_never_overwrites() -> None:
+    client, sent = storage(answer(json={"Key": f"photos-des-plats/{DISH}"}))
+    await client.put(DISH, b"jpeg", "image/jpeg")
+    [request] = sent
+    assert (request.method, str(request.url)) == ("POST", f"{URL}/storage/v1/object/photos-des-plats/{DISH}")
+    assert request.headers["apikey"] == KEY
+    assert "authorization" not in request.headers
+    assert (request.headers["content-type"], request.headers["x-upsert"]) == ("image/jpeg", "false")
+    assert request.content == b"jpeg"
+
+
+async def test_an_image_of_a_site_goes_to_the_private_bucket() -> None:
+    client, sent = storage(answer(json={}))
+    await client.put(SITE, b"webp", "image/webp")
+    assert str(sent[0].url) == f"{URL}/storage/v1/object/images-des-sites/{SITE}"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(400, json={"statusCode": "409", "error": "Duplicate", "code": "KeyAlreadyExists"}),
+        httpx.Response(500, text="panne"),
+        httpx.Response(302, headers={"Location": "http://ailleurs.test/"}),
+    ],
+)
+async def test_a_put_that_is_not_a_success_is_unavailable(response: httpx.Response) -> None:
+    client, sent = storage(lambda _: response)
+    with pytest.raises(StorageUnavailable):
+        await client.put(DISH, b"jpeg", "image/jpeg")
+    assert len(sent) == 1  # ni reprise, ni redirection suivie
+
+
+async def test_an_image_is_read_with_its_type() -> None:
+    client, sent = storage(answer(content=b"webp", headers={"Content-Type": "image/webp"}))
+    assert await client.get(SITE) == StoredImage(b"webp", "image/webp")
+    assert (sent[0].method, str(sent[0].url)) == ("GET", f"{URL}/storage/v1/object/images-des-sites/{SITE}")
+    assert sent[0].headers["apikey"] == KEY
+
+
+@pytest.mark.parametrize("response", [httpx.Response(400, json=NO_SUCH_KEY), httpx.Response(404, json={})])
+async def test_a_missing_object_reads_as_none(response: httpx.Response) -> None:
+    client, _ = storage(lambda _: response)
+    assert await client.get(DISH) is None
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(400, json={"statusCode": "403", "error": "Unauthorized", "code": "AccessDenied"}),
+        httpx.Response(200, content=b"<svg/>", headers={"Content-Type": "image/svg+xml"}),
+        httpx.Response(200, content=b"<html>", headers={"Content-Type": "text/html"}),
+        httpx.Response(200, content=b"x" * (MAX_OBJECT_BYTES + 1), headers={"Content-Type": "image/jpeg"}),
+        httpx.Response(503, text="panne"),
+    ],
+)
+async def test_a_read_that_is_not_an_image_of_ours_is_unavailable(response: httpx.Response) -> None:
+    client, _ = storage(lambda _: response)
+    with pytest.raises(StorageUnavailable):
+        await client.get(DISH)
+
+
+@pytest.mark.parametrize("response", [httpx.Response(200, json={}), httpx.Response(400, json=NO_SUCH_KEY)])
+async def test_deleting_an_object_or_a_missing_one_succeeds(response: httpx.Response) -> None:
+    client, sent = storage(lambda _: response)
+    await client.delete(DISH)
+    assert (sent[0].method, str(sent[0].url)) == (
+        "DELETE",
+        f"{URL}/storage/v1/object/photos-des-plats/{DISH}",
+    )
+
+
+async def test_a_failed_delete_is_unavailable() -> None:
+    client, _ = storage(answer(500))
+    with pytest.raises(StorageUnavailable):
+        await client.delete(DISH)
+
+
+async def test_an_unreachable_storage_is_unavailable_and_never_names_the_key() -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refusée", request=request)
+
+    client, _ = storage(fail)
+    with pytest.raises(StorageUnavailable) as raised:
+        await client.get(DISH)
+    assert KEY not in str(raised.value)
+    assert KEY not in repr(client)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "../secret.jpg",
+        f"{HOUSEHOLD}/../x.jpg",
+        f"{HOUSEHOLD}/a/b.jpg",
+        f"{HOUSEHOLD}/.cache.jpg",
+        f"{HOUSEHOLD}/a..b.jpg",
+        f"{HOUSEHOLD}/p.jpg?x=1",
+        "autre/p.jpg",
+        f"{HOUSEHOLD.upper()}/p.jpg",
+        f"{HOUSEHOLD}/" + "a" * 200,
+    ],
+)
+async def test_a_path_that_is_not_an_object_name_never_enters_an_address(path: str) -> None:
+    client, sent = storage(answer(json={}))
+    for call in (client.get(path), client.delete(path), client.put(path, b"x", "image/jpeg")):
+        with pytest.raises(ValueError, match="objet"):
+            await call
+    assert sent == []
+
+
+async def test_without_address_or_key_nothing_is_sent() -> None:
+    unconfigured = Storage(None, None)
+    assert not unconfigured.configured
+    with pytest.raises(StorageUnavailable):
+        await unconfigured.get(DISH)
+    with pytest.raises(StorageUnavailable):
+        unconfigured.public_url(DISH)
+
+
+def test_the_public_address_of_a_dish_photo_is_the_one_the_old_app_loads() -> None:
+    client, _ = storage(answer())
+    assert client.public_url(DISH) == f"{URL}/storage/v1/object/public/photos-des-plats/{DISH}"
+    with pytest.raises(ValueError, match="publique"):
+        client.public_url(SITE)
+
+
+def test_a_key_that_cannot_travel_in_a_header_is_refused_at_once() -> None:
+    with pytest.raises(ValueError, match="en-tête"):
+        Storage(URL, SecretStr("cle\nAutre: x"))
+
+
+def test_the_application_storage_follows_the_settings() -> None:
+    configured = create_storage(
+        Settings.model_validate(
+            {"env": "local", "supabase_url": "http://127.0.0.1:54321/", "supabase_secret_key": KEY}
+        )
+    )
+    assert configured.configured
+    assert configured.public_url(DISH).startswith("http://127.0.0.1:54321/storage/v1/object/public/")
+    assert not create_storage(Settings.model_validate({"env": "local"})).configured
+
+
+async def test_an_unavailable_storage_answers_503_and_logs_its_cause(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = FastAPI()
+    errors.installe(app)
+    failure = StorageUnavailable("Le stockage est injoignable ou trop lent.")
+    failure.__cause__ = httpx.ConnectError("refusée")
+
+    @app.get("/essai")
+    async def essai() -> None:
+        raise failure
+
+    with caplog.at_level(logging.WARNING):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            response = await client.get("/essai")
+
+    assert (response.status_code, response.json()["code"]) == (503, "stockage_indisponible")
+    assert "injoignable" not in response.text
+    assert any(
+        record.exc_info is not None and "injoignable" in record.getMessage() for record in caplog.records
+    )

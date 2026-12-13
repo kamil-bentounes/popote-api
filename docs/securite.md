@@ -577,13 +577,27 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 ### 6.2 Images des recettes
 
 - `recipe.image_url` contient aujourd'hui des URL publiques du seau ou des sites d'origine, et le déclencheur
-  `tg_recipe_photo` n'accepte que ce format. Une migration compatible ajoute `image_path` (chemin d'objet),
-  rempli à côté d'`image_url` ; le déclencheur accepte les deux. La nouvelle appli ne lit que `image_path`,
-  mais remplit encore les deux pour toute nouvelle photo jusqu'à la fermeture ; `image_url` n'est retirée
-  qu'après (§ 11), pour que l'ancienne appli reste entière pendant la fenêtre de retour arrière.
-- L'API sert les images par un relais `GET /api/v1/images/{id}` : photos du seau privé, et images des sites
-  d'origine copiées une fois dans le seau, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF
-  ouvert). Cache côté navigateur par `ETag`, pas de cache disque dans le conteneur.
+  `tg_recipe_photo` n'accepte que ce format. La migration 0269 ajoute `image_path` (chemin d'objet,
+  `<foyer>/<fichier>` ou `catalogue/<fichier>`, sans sous-dossier ni `..`), gardé par `tg_recipe_image_path` :
+  hors rôle de service, seulement sur une recette de son foyer et dans son dossier. La nouvelle appli ne lit
+  que `image_path`, mais remplit encore les deux pour toute nouvelle photo jusqu'à la fermeture ; `image_url`
+  n'est retirée qu'après (§ 11), pour que l'ancienne appli reste entière pendant la fenêtre de retour arrière.
+- **La photo d'un plat reste dans le seau public `photos-des-plats`** (0121), sous un nom tiré au hasard
+  (`<foyer>/<recette>-<16 hex>.jpg`) : l'ancienne appli la charge par son adresse publique tant qu'elle tourne.
+  Elle passe au seau privé quand `image_url` est retirée. `PUT /api/v1/recipes/{id}/photo` la décode et la
+  ré-encode en JPEG sans métadonnées (`infra/photos.py`, comme § 6.1), la pose sous un nom neuf, l'écrit sur
+  la recette sous verrou de la ligne, puis retire l'ancienne ; si l'écriture échoue, la neuve est retirée.
+- **L'image d'un site** est copiée une fois dans le seau privé `images-des-sites` (0269, 2 Mio, JPEG, PNG,
+  WEBP), sous `catalogue/`, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF ouvert).
+- L'API sert les deux par un relais `GET /api/v1/images/{id}` (`id` : la recette), lu sous la RLS de la
+  personne : une recette d'un autre foyer n'a pas d'image pour elle. Réponse sans exécution possible
+  (`Content-Security-Policy: default-src 'none'; sandbox`, `nosniff`, type pris dans une liste fermée),
+  cache du navigateur par `ETag` (le nom de l'objet : un `304` ne lit pas le stockage), aucun cache disque
+  dans le conteneur. Le client du stockage (`infra/storage.py`) envoie la clé secrète dans `apikey` seul,
+  sans suivre de redirection ni de mandataire du poste, avec des délais finis et une réponse bornée ;
+  injoignable, il rend `503 stockage_indisponible`.
+- **Restes connus** : une recette ou un foyer supprimés laissent leurs objets dans le seau, comme les photos
+  que l'ancienne appli a posées (nommées par `image_url` seule) quand une nouvelle les remplace.
 
 ### 6.3 Lecture du lien d'une recette
 
