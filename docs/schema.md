@@ -800,6 +800,22 @@ un aliment de référence supprimé entre-temps ne revient pas avec lui. `privat
 plus de 24 h (tâche `pg_cron` `fins-purge`) ; l'export de la personne les rend sous `product_finishes`. Retour
 arrière : en tête de la migration.
 
+## Le stock suit la saisie (migration 0454, plan Semaine et Frigo W16c)
+
+Chaque ligne `food` que `private.ecrit_un_repas` écrit prend sa quantité aux produits du foyer liés au même aliment,
+dans les trois lieux, la date la plus proche d'abord (`private.suit_le_stock`) : dans l'unité du produit, la même (un
+mot, sans casse, accent ni pluriel), entre g et kg ou ml, cl et l (`private.convertit`), ou par le poids de la ligne vers
+un produit compté en masse. Un produit sans quantité ne compte pas ; à zéro, la ligne du produit part ; jamais sous zéro,
+et la saisie n'est jamais refusée. La réponse porte `pantry` (`none`, `followed`, ou `untouched` quand une ligne n'a pas
+pu suivre) ; le rejeu rend `pantry: null`. Chaque prise est gardée dans `meal_line_stock` (le produit d'avant entier,
+la quantité prise dans son unité ; aucun droit aux rôles applicatifs, RLS forcée) ; `public.annule_une_saisie` la rend
+(`private.rend_le_stock`) : un produit encore là reçoit ce qui a été pris s'il se compte dans une unité convertible, un
+produit vidé par une prise revient avec son identifiant et une version de plus, un produit dit « Fini » ne revient pas.
+Les produits sont verrouillés ensemble, dans l'ordre de leurs identifiants, après le repas, ses parts, sa case et sa
+saisie. `private.purge_des_prises_de_stock` efface les prises de plus de 8 jours (tâche `pg_cron`
+`prises-de-stock-purge`) ; l'export de la personne rend les siennes sous `meal_line_stocks`. Retour arrière : en tête
+de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :

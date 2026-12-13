@@ -257,6 +257,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "product_finish",
         "person_id",
     ): "« Fini » annulable 30 s, purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
+    (
+        "meal_line_stock",
+        "person_id",
+    ): "ce qu'une ligne de repas a pris au stock, rendu à l'annulation et purgé à 8 jours : la ligne est dans"
+    " `meal_extra` ; effacé avec le profil",
 }
 
 

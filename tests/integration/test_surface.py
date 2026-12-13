@@ -48,6 +48,9 @@ TABLES = [
     # 0453 (W16b) : les « Fini » d'un produit, gardés 24 h pour « Annuler », lus et écrits par leurs
     # fonctions.
     "public.product_finish",
+    # 0454 (W16c) : ce que les lignes de repas ont pris au stock, rendu à l'annulation, lu et écrit par
+    # leurs fonctions.
+    "public.meal_line_stock",
 ]
 
 I7 = ", integer" * 7
@@ -740,6 +743,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.fini_un_produit(uuid, uuid)": {"authenticated"},
     "public.annule_un_fini(uuid)": {"authenticated"},
     "private.purge_des_fins(timestamptz)": set(),
+    # 0454 (W16c) : le stock suit la saisie, l'annulation le rend, la purge à 8 jours.
+    "private.convertit(numeric, text, text)": set(),
+    "private.suit_le_stock(uuid, numeric, text)": set(),
+    "private.rend_le_stock(uuid)": set(),
+    "private.purge_des_prises_de_stock(timestamptz)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
