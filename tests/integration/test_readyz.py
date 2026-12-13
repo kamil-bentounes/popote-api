@@ -11,7 +11,10 @@ from popote_api.config import Settings
 from popote_api.infra import db
 from popote_api.main import create_app
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("verrouille instance_setting, que toutes les routes lisent"),
+]
 
 
 @asynccontextmanager

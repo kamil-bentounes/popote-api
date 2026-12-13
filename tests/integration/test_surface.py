@@ -147,6 +147,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_rappel_virement_a_preparer(timestamptz)": set(),
     "private.budget_rappel_virement_en_retard(timestamptz)": set(),
     "private.budget_rappel_l_autre_a_vire(timestamptz)": set(),
+    "private.budget_notifie_la_part_a_confirmer()": set(),
+    "private.push_condition_budget_a_confirmer(uuid, text)": set(),
+    "private.budget_a_ranger_de(uuid, uuid)": set(),
+    "private.push_condition_budget_a_ranger(uuid, text)": set(),
+    "private.push_condition_budget_acces_a_renouveler(uuid, text)": set(),
+    "private.budget_rappel_acces_banque(timestamptz)": set(),
+    "private.push_condition_budget_point_a_faire(uuid, text)": set(),
+    "private.budget_rappel_point_du_mois(timestamptz)": set(),
+    "private.budget_notifie_la_proposition()": set(),
+    "private.push_condition_budget_proposition_ouverte(uuid, text)": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
@@ -821,6 +831,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
     "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
     "public.annule_un_jete(uuid, date, text)": {"authenticated"},
+    # Les règlements par les gestes du frigo (0459) ; les deux d'avant partent une version plus tard.
+    "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},
+    "public.annule_un_reglement(uuid, date, text)": {"authenticated"},
     # Apprendre un aliment (0240).
     "public.apprend_un_aliment(uuid, text, text, numeric, numeric, numeric, numeric, numeric, numeric, text,"
     " text)": {"authenticated"},

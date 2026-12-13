@@ -133,6 +133,12 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     le front l'envoie sans clé, et sans `If-Match` poser deux fois la même valeur rend la même réponse. La liste
     `PUT_SANS_CLE` du garde est fermée.
   - **Un secret rendu une fois (`champs_secrets`, 0.4 T12a)** : `route_class=RouteIdempotente.avec(champs_secrets=("token",))`. Les champs nommés sont remis à `null` dans le corps AVANT l'écriture dans `idempotency_key` ; le client les reçoit à la première réponse, un rejeu rend le même statut et le même corps avec `null`. Une réponse qui n'est pas un objet JSON portant ces champs est une faute de programmation (`500`, effet annulé).
+  - **Un appel extérieur (`RouteSansTransaction`, `security/session.py`)** : la session est lue, puis sa connexion
+    revient au pool AVANT la route, qui ouvre ses transactions courtes par `base.personne(id)` et n'en tient aucune
+    pendant l'appel (cinq connexions par instance : en tenir une le temps d'une banque affame les autres, `503`).
+    Sans transaction de la session, la réponse ne se garde pas : l'idempotence vient de l'effet.
+    `POST /budget/bank-readings` (« Actualiser ») en est : l'`id` tiré par le client rejoue sa lecture, une
+    `Idempotency-Key` envoyée est ignorée ; il est dans la liste blanche du garde.
   - **Hors champ** : les `POST` sans session (connexion, acceptation d'invitation) n'ont pas de personne à qui
     rattacher une clé ; leur jeton à usage unique les protège du double envoi. Les effets longs (appel au modèle)
     sont des travaux asynchrones (§ 3.7) dont le `POST` de création est court, donc idempotent comme ci-dessus.
@@ -353,7 +359,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `404 autorisation_introuvable` ; un `state` mal formé aussi, sans toucher la base. Recharger la page rend la même issue sans second échange pendant les 15 minutes de la demande.
   `422` ; `429` (débit par adresse) ; `503 banque_indisponible`. Sans `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py` : sans personne, pas de clé ;
   la demande rejoue son issue). Détail : `docs/securite.md`, « La banque : revenir de la banque ».
-- **Les banques branchées** (voie Banque K4c, `api/budget_banque_choix.py`) : `GET /api/v1/budget/bank-connections` (page, `no-store`) : le joint d'abord, puis
+- **Les banques branchées** (voie Banque K4c, `api/budget_banque_choix.py`) : `GET /api/v1/budget/bank-connections` (page, `no-store`, sans les
+  consentements révoqués ni les échus dont le remplaçant a repris les comptes) : le joint d'abord, puis
   les perso de la personne, puis ceux de l'autre membre ; par consentement `id`, `account_use`, `owner {first_name, is_me}`, `can_manage` (le donneur seul), `state`,
   `valid_until`, `read_state` (issue de la dernière lecture, nulle sans lecture), `version`, `accounts [{id, last4, kind, chosen}]` ; jamais un secret. `PUT
   /budget/bank-connections/{id}/accounts` `{account_ids, confirmation: confirm_joint | confirm_personal}` (`If-Match: "v<version>"`) : `200` + `ETag` avec le
@@ -493,15 +500,18 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   **courant**, sans `outcome`. La saisie d'un membre du foyer s'annule aussi (A-2, 0286). Refus : `403 aucun_foyer` ;
 `404 saisie_introuvable` (inconnue ou d'un autre foyer : le même corps) ;
   `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
-- **Régler une chose, annuler un « Jeté »** (parcours « Aujourd'hui » A9, `api/choses.py`) : `POST /api/v1/me/chore-resolutions`,
-  `Idempotency-Key` obligatoire, corps `{kind, portion_ids}` (`discard_thawed` ou `take_out`, 1 à 50 identifiants sans doublon,
-  sinon `422` avec `errors`). `public.regle_une_chose` (0239) relit chaque part sous verrou : celle qui n'est plus à régler, d'un
-  autre foyer ou inconnue compte dans `skipped`, sans erreur ni rien d'elle dans la réponse. `200 {resolved, skipped,
-  resolution_id, undo_until, patch}` : `resolution_id` et `undo_until` (l'heure de la base) seulement pour un « Jeté » qui a jeté ;
-  `patch` est `chore` et `worlds.fridge` du repas courant, avec `outcome` (`done`, `partly_done`, `already_done`).
+- **Régler une chose, annuler un règlement** (parcours « Aujourd'hui » A9, amendé par W17 A-4, `api/choses.py`) :
+  `POST /api/v1/me/chore-resolutions`, `Idempotency-Key` obligatoire, corps `{kind, portion_ids, confirmed_not_eaten}`
+  (`discard` ou `take_out`, 1 à 50 identifiants sans doublon ; `confirmed_not_eaten` faux par défaut ; sinon `422` avec
+  `errors`). `public.regle_une_chose` (0459) relit chaque part sous les verrous des gestes du frigo : celle qui n'est plus à
+  régler, d'un autre foyer ou inconnue compte dans `skipped`, sans erreur ni rien d'elle dans la réponse ; une part encore liée
+  à un repas passé pas noté n'est jetée qu'avec `confirmed_not_eaten`. Des parts de deux plats rendent `422 donnees_invalides`,
+  sans rien écrire. `200 {resolved, skipped, resolution_id, undo_until, patch}` : `resolution_id` et `undo_until` (l'heure de
+  la base) dès qu'une part est réglée, « Jeté » comme « Je les sors » ; `patch` est `chore` et `worlds.fridge` du repas courant,
+  avec `outcome` (`done`, `partly_done`, `already_done`).
   `POST /api/v1/me/chore-resolutions/{resolution_id}/cancellations`, sans corps, `Idempotency-Key` obligatoire :
-  `public.annule_un_jete` remet en `decongelee` les parts encore jetées, si l'horloge de la base est avant `undo_until` (30 s).
-  `200 {restored, patch}` ; renvoyée d'un autre appareil, `200 already_done` et le même `restored`. Refus : `403 aucun_foyer` ;
+  `public.annule_un_reglement` rend leur état d'avant aux parts que rien n'a changées depuis, si l'horloge de la base est à
+  moins de 30 s du règlement. `200 {restored, patch}` ; renvoyée d'un autre appareil, `200 already_done` et le même `restored`. Refus : `403 aucun_foyer` ;
   `404 reglement_introuvable` (inconnu ou d'un autre foyer : le même corps) ; `409 annulation_trop_tard`, qui porte `today`.
 - **Les aliments du foyer** (parcours « Aujourd'hui » A10, `api/aliments.py`) : `GET /api/v1/foods?limit&cursor`, liste
   paginée (§ 3.4) par nom comparable (sans casse, accents ni espaces en trop : `nom_comparable`, 0124), `ETag` et `304`, tout le

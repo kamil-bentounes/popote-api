@@ -89,6 +89,7 @@ class Cadre:
         self.foyer = fabrique.foyer()
         self.hote = fabrique.personne(self.foyer)
         self.liens: list[UUID] = []
+        self.reprises: list[bytes] = []
         self.adresses: list[str] = []
         self.auth = EspionAuth()
         banc.app.state.auth_admin = self.auth
@@ -115,6 +116,7 @@ class Cadre:
             *liees.values(),
         )
         self.liens.append(ligne[0])
+        self.reprises.append(self.banc.empreintes.cle_compte_requise(texte))
         self.banc.cles.append(self.banc.empreintes.cle_lien_requise(ligne[0]))
         self.banc.cles.append(self.banc.empreintes.cle_de_code_d_invitation_requise(ligne[0]))
         return LienDeTest(jeton, ligne[0], texte, empreinte)
@@ -228,7 +230,7 @@ class Cadre:
             "delete from public.security_event where person_id = any(%s) or invitation_id = any(%s)",
             (ids, self.liens),
         )
-        admin.execute("delete from public.reprise_en_cours")
+        admin.execute("delete from public.reprise_en_cours where key = any(%s)", (self.reprises,))
         admin.execute("delete from public.user_profile where id = any(%s)", (ids,))
         admin.execute("delete from public.login_throttle where key = any(%s)", (self.banc.cles,))
         admin.execute("delete from auth.users where id = any(%s)", (ids,))

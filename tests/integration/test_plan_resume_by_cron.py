@@ -28,7 +28,7 @@ from popote_api.infra.plan_worker import PlanWorker
 from popote_api.main import create_app
 from popote_api.security import signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("vide et relit les passes du réveil des travaux")]
 
 ROUTE = "/internal/cooking/jobs/resume"
 SECRET = token_hex(32)

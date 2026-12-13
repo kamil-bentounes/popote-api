@@ -10,7 +10,7 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 |---|---|---|
 | `python` : ruff, mypy, tests unitaires (`-n auto`), pip-audit | oui | oui |
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
-| `base` : pile Supabase, tests d'intégration (en série), Vitest | non | oui |
+| `base` : deux piles Supabase, Vitest sur l'une pendant les tests d'intégration sur l'autre (quatre processus, puis ceux marqués `serie`) | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
 | `analyse` (CodeQL : actions, JavaScript et TypeScript, Python ; aussi chaque lundi) | non | oui |
 | `migre-essai`, `deploie-essai` | non | `main` seulement |
@@ -73,6 +73,55 @@ Le soir du 12/12, `base` dure de 22 à 24 minutes sur une demande prête, dont 1
 d'intégration (1012 à 1082 s) : son délai passe de 25 à 40 minutes, après deux runs coupés au délai (#423, #389).
 Le 13/12, `base` dure de 25 à plus de 40 minutes (vitest 4 à 6, intégration 16 à 33, en série) et trois
 demandes saines sont coupées à 40 minutes : le délai passe à 60, le temps de rendre le job plus court.
+
+### Les tests d'intégration en deux phases (13/12)
+
+Mesurés en série sur une pile locale : 2980 s pour 7265 tests, sans test dominant (0,4 s en moyenne, dont
+0,3 s pour construire l'application de chaque test HTTP). Le plus gros fichier, la matrice d'autorisation,
+prend 426 s : distribué fichier par fichier (`--dist loadfile`), il fixe à lui seul le plancher de la phase.
+Ses tests sont indépendants : ils sont distribués un par un (`--dist worksteal`).
+
+Une base clonée d'un modèle par processus n'est pas possible : `create database … template` exige qu'aucune
+connexion ne soit ouverte sur le modèle, `pg_cron` ne connaît que la base `postgres`, et le nom de la base est
+écrit en dur dans la pile. Les quatre processus partagent donc la même base.
+
+Un test est marqué `serie("raison")` quand il touche ou lit un état commun à toute la base, ou mesure une
+durée : purges, file des mails (`vide_la_file` prend toutes les lignes), coupe-circuit global des mails,
+plafond des défis vivants, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
+La CI les joue seuls après la phase parallèle. La collecte refuse un `serie` sans raison, et un test
+`integration` et `perf` qui n'est pas `serie` (`tests/conftest.py`). Une requête d'administrateur qui ne filtre pas par foyer lit les
+lignes des autres processus : elle se corrige plutôt que de se marquer. Le coupe-circuit global des mails
+(60 par heure) est remis à zéro par les tests qui l'éprouvent ; relevé pendant une phase parallèle, il n'a pas
+dépassé 9.
+
+Un test HTTP passait la moitié de son temps à construire l'application. FastAPI 0.162, quand il inclut un
+routeur sans préfixe, prépare le contexte de chaque route (un `TypeAdapter` pydantic par paramètre) pour vérifier
+qu'aucun chemin n'est vide, puis le jette : la première requête le refait. Passer `/api/v1` à l'inclusion
+(`main.py`) saute cette vérification : `create_app` passe de 0,7 à 0,065 s, deux modules HTTP de 184 à 82 s en
+local. `tests/unit/test_application.py` garde qu'aucune route n'est préparée à la construction.
+
+Vitest reste en série : `tests/db/helpers/horloge.ts` règle l'heure de toute la base
+(`alter database … set popote.maintenant`) et ne peut donc pas partager la sienne avec pytest. Il a sa propre
+pile, démarrée avec la première par `ops/pile-vitest.sh` : même `supabase/`, projet `popote-vitest`, ports 553xx
+(la CLI lit `SUPABASE_PROJECT_ID`, `SUPABASE_API_PORT`… à la place des clés de `config.toml`). Il tourne en
+arrière-plan pendant les tests d'intégration, et une dernière étape attend sa fin, affiche son journal et rend
+son code. En local, la même commande sert à jouer vitest sans toucher la pile partagée :
+`bash ops/pile-vitest.sh npx supabase start`, puis `bash ops/pile-vitest.sh bash ops/env-local.sh <fichier>`.
+Les ports des deux piles (5432x, 5532x) sont dans la plage éphémère de Linux : le job les réserve
+(`net.ipv4.ip_local_reserved_ports`) pour qu'une connexion sortante des téléchargements d'images ne prenne pas
+un port que Docker doit lier.
+
+| Étape de `base` (minutes) | Avant (13/12, en série) | Après |
+|---|---|---|
+| tests d'intégration | 16 à 35 | 10 à 17 (8 à 14 en parallèle, puis 2 à 3 en série) |
+| Vitest | 4 à 6, avant les tests d'intégration | 6 à 9, pendant eux |
+| `base` en entier | 25 à 43 | 11 à 18 (selon le runner) |
+
+Le délai de `base` repasse de 60 à 30 minutes.
+
+Le run de `main` du 13/12 qui a tenu plus d'une heure (124 minutes) n'a travaillé que 31 minutes, dans `base` :
+27 minutes d'attente derrière le run précédent de `main` (`concurrency`), 34 minutes de file avant `base`, puis
+27 minutes de file avant `migre-essai`.
 
 `base` ne dépend pas de `python` : un job qui en attend un autre n'entre dans la file qu'à sa fin, et la file
 dure plus que `python` (mesuré : `base` est entré dans la file 36 minutes après le reste du run).

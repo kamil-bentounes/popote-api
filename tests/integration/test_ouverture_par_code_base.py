@@ -252,6 +252,7 @@ class TestOuverture:
         assert essais(admin, vraie) == (1, False, False) and essais(admin, factice) == (2, False, False)
         assert sessions(admin, personne) == [] and evenements(admin, factice.cle) == []
 
+    @pytest.mark.serie("compare des durées")
     def test_un_faux_code_se_refuse_dans_le_meme_temps_pour_une_ligne_reelle_et_factice(
         self, adresse_reelle: tuple[UUID, str], cles: Cles, admin: psycopg.Connection[Ligne]
     ) -> None:
@@ -446,6 +447,7 @@ class TestRobustesse:
             )
         assert essais(admin, code) == (0, False, False)
 
+    @pytest.mark.serie("pose un déclencheur sur login_session")
     def test_une_erreur_de_la_base_annule_tout_et_laisse_le_code_valable(
         self, adresse_reelle: tuple[UUID, str], cles: Cles, admin: psycopg.Connection[Ligne]
     ) -> None:
