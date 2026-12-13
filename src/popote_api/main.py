@@ -27,6 +27,7 @@ from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
 from popote_api.ia.assistant import build_assistant
+from popote_api.ia.graphes.classe_operations import ModelLabelClassifier
 from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
@@ -171,19 +172,17 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
+    # Il partage les clients de l'assistant, qui les ferme à l'arrêt.
+    router = Router(llm_config, assistant.clients, DatabaseStore(base)) if assistant is not None else None
     # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; les tests y
     # posent un lecteur simulé.
-    # Il partage les clients de l'assistant, qui les ferme à l'arrêt.
-    app.state.menu_filter_reader = (
-        PhraseFilterReader(Router(llm_config, assistant.clients, DatabaseStore(base)))
-        if assistant is not None
-        else None
-    )
+    app.state.menu_filter_reader = PhraseFilterReader(router) if router is not None else None
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
-    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
-    app.state.classeur_des_libelles = None
+    # Sans clé de modèle, rien ne part au modèle ; avec, rien non plus tant que `budget_classement_par_modele`
+    # est fermé.
+    app.state.classeur_des_libelles = ModelLabelClassifier(router) if router is not None else None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()
