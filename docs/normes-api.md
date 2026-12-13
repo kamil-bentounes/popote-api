@@ -608,6 +608,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   seulement les cartes que la route change ; `cards.goals` : `{state: set|to_set, energy_kcal, protein_g, pending:
   {effective_from}|null}`, les dernières valeurs, celles en attente comprises) ; un `409` le porte dans
   `extensions.settings`. Les quatre : `403 aucun_foyer` sans foyer. Détail : `docs/securite.md` § 4.49.
+- **L'écran des réglages** (R1, `api/reglages.py`, session, ouvert sans foyer) : `GET /api/v1/me/settings` (`ETag`
+  fort, `304`) : `{person: {first_name, color_slot}, household: {members: [{first_name, color_slot, is_me}],
+  custom_name, seats_free} | null, cards: {goals, notifications, kitchen, household, popote, help}, dots: {to_set,
+  green}}`, en une lecture (`public.etat_des_reglages`, 0307). Les six clés de `cards` sont toujours là ; une carte
+  sans objet est `null` (sans foyer, seules `notifications` et `help` ; `popote` reste `null` jusqu'à la limite de
+  Popote). `notifications.state` vaut `this_device` quand l'appareil de la requête reçoit, `other_device` quand un
+  autre seulement, sinon `off`. `dots.to_set` liste `goals` puis `kitchen` « À régler » ; `dots.green`, `help` quand
+  un bug réparé n'a pas été vu. Aucune heure dans le corps (l'en-tête `Date` la donne) : l'`ETag` ne change qu'avec
+  l'écran. p95 mesuré sous 100 ms (`ops/mesure_reglages.py`). Détail : `docs/securite.md` § 4.62.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
