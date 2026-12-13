@@ -70903,7 +70903,7 @@
     },
     "/api/v1/images/{id}": {
       "get": {
-        "description": "`id` est l'`image_id` d'une recette (son identifiant). Rendue avec son type (JPEG, PNG ou WEBP), `Content-Security-Policy: default-src 'none'; sandbox`, `nosniff`, un `ETag` et `Cache-Control: private, no-cache` : le navigateur la redemande avec `If-None-Match` et reçoit `304` tant qu'elle n'a pas changé. Recette inconnue, d'un autre foyer ou sans image : `404 image_introuvable`.",
+        "description": "`id` est l'`image_id` d'une recette (son identifiant). Rendue avec son type (JPEG, PNG ou WEBP), `Content-Security-Policy: default-src 'none'; sandbox`, `nosniff`, un `ETag` et `Cache-Control: private, no-cache` : le navigateur la redemande avec `If-None-Match` et reçoit `304` tant qu'elle n'a pas changé. L'image du site d'une recette du catalogue est copiée au premier accès, qui peut prendre jusqu'à 10 s. Recette inconnue, d'un autre foyer, sans image ou dont le site ne donne pas l'image : `404 image_introuvable`.",
         "operationId": "get_recipe_image",
         "parameters": [
           {

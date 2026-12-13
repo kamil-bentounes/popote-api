@@ -94,6 +94,19 @@ class Storage:
             raise StorageUnavailable("Le stockage n'est pas configuré.")
         return f"{self._url}/storage/v1/object/public/{address}"
 
+    def dish_photo_path(self, url: str) -> str | None:
+        """Le chemin de la photo de plat dont `url` est l'adresse publique ; `None` pour une autre adresse."""
+        if self._url is None:
+            return None
+        path = url.removeprefix(f"{self._url}/storage/v1/object/public/{Bucket.DISH_PHOTOS}/")
+        if path == url or bucket_of(path) is not Bucket.DISH_PHOTOS:
+            return None
+        try:
+            _object_address(path)
+        except ValueError:
+            return None
+        return path
+
     async def put(self, path: str, content: bytes, media_type: str) -> None:
         """Pose un objet neuf ; un objet déjà là n'est jamais remplacé (`x-upsert: false`)."""
         answer = await self._call(

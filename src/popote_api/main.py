@@ -23,6 +23,7 @@ from popote_api.api import (
     invitations_publiques,
     v1,
 )
+from popote_api.api.images import SiteImages
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
@@ -184,6 +185,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.page_reader = read_page
+    # Sans hôte admis, l'image d'un site ne se lit pas : la carte se montre sans photo.
+    app.state.site_images = SiteImages(settings.hotes_des_images_admis)
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()

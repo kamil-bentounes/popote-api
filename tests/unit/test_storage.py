@@ -168,6 +168,23 @@ def test_the_public_address_of_a_dish_photo_is_the_one_the_old_app_loads() -> No
         client.public_url(SITE)
 
 
+def test_the_public_address_of_a_dish_photo_gives_back_its_path_and_no_other_address_does() -> None:
+    client, sent = storage(answer())
+    public = f"{URL}/storage/v1/object/public"
+
+    assert client.dish_photo_path(f"{public}/photos-des-plats/{DISH}") == DISH
+    assert client.dish_photo_path(f"{public}/images-des-sites/{SITE}") is None
+    assert client.dish_photo_path(f"{public}/photos-des-plats/{SITE}") is None
+    assert client.dish_photo_path(f"{public}/photos-des-plats/{HOUSEHOLD}/../{DISH}") is None
+    assert (
+        client.dish_photo_path(f"https://ailleurs.test/storage/v1/object/public/photos-des-plats/{DISH}")
+        is None
+    )
+    assert client.dish_photo_path("https://assets.afcdn.com/recipe/quiche.jpg") is None
+    assert Storage(None, None).dish_photo_path(f"{public}/photos-des-plats/{DISH}") is None
+    assert sent == []
+
+
 def test_a_key_that_cannot_travel_in_a_header_is_refused_at_once() -> None:
     with pytest.raises(ValueError, match="en-tête"):
         Storage(URL, SecretStr("cle\nAutre: x"))

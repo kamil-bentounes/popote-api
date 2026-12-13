@@ -588,7 +588,19 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   ré-encode en JPEG sans métadonnées (`infra/photos.py`, comme § 6.1), la pose sous un nom neuf, l'écrit sur
   la recette sous verrou de la ligne, puis retire l'ancienne ; si l'écriture échoue, la neuve est retirée.
 - **L'image d'un site** est copiée une fois dans le seau privé `images-des-sites` (0269, 2 Mio, JPEG, PNG,
-  WEBP), sous `catalogue/`, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF ouvert).
+  WEBP), sous `catalogue/<recette>-<16 hex>.<ext>`, au premier accès du relais à une recette **du catalogue**
+  qui n'a que `image_url` (R13b). Elle n'est lue que chez un hôte de la liste blanche `POPOTE_HOTES_DES_IMAGES`
+  (vide par défaut : aucune image de site ne se lit), **à chaque saut** de redirection, par le client épinglé
+  de § 6.3 (adresses publiques, `robots.txt`, 10 s, 2 Mio) : le relais n'est pas un SSRF ouvert. Le corps
+  doit commencer par la signature du type annoncé (JPEG, PNG ou WEBP), sinon rien n'est gardé. La copie est
+  écrite par le rôle de service (seul admis sous `catalogue/`), et seulement si la recette montre encore cette
+  adresse sans copie : de deux premiers accès ensemble, l'un écrit, l'autre retire la sienne. Une adresse
+  refusée n'est pas relue pendant une heure (mémoire du processus, 1 000 adresses au plus). Aucune donnée de
+  la personne ne part au site : la requête ne porte que l'adresse du catalogue.
+- **La photo de plat posée par l'ancienne appli** (`image_url` publique de `photos-des-plats`, `image_path`
+  nulle) se sert depuis son chemin, sans copie ni écriture, si ce chemin est dans le dossier du foyer de la
+  recette ; une recette du foyer qui ne montre qu'une image de site n'a pas d'image (seul le catalogue est
+  copié).
 - L'API sert les deux par un relais `GET /api/v1/images/{id}` (`id` : la recette), lu sous la RLS de la
   personne : une recette d'un autre foyer n'a pas d'image pour elle. Réponse sans exécution possible
   (`Content-Security-Policy: default-src 'none'; sandbox`, `nosniff`, type pris dans une liste fermée),
@@ -597,7 +609,8 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   sans suivre de redirection ni de mandataire du poste, avec des délais finis et une réponse bornée ;
   injoignable, il rend `503 stockage_indisponible`.
 - **Restes connus** : une recette ou un foyer supprimés laissent leurs objets dans le seau, comme les photos
-  que l'ancienne appli a posées (nommées par `image_url` seule) quand une nouvelle les remplace.
+  que l'ancienne appli a posées (nommées par `image_url` seule) quand une nouvelle les remplace. La liste
+  blanche se relève sur la prod (requête en lecture seule de `exploitation.md`, « Les hôtes des images »).
 
 ### 6.3 Lecture du lien d'une recette
 
