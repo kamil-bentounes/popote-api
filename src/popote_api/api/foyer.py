@@ -159,6 +159,7 @@ async def _settings_patch(curseur: Curseur) -> SettingsPatch:
         "`422 nom_de_foyer_invalide` (pointeur `/custom_name`) avant toute écriture. Rend le nom, sa "
         "nouvelle version et le correctif des réglages."
     ),
+    dependencies=[EN_TETES_CONDITIONNELS],
     response_model=HouseholdRenamed,
     responses={
         412: {"model": StaleHouseholdName, "description": "Le nom a changé depuis sa lecture (`current`)."},
