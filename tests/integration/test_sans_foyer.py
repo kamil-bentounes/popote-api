@@ -63,6 +63,11 @@ DOIVENT_AVOIR_UN_TEMOIN = {
     "recipe_step_dependency",
     "recipe_step_ingredient",
 }
+# Les tables de la personne, pas du foyer : elles la suivent quand elle part, et elle n'y lit que ses lignes.
+A_LA_PERSONNE = {
+    "bug_report": "ses signalements, que l'autre membre n'a jamais lus (0299)",
+    "bug_report_message": "les mots de ses signalements (0299)",
+}
 REFUS_D_ECRITURE = (psycopg.errors.InsufficientPrivilege, psycopg.errors.ForeignKeyViolation)
 
 
@@ -250,8 +255,20 @@ class TestUnePersonnePartieNAtteintPlusRien:
     ) -> None:
         admin = fabrique.admin
         _, partie = depart
-        tables = tables_sous_rls(admin)
+        tables = [table for table in tables_sous_rls(admin) if table not in A_LA_PERSONNE]
         assert ce_que_lit(admin, partie, tables) == ce_que_lit(admin, fabrique.compte(), tables)
+        with admin.transaction(force_rollback=True):
+            en_tant_que(admin, partie)
+            for table in A_LA_PERSONNE:
+                ligne = admin.execute(
+                    sql.SQL("select count(*) filter (where person_id = %s), count(*) from public.{}").format(
+                        sql.Identifier(table)
+                    ),
+                    (partie,),
+                ).fetchone()
+                assert ligne is not None
+                siennes, visibles = ligne
+                assert siennes == visibles >= 1, table
 
     def test_elle_n_efface_ni_ne_modifie_rien(self, fabrique: Fabrique, depart: tuple[UUID, UUID]) -> None:
         admin = fabrique.admin

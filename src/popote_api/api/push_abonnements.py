@@ -3,15 +3,18 @@
 Contexte « personne » : les fonctions SQL (0179) lisent `auth.uid()` ; la route passe la session de la
 requête, jamais l'identifiant de la personne. L'adresse et les clés d'un abonnement sont des secrets : aucune
 réponse, aucun journal ni aucune erreur de validation ne les répète (le `422` ne cite que le chemin du
-champ). Seul le `POST` est à clé d'idempotence ; `GET` et `DELETE` le sont par nature.
+champ). Les `POST` sont à clé d'idempotence ; `GET` et `DELETE` le sont par nature. « Les derniers envois »
+d'un appareil disent la date et le sujet, jamais le texte : il n'est pas gardé (0190).
 """
 
 from typing import Annotated, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Path, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Path, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import (
     DEFI_D_AUTHENTIFICATION,
     PAS_DE_SESSION,
@@ -29,7 +32,17 @@ from popote_api.pagination import (
     parametres_de_page,
 )
 from popote_api.push.adresse import adresse_push_valide
-from popote_api.schemas.push import AbonnementCree, AbonnementDemande, AbonnementPush, ConfigurationPush
+from popote_api.push.lancement import expediteur_de, vide_apres_la_reponse
+from popote_api.push.types import DEFINITIONS
+from popote_api.schemas.push import (
+    AbonnementCree,
+    AbonnementDemande,
+    AbonnementPush,
+    ConfigurationPush,
+    EnvoiPush,
+    EnvoisPush,
+    EssaiEnFile,
+)
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDeLaSession
 
@@ -47,7 +60,11 @@ LISTE: Final[LiteralString] = (
     "select id, session_id, created_at, browser, os from public.mes_abonnements_push(%s, %s, %s)"
 )
 RETRAIT: Final[LiteralString] = "select public.retire_mon_abonnement_push(%s) as retire"
+ENVOIS: Final[LiteralString] = "select public.mes_derniers_envois(%s) as envois"
+ESSAI: Final[LiteralString] = "select etat, retry_after_s from public.met_en_file_mon_essai_push(%s)"
 ADRESSE_REFUSEE: Final = "Cette adresse n'est pas celle d'un service de notifications connu."
+INDISPONIBLE: Final = "Les notifications ne sont pas disponibles pour l'instant."
+INTROUVABLE: Final = "Cet abonnement n'existe pas."
 
 
 @routeur_de_la_configuration.get(
@@ -95,7 +112,7 @@ async def abonne_cet_appareil(
 ) -> AbonnementCree:
     reglages = request.app.state.settings
     if reglages.vapid_private_key is None:
-        raise Probleme(503, "push_indisponible", "Les notifications ne sont pas disponibles pour l'instant.")
+        raise Probleme(503, "push_indisponible", INDISPONIBLE)
     if not adresse_push_valide(corps.endpoint, hotes_de_test=reglages.push_hotes_de_test_poses):
         raise RequestValidationError(
             [
@@ -129,6 +146,56 @@ async def abonne_cet_appareil(
             )
     response.headers["Location"] = f"/api/v1/me/push-subscriptions/{ligne['id']}"
     return AbonnementCree(id=ligne["id"])
+
+
+@routeur_de_l_abonnement.post(
+    "/{id}/test-notifications",
+    operation_id="send_my_test_push_notification",
+    summary="Envoyer une notification d'essai à un appareil",
+    description=(
+        "Met en file une notification d'essai pour cet abonnement seul ; elle part juste après la réponse. "
+        "Cinq essais par heure et par personne (`429 quota_notifications_essai`, `Retry-After` : les "
+        "secondes avant la prochaine place), comptés à part : retirer l'abonnement ne rend pas les essais. "
+        "Un abonnement d'une autre personne ou inconnu est un `404`. `503 push_indisponible` si le serveur "
+        "ne peut pas envoyer (clés absentes ou interrupteur d'urgence coupé)."
+    ),
+    status_code=202,
+    response_model=EssaiEnFile,
+    response_description="L'essai est en file.",
+    responses={
+        429: {
+            **reponses_erreur(429)[429],
+            "headers": {
+                "Retry-After": {"description": "Secondes à attendre.", "schema": {"type": "integer"}}
+            },
+        },
+        **reponses_erreur(404, 422, 503),
+    },
+)
+async def envoie_un_essai(
+    personne: PersonneDeLaSession,
+    id: Annotated[UUID, Path(description="UUID de l'abonnement.")],
+    request: Request,
+    taches: BackgroundTasks,
+) -> EssaiEnFile:
+    # Le même critère que la passe : un essai qu'elle ne pourrait pas envoyer n'est ni mis en file ni compté.
+    if expediteur_de(request.app.state.settings) is None:
+        raise Probleme(503, "push_indisponible", INDISPONIBLE)
+    await personne.curseur.execute(ESSAI, (id,))
+    ligne = await personne.curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # la fonction rend toujours une ligne
+    match ligne["etat"]:
+        case "introuvable":
+            raise Probleme(404, "abonnement_push_introuvable", INTROUVABLE)
+        case "quota":
+            raise Probleme(
+                429,
+                "quota_notifications_essai",
+                "Cinq essais par heure au plus : réessaie plus tard.",
+                headers={"Retry-After": str(ligne["retry_after_s"])},
+            )
+    taches.add_task(vide_apres_la_reponse, request.app.state)
+    return EssaiEnFile(state="queued")
 
 
 @router.get(
@@ -177,5 +244,45 @@ async def retire_un_abonnement(
     ligne = await personne.curseur.fetchone()
     assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     if not ligne["retire"]:
-        raise Probleme(404, "abonnement_push_introuvable", "Cet abonnement n'existe pas.")
+        raise Probleme(404, "abonnement_push_introuvable", INTROUVABLE)
     return Response(status_code=204)
+
+
+@router.get(
+    "/{id}/deliveries",
+    operation_id="list_my_push_deliveries",
+    summary="Les derniers envois vers un appareil",
+    description=(
+        "Les envois réussis des trois derniers jours, le plus récent d'abord, cinquante au plus : la date "
+        "et le sujet, jamais le texte. Un abonnement d'une autre personne ou inconnu est un `404`."
+    ),
+    response_model=EnvoisPush,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {
+            "headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}
+        },
+        304: REPONSE_304,
+        **reponses_erreur(400, 404, 412, 422),
+    },
+)
+async def lit_les_derniers_envois(
+    request: Request,
+    personne: PersonneDeLaSession,
+    id: Annotated[UUID, Path(description="UUID de l'abonnement.")],
+) -> Response:
+    await personne.curseur.execute(ENVOIS, (id,))
+    ligne = await personne.curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    if ligne["envois"] is None:
+        raise Probleme(404, "abonnement_push_introuvable", INTROUVABLE)
+    sujets = {type_.value: definition.sujet_des_envois for type_, definition in DEFINITIONS.items()}
+    # Un type retiré du registre n'a plus de sujet : sa ligne, de trois jours au plus, n'est pas montrée.
+    body = EnvoisPush(
+        items=[
+            EnvoiPush(sent_at=envoi["sent_at"], subject=sujets[envoi["kind"]])
+            for envoi in ligne["envois"]
+            if envoi["kind"] in sujets
+        ]
+    ).model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)

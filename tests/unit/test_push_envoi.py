@@ -4,18 +4,17 @@ import asyncio
 import base64
 import json
 import logging
-import os
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from typing import Any
 
-import http_ece
 import httpx
 import pytest
+from _abonne import Abonne
 from _vapid import paire_vapid
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from faux_service_push import FauxService
@@ -32,31 +31,8 @@ ORIGINE = "https://notre-popote.fr"
 PRIVEE, PUBLIQUE = paire_vapid()
 
 
-def b64(octets: bytes) -> str:
-    return base64.urlsafe_b64encode(octets).decode().rstrip("=")
-
-
 def decode(texte: str) -> bytes:
     return base64.urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
-
-
-class Abonne:
-    """Un navigateur de test : sa clé, son secret d'authentification, ce qu'il remet au serveur."""
-
-    def __init__(self) -> None:
-        self.cle = ec.generate_private_key(ec.SECP256R1())
-        point = self.cle.public_key().public_bytes(
-            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
-        )
-        self.p256dh = b64(point)
-        self.secret = os.urandom(16)
-        self.auth = b64(self.secret)
-
-    def dechiffre(self, corps: bytes) -> bytes:
-        clair: bytes = http_ece.decrypt(
-            corps, private_key=self.cle, auth_secret=self.secret, version="aes128gcm"
-        )
-        return clair
 
 
 @pytest.fixture
@@ -85,7 +61,7 @@ async def envoie_a(
             p256dh=abonne.p256dh,
             auth=abonne.auth,
             ttl_s=ttl_s,
-            charge=charge_utile(ESSAI, ORIGINE),
+            charge=charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE),
             definition=ESSAI,
             vapid=vapid,
             sujet=SUJET,
@@ -113,11 +89,11 @@ def jeton_verifie(autorisation: str) -> dict[str, Any]:
 
 class TestChiffrement:
     def test_aller_retour(self, abonne: Abonne) -> None:
-        charge = charge_utile(ESSAI, ORIGINE)
+        charge = charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE)
         assert abonne.dechiffre(envoi.chiffre(charge, abonne.p256dh, abonne.auth)) == charge
 
     def test_deux_chiffrements_du_meme_message_different(self, abonne: Abonne) -> None:
-        charge = charge_utile(ESSAI, ORIGINE)
+        charge = charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE)
         assert envoi.chiffre(charge, abonne.p256dh, abonne.auth) != envoi.chiffre(
             charge, abonne.p256dh, abonne.auth
         )
@@ -138,7 +114,9 @@ class TestEnvoi:
         assert revendications["aud"] == f"http://{service.hote()}"
         assert revendications["sub"] == SUJET
         assert time.time() < revendications["exp"] <= time.time() + 24 * 3600
-        assert json.loads(abonne.dechiffre(requete.corps)) == json.loads(charge_utile(ESSAI, ORIGINE))
+        assert json.loads(abonne.dechiffre(requete.corps)) == json.loads(
+            charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE)
+        )
 
     @pytest.mark.parametrize("statut", [200, 202, 204])
     async def test_seul_201_est_envoye(

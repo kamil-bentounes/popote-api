@@ -10,7 +10,15 @@ from _commun import RELAIS, appeler, reglages
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from popote_api import limites
-from popote_api.limites import TAILLE_MAX_OCTETS, Delai, SansCache, TailleMax, TypeJson
+from popote_api.limites import (
+    IMAGE_BODY_MAX_BYTES,
+    PHOTO_BODY_MAX_BYTES,
+    TAILLE_MAX_OCTETS,
+    Delai,
+    SansCache,
+    TailleMax,
+    TypeJson,
+)
 from popote_api.main import create_app
 
 JSON = {"Content-Type": "application/json"}
@@ -53,6 +61,10 @@ async def flux(*morceaux: bytes):
 def test_les_limites_sont_celles_des_normes() -> None:
     assert TAILLE_MAX_OCTETS == 1_048_576  # 1 Mio
     assert limites.DELAI_SECONDES == 25  # le relais coupe à 30 s
+    assert (
+        PHOTO_BODY_MAX_BYTES == 8 * 1_048_576
+    )  # 3 photos de 2 Mo réduites par le navigateur, et de la marge
+    assert limites.LONG_READING_SECONDS == 75  # le relais attend ces lectures 90 s
 
 
 # --- Taille ---------------------------------------------------------------------------------------
@@ -253,14 +265,132 @@ async def test_une_ecriture_sans_corps_ni_type_passe(methode: str) -> None:
     assert r.status_code == 200
 
 
-async def test_le_prefixe_hors_json_echappe_au_controle(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(limites, "PREFIXES_HORS_JSON", ("/api/v1/photos",))
+PHOTO_PATHS = ["/api/v1/recipe-readings", "/api/v1/receipt-readings"]
+NEAR_MISSES = [
+    "/api/v1/recipe-readings/",
+    "/api/v1/recipe-readings/abc",
+    "/api/v1/recipe-readingsx",
+    "/api/v2/recipe-readings",
+    "/recipe-readings",
+    "/api/v1/recipe-drafts",
+]
+FORM = {"Content-Type": "multipart/form-data; boundary=x"}
+
+
+@pytest.mark.parametrize("path", PHOTO_PATHS)
+async def test_a_photo_path_accepts_a_multipart_form_or_json(path: str) -> None:
     app = TypeJson(lit_tout)
-    photo = await client(app).post("/api/v1/photos", content=b"x", headers={"Content-Type": "image/jpeg"})
-    ailleurs = await client(app).post(
-        "/api/v1/recettes", content=b"x", headers={"Content-Type": "image/jpeg"}
+    multipart = await client(app).post(path, content=b"x", headers=FORM)
+    json_body = await client(app).post(path, content=b"{}", headers=JSON)
+    assert (multipart.status_code, json_body.status_code) == (200, 200)
+
+
+@pytest.mark.parametrize(
+    "type_media",
+    ["text/plain", "image/jpeg", "multipart/mixed; boundary=x", "application/x-www-form-urlencoded"],
+)
+async def test_a_photo_path_still_refuses_any_other_type(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(
+        PHOTO_PATHS[0], content=b"x", headers={"Content-Type": type_media}
     )
-    assert (photo.status_code, ailleurs.status_code) == (200, 415)
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("path", NEAR_MISSES)
+async def test_a_multipart_form_is_refused_outside_the_photo_paths(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers=FORM)
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("path", PHOTO_PATHS)
+async def test_a_photo_path_takes_eight_mebibytes(path: str) -> None:
+    app = TailleMax(lit_tout)
+    exact = await client(app).post(path, content=b"x" * PHOTO_BODY_MAX_BYTES)
+    over = await client(app).post(path, content=b"x" * (PHOTO_BODY_MAX_BYTES + 1))
+    assert (exact.status_code, exact.json()) == (200, {"octets": PHOTO_BODY_MAX_BYTES})
+    assert (over.status_code, over.json()["detail"]) == (413, "Le corps dépasse 8 Mio.")
+
+
+async def test_a_photo_path_counts_a_stream_without_content_length() -> None:
+    half = b"x" * (PHOTO_BODY_MAX_BYTES // 2)
+    r = await client(TailleMax(lit_tout)).post(PHOTO_PATHS[0], content=flux(half, half, b"x"))
+    assert r.status_code == 413
+
+
+@pytest.mark.parametrize("path", NEAR_MISSES)
+async def test_any_other_path_keeps_one_mebibyte(path: str) -> None:
+    r = await client(TailleMax(lit_tout)).post(path, content=b"x" * (TAILLE_MAX_OCTETS + 1))
+    assert (r.status_code, r.json()["detail"]) == (413, "Le corps dépasse 1 Mio.")
+
+
+IMAGE_PATH = "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/image"
+IMAGE_NEAR_MISSES = [
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/words",
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/image/",
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/imagex",
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/x/image",
+    "/api/v1/me/bug-reports/../image",
+    "/api/v1/me/bug-reports/image",
+]
+
+
+@pytest.mark.parametrize("type_media", ["image/jpeg", "image/png", "IMAGE/PNG"])
+async def test_the_image_of_a_bug_report_is_put_as_a_jpeg_or_png(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(IMAGE_PATH, content=b"x", headers={"Content-Type": type_media})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "type_media",
+    [
+        "text/plain",
+        "image/gif",
+        "image/webp",
+        "image/svg+xml",
+        "image/png; charset=utf-8",
+        "application/json",
+    ],
+)
+async def test_the_image_of_a_bug_report_refuses_any_other_type(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(IMAGE_PATH, content=b"x", headers={"Content-Type": type_media})
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("methode", ["POST", "PATCH"])
+async def test_an_image_type_is_for_the_put_of_the_image_only(methode: str) -> None:
+    r = await client(TypeJson(lit_tout)).request(
+        methode, IMAGE_PATH, content=b"x", headers={"Content-Type": "image/png"}
+    )
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("path", IMAGE_NEAR_MISSES)
+async def test_an_image_type_is_refused_beside_the_image_path(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers={"Content-Type": "image/png"})
+    put = await client(TypeJson(lit_tout)).put(path, content=b"x", headers={"Content-Type": "image/png"})
+    assert (r.status_code, put.status_code) == (415, 415)
+
+
+async def test_the_put_of_an_image_takes_two_mebibytes_and_a_margin() -> None:
+    app = TailleMax(lit_tout)
+    exact = await client(app).put(IMAGE_PATH, content=b"x" * IMAGE_BODY_MAX_BYTES)
+    over = await client(app).put(IMAGE_PATH, content=b"x" * (2 * 1_048_576 + 65 * 1024))
+    stream = await client(app).put(IMAGE_PATH, content=flux(b"x" * IMAGE_BODY_MAX_BYTES, b"x"))
+    assert (exact.status_code, exact.json()) == (200, {"octets": IMAGE_BODY_MAX_BYTES})
+    assert (over.status_code, over.json()["detail"]) == (413, "Le corps dépasse 2 Mio.")
+    assert stream.status_code == 413
+
+
+@pytest.mark.parametrize("methode", ["POST", "PATCH"])
+async def test_the_image_path_keeps_one_mebibyte_for_any_other_method(methode: str) -> None:
+    r = await client(TailleMax(lit_tout)).request(methode, IMAGE_PATH, content=b"x" * (TAILLE_MAX_OCTETS + 1))
+    assert r.status_code == 413
+
+
+@pytest.mark.parametrize("path", IMAGE_NEAR_MISSES)
+async def test_beside_the_image_path_a_put_keeps_one_mebibyte(path: str) -> None:
+    r = await client(TailleMax(lit_tout)).put(path, content=b"x" * (TAILLE_MAX_OCTETS + 1))
+    assert r.status_code == 413
 
 
 # --- Délai ----------------------------------------------------------------------------------------
@@ -297,7 +427,7 @@ async def test_un_timeout_du_gestionnaire_lui_meme_n_est_pas_pris_pour_le_delai(
         raise TimeoutError("celui du gestionnaire")
 
     with pytest.raises(TimeoutError, match="gestionnaire"):
-        await Delai(leve, secondes=5)({"type": "http"}, None, None)  # type: ignore[arg-type]
+        await Delai(leve, secondes=5)({"type": "http", "path": "/"}, None, None)  # type: ignore[arg-type]
 
 
 async def test_un_delai_apres_le_debut_de_la_reponse_est_journalise_sans_nouvelle_reponse(
@@ -313,9 +443,45 @@ async def test_un_delai_apres_le_debut_de_la_reponse_est_journalise_sans_nouvell
         messages.append(message)
 
     with caplog.at_level(logging.WARNING, logger="popote_api.limites"):
-        await borne(Delai(debut_puis_bloque, secondes=0.05)({"type": "http"}, None, send))  # type: ignore[arg-type]
+        await borne(Delai(debut_puis_bloque, secondes=0.05)({"type": "http", "path": "/"}, None, send))  # type: ignore[arg-type]
     assert [m["type"] for m in messages] == ["http.response.start"]
     assert "après le début de la réponse" in caplog.text
+
+
+LONG_READING_PATHS = [
+    "/api/v1/recipe-readings",
+    "/api/v1/receipt-readings",
+    "/api/v1/recipe-inventions",
+    "/api/v1/recipe-drafts/5d0c1f9e-3b8a-4f43-9a51-2f1f3c7d8e01/adjustments",
+]
+
+
+async def dort_un_peu(scope: Scope, receive: Receive, send: Send) -> None:
+    await asyncio.sleep(0.2)
+    await lit_tout(scope, receive, send)
+
+
+@pytest.mark.parametrize("path", LONG_READING_PATHS)
+async def test_a_long_reading_gets_the_long_delay(path: str) -> None:
+    app = Delai(dort_un_peu, secondes=0.05, long_reading_seconds=5)
+    r = await borne(client(app).post(path))
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "path",
+    [*NEAR_MISSES, "/api/v1/recipe-drafts/a/b/adjustments", "/api/v1/recipe-drafts//adjustments"],
+)
+async def test_any_other_path_keeps_the_short_delay(path: str) -> None:
+    app = Delai(dort_un_peu, secondes=0.05, long_reading_seconds=5)
+    r = await borne(client(app).post(path))
+    assert r.status_code == 503
+
+
+async def test_a_long_reading_is_cut_at_its_own_delay() -> None:
+    app = Delai(bloque_toujours, secondes=5, long_reading_seconds=0.05)
+    r = await borne(client(app).post(LONG_READING_PATHS[0]))
+    assert r.status_code == 503
 
 
 # --- no-store par défaut --------------------------------------------------------------------------

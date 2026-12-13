@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from _commun import DSN, reglages
+from _commun import CLES_DES_MODELES, DSN, reglages
 from psycopg_pool import PoolClosed
 
 from popote_api.infra.db import FILTRE_DU_POOL, Base, BaseIndisponibleError, ServiceIndisponibleError
@@ -66,6 +66,7 @@ async def test_avec_l_adresse_interne_le_demarrage_n_avertit_pas(caplog: pytest.
             supabase_url="https://p.supabase.co",
             supabase_secret_key="sb_secret_" + "k" * 30,
             public_base_url="https://essai.notre-popote.fr",
+            ai=CLES_DES_MODELES,
             sync_token_key=CLE_DE_SYNCHRO,
         )
     )
@@ -142,6 +143,7 @@ async def test_avec_le_poivre_le_demarrage_n_avertit_pas_et_ne_le_journalise_pas
             supabase_url="https://p.supabase.co",
             supabase_secret_key="sb_secret_" + "k" * 30,
             public_base_url="https://essai.notre-popote.fr",
+            ai=CLES_DES_MODELES,
             sync_token_key=CLE_DE_SYNCHRO,
         )
     )

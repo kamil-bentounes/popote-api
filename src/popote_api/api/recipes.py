@@ -41,7 +41,7 @@ from popote_api.domain.recipes.servings import (
     step_minutes,
 )
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
-from popote_api.pagination import CurseurInvalide, Page, refus_du_curseur
+from popote_api.pagination import CurseurInvalide, Page, curseur_invalide
 from popote_api.schemas.recipes import (
     Amount,
     IngredientFood,
@@ -57,9 +57,10 @@ from popote_api.schemas.recipes import (
     StalePreference,
     ValuesUnknown,
 )
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(prefix="/recipes", tags=["cuisiner"])
+router = APIRouter(prefix="/recipes", tags=["cuisiner"], route_class=RouteIdempotente)
 
 PAGE_MAX: Final = 10
 SERVINGS_MAX: Final = 20
@@ -251,7 +252,7 @@ async def list_recipes(
     try:
         position = None if cursor is None else list_cursor.decode(cursor, search=search)
     except CurseurInvalide as error:
-        raise refus_du_curseur() from error
+        raise curseur_invalide() from error
     await member.personne.curseur.execute(
         LIST,
         {"query": query, "filters": sorted(set(filters or ())), "limit": limit} | _after(position),

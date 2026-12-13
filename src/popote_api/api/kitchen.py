@@ -45,6 +45,7 @@ from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_
 from popote_api.infra.db import Curseur
 from popote_api.schemas.kitchen import (
     CardIngredient,
+    CookingKitchen,
     CustomTimer,
     CustomTimerStarted,
     ForcedFinish,
@@ -52,7 +53,6 @@ from popote_api.schemas.kitchen import (
     GestureAcknowledgement,
     GestureCancellation,
     GestureCancelled,
-    Kitchen,
     PauseGesture,
     SessionEnded,
     SessionPaused,
@@ -123,7 +123,7 @@ FOREIGN_COOK: Final = Probleme(
         "recalcul du plan qui attend. À relire toutes les 3 s avec `If-None-Match`. `403 "
         "geste_d_un_autre_compte` pour un autre `cook_id`, `404 session_introuvable` hors du foyer."
     ),
-    response_model=Kitchen,
+    response_model=CookingKitchen,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         200: {
@@ -631,7 +631,7 @@ async def _kitchen(
         if keys
         else None
     )
-    kitchen = Kitchen.model_validate(
+    kitchen = CookingKitchen.model_validate(
         _at_the_servings(result["kitchen"]) | {"server_now": result["server_now"], "sync_token": token}
     )
     return kitchen.model_dump(mode="json")

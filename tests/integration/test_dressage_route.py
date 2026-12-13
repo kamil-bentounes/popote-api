@@ -1,8 +1,8 @@
 """Le dressage d'une session à ranger (spec § 12.1, § 12.3 ; plan Cuisiner C6b ; A22, T6) par ses routes.
 
 `GET …/dressing` rend à chacun les barquettes de tous, et à lui seul son diagnostic et son complément ;
-`PUT …/dressing` pose le nombre et le partage sous `If-Match` ; `POST …/dressing/weighings` pose le poids
-pesé. Le banc et le plat de référence sont dans `_dressage.py`.
+`PUT …/dressing` pose le nombre et le partage sous `If-Match` et `Idempotency-Key` ;
+`POST …/dressing/weighings` pose le poids pesé. Le banc et le plat de référence sont dans `_dressage.py`.
 """
 
 import asyncio
@@ -41,7 +41,7 @@ async def redress(
 ) -> httpx.Response:
     return await application.put(
         f"/api/v1/cooking-sessions/{session}/dressing",
-        headers=eater.headers | WRITE | {"If-Match": f'"v{version}"'},
+        headers=eater.headers | WRITE | {"If-Match": f'"v{version}"', "Idempotency-Key": f'"{uuid4()}"'},
         json={"recipes": list(recipes)},
     )
 

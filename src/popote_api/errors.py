@@ -9,6 +9,7 @@ compter aussi les routes inconnues ; son middleware rend `reponse(...)` et ne l�
 
 import logging
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Final
 from uuid import uuid4
 
@@ -20,6 +21,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from popote_api import suivi
 from popote_api.infra.auth_admin import AuthIndisponible, CompteDejaExistant
+from popote_api.infra.photos import MAX_PHOTOS, PHOTO_MAX_BYTES, PhotoRefused, Refusal
 from popote_api.journal import CONTEXTE
 from popote_api.routes_publiques import PUBLIQUES_DE_V1
 from popote_api.security.signature import ETAT_SIGNATURE_VERIFIEE, PREFIXE_INTERNE
@@ -73,6 +75,22 @@ STATUTS: dict[int, tuple[str, str]] = {
 }
 # En-têtes que `reponse()` pose elle-même : l'appelant ne peut pas les remplacer.
 EN_TETES_RESERVES = {"cache-control", "content-type", "content-length", "x-request-id"}
+PHOTO_REFUSALS: dict[Refusal, tuple[int, str, str]] = {
+    Refusal.MALFORMED: (400, "requete_mal_formee", "Le formulaire des photos est mal formé ou incomplet."),
+    Refusal.TOO_MANY: (422, "photos_trop_nombreuses", f"Envoie {MAX_PHOTOS} photos au plus."),
+    Refusal.TOO_LARGE: (413, "corps_trop_gros", f"Une photo dépasse {PHOTO_MAX_BYTES // (1024 * 1024)} Mio."),
+    Refusal.NO_PHOTO: (422, "donnees_invalides", "Ajoute au moins une photo."),
+    Refusal.INVALID_FIELD: (
+        422,
+        "donnees_invalides",
+        "Un champ du formulaire est inattendu, répété ou trop long.",
+    ),
+    Refusal.UNREADABLE: (
+        422,
+        "lecture_illisible",
+        "Cette photo ne se lit pas : envoie une photo JPEG, PNG ou WEBP.",
+    ),
+}
 CHAMPS_DU_PROBLEME = frozenset({"type", "title", "status", "detail", "instance", "code", "errors"})
 
 LONGUEUR_MAX_POINTEUR = 256
@@ -186,10 +204,34 @@ class Probleme(Exception):
         detail: str,
         headers: Mapping[str, str] | None = None,
         extensions: Mapping[str, Any] | None = None,
+        errors: list[dict[str, Any]] | None = None,
     ) -> None:
+        """`errors` : pour un `422` métier, le champ ou le paramètre en cause, comme ceux de la validation."""
         super().__init__(detail)
         self.status, self.code, self.detail, self.headers = status, code, detail, headers
-        self.extensions = extensions
+        self.extensions, self.errors = extensions, errors
+
+
+# Le statut que rend une fonction de la base : le statut HTTP, le code, le texte.
+Refus = Mapping[str, tuple[int, str, str]]
+
+
+def refus_de_la_base(
+    refus: Refus, resultat: Mapping[str, Any], morceau: type[BaseModel], server_now: datetime
+) -> Probleme:
+    """Le refus que désigne `resultat["status"]` ; un `409` porte l'état à jour (`today`) à `server_now`.
+
+    À lever avant que `RouteIdempotente` garde la réponse : un refus n'est jamais rejoué comme un succès.
+    """
+    statut = resultat["status"]
+    if statut not in refus:
+        msg = f"Statut inattendu de la base : {statut}."
+        raise RuntimeError(msg)
+    http, code, detail = refus[statut]
+    if http != 409:
+        return Probleme(http, code, detail)
+    today = morceau.model_validate(resultat["today"] | {"server_now": server_now})
+    return Probleme(http, code, detail, extensions={"today": today.model_dump(mode="json", by_alias=True)})
 
 
 def _identifiant(request: Request) -> str:
@@ -318,7 +360,13 @@ def installe(app: FastAPI) -> None:
     @app.exception_handler(Probleme)
     async def _probleme(request: Request, exc: Probleme) -> JSONResponse:
         return reponse(
-            request, exc.status, exc.code, exc.detail, headers=exc.headers, extensions=exc.extensions
+            request,
+            exc.status,
+            exc.code,
+            exc.detail,
+            errors=exc.errors,
+            headers=exc.headers,
+            extensions=exc.extensions,
         )
 
     @app.exception_handler(AuthIndisponible)
@@ -334,6 +382,10 @@ def installe(app: FastAPI) -> None:
     @app.exception_handler(CompteDejaExistant)
     async def _compte_existant(request: Request, exc: CompteDejaExistant) -> JSONResponse:
         return reponse(request, 409, CODE_COMPTE_EXISTANT, "Un compte existe déjà pour cette adresse.")
+
+    @app.exception_handler(PhotoRefused)
+    async def _photo_refusee(request: Request, exc: PhotoRefused) -> JSONResponse:
+        return reponse(request, *PHOTO_REFUSALS[exc.reason])
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
