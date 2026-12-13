@@ -12,7 +12,7 @@ from dataclasses import asdict
 from typing import Final
 from uuid import UUID
 
-from popote_api.domain.plan.model import Instance
+from popote_api.domain.plan.model import Instance, Plan
 
 # À augmenter quand la recherche change : les mêmes entrées ne donnent plus le même plan.
 PLAN_ALGO_VERSION: Final = 1
@@ -20,7 +20,18 @@ PLAN_ALGO_VERSION: Final = 1
 
 def fingerprint(instance: Instance) -> str:
     """32 chiffres hexadécimaux : les 16 premiers octets du SHA-256 du JSON canonique des entrées."""
-    return _sha256({"algorithm": PLAN_ALGO_VERSION, "instance": asdict(instance)})[:32]
+    fields = asdict(instance)
+    if not instance.pins:
+        # Un plan d'avant les épingles garde sa version : la cuisine ne le croit pas périmé.
+        del fields["pins"]
+    return _sha256({"algorithm": PLAN_ALGO_VERSION, "instance": fields})[:32]
+
+
+def replan_version(plan: Plan) -> str:
+    """La version d'un plan recalculé : ce qui restait et le plan trouvé. Les mêmes restes, partis d'un autre
+    plan, peuvent en trouver un autre, et la base garde un plan par version."""
+    placements = [asdict(placement) for placement in sorted(plan.placements, key=lambda p: p.step)]
+    return _sha256({"residual": fingerprint(plan.instance), "placements": placements})[:32]
 
 
 def inputs_hash(version: str, base_version: str | None) -> str:
