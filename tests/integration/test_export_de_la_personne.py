@@ -69,11 +69,16 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("meal_fill_setting", "person_id"): "meal_fill_setting",
     ("day_not_noted", "person_id"): "day_not_noted",
     ("portion_taken_notice", "owner_id"): "portion_taken_notice",
+    ("goal_change", "person_id"): "goal_change",
 }
 
 TRACE_DU_FOYER = (
     "trace d'un geste sur une donnée du foyer : la ligne est au foyer (exportée avec lui, F10), l'identifiant"
     " passe à null quand le profil part"
+)
+POINT_DU_FOYER = (
+    "qui a décidé ou validé le point du mois : le point est au foyer (exporté avec lui, `budget_reviews`), sa"
+    " place devient anonyme quand le profil part"
 )
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
@@ -159,6 +164,8 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "opération du compte joint rangée comme le virement d'une place : la ligne est au foyer, le virement"
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
+    ("budget_review", "decided_by_seat_id"): POINT_DU_FOYER,
+    ("budget_review", "validated_by_seat_id"): POINT_DU_FOYER,
     (
         "budget_label_rule",
         "owner_person_id",
@@ -232,6 +239,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "part_fate_pending",
         "person_id",
     ): "question en attente sur une part du foyer : la part y reste, la question part avec le profil",
+    (
+        "portion_gesture",
+        "person_id",
+    ): "geste annulable 30 s et purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
 }
 
 
@@ -328,6 +339,11 @@ def seme_les_donnees_de(
         "insert into public.nutrition_target (household_id, user_profile_id, kcal, protein_g, fiber_g,"
         " carb_g, fat_g, valid_from) values (%s, %s, %s, 90, 30, 250, 70, '2026-03-28 23:30:00+00')",
         (foyer, personne.id, marques.kcal),
+    )
+    admin.execute(
+        "insert into public.goal_change (id, person_id, effective_on, energy_kcal, protein_g)"
+        " values (gen_random_uuid(), %s, '2026-03-29', %s, 90)",
+        (personne.id, marques.kcal),
     )
     siege = admin.execute(
         "insert into public.budget_seat (household_id, slot, person_id, display_name, income_cents)"
@@ -541,6 +557,9 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
     assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
         ("2026-09-01", "diner", None)
+    ]
+    assert [(r["effective_on"], r["energy_kcal"], r["replaced_by"]) for r in sections["goal_change"]] == [
+        ("2026-03-29", MARQUES_A.kcal, None)
     ]
 
 

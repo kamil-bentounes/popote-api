@@ -1,9 +1,11 @@
-"""`/api/v1/budget/personal-charge-suggestions` et `…/household-answers` : deux questions du perso (B15, D43).
+"""`/api/v1/budget/personal-charge-suggestions`, `…/household-answers` et `…/transfer-link-answers` : trois
+questions du perso (B15, D43, D47).
 
 « Je l'ajoute à tes charges ? » : une dépense « Pas prévu » de son perso devient une suggestion, puis,
 validée, une charge « à moi » sur laquelle l'opération et les suivantes du même libellé se rangent. « C'était
 pour le foyer ? » : `yes` rend le brouillon du bloc d'avance sans rien écrire, `no` range l'opération pour
-soi. Le titulaire seul répond ; les fonctions SQL (0218) décident sous le verrou du foyer, ce module traduit.
+soi. « C'est ton virement vers le joint ? » : `yes` annonce le virement, `no` range l'opération pour soi.
+Le titulaire seul répond ; les fonctions SQL (0218, 0219) décident sous le verrou du foyer, ce module traduit.
 """
 
 from typing import Any, Final, LiteralString
@@ -18,9 +20,11 @@ from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import Montant
 from popote_api.infra.db import Curseur
 from popote_api.schemas.budget_mise_en_place import Charge, ProblemeChargeExistante
+from popote_api.schemas.budget_operations import Operation
 from popote_api.schemas.budget_suggestions import (
     BrouillonDAvance,
     ChargeDeLaSuggestion,
+    ReponseAuLien,
     ReponsePourLeFoyer,
     ReponseRendue,
     Suggestion,
@@ -40,6 +44,7 @@ VALIDE: Final[LiteralString] = (
 )
 ECARTE: Final[LiteralString] = "select public.budget_ecarte_une_suggestion(%s::uuid) as resultat"
 REPOND: Final[LiteralString] = "select public.budget_repond_pour_le_foyer(%s::uuid, %s::text) as resultat"
+REPOND_AU_LIEN: Final[LiteralString] = "select public.budget_repond_au_lien(%s::uuid, %s::text) as resultat"
 # Sous la RLS : seul le titulaire lit ses suggestions.
 LIT_UNE_SUGGESTION: Final[LiteralString] = (
     "select id, operation_id, state, theme, suggested_code, charge_id"
@@ -66,6 +71,13 @@ REFUS_DES_SUGGESTIONS: Final[dict[str, tuple[int, str, str]]] = {
         "Cette dépense est déjà notée pour le foyer : son avance existe.",
     ),
 }
+
+
+LIEN_CLOS: Final = (
+    409,
+    "question_close",
+    "Popote ne demande pas si cette opération est ton virement vers le joint.",
+)
 
 
 def _refus(resultat: dict[str, Any]) -> Probleme:
@@ -206,3 +218,26 @@ async def repond_pour_le_foyer(
         if brouillon
         else None,
     )
+
+
+@router.post(
+    "/operations/{id}/transfer-link-answers",
+    operation_id="answer_budget_transfer_link",
+    summary="« C'est ton virement vers le joint ? » : répondre pour un débit de son perso",
+    description=(
+        "Popote la pose quand un débit de ton perso a le montant de ton virement du mois sans qu'un "
+        "crédit du joint le confirme. `yes` annonce ce virement (s'il n'est pas encore reçu) et range "
+        "l'opération en « Virement vers le joint » ; `no` la range sur une charge « à moi » que son libellé "
+        "désigne, sinon « Pas prévu », et Popote ne la rapproche plus. Un débit de ton perso seulement "
+        "(`422 etiquette_hors_liste` pour un crédit), par toi seul ; sans la question : `409 question_close`."
+    ),
+    response_model=Operation,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def repond_au_lien(id: UUID, corps: ReponseAuLien, personne: PersonneDuBudget) -> Operation:
+    resultat = await _appelle(personne, REPOND_AU_LIEN, (id, corps.answer))
+    if resultat["status"] == "question_close":
+        raise Probleme(*LIEN_CLOS)
+    if resultat["status"] != "ok":
+        raise _refus(resultat)
+    return await _lit_une_operation(personne.curseur, id)

@@ -1536,6 +1536,20 @@ l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la déb
 dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
 gérer (le joint se reprend, `take_over`).
 
+### La banque : les lectures planifiées et la file de fermeture (voie Banque K6, route `POST /internal/budget/readings`, migration 0204)
+
+Le réveil (`private.budget_reveille_la_lecture`, `pg_cron`) ne porte aucun identifiant : il signe un appel interne avec le secret du coffre et
+ne part que s'il y a du travail, jamais deux fois en 55 s ; ses passes se gardent 30 jours sans connexion ni personne. Les cinq fonctions
+publiques sont à `service_role` seul, les aides `private.*` et la table des passes à personne. La route est signée (`404` sinon), hors du
+relais et hors du contrat ; elle n'ouvre que des transactions de service courtes (`security/lectures.py`, liste fermée de `Base.service()`)
+et n'appelle jamais la banque dans l'une d'elles. Chaque lecture passe par la réservation de K5b2 (`budget_reserve_une_lecture_de_service`),
+qui reste seule juge du créneau, du quota D7 et du blocage : la liste des lectures dues n'est qu'un tri, et un refus ne lit rien. Une passe
+rejouée ou concurrente ne lit donc rien de plus. Sans la personne, aucun en-tête `Psu-*` ne part, jamais, et la lecture s'arrête au coût
+réservé (le solde et une page) en gardant ce qu'elle a lu. La session et les `uid` ne sont déchiffrés qu'en mémoire ; un secret illisible
+fait échouer la lecture ou la fermeture, jamais la passe ; le journal ne porte que des nombres et le nom d'une exception. Une session à
+fermer se prend pour 2 minutes, se ferme sous 5 s, se reprend à 1 h, 6 h, 24 h, et s'efface à `purge_at` même si la banque l'a refusée :
+le consentement expire de lui-même. Le bilan ne rend que des nombres et `cron_alive`.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
@@ -1647,7 +1661,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   pose donc sa ligne avant d'y ranger la copie (écart à l'ordre du plan, sans effet visible : une seule transaction). Les deux tables : RLS
   activée et forcée, aucune politique, **aucun droit** pour aucun rôle ; on n'y accède que par des fonctions du propriétaire.
 - **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
-  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
+  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8), ses changements d'objectif (`goal_change`, 0301), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
   avec leurs lignes (0243), ses habitudes avec leurs lignes (0244), ses rappels, ses
@@ -2044,7 +2058,29 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
-### 4.41 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
+### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
+
+- **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
+  seul) ne prennent aucune personne en paramètre ; elles lisent `auth.uid()` et `current_household()`. `private.objectif_de`
+  reçoit une personne mais ne rend rien si ce n'est pas `auth.uid()` : appelé en propriétaire (la journée, l'écran), il ne
+  lit jamais l'objectif de l'autre membre. La lecture de l'autre (`objectifs_de_l_autre`) viendra par sa propre fonction.
+- **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
+  `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
+  minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
+- **Un identifiant ne sert qu'une fois** : l'appui est inscrit dans `goal_change` (`on conflict do nothing`) avant toute
+  écriture d'objectif ; deux personnes qui envoient le même identifiant en même temps n'écrivent pas deux fois. Un
+  identifiant déjà pris par l'autre membre rend la même réponse qu'un identifiant à soi avec un autre corps
+  (`identifiant_deja_utilise`) : rien de l'autre ne fuit.
+- **Bornes en base aussi** : les bornes et le pas sont vérifiés dans la fonction, pas seulement par la route ; un entier
+  extrême rend `hors_bornes`, pas une erreur.
+- **`goal_change` fermée** : aucun droit pour aucun rôle applicatif, RLS forcée sans policy ; elle n'est ni lisible ni
+  modifiable hors de la fonction et des deux exports de la personne (`export_my_data`, la copie du départ), qui la rendent
+  comme une donnée qu'elle a écrite. Elle grossit d'une ligne par appui accepté : le débit par personne est celui de la route.
+- **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
+  (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
+  PostgREST ne laissent un client poser un réglage.
+
+### 4.57 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
 
 - **Foyer exigé** : les trois routes prennent `PersonneDuFoyer` (`403 aucun_foyer`) ; un départ pendant l'écriture, que la fonction
   voit sous le verrou du foyer, rend aussi `403 aucun_foyer` et n'écrit rien. Le foyer n'est jamais un paramètre : l'autre foyer lit

@@ -80,6 +80,8 @@ describe('RGPD', () => {
       budget_transfer_claim: 'budget_transfer_claims',
       // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
       budget_advance: 'budget_advances',
+      // Les points du mois (0214)
+      budget_review: 'budget_reviews',
       // La cuisine du foyer (0293)
       household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
       // Les suggestions de charge perso (0218) : on n'exporte que les siennes.
@@ -101,6 +103,8 @@ describe('RGPD', () => {
       household_declared_weight: 'household_declared_weights', household_term_food: 'household_term_foods',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
+      // Les gestes de la fiche d'un plat (0283)
+      portion_gesture: 'portion_gestures',
       // Les habitudes (0241)
       habit: 'habits',
     }
