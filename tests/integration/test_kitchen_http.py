@@ -96,6 +96,24 @@ class TestReading:
         ]
         assert kitchen["server_now"] > kitchen["current"]["given_at"]
 
+    async def test_a_step_text_with_html_comes_back_as_written(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        # L'écran l'affiche en texte : l'échapper ici le ferait voir deux fois échappé.
+        session, _, headers, _ = crew(fabrique)
+        written = '<b>Saisir</b> & <script>alert("plat")</script>'
+        fabrique.admin.execute(
+            "update public.cook_step_state set text = %s where session_id = %s", (written, session)
+        )
+
+        response = await read_kitchen(application, headers, session)
+
+        assert response.status_code == 200, response.text
+        assert response.headers["Content-Type"] == "application/json"
+        kitchen = response.json()
+        assert kitchen["current"]["text"] == written
+        assert kitchen["others"][0]["current"]["text"] == written
+
     async def test_the_screen_shared_with_a_guest_reads_the_guest_s_card(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
