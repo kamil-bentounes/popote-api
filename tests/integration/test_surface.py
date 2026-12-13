@@ -617,7 +617,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
-    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)": set(),
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
@@ -637,6 +636,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.lit_les_parts_prises(uuid[])": {"authenticated"},
     # Les parts mangées en plus et les repas qui les perdent (0450, D23).
     "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
+    # « En manger une » depuis la fiche (0451) : le cœur d'écriture gagne le drapeau qui remplace le prévu.
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)": set(),
+    "public.mange_des_parts(uuid, uuid, date, text, jsonb, boolean, text, date, text)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

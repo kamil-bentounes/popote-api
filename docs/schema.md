@@ -728,6 +728,19 @@ chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, 
 rend chaque part à son état d'avant (« sortie » si elle venait du congélateur), ou refuse `part_plus_disponible` si elle a
 changé depuis ; les repas perdus ne reviennent pas. Retour arrière : en tête de la migration.
 
+## En manger une depuis la fiche d'un plat (migration 0451, plan Semaine et Frigo W15c)
+
+`public.mange_des_parts` (`security definer`, `authenticated`) mange des parts choisies d'un plat, chacune à sa version
+lue, au repas montré à l'écran de qui appelle : une enveloppe de `private.ecrit_un_repas`, qui gagne le drapeau
+`p_replaces_planned` (faux par défaut, ses autres appelants inchangés). Avec lui, les parts remplacent le plat prévu
+(spec § 9) : la case devient `mange` sans part, les parts sont des extras du repas, et la part prévue prend `part_fate`
+ou attend sa réponse (D20) ; choisie elle-même, elle est mangée. Sur un repas déjà noté, la saisie s'y ajoute
+(`addition`). L'enveloppe refuse un plat sans part du foyer (`introuvable`) et une part hors du plat ou du foyer
+(`parts_changees`), avant tout verrou ; elle traduit `part_plus_disponible` en `parts_changees` et
+`devenir_non_eligible` en `part_non_eligible`, et joint la fiche relue (`dish`, `public.plat_detail`) à toute réponse
+hors `donnees_invalides`, `cible_impossible` et `identifiant_deja_utilise`. `public.annule_une_saisie` rend les parts et
+le plat prévu. Retour arrière : en tête de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
