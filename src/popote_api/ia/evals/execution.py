@@ -51,7 +51,7 @@ def calls(
             raise ValueError(f"{case.id} : le sujet {subject.task} ne sait pas le lire") from error
         call = Call(
             link=link,
-            system=subject.system,
+            system=subject.system(case),
             messages=subject.messages(case),
             max_output_tokens=task.max_output_tokens,
             timeout_seconds=task.timeout_seconds,

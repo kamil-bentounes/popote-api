@@ -15,8 +15,9 @@ from popote_api.ia.evals.execution import CaseResult, Run, calls, run
 from popote_api.ia.evals.jeux import Case, DatasetError, load_dataset
 from popote_api.ia.evals.metriques import Rate, paired_difference, rates, regressions
 from popote_api.ia.evals.rapport import compare, read_baselines, verdict
-from popote_api.ia.evals.sujets import Routing
+from popote_api.ia.evals.sujets import Navigating, Routing
 from popote_api.ia.llm_config import load_llm_config
+from popote_api.ia.outils.ecrans import load_catalogue
 
 LINK = "gemini_payant/gemini-3.5-flash-lite"
 WITNESS = "TEMOIN-7f3a"
@@ -243,6 +244,140 @@ def test_le_simule_ne_rejoue_que_les_cas_qui_appellent_le_modele(tmp_path: Path)
     (report,) = rapports.glob("*.json")
     route = json.loads(report.read_text(encoding="utf-8"))["passes"][0]["tranches"]["ensemble"]["route"]
     assert route == {"reussis": 2, "total": 2, "rates": []}
+
+
+# Le sujet `naviguer`
+
+
+def _navigation(index: int, demand: str, expected: dict[str, object], **given: object) -> str:
+    return json.dumps(
+        {
+            "id": f"nav-{index:03d}",
+            "tranche": "phrases",
+            "entree": {"demande": demand, **given},
+            "attendu": expected,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _screen(screen: str | None, alternative: str | None = None, confidence: float = 0.9) -> Reply:
+    params = {param.name: None for param in load_catalogue().model_params}
+    text = json.dumps(
+        {"screen": screen, "alternative": alternative, "confidence": confidence, "params": params}
+    )
+    return Reply(reply(text).blocks, Usage(input_tokens=1_000, output_tokens=50))
+
+
+async def test_naviguer_juge_l_action_que_le_tour_rendrait(tmp_path: Path) -> None:
+    dataset = load_dataset(
+        _dataset(
+            tmp_path,
+            [
+                _navigation(1, "frigo", {"action": "aller", "ecrans": ["/frigo"]}),
+                _navigation(2, "on dépense trop", {"action": "aller", "ecrans": ["/budget/poser"]}),
+                _navigation(3, "on mange quoi", {"action": "demander", "ecrans": ["/semaine", "/"]}),
+                _navigation(4, "on mange quoi", {"action": "aller", "ecrans": ["/"]}),
+                _navigation(5, "la météo de demain", {"action": "aucune"}),
+                _navigation(
+                    6,
+                    "où je change mon mot de passe",
+                    {"action": "aller", "ecrans": ["/compte"]},
+                    foyer=False,
+                ),
+            ],
+            "naviguer.v1.jsonl",
+        )
+    )
+    model = SimulatedModel(
+        {
+            LINK: [
+                _screen("/budget/poser"),
+                _screen("/", "/semaine", confidence=0.3),
+                _screen("/", "/semaine", confidence=0.3),
+                _screen("/frigo"),
+            ]
+        }
+    )
+
+    (passe,) = await run(
+        dataset,
+        (Navigating(),),
+        client=model,
+        config=load_llm_config(),
+        link=LINK,
+        thinking=None,
+        budget=None,
+    )
+
+    # Un nom exact et la recherche sans foyer ne demandent rien au modèle ; une hésitation est une question,
+    # jamais une supposition ; un écran hors de la demande compte comme une action à tort.
+    assert len(model.sent) == 4
+    assert [result.measures["action"] for result in passe.results] == [True, True, True, False, False, True]
+    assert [result.cost_microusd == 0 for result in passe.results] == [True, False, False, False, False, True]
+
+
+async def test_naviguer_ne_montre_au_modele_que_les_ecrans_ouverts_a_la_personne(tmp_path: Path) -> None:
+    dataset = load_dataset(
+        _dataset(
+            tmp_path,
+            [
+                _navigation(1, "je veux retirer quelqu'un", {"action": "aucune"}, proprietaire=False),
+                _navigation(2, "je veux retirer quelqu'un", {"action": "aucune"}),
+            ],
+            "naviguer.v1.jsonl",
+        )
+    )
+    model = SimulatedModel({LINK: [_screen(None), _screen(None)]})
+
+    await run(
+        dataset,
+        (Navigating(),),
+        client=model,
+        config=load_llm_config(),
+        link=LINK,
+        thinking=None,
+        budget=None,
+    )
+
+    member, owner = (call.system for call in model.sent)
+    assert "/foyer/retirer/$id" not in member
+    assert "/foyer/retirer/$id" in owner
+
+
+async def test_naviguer_retombe_sur_la_recherche_quand_le_modele_est_illisible(tmp_path: Path) -> None:
+    dataset = load_dataset(
+        _dataset(
+            tmp_path,
+            [_navigation(1, "la semaine prochaine", {"action": "aller", "ecrans": ["/semaine"]})],
+            "naviguer.v1.jsonl",
+        )
+    )
+    model = SimulatedModel({LINK: [reply("pas du JSON")]})
+
+    (passe,) = await run(
+        dataset,
+        (Navigating(),),
+        client=model,
+        config=load_llm_config(),
+        link=LINK,
+        thinking=None,
+        budget=None,
+    )
+
+    assert len(model.sent) == 1
+    assert passe.results[0].measures == {"action": True}
+
+
+@pytest.mark.parametrize(
+    "expected",
+    [{"action": "aller"}, {"action": "demander", "ecrans": ["/"]}, {"action": "aucune", "ecrans": ["/"]}],
+)
+def test_naviguer_refuse_une_attente_mal_formee(tmp_path: Path, expected: dict[str, object]) -> None:
+    dataset = load_dataset(_dataset(tmp_path, [_navigation(1, "frigo", expected)], "naviguer.v1.jsonl"))
+
+    with pytest.raises(ValueError, match="nav-001"):
+        calls(dataset, Navigating(), config=load_llm_config(), link=LINK, thinking=None)
 
 
 # Les mesures

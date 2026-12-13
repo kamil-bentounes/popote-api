@@ -663,12 +663,20 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   sans modèle comprises (un cas qu'elles tranchent ne coûte rien et ne réserve rien). Le premier est
   `aiguillage` : mesures `route`, `sans_note_a_tort` (aucune écriture proposée à tort) et, si le cas les donne,
   `difficulte` et `donnees` (seulement pour `repondre`) ; une sortie illisible retombe sur `repondre`, comme en
-  ligne. Les autres sujets arrivent avec leurs jeux.
+  ligne. `naviguer` (tâche `aiguillage`, nœud `choisir`) : la consigne dépend du cas (écrans ouverts à la
+  personne, jour) ; mesure `action` : aller au bon écran, demander entre les deux bons (une question, jamais
+  une supposition), ou ne rien faire ; sans foyer, ou sur une sortie illisible, la recherche du catalogue
+  décide, comme en ligne. Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
   de sa première demande ; une question « comment je fais » attend `naviguer` quand un écran y répond (la route
   `aider` en fera une v2) ; un signalement de panne attend `naviguer` (l'écran « Signaler un bug »).
+  `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
+  dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
+  personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
+  reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,
+  le seul qui en prend, aujourd'hui indisponible : elle viendra avec lui, en v2.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
@@ -683,7 +691,9 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   appariés). B est adopté si la borne basse est au-dessus de zéro, sans perdre plus de 2 points sur une tranche
   face à A, et s'il passe lui-même le verdict.
 - **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
-  de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`).
+  de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
+  (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste) : le verdict ne juge encore que la
+  régression et les tranches bloquantes.
 
 ## Ce qui ne sort pas
 
