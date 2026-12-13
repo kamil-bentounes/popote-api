@@ -161,6 +161,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cooking_sessions.router,
     cooking_sessions.unkeyed_router,
     menu.router,
+    menu.proposal_router,
     plans.router,
     plans.requests_router,
     kitchen.router,

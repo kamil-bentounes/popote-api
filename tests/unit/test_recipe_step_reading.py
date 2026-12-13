@@ -1,0 +1,128 @@
+"""Ce qu'une étape écrite dit d'elle-même (plan R8b) : les réponses de `worker/src/etape.ts`, rejouées une à
+une contre le référentiel du dépôt (`tests/fixtures/generees/etapes.json`), puis les écarts voulus du
+portage."""
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin
+from popote_api.domain.recipes.step_reading import DurationRow, StepReader
+
+_REPOSITORY = Path(__file__).resolve().parents[2]
+_NATURES = {"actif": StepNature.HANDS, "bloquant": StepNature.WATCH, "passif": StepNature.ALONE}
+_ORIGINS = {"declaree": TimeOrigin.WRITTEN, "defaut": TimeOrigin.ESTIMATED}
+_EXPECTED = json.loads(
+    (_REPOSITORY / "tests" / "fixtures" / "generees" / "etapes.json").read_text(encoding="utf-8")
+)
+
+
+def _reader() -> StepReader:
+    seed = json.loads((_REPOSITORY / "seed" / "conversions.json").read_text(encoding="utf-8"))
+    return StepReader(
+        durations=[
+            DurationRow(
+                verb=row["verb"],
+                appliance_type=row["appliance_type"],
+                base_minutes=Decimal(str(row["base_minutes"])),
+                nature=_NATURES[row["load_type"]],
+                scales_with_weight=row["scaling"] == "lineaire_plafonne",
+            )
+            for row in seed["default_duration"]
+        ],
+        aliases=seed["verbe_alias"]["alias"],
+        non_actions=seed["non_action"]["motifs"],
+    )
+
+
+@pytest.fixture(scope="module")
+def reader() -> StepReader:
+    return _reader()
+
+
+def _number(value: float | None) -> Decimal | None:
+    return None if value is None else Decimal(str(value))
+
+
+@pytest.mark.parametrize("expected", _EXPECTED, ids=lambda expected: expected["etape"][:50] or "vide")
+def test_rend_ce_que_rend_l_original(reader: StepReader, expected: dict[str, Any]) -> None:
+    step = reader.read(expected["etape"])
+
+    assert (
+        step.is_action,
+        step.verb,
+        step.appliance,
+        step.minutes,
+        step.time_origin,
+        step.temperature_c,
+        step.nature,
+    ) == (
+        expected["action"],
+        expected["verbe"],
+        expected["appareil"],
+        _number(expected["duree"]),
+        _ORIGINS.get(expected["source_duree"]),
+        expected["temperature"],
+        _NATURES.get(expected["charge"]),
+    )
+
+
+def test_le_jeu_couvre_chaque_cas_de_l_original() -> None:
+    sources = {expected["source_duree"] for expected in _EXPECTED}
+    loads = {expected["charge"] for expected in _EXPECTED}
+    appliances = {expected["appareil"] for expected in _EXPECTED}
+
+    assert sources == {None, "declaree", "defaut"}
+    assert loads == {None, "actif", "passif", "bloquant"}
+    assert {"four", "plaques", "air_fryer", "micro_ondes", "blender", "autocuiseur"} <= appliances
+
+
+def test_aucune_temperature_n_est_supposee() -> None:
+    """L'original supposait une température quand son verbe portait le nom d'une préparation du référentiel
+    (« gratin », « rôti ») : aucun verbe n'en porte, le portage ne garde que la température écrite."""
+    assert {expected["source_temperature"] for expected in _EXPECTED} == {None, "declaree"}
+
+
+# ── Les écarts voulus ─────────────────────────────────────────────────────────
+
+
+def test_ne_lit_que_les_chiffres_arabes(reader: StepReader) -> None:
+    """`\\d` de Python lit aussi les chiffres d'autres écritures ; une durée ne s'écrit pas en « ٣٠ »."""
+    step = reader.read("Cuire ٣٠ minutes.")
+
+    assert step.time_origin is TimeOrigin.ESTIMATED
+
+
+def test_une_duree_ecrite_est_exacte(reader: StepReader) -> None:
+    assert reader.read("Faites cuire 10 à 15 minutes.").minutes == Decimal("12.5")
+    assert reader.read("Cuire 1,5 heure.").minutes == Decimal(90)
+    assert reader.read("Mixez 90 secondes.").minutes == Decimal(2)
+
+
+def test_la_duree_par_defaut_suit_la_quantite_citee_jusqu_au_triple(reader: StepReader) -> None:
+    small = reader.read("Émincez 100 g d'oignons.").minutes
+    large = reader.read("Émincez 3 kg d'oignons.").minutes
+
+    assert small is not None
+    assert large == small * 3
+
+
+def test_un_motif_du_referentiel_est_une_donnee() -> None:
+    """Un verbe du référentiel entre dans une expression : ses caractères spéciaux n'y sont pas des motifs."""
+    tricky = StepReader(
+        durations=[DurationRow("c.uire", None, Decimal(5), StepNature.HANDS, scales_with_weight=False)],
+        aliases={},
+        non_actions=[],
+    )
+
+    assert tricky.read("Cxuire les pâtes.").verb is None
+    assert tricky.read("C.uire les pâtes.").verb == "c.uire"
+
+
+def test_une_etape_vide_n_est_pas_une_action(reader: StepReader) -> None:
+    for text in ("", "   ", "\n"):
+        step = reader.read(text)
+        assert (step.is_action, step.minutes, step.nature) == (False, None, None)

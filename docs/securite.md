@@ -568,6 +568,9 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
   (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
   recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
+- D'un ticket lu ne restent que libellés, quantités et prix (`domain/receipt.py`) : la validation de la
+  lecture retire numéros de carte (masqués compris), de fidélité, codes-barres et toute suite de 8 chiffres,
+  avant que le cache ne la garde ou qu'une route ne la rende (`docs/ia.md`, « Lire un ticket »).
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
   sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
@@ -2657,6 +2660,13 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
 - **L'arrêt** : `public.cuisiner_arrete_la_session` est réservée à `popote_api` (la route calcule la carte du placard) ; elle revérifie sous verrou les recettes à demander et à débiter, et arrête les minuteurs, dont les rappels encore en file passent à `dropped`. Ordre des verrous : foyer, personne, session, étapes, lignes du placard (`AGENTS.md`).
 - **Les rappels** : voir § 4.27. Un départ de la cuisine ne touche aucun minuteur (critère 16) : les rappels déjà en file sonnent encore chez celui qui est parti, textes constants sans nom de plat ni chiffre.
 - **Prénom d'un invité** : le `display_name` d'un cuisinier sans compte n'est rendu qu'à la personne qui l'a ajouté.
+- **La phrase du menu** (S6c2, `ia/graphes/filtres_du_menu.py`) : le modèle ne reçoit que la phrase, comme une donnée encadrée (`delimit` : une balise
+  qu'elle porte ne referme pas le bloc), les prénoms du foyer remplacés par un marqueur puis rendus dans les noms d'aliments, et les codes du
+  catalogue des appareils ; ni objectif, ni montant, ni recette, ni identifiant. Il n'a aucun outil et ne rend qu'une sortie fermée ; le serveur
+  n'en garde que ce que `menu_filters.understand` reconnaît (énumération, catalogue, aliments des recettes proposables, durée bornée) : un filtre
+  injecté ou inventé est ignoré. Une phrase qui nomme une allergie, un régime de soin ou de croyance part en classe D5 (lexique de la garde des
+  faits) : jamais à un palier qui entraîne sur les données. La lecture se fait hors de toute transaction (`RouteSansTransaction`) et après la vérification du foyer et
+  de la session : une demande d'un autre foyer ou d'une session lancée ne coûte rien du quota de Popote.
 
 ### 4.67 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
 
