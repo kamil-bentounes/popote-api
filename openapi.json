@@ -11275,6 +11275,130 @@
         "title": "IngredientFood",
         "type": "object"
       },
+      "IngredientMissing": {
+        "properties": {
+          "allergies_known": {
+            "description": "Faux : le foyer n'a pas dit ses allergies, le remplaçant ne les a pas vérifiées.",
+            "title": "Allergies Known",
+            "type": "boolean"
+          },
+          "can_continue_without": {
+            "description": "L'aliment est mineur (moins de 5 % du poids) dans chaque recette qui le compte.",
+            "title": "Can Continue Without",
+            "type": "boolean"
+          },
+          "can_drop_recipe": {
+            "description": "Aucune étape de ses recettes n'est finie, au minuteur, ou en main ailleurs que sur cette étape.",
+            "title": "Can Drop Recipe",
+            "type": "boolean"
+          },
+          "finished": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CookingEnd"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bilan, si la cuisine est finie (« C'est cuit ! »)."
+          },
+          "food_id": {
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "outcome": {
+            "description": "`options` : la réponse à la question, rien n'a changé ; `noted` : rien n'est possible, le manque est noté et la cuisine continue ; `replaced`, `without`, `recipe_dropped` : le choix est fait.",
+            "enum": [
+              "options",
+              "noted",
+              "replaced",
+              "without",
+              "recipe_dropped"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "recipe_ids": {
+            "description": "Les recettes gardées qui demandent l'aliment, dans l'ordre du menu ; retirées pour `recipe_dropped`.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Recipe Ids",
+            "type": "array"
+          },
+          "replacement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/IngredientReplacement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le voisin sûr de l'aliment, qui respecte les allergies dites du foyer ; nul s'il n'y en a pas."
+          },
+          "state": {
+            "description": "Après `recipe_dropped` : `to_store` si plus rien ne reste à faire pour les recettes gardées, `stopped` si aucune ne reste.",
+            "enum": [
+              "cooking",
+              "to_store",
+              "stopped"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "step_id",
+          "food_id",
+          "replacement",
+          "allergies_known",
+          "can_continue_without",
+          "can_drop_recipe",
+          "recipe_ids",
+          "state",
+          "finished"
+        ],
+        "title": "IngredientMissing",
+        "type": "object"
+      },
+      "IngredientReplacement": {
+        "properties": {
+          "food_id": {
+            "description": "À rendre en `replacement_food_id` avec `choice: replace`.",
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "quantities": {
+            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment manquant.",
+            "items": {
+              "$ref": "#/components/schemas/Quantity-Output"
+            },
+            "title": "Quantities",
+            "type": "array"
+          }
+        },
+        "required": [
+          "food_id",
+          "name",
+          "quantities"
+        ],
+        "title": "IngredientReplacement",
+        "type": "object"
+      },
       "IngredientResolution": {
         "description": "L'aliment que le foyer met derrière ce mot, rangé sans accents ni majuscules.",
         "properties": {
@@ -14349,6 +14473,74 @@
           "transfers_from"
         ],
         "title": "MiseEnPlace",
+        "type": "object"
+      },
+      "MissingIngredient": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "replace",
+                  "without",
+                  "drop_recipe"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent : ce qu'on peut faire. `replace` : prendre le remplaçant proposé ; `without` : continuer sans ; `drop_recipe` : retirer les recettes qui le demandent.",
+            "title": "Choice"
+          },
+          "food_id": {
+            "description": "L'aliment qui manque : celui de la recette, ou son remplaçant noté.",
+            "format": "uuid",
+            "title": "Food Id",
+            "type": "string"
+          },
+          "key": {
+            "description": "L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer.",
+            "format": "uuid",
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "const": "missing_ingredient",
+            "description": "« Il me manque un ingrédient ».",
+            "title": "Kind",
+            "type": "string"
+          },
+          "replacement_food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `replace` seulement : le remplaçant que la question a proposé.",
+            "title": "Replacement Food Id"
+          },
+          "step_id": {
+            "description": "L'étape qui demande l'ingrédient.",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "step_id",
+          "food_id"
+        ],
+        "title": "MissingIngredient",
         "type": "object"
       },
       "ModelOption": {
@@ -55845,7 +56037,7 @@
     },
     "/api/v1/cooking-sessions/{id}/problems": {
       "post": {
-        "description": "Sur une étape commencée (finie, en main d'un cuisinier, ou dont le minuteur tourne). `redo` rend à faire l'étape et celles qui en dépendent, même de loin, qui étaient finies, en main ou au minuteur, et les nomme (`redo`) ; leurs minuteurs s'arrêtent, et celui d'une étape qui se fait seule repart s'il ne lui manque rien. `drop` retire du menu les recettes de l'étape (`dropped_recipe_ids`) et leurs étapes restantes : elles ne seront pas dressées ; si plus rien ne reste à faire, la session passe à ranger avec son bilan (`finished`), ou s'arrête (`stopped`) si plus aucune recette ne reste. Tout membre du foyer peut le dire. `key` est l'identifiant du geste : la même clé rejouée par la même personne rend la même réponse sans rien refaire. `409 etape_pas_commencee` pour une étape à faire pas encore commencée ou passée, `409 plan_perime` pour une étape inconnue ou d'une recette déjà laissée, `409 session_etat_incompatible` (avec `state`) hors de la cuisson, `409 identifiant_pris` pour une clé d'un autre geste, `403 geste_d_un_autre_compte` pour la clé d'une autre personne, `404 session_introuvable` hors du foyer.",
+        "description": "`kind: failed`, « Raté », sur une étape commencée (finie, en main d'un cuisinier, ou dont le minuteur tourne). `redo` rend à faire l'étape et celles qui en dépendent, même de loin, qui étaient finies, en main ou au minuteur, et les nomme (`redo`) ; leurs minuteurs s'arrêtent, et celui d'une étape qui se fait seule repart s'il ne lui manque rien. `drop` retire du menu les recettes de l'étape (`dropped_recipe_ids`) et leurs étapes restantes : elles ne seront pas dressées ; si plus rien ne reste à faire, la session passe à ranger avec son bilan (`finished`), ou s'arrête (`stopped`) si plus aucune recette ne reste. `409 etape_pas_commencee` pour une étape à faire pas encore commencée ou passée.\n\n`kind: missing_ingredient`, sur une étape qui demande l'aliment (celui de la recette, ou le remplaçant noté). Sans `choice`, ce qu'on peut faire (`outcome: options`, rien n'a changé) : le voisin sûr (`replacement`, celui de « Pas trouvé », qui respecte les allergies dites), continuer sans un ingrédient mineur, retirer ses recettes si aucune de leurs étapes n'est commencée ; s'il n'y a rien de tout cela, le manque est noté (`noted`) et la cuisine continue. `replace` (avec `replacement_food_id`) note le remplaçant dans chaque recette de la session, sans toucher au plan ; `without` retire l'aliment des besoins de la session ; `drop_recipe` retire ses recettes comme `drop`, et le plan est recalculé. `409 ingredient_hors_etape`, `409 remplacant_refuse`, `409 ingredient_majeur` (plus de 5 % du poids), `409 recette_commencee`.\n\nTout membre du foyer peut le dire. `key` est l'identifiant du geste : la même clé rejouée par la même personne rend la même réponse sans rien refaire. `409 plan_perime` pour une étape inconnue ou d'une recette déjà laissée, `409 session_etat_incompatible` (avec `state`) hors de la cuisson, `409 identifiant_pris` pour une clé d'un autre geste, `403 geste_d_un_autre_compte` pour la clé d'une autre personne, `404 session_introuvable` hors du foyer.",
         "operationId": "post_cooking_problem",
         "parameters": [
           {
@@ -55875,7 +56067,22 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/FailedStep"
+                "discriminator": {
+                  "mapping": {
+                    "failed": "#/components/schemas/FailedStep",
+                    "missing_ingredient": "#/components/schemas/MissingIngredient"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FailedStep"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MissingIngredient"
+                  }
+                ],
+                "title": "Problem"
               }
             }
           },
@@ -55886,7 +56093,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StepFailed"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/StepFailed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/IngredientMissing"
+                    }
+                  ],
+                  "title": "Response Post Cooking Problem"
                 }
               }
             },
@@ -56134,7 +56349,7 @@
             "session": []
           }
         ],
-        "summary": "« Raté » : refaire l'étape, ou laisser tomber le plat",
+        "summary": "Un souci : « Raté », ou « Il me manque un ingrédient »",
         "tags": [
           "cuisiner"
         ]
