@@ -2,7 +2,9 @@
 des nombres et des versions. Son empreinte SHA-256 est celle qu'une admission cite (`llm-config.yaml`).
 
 Les baselines (`evals/ia/baselines.md`) sont un tableau `| date | jeu | tranche | mesure | taux | rapport |` ;
-la dernière ligne d'un jeu, d'une tranche et d'une mesure l'emporte.
+la dernière ligne d'un jeu, d'une tranche et d'une mesure l'emporte. Le jeu privé y a la tranche `prive`.
+
+Du jeu privé, le rapport ne garde que des comptes : ni identifiant, ni tranche, ni motif qui en cite un.
 """
 
 import hashlib
@@ -13,11 +15,12 @@ from pathlib import Path
 from typing import Any, Final
 
 from popote_api.ia.evals.execution import Run
-from popote_api.ia.evals.jeux import BLOCKING_SLICES
+from popote_api.ia.evals.jeux import BLOCKING_SLICES, OVERALL
 from popote_api.ia.evals.metriques import (
     TOLERANCE_POINTS,
     Difference,
     Key,
+    Rate,
     error_rates,
     paired_difference,
     percentile,
@@ -26,6 +29,10 @@ from popote_api.ia.evals.metriques import (
 )
 from popote_api.ia.evals.sujets import Tally
 
+PRIVATE: Final = "prive"
+# Le jeu privé ne décide qu'à partir de 100 cas (plan des évaluations, E6) : en dessous, un cas pèse plus
+# d'un point et le jeu n'est qu'indicatif.
+PRIVATE_BLOCKING_CASES: Final = 100
 _BASELINE_COLUMNS: Final = ("date", "jeu", "tranche", "mesure", "taux", "rapport")
 
 
@@ -97,6 +104,54 @@ def compare(a: Run, b: Run, baseline: Mapping[Key, float]) -> Comparison:
     return Comparison(difference, not reasons, reasons)
 
 
+def private_reasons(run: Run, cases: int, baseline: Mapping[Key, float]) -> list[str]:
+    """Les motifs de refus du jeu privé, une fois bloquant : des comptes, jamais un cas."""
+    if cases < PRIVATE_BLOCKING_CASES:
+        return []
+    reasons = []
+    if run.stopped is not None:
+        reasons.append(f"jeu privé interrompu : {run.stopped}")
+    blocking = sum(
+        result.case.tranche in BLOCKING_SLICES and not all(result.measures.values()) for result in run.results
+    )
+    if blocking:
+        reasons.append(f"jeu privé : {blocking} cas raté(s) en tranche bloquante")
+    reasons.extend(
+        f"régression {item.tranche}/{item.measure} : {item.before} → {item.after}"
+        for item in regressions(_private_rates(run), baseline)
+    )
+    return reasons
+
+
+def private_section(run: Run, cases: int) -> dict[str, Any]:
+    section: dict[str, Any] = {
+        "cas": cases,
+        "cas_joues": len(run.results),
+        "cout_microusd": run.spent_microusd,
+        "arret": run.stopped,
+        "bloquant": cases >= PRIVATE_BLOCKING_CASES,
+        "mesures": {
+            measure: {"reussis": rate.passed, "total": rate.total}
+            for (_, measure), rate in sorted(_private_rates(run).items())
+        },
+    }
+    if errors := {
+        measure: _errors(tally)
+        for (tranche, measure), tally in error_rates(run.results).items()
+        if tranche == OVERALL
+    }:
+        section["erreurs"] = errors
+    return section
+
+
+def _private_rates(run: Run) -> dict[Key, Rate]:
+    return {
+        (PRIVATE, measure): rate
+        for (tranche, measure), rate in rates(run.results).items()
+        if tranche == OVERALL
+    }
+
+
 def _errors(tally: Tally) -> dict[str, Any]:
     return {"erreurs": tally.errors, "total": tally.total, "taux": round(100 * tally.errors / tally.total, 1)}
 
@@ -134,10 +189,12 @@ def build_report(
     accepted: bool,
     reasons: Sequence[str],
     comparison: Comparison | None,
+    private: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     report = {
         **header,
-        "cout_microusd": sum(run.spent_microusd for run in runs),
+        "cout_microusd": sum(run.spent_microusd for run in runs)
+        + (private["cout_microusd"] if private else 0),
         "arret": runs[0].stopped,
         "tolerance_points": TOLERANCE_POINTS,
         "passes": [_pass(prompt, run) for prompt, run in zip(prompts, runs, strict=True)],
@@ -145,6 +202,8 @@ def build_report(
     }
     if comparison is not None:
         report["comparaison"] = {"ecart_points": list(comparison.difference)}
+    if private is not None:
+        report[PRIVATE] = dict(private)
     return report
 
 

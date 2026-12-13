@@ -1004,7 +1004,9 @@ en contient.
 ## Les évaluations
 
 `uv run python -m popote_api.ia.evals --jeu evals/ia/jeux/<nom>.v<N>.jsonl --maillon <palier>/<modèle>
---budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur.
+--budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur. `--jeu` se répète, et
+`--candidats <palier>/<modèle>[:<réflexion>],…` remplace `--maillon` : chaque jeu passe sur chaque candidat,
+sous un seul plafond.
 
 - **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
   pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
@@ -1103,7 +1105,14 @@ en contient.
 - **L'A/B** (`--prompt-a v1 --prompt-b v2`) : chaque cas part sur les deux prompts avant le suivant, une passe
   arrêtée reste appariée ; l'écart de B est donné avec son intervalle à 95 % (10 000 rééchantillonnages
   appariés). B est adopté si la borne basse est au-dessus de zéro, sans perdre plus de 2 points sur une tranche
-  face à A, et s'il passe lui-même le verdict.
+  face à A, et s'il passe lui-même le verdict. Il compare deux prompts sur un jeu et un maillon, jamais plus.
+- **Les étages** (annexe, § 1) : `--etage 2` ne joue que 20 cas de chaque jeu, tirés d'une graine qui est
+  l'empreinte du jeu (les mêmes pour chaque candidat et à chaque exécution, dans l'ordre du jeu) ; `--etage 3
+  --tranches a,b` ne rejoue que ces tranches. L'étage et les tranches sont dans le rapport et son nom
+  (`<jeu>.v<N>-<maillon>-<réflexion>-etage<n>-<date>.json`).
+- **Le coût** : `rapports/couts/couts-<date>.json` donne, pour chaque passe, le jeu, le maillon, la réflexion,
+  le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au plafond.
+  Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
 - **Les fichiers** : un cas d'image ou d'audio cite `fichier` (un chemin fermé sous le dossier du jeu,
   `.jpg`, `.png`, `.webp` ou `.wav`) ; les fichiers sont lus sous `--donnees` (`evals/ia/donnees/<jeu>/` par
   défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
@@ -1116,9 +1125,14 @@ en contient.
   quantite?}]}`. Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
   (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
   hésitations, nombres et unités écrits en chiffres ou en lettres).
-- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), plusieurs jeux
-  et candidats d'une exécution, `--etage`, le jeu privé, le dialogue et le juge, ni les seuils absolus de
-  chaque jeu
+- **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
+  `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
+  rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la
+  sortie ne citent un identifiant, une tranche ou un contenu ; une erreur de lecture ne dit que le numéro de
+  ligne. Il ne bloque qu'à partir de 100 cas : une passe interrompue, un cas raté en tranche bloquante (compté,
+  jamais nommé) ou une régression de `prive/<mesure>` sur les baselines.
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), le dialogue et
+  le juge, ni les seuils absolus de chaque jeu
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,
