@@ -660,7 +660,7 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 |---|---|
 | `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`. Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
 | `meal_entry` | Une saisie : ce qu'un « Mangé » (`kind = 'meal'`) ou un « Ajouter » (`addition`) de la personne a écrit, l'unité de l'annulation. `id` créé par le client (le rejeu relit ; l'`entry_id` des routes), `person_id` (cascade avec le profil), `day`, `meal` (`dejeuner`, `diner`), `version`, de quoi tout rendre (`portion_id`, `slot_created`, `prev_portion_id`, `prev_state`), `habit_id`, `finalisee`, `contenu` (SHA-256 du jour, du repas et des lignes), `cancelled_at`, `tombstone` (une pierre tombale : jamais rendue, 0237), `restored_planned` (posé par l'annulation : la case porte de nouveau un plat prévu, 0238). Index unique partiel `meal_entry_un_repas_vivant` : **un repas noté vivant par personne, jour et repas** (la clé naturelle) ; les ajouts n'en ont pas. |
-| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
+| `meal_entry_line` | Les extras qu'une saisie a écrits (`extra_id`, cascade avec l'extra), `estimated`, `item_index` (la place de la ligne dans l'envoi, 0 à 19, unique par saisie : 0236). Depuis 0456 (A-7) : `amount`, `unit` et `unit_g` (la quantité dite et les grammes d'une unité, tous trois ou aucun), `portion_id` (la part d'une ligne `chosen_portion`, sans clé étrangère) et `version` (1 à l'écriture). Aucune colonne n'est ajoutée à `meal_extra`, dont la RLS est au foyer. |
 | `meal_slot_mange_par_personne` | Index partiel `(user_profile_id, day) where state = 'mange'` : la journée et la série d'une personne. |
 
 **RLS par personne** (données de santé au sens large) : la personne lit ses saisies et leurs lignes, l'autre membre du foyer
@@ -814,6 +814,21 @@ produit vidé par une prise revient avec son identifiant et une version de plus,
 Les produits sont verrouillés ensemble, dans l'ordre de leurs identifiants, après le repas, ses parts, sa case et sa
 saisie. `private.purge_des_prises_de_stock` efface les prises de plus de 8 jours (tâche `pg_cron`
 `prises-de-stock-purge`) ; l'export de la personne rend les siennes sous `meal_line_stocks`. Retour arrière : en tête
+de la migration.
+
+## Le détail d'un jour (migration 0456, plan Semaine et Frigo W10)
+
+`public.jour_detail(p_person, p_day)` (`security definer`, `authenticated` **seul**) rend ce que l'écran d'un jour
+montre, pour soi ou pour l'autre membre du foyer courant (`private.peut_voir_les_valeurs_de`), nul sinon : les blocs
+`lunch` et `dinner` (le repas, dans la forme d'une case de `semaine_etat`, et ses lignes) et `rest` (les lignes du
+petit-déjeuner puis de la collation) ; chaque ligne est ce que `private.journee_calculee` compte (la part mangée du
+repas, puis les extras dans l'ordre où ils ont été notés), avec `kind` (`portion`, `food`, `free`), `provenance`,
+`quantity` (la quantité de la saisie, sinon les grammes de l'extra), ses valeurs, `entry_id` et `line_version` quand
+elle vient d'une saisie (celle de l'autre membre se lit ici, jamais par la RLS), et `editable` (d'une saisie, jour
+d'aujourd'hui − 7 ou après). S'y ajoutent les jauges contre l'objectif valable ce jour-là (aucune pour un jour à venir),
+`complete` et `marked` comme le bilan, `editable`, `future` et `server_now`. A-7 : `private.ecrit_un_repas` écrit la
+quantité, la part et la version de chaque ligne ; les lignes déjà écrites ont reçu leur part (d'après
+`meal_entry_portion`) ou les grammes de leur extra ; l'export de la personne porte ces champs. Retour arrière : en tête
 de la migration.
 
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)

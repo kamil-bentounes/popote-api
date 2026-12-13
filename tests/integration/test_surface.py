@@ -748,6 +748,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.suit_le_stock(uuid, numeric, text)": set(),
     "private.rend_le_stock(uuid)": set(),
     "private.purge_des_prises_de_stock(timestamptz)": set(),
+    # 0456 (W10) : le détail d'un jour.
+    "public.jour_detail(uuid, date)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

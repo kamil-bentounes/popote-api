@@ -569,7 +569,21 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     ).fetchone()
     assert saisie is not None
     assert [(r["id"], r["kind"], r["lines"]) for r in sections["meal_entry"]] == [
-        (str(saisie[0]), "addition", [{"extra_id": str(saisie[1]), "estimated": True}])
+        (
+            str(saisie[0]),
+            "addition",
+            [
+                {
+                    "extra_id": str(saisie[1]),
+                    "estimated": True,
+                    "version": 1,
+                    "amount": None,
+                    "unit": None,
+                    "unit_g": None,
+                    "portion_id": None,
+                }
+            ],
+        )
     ]
     assert [(r["name"], r["items"]) for r in sections["habit"]] == [
         (
