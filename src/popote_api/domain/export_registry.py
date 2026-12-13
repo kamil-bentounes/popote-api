@@ -18,6 +18,7 @@ class PersonalContent(StrEnum):
     PROFILE = "profile"
     EMAIL_ADDRESS = "email_address"
     SETTINGS = "settings"
+    FOOD_PREFERENCES = "food_preferences"
     NOTED_MEALS = "noted_meals"
     HABITS = "habits"
     GOAL_CHANGES = "goal_changes"
@@ -72,6 +73,22 @@ _COOKING_NOT_YET_REGISTERED: Final = NotExported(
 _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
     "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
+# Celles des migrations 0384 et 0398 à 0412 : aucune section `foyer.<table>` ne les sert encore.
+_COOKING_TO_REGISTER: Final = NotExported(
+    "table de la cuisine du foyer, pas encore inscrite à l'export du foyer (`private.inscrit_a_export`) : "
+    "son inscription revient à une migration du plan Cuisiner"
+)
+# L'export de l'assistant est servi par Python (plan 0.5 IA, I11b) : ses fils vivent en partie dans les points
+# de contrôle de LangGraph, que les fonctions SQL de l'export ne lisent pas.
+_ASSISTANT_NOT_YET_EXPORTED: Final = NotExported(
+    "fil de l'assistant ou son usage, servi par les sections `assistant_*` de l'export (plan 0.5 IA, I11b)"
+)
+_ASSISTANT_SETTING: Final = NotExported(
+    "modèle choisi par tâche pour le foyer, et son journal : à joindre aux sections `assistant_*` (I11b)"
+)
+_ASSISTANT_LINK: Final = NotExported(
+    "compteur, limite ou état d'un maillon de l'assistant : le même pour toute l'instance"
+)
 _INVITATION: Final = NotExported(
     "invitation du foyer : porte le jeton et l'adresse de l'invité, un secret et la donnée d'un autre"
 )
@@ -83,6 +100,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.push_setting": PersonalContent.SETTINGS,
     "public.rappel_reglage": PersonalContent.SETTINGS,
     "public.meal_fill_setting": PersonalContent.SETTINGS,
+    "public.person_food_preference": PersonalContent.FOOD_PREFERENCES,
+    "public.person_allergy": PersonalContent.FOOD_PREFERENCES,
     "public.meal_entry": PersonalContent.NOTED_MEALS,
     "public.meal_entry_line": PersonalContent.NOTED_MEALS,
     "public.day_not_noted": PersonalContent.NOTED_MEALS,
@@ -232,6 +251,15 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.chore_resolution_portion": _UNDO,
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
+    "public.meal_entry_portion": _UNDO,
+    "public.product_finish": NotExported(
+        "« Fini » d'un produit, annulable 30 s et purgé à 24 h : `export_my_data` le sert à qui l'a dit,"
+        " avec le produit retiré"
+    ),
+    "public.meal_line_stock": NotExported(
+        "stock qu'une ligne de repas a pris, rendu si la saisie est annulée et purgé à 8 jours :"
+        " `export_my_data` le sert à qui a mangé"
+    ),
     "public.week_operation": NotExported(
         "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
     ),
@@ -247,9 +275,48 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.cook_plan": _COOKING_NOT_YET_REGISTERED,
     "public.cook_need_override": _COOKING_NOT_YET_REGISTERED,
     "public.cook_substitution": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_duration_sample": _COOKING_TO_REGISTER,
+    "public.household_step_duration": _COOKING_TO_REGISTER,
+    "public.cook_menu_proposal": _COOKING_TO_REGISTER,
+    "public.recipe_step_ingredient": _COOKING_TO_REGISTER,
+    "public.cook_extension": _COOKING_TO_REGISTER,
+    "public.cook_extension_decision": _COOKING_TO_REGISTER,
+    "public.cook_dressing_recipe": _COOKING_TO_REGISTER,
+    "public.cook_storage": _COOKING_TO_REGISTER,
+    "public.cook_pantry_debit": _COOKING_TO_REGISTER,
+    "public.cook_cost_link": _COOKING_TO_REGISTER,
+    "public.cook_cost_refusal": _COOKING_TO_REGISTER,
     "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
+    "public.checkpoints": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoint_blobs": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoint_writes": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoint_migrations": NotExported("versions du schéma des points de contrôle de LangGraph"),
+    "public.ia_fil": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_tour": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_bloc": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_appel": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_reglage_modele": _ASSISTANT_SETTING,
+    "public.ia_reglage_journal": _ASSISTANT_SETTING,
+    "public.ia_quota": NotExported(
+        "agrégat de dépense de l'assistant : le détail par appel sort avec la section `assistant_usage`"
+    ),
+    "public.ia_reservation": NotExported(
+        "réservation du pire coût d'un appel en cours, réglée ou imputée en quelques minutes"
+    ),
+    "public.ia_cache_resultat": NotExported(
+        "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"
+    ),
+    "public.ia_taux_change": _REFERENCE,
+    "public.ia_chaine_maillon": _ASSISTANT_LINK,
+    "public.ia_config_miroir": _ASSISTANT_LINK,
+    "public.ia_maillon_conso": _ASSISTANT_LINK,
+    "public.ia_maillon_etat": _ASSISTANT_LINK,
+    "public.ia_maillon_limite": _ASSISTANT_LINK,
+    "public.ia_maillon_reservation": _ASSISTANT_LINK,
+    "public.ia_alerte": _SERVICE,
+    "public.ia_effacement": _SERVICE,
     "public.compte_a_supprimer": _SERVICE,
     "public.depart_passe": _SERVICE,
     "public.ingestion_job": _SERVICE,
@@ -271,7 +338,8 @@ HOUSEHOLD_TABLES: Final = tuple(
 )
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
-_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE})
+# Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
+_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES})
 
 # Ce qui, de l'autre membre, ne sort jamais du téléchargement de la personne, ni ne se lit dans l'appli.
 NEVER_FROM_THE_OTHER_MEMBER: Final = tuple(

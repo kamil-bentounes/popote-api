@@ -21,7 +21,7 @@ from popote_api.infra.db import Base
 from popote_api.security.empreintes import Empreintes
 from popote_api.security.journal_securite import Evenement, journalise
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compte ce que purge la purge globale du journal")]
 
 Ligne = tuple[object, ...]
 JOURNALISE = "select public.journalise(%s, %s, %s, %s, %s, %s, %s)"

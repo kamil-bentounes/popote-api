@@ -1,5 +1,6 @@
 """Le menu que Popote propose et sa validation (spec Cuisiner § 6.2, K3)."""
 
+from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -8,6 +9,7 @@ from pydantic import Field, StringConstraints, model_validator
 from popote_api.domain.dish_type import DishType
 from popote_api.domain.menu import MENU_COUNT
 from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, MAX_MINUTES
+from popote_api.errors import ProblemDetails
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.cooking_sessions import SessionState
 
@@ -212,4 +214,13 @@ class ConfirmedMenu(Sortie):
     version: int = Field(description='La version de la session, à rendre dans `If-Match: "v<version>"`.')
     state: SessionState = Field(
         description="`shopping` s'il manque un article, `ready` sinon ; rejouée, l'état du moment."
+    )
+
+
+class AssistantLimited(ProblemDetails, Sortie):
+    """`limite_assistant` dit quand Popote revient : sa limite est atteinte, la phrase n'est pas lue."""
+
+    back_at: datetime | None = Field(
+        None,
+        description="Pour `limite_assistant` seulement : quand Popote revient ; nul si on ne le sait pas.",
     )

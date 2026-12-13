@@ -79,9 +79,10 @@ def _json(corps: Any, statut: int = 200) -> httpx.Response:
 
 ACCES = {"valid_until": "2027-01-01T12:00:00+00:00"}
 ASPSP = {"name": "Caisse test", "country": "FR"}
+IBAN = "FR76" + "3000600001" + "1234567890189"
 COMPTE = {
     "uid": UID,
-    "account_id": {"iban": "FR7630006000011234567890189"},
+    "account_id": {"iban": IBAN},
     "cash_account_type": "CACC",
     "currency": "EUR",
     "identification_hash": "hash-1",
@@ -203,7 +204,7 @@ async def test_echange_garde_les_quatre_derniers_chiffres_et_jamais_l_iban(
     assert (session.aspsp_name, session.aspsp_country) == ("Caisse test", "FR")
     (compte,) = session.comptes
     assert (compte.uid, compte.last4, compte.kind, compte.currency) == (UID, "0189", "CACC", "EUR")
-    assert "FR7630006000011234567890189" not in repr(session)
+    assert IBAN not in repr(session)
     assert "titulaire" not in repr(session)
 
 

@@ -1,0 +1,225 @@
+"""La reconnaissance d'un aliment (plan R8a) : les cas de `worker/test/aliment.test.ts`, un pour un, contre
+le référentiel CIQUAL du dépôt, puis ce que le portage ajoute (candidats, départage, confiance bornée)."""
+
+import ast
+import json
+import re
+from decimal import Decimal
+from pathlib import Path
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+import pytest
+
+from popote_api.domain.recipes import food_recognition
+from popote_api.domain.recipes.food_recognition import (
+    SYNONYMS,
+    THRESHOLD,
+    FoodIndex,
+    IndexedFood,
+    recognize,
+)
+from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, LineState, weigh
+
+_REPOSITORY = Path(__file__).resolve().parents[2]
+
+
+def _food_id(code: str) -> UUID:
+    return uuid5(NAMESPACE_URL, f"ciqual:{code}")
+
+
+@pytest.fixture(scope="module")
+def index() -> FoodIndex:
+    ciqual = json.loads((_REPOSITORY / "seed" / "ciqual.json").read_text(encoding="utf-8"))
+    return FoodIndex(IndexedFood(_food_id(food["code"]), food["nom"], food["etat"]) for food in ciqual)
+
+
+def _name(written: str, index: FoodIndex) -> str | None:
+    found = recognize(written, index)
+    return None if found is None else found.candidates[0].name
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [("oignon", r"oignon"), ("carotte", r"carotte"), ("lentilles corail", r"lentille")],
+)
+def test_retrouve_les_aliments_simples(index: FoodIndex, written: str, expected: str) -> None:
+    assert re.search(expected, _name(written, index) or "", re.IGNORECASE)
+
+
+def test_prefere_le_cru_quand_la_recette_ne_precise_rien(index: FoodIndex) -> None:
+    assert re.search("poulet", _name("poulet", index) or "", re.IGNORECASE)
+
+
+@pytest.mark.parametrize("written", ["blanc de poulet", "tomate"])
+def test_evite_les_preparations_industrielles(index: FoodIndex, written: str) -> None:
+    name = _name(written, index)
+
+    assert name is not None
+    assert not re.search(r"pr[ée]emball|appertis", name, re.IGNORECASE)
+
+
+def test_ignore_les_mots_vides_et_la_casse(index: FoodIndex) -> None:
+    assert _name("de la Farine", index) == _name("farine", index)
+    assert re.search("oignon", _name("des OIGNONS bio", index) or "", re.IGNORECASE)
+
+
+# Le point qui compte : refuser vaut mieux que rattacher au hasard.
+@pytest.mark.parametrize("written", ["zblorg", "xyzzy quelque chose", "ustensile", "de la", ""])
+def test_ne_rattache_pas_ce_qu_il_ne_reconnait_pas(index: FoodIndex, written: str) -> None:
+    assert recognize(written, index) is None
+
+
+def test_rend_une_confiance_au_dessus_du_seuil_et_bornee_a_un(index: FoodIndex) -> None:
+    found = recognize("courgette", index)
+
+    assert found is not None
+    assert THRESHOLD <= found.confidence <= 1
+
+
+# NFD ne décompose pas les ligatures : « Œuf » devenait « uf », l'ingrédient le plus courant ne trouvait rien.
+@pytest.mark.parametrize("written", ["Œuf", "oeuf", "ŒUFS"])
+def test_gere_les_ligatures(index: FoodIndex, written: str) -> None:
+    assert re.search("oeuf|œuf", _name(written, index) or "", re.IGNORECASE)
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"), [("oignons", "oignon"), ("poireaux", "poireau"), ("carottes", "carotte")]
+)
+def test_accepte_les_pluriels(index: FoodIndex, written: str, expected: str) -> None:
+    assert re.search(expected, _name(written, index) or "", re.IGNORECASE)
+
+
+@pytest.mark.parametrize(("written", "expected"), [("maïzena", r"amidon|ma[ïi]s"), ("cassonade", r"sucre")])
+def test_traduit_les_noms_usuels_que_ciqual_nomme_autrement(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    assert re.search(expected, _name(written, index) or "", re.IGNORECASE)
+
+
+def test_l_identifiant_rendu_est_celui_du_referentiel(index: FoodIndex) -> None:
+    found = recognize("lentille verte", index)
+
+    assert found is not None
+    assert found.food_id in {_food_id(food["code"]) for food in _ciqual()}
+
+
+def test_la_table_des_synonymes_n_a_aucune_cle_en_double() -> None:
+    """Une clé en double dans un littéral de dictionnaire est silencieuse : la seconde écrase la première."""
+    tree = ast.parse(Path(food_recognition.__file__).read_text(encoding="utf-8"))
+    literal = next(
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign)
+        and isinstance(node.target, ast.Name)
+        and node.target.id == "SYNONYMS"
+        and isinstance(node.value, ast.Dict)
+    )
+    keys = [key.value for key in literal.keys if isinstance(key, ast.Constant)]
+
+    assert len(keys) > 20, "la table est vide : le test ne vérifie rien"
+    assert sorted(key for key in set(keys) if keys.count(key) > 1) == []
+
+
+def test_chaque_synonyme_pointe_vers_un_aliment_qui_existe(index: FoodIndex) -> None:
+    """Un synonyme qui vise un nom absent retombe sur le rattachement ordinaire, et on croit l'avoir réglé."""
+    lost = [f"{key} → {target}" for key, target in SYNONYMS.items() if recognize(target, index) is None]
+
+    assert lost == []
+
+
+_EXPECTED = json.loads(
+    (_REPOSITORY / "tests" / "fixtures" / "generees" / "reconnaissance.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.mark.parametrize("expected", _EXPECTED, ids=[case["ecrit"] or "<vide>" for case in _EXPECTED])
+def test_rend_l_aliment_et_la_confiance_de_l_original(index: FoodIndex, expected: dict[str, object]) -> None:
+    """Rejoue ce que `worker/src/aliment.ts` rend (`reconnaissance.mts`) : même aliment, même confiance."""
+    found = recognize(str(expected["ecrit"]), index)
+
+    if expected["code"] is None:
+        assert found is None
+    else:
+        assert found is not None
+        assert (found.food_id, found.confidence) == (
+            _food_id(str(expected["code"])),
+            Decimal(str(expected["confiance"])).quantize(Decimal("0.001")),
+        )
+
+
+# Ce que le portage ajoute.
+
+
+def test_rend_trois_candidats_au_plus_distincts_et_du_meilleur_au_moins_bon(index: FoodIndex) -> None:
+    found = recognize("tomate", index)
+
+    assert found is not None
+    confidences = [candidate.confidence for candidate in found.candidates]
+    assert len(found.candidates) == 3
+    assert len({candidate.food_id for candidate in found.candidates}) == 3
+    assert confidences == sorted(confidences, reverse=True)
+    assert all(confidence >= THRESHOLD for confidence in confidences)
+    assert (found.food_id, found.confidence) == (found.candidates[0].food_id, confidences[0])
+
+
+def test_un_candidat_sous_le_seuil_n_est_pas_propose() -> None:
+    index = FoodIndex(
+        [
+            IndexedFood(uuid5(NAMESPACE_URL, "1"), "Courgette, crue", "cru"),
+            IndexedFood(uuid5(NAMESPACE_URL, "2"), "Gratin de légumes variés au fromage, courgette", "cuit"),
+        ]
+    )
+
+    found = recognize("courgette", index)
+
+    assert found is not None
+    assert [candidate.name for candidate in found.candidates] == ["Courgette, crue"]
+
+
+@pytest.mark.parametrize("order", [1, -1])
+def test_a_score_egal_le_nom_le_plus_court_gagne_quel_que_soit_l_ordre(order: int) -> None:
+    """Le vainqueur ne dépend pas de l'ordre de lecture de la base : deux lectures, un seul aliment."""
+    foods = [
+        IndexedFood(uuid5(NAMESPACE_URL, "long"), "Navet, cru, épluché", "cru"),
+        IndexedFood(uuid5(NAMESPACE_URL, "court"), "Navet, cru", "cru"),
+        IndexedFood(uuid5(NAMESPACE_URL, "autre"), "Navet, cru, pelé", "cru"),
+    ]
+
+    found = recognize("navet", FoodIndex(foods[::order]))
+
+    assert found is not None
+    assert [candidate.name for candidate in found.candidates] == [
+        "Navet, cru",
+        "Navet, cru, pelé",
+        "Navet, cru, épluché",
+    ]
+
+
+def test_la_confiance_est_un_decimal_au_millieme_borne_a_un(index: FoodIndex) -> None:
+    """Les bonus multiplient : le score comparé dépasse 1, la confiance rendue jamais (la base le vérifie)."""
+    found = recognize("courgette", index)
+
+    assert found is not None
+    assert found.confidence == Decimal(1)
+    assert all(
+        candidate.confidence == candidate.confidence.quantize(Decimal("0.001"))
+        for candidate in found.candidates
+    )
+
+
+def test_une_confiance_sous_le_seuil_sur_reste_rendue_et_se_fait_confirmer(index: FoodIndex) -> None:
+    """« Yaourt » pris pour un petit pot pour bébé est le défaut à éviter : l'aliment reste rendu, et la
+    pesée le marque `to_confirm` sous `SURE_CONFIDENCE`, même s'il est le seul candidat."""
+    found = recognize("mozzarella", index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence) == ("Mozzarella au lait de vache", Decimal("0.472"))
+    line = IngredientLine(Decimal(125), "g", Food(found.food_id, subgroup=None), found.confidence)
+    assert weigh(line, {}, HouseholdWeights()).state is LineState.TO_CONFIRM
+
+
+def _ciqual() -> list[dict[str, str]]:
+    loaded: list[dict[str, str]] = json.loads(
+        (_REPOSITORY / "seed" / "ciqual.json").read_text(encoding="utf-8")
+    )
+    return loaded

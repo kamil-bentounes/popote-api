@@ -15,8 +15,13 @@ DE_COMPTE = "route de compte : une personne sans foyer ouvre des sessions, se r�
 DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mêmes (Budget, invitations)"
 DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
 DES_PREFERENCES = "préférence de la personne ou de sa session : une personne partie la règle encore (0292)"
+CE_QUE_JE_MANGE = "goûts et allergies de la personne : partie, elle règle encore et retire son accord (0350)"
 DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
+DE_LA_CONFIGURATION = "lue de `llm-config.yaml`, la même pour tous : rien du foyer n'y entre"
+DU_MENU_LU_PAR_LE_MODELE = "lit la phrase hors transaction : chacune des siennes dit `aucun_foyer` elle-même"
+DES_ECRANS = "les écrans ouverts à la personne : sans foyer, elle a encore les siens (Mon compte)"
+DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit ses notifications et son aide"
 LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
@@ -48,9 +53,14 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/me/preferences"): DES_PREFERENCES,
     ("PUT", "/api/v1/me/preferences/{key}"): DES_PREFERENCES,
     ("PUT", "/api/v1/me/device-preferences/{key}"): DES_PREFERENCES,
+    ("PUT", "/api/v1/me/food-preferences/{key}"): CE_QUE_JE_MANGE,
+    ("PUT", "/api/v1/me/allergies"): CE_QUE_JE_MANGE,
+    ("DELETE", "/api/v1/me/allergies"): CE_QUE_JE_MANGE,
     ("POST", "/api/v1/me/push-subscriptions/{id}/test-notifications"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
     ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
+    ("GET", "/api/v1/me/settings"): DE_L_ECRAN_DES_REGLAGES,
+    ("POST", "/api/v1/cooking-sessions/{id}/menu-proposals"): DU_MENU_LU_PAR_LE_MODELE,
     ("GET", "/api/v1/me/notification-settings"): DES_REGLAGES_PUSH,
     ("GET", "/api/v1/me/push-subscriptions/{id}/deliveries"): DE_L_APPAREIL,
     ("POST", "/api/v1/me/bug-reports"): DES_SIGNALEMENTS,
@@ -116,6 +126,8 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/budget/bank-connections"): DU_BUDGET_OU_DES_INVITATIONS,
     ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
+    ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
 }
 
 

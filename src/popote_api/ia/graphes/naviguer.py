@@ -1,0 +1,199 @@
+"""Le graphe `naviguer` : emmener la personne au bon écran (plan 0.5 IA, I10).
+
+`resolve` trouve sans modèle ce qui se trouve sans lui : un mot de bug (la demande ne part alors jamais à un
+modèle, spec Foyer § 10.1) ou un nom exact. `choose` demande le reste au modèle (tâche `aiguillage`) sur la
+seule demande de la personne, sans aucune donnée d'autrui ; sans modèle, ou sans foyer pour en compter le
+quota, la recherche dans le catalogue répond. `validate` ne garde qu'un écran ouvert à la personne et des
+paramètres valides, jamais devinés.
+
+Le graphe n'écrit rien : son action est un bouton que le front exécute au tap.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from string import Template
+from typing import Any, Final, Literal, TypedDict
+from uuid import UUID
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+from pydantic import BaseModel, ConfigDict, Field, create_model
+
+from popote_api.ia.adaptateurs.base import Message, Role, Text
+from popote_api.ia.charge import Provenance, Pseudonyms, delimit
+from popote_api.ia.outils.ecrans import Catalogue, DateParam, IntegerParam, ModelParam, Screen, Viewer
+from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.ia.routeur import Request, Served, Structurer
+
+# En dessous, le modèle hésite : deux boutons plutôt qu'une supposition.
+CONFIDENCE_FLOOR: Final = 0.6
+QUESTION: Final = "Tu veux aller où ?"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "naviguer" / "choisir.v1.md"
+WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class NavigationContext:
+    """Ce que le tour sait de la personne : hors de l'état, donc jamais dans un point de contrôle."""
+
+    person: UUID
+    turn: UUID
+    viewer: Viewer
+    member_names: tuple[str, ...]
+    today: date
+
+
+class Go(TypedDict):
+    type: Literal["go"]
+    screen: str
+    title: str
+    params: dict[str, str | int]
+
+
+class Ask(TypedDict):
+    type: Literal["ask"]
+    question: str
+    choices: list[Go]
+
+
+class Choice(TypedDict):
+    """Un ou deux écrans, le premier d'abord ; `sure` : le premier sans hésiter."""
+
+    screens: list[str]
+    sure: bool
+    params: dict[str, Any]
+
+
+class NavigationState(TypedDict, total=False):
+    demand: str
+    choice: Choice | None
+    action: Go | Ask | None
+
+
+def _describe(param: ModelParam) -> str:
+    match param:
+        case DateParam():
+            return f"`{param.name}` (une date AAAA-MM-JJ, d'aujourd'hui à {param.max_days_ahead} jours)"
+        case IntegerParam():
+            return f"`{param.name}` (un entier de {param.minimum} à {param.maximum})"
+
+
+def _choice_schema(catalogue: Catalogue) -> type[BaseModel]:
+    """La sortie stricte : l'écran dans l'énumération générée, chaque paramètre présent et nul s'il manque."""
+    params: dict[str, Any] = {
+        param.name: (
+            str | None if isinstance(param, DateParam) else int | None,
+            Field(description=_describe(param)),
+        )
+        for param in catalogue.model_params
+    }
+    closed = ConfigDict(extra="forbid")
+    return create_model(
+        "ScreenChoice",
+        __config__=closed,
+        screen=(ScreenId | None, ...),
+        alternative=(ScreenId | None, ...),
+        confidence=(float, ...),
+        params=(create_model("ScreenParams", __config__=closed, **params), ...),
+    )
+
+
+def _system(prompt: Template, catalogue: Catalogue, viewer: Viewer, today: date) -> str:
+    """Les consignes et les seuls écrans ouverts à la personne : le modèle ne voit pas les autres."""
+    lines: list[str] = []
+    for screen in catalogue.screens:
+        if not screen.opens_for(viewer):
+            continue
+        line = f"- `{screen.id}` « {screen.title} » : {screen.summary}"
+        if screen.intents:
+            line += " Par exemple : " + ", ".join(f"« {intent} »" for intent in screen.intents) + "."
+        if screen.model_params:
+            line += " Paramètres : " + ", ".join(map(_describe, screen.model_params)) + "."
+        lines.append(line)
+    return prompt.substitute(
+        today=f"{WEEKDAYS[today.weekday()]} {today.isoformat()}", screens="\n".join(lines)
+    )
+
+
+def _model_choice(output: BaseModel) -> Choice | None:
+    data = output.model_dump(mode="json")
+    if data["screen"] is None:
+        return None
+    screens = list(
+        dict.fromkeys(screen for screen in (data["screen"], data["alternative"]) if screen is not None)
+    )
+    return Choice(screens=screens, sure=data["confidence"] >= CONFIDENCE_FLOOR, params=data["params"])
+
+
+def _search_choice(found: list[Screen]) -> Choice | None:
+    if not found:
+        return None
+    return Choice(screens=[screen.id for screen in found[:2]], sure=len(found) == 1, params={})
+
+
+def _go(screen: Screen, proposed: dict[str, Any], context: NavigationContext) -> Go:
+    params = screen.settle_params(proposed, context.viewer, context.today)
+    return Go(type="go", screen=screen.id, title=screen.title, params=params)
+
+
+def build_navigate_graph(
+    router: Structurer, catalogue: Catalogue
+) -> CompiledStateGraph[NavigationState, NavigationContext, NavigationState, NavigationState]:
+    schema = _choice_schema(catalogue)
+    prompt = Template(PROMPT_PATH.read_text(encoding="utf-8"))
+
+    def resolve(state: NavigationState) -> NavigationState:
+        demand = state["demand"]
+        screen = catalogue.by_keyword(demand) or catalogue.exact(demand)
+        return {"choice": None if screen is None else Choice(screens=[screen.id], sure=True, params={})}
+
+    def after_resolve(state: NavigationState) -> Literal["choose", "validate"]:
+        return "choose" if state["choice"] is None else "validate"
+
+    async def choose(state: NavigationState, runtime: Runtime[NavigationContext]) -> NavigationState:
+        context = runtime.context
+        household = context.viewer.household
+        if household is not None:
+            demand = Pseudonyms(context.member_names).mask(state["demand"])
+            request = Request(
+                graph="naviguer",
+                node="choisir",
+                task="aiguillage",
+                household_id=household,
+                person_id=context.person,
+                turn_id=context.turn,
+                system=_system(prompt, catalogue, context.viewer, context.today),
+                messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, demand)),)),),
+                member_names=context.member_names,
+            )
+            outcome = await router.structure(request, schema)
+            if isinstance(outcome, Served):
+                return {"choice": _model_choice(outcome.value.value)}
+        return {"choice": _search_choice(catalogue.search(state["demand"], context.viewer))}
+
+    def validate(state: NavigationState, runtime: Runtime[NavigationContext]) -> NavigationState:
+        choice = state["choice"]
+        if choice is None:
+            return {"action": None}
+        context = runtime.context
+        screens = [catalogue.screen(screen_id) for screen_id in choice["screens"]]
+        if choice["sure"] and screens[0].opens_for(context.viewer):
+            return {"action": _go(screens[0], choice["params"], context)}
+        reachable = [screen for screen in screens if screen.opens_for(context.viewer)]
+        if len(reachable) == 2:
+            choices = [_go(screen, choice["params"], context) for screen in reachable]
+            return {"action": Ask(type="ask", question=QUESTION, choices=choices)}
+        return {"action": None}
+
+    graph = StateGraph(NavigationState, context_schema=NavigationContext)
+    graph.add_node("resolve", resolve)
+    graph.add_node("choose", choose)
+    graph.add_node("validate", validate)
+    graph.add_edge(START, "resolve")
+    graph.add_conditional_edges("resolve", after_resolve)
+    graph.add_edge("choose", "validate")
+    graph.add_edge("validate", END)
+    # Sans interruption, rien à reprendre : appelé depuis le graphe parent, il hériterait sinon de son saver.
+    return graph.compile(checkpointer=False, name="naviguer")

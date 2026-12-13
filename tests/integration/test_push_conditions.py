@@ -20,7 +20,10 @@ from psycopg import errors
 
 from popote_api.push.types import DEFINITIONS
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("inscrit des conditions au registre commun des pushs"),
+]
 
 LOT = "Z" * 87
 AUTH = "A" * 22

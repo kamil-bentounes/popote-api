@@ -15,18 +15,24 @@ pas de prix, le cas normal au début, ou que le menu ne fait rien acheter (« af
 connue »).
 
 Les filtres de la personne ne s'écrivent nulle part : chaque proposition rend ceux en vigueur, que le client
-renvoie avec la demande suivante. Une phrase est lue par `app.state.menu_filter_reader`, qui ne reçoit
-qu'elle et les codes du catalogue des appareils ; `menu_filters.understand` ne garde de sa lecture que ce qui
-est dans l'énumération, le catalogue et les aliments des recettes proposables.
+renvoie avec la demande suivante. Une phrase est lue par `app.state.menu_filter_reader` (le modèle, par le
+routeur : `ia.graphes.filtres_du_menu`), qui ne reçoit qu'elle, les codes du catalogue des appareils et les
+prénoms du foyer à masquer ; `menu_filters.understand` ne garde de sa lecture que ce qui est dans
+l'énumération, le catalogue et les aliments des recettes proposables. La proposition lit la phrase hors de
+toute transaction (`RouteSansTransaction`) : un modèle lent n'affame pas le pool. Elle n'a donc pas de réponse
+gardée : la même demande redonne le même menu, gardé sous la même empreinte.
 """
 
+import math
 from collections.abc import Mapping
-from dataclasses import replace
-from typing import Annotated, Any, Final, LiteralString
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Annotated, Any, Final, LiteralString, Protocol
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
 from psycopg.types.json import Jsonb
+from pydantic import TypeAdapter
 
 from popote_api.conditionnel import etag_de_version
 from popote_api.domain.menu import (
@@ -43,11 +49,13 @@ from popote_api.domain.menu import (
     change_recipe,
     rank_menus,
 )
-from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, MenuFilterReader, combine, understand
+from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, FilterReading, combine, understand
 from popote_api.domain.menu_proposal import MenuInputs, read_inputs
-from popote_api.errors import Probleme, reponses_erreur
-from popote_api.infra.db import Curseur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.ia.routeur import Unavailable, UnavailableReason
+from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.menu import (
+    AssistantLimited,
     ConfirmedMenu,
     ExcludedFood,
     FreezesWellReason,
@@ -67,9 +75,11 @@ from popote_api.schemas.menu import (
     WithStockReason,
 )
 from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import PersonneDeLaSession, PersonneDuFoyer, RouteSansTransaction
 
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
+# La proposition lit la phrase par le modèle : aucune connexion du pool tenue pendant ce temps.
+proposal_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteSansTransaction)
 
 INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_du_menu(%s) as result"
 PROPOSE: Final[LiteralString] = "select public.cuisiner_propose_un_menu(%s, %s, %s) as result"
@@ -80,6 +90,13 @@ SHOWN: Final[LiteralString] = (
     " where session_id = %s and hash = %s and inputs_epoch = %s and expires_at > public.maintenant()"
 )
 CATALOGUE: Final[LiteralString] = "select code from public.appliance_catalog"
+# Sous la sécurité des lignes : la personne ne voit que les profils de son foyer.
+HOUSEHOLD: Final[LiteralString] = (
+    "select p.household_id, array(select o.display_name from public.user_profile o"
+    " where o.household_id = p.household_id order by o.display_name) as member_names"
+    " from public.user_profile p where p.id = auth.uid()"
+)
+INSTANT: Final = TypeAdapter(datetime | None)
 RETAINED: Final[LiteralString] = (
     "select recipe_id, servings from public.cook_session_recipe"
     " where session_id = %s and dropped_at is null order by recipe_id"
@@ -97,9 +114,40 @@ TOO_MANY_FILTERS: Final = Probleme(
 CANNOT_READ: Final = Probleme(
     503, "lecture_indisponible", "Je ne peux pas lire ta phrase pour le moment : réessaie plus tard."
 )
+NO_HOUSEHOLD: Final = Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+LIMITED: Final = "Popote a atteint sa limite : elle pourra lire ta phrase à son retour."
 
 
-@router.post(
+class MenuFilterReader(Protocol):
+    async def read(
+        self,
+        phrase: str,
+        *,
+        appliances: frozenset[str],
+        household_id: UUID,
+        person_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> FilterReading | Unavailable | None:
+        """Ce que le modèle lit dans `phrase`, ce qui l'empêche de la lire (`Unavailable`), ou rien (refus du
+        modèle). `appliances` : les codes du catalogue, les seuls qu'il peut rendre ; `member_names` : les
+        prénoms du foyer, qui ne partent jamais au modèle. Le lecteur tient son échéance sous le délai de la
+        requête."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class Household:
+    id: UUID
+    member_names: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PhraseRead:
+    reading: FilterReading | None
+    appliances: frozenset[str]
+
+
+@proposal_router.post(
     "/{id}/menu-proposals",
     operation_id="propose_cooking_menu",
     summary="Proposer un menu",
@@ -122,24 +170,81 @@ CANNOT_READ: Final = Probleme(
         "retenue ni le reste d'un menu à changer. Avec `propose`, `phrase` y ajoute ce qu'elle dit "
         "(`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; "
         "`422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. "
-        "`503 lecture_indisponible` quand Popote ne peut pas lire la phrase."
+        "`429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; "
+        "`503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : "
+        "`Idempotency-Key` n'est pas lue, la même demande redonne le même menu."
     ),
     response_model=MenuProposal,
-    responses=reponses_erreur(403, 404, 409, 422, 503),
+    responses={
+        429: {
+            "model": AssistantLimited,
+            "description": "La limite de Popote est atteinte (`limite_assistant`).",
+            "headers": {
+                "Retry-After": {
+                    "description": "Secondes jusqu'au retour de Popote, quand on le connaît.",
+                    "schema": {"type": "integer"},
+                }
+            },
+        },
+        **reponses_erreur(403, 404, 409, 422, 503),
+    },
 )
 async def propose_cooking_menu(
     request: Request,
     background: BackgroundTasks,
-    member: PersonneDuFoyer,
+    person: PersonneDeLaSession,
     session_id: Annotated[UUID, Path(alias="id")],
     demand: MenuDemand,
 ) -> MenuProposal:
-    curseur = member.personne.curseur
+    base: Base = request.app.state.base
+    phrase = (
+        None if demand.phrase is None else await _read(request, base, person.id, session_id, demand.phrase)
+    )
+    async with base.personne(person.id) as curseur:
+        await _household(curseur)
+        return await _propose(request, background, curseur, session_id, demand, phrase)
+
+
+async def _read(request: Request, base: Base, person_id: UUID, session_id: UUID, phrase: str) -> PhraseRead:
+    """La phrase lue hors de toute transaction, après avoir vérifié la session : une demande refusée ne coûte
+    rien de la limite de Popote."""
+    reader: MenuFilterReader | None = request.app.state.menu_filter_reader
+    if reader is None:
+        raise CANNOT_READ
+    async with base.personne(person_id) as curseur:
+        household = await _household(curseur)
+        _checked(await _call(curseur, INPUTS, session_id))
+        await curseur.execute(CATALOGUE)
+        appliances = frozenset(row["code"] for row in await curseur.fetchall())
+    reading = await reader.read(
+        phrase,
+        appliances=appliances,
+        household_id=household.id,
+        person_id=person_id,
+        member_names=household.member_names,
+    )
+    match reading:
+        case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
+            raise _limited(back_at, request.app.state.horloge())
+        case Unavailable():
+            raise CANNOT_READ
+        case _:
+            return PhraseRead(reading, appliances)
+
+
+async def _propose(
+    request: Request,
+    background: BackgroundTasks,
+    curseur: Curseur,
+    session_id: UUID,
+    demand: MenuDemand,
+    phrase: PhraseRead | None,
+) -> MenuProposal:
     inputs = read_inputs(_checked(await _call(curseur, INPUTS, session_id)))
     filters = _chosen(demand.filters)
     understood = None
-    if demand.phrase is not None:
-        understood = await _understood(curseur, request.app.state.menu_filter_reader, demand.phrase, inputs)
+    if phrase is not None and phrase.reading is not None:
+        understood = understand(phrase.reading, inputs.food_names, phrase.appliances)
         if understood is not None:
             filters = combine(filters, understood)
     if len(filters.excluded_foods) > MAX_EXCLUDED_FOODS:  # la demande suivante ne pourrait plus les rendre
@@ -226,15 +331,27 @@ def _chosen(choice: MenuFilterChoice) -> MenuFilters:
     )
 
 
-async def _understood(
-    curseur: Curseur, reader: MenuFilterReader | None, phrase: str, inputs: MenuInputs
-) -> MenuFilters | None:
-    if reader is None:
-        raise CANNOT_READ
-    await curseur.execute(CATALOGUE)
-    appliances = frozenset(row["code"] for row in await curseur.fetchall())
-    reading = await reader.read(phrase, appliances)
-    return understand(reading, inputs.food_names, appliances)
+async def _household(curseur: Curseur) -> Household:
+    """Le foyer de la personne et les prénoms de ses membres ; `403 aucun_foyer` sans profil."""
+    await curseur.execute(HOUSEHOLD)
+    row = await curseur.fetchone()
+    if row is None:
+        raise NO_HOUSEHOLD
+    return Household(row["household_id"], tuple(row["member_names"]))
+
+
+def _limited(back_at: datetime | None, now: datetime) -> Probleme:
+    """`Retry-After` en secondes entières (RFC 9110 § 10.2.3), arrondi au-dessus et d'une au moins."""
+    headers = (
+        None if back_at is None else {"Retry-After": str(max(1, math.ceil((back_at - now).total_seconds())))}
+    )
+    return Probleme(
+        429,
+        "limite_assistant",
+        LIMITED,
+        headers=headers,
+        extensions={"back_at": INSTANT.dump_python(back_at, mode="json")},
+    )
 
 
 def _filter_set(filters: MenuFilters) -> MenuFilterSet:

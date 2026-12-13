@@ -9,6 +9,7 @@ propres recettes peuvent sortir.
 import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,7 +20,8 @@ from _fabrique import Fabrique
 from test_plan_jobs_http import StartedJobs
 
 from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, FilterReading
-from popote_api.infra.db import Base
+from popote_api.ia.routeur import Unavailable, UnavailableReason
+from popote_api.infra.db import Base, Pool
 
 pytestmark = pytest.mark.integration
 
@@ -27,21 +29,44 @@ WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 REASONS = {"with_stock", "protein", "never_tried", "liked", "quick", "freezes_well"}
 
 
+@dataclass(frozen=True)
+class Reading:
+    phrase: str
+    appliances: frozenset[str]
+    household_id: UUID
+    person_id: UUID
+    member_names: tuple[str, ...]
+    connections_held: int  # les connexions du pool que la route tenait pendant la lecture
+
+
 class SimulatedReader:
     """Le modèle qui lit une phrase : il rend la lecture qu'on lui donne et garde ce qu'il a reçu."""
 
-    def __init__(self) -> None:
-        self.reading = FilterReading(dish_types=(), foods=(), appliance=None, max_minutes=None)
-        self.calls: list[tuple[str, frozenset[str]]] = []
+    def __init__(self, pool: Pool) -> None:
+        self._pool = pool
+        self.reading: FilterReading | Unavailable | None = FilterReading(
+            dish_types=(), foods=(), appliance=None, max_minutes=None
+        )
+        self.calls: list[Reading] = []
 
-    async def read(self, phrase: str, appliances: frozenset[str]) -> FilterReading:
-        self.calls.append((phrase, appliances))
+    async def read(
+        self,
+        phrase: str,
+        *,
+        appliances: frozenset[str],
+        household_id: UUID,
+        person_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> FilterReading | Unavailable | None:
+        stats = self._pool.get_stats()
+        held = stats["pool_size"] - stats["pool_available"]
+        self.calls.append(Reading(phrase, appliances, household_id, person_id, member_names, held))
         return self.reading
 
 
 @pytest.fixture
-def reader() -> SimulatedReader:
-    return SimulatedReader()
+def reader(pools: tuple[Pool, Pool]) -> SimulatedReader:
+    return SimulatedReader(pools[0])
 
 
 @pytest.fixture
@@ -758,7 +783,8 @@ async def test_no_soup_is_summed_up_and_a_recipe_changes(
     assert menu["understood"] == NO_FILTER | {"exclude_dish_types": ["soup"]}
     assert menu["filters"] == menu["understood"]
     assert menu["summary"]["minutes_job_id"] != shown["summary"]["minutes_job_id"]
-    assert reader.calls == [("Pas de soupe", _catalogue(fabrique))]
+    assert [call.phrase for call in reader.calls] == ["Pas de soupe"]
+    assert reader.calls[0].appliances == _catalogue(fabrique)
 
 
 async def test_a_phrase_adds_to_the_filters_in_force_which_every_mode_keeps(
@@ -903,6 +929,120 @@ async def test_without_a_reader_a_phrase_is_refused_and_filters_still_work(
     assert refused.status_code == 503
     assert refused.json()["code"] == "lecture_indisponible"
     assert [item["recipe_id"] for item in filtered["menu"]] == [str(plat)]
+
+
+async def test_the_reader_gets_the_household_and_its_names_and_the_pool_is_free_while_it_reads(
+    application: httpx.AsyncClient, kitchen: Kitchen, reader: SimulatedReader, fabrique: Fabrique
+) -> None:
+    member = kitchen.member()
+    other = fabrique.personne(member.household)
+    stranger = kitchen.member()
+    kitchen.recipe(member.household)
+    session = kitchen.session(member.household, servings=3)
+
+    await _menu(application, member, session, phrase="Pas de soupe")
+
+    names = fabrique.admin.execute(
+        "select display_name from public.user_profile where id = any(%s) order by display_name",
+        ([member.person, other.id],),
+    ).fetchall()
+    (call,) = reader.calls
+    assert (call.household_id, call.person_id) == (member.household, member.person)
+    assert call.member_names == tuple(name for (name,) in names)  # type: ignore[misc]
+    assert stranger.person not in call.member_names
+    assert call.connections_held == 0
+
+
+@pytest.mark.parametrize(
+    ("back_in", "retry_after"), [(timedelta(seconds=90, milliseconds=200), "91"), (None, None)]
+)
+async def test_popote_at_its_limit_says_when_she_is_back(
+    base: Base,
+    monkeypatch: pytest.MonkeyPatch,
+    fabrique: Fabrique,
+    kitchen: Kitchen,
+    reader: SimulatedReader,
+    back_in: timedelta | None,
+    retry_after: str | None,
+) -> None:
+    now = datetime(2026, 12, 14, 18, 30, tzinfo=UTC)
+    back_at = None if back_in is None else now + back_in
+    app = application_de_test(base, monkeypatch)
+    app.state.plan_worker = StartedJobs(fabrique)
+    app.state.menu_filter_reader = reader
+    app.state.horloge = lambda: now
+    member = kitchen.member()
+    kitchen.recipe(member.household)
+    session = kitchen.session(member.household)
+    reader.reading = Unavailable("extraire_filtres", UnavailableReason.LIMIT, back_at)
+
+    response = await _propose(client_de(app), member, session, phrase="Pas de soupe")
+
+    assert response.status_code == 429
+    assert response.json()["code"] == "limite_assistant"
+    assert response.json()["back_at"] == (
+        None if back_at is None else back_at.isoformat().replace("+00:00", "Z")
+    )
+    assert response.headers.get("Retry-After") == retry_after
+
+
+@pytest.mark.parametrize(
+    "reason", [UnavailableReason.OUTAGE, UnavailableReason.CUT, UnavailableReason.IMPOSSIBLE]
+)
+async def test_popote_unable_to_read_says_so(
+    application: httpx.AsyncClient, kitchen: Kitchen, reader: SimulatedReader, reason: UnavailableReason
+) -> None:
+    member = kitchen.member()
+    kitchen.recipe(member.household)
+    session = kitchen.session(member.household)
+    reader.reading = Unavailable("extraire_filtres", reason, None)
+
+    response = await _propose(application, member, session, phrase="Pas de soupe")
+
+    assert response.status_code == 503
+    assert response.json()["code"] == "lecture_indisponible"
+
+
+async def test_a_phrase_the_model_declines_changes_nothing(
+    application: httpx.AsyncClient, kitchen: Kitchen, reader: SimulatedReader
+) -> None:
+    member = kitchen.member()
+    for index in range(3):
+        kitchen.recipe(member.household, f"Plat {index}")
+    session = kitchen.session(member.household, servings=8)
+    held = NO_FILTER | {"max_minutes": 90}
+    shown = await _menu(application, member, session, filters=held)
+    reader.reading = None
+
+    menu = await _menu(application, member, session, phrase="Pas de soupe", filters=held)
+
+    assert menu["understood"] is None
+    assert menu == shown
+
+
+async def test_a_phrase_is_not_read_for_a_session_that_cannot_take_a_menu(
+    application: httpx.AsyncClient, kitchen: Kitchen, reader: SimulatedReader, fabrique: Fabrique
+) -> None:
+    member = kitchen.member()
+    stranger = kitchen.member()
+    kitchen.recipe(member.household)
+    cooking = kitchen.session(member.household, path=("ready", "cooking"))
+    elsewhere = kitchen.session(stranger.household)
+    account = fabrique.compte()
+    homeless = Member(member.household, account, cookie(fabrique.session(account)) | WRITE)
+
+    refused = await _propose(application, member, cooking, phrase="Pas de soupe")
+    unknown = await _propose(application, member, elsewhere, phrase="Pas de soupe")
+    without_household = [
+        await _propose(application, homeless, cooking, **body) for body in ({"phrase": "Pas de soupe"}, {})
+    ]
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "session_etat_incompatible")
+    assert (unknown.status_code, unknown.json()["code"]) == (404, "session_introuvable")
+    assert [(response.status_code, response.json()["code"]) for response in without_household] == [
+        (403, "aucun_foyer")
+    ] * 2
+    assert reader.calls == []
 
 
 @pytest.mark.parametrize(

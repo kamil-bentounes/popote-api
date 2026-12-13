@@ -185,6 +185,7 @@ async def test_les_erreurs_transitoires_portent_retry_after(fabrique: Fabrique) 
     assert reponse.headers["retry-after"] == "1"
 
 
+@pytest.mark.serie("verrouille instance_setting, que toutes les routes lisent")
 async def test_un_verrou_trop_long_est_55p03_rendu_en_503_reessayer(fabrique: Fabrique) -> None:
     # Le client (et la personne que la fabrique crée) existent AVANT le verrou : créer un foyer écrit
     # dans `instance_setting`, que le verrou bloquerait.
@@ -205,6 +206,7 @@ async def test_une_transaction_inactive_trop_longtemps_est_25p03_rendue_en_503_r
     assert reponse.headers["retry-after"] == "1"
 
 
+@pytest.mark.serie("mesure une durée")
 async def test_le_delai_de_la_base_coupe_vite_et_rend_503_delai_depasse(fabrique: Fabrique) -> None:
     debut = time.monotonic()
     async with client(fabrique) as c:
@@ -213,6 +215,7 @@ async def test_le_delai_de_la_base_coupe_vite_et_rend_503_delai_depasse(fabrique
     assert time.monotonic() - debut < 3
 
 
+@pytest.mark.serie("mesure une durée")
 async def test_un_pool_epuise_rend_503_base_indisponible_sans_attendre_longtemps(fabrique: Fabrique) -> None:
     pool = cree_pool(DSN_API, 1, attente_s=0.3)
     await pool.open(wait=False)
