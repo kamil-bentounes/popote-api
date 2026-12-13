@@ -158,7 +158,7 @@ async def test_un_nom_d_un_a_quarante_caracteres_est_pris_et_suivi_par_name(
     assert reponse.status_code == 200
     corps = reponse.json()
     assert (corps["custom_name"], corps["name_version"]) == (nom, 2)
-    assert corps["patch"]["cards"] == {"goals": None, "household": {"state": "two"}}
+    assert corps["patch"]["cards"] == {"household": {"state": "two"}}
     assert corps["patch"]["server_now"]
     assert nom_en_base(fabrique, foyer.sam) == (nom, 2, nom)
     lu = (await lit(application, fabrique, foyer.sam)).json()

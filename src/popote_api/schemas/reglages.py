@@ -29,14 +29,21 @@ class HouseholdCard(Sortie):
     state: Literal["two", "alone"] = Field(description="`alone` tant qu'une place du foyer est libre.")
 
 
+def _unchanged(card: Sortie | None) -> bool:
+    return card is None
+
+
 class SettingsCards(Sortie):
-    """Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés)."""
+    """Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés).
+
+    Une carte que la route ne change pas est absente, pas nulle : le front remplace les clés reçues.
+    """
 
     goals: GoalsCard | None = Field(
-        default=None, description="Nulle si la route ne change pas les objectifs."
+        default=None, exclude_if=_unchanged, description="Absente si la route ne change pas les objectifs."
     )
     household: HouseholdCard | None = Field(
-        default=None, description="Nulle si la route ne change pas le foyer."
+        default=None, exclude_if=_unchanged, description="Absente si la route ne change pas le foyer."
     )
 
 
