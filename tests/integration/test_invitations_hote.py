@@ -444,6 +444,7 @@ class TestSuppressionDeCompte:
         assert autre_membre.foyer_id == moi.foyer_id
 
 
+@pytest.mark.serie("lance une purge globale")
 class TestPurge:
     def test_la_purge_efface_fin_de_vie_plus_trente_jours(self, fabrique: Fabrique, moi: Personne) -> None:
         maintenant = datetime(2026, 12, 25, tzinfo=UTC)

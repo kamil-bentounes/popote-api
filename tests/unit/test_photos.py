@@ -3,6 +3,7 @@
 Toutes les images sont générées ici : aucune photo réelle dans le dépôt.
 """
 
+import hashlib
 import struct
 import zlib
 from collections.abc import Callable
@@ -334,3 +335,43 @@ def test_a_corrupted_png_is_refused(corrupt: Callable[[bytes], bytes]) -> None:
     source = encode(Image.effect_noise((64, 64), 64).convert("RGB"), "PNG")
 
     assert refusal_of(corrupt(source)) is Refusal.UNREADABLE
+
+
+# --- L'empreinte, clé du cache de résultats ------------------------------------------------------------
+
+
+def test_the_fingerprint_is_the_sha256_of_the_prepared_jpeg() -> None:
+    prepared = prepare(encode(Image.effect_noise((64, 48), 64).convert("RGB"), "JPEG"))
+
+    assert prepared.fingerprint == hashlib.sha256(prepared.jpeg).hexdigest()
+
+
+def test_the_same_photo_sent_twice_has_the_same_fingerprint() -> None:
+    source = encode(Image.effect_noise((64, 48), 64).convert("RGB"), "JPEG")
+
+    assert prepare(source).fingerprint == prepare(source).fingerprint
+
+
+def test_the_fingerprint_does_not_depend_on_the_metadata_the_photo_loses() -> None:
+    pixels = Image.effect_noise((64, 48), 64).convert("RGB")
+    bare = encode(pixels, "JPEG")
+    tagged = encode(pixels, "JPEG", exif=exif_with_gps_and_model(), icc_profile=SRGB, xmp=XMP, comment="Sam")
+
+    assert prepare(bare).fingerprint == prepare(tagged).fingerprint
+
+
+def test_the_orientation_turns_the_pixels_so_it_changes_the_fingerprint() -> None:
+    pixels = Image.effect_noise((64, 48), 64).convert("RGB")
+    turned = Image.Exif()
+    turned[ExifTags.Base.Orientation] = 6
+
+    upright, sideways = prepare(encode(pixels, "JPEG")), prepare(encode(pixels, "JPEG", exif=turned))
+
+    assert upright.fingerprint != sideways.fingerprint
+
+
+def test_two_different_photos_have_different_fingerprints() -> None:
+    orange = prepare(encode(Image.new("RGB", (64, 48), "orange"), "JPEG"))
+    blue = prepare(encode(Image.new("RGB", (64, 48), "blue"), "JPEG"))
+
+    assert orange.fingerprint != blue.fingerprint

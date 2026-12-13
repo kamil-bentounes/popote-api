@@ -23,7 +23,7 @@ from psycopg.types.json import Jsonb
 from popote_api.domain.budget import catalogue
 from popote_api.domain.budget.commercants import COMMERCANTS
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compte une table entière")]
 
 PROPOSE = "select public.budget_propose_une_charge_perso(%s, %s)"
 VALIDE = "select public.budget_valide_une_suggestion(%s, %s, %s, %s, %s, %s)"

@@ -21,7 +21,10 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from test_export_de_la_personne import MARQUES_A, seme_les_donnees_de, seme_trois_ans
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("lit l'état de ses mails, qu'une passe parallèle enverrait"),
+]
 
 Ligne = tuple[object, ...]
 # Deux semaines avant le passage à l'heure d'hiver du 25/10/2026 : 30 jours à Paris font 721 heures.
