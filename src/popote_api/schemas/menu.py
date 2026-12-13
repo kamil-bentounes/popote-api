@@ -147,7 +147,11 @@ class MenuSummary(Sortie):
         )
     )
     estimate_cents: int | None = Field(
-        description="L'estimation de ce qu'il faut acheter ; nulle quand un prix manque."
+        description=(
+            "Ce que le menu ajoute à la liste du foyer, en centimes, aux derniers prix du foyer ; nulle "
+            "quand un aliment à acheter n'a pas de prix de moins de 12 mois, ou quand le menu ne fait rien "
+            "acheter."
+        )
     )
 
 
