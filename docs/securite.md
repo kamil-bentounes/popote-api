@@ -568,6 +568,9 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
   (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
   recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
+- D'un ticket lu ne restent que libellés, quantités et prix (`domain/receipt.py`) : la validation de la
+  lecture retire numéros de carte (masqués compris), de fidélité, codes-barres et toute suite de 8 chiffres,
+  avant que le cache ne la garde ou qu'une route ne la rende (`docs/ia.md`, « Lire un ticket »).
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
   sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
