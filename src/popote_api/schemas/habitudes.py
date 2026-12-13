@@ -191,7 +191,7 @@ class HabitDosage(Sortie):
 
 
 class PopoteResting(ProblemDetails, Sortie):
-    """`popote_au_repos` dit quand Popote revient : sans elle, pas de dosage proposé."""
+    """`popote_au_repos` dit quand Popote revient : sans elle, ni dosage proposé ni phrase lue."""
 
     back_at: datetime | None = Field(
         None,

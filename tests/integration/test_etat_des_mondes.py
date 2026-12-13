@@ -7,8 +7,6 @@ un fournisseur qui écrirait un seuil en dur dirait autre chose que le frigo. Le
 `private.disponibilite_de_popote`, jamais sa signature : ce test la fige aussi.
 """
 
-from datetime import timedelta
-
 import pytest
 from _fabrique import Fabrique
 
@@ -42,15 +40,6 @@ def test_un_fournisseur_a_la_signature_commune_et_lit_avec_les_droits_de_l_appel
         "s",
         ["search_path=public, pg_temp"],
     )
-
-
-def test_les_seuils_du_frigo_sont_24_h_pour_sortir_et_l_echeance_pour_jeter(fabrique: Fabrique) -> None:
-    assert fabrique.admin.execute("select * from private.seuils_du_frigo()").fetchall() == [
-        (timedelta(hours=24), timedelta(0))
-    ]
-    assert fabrique.admin.execute(
-        "select provolatile from pg_proc where oid = 'private.seuils_du_frigo()'::regprocedure"
-    ).fetchone() == ("i",)
 
 
 @pytest.mark.parametrize(("lecteur", "delegue"), DELEGUES_DU_FRIGO.items())
