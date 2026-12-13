@@ -53,6 +53,8 @@ from popote_api.api import (
     repas_semaine,
     retention,
     semaine,
+    shopping_lines,
+    shopping_list,
     signalements,
     threads,
 )
@@ -124,6 +126,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     kitchen.router,
     kitchen.gestures_router,
     cooking_state.router,
+    shopping_list.router,
+    shopping_lines.router,
     household_learning.router,
     cles.routeur_des_defis,
     cles.routeur_des_cles,
