@@ -77,8 +77,10 @@ class Links:
         for link in (self.routing, self.answer):
             data["models"][link.split("/", 1)[1]] = {"capabilities": ["tools", "json"], "status": "ga"}
             data["links"][link] = {"prices": {"input": 0, "cached_input": 0, "output": 0}}
+        # Une tâche qui parle n'admet qu'un maillon à voix écrite : ses maillons livrés restent non admis.
+        speaking = {task for task, spec in data["tasks"].items() if "voice" in spec["required_capabilities"]}
         data["chains"] = {
-            task: [{**entry, "admission": ADMITTED} for entry in chain]
+            task: chain if task in speaking else [{**entry, "admission": ADMITTED} for entry in chain]
             for task, chain in data["chains"].items()
         }
         answering = answer_chain or [{"link": self.answer, "admission": ADMITTED}]
