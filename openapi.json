@@ -18382,6 +18382,93 @@
         "title": "PersonneNommee",
         "type": "object"
       },
+      "PhotoRecapProduct": {
+        "properties": {
+          "already_there": {
+            "description": "Vrai : le stock de ce lieu a déjà ce produit.",
+            "title": "Already There",
+            "type": "boolean"
+          },
+          "confidence": {
+            "description": "`sure` : vu sur la photo ; `guess` : deviné, à vérifier.",
+            "enum": [
+              "sure",
+              "guess"
+            ],
+            "title": "Confidence",
+            "type": "string"
+          },
+          "name": {
+            "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "pantry"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulle : la ligne demande « Combien ? ».",
+            "title": "Quantity"
+          },
+          "type": {
+            "const": "product",
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "values": {
+            "description": "`known` : le produit est dans Nos produits.",
+            "enum": [
+              "known",
+              "none"
+            ],
+            "title": "Values",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "name",
+          "quantity",
+          "unit",
+          "place",
+          "values",
+          "confidence",
+          "already_there"
+        ],
+        "title": "PhotoRecapProduct",
+        "type": "object"
+      },
       "PieceWeightQuestion": {
         "description": "« Un oignon, c'est combien ? » : la réponse vaut pour cet aliment, pour tout le foyer.",
         "properties": {
@@ -19573,7 +19660,7 @@
                 "type": "null"
               }
             ],
-            "description": "La limite qui bloque.",
+            "description": "Ce qui fait taire Popote : une limite (`day`, `month`, `global`) ou l'assistant coupé (`off`) ; nul quand rien ne bloque ou que la cause ne se nomme pas (solde, panne).",
             "title": "Blocking"
           },
           "remaining_pct": {
@@ -19584,7 +19671,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "`full` quand une limite de Popote est atteinte.",
+            "description": "`full` quand Popote ne répond plus ; sinon `warn` sous le seuil jaune de l'instance (`warn_threshold` de `GET /me/popote-usage` ; jamais sans seuil), `ok`.",
             "enum": [
               "ok",
               "warn",
@@ -26762,7 +26849,7 @@
                 "type": "null"
               }
             ],
-            "description": "Nulle sans foyer, et tant que la limite de Popote n'existe pas."
+            "description": "Nulle sans foyer, ou quand le compte de Popote ne se lit pas (un plafond manquant)."
           }
         },
         "required": [
@@ -28507,6 +28594,40 @@
           "state"
         ],
         "title": "StockDishChoice",
+        "type": "object"
+      },
+      "StockPhotoRecap": {
+        "properties": {
+          "items": {
+            "description": "Aucune ligne n'est cochée d'avance : la personne choisit.",
+            "items": {
+              "$ref": "#/components/schemas/PhotoRecapProduct"
+            },
+            "maxItems": 30,
+            "title": "Items",
+            "type": "array"
+          },
+          "understood": {
+            "description": "Faux : rien n'est lisible sur la photo, et `items` est vide.",
+            "title": "Understood",
+            "type": "boolean"
+          },
+          "warnings": {
+            "description": "`truncated` : la photo montrait plus de 30 produits, seuls les premiers sont gardés.",
+            "items": {
+              "const": "truncated",
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "understood",
+          "items",
+          "warnings"
+        ],
+        "title": "StockPhotoRecap",
         "type": "object"
       },
       "StockRecap": {
@@ -91264,7 +91385,7 @@
     },
     "/api/v1/me/settings": {
       "get": {
-        "description": "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La carte `popote` reste nulle tant que la limite de Popote n'existe pas. Aucune heure dans le corps : l'`ETag` ne change qu'avec l'écran.",
+        "description": "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La carte `popote` lit le même compte que `GET /me/popote-usage`. Aucune heure dans le corps : l'`ETag` ne change qu'avec l'écran.",
         "operationId": "get_my_settings",
         "parameters": [
           {
@@ -102921,6 +103042,302 @@
           }
         ],
         "summary": "Ranger un lot : des plats tout prêts, des produits, des changements de stock",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
+    "/api/v1/stock-photo-recaps": {
+      "post": {
+        "description": "Ce que Popote voit sur 1 à 3 photos d'une même chose (`kind` : l'intérieur d'un frigo, d'un congélateur ou d'un placard, `fridge` ; un ticket de caisse, `receipt` ; l'emballage d'un produit, `label`) : des produits, sans rien écrire. Chaque ligne dit si elle est vue (`sure`) ou devinée (`guess`) ; aucune n'est cochée d'avance. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits) et « déjà là » (le stock du lieu de la ligne a ce produit), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? ») ; une ligne qui porte un numéro de 8 chiffres ou plus (carte, code-barres, fidélité) n'est jamais rendue. Au-delà de 30 lignes, les 30 premières et `truncated`. Le corps est un formulaire : `kind`, puis 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune), réduites et lues sans être gardées. La même photo envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose, sans lire le formulaire ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la photo.",
+        "operationId": "create_stock_photo_recap",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "fridge",
+                      "receipt",
+                      "label"
+                    ],
+                    "type": "string"
+                  },
+                  "photo": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 3,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "photo"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPhotoRecap"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PopoteResting"
+                }
+              }
+            },
+            "description": "Popote se repose (`popote_au_repos`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantLimited"
+                }
+              }
+            },
+            "description": "La limite de Popote est atteinte (`limite_assistant`).",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes jusqu'au retour de Popote, quand on le connaît.",
+                "schema": {
+                  "type": "integer"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Ranger : lire une photo",
         "tags": [
           "frigo"
         ]

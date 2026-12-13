@@ -40,9 +40,10 @@ from pydantic import SecretStr
 from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
+from popote_api.infra.photos import PreparedPhoto
 from popote_api.infra.stockage import Stockage
 from popote_api.main import ROUTES_PUBLIQUES, create_app
-from popote_api.schemas.recapitulatif import RecapDraft
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -670,6 +671,36 @@ class LecteurDuRiz:
         return RecapDraft.model_validate(
             {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}
         )
+
+
+class LecteurDuRizEnPhoto:
+    """Le modèle d'une photo de placard : quelle que soit la photo, il y voit un paquet de riz."""
+
+    async def read(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        kind: PhotoKind,
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        recap_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> PhotoDraft:
+        riz = {"name": "Riz", "quantity": 1, "unit": "paquet", "place": "pantry", "confidence": "sure"}
+        return PhotoDraft.model_validate({"items": [riz]})
+
+
+def _mon_riz_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is True
+
+
+def _riz_d_un_autre_foyer_pas_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    # « Déjà là » ne lit que le stock du foyer : le riz de `moi` n'est pas dans celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is False
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
 
 
 def _mon_riz_rapproche(monde: Monde, reponse: httpx.Response) -> None:
@@ -2082,6 +2113,16 @@ def _png() -> bytes:
 
 IMAGE = _png()
 PHOTO = b"photo du plat de moi"
+FRONTIERE_DU_FORMULAIRE = "frontiere-de-la-matrice"
+FORMULAIRE_D_UNE_PHOTO = (
+    (
+        f'--{FRONTIERE_DU_FORMULAIRE}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nfridge\r\n'
+        f"--{FRONTIERE_DU_FORMULAIRE}\r\n"
+        'Content-Disposition: form-data; name="photo"; filename="placard.png"\r\n\r\n'
+    ).encode()
+    + IMAGE
+    + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
+)
 
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
@@ -2483,6 +2524,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _mon_riz_rapproche,
         _riz_d_un_autre_foyer_pas_trouve,
         corps=lambda _: {"id": str(uuid4()), "text": "Il me reste un paquet de riz."},
+    ),
+    ("POST", "/api/v1/stock-photo-recaps"): Cas(
+        lambda _: "/api/v1/stock-photo-recaps",
+        _mon_riz_deja_la,
+        _riz_d_un_autre_foyer_pas_deja_la,
+        entetes=lambda _: {"Content-Type": f"multipart/form-data; boundary={FRONTIERE_DU_FORMULAIRE}"},
+        octets=FORMULAIRE_D_UNE_PHOTO,
     ),
     ("GET", "/api/v1/products/{product_id}"): Cas(
         lambda monde: f"/api/v1/products/{monde.produit}",
@@ -4155,6 +4203,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
     app.state.stock_recap_reader = LecteurDuRiz()
+    app.state.stock_photo_reader = LecteurDuRizEnPhoto()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
