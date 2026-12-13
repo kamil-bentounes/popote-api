@@ -1981,7 +1981,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - Tests : `test_suppression_foyer.py`, `test_suppression_route.py` (classe `TestLAvisDeDepart`), `test_suppression_differentielle.py`
   (l'avis est la seule différence avec l'ancienne `delete_my_account`).
 
-### 4.36 Télécharger ses données (0.4ter F10a et amendement E-A1, migration 0253 ; code : `api/export.py`, `pagination.py`)
+### 4.36 Télécharger ses données (0.4ter F10a, F10b et amendement E-A1, migrations 0253 et 0522 ; code : `api/export.py`, `pagination.py`, `infra/stockage.py`)
 
 - **Ce qui sort** : ce que la base garde de la personne, ni plus ni moins. Ses données (avec un profil,
   `export_de_la_personne` de § 4.29 ; sans profil, la copie faite au départ, jamais relue des tables : elle doublerait
@@ -1991,7 +1991,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
   de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
-  les photos (F10b) n'y sont pas encore. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
+  les photos : ci-dessous. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
   ses appels, sans jeton, empreinte, réponse rejouée, ni rien de l'état que le format des messages ne nomme. Tests :
   chaque champ de chaque section est écrit (`test_export_http.py`, `ia/test_export.py`), une personne ne reçoit rien
   de l'autre, la matrice d'autorisation.
@@ -2016,6 +2016,29 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Lecture sans écriture** : aucun événement, aucune ligne écrite ; le journal de l'appli ne porte aucun contenu.
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
+- **Ses photos (F10b, 0522)** : la section `photos` liste les objets du stockage dont la personne est l'auteur
+  (`storage.objects.owner_id`, le `sub` du jeton qui a envoyé), du foyer ou non, et même après son départ : identifiant,
+  seau, nom, taille, type déclaré, date. Jamais ceux de l'autre membre, même du même foyer (le registre range les photos
+  à la personne et dans `never_other`). `GET /me/export/photos/{id}` sert le fichier : **une seule requête** lit seau, nom
+  et type sous le filtre de l'auteur (`mon_export_photo`, definer, `qui_exporte()` comme les autres) ; la photo d'une
+  autre personne et un identifiant inconnu rendent le même `404 photo_introuvable` **sans aucune lecture du stockage**
+  (test : zéro requête au faux stockage). L'identifiant, pas le nom, est dans le chemin (écart au plan) : aucun nom
+  choisi par l'envoi ne rejoint une adresse, et le seau et le nom sortent de la base, jamais de la requête ; un segment
+  vide, `.` ou `..` est refusé avant tout appel.
+  - **Le stockage** : l'API lit `/storage/v1/object/authenticated/<seau>/<nom>` avec la clé secrète (`apikey`, comme
+    l'admin d'Auth), sans suivre de redirection ni lire le proxy de l'environnement, `Accept-Encoding: identity` (une
+    réponse compressée est un `503`) ; délais de 3 s à la connexion et de 10 s par lecture, 12 s pour l'ouverture.
+    Un objet absent du stockage rend `404` ; tout autre écart, `503 stockage_indisponible` (le journal porte le statut
+    ou le type d'erreur, jamais l'adresse ni la clé). Sans clé configurée, `503`.
+  - **En flux** : des morceaux de 64 Kio au plus, jamais le fichier entier en mémoire ; `Content-Length` repris du
+    stockage ; la connexion au stockage se rend même si le client part avant la fin (`_PhotoEnFlux`). La connexion à
+    la base revient au pool avant la première lecture du stockage (`RouteSansTransaction`).
+  - **Le type** est celui déclaré à l'envoi, que le stockage ne vérifie pas : seuls JPEG, PNG et WebP sortent sous
+    leur type, tout le reste (`text/html`, SVG, rien) en `application/octet-stream`, en pièce jointe `<id>.<ext|bin>`,
+    avec `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` et `no-store`.
+  - **Coût** : `storage.objects` n'a pas d'index sur `owner_id` ; à quelques centaines d'objets par instance, la
+    lecture séquentielle reste sous la milliseconde. Un index serait sur une table de Supabase, que nos migrations ne
+    possèdent pas.
 
 ### 4.37 Redemander un lien d'invitation : `POST /api/v1/invitations/renewal-requests` (0.4ter F9, R1 et R8, migration 0252 ; code : `security/renouvellement_de_lien.py`)
 
@@ -2542,8 +2565,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Au foyer, ce que la personne lit dans l'appli** : un test exige de chaque table rangée au foyer sa RLS et au moins une
   colonne lisible par `authenticated` (un secret rangé là par erreur le fait échouer).
 - **Ce que le registre annonce, l'export le sert** : les sections du foyer, une par table rangée au foyer (§ 4.61) ; les
-  photos (F10b) viennent ensuite. Le registre range des tables, pas des colonnes : la section d'une table ne sert que les
-  colonnes et les lignes que `authenticated` y lit.
+  photos (F10b, § 4.36), rangées à la personne (`storage.objects`). Le registre range des tables, pas des colonnes :
+  la section d'une table ne sert que les colonnes et les lignes que `authenticated` y lit.
 
 ### 4.61 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migrations 0295 et 0308 ; code : `api/export.py`)
 

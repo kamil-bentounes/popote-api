@@ -35,10 +35,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from pydantic import SecretStr
 
 from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
+from popote_api.infra.stockage import Stockage
 from popote_api.main import ROUTES_PUBLIQUES, create_app
 from popote_api.schemas.recapitulatif import RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
@@ -112,6 +114,7 @@ class Monde:
     fin: UUID  # un « Fini » de `moi`, encore annulable, d'un café du placard
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
+    photo: UUID  # une photo de plat envoyée par `moi`, que le faux stockage rend en `PHOTO`
 
 
 @dataclass(frozen=True)
@@ -349,6 +352,17 @@ def _index_d_export_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -
     assert reponse.status_code == 200
     comptes = {s["name"]: s["count"] for s in reponse.json()["sections"]}
     assert comptes["cles"] == 0
+
+
+def _photo_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.content == PHOTO
+
+
+def _photo_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # La photo de `moi` n'est pas celle de l'autre : `404` avant toute lecture du stockage.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "photo_introuvable"
 
 
 def _sessions_exportees_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -2067,6 +2081,7 @@ def _png() -> bytes:
 
 
 IMAGE = _png()
+PHOTO = b"photo du plat de moi"
 
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
@@ -2336,6 +2351,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/export"): Cas(
         lambda _: "/api/v1/me/export", _index_d_export_chez_moi, _index_d_export_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/export/photos/{id}"): Cas(
+        lambda monde: f"/api/v1/me/export/photos/{monde.photo}", _photo_chez_moi, _photo_introuvable
     ),
     ("GET", "/api/v1/me/export/{section}"): Cas(
         lambda _: "/api/v1/me/export/sessions",
@@ -4086,6 +4104,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         fin=fin,
         ligne=ligne,
         signalement=signalement,
+        photo=fabrique.photo(moi.id, moi.foyer_id),
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 
@@ -4138,6 +4157,11 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     app.state.stock_recap_reader = LecteurDuRiz()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
+    )
+    app.state.stockage = Stockage(
+        "https://projet.supabase.co",
+        SecretStr("sb_secret_" + "k" * 30),
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=PHOTO)),
     )
     return client_de(app)
 
