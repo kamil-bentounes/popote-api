@@ -243,6 +243,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.recipe_draft": NotExported(
         "brouillon d'une lecture, purgé au bout de sept jours ; la recette gardée sort dans `recipe`"
     ),
+    "public.receipt_draft": NotExported(
+        "ticket lu à relire, purgé au bout de sept jours : `export_my_data` le sert à qui l'a lu ;"
+        " le ticket enregistré sort dans `receipt`"
+    ),
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
