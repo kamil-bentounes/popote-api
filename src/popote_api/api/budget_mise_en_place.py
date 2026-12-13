@@ -68,10 +68,10 @@ from popote_api.schemas.budget_mise_en_place import (
     TotalDePlace,
     Totaux,
 )
-from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.idempotence import RouteIdempotenteSaufPut
 from popote_api.security.session import PersonneConnectee, PersonneDeLaSession
 
-router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotenteSaufPut)
 
 LIT_LE_PLAN: Final[LiteralString] = """
     select public.current_household() as foyer_id,
@@ -215,6 +215,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "Tu ne réponds pas à ta propre proposition : tu peux la retirer.",
     ),
     "seul_l_auteur_retire": (403, "seul_l_auteur_retire", "Seul l'auteur retire sa proposition."),
+    "point_valide": (409, "point_valide", "Le point de ce mois est validé : sa décision ne change plus."),
     "genre_non_pris_en_charge": (
         409,
         "proposition_non_prise_en_charge",
@@ -256,7 +257,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
 }
 # Ce que les routes ne peuvent pas provoquer : un statut de plus serait une faute de programmation.
 IMPOSSIBLES: Final = frozenset(
-    {"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant", "reponse_invalide"}
+    {"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant", "reponse_invalide", "choix_invalide"}
 )
 
 
