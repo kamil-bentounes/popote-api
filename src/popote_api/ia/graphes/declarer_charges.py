@@ -104,6 +104,7 @@ class DraftCharge(BaseModel):
     label: str
     code: str | None
     theme: int
+    amount_cents: int
 
 
 class Draft(BaseModel):
@@ -135,9 +136,11 @@ class DatabaseDrafts:
         return Draft.model_validate(row["brouillon"])
 
 
-def _keys(label: str, code: str | None) -> set[str]:
-    """Une charge est la même qu'une autre par sa pastille, ou par son nom."""
-    return {f"nom:{fold(label)}"} | ({f"code:{code}"} if code else set())
+def _keys(charge: DraftCharge | DeclaredCharge) -> set[str]:
+    """Une charge est la même qu'une autre par son nom, ou par sa pastille et son montant : deux forfaits
+    mobiles à deux prix sont deux charges, le crédit auto dit dans deux thèmes n'en est qu'une."""
+    by_name = f"nom:{fold(charge.label)}"
+    return {by_name, f"code:{charge.code}:{charge.amount_cents}"} if charge.code else {by_name}
 
 
 def themes_prompt() -> str:
@@ -171,21 +174,23 @@ class _Sorted:
     to_say_again: list[str]
 
 
+def placed(code: str | None, theme: int, nature: Nature) -> tuple[str | None, int, Nature]:
+    """Le code, le thème et la nature qu'une charge garde : sa pastille borne le thème et donne la nature, un
+    oubli fréquent les donne ; un code hors du catalogue est oublié."""
+    if code is not None and (known := pastille(code)) is not None:
+        themes = themes_de(code)
+        return code, theme if theme in themes else themes[0], known.nature
+    if (oubli := next((oubli for oubli in OUBLIS if oubli.code == code), None)) is not None:
+        return code, oubli.theme, oubli.nature
+    return None, theme, nature
+
+
 def _declared(line: SaidCharge, allowed: frozenset[Fraction], pseudonyms: Pseudonyms) -> DeclaredCharge | str:
     label = pseudonyms.unmask(line.label)[:80]
     cents = (Decimal(str(line.amount_euros)) * 100).quantize(Decimal(1), ROUND_HALF_UP)
     if Fraction(int(cents), 100) not in allowed:
         return f"Je n'ai pas trouvé le montant de {label} dans ton message : redis-le-moi."
-    known = pastille(line.code) if line.code else None
-    oubli = next((oubli for oubli in OUBLIS if oubli.code == line.code), None)
-    theme, nature, code = line.theme, line.nature, line.code
-    if known is not None:
-        nature, themes = known.nature, themes_de(known.code)
-        theme = theme if theme in themes else themes[0]
-    elif oubli is not None:
-        theme, nature = oubli.theme, oubli.nature
-    else:
-        code = None
+    code, theme, nature = placed(line.code, line.theme, line.nature)
     if line.period != "month" and line.due_month is None:
         return f"{label} tombe quel mois ?"
     try:
@@ -208,8 +213,8 @@ def sort_lines(
 ) -> _Sorted:
     """Les lignes en attente, moins celles que le brouillon a posées, puis celles du tour : une ligne redite
     remplace celle qui attendait, une charge posée ne revient pas."""
-    posed = set().union(*(_keys(charge.label, charge.code) for charge in draft.charges))
-    lines = [line for line in pending if not _keys(line.label, line.code) & posed]
+    posed = set().union(*(_keys(charge) for charge in draft.charges))
+    lines = [line for line in pending if not _keys(line) & posed]
     allowed = allowed_numbers([demand])
     known: list[str] = []
     to_say_again: list[str] = []
@@ -219,12 +224,12 @@ def sort_lines(
             case str(sentence):
                 to_say_again.append(sentence)
             case line:
-                keys = _keys(line.label, line.code)
+                keys = _keys(line)
                 if keys & posed:
                     known.append(line.label)
                 elif not keys & told:
                     told |= keys
-                    lines = [*(kept for kept in lines if not _keys(kept.label, kept.code) & keys), line]
+                    lines = [*(kept for kept in lines if not _keys(kept) & keys), line]
     return _Sorted(lines, known, to_say_again)
 
 

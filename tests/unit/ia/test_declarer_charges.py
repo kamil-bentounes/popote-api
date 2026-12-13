@@ -311,12 +311,12 @@ async def test_le_brouillon_fait_foi_apres_la_mort_du_conteneur() -> None:
     assert budget.reads == 1
 
 
-def line_posed(label: str, code: str | None, theme: int) -> dict[str, Any]:
+def line_posed(label: str, code: str | None, theme: int, cents: int = 10_000) -> dict[str, Any]:
     return {
         "label": label,
         "code": code,
         "theme": theme,
-        "amount_cents": 10_000,
+        "amount_cents": cents,
         "period": "month",
         "due_month": None,
         "nature": "fixed",
@@ -378,7 +378,7 @@ async def test_une_charge_a_cheval_sur_deux_themes_n_est_dite_qu_une_fois() -> N
 
 
 async def test_une_charge_deja_posee_n_est_pas_redite() -> None:
-    budget = Budget(charges=[line_posed("Crédit auto", "car_loan", 2)])
+    budget = Budget(charges=[line_posed("Crédit auto", "car_loan", 2, 21_000)])
     conversation = Conversation(budget, Router())
 
     result = await conversation.say(
@@ -387,6 +387,22 @@ async def test_une_charge_deja_posee_n_est_pas_redite() -> None:
 
     assert "pending_block" not in result or result["pending_block"] is None
     assert "Crédit de la voiture est déjà dans ton budget" in text(result["answer"]["segments"])
+
+
+async def test_deux_charges_de_la_meme_pastille_a_des_montants_differents_font_deux_lignes() -> None:
+    budget = Budget(charges=[line_posed("Forfait mobile", "mobile_plan", 5, 1_500)])
+    conversation = Conversation(budget, Router())
+
+    result = await conversation.say(
+        "le forfait de Léa 20 et celui de Sam 12",
+        said(line("Forfait de Léa", "mobile_plan", 5, 20), line("Forfait de Sam", "mobile_plan", 5, 12)),
+    )
+
+    lines = budget.blocks[result["pending_block"]["id"]].lines
+    assert [(charge.label, charge.amount_cents) for charge in lines] == [
+        ("Forfait de Léa", 2_000),
+        ("Forfait de Sam", 1_200),
+    ]
 
 
 async def test_un_libelle_qui_donne_un_ordre_reste_un_nom() -> None:
