@@ -48704,12 +48704,12 @@
         "operationId": "get_my_export_section",
         "parameters": [
           {
-            "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte.",
+            "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, assistant_fils, assistant_faits, assistant_usage.",
             "in": "path",
             "name": "section",
             "required": true,
             "schema": {
-              "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte.",
+              "description": "Une section de l'index : donnees, sortie, sessions, evenements, cles, mails, compte, assistant_fils, assistant_faits, assistant_usage.",
               "title": "Section",
               "type": "string"
             }

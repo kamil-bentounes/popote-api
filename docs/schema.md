@@ -775,6 +775,17 @@ par colonnes à `authenticated` sur ses faits et ceux de son foyer, aucune écri
 UTC), à personne. `ia_lit_contexte()` gagne `facts` et `facts_total`. Le détail :
 [ia.md](ia.md#la-mémoire-longue).
 
+## L'assistant dans l'export de la personne (migration 0325, plan 0.5 IA I11b)
+
+Quatre fonctions de plus pour `GET /me/export`, aux règles de 0253 (`security definer`, cadrées par
+`private.qui_exporte()`, `execute` à `authenticated` seul, sous la connexion de l'API seule, une page de 1 à 501
+lignes) : `mon_export_assistant_fils`, `mon_export_assistant_faits`, `mon_export_assistant_usage` (clé `(cree_le,
+id)`) et `mon_export_assistant_index()`. Elles prennent la personne avant toute lecture (`plpgsql`) : une table
+vide refuse elle aussi un contexte sans personne. Un fil sort avec ses tours et ses blocs, et à côté de l'élément son
+dernier point complet et sa génération, d'où l'API lit les messages et le résumé ; un fait « moi » avec le nom de son
+aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
+la migration. Le détail : [ia.md](ia.md#lexport).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |

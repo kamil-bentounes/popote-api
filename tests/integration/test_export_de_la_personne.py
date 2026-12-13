@@ -215,22 +215,22 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "ia_quota",
         "person_id",
     ): "dépense du jour de l'assistant : un compteur sans contenu, effacé au départ et avec le compte ; la"
-    " section `assistant_usage` (I11b) l'exportera",
+    " somme des appels que la section `assistant_usage` de `GET /me/export` rend un par un",
     (
         "ia_reservation",
         "person_id",
     ): "réservation d'un appel de l'assistant : un montant sans contenu, détachée de la personne au départ et"
-    " avec le compte",
+    " avec le compte ; l'appel qu'elle réserve est dans la section `assistant_usage` de `GET /me/export`",
     (
         "ia_appel",
         "person_id",
     ): "trace d'un appel de l'assistant : des identifiants et des nombres sans contenu, détachée au départ et"
-    " avec le compte ; la section `assistant_usage` (I11b) l'exportera",
+    " avec le compte ; lue par `GET /me/export` (section `assistant_usage`)",
     (
         "ia_cache_resultat",
         "person_id",
     ): "lecture de l'assistant gardée 10 minutes ou 30 jours (une copie de ce que la personne a déjà dans ses"
-    " recettes), effacée au départ et avec le compte ; sa place dans l'export se décide en I11b",
+    " recettes), effacée au départ et avec le compte : hors de l'export",
     (
         "ia_reglage_modele",
         "modifie_par",
@@ -240,22 +240,22 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "ia_reglage_journal",
         "person_id",
     ): "qui a changé le réglage de modèle du foyer, et quand : le journal du foyer, mis à null avec le"
-    " compte ; sa place dans l'export se décide en I11b",
+    " compte ; une donnée du foyer, hors de l'export de la personne",
     (
         "ia_fil",
         "person_id",
-    ): "fil de conversation avec l'assistant, effacé avec le profil ; la section `assistant_fils` (I11b)"
-    " l'exportera",
-    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui (I11b)",
+    ): "fil de conversation avec l'assistant, effacé avec le profil ; lu par `GET /me/export` (section"
+    " `assistant_fils`, ses messages lus dans les points de contrôle)",
+    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui",
     (
         "ia_fait",
         "person_id",
-    ): "fait que l'assistant garde de la personne, effacé avec le profil ; la section `assistant_faits`"
-    " (I11b) l'exportera",
+    ): "fait que l'assistant garde de la personne, effacé avec le profil ; lu par `GET /me/export` (section"
+    " `assistant_faits`)",
     (
         "ia_bloc",
         "person_id",
-    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui (I11b)",
+    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui",
     (
         "push_setting",
         "person_id",

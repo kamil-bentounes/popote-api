@@ -497,6 +497,24 @@ fait son temps.
   jours (sa réponse reste avec le fil) et le journal à 35 jours. 200 lignes au plus par objet et par nuit, en
   sautant ce qu'un tour tient. Une échéance n'est pas journalisée : rien à effacer de nouveau.
 
+## L'export
+
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, cadrées comme les
+autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+
+- **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
+  gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
+  point complet ; l'API y lit le résumé et les messages (`earlier` puis la fenêtre), rendus au format de
+  `ThreadMessage` : rien d'autre de l'état ne sort. Un point élagué par un tour qui finit pendant la lecture fait
+  relire le fil une fois ; un fil effacé entre-temps ne sort pas.
+- **`assistant_faits`** : ses faits « moi », l'aliment par son nom. Les faits du foyer sont des données du foyer,
+  comme le reste du foyer hors de cet export.
+- **`assistant_usage`** : ses appels (`ia_appel`, 90 jours), sans identifiant ni contenu. Le quota et les
+  réservations ne font que sommer ces mêmes appels.
+
+Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
+journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).
+
 ## Les routes des fils
 
 `api/threads.py` (I9a, migration 0319) : `POST`, `GET /threads`, `GET` et `DELETE /threads/{id}`.
