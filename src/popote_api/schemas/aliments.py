@@ -1,13 +1,16 @@
-"""Les modèles de `/foods` : les aliments du foyer, et en apprendre un (plan « Aujourd'hui », P6).
+"""Les modèles de `/foods` : les aliments du foyer, en apprendre un (plan « Aujourd'hui », P6), les corriger
+et les retirer (« Nos produits », plan « Foyer et réglages », G8b).
 
 `public.apprend_un_aliment` (0240) vérifie de nouveau les bornes de 0124 : la route refuse d'abord, pour qu'un
 corps hors contrat soit un `422` qui pointe le champ en cause, jamais une erreur de la base. Les champs se
 valident dans l'ordre où ils sont écrits : la base et la portion avant les valeurs, que 0124 borne une fois
-ramenées à 100 g, exactement comme la base les ramène (au dixième, la moitié vers le haut).
+ramenées à 100 g, exactement comme la base les ramène (au dixième, la moitié vers le haut). Une correction
+(`public.corrige_un_produit`, 0293) est bornée de même, sauf la somme des macros, qui compte aussi celles
+qu'elle ne change pas : la contrainte de 0124 la garde (`422 donnees_invalides`, sans pointeur).
 """
 
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationInfo, field_validator, model_validator
@@ -21,10 +24,27 @@ GRAMMES_MAX: Final = 100
 MACROS_MAX: Final = 105
 PORTION_MIN: Final = 1
 PORTION_MAX: Final = 5000
+NOM_MAX: Final = 80
+UNITE_MAX: Final = 20
 
 Base = Literal["per_100g", "per_portion"]
-Valeur = Annotated[float, Field(ge=0, strict=True, allow_inf_nan=False), AfterValidator(au_dixieme)]
+NOMBRE: Final = Field(ge=0, strict=True, allow_inf_nan=False)
+Valeur = Annotated[float, NOMBRE, AfterValidator(au_dixieme)]
+# La borne avant le validateur : après lui, elle sortirait du contrat (`le` au lieu de `maximum`).
+Kcal = Annotated[float, NOMBRE, Field(le=KCAL_MAX), AfterValidator(au_dixieme)]
+Grammes = Annotated[float, NOMBRE, Field(le=GRAMMES_MAX), AfterValidator(au_dixieme)]
+Poids = Annotated[
+    float, Field(ge=PORTION_MIN, le=PORTION_MAX, strict=True, allow_inf_nan=False), AfterValidator(au_dixieme)
+]
+Texte = Annotated[str, BeforeValidator(sans_controle)]
 SOURCE_DE_LA_BASE: Final = {"main": "manual", "etiquette": "label", "code_barres": "barcode"}
+COLONNE_DU_CHAMP: Final = {
+    "name": "label",
+    "kcal": "kcal_100g",
+    "protein_g": "protein_100g",
+    "unit": "unite",
+    "unit_g": "unite_g",
+}
 
 
 def pour_100_g(valeur: float, base: Base, portion_g: float | None) -> Decimal:
@@ -44,9 +64,9 @@ def _ramenee(valeur: float, info: ValidationInfo) -> Decimal | None:
 
 class NewFood(Entree):
     id: UUID = Field(description="Créé par le client : le même `id` renvoyé n'apprend rien de plus.")
-    name: Annotated[str, BeforeValidator(sans_controle)] = Field(
+    name: Texte = Field(
         min_length=1,
-        max_length=80,
+        max_length=NOM_MAX,
         description=(
             "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé "
             "tel quel, comme une donnée. Unique dans le foyer, sans compter la casse, les accents ni les "
@@ -54,14 +74,7 @@ class NewFood(Entree):
         ),
     )
     basis: Base = Field(description="Des valeurs pour 100 g, ou pour une portion de `portion_g` grammes.")
-    portion_g: (
-        Annotated[
-            float,
-            Field(ge=PORTION_MIN, le=PORTION_MAX, strict=True, allow_inf_nan=False),
-            AfterValidator(au_dixieme),
-        ]
-        | None
-    ) = Field(
+    portion_g: Poids | None = Field(
         None,
         validate_default=True,
         description=(
@@ -69,10 +82,10 @@ class NewFood(Entree):
             "Sans lui, l'aliment se compte au gramme."
         ),
     )
-    unit: Annotated[str, BeforeValidator(sans_controle)] | None = Field(
+    unit: Texte | None = Field(
         None,
         min_length=1,
-        max_length=20,
+        max_length=UNITE_MAX,
         description=(
             "Ce qu'on mange (`pot`, `tranche`), qui pèse `portion_g` ; `portion` par défaut, jamais `g`. "
             "Sans `portion_g` : absente, ou `g`."
@@ -144,6 +157,15 @@ class HouseholdFood(Sortie):
     source: Literal["manual", "label", "barcode"]
 
 
+class EditableFood(HouseholdFood):
+    """Un produit de « Nos produits » : ce qu'il faut pour le corriger ou le retirer, et pour le choisir."""
+
+    version: int = Field(
+        description='À renvoyer dans `If-Match: "v<version>"` pour le corriger ou le retirer.'
+    )
+    eligible_as_supplement: bool = Field(description="Ses protéines sont connues (plus de 0 g pour 100 g).")
+
+
 def aliment_de_la_ligne(ligne: dict[str, object]) -> HouseholdFood:
     """Une ligne de `aliment` (0124), lue par la liste ou rendue par `apprend_un_aliment` (0240)."""
     return HouseholdFood.model_validate(
@@ -156,6 +178,73 @@ def aliment_de_la_ligne(ligne: dict[str, object]) -> HouseholdFood:
             "source": SOURCE_DE_LA_BASE[str(ligne["source"])],
         }
     )
+
+
+def produit_de_la_ligne(ligne: dict[str, Any]) -> EditableFood:
+    """Une ligne de `aliment` lue avec sa version, par la liste ou après une correction."""
+    return EditableFood(
+        **aliment_de_la_ligne(ligne).model_dump(),
+        version=ligne["version"],
+        eligible_as_supplement=ligne["protein_100g"] > 0,
+    )
+
+
+class FoodChange(Entree):
+    """Le corps d'un `PATCH /foods/{id}` (RFC 7396) : une clé absente ne change rien ; rien ne s'efface.
+
+    Les valeurs sont pour 100 g. L'unité et son poids vont ensemble : l'un sans l'autre dirait un autre
+    aliment.
+    """
+
+    name: Texte | None = Field(
+        None, min_length=1, max_length=NOM_MAX, description="Comme à l'apprentissage ; unique dans le foyer."
+    )
+    kcal: Kcal | None = Field(None, description="Pour 100 g, au dixième.")
+    protein_g: Grammes | None = Field(
+        None,
+        description="Pour 100 g, au dixième ; jamais 0 pour le complément (`422 complement_sans_proteines`).",
+    )
+    unit: Texte | None = Field(
+        None,
+        min_length=1,
+        max_length=UNITE_MAX,
+        description="Ce qu'on mange, qui pèse `unit_g` ; `g` (sans casse) pèse 1 g. Avec `unit_g`.",
+    )
+    unit_g: Poids | None = Field(
+        None,
+        description=f"Le poids d'une `unit`, de {PORTION_MIN} à {PORTION_MAX} g au dixième. Avec `unit`.",
+    )
+
+    @field_validator("name", "kcal", "protein_g", "unit", "unit_g")
+    @classmethod
+    def _ne_s_efface_pas(cls, valeur: object) -> object:
+        # Appelé seulement pour un champ envoyé : `null` y est explicite.
+        if valeur is None:
+            raise ValeurRefusee("Cette valeur ne s'efface pas.")
+        return valeur
+
+    @field_validator("unit")
+    @classmethod
+    def _le_gramme_s_ecrit_g(cls, unit: str) -> str:
+        return "g" if unit.casefold() == "g" else unit
+
+    @model_validator(mode="after")
+    def _l_unite_et_son_poids(self) -> Self:
+        if ("unit" in self.model_fields_set) != ("unit_g" in self.model_fields_set):
+            raise ValeurRefusee("Une unité se corrige avec son poids (`unit` et `unit_g`).")
+        if self.unit == "g" and self.unit_g != 1:
+            raise ValeurRefusee("Le gramme pèse 1 g.")
+        return self
+
+    def pour_la_base(self) -> dict[str, object]:
+        """Les colonnes que `public.corrige_un_produit` (0293) corrige, et leur valeur."""
+        return {COLONNE_DU_CHAMP[champ]: getattr(self, champ) for champ in self.model_fields_set}
+
+
+class FoodOutdated(ProblemDetails, Sortie):
+    """Le `412` d'un produit : la version courante est dans `current`."""
+
+    current: EditableFood | None = Field(None, description="Le produit à jour.")
 
 
 class FoodTaken(ProblemDetails, Sortie):
