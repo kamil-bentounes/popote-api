@@ -1087,3 +1087,20 @@ Retour arrière : en tête de la migration.
 | `public.ajoute_un_mot(p_report_id, p_id, p_body)` | Sous la ligne du signalement `for no key update` : rejeu (`already_done`, même après la clôture ; `identifiant_deja_utilise` sinon), `signalement_introuvable` (inconnu ou d'un autre, le même), `signalement_clos`, vingt mots **de la personne** au plus (`trop_de_mots`), sinon `done`. Corps nettoyé comme le texte, 1 à 1 000 caractères. |
 | `public.marque_les_signalements_vus()` | Pose `fixed_seen_at` sur les signalements réparés de la personne pas encore vus ; rend leur nombre. |
 | `private.purge_signalements()` | 90 jours après `fixed` ou `closed` (`state_at`), `text` et les `body` passent à `null` ; l'état et les dates restent. Job `pg_cron` `signalements-purge`, 03 h 23 UTC (tolérant). |
+
+## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
+
+Une fonction assemble l'écran des réglages ; chaque carte vient d'un fournisseur `private.carte_*`, remplaçable seul, qui
+cadre lui-même `auth.uid()` et `public.current_household()` (aucun ne reçoit l'identifiant d'une personne ou d'un foyer).
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `public.etat_des_reglages(p_session)` | `security definer`, `authenticated` seul ; `28000` sans personne, `22023` sans session. Rend `{person: {first_name, color_slot}, household: {members: [{first_name, color_slot, is_me}], custom_name, seats_free} \| null, cards: {goals, notifications, kitchen, household, popote, help}, dots: {to_set, green}}` à l'heure de `public.maintenant()`. Membres dans l'ordre de `GET /household` (le responsable, puis l'ancienneté). Sans foyer : `household` nul et seules `notifications` et `help` non nulles. `dots.to_set` : `goals` puis `kitchen` quand elles sont `to_set` ; `dots.green` : `help` tant qu'un bug réparé n'est pas vu. |
+| `private.carte_objectifs(p_now)` | Les dernières valeurs enregistrées (celles en attente d'abord, sinon celles en vigueur), arrondies ; `pending.effective_from` est le jour de Paris de l'attente. |
+| `private.carte_notifications(p_session)` | Les abonnements des sessions actives de la personne, à l'horloge réelle (le critère de `mon_etat_d_appareil`) : `this_device` si la session donnée en a un, `other_device` sinon s'il en reste, `off` ; `devices_activated` les compte. |
+| `private.carte_cuisine()` | `set` dès que `household_kitchen` a sa ligne : les codes des appareils dans l'ordre du code, le complément par son nom. |
+| `private.carte_foyer()` | `alone` tant que le foyer a moins de `places_du_foyer()` membres. |
+| `private.carte_popote(p_now)` | Provisoire, nulle : la limite de l'IA (G18) la remplacera. |
+| `private.carte_aide()` | `open_reports` (reçus ou vus) et `fixed_unseen` (réparés, `fixed_seen_at` nul) de la personne, avec ou sans foyer. |
+
+Retour arrière : en tête de la migration.

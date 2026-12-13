@@ -2162,3 +2162,15 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
   `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
 
+
+### 4.58 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
+
+- **`security definer` pour l'assemblage seul** : `push_subscription`, `login_session` et `bug_report` ne se lisent pas par
+  `authenticated`. Les six fournisseurs `private.carte_*` sont `invoker`, sans aucun droit : ils ne s'exécutent que sous le
+  propriétaire, depuis l'assemblage (`test_surface`).
+- **Aucun identifiant reçu** : chaque fournisseur lit `auth.uid()` et `public.current_household()` lui-même ; le seul
+  paramètre venu de la requête est la session, qui ne sert qu'à dire « cet appareil » parmi les abonnements **de la personne**
+  (la session d'un autre ne rend jamais `this_device`). Léa ne lit ni les objectifs ni les signalements de Sam.
+- **Pas d'horloge choisie** (B19) : l'assemblage lit `public.maintenant()` ; les sessions actives se jugent à l'horloge
+  réelle, comme partout ailleurs.
+- **Sans foyer**, la réponse ne dit que la personne (deux champs nuls), les notifications et l'aide.

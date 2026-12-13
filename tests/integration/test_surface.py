@@ -694,6 +694,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.purge_signalements()": set(),
     "public.ajoute_un_mot(uuid, uuid, text)": {"authenticated"},
     "public.marque_les_signalements_vus()": {"authenticated"},
+    # L'état des réglages (0307) : l'assemblage seul est ouvert, ses fournisseurs ne s'exécutent que par lui.
+    "public.etat_des_reglages(uuid)": {"authenticated"},
+    "private.carte_objectifs(timestamptz)": set(),
+    "private.carte_notifications(uuid)": set(),
+    "private.carte_cuisine()": set(),
+    "private.carte_foyer()": set(),
+    "private.carte_popote(timestamptz)": set(),
+    "private.carte_aide()": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
