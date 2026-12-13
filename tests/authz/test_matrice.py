@@ -2053,6 +2053,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _session_de_cuisine_introuvable,
         lambda monde: {"recipes": [{"recipe_id": str(monde.recette), "containers": 2, "split": None}]},
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/dressing/weighings"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing/weighings",

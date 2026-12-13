@@ -49,8 +49,7 @@ from popote_api.schemas.dressing import (
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
-router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
-weighings_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
 # Une requête : la version et l'état des recettes se lisent ensemble, l'`ETag` ne précède jamais le contenu.
 RECIPES: Final[LiteralString] = """
@@ -166,7 +165,7 @@ async def set_cooking_dressing(
     return body
 
 
-@weighings_router.post(
+@router.post(
     "/{id}/dressing/weighings",
     operation_id="post_cooking_dressing_weighing",
     summary="Peser un plat",

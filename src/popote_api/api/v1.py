@@ -111,7 +111,6 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     kitchen.router,
     kitchen.gestures_router,
     dressing.router,
-    dressing.weighings_router,
     rangement.router,
     rangement.storages_router,
     household_learning.router,
