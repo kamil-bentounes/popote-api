@@ -9,6 +9,7 @@ from datetime import date, datetime
 from typing import Literal
 
 from pydantic import Field
+from pydantic.json_schema import SkipJsonSchema
 
 from popote_api.schemas.base import Sortie
 
@@ -67,15 +68,16 @@ class HelpCard(Sortie):
 CardName = Literal["goals", "notifications", "kitchen", "household", "popote", "help"]
 
 
+def _unchanged(card: Sortie | None) -> bool:
+    return card is None
+
+
 class SettingsCards(Sortie):
     """Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés)."""
 
-    goals: GoalsCard | None = Field(
-        default=None, description="Nulle si la route ne change pas les objectifs."
-    )
-    household: HouseholdCard | None = Field(
-        default=None, description="Nulle si la route ne change pas le foyer."
-    )
+    # Une carte que l'écriture ne change pas est absente du JSON, jamais `null`.
+    goals: GoalsCard | SkipJsonSchema[None] = Field(default=None, exclude_if=_unchanged)
+    household: HouseholdCard | SkipJsonSchema[None] = Field(default=None, exclude_if=_unchanged)
 
 
 class SettingsPatch(Sortie):

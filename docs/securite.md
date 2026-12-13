@@ -2175,6 +2175,21 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   nomme dans les messages de `infra/mails.py`, toute mention du nom (`custom_name`, `household.name`…) dans les modules des
   mails, et toute variable des gabarits d'Auth hors de `.ConfirmationURL`, `.Email`, `.NewEmail` et `.Token` ; un test
   d'intégration vérifie qu'une invitation partie d'un foyer renommé ne porte pas son nom.
+### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
+
+- **Le foyer, jamais un paramètre** : `PATCH` et `DELETE /foods/{id}` appellent `corrige_un_produit` et `retire_un_produit`
+  (§ 4.45) sous la personne ; un produit d'un autre foyer rend le même `404 produit_introuvable` qu'un inconnu, sans `current` ni
+  rien de lui (matrice d'autorisation). Le `412` ne relit le produit qu'une fois que la fonction l'a trouvé dans le foyer, sous verrou.
+- **Ce qui entre** : `FoodChange` refuse toute clé hors des cinq champs (`additionalProperties: false`), donc ni `household_id`,
+  ni `version`, ni `source` ; la fonction refuse de même toute autre colonne. Les bornes de 0124 sont vérifiées avant l'appel
+  (`422` pointé) ; la somme des macros, qui compte les valeurs non corrigées, reste à la contrainte.
+- **Mise à jour perdue** : `If-Match` obligatoire (`428`), comparé par la fonction sous verrou ; deux corrections de la même version
+  en même temps : une seule passe, l'autre reçoit `412` et le produit écrit par la première (`test_aliments.py`). Une même
+  `Idempotency-Key` rejoue la correction au lieu d'un `412`.
+- **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
+  l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
+  protéines (`422 complement_sans_proteines`).
+
 ### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
 
 - **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,
@@ -2226,6 +2241,33 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   l'environnement, et aucune erreur de psycopg n'est affichée (elle peut citer la chaîne de connexion) : le code SQL seul.
   Désigner le propriétaire (`ops/designe_le_proprietaire.py`) demande la chaîne `postgres` : ce n'est pas journalisé, celui qui la
   détient peut déjà tout faire.
+
+### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+
+- **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
+  politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
+  `current_household()`, jamais d'un paramètre : la chose d'un autre foyer est `element_introuvable`, comme une chose inconnue, et
+  son oubli n'écrit aucun instantané. Le genre n'entre dans un nom de fonction (`format('%I')`) qu'après avoir été trouvé au
+  registre ; les fonctions de `private` ne sont exécutables par personne.
+- **Le foyer, pas la personne** : les trois genres de 0294 sont appris du foyer ; les deux membres les lisent et les oublient. Seule
+  l'annulation est à la personne : l'oubli de Sam est `oubli_introuvable` pour Léa, et son identifiant `identifiant_pris`.
+  La base ne reconnaît le rejeu que tant que l'instantané vit (15 s) ; au-delà, la route (`POST /me/forgettings`, G10) le
+  reconnaît par `RouteIdempotente`, qui garde la réponse 24 h : un rejeu tardif ne refait pas un oubli annulé.
+- **L'instantané** est une copie de ce qui vient d'être oublié : il ne vit que 15 s (10 s d'annulation, à l'horloge de la base), est
+  effacé à chaque appel de la personne et chaque nuit, et part avec le compte (registre de l'effacement, 0290). L'export ne le
+  porte pas : ce qu'il copie est déjà dans l'export, ou vient d'être oublié à la demande de la personne.
+- **Annuler n'écrase rien** : si Popote a réappris entre-temps (une pesée, une durée, un rayon, ou une ligne écrite en direct par
+  l'ancienne appli, même un rayon qu'elle apprend pendant l'annulation, sans le verrou du foyer), l'annulation rend
+  `deja_reappris` et ne touche à rien ; un magasin ou un aliment disparus rendent
+  `source_disparue`. Une pesée restaurée perd sa ligne de recette ou son cycle disparus, une durée son appareil retiré du catalogue,
+  comme le ferait leur clé étrangère.
+- **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.
+  Rien d'autre ne bouge : un test compare, avant et après, toutes les tables du foyer et les sessions de la personne.
+- **Verrous** : le foyer (relu sous le verrou : un départ concurrent rend `aucun_foyer`), puis la personne, puis les lignes
+  (`aisle_order` triées, la seule table que l'ancienne appli met à jour en place). Deux croix simultanées sur la même chose : la
+  seconde attend et rend `element_introuvable`.
+- **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
+  la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
 
 ### 4.62 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
 
