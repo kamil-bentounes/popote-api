@@ -17,6 +17,7 @@ import pytest
 from _connexions import DSN_ADMIN, DSN_API, connecte
 from _course import attend_un_verrou, course
 from _fabrique import Fabrique, Personne
+from _retenu import Aliments, durees, magasin, pese
 from _suppression import en_tant_que, nombre, seme_foyer
 from psycopg import errors, sql
 
@@ -93,53 +94,9 @@ def lea(fabrique: Fabrique, sam: Personne) -> Personne:
 
 @pytest.fixture
 def aliment(fabrique: Fabrique) -> Iterator[Callable[[str], UUID]]:
-    """Un aliment du référentiel, retiré à la fin (le référentiel n'est à aucun foyer)."""
-    crees: list[UUID] = []
-
-    def cree(nom: str) -> UUID:
-        identifiant = uuid4()
-        fabrique.admin.execute(
-            "insert into public.food (id, source, source_code, name) values (%s, 'off', %s, %s)",
-            (identifiant, f"test-{identifiant.hex}", nom),
-        )
-        crees.append(identifiant)
-        return identifiant
-
-    yield cree
-    fabrique.admin.execute("delete from public.food where id = any(%s)", (crees,))
-
-
-def pese(admin: Admin, foyer: UUID, aliment: UUID, unite: str, *grammes: int) -> None:
-    for g in grammes:
-        admin.execute(
-            "insert into public.weighing (household_id, food_id, qty_observed, unit_observed, grams)"
-            " values (%s, %s, 1, %s, %s)",
-            (foyer, aliment, unite, g),
-        )
-
-
-def magasin(admin: Admin, foyer: UUID, nom: str, *rayons: str) -> UUID:
-    ligne = admin.execute(
-        "insert into public.store (household_id, name) values (%s, %s) returning id", (foyer, nom)
-    ).fetchone()
-    assert ligne is not None
-    store = UUID(str(ligne[0]))
-    for rang, rayon in enumerate(rayons):
-        admin.execute(
-            "insert into public.aisle_order (household_id, store_id, aisle, position)"
-            " values (%s, %s, %s, %s)",
-            (foyer, store, rayon, rang + 0.5),
-        )
-    return store
-
-
-def durees(admin: Admin, foyer: UUID, combien: int) -> None:
-    for rang in range(combien):
-        admin.execute(
-            "insert into public.duration_observation (household_id, verb, planned_min, actual_min)"
-            " values (%s, 'cuire', 10, %s)",
-            (foyer, 11 + rang),
-        )
+    aliments = Aliments(fabrique.admin)
+    yield aliments
+    aliments.retire()
 
 
 def lignes(

@@ -17,6 +17,7 @@ DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le
 DES_PREFERENCES = "préférence de la personne ou de sa session : une personne partie la règle encore (0292)"
 DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
+LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
 
@@ -37,6 +38,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
     ("GET", "/api/v1/me/export"): DE_SES_DONNEES,
     ("GET", "/api/v1/me/export/{section}"): DE_SES_DONNEES,
+    ("GET", "/api/v1/me/data-contents"): LE_MEME_POUR_TOUS,
     ("GET", "/api/v1/me/data-retention"): LA_MEME_POUR_TOUS,
     ("GET", "/api/v1/about"): LA_MEME_POUR_TOUS,
     ("GET", "/api/v1/push-config"): DE_L_APPAREIL,
@@ -92,6 +94,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/budget/reviews/{month}/validations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("GET", "/api/v1/budget/leftovers/current"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/leftovers/{leftover_id}/proposals"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("GET", "/api/v1/budget/settings"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/settings/leftover-rule-proposals"): DU_BUDGET_OU_DES_INVITATIONS,
     ("GET", "/api/v1/budget/label-rules"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/label-rules/{regle_id}"): DU_BUDGET_OU_DES_INVITATIONS,

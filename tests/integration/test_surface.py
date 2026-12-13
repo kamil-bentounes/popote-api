@@ -36,6 +36,7 @@ TABLES = [
     "public.person_setting",
     "private.retenu_genre",
     "private.retenu_oubli",
+    "private.export_tables",
     "public.chore_resolution",
     "public.chore_resolution_portion",
     "private.push_passe",
@@ -44,6 +45,8 @@ TABLES = [
     "public.portion_gesture_item",
     "private.budget_reveil_passe",
     "private.push_registre_sql",
+    # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
+    "public.meal_entry_portion",
     "public.goal_change",
     "public.bug_report_image",
     "private.proprietaire",
@@ -180,6 +183,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_sortie()": {"authenticated"},
     "public.mon_export_compte()": {"authenticated"},
     "public.mon_export_index()": {"authenticated"},
+    "private.inscrit_a_export(regclass, text, name[], text)": set(),
+    "private.requete_d_export(text, integer)": {"authenticated"},
+    "private.comptes_d_export()": {"authenticated"},
+    "public.mon_export_table(text, text, integer)": {"authenticated"},
+    "public.mon_export_index_du_foyer()": {"authenticated"},
+    "public.mon_export_reglages()": {"authenticated"},
     "private.tg_profil_avant_deplacement()": set(),
     "private.tg_profil_avant_insertion()": set(),
     "private.tg_profil_avant_suppression()": set(),
@@ -432,6 +441,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_propose_la_regle_du_reste(text)": {"authenticated"},
     "private.budget_reprise_du_reste()": set(),
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
+    "private.budget_ferme_les_propositions(uuid, uuid, timestamp with time zone)": set(),
+    "private.budget_part_en_bps(bigint[], integer)": set(),
+    "public.budget_reglages()": {"authenticated"},
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
     },
@@ -755,10 +767,26 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.objectifs_de_l_autre(uuid)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
-    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb)": set(),
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)": set(),
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
+    # Rattraper un repas (0287).
+    "private.jour_complet(uuid, uuid, date, timestamptz)": set(),
+    "public.repas_a_rattraper_de(uuid)": {"authenticated"},
+    "public.rattrape_un_repas(uuid, uuid, date, text, integer, text)": {"authenticated"},
+    # Le devenir d'une part prévue qu'on ne mange pas (0288, D20).
+    "private.decide_du_devenir(uuid, uuid, date, text, text, timestamptz)": set(),
+    "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb, text)": {"authenticated"},
+    "public.rattrape_un_repas(uuid, uuid, date, text, integer, text, text)": {"authenticated"},
+    "public.repond_a_une_part(uuid, uuid, integer, text)": {"authenticated"},
+    # « Je ne note pas ce jour » (D22) et les parts prises (D21) (0289).
+    "public.marque_un_jour(date, boolean)": {"authenticated"},
+    "private.jours_a_renseigner(uuid, timestamptz)": set(),
+    "private.prend_la_part_des_autres(uuid, uuid, uuid, timestamptz)": set(),
+    "public.lit_les_parts_prises(uuid[])": {"authenticated"},
+    # Les parts mangées en plus et les repas qui les perdent (0450, D23).
+    "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
@@ -771,6 +799,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # Corriger et supprimer une habitude (0304).
+    "private.juge_les_lignes_d_une_habitude(uuid, uuid[], numeric[])": set(),
+    "public.corrige_une_habitude(uuid, integer, text, uuid[], numeric[])": {"authenticated"},
+    "public.supprime_une_habitude(uuid, integer)": {"authenticated"},
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},
