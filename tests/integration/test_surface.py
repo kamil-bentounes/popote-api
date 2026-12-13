@@ -764,6 +764,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_les_courses()": {"authenticated"},
     "public.ia_lit_recettes(text)": {"authenticated"},
     "public.ia_lit_aliment(text)": {"authenticated"},
+    # Le nom du foyer et la couleur de chacun (0303) : deux écritures gardées par le foyer, le reste fermé.
+    "private.tg_household_version()": set(),
+    "private.premiere_couleur_libre(uuid, uuid)": set(),
+    "private.tg_couleur_garde()": set(),
+    "public.renomme_le_foyer(text, integer)": {"authenticated"},
+    "public.regle_la_couleur(uuid, integer)": {"authenticated"},
     "public.cuisiner_etat()": {"authenticated"},
     "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
     "private.cuisiner_articles_a_prendre(uuid)": set(),
