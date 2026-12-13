@@ -115,6 +115,7 @@ ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
     ),
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
+    "aider": "comment se servir de l'appli : où trouver une fonction, comment y faire quelque chose",
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
 SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"
@@ -122,6 +123,9 @@ SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1
 # question (« montre-moi ce que j'ai mangé ») et passent par le modèle.
 _NAVIGATION_COMMANDS: Final = ("ouvre", "ouvrir", "emmene moi", "amene moi", "mene moi")
 _MEAL_STATEMENTS: Final = ("j ai mange", "j ai bu", "j ai pris")
+# Un appel à l'aide sans autre mot : « comment je… » reste au modèle, qui sait qu'on demande aussi comment
+# cuire le riz.
+_HELP_CALLS: Final = frozenset({"aide", "a l aide", "au secours", "besoin d aide", "j ai besoin d aide"})
 _NOT_FOUND: Final = "Je ne trouve pas cet écran. Tu peux le chercher dans le menu."
 _ABANDONED: Final = "D'accord, je ne note rien."
 
@@ -226,13 +230,16 @@ def routing_message(demand: str, member_names: tuple[str, ...]) -> Message:
 
 
 def rule_route(demand: str, catalogue: Catalogue) -> Route | None:
-    """La route que des règles sans modèle tranchent : un écran nommé, un ordre d'y aller, un repas dit."""
+    """La route que des règles sans modèle tranchent : un écran nommé, un ordre d'y aller, un repas dit,
+    un appel à l'aide."""
     if catalogue.by_keyword(demand) or catalogue.exact(demand):
         return "naviguer"
     if _starts_with(demand, _NAVIGATION_COMMANDS):
         return "naviguer"
     if _starts_with(demand, _MEAL_STATEMENTS):
         return "noter_repas"
+    if fold(demand) in _HELP_CALLS:
+        return "aider"
     return None
 
 

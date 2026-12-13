@@ -416,7 +416,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   alimentaires »). Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
   flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
 - **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
-  à `naviguer` ; « j'ai mangé … » à `noter_repas`), puis la tâche `aiguillage`, qui ne voit que les routes
+  à `naviguer` ; « j'ai mangé … » à `noter_repas` ; un appel à l'aide sans autre mot, « aide », « au
+  secours », à `aider`), puis la tâche `aiguillage`, qui ne voit que les routes
   dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
   (confiance sous 0,6), et une route sans branche reviennent à `repondre`. Le modèle dit aussi (I18,
   `prompts/fil/aiguillage.v2.md`) le niveau, `directe` ou `outils`, et les données à lire d'avance, dans une
@@ -481,6 +482,29 @@ repas avant la validation.
   `kind` : `RecapBlock` (`MealRecap`) ou `FactBlock` (`FactContent`) ; `navigation` passe par l'`action` du
   tour, et `dosage` viendra avec ce qui le produit. Une charge qui ne suit pas son genre est une erreur du
   serveur, jamais un objet libre rendu au front.
+
+## Le graphe `aider`
+
+`ia/graphes/aider.py` (I19) dit comment se servir de l'appli ; il n'écrit rien.
+
+- **Le manuel** (`prompts/aider/manuel.v1.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
+  `ecrans.yaml`, une section `## Titre` par écran et par geste, avec la ligne `écran: <id>` qui la porte. Il
+  est rangé avec les prompts : une version fusionnée ne change pas, et son empreinte est dans `prompts.lock`.
+  Le chargement échoue fermé : un écran du catalogue sans section, une section qui nomme un écran inconnu,
+  deux sections du même titre ou une section vide arrêtent le démarrage.
+- **La recherche** : les sections qui partagent le plus de mots avec la question (radicaux de 4 lettres, les
+  mots du titre comptent triple) passent en tête, puis les autres, tant qu'elles tiennent dans 6 000 jetons.
+  Elle est provisoire : la recherche du catalogue (I23) la remplacera.
+- **La réponse** (tâche `aider`, `prompts/aider/aider.v1.md`) : le modèle ne lit que ces sections, en
+  consigne, et la question, masquée et délimitée. Il dit si la fonction existe, comment s'en servir, et quel
+  écran y répond. Une fonction que le manuel ne dit pas reçoit un texte fixe (« Ça n'existe pas dans l'appli
+  pour l'instant. »). Les chiffres que ni le manuel ni la question ne portent sont retenus.
+- **Le bouton** : toujours un, vers l'écran du modèle, sinon celui de la section la plus proche. Un écran qui
+  ne s'ouvre pas à la personne, ou sensible (`supprimer le compte`, la banque, retirer quelqu'un), laisse la
+  place à l'écran parent en remontant son chemin, l'accueil en dernier recours : l'assistant ne propose
+  jamais de lui-même un geste lourd.
+- **Sans modèle** : la section la plus proche répond telle quelle, avec son bouton ; à défaut, un texte fixe
+  et l'accueil.
 
 ## Valider et corriger un bloc
 

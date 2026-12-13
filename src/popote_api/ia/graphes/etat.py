@@ -5,6 +5,7 @@ stricte, `memoire.py`) et rien que le modèle ou le client puisse écrire n'y d�
 contexte du tour (`TurnContext`) entre par `context=` : hors de l'état, il n'est dans aucun point de contrôle.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, TypedDict
@@ -17,8 +18,9 @@ from popote_api.domain.moment import Repas
 from popote_api.ia.graphes.naviguer import Ask, Go
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
+from popote_api.ia.trace import Mode
 
-Route = Literal["repondre", "naviguer", "noter_repas"]
+Route = Literal["repondre", "naviguer", "noter_repas", "aider"]
 # `directe` : un modèle léger suffit ; `outils` : la chaîne du fort, pour croiser des données ou calculer.
 Difficulty = Literal["directe", "outils"]
 # Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
@@ -55,6 +57,11 @@ class ThreadMessage(TypedDict):
 
 # Ce que la personne voit du service (`trace.Mode`) : complet, réduit, ou au repos faute de maillon.
 AnswerMode = Literal["normal", "reduced", "rest"]
+ANSWER_MODES: Final[Mapping[Mode, AnswerMode]] = {
+    Mode.NORMAL: "normal",
+    Mode.REDUCED: "reduced",
+    Mode.REST: "rest",
+}
 
 
 class Answer(TypedDict):

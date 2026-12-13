@@ -11,7 +11,6 @@ de l'horloge. Sans l'un ni l'autre, le récapitulatif demande le repas. Aucun te
 dans un journal.
 """
 
-from collections.abc import Mapping
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -27,13 +26,20 @@ from popote_api.domain.moment import Repas
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.blocs import MealRecap, RecapLine, RecapQuantity, compose_recap
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
-from popote_api.ia.graphes.etat import Answer, AnswerMode, BlockRef, MealTarget, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import (
+    ANSWER_MODES,
+    Answer,
+    AnswerMode,
+    BlockRef,
+    MealTarget,
+    ThreadState,
+    TurnContext,
+)
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Structurer
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
 from popote_api.ia.routeur import Request, Served, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment
-from popote_api.ia.trace import Mode
 from popote_api.schemas.valeurs import sans_controle
 
 GRAPH: Final = "noter_repas"
@@ -44,7 +50,6 @@ COMPOSE: Final = "composer_recap"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
 UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v1.md"
 _TENTH: Final = Decimal("0.1")
-_MODES: Final[Mapping[Mode, AnswerMode]] = {Mode.NORMAL: "normal", Mode.REDUCED: "reduced", Mode.REST: "rest"}
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
 
 NOT_UNDERSTOOD: Final = "Je n'ai pas compris ce que tu as mangé. Tu peux me le redire, aliment par aliment ?"
@@ -217,7 +222,7 @@ def build_meal_graph(
             return _unavailable(outcome)
         if not isinstance(outcome, Served):
             return {"reply": OUTAGE}
-        mode = _MODES[outcome.mode]
+        mode = ANSWER_MODES[outcome.mode]
         match understood(outcome.value.value, pseudonyms):
             case str(reply):
                 return {"reply": reply, "mode": mode}
@@ -252,7 +257,7 @@ def build_meal_graph(
         update: MealState = {}
         by_number: dict[int, Estimate] = {}
         if isinstance(outcome, Served):
-            update["mode"] = _MODES[outcome.mode]
+            update["mode"] = ANSWER_MODES[outcome.mode]
             by_number = {estimate.line: estimate for estimate in outcome.value.value.estimates}
         estimated = list(lines)
         for number, index in enumerate(unknown, 1):
