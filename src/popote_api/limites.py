@@ -23,6 +23,11 @@ TAILLE_MAX_OCTETS = MEBIBYTE
 # Les lectures de photos (spec § 6.1) : jusqu'à 3 photos, chacune bornée à son tour par `infra.photos`.
 PHOTO_PATHS = re.compile(r"/api/v1/(recipe|receipt)-readings")
 PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
+# L'image d'un signalement est son corps entier : 2 Mio, refusés par la route (`image_trop_lourde`), plus une
+# marge pour que ce refus-là, plus clair, passe avant celui du middleware.
+IMAGE_PATH = re.compile(r"/api/v1/me/bug-reports/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/image")
+IMAGE_BODY_MAX_BYTES = 2 * MEBIBYTE + 64 * 1024
+IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})  # sur `IMAGE_PATH`, en `PUT` seulement
 # Le relais coupe l'amont à 30 s (`DELAI_AMONT_MS`) : l'API répond avant, avec sa propre 503, au lieu de
 # laisser le relais rendre la sienne pendant que le travail continue ici.
 DELAI_SECONDES = 25.0
@@ -123,13 +128,15 @@ class Delai:
 def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
     """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré.
 
-    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS`.
+    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS`, une image nue sur `IMAGE_PATH` en `PUT`.
     """
     if len(valeurs) != 1:
         return False
     type_media, *parametres = (morceau.strip() for morceau in valeurs[0].split(";"))
     if type_media.lower() == FORM_TYPE and PHOTO_PATHS.fullmatch(path):
         return True
+    if methode == "PUT" and IMAGE_PATH.fullmatch(path):
+        return type_media.lower() in IMAGE_TYPES and not parametres
     acceptes = {TYPE_JSON} | ({TYPE_MERGE_PATCH} if methode == "PATCH" else set())
     if type_media.lower() not in acceptes:
         return False
@@ -141,7 +148,7 @@ def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
 
 
 class TypeJson:
-    """`415` si une écriture qui porte un corps n'est pas en JSON (ni un formulaire de photos)."""
+    """`415` si une écriture qui porte un corps n'est ni en JSON, ni un formulaire de photos, ni une image."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -180,7 +187,8 @@ def _depasse_la_taille_declaree(longueur: str, limite: int) -> bool:
 
 
 class TailleMax:
-    """`413` au-delà de 1 Mio (8 Mio sur `PHOTO_PATHS`), que `Content-Length` l'annonce ou non.
+    """`413` au-delà de 1 Mio (8 Mio sur `PHOTO_PATHS`, 2 Mio et 64 Kio pour `PUT` sur `IMAGE_PATH`), que
+    `Content-Length` l'annonce ou non.
 
     Le corps est lu ici, octet compté par octet, avant que l'application ne le voie : une application
     qui lirait le flux elle-même ne pourrait pas rendre une 413 propre (son gestionnaire d'exceptions la
@@ -194,7 +202,7 @@ class TailleMax:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        limite = PHOTO_BODY_MAX_BYTES if PHOTO_PATHS.fullmatch(scope["path"]) else TAILLE_MAX_OCTETS
+        limite = self._limite(scope["method"], scope["path"])
         declaree = Headers(scope=scope).get("content-length")
         if declaree is not None:
             if not (declaree.strip().isascii() and declaree.strip().isdigit()):
@@ -213,6 +221,14 @@ class TailleMax:
             return next(a_rejouer, None) or await receive()
 
         await self.app(scope, receive_rejoue, send)
+
+    @staticmethod
+    def _limite(methode: str, path: str) -> int:
+        if PHOTO_PATHS.fullmatch(path):
+            return PHOTO_BODY_MAX_BYTES
+        if methode == "PUT" and IMAGE_PATH.fullmatch(path):
+            return IMAGE_BODY_MAX_BYTES
+        return TAILLE_MAX_OCTETS
 
     @staticmethod
     async def _lit_le_corps(receive: Receive, limite: int) -> list[Message] | None:

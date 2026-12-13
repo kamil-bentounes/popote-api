@@ -45,13 +45,15 @@ TABLES = [
     "private.budget_reveil_passe",
     "private.push_registre_sql",
     "public.goal_change",
+    "public.bug_report_image",
+    "private.proprietaire",
 ]
 
 I7 = ", integer" * 7
 # Les fonctions de 0.4 et les rôles qui peuvent les exécuter (rôle COURANT). Une migration en ajoute.
 EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.journalise(text, uuid, uuid, uuid, bytea, bytea, text)": {"popote_api", "service_role"},
-    "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text)": set(),
+    "private.ecrit_evenement(text, uuid, uuid, uuid, bytea, bytea, text, uuid)": set(),
     "public.cree_session(uuid, bytea, text, text, bytea)": {"popote_api", "service_role"},
     "public.session_courante(bytea)": {"popote_api", "service_role"},
     "public.fait_tourner_session(bytea, bytea)": {"popote_api", "service_role"},
@@ -89,6 +91,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_mon_abonnement_push(text, text, text, uuid)": {"authenticated"},
     "public.mes_abonnements_push(integer, timestamptz, uuid)": {"authenticated"},
     "public.retire_mon_abonnement_push(uuid)": {"authenticated"},
+    "public.mon_etat_d_appareil(uuid)": {"authenticated"},
+    "public.mes_derniers_envois(uuid)": {"authenticated"},
     "private.met_en_file_push(text, uuid, text, timestamptz, integer, uuid)": set(),
     "private.cle_du_jour(timestamptz)": set(),
     "private.push_deja_du_jour(uuid, text)": set(),
@@ -105,6 +109,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.borne_les_parametres_push(jsonb)": set(),
     "public.push_parametres(uuid)": {"popote_api"},
     "private.tg_arrivee_dans_le_foyer()": set(),
+    "private.jours_vides(uuid, date)": set(),
+    "private.jour_de_la_cle(text)": set(),
+    "private.push_condition_relance_des_journees(uuid, text)": set(),
+    "private.push_parametres_relance_des_journees(uuid, text)": set(),
+    "private.envoi_de_la_relance(timestamptz)": set(),
+    "private.planifie_la_relance_des_journees(timestamptz)": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
@@ -757,6 +767,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_ma_journee(date)": {"authenticated"},
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
+    "public.joint_une_image(uuid, text, bytea, bytea)": {"authenticated"},
+    "public.l_image_d_un_signalement(uuid)": {"authenticated"},
+    "private.tg_signalement_efface_l_image()": set(),
+    "private.verifie_le_proprietaire(uuid)": set(),
+    "private.owner_liste(uuid, boolean)": {"popote_internal"},
+    "private.owner_lit(uuid, uuid)": {"popote_internal"},
+    "private.owner_passe(uuid, uuid, text, integer)": {"popote_internal"},
+    "private.owner_repond(uuid, uuid, uuid, text)": {"popote_internal"},
     # 0321 : la suite des lectures de l'assistant, au foyer.
     "private.ia_lieu_lisible(text)": {"authenticated"},
     "private.ia_recherche_lisible(text)": {"authenticated"},
