@@ -365,6 +365,7 @@ class TestDemandeUnCode:
         assert ligne is not None
         assert "u.instance_id = '00000000-0000-0000-0000-000000000000'::uuid" in str(ligne[0])
 
+    @pytest.mark.serie("compare des durées")
     def test_une_adresse_connue_et_une_inconnue_repondent_dans_le_meme_temps(
         self, admin: psycopg.Connection[Ligne], cles: Cles
     ) -> None:
@@ -636,6 +637,7 @@ class TestCreneauxDeLaDemande:
         assert attentes[3] is not None and 0 < attentes[3][0] <= 900
 
 
+@pytest.mark.serie("ouvre ou lit le coupe-circuit commun des mails")
 class TestCoupeCircuitGlobal:
     def test_soixante_envois_par_heure_puis_le_suivant_attend(
         self, sans_envoi_global: None, admin: psycopg.Connection[Ligne]
@@ -672,6 +674,7 @@ PASSE = datetime.fromisoformat(
 )  # nul autre que ces tests n'a d'échéance si ancienne
 
 
+@pytest.mark.serie("lance une purge globale")
 class TestPurge:
     def ligne(self, admin: psycopg.Connection[Ligne], cle: bytes, echeance: datetime) -> None:
         admin.execute(

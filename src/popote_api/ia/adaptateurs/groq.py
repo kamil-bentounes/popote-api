@@ -30,6 +30,7 @@ from popote_api.ia.adaptateurs.base import (
     InputTooLongError,
     InvalidOutputError,
     ModelError,
+    ModelRemovedError,
     RefusalError,
     Remaining,
     RequestError,
@@ -53,6 +54,8 @@ _INVALID_OUTPUTS = {
     "json_validate_failed": "le JSON rendu ne suivait pas le schéma",
     "tool_use_failed": "l'appel d'outil était mal formé",
 }
+# Le modèle demandé n'existe pas, ou plus : `404` ou `400` selon le cas.
+_MODEL_REMOVED = frozenset({"model_not_found", "model_decommissioned"})
 _DAILY_LIMIT = re.compile(r"\bper day\b")
 # Les en-têtes de Groq : `requests` parle toujours du jour, `tokens` toujours de la minute.
 _HEADER_LIMITS = (
@@ -322,6 +325,8 @@ def _translate(error: groq.APIStatusError) -> ModelError:
             return TransientError()
         case code if code >= 500:
             return TransientError()
+        case _ if details.get("code") in _MODEL_REMOVED:
+            return ModelRemovedError()
         case _:
             return RequestError()
 

@@ -339,6 +339,7 @@ async def test_un_refus_valide_la_transaction_l_essai_reste_compte(banc: Banc) -
     ) == [(1, True)]
 
 
+@pytest.mark.serie("compare des durées")
 async def test_le_temps_d_une_adresse_inconnue_est_comparable_a_celui_d_un_faux_code(
     banc_avec: Callable[..., Banc],
 ) -> None:
@@ -810,6 +811,7 @@ async def test_un_journal_qui_leve_ne_change_ni_la_reponse_ni_l_essai_compte(
     assert "DivisionByZero" in caplog.text and faux not in caplog.text and email not in caplog.text
 
 
+@pytest.mark.serie("pose un déclencheur sur login_session")
 async def test_une_erreur_de_la_base_rend_503_et_laisse_le_code_valable(banc: Banc) -> None:
     """Leçon 3 : un déclencheur lève sur `login_session` : `503` réessayable, code intact, aucun cookie."""
     personne, email = banc.personne()

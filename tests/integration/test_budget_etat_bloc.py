@@ -97,7 +97,9 @@ def test_une_charge_fixe_en_attente_chez_la_banque_a_une_reserve_de_zero(duo: Fo
         " (select id from public.budget_month where household_id = %s)",
         (duo.a,),
     )
-    identifiant = duo.admin.execute("select id from public.budget_charge where label = 'Charge 2'").fetchone()
+    identifiant = duo.admin.execute(
+        "select id from public.budget_charge where household_id = %s and label = 'Charge 2'", (duo.a,)
+    ).fetchone()
     assert identifiant is not None
     en_attente = banque(37930)
     en_attente["reading"]["pending_charge_ids"] = [str(identifiant[0])]
@@ -119,7 +121,8 @@ def test_sans_banque_le_solde_part_des_virements_annonces_et_du_gardé_reporté(
             "insert into public.budget_month_line (month_id, charge_id, label, amount_cents, monthly_cents,"
             " nature, period, due_month) select m.id, c.id, c.label, 24000, 8000, 'fixed', 'quarter', 2"
             " from public.budget_month m, public.budget_charge c"
-            " where m.household_id = %s and m.month = '2026-10-01' and c.label = 'Charge 7'",
+            " where m.household_id = %s and m.month = '2026-10-01'"
+            " and c.household_id = m.household_id and c.label = 'Charge 7'",
             (duo.a,),
         )
         curseur.execute(

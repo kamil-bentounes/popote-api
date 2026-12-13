@@ -264,6 +264,7 @@ def abonnee(fabrique: Fabrique) -> Personne:
     return personne
 
 
+@pytest.mark.serie("met en file la relance de toutes les personnes abonnées de la base")
 def test_la_relance_est_mise_en_file_pour_dix_heures_et_vit_jusqu_a_vingt_deux_heures(
     fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:
@@ -281,6 +282,7 @@ def test_la_relance_est_mise_en_file_pour_dix_heures_et_vit_jusqu_a_vingt_deux_h
     ]
 
 
+@pytest.mark.serie("met en file la relance de toutes les personnes abonnées de la base")
 def test_le_type_et_la_duree_de_vie_mis_en_file_sont_ceux_du_registre_de_la_passe(
     fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:
@@ -291,6 +293,7 @@ def test_le_type_et_la_duree_de_vie_mis_en_file_sont_ceux_du_registre_de_la_pass
     assert (echeance - envoi).total_seconds() == definition.ttl_s
 
 
+@pytest.mark.serie("met en file la relance de toutes les personnes abonnées de la base")
 @pytest.mark.parametrize("heure", [time(9, 59, 59), time(11)], ids=["neuf_heures", "onze_heures"])
 def test_hors_de_dix_heures_a_paris_rien_n_est_mis_en_file(
     heure: time, fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
@@ -300,6 +303,7 @@ def test_hors_de_dix_heures_a_paris_rien_n_est_mis_en_file(
     assert relances(essai, abonnee) == []
 
 
+@pytest.mark.serie("met en file la relance de toutes les personnes abonnées de la base")
 def test_une_seule_relance_par_jour_et_par_personne(
     fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:
@@ -309,6 +313,7 @@ def test_une_seule_relance_par_jour_et_par_personne(
     assert len(relances(essai, abonnee)) == 1
 
 
+@pytest.mark.serie("met en file la relance de toutes les personnes abonnées de la base")
 def test_sans_jour_vide_rien_n_est_mis_en_file(
     fabrique: Fabrique, abonnee: Personne, essai: psycopg.Connection[Any]
 ) -> None:

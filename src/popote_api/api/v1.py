@@ -10,6 +10,7 @@ from popote_api.api import (
     about,
     aliments,
     appareils,
+    assistant,
     aujourdhui,
     budget_avances,
     budget_banque,
@@ -32,9 +33,11 @@ from popote_api.api import (
     cooking_sessions,
     cooking_state,
     cout,
+    cuisine,
     data_contents,
     dressing,
     export,
+    food_preferences,
     food_references,
     foyer,
     frigo,
@@ -60,6 +63,7 @@ from popote_api.api import (
     rattrapage,
     reauthentification,
     recipes,
+    reglages,
     remembered,
     repas,
     repas_semaine,
@@ -69,9 +73,13 @@ from popote_api.api import (
     shopping_lines,
     shopping_list,
     signalements,
+    threads,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
 
+# Donné à l'inclusion et non au routeur : inclus sans préfixe, un routeur fait préparer à FastAPI toutes ses
+# routes pour vérifier qu'aucun chemin n'est vide, travail perdu que la première requête refait.
+PREFIXE = "/api/v1"
 # Les routes de chaque domaine, ajoutées au fil des étapes ; lue à la construction de l'application.
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
@@ -90,7 +98,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     aliments.router,
     aliments.routeur_des_ecritures,
     habitudes.router,
-    habitudes.routeur_de_l_enregistrement,
+    habitudes.routeur_des_ecritures,
     foyer.router,
     foyer.routeur_des_reglages,
     foyer.routeur_du_depart,
@@ -100,11 +108,16 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     appareils.router,
     preferences.router,
     preferences.writing_router,
+    food_preferences.router,
+    food_preferences.writing_router,
+    cuisine.router,
+    cuisine.writing_router,
     remembered.router,
     remembered.writing_router,
     export.router,
     data_contents.router,
     retention.router,
+    reglages.router,
     about.router,
     push_abonnements.routeur_de_la_configuration,
     push_abonnements.routeur_de_l_abonnement,
@@ -123,6 +136,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     budget_banque_choix.router,
     budget_etat.router,
     budget_lecture.router,
+    budget_lecture.routeur_de_l_actualisation,
     budget_mise_en_place.router,
     budget_operations.router,
     budget_partage.router,
@@ -160,13 +174,14 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_des_defis,
     cles.routeur_des_cles,
     cles.routeur_de_gestion,
+    assistant.router,
+    threads.router,
     food_references.router,
 )
 
 
 def cree_routeur() -> APIRouter:
     routeur = APIRouter(
-        prefix="/api/v1",
         dependencies=[EXIGE_UNE_PERSONNE, COOKIE_DU_CONTRAT],
         responses=REPONSES_DE_SESSION,
     )

@@ -129,6 +129,18 @@ describe('RGPD', () => {
       // Liens d'invitation (0142) : une empreinte de jeton et des dates, aucun contenu de la personne ; ils
       // n'ont aucun droit et ne se lisent que par fonction. Leur place dans l'export se décide en 0.5.
       .filter(t => t !== 'invite_link')
+      // Le quota de l'assistant (0310) : des montants sans contenu, que la section `assistant_usage` de
+      // `GET /me/export`, servie par l'API, exportera (plan 0.5 IA, I11b) ; `export_my_data` ne les porte pas.
+      .filter(t => !['ia_quota', 'ia_reservation'].includes(t))
+      // Le cache de résultats (0314) : une copie de lectures que la personne a déjà, validées, dans ses recettes ;
+      // il vit 10 minutes ou 30 jours et l'effacement l'emporte. Sa place dans l'export se décide en I11b.
+      .filter(t => t !== 'ia_cache_resultat')
+      // Le réglage de modèle (0315) : un préréglage, des noms de modèle et le journal de qui les a changés ;
+      // il ne se lit que par l'API, et sa section d'export se décide avec `assistant_usage` (I11b).
+      .filter(t => !['ia_reglage_modele', 'ia_reglage_journal'].includes(t))
+      // Les fils de l'assistant (0317) : la section `assistant_fils` de `GET /me/export`, servie par l'API, les
+      // exportera avec leurs tours et leurs blocs (plan 0.5 IA, I11b).
+      .filter(t => t !== 'ia_fil')
       // Les « Jeté » réglés (0239) : des dates et un compte, pour l'annulation de 30 s ; ce qu'ils disent (la part
       // jetée, puis rendue, quand et par qui) est déjà dans `portion_events` (`jetee`, puis `remise`).
       .filter(t => t !== 'chore_resolution')

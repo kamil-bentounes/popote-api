@@ -99,7 +99,7 @@ async def list_cost_candidates(member: PersonneDuFoyer, session_id: SessionId) -
             "description": "Déjà rattachée (`operation_deja_rattachee`), session annulée "
             "(`session_etat_incompatible`) ou à préciser (`session_a_preciser`, avec `sessions`).",
         },
-        **reponses_erreur(400, 403, 404, 422, 428),
+        **reponses_erreur(400, 403, 404, 422),
     },
 )
 async def link_cost_operation(
@@ -122,7 +122,7 @@ async def link_cost_operation(
     response_class=Response,
     responses={
         204: {"description": "L'opération n'est plus proposée à cette session."},
-        **reponses_erreur(400, 403, 404, 422, 428),
+        **reponses_erreur(400, 403, 404, 422),
     },
 )
 async def refuse_cost_operation(
