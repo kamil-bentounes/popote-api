@@ -38,7 +38,8 @@ def test_la_fonction_est_definer_sans_instant_au_search_path_fixe(fabrique: Fabr
     )
 
 
-# `POST /api/v1/me/meal-entries`. La fonction décide (ses cas sont dans `tests/db/note-un-repas.test.ts`) ;
+# `POST /api/v1/me/meal-entries`, et `POST /api/v1/members/{person_id}/meal-entries` pour un membre du foyer.
+# La fonction décide (ses cas sont dans `tests/db/note-un-repas.test.ts` et `noter-pour-l-autre.test.ts`) ;
 # la route lit l'horloge une fois, passe les codes de la base, borne le corps et traduit le statut : `201` et
 # `Location`, `200` au rejeu, `today` sur un `409`.
 
@@ -67,12 +68,20 @@ class Repas:
         self.app.state.horloge = lambda: instant
 
     async def note(
-        self, personne: UUID, corps: dict[str, Any], *, cle: str | None = None, sans_cle: bool = False
+        self,
+        personne: UUID,
+        corps: dict[str, Any],
+        *,
+        cle: str | None = None,
+        sans_cle: bool = False,
+        pour: UUID | None = None,
     ) -> httpx.Response:
+        """Note comme `personne` son repas, ou celui du membre `pour` (`/members/{person_id}/…`)."""
         en_tetes = cookie(self.fabrique.session(personne)) | ECRITURE
         if not sans_cle:
             en_tetes |= {"Idempotency-Key": f'"{cle or uuid4()}"'}
-        return await self.client.post(ENTREES, json=corps, headers=en_tetes)
+        route = ENTREES if pour is None else f"/api/v1/members/{pour}/meal-entries"
+        return await self.client.post(route, json=corps, headers=en_tetes)
 
     def parts(self, label: str, nombre: int) -> list[UUID]:
         ids = [uuid4() for _ in range(nombre)]
@@ -329,6 +338,43 @@ async def test_un_plat_du_stock_sans_part_rend_409_part_plus_disponible_avec_l_e
 
     assert (reponse.status_code, reponse.json()["code"]) == (409, "part_plus_disponible")
     assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
+
+
+async def test_un_plat_du_stock_qui_n_a_plus_que_des_parts_a_jeter_rend_409_part_non_eligible(
+    repas: Repas,
+) -> None:
+    repas.fabrique.admin.execute(
+        "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
+        " due_on) values (%s, 'Chili', 340, 480, 31, 5, 40, 15, %s)",
+        (repas.foyer, repas.jour),
+    )
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", plat_du_stock("Chili")))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["today"].keys() == CLES_DU_MORCEAU
+    assert repas.saisies(repas.sam) == 0
+
+
+async def test_sam_note_pour_lea_eve_ou_une_inconnue_ont_le_meme_404(repas: Repas) -> None:
+    lea = repas.fabrique.personne(repas.foyer).id
+    corps = saisie(repas.jour - timedelta(days=1), "dinner", libre())
+
+    d_ailleurs = await repas.note(repas.eve, corps, pour=lea)
+    inconnue = await repas.note(repas.sam, corps, pour=uuid4())
+    du_foyer = await repas.note(repas.sam, corps, pour=lea)
+
+    assert (inconnue.status_code, inconnue.json()["code"]) == (404, "introuvable")
+    assert "today" not in inconnue.json()
+    assert du_probleme(d_ailleurs) == du_probleme(inconnue)
+    assert du_foyer.status_code == 201, du_foyer.text
+    assert du_foyer.headers["location"] == f"/api/v1/members/{lea}/meal-entries/{corps['id']}"
+    assert du_foyer.json()["entry"]["kind"] == "meal"
+    assert du_foyer.json()["patch"].keys() == CLES_DU_MORCEAU | {"outcome"}
+    assert repas.fabrique.admin.execute(
+        "select person_id, noted_by from public.meal_entry where id = %s", (corps["id"],)
+    ).fetchall() == [(lea, repas.sam)]
+    assert (repas.saisies(repas.sam), repas.saisies(repas.eve)) == (0, 0)
 
 
 async def test_le_plat_prevu_d_un_repas_sans_plat_rend_422_aucun_plat_prevu(repas: Repas) -> None:
