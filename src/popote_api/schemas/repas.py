@@ -15,13 +15,16 @@ from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Chore, Fridge, Journey, MealRow, Streak, Week
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.frigo import DishDetail
 from popote_api.schemas.plats import (
+    DISH_REREAD,
     FATE_DESCRIPTION,
     IneligiblePortion,
     MealOffer,
     PortionFate,
     ReleasedMeal,
 )
+from popote_api.schemas.produits import Place
 from popote_api.schemas.valeurs import SANS_CONTROLE, au_dixieme, sans_controle
 
 LIGNES_MAX: Final = 20
@@ -198,23 +201,70 @@ class MealPatchWithOutcome(MealPatch):
     )
 
 
+RELEASE_OFFER: Final = (
+    "Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa date ; nulle "
+    "sinon, et au rejeu."
+)
+LOST_MEALS: Final = (
+    "Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part mangée : ils "
+    "n'ont plus rien de prévu (D21). Vide au rejeu."
+)
+REPLACEMENT_OFFERS: Final = (
+    "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu."
+)
+
+
+class PantryProduct(Sortie):
+    product_id: UUID
+    label: str
+    place: Place
+    unit: str = Field(description="L'unité du produit, celle de `before` et `after`.")
+    before: float
+    after: float = Field(description="`0` : le produit est fini, il a quitté le stock.")
+
+
+class PantryLine(Sortie):
+    index: int = Field(ge=0, lt=LIGNES_MAX, description="Le rang de l'aliment dans `items`.")
+    outcome: Literal["followed", "untouched"] = Field(
+        description=(
+            "`untouched` : aucun produit compté ne se convertit dans l'unité mangée ; le stock n'a pas bougé."
+        )
+    )
+    products: list[PantryProduct] = Field(description="Les produits pris, du plus tôt périmé au plus tard.")
+
+
+class Pantry(Sortie):
+    outcome: Literal["followed", "untouched", "none"] = Field(
+        description=(
+            "`untouched` dès qu'un aliment n'a pas pu suivre son stock ; `none` : aucun aliment noté n'a de "
+            "produit compté."
+        )
+    )
+    lines: list[PantryLine] = Field(description="Les aliments qui ont un produit compté au stock.")
+
+
 class MealEntryNoted(Sortie):
     entry: MealEntry | None = Field(
         description="Nulle quand toutes les lignes sont `already_noted` : aucune saisie, rien à annuler."
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
-    release_offer: MealOffer | None = Field(
-        description="Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa "
-        "date ; nulle sinon, et au rejeu."
+    release_offer: MealOffer | None = Field(description=RELEASE_OFFER)
+    lost_meals: list[ReleasedMeal] = Field(description=LOST_MEALS)
+    replacement_offers: list[MealOffer] = Field(description=REPLACEMENT_OFFERS)
+    pantry: Pantry | None = Field(
+        description="Ce que les aliments notés ont pris au stock, rendu à l'annulation. Nul au rejeu."
     )
-    lost_meals: list[ReleasedMeal] = Field(
-        description="Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part "
-        "mangée : ils n'ont plus rien de prévu (D21). Vide au rejeu."
+    patch: MealPatchWithOutcome
+
+
+class PortionsEaten(Sortie):
+    entry: MealEntry = Field(
+        description="La saisie du repas (`meal`), ou ajoutée au repas déjà noté (`addition`)."
     )
-    replacement_offers: list[MealOffer] = Field(
-        description="Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en "
-        "reste. Vide au rejeu."
-    )
+    release_offer: MealOffer | None = Field(description=RELEASE_OFFER)
+    lost_meals: list[ReleasedMeal] = Field(description=LOST_MEALS)
+    replacement_offers: list[MealOffer] = Field(description=REPLACEMENT_OFFERS)
+    dish: DishDetail | None = Field(description=DISH_REREAD)
     patch: MealPatchWithOutcome
 
 

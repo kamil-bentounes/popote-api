@@ -2098,8 +2098,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 
 - **Portée de la personne.** Ce qu'une personne mange est une donnée de santé au sens large : les saisies (`meal_entry`,
   `meal_entry_line`) et les habitudes (`habit`, `habit_item`) ont une RLS **par personne**, pas au foyer ; l'autre membre n'en lit
-  rien, ni par l'API ni par la RLS directe. `authenticated` n'a que `select` ; seules les fonctions `security definer` écrivent
-  (`search_path = public, pg_temp`, `execute` révoqué à tous les rôles puis donné à `authenticated` seul). Les lectures
+  rien par la RLS directe, et par l'API seulement le détail d'un jour, en lecture (ci-dessous). `authenticated` n'a que
+  `select` ; seules les fonctions `security definer` écrivent (`search_path = public, pg_temp`, `execute` révoqué à tous les
+  rôles puis donné à `authenticated` seul). Les lectures
   `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
   appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
   seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
@@ -2110,6 +2111,16 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ». Le rattrapage (0287) suit la même
   portée : les cartes et les réponses d'un membre du foyer, le même `404 introuvable` pour toute autre personne, sans la
   semaine.
+- **Lire le jour de l'autre (plan Semaine et Frigo W10, 0456).** `GET /days/{day}?person_id=` rend à un membre du foyer les
+  repas, les lignes (leur saisie et sa version comprises), les jauges et l'objectif de l'autre ce jour-là, en lecture : la spec
+  (§ 6) les montre. La RLS ne change pas : seule `public.jour_detail` (`security definer`, `authenticated` seul) les lit, après
+  `current_household()` et `private.peut_voir_les_valeurs_de` ; un membre d'un autre foyer ou inconnu rend le même
+  `404 introuvable`. L'export, la notification et la lecture de Popote ne passent jamais par elle.
+- **Changer ou retirer la ligne de l'autre (plan Semaine et Frigo W14, 0457).** `PATCH /meal-lines/{id}` et
+  `POST /meal-lines/{id}/removals` écrivent une ligne d'une saisie de soi ou de l'autre membre (D13) : seules
+  `public.change_une_ligne` et `public.retire_une_ligne` (`security definer`, `authenticated` seul) le font, pour une ligne de
+  `current_household()` ; une ligne d'un autre foyer ou inconnue rend le même `404 introuvable`. Leurs verrous sont ceux de
+  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants).
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
@@ -2653,3 +2664,21 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   injecté ou inventé est ignoré. Une phrase qui nomme une allergie, un régime de soin ou de croyance part en classe D5 (lexique de la garde des
   faits) : jamais à un palier qui entraîne sur les données. La lecture se fait hors de toute transaction (`RouteSansTransaction`) et après la vérification du foyer et
   de la session : une demande d'un autre foyer ou d'une session lancée ne coûte rien du quota de Popote.
+
+### 4.67 Popote dans la Semaine et le Frigo : ce qu'il lit de l'autre (plan Semaine et Frigo W19, migration 0462 ; critère 55)
+
+- **Menace** : un outil de Popote lit la semaine du foyer et la rend au modèle ; le modèle la redit, ou une injection la
+  fait sortir. Ce que l'écran montre de l'autre membre (son prénom, ses repas notés, mangés ou sautés) passerait alors
+  dans une conversation à laquelle il n'a pas consenti.
+- **Parade** : `ia_lit_semaine` choisit ses champs un à un (`private.semaine_pour_popote`) au lieu de retirer ceux de
+  trop : un champ que l'écran gagnera n'y passera pas sans décision. De l'autre : son identifiant, sa couleur et ses
+  repas prévus ; ni prénom, ni `needs_noting`, ni `skipped`, ni cartes (qui regroupent les convives, mangé compris) ; la
+  bulle perd `taker_first_name`. La semaine relue d'un bloc « repas » passe par la même projection : un refus
+  `semaine_changee` ne la rend pas telle que l'écran la lit. `ia_lit_jour` ne lit que moi (pas de paramètre de personne,
+  alors que `jour_detail` lit aussi l'autre). Les noms de plats et de produits sortent comme des données (une
+  injection dans un nom ne change rien ici ; la délimitation est celle du plan IA).
+- **Écritures** : `private.ia_ecrit_un_repas` et `private.ia_ecrit_un_rangement` sont fermées à tout rôle ; seule la
+  validation d'un bloc (`security definer`, plan IA I13) les appelle, avec l'identifiant du bloc pour clé de rejeu.
+- **Preuves** : `tests/integration/test_ia_semaine_frigo.py` parcourt tout le JSON lu par Sam (aucun prénom de Léa,
+  aucune clé `kcal`, `goal`, `gauge`, `target` ni `first_name`, aucune case de Léa qui ne soit prévue), y compris la
+  semaine rendue par un bloc ; `tests/integration/test_surface.py` fixe les droits.
