@@ -15,7 +15,7 @@ import base64
 import hashlib
 import os
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from typing import Any
@@ -36,12 +36,10 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
 
-from popote_api.api import push_reglages, v1
+from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
 from popote_api.main import ROUTES_PUBLIQUES, create_app
-from popote_api.push.types import DEFINITIONS, TypeDePush
-from popote_api.push.types import Monde as MondeDePush
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -52,8 +50,6 @@ VAPID = {
 }
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 OBJECTIF_DE_MOI = 2150  # kcal par jour
-# Le registre livré n'a aucun monde réglable : la matrice en pose un, pour que les réglages aient un objet.
-REGISTRE_AVEC_LE_BUDGET = {TypeDePush.ESSAI: replace(DEFINITIONS[TypeDePush.ESSAI], monde=MondeDePush.BUDGET)}
 
 
 def _entetes(methode: str, cas: "Cas | None" = None, monde: "Monde | None" = None) -> dict[str, str]:
@@ -1507,23 +1503,50 @@ def _oubli_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.oubli) not in reponse.text
 
 
+def _budget_coupe(reglages: list[dict[str, Any]], cle: str) -> bool:
+    return not next(reglage["enabled"] for reglage in reglages if reglage[cle] == "budget")
+
+
 def _push_reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     # `moi` a coupé le Budget (fixture `monde`).
     assert reponse.status_code == 200
-    assert reponse.json() == {"items": [{"world": "budget", "enabled": False}]}
+    assert _budget_coupe(reponse.json()["items"], "world")
 
 
 def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # Réglages « de soi » : l'autre lit la valeur par défaut, jamais le choix de `moi`.
     assert reponse.status_code == 200
-    assert reponse.json() == {"items": [{"world": "budget", "enabled": True}]}
+    assert not _budget_coupe(reponse.json()["items"], "world")
 
 
 def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
     # Chacun règle le sien : la réponse ne dit que la valeur posée, jamais une personne.
     assert reponse.status_code == 200
-    assert reponse.json() == {"world": "budget", "enabled": True}
+    assert (reponse.json()["world"], reponse.json()["enabled"]) == ("budget", True)
     assert str(monde.moi.id) not in reponse.text
+
+
+def _notifications_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` a coupé le Budget et abonné la session `a_viser`, pas celle de la requête.
+    assert reponse.status_code == 200
+    assert _budget_coupe(reponse.json()["subjects"], "subject")
+    assert reponse.json()["devices"] == {
+        "activated": 1,
+        "this_device": {"subscribed": False, "subscription_id": None},
+    }
+
+
+def _notifications_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : ni le choix ni l'appareil de `moi`.
+    assert reponse.status_code == 200
+    assert not _budget_coupe(reponse.json()["subjects"], "subject")
+    assert reponse.json()["devices"]["activated"] == 0
+    assert str(monde.abonnement) not in reponse.text
+
+
+def _derniers_envois_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": []}
 
 
 def _signalement_envoye(monde: Monde, reponse: httpx.Response) -> None:
@@ -2312,6 +2335,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_reglage_pose,
         lambda _: {"enabled": True},
     ),
+    ("GET", "/api/v1/me/notification-settings"): Cas(
+        lambda _: "/api/v1/me/notification-settings",
+        _notifications_chez_moi,
+        _notifications_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/push-subscriptions/{id}/deliveries"): Cas(
+        lambda monde: f"/api/v1/me/push-subscriptions/{monde.abonnement}/deliveries",
+        _derniers_envois_chez_moi,
+        _push_abonnement_introuvable,
+    ),
     ("POST", "/api/v1/me/bug-reports"): Cas(
         lambda _: "/api/v1/me/bug-reports",
         _signalement_envoye,
@@ -2925,7 +2958,6 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
-    monkeypatch.setattr(push_reglages, "DEFINITIONS", REGISTRE_AVEC_LE_BUDGET)
     return client_de(app)
 
 
