@@ -630,8 +630,12 @@ async def appelle(app: FastAPI) -> httpx.Response:
         return await c.get("/essai")
 
 
-async def test_auth_indisponible_devient_un_503_sans_detail_d_auth(caplog: pytest.LogCaptureFixture) -> None:
+async def test_auth_indisponible_devient_un_503_sans_detail_d_auth(
+    caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     faute = ReponseAuthInattendue(500, "unexpected_failure", "Auth a refusé l'opération")
+    # L'identifiant tiré au hasard contient parfois « 500 » : le test le fixe pour ne pas en dépendre.
+    monkeypatch.setattr(errors, "uuid4", lambda: UUID("50050050-0500-4500-8500-500500500500"))
 
     with caplog.at_level(logging.WARNING):
         r = await appelle(app_qui_leve(faute))
@@ -639,7 +643,9 @@ async def test_auth_indisponible_devient_un_503_sans_detail_d_auth(caplog: pytes
     assert r.status_code == 503
     assert r.json()["code"] == "auth_indisponible"
     assert r.headers["cache-control"] == "no-store"
-    assert "500" not in r.text and "unexpected_failure" not in r.text
+    corps = r.json()
+    assert corps.pop("instance") == "50050050050045008500500500500500"
+    assert "500" not in json.dumps(corps) and "unexpected_failure" not in r.text
     assert "HTTP 500, code=unexpected_failure" in caplog.text
 
 

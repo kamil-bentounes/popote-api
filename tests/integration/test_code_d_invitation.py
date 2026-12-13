@@ -146,6 +146,7 @@ async def test_un_mail_qui_ne_part_pas_ne_change_ni_la_reponse_ni_le_code(cadre:
     assert len(cadre.codes_du_lien(lien.id)) == 1 and cadre.boite.codes == []
 
 
+@pytest.mark.serie("ouvre le coupe-circuit commun des mails")
 async def test_le_coupe_circuit_global_jette_le_mail_mais_pas_le_code(cadre: Cadre) -> None:
     cadre.fabrique.admin.execute(
         "insert into public.login_throttle (scope, key, window_start, attempts)"

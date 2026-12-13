@@ -1,0 +1,258 @@
+"""La liste de courses telle que l'écran la lit, et les gestes sur une ligne (spec Cuisiner § 9.2, § 13)."""
+
+from datetime import datetime
+from typing import Annotated, Final, Literal, Self
+from uuid import UUID
+
+from pydantic import AfterValidator, Field, model_validator
+
+from popote_api.errors import ProblemDetails
+from popote_api.schemas.base import Entree, Sortie
+
+Aisle = Literal[
+    "produce",
+    "butcher_fish",
+    "chilled",
+    "frozen",
+    "dry_savory",
+    "dry_sweet",
+    "drinks",
+    "cleaning",
+    "hygiene",
+    "other",
+]
+ListUnit = Literal["g", "cl", "piece"]
+LINE_KEY_PATTERN: Final = (
+    r"^(food:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|label:[a-z0-9-]{1,80})$"
+)
+# Au-delà, une faute de frappe : 100 kg, 100 l, mille pièces (les mêmes bornes en base, 0374).
+TAKEN_LIMITS: Final[dict[str, int]] = {"g": 100_000, "cl": 10_000, "piece": 1_000}
+ITEM_NAME_MAX_LENGTH: Final = 80
+
+
+class Quantity(Sortie):
+    amount: float
+    unit: ListUnit
+
+
+class SessionNeed(Sortie):
+    """Ce qu'une session demande de l'article, avant le placard."""
+
+    session_id: UUID
+    amount: float
+    unit: ListUnit
+
+
+class LineRecipe(Sortie):
+    recipe_id: UUID
+    title: str | None = Field(description="Le titre que la session a copié ; nul s'il ne l'a pas été.")
+
+
+class LinePurpose(Sortie):
+    recipes: list[LineRecipe] = Field(description="Les recettes des sessions qui demandent l'article.")
+    manual: bool = Field(description="Une ligne ajoutée à la main, ou gardée par « Je repasserai ».")
+
+
+class ShoppingLine(Sortie):
+    line_key: str = Field(
+        description="`food:<aliment>` ou `label:<nom>` : ce que vise un geste sur la ligne."
+    )
+    name: str
+    state: Literal["to_buy", "to_resume", "partly", "checked", "at_home"] = Field(
+        description="`partly` : prise, mais le besoin a monté depuis ; `to_buy` dit la différence."
+    )
+    to_buy: list[Quantity] = Field(description="Ce qui reste à acheter, en g, cl puis pièces ; vide : rien.")
+    taken: list[Quantity] | None = Field(
+        description="La quantité prise en cochant ; nulle sans coche qui compte."
+    )
+    at_home: list[Quantity] = Field(description="Ce que le placard couvre (« tu en as 300 g »).")
+    at_home_unknown: bool = Field(description="Un article du placard sans quantité comparable (« un pot »).")
+    checked_by: UUID | None = Field(description="La personne qui l'a cochée ; son nom est dans `checked_by`.")
+    needs: list[SessionNeed]
+    for_: LinePurpose = Field(alias="for", description="Pour quoi l'article est là.")
+    recurring: bool = Field(description="« Le remettre à chaque fois ».")
+    version: int = Field(
+        description='À rendre dans `If-Match: "v<version>"` pour un geste sur la ligne ; 0 : jamais écrite.'
+    )
+
+
+class AisleLines(Sortie):
+    aisle: Aisle
+    lines: list[ShoppingLine] = Field(description="Les lignes cochées en bas, puis par nom.")
+
+
+class Counts(Sortie):
+    done: int = Field(description="Les lignes cochées.")
+    total: int = Field(description="Les lignes des rayons, cochées comprises.")
+
+
+class CheckingPerson(Sortie):
+    name: str
+
+
+class LastAisleOfOther(Sortie):
+    """Où est l'autre : le rayon de la dernière ligne cochée par une autre personne que soi."""
+
+    person_id: UUID
+    aisle: Aisle
+    checked_at: datetime
+
+
+class ShoppingList(Sortie):
+    aisles: list[AisleLines] = Field(description="Dans l'ordre du magasin ; un rayon vide n'y est pas.")
+    at_home: list[ShoppingLine] = Field(
+        description="« Déjà chez toi » : ce que le placard couvre entièrement."
+    )
+    counts: Counts
+    estimate_cents: int | None = Field(
+        description="Ce que coûteront les articles à acheter, d'après les derniers prix du foyer (moins de "
+        "12 mois) ; nulle dès qu'un article alimentaire n'a pas de prix."
+    )
+    checked_by: dict[UUID, CheckingPerson] = Field(
+        description="Le nom de chaque personne qui a coché une ligne."
+    )
+    last_aisle_of_other: LastAisleOfOther | None
+
+
+class TakenQuantity(Entree):
+    amount: float = Field(gt=0, strict=True, allow_inf_nan=False)
+    unit: ListUnit
+
+    @model_validator(mode="after")
+    def _within_limit(self) -> Self:
+        if self.amount > TAKEN_LIMITS[self.unit]:
+            msg = f"Au plus {TAKEN_LIMITS[self.unit]} {self.unit}."
+            raise ValueError(msg)
+        return self
+
+
+class TakenChange(Entree):
+    taken: list[TakenQuantity] = Field(
+        min_length=1,
+        max_length=2,
+        description="Ce que la personne a pris, tel qu'elle l'avait sous les yeux : une ou deux quantités "
+        "d'unités distinctes (« Courgettes 300 g + 2 »). Au plus 100 000 g, 10 000 cl, 1 000 pièces.",
+    )
+
+    @model_validator(mode="after")
+    def _distinct_units(self) -> Self:
+        if len({quantity.unit for quantity in self.taken}) < len(self.taken):
+            msg = "Une unité par quantité."
+            raise ValueError(msg)
+        return self
+
+
+def _list_name(name: str) -> str:
+    """Le nom tel que la base le range : espaces resserrés (les blancs de son `\\s`), de 1 à 80 caractères."""
+    squeezed = " ".join(name.split())
+    if not 1 <= len(squeezed) <= ITEM_NAME_MAX_LENGTH:
+        msg = f"De 1 à {ITEM_NAME_MAX_LENGTH} caractères, espaces resserrés."
+        raise ValueError(msg)
+    # Un NUL ou un substitut isolé ferait lever le pilote de la base : un 500 au lieu d'un refus.
+    if any(char == "\x00" or "\ud800" <= char <= "\udfff" for char in squeezed):
+        msg = "Nom illisible."
+        raise ValueError(msg)
+    return squeezed
+
+
+class NewItem(Entree):
+    id: UUID = Field(
+        description="L'identifiant du geste, choisi par l'écran : renvoyé, il n'ajoute rien de plus."
+    )
+    name: Annotated[str, AfterValidator(_list_name)] = Field(
+        description="Le nom dit, gardé tel quel une fois ses espaces resserrés : de 1 à 80 caractères."
+    )
+    quantity: TakenQuantity | None = Field(
+        default=None, description="Sans quantité dite, la ligne n'en porte pas (« du sopalin »)."
+    )
+
+
+class AddedLine(Sortie):
+    outcome: Literal["added", "already_on_list"] = Field(
+        description="`already_on_list` : l'article était déjà à acheter, sous ce nom ou un autre qui donne "
+        "la même ligne (« sopalin » et « Essuie-tout ») ; rien n'a changé."
+    )
+    line_key: str = Field(description="La ligne de l'article : `label:<nom sans accent ni ponctuation>`.")
+    version: int
+
+
+class AisleChange(Entree):
+    aisle: Aisle
+
+
+class CheckedLine(Sortie):
+    outcome: Literal["checked", "already_done"] = Field(
+        description="`already_done` : la ligne l'était déjà, de la même quantité ; rien n'a changé."
+    )
+    ready_sessions: list[UUID] = Field(
+        description="Les sessions que ce cochage a rendues prêtes : tout ce qu'elles demandent est là."
+    )
+    shopping_list: ShoppingList
+
+
+class UncheckedLine(Sortie):
+    outcome: Literal["unchecked", "already_done"] = Field(
+        description="`already_done` : la ligne n'était pas cochée ; rien n'a changé."
+    )
+    removed: list[Quantity] = Field(
+        description="Ce qui est sorti du placard, par unité de la quantité prise."
+    )
+    kept: list[Quantity] = Field(
+        description="Ce que le placard n'avait plus (déjà utilisé), par unité de la quantité prise : rien "
+        "n'en sort. L'entretien et l'hygiène, jamais entrés au placard, n'ont ni l'un ni l'autre."
+    )
+    shopping_list: ShoppingList
+
+
+class MovedLine(Sortie):
+    outcome: Literal["moved", "already_done"] = Field(
+        description="`already_done` : la ligne était déjà dans ce rayon ; rien n'a changé."
+    )
+    shopping_list: ShoppingList
+
+
+class StaleLine(ProblemDetails, Sortie):
+    """Le `409` d'un geste refusé sur une ligne (`ligne_changee`, `pas_a_la_main`), la liste à jour dans
+    `shopping_list`.
+    """
+
+    shopping_list: ShoppingList
+
+
+class RecipeToRemove(Sortie):
+    session_id: UUID
+    recipe_id: UUID
+    title: str | None = Field(description="Le titre que la session a copié ; nul s'il ne l'a pas été.")
+
+
+Removal = Literal["removed", "already_done", "remove_recipe"]
+
+
+class RemovedLine(Sortie):
+    outcome: Removal = Field(
+        description="`already_done` : la ligne n'était plus sur la liste ; `remove_recipe` : des recettes du "
+        "menu demandent l'article, c'est elles qu'il faut retirer ; rien n'a changé dans ces deux cas."
+    )
+    recipes: list[RecipeToRemove] = Field(
+        description="Pour `remove_recipe`, les recettes qui demandent l'article ; vide sinon."
+    )
+    shopping_list: ShoppingList
+
+
+class RecurringChange(Entree):
+    recurring: bool = Field(strict=True, description="« Le remettre à chaque fois » posé ou enlevé.")
+
+
+class RecurringLine(Sortie):
+    outcome: Literal["set", "already_done"] = Field(
+        description="`already_done` : la ligne l'était déjà, ou ne l'était pas ; rien n'a changé."
+    )
+    shopping_list: ShoppingList
+
+
+class AtHomeOut(Sortie):
+    outcome: Literal["taken_out", "already_done"] = Field(
+        description="`already_done` : le placard n'avait déjà plus l'article ; rien n'a changé."
+    )
+    line_key: str
+    version: int = Field(description="La version de la ligne, que le geste n'écrit pas.")

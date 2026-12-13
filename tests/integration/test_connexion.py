@@ -810,6 +810,7 @@ async def test_un_journal_qui_leve_ne_change_ni_la_reponse_ni_l_essai_compte(
     assert "DivisionByZero" in caplog.text and faux not in caplog.text and email not in caplog.text
 
 
+@pytest.mark.serie("pose un déclencheur sur login_session")
 async def test_une_erreur_de_la_base_rend_503_et_laisse_le_code_valable(banc: Banc) -> None:
     """Leçon 3 : un déclencheur lève sur `login_session` : `503` réessayable, code intact, aucun cookie."""
     personne, email = banc.personne()
