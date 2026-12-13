@@ -19,6 +19,9 @@
    `langchain*` (plan 0.5 IA) : le reste du code ne voit que le protocole `Modele`.
 9. Le jeton de déploiement Cloudflare n'est jamais lu à l'exécution : ni le code, ni l'image, ni les
    workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
+10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
+   (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
+11. Les signalements de bug ne vont jamais au modèle (I-A8) : aucun fichier de `ia/` ne nomme `bug_report`.
 """
 
 import ast
@@ -36,15 +39,21 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/suppressions.py",
     # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
     "security/departs.py",
+    # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
+    "security/lectures.py",
 }
-# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe.
+# Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
+# la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
 APPELANTS_DE_LA_CONNEXION: set[str] = {
+    "infra/push_file.py",
     "security/connexion.py",
     "security/acceptation_invitation.py",
     "security/code_de_connexion.py",
     "security/invitations.py",
     "security/connexion_par_cle.py",
     "security/reauth_preuves.py",
+    # La demande de nouveau lien est publique : `demande_un_renouvellement` est réservée à `popote_api`.
+    "security/renouvellement_de_lien.py",
     # Prend les mails dus de la file d'envoi : `prend_les_mails` est la seule fonction qui rend une adresse.
     "infra/file_d_envoi.py",
     # Réserver, lire les secrets et ranger une lecture : des fonctions réservées à `popote_api` ; la banque
@@ -56,6 +65,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
+    # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
+    "infra/plan_worker.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -876,6 +888,84 @@ def test_le_jeton_de_deploiement_cloudflare_n_est_jamais_nomme_a_l_execution() -
     assert fichiers_qui_nomment_le_jeton_de_deploiement() == []
 
 
+# ── 10. L'horloge de Semaine et Frigo (plan Semaine et Frigo, règles d'exécution) ──
+
+# Les migrations du plan : leurs fonctions lisent `public.maintenant()` (ou `p_now` pour un helper), que
+# les tests règlent ; jamais l'heure du début de la transaction (la fenêtre d'annulation de 30 s en
+# dépend), ni une autre horloge que les tests ne règlent pas.
+TRANCHE_SEMAINE_ET_FRIGO = range(270, 290)
+UNE_AUTRE_HORLOGE = re.compile(
+    r"\b(?:now|transaction_timestamp|statement_timestamp|clock_timestamp)\s*\("
+    r"|\b(?:current_date|current_time|current_timestamp|localtime|localtimestamp)\b",
+    re.IGNORECASE,
+)
+
+
+def migrations_semaine_et_frigo() -> list[Path]:
+    return [c for c in sorted(MIGRATIONS.glob("*.sql")) if int(c.name[:4]) in TRANCHE_SEMAINE_ET_FRIGO]
+
+
+def lit_une_autre_horloge(source: str) -> bool:
+    return any(UNE_AUTRE_HORLOGE.search(texte) for texte in fonctions_sql([source]).values())
+
+
+def test_les_fonctions_de_semaine_et_frigo_ne_lisent_que_l_horloge_de_popote() -> None:
+    chemins = migrations_semaine_et_frigo()
+    assert chemins, "aucune migration de la tranche : le contrôle passerait à vide"
+    assert [c.name for c in chemins if lit_une_autre_horloge(c.read_text())] == []
+
+
+@pytest.mark.parametrize(
+    "horloge", ["now()", "pg_catalog.now ()", "current_date", "CURRENT_TIMESTAMP", "clock_timestamp()"]
+)
+def test_le_controle_attrape_une_autre_horloge(horloge: str) -> None:
+    assert lit_une_autre_horloge(
+        f"create function private.f() returns date language sql as $$ select {horloge} $$;"
+    )
+
+
+def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
+    source = (
+        "create function private.f(p_now timestamptz) returns date language sql as $$\n"
+        "  select public.aujourdhui(), public.maintenant(), p_now, private.jour_de_paris(p_now)\n"
+        "$$;"
+    )
+    assert not lit_une_autre_horloge(source)
+
+
+# D17 : un repas de la semaine passe à `private.fin_du_repas` (15 h, minuit) ; les 12 h et 19 h de
+# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`, d'une seule façon.
+DATE_EATEN_AT = re.compile(r"\bv_eaten_at\s*:=\s*least\(private\.moment_du_repas\(p_day, p_meal\), v_now\);")
+
+
+def passe_un_repas_a_12_h_ou_19_h(source: str) -> bool:
+    return "moment_du_repas" in DATE_EATEN_AT.sub("", source)
+
+
+def test_les_migrations_de_semaine_et_frigo_ne_passent_pas_un_repas_a_12_h_ou_19_h() -> None:
+    assert [
+        c.name for c in migrations_semaine_et_frigo() if passe_un_repas_a_12_h_ou_19_h(c.read_text())
+    ] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "attrape"),
+    [
+        ("v_eaten_at := least(private.moment_du_repas(p_day, p_meal), v_now);", False),
+        ("if private.moment_du_repas(p_day, p_meal) <= v_now then", True),
+        (
+            "v_eaten_at := least(private.moment_du_repas(p_day, p_meal), v_now);\n"
+            "v_fin := private.moment_du_repas(p_day, p_meal);",
+            True,
+        ),
+    ],
+)
+def test_le_controle_ne_laisse_passer_les_12_h_et_19_h_que_pour_dater_eaten_at(
+    source: str, attrape: bool
+) -> None:
+    assert passe_un_repas_a_12_h_ou_19_h(source) == attrape
+
+
 # ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
 
 # Chaque pile ajoute ses types au journal. Sur l'essai et en prod, une migration de numéro plus petit peut
@@ -906,3 +996,32 @@ def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
         "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
     )
     assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
+
+
+# ── 11. Les signalements ne vont jamais au modèle (plan Foyer et réglages, I-A8) ──
+
+# Un texte de signalement est écrit par n'importe qui : lu par un modèle, il deviendrait une consigne. Le
+# pendant en base (aucune fonction `ia_*` ne cite la table) est dans `tests/integration/test_signalements.py`.
+NOMME_LES_SIGNALEMENTS = re.compile(r"bug_report", re.IGNORECASE)
+
+
+def nomment_les_signalements(sources: dict[str, str]) -> list[str]:
+    return sorted(nom for nom, source in sources.items() if NOMME_LES_SIGNALEMENTS.search(source))
+
+
+def test_aucun_fichier_de_l_ia_ne_nomme_les_signalements() -> None:
+    fichiers = [c for c in (SRC / "ia").rglob("*") if c.is_file() and "__pycache__" not in c.parts]
+    assert fichiers, "aucun fichier sous ia/ : le contrôle passerait à vide"
+    assert nomment_les_signalements({str(c.relative_to(SRC)): c.read_text() for c in fichiers}) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from popote_api.domain.bug_reports import lis",
+        'requete = "select text from public.bug_report"',
+        "table: public.BUG_REPORT_MESSAGE",
+    ],
+)
+def test_le_controle_attrape_un_fichier_qui_nomme_les_signalements(source: str) -> None:
+    assert nomment_les_signalements({"ia/x.py": source, "ia/y.py": "import json"}) == ["ia/x.py"]

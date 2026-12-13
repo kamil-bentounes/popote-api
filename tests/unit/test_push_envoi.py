@@ -4,18 +4,17 @@ import asyncio
 import base64
 import json
 import logging
-import os
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from typing import Any
 
-import http_ece
 import httpx
 import pytest
+from _abonne import Abonne
 from _vapid import paire_vapid
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from faux_service_push import FauxService
@@ -32,31 +31,8 @@ ORIGINE = "https://notre-popote.fr"
 PRIVEE, PUBLIQUE = paire_vapid()
 
 
-def b64(octets: bytes) -> str:
-    return base64.urlsafe_b64encode(octets).decode().rstrip("=")
-
-
 def decode(texte: str) -> bytes:
     return base64.urlsafe_b64decode(texte + "=" * (-len(texte) % 4))
-
-
-class Abonne:
-    """Un navigateur de test : sa clé, son secret d'authentification, ce qu'il remet au serveur."""
-
-    def __init__(self) -> None:
-        self.cle = ec.generate_private_key(ec.SECP256R1())
-        point = self.cle.public_key().public_bytes(
-            serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint
-        )
-        self.p256dh = b64(point)
-        self.secret = os.urandom(16)
-        self.auth = b64(self.secret)
-
-    def dechiffre(self, corps: bytes) -> bytes:
-        clair: bytes = http_ece.decrypt(
-            corps, private_key=self.cle, auth_secret=self.secret, version="aes128gcm"
-        )
-        return clair
 
 
 @pytest.fixture

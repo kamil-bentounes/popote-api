@@ -30,12 +30,29 @@ class FauxService:
     goutte_a_goutte_s: float | None = None
     redirige_vers: "FauxService | None" = None
     requetes: list[Requete] = field(default_factory=list)
+    # Le plus grand nombre de requêtes traitées en même temps depuis le départ.
+    simultanees_max: int = 0
+    # Les requêtes reçues dont la réponse n'est pas encore partie.
+    en_cours: int = 0
 
     def __post_init__(self) -> None:
         service = self
+        verrou = threading.Lock()
 
         class Gestionnaire(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
+                with verrou:
+                    service.en_cours += 1
+                    service.simultanees_max = max(service.simultanees_max, service.en_cours)
+                try:
+                    self._recoit()
+                finally:
+                    # Décomptée avant la réponse : le client n'envoie la suivante qu'après l'avoir reçue.
+                    with verrou:
+                        service.en_cours -= 1
+                self._repond()
+
+            def _recoit(self) -> None:
                 longueur = int(self.headers.get("Content-Length", "0"))
                 corps = self.rfile.read(longueur)
                 service.requetes.append(
@@ -43,6 +60,8 @@ class FauxService:
                 )
                 if service.dort_s:
                     time.sleep(service.dort_s)
+
+            def _repond(self) -> None:
                 if service.redirige_vers is not None:
                     self.send_response(302)
                     self.send_header("Location", service.redirige_vers.adresse("/vers/ailleurs/abcdefgh"))
