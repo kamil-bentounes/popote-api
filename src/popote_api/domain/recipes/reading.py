@@ -1,0 +1,313 @@
+"""Une recette lue dans un texte, une dictée ou une page (spec Cuisiner § 8.2) : pur.
+
+Le modèle ne recopie pas la recette, il la désigne : le texte part découpé en segments numérotés, et il
+rend le numéro du segment de chaque ingrédient avec ses mots, et les segments de chaque étape. Le serveur ne
+garde qu'un ingrédient dont les mots sont dans son segment, à des frontières de mots, et prend les étapes dans
+la source : un modèle qui obéit à une consigne cachée dans la page n'y ajoute ni « 1 kg de caviar », ni une
+quantité, ni une étape (critère 6). Une page qui publie sa recette (JSON-LD) se lit sans modèle.
+
+Quantités, unités, aliments, durées et appareils se lisent ensuite ici, comme pour une recette écrite à la
+main (`ingredient_line`, `food_recognition`, `step_reading`) : le modèle n'en décide rien. Un mot que le foyer
+a déjà rattaché à un aliment passe avant le référentiel : une ligne apprise n'est jamais redemandée.
+"""
+
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+from typing import Final
+
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin, rounded_minutes
+from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, Recognition, recognize
+from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+from popote_api.domain.recipes.plausibility import MINIMUM_COOKING_MINUTES, CookedFood
+from popote_api.domain.recipes.questions import ServingsOrigin
+from popote_api.domain.recipes.step_reading import StepReader
+from popote_api.domain.recipes.web_page import WebRecipe
+
+# Au-delà, une ligne collée est un paragraphe : ses phrases sont des segments, pour qu'une étape ou un
+# ingrédient puisse en être un.
+SEGMENT_MAX: Final = 300
+_SENTENCE_END: Final = re.compile(r"(?<=[.!?;])\s+")
+_CONTROL: Final = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+_SPACES: Final = re.compile(r"\s+")
+_APOSTROPHES: Final = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
+
+# Une étape sur l'un d'eux peut laisser cru ce qu'elle cuit ; un blender ou un batteur ne cuit rien.
+_HEATING: Final = frozenset({"four", "plaques", "micro_ondes", "air_fryer", "autocuiseur", "robot_cuiseur"})
+
+_NUMBERS_IN_WORDS: Final = {
+    1: "une?",
+    2: "deux",
+    3: "trois",
+    4: "quatre",
+    5: "cinq",
+    6: "six",
+    7: "sept",
+    8: "huit",
+    9: "neuf",
+    10: "dix",
+    11: "onze",
+    12: "douze",
+    13: "treize",
+    14: "quatorze",
+    15: "quinze",
+    16: "seize",
+    17: "dix[- ]sept",
+    18: "dix[- ]huit",
+    19: "dix[- ]neuf",
+    20: "vingt",
+}
+# Ce qu'une étape cuit, pour la garde « pas assez cuit » ; lu sur des mots pliés (sans accents).
+_COOKED_WORDS: Final = (
+    (CookedFood.POULTRY, r"poulet|volaille|dinde|canard|pintade|chapon"),
+    (CookedFood.PORK, r"porc|lardons?|saucisses?|chipolatas?|echine"),
+    (CookedFood.GROUND_MEAT, r"hachee?s?|boulettes?"),
+    (
+        CookedFood.FISH,
+        r"poissons?|saumon|cabillaud|thon|colin|merlu|truite|lieu|dorade|sardines?|maquereaux?",
+    ),
+    (CookedFood.EGG, r"oeufs?"),
+)
+_COOKS: Final = tuple(
+    (food, re.compile(rf"\b(?:{words})\b"))
+    for food, words in sorted(_COOKED_WORDS, key=lambda entry: -MINIMUM_COOKING_MINUTES[entry[0]])
+)
+
+
+class Failure(StrEnum):
+    ILLEGIBLE = "illegible"
+    TOO_LARGE = "too_large"
+
+
+@dataclass(frozen=True, slots=True)
+class Excerpt:
+    segment: int  # à partir de 1
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class StepRange:
+    first: int
+    last: int
+
+
+@dataclass(frozen=True, slots=True)
+class Pointers:
+    """Ce que le modèle désigne, ses prénoms déjà rendus."""
+
+    title: str | None
+    servings: int | None
+    servings_segment: int | None
+    ingredients: tuple[Excerpt, ...]
+    steps: tuple[StepRange, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Written:
+    """Ce que la source écrit : le titre, les parts, le texte de chaque ingrédient et de chaque étape."""
+
+    title: str | None
+    servings: int | None
+    servings_written: bool
+    lines: tuple[str, ...]
+    steps: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReadLine:
+    text: str
+    quantity: Decimal | None
+    unit: str | None
+    name: str | None
+    recognition: Recognition | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReadRecipeStep:
+    text: str
+    nature: StepNature | None
+    minutes: int | None
+    time_origin: TimeOrigin | None
+    appliance: str | None  # un code de `appliance_catalog`
+    temperature_c: int | None
+    cooks: CookedFood | None
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    title: str | None
+    servings: int | None
+    servings_origin: ServingsOrigin
+    lines: tuple[ReadLine, ...]
+    steps: tuple[ReadRecipeStep, ...]
+
+
+def segments(text: str) -> tuple[str, ...]:
+    """Les lignes non vides du texte, une ligne trop longue coupée en phrases."""
+    found: list[str] = []
+    for line in unicodedata.normalize("NFKC", text).splitlines():
+        cleaned = _clean(line)
+        if len(cleaned) > SEGMENT_MAX:
+            found.extend(sentence for sentence in _SENTENCE_END.split(cleaned) if sentence)
+        elif cleaned:
+            found.append(cleaned)
+    return tuple(found)
+
+
+def written_by_pointers(source: Sequence[str], pointers: Pointers) -> Written:
+    """Ce que les pointeurs désignent dans la source ; un pointeur qui n'y mène pas ne donne rien."""
+    lines = tuple(
+        excerpt
+        for excerpt, segment in ((_clean(pointer.text), pointer.segment) for pointer in pointers.ingredients)
+        if excerpt and _contains(_segment(source, segment), excerpt)
+    )
+    return Written(
+        title=_clean(pointers.title or "") or None,
+        servings=pointers.servings,
+        servings_written=pointers.servings is not None
+        and _writes_number(_segment(source, pointers.servings_segment), pointers.servings),
+        lines=lines,
+        steps=_steps(source, pointers.steps),
+    )
+
+
+def written_by_web_recipe(recipe: WebRecipe) -> Written:
+    return Written(
+        title=_clean(recipe.title or "") or None,
+        servings=recipe.servings,
+        servings_written=recipe.servings is not None,
+        lines=_cleaned_all(recipe.ingredients),
+        steps=_cleaned_all(recipe.steps),
+    )
+
+
+def written_by_model(title: str, servings: int, lines: Iterable[str], steps: Iterable[str]) -> Written:
+    """Une recette que le modèle écrit lui-même (une invention), pour les parts qu'on lui a demandées."""
+    return Written(
+        title=_clean(title) or None,
+        servings=servings,
+        servings_written=True,
+        lines=_cleaned_all(lines),
+        steps=_cleaned_all(steps),
+    )
+
+
+def ingredient_names(written: Written) -> tuple[str, ...]:
+    """Le nom de chaque ligne, tel que le foyer a pu l'apprendre."""
+    return tuple(name for name in (read_line(text).name for text in written.lines) if name)
+
+
+def read_recipe(
+    written: Written, foods: FoodIndex, steps: StepReader, learned: Mapping[str, Candidate]
+) -> Reading | Failure:
+    """Les quantités, les aliments et les durées de ce que la source écrit ; rien de lisible : illisible.
+
+    `learned` : l'aliment que le foyer a choisi pour un nom de ligne (`ingredient_names`).
+    """
+    lines = tuple(
+        line for line in (_line(text, foods, learned) for text in written.lines) if line is not None
+    )
+    read_steps = tuple(step for step in (_step(text, steps) for text in written.steps) if step is not None)
+    if not lines and not read_steps:
+        return Failure.ILLEGIBLE
+    return Reading(
+        title=written.title,
+        servings=written.servings,
+        servings_origin=ServingsOrigin.WRITTEN if written.servings_written else ServingsOrigin.ASSUMED,
+        lines=lines,
+        steps=read_steps,
+    )
+
+
+def _clean(text: str) -> str:
+    return _SPACES.sub(" ", _CONTROL.sub(" ", text)).strip()
+
+
+def _cleaned_all(texts: Iterable[str]) -> tuple[str, ...]:
+    return tuple(cleaned for cleaned in map(_clean, texts) if cleaned)
+
+
+def _segment(source: Sequence[str], number: int | None) -> str:
+    return source[number - 1] if number is not None and 1 <= number <= len(source) else ""
+
+
+def _comparable(text: str) -> str:
+    return _SPACES.sub(" ", unicodedata.normalize("NFKC", text).translate(_APOSTROPHES).casefold()).strip()
+
+
+def _contains(segment: str, excerpt: str) -> bool:
+    words = re.escape(_comparable(excerpt))
+    return re.search(rf"(?<!\w){words}(?!\w)", _comparable(segment)) is not None
+
+
+def _writes_number(segment: str, number: int) -> bool:
+    folded = _unaccented(segment.casefold())
+    in_words = _NUMBERS_IN_WORDS.get(number)
+    return re.search(rf"(?<!\d){number}(?!\d)", folded) is not None or (
+        in_words is not None and re.search(rf"\b(?:{in_words})\b", folded) is not None
+    )
+
+
+def _steps(source: Sequence[str], ranges: Iterable[StepRange]) -> tuple[str, ...]:
+    """Chaque étape suit la précédente : une étape à l'envers, hors de la source ou qui reprend un segment
+    déjà pris ne donne rien."""
+    found: list[str] = []
+    taken = 0
+    for step in ranges:
+        if taken < step.first <= step.last <= len(source):
+            found.append(" ".join(source[step.first - 1 : step.last]))
+            taken = step.last
+    return tuple(found)
+
+
+def _line(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> ReadLine | None:
+    parsed = read_line(text)
+    if parsed.shape is LineShape.SECTION:
+        return None
+    return ReadLine(
+        text=text,
+        quantity=parsed.quantity,
+        unit=parsed.unit,
+        name=parsed.name or None,
+        recognition=_recognition(parsed.name, foods, learned),
+    )
+
+
+def _recognition(name: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> Recognition | None:
+    if not name:
+        return None
+    if (chosen := learned.get(name)) is not None:
+        return Recognition((chosen,))
+    return recognize(name, foods)
+
+
+def _step(text: str, reader: StepReader) -> ReadRecipeStep | None:
+    read = reader.read(text)
+    if not read.is_action:
+        return None
+    return ReadRecipeStep(
+        text=text,
+        nature=read.nature,
+        minutes=None if read.minutes is None else rounded_minutes(read.minutes),
+        time_origin=read.time_origin,
+        appliance=read.appliance,
+        temperature_c=read.temperature_c,
+        cooks=_cooks(text) if read.appliance in _HEATING else None,
+    )
+
+
+def _cooks(text: str) -> CookedFood | None:
+    """Le plus exigeant de ce que l'étape nomme : du poulet dans un steak haché se cuit comme du poulet."""
+    folded = _unaccented(text.casefold())
+    return next((food for food, pattern in _COOKS if pattern.search(folded)), None)
+
+
+def _unaccented(text: str) -> str:
+    return "".join(
+        character
+        for character in unicodedata.normalize("NFD", text.replace("œ", "oe"))
+        if not unicodedata.combining(character)
+    )

@@ -523,7 +523,7 @@ repas avant la validation.
 `ia/graphes/declarer_charges.py` (I20) remplit le brouillon du Budget en conversation, thème par thème ; rien
 ne s'y pose avant la validation d'un bloc `charges`.
 
-- **Le brouillon fait foi** : `ia_lit_le_brouillon()`, sous la session de la personne, à chaque tour ; jamais
+- **Le brouillon fait foi** : `budget_lit_brouillon()`, sous la session de la personne, à chaque tour ; jamais
   l'historique, qui ne garde que 12 messages. Hors brouillon (aucun budget, posé, en pause), un texte fixe et
   le bouton du Budget, sans modèle. L'état du fil (`charges`) ne garde que ce que le brouillon ne sait pas :
   le thème demandé, les thèmes où il n'y a rien, les lignes dites mais pas encore validées, le bloc qui les
@@ -1164,8 +1164,11 @@ psql "$DSN" -Atc "select json_build_object('id', r.id, 'titre', r.title, 'ingred
   (`moi`, `foyer`, `autre`, `systeme`) ; une projection ouverte, dont un sérialiseur réécrit les valeurs, ou
   qui déclare un UUID, un `dict` ou un modèle libre ne se définit pas. Les identifiants partent sous un alias
   de tour (`r1`, `r2`…), le contenu d'autrui dans un bloc `<donnee origine="…">` où chaque chevron devient `‹`
-  (après NFKC, tronqué à 2000 caractères), les prénoms des membres sous un marqueur `⟦n1⟧` que le serveur
-  remet dans la réponse (un marqueur déjà écrit devient `[n1]`, et `⟦autre⟧`, `[autre]`). Puis
+  (après NFKC, tronqué à 2000 caractères, sauf pour un nœud qui borne son entrée lui-même), les prénoms des
+  membres sous un marqueur `⟦n1⟧` que le serveur remet dans la réponse (un marqueur déjà écrit devient
+  `[n1]`, et `⟦autre⟧`, `[autre]`). Une page ou un texte collé y part avec ses adresses e-mail et ses
+  identifiants remplacés par `[contact masqué]` (`redact_contacts`) : sinon le garde refuserait toute la
+  lecture. Puis
   `GuardedClient`, le seul client que tient le routeur, relit tout l'appel (consignes, messages, outils, leurs
   résultats et le schéma de réponse) et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y
   trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,

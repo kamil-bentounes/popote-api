@@ -76,6 +76,10 @@ ECRITURES_DE_BLOC = {
 }
 # La lecture de l'écran du point (C9) n'est pas un outil : `budget_lit_postes` l'enveloppe.
 LECTURES_D_ECRAN = {"public.budget_lit_le_point(date)"}
+# Le brouillon que la branche `declarer_charges` relit à chaque tour (0470, I20) n'est pas un outil : sous la
+# RLS du Budget (`security invoker`), ses droits sont dans `tests/db/ia-charges.test.ts`.
+LECTURES_DE_L_ASSISTANT = {"public.budget_lit_brouillon()"}
+TOUTES_LES_LECTURES = LECTURES | LECTURES_D_ECRAN | LECTURES_DE_L_ASSISTANT
 
 
 def a_dire(duo: Foyers, centimes: int, libelle: str, *, titulaire: UUID | None = None) -> UUID:
@@ -525,6 +529,6 @@ def test_aucune_lecture_du_budget_n_echappe_a_la_liste(duo: Foyers) -> None:
         " where n.nspname = 'public' and p.proname like 'budget\\_lit\\_%'"
     ).fetchall()
     attendues = duo.admin.execute(
-        "select to_regprocedure(s)::text from unnest(%s::text[]) as s", (sorted(LECTURES | LECTURES_D_ECRAN),)
+        "select to_regprocedure(s)::text from unnest(%s::text[]) as s", (sorted(TOUTES_LES_LECTURES),)
     ).fetchall()
     assert sorted(lues) == sorted(attendues)

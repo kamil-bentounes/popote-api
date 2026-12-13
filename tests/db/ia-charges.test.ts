@@ -1,6 +1,6 @@
 /**
- * Déclarer ses charges à l'assistant (migration 0470) : `public.ia_lit_le_brouillon` relit le Budget sous la session de
- * la personne ; un bloc `charges` validé pose chaque ligne par `public.budget_pose_une_charge`, toutes ou aucune, le
+ * Déclarer ses charges à l'assistant (migration 0470) : `public.budget_lit_brouillon` relit le Budget sous la session
+ * de la personne ; un bloc `charges` validé pose chaque ligne par `public.budget_pose_une_charge`, toutes ou aucune, le
  * verrou Budget du foyer pris avant le fil.
  *
  * Chaque scénario joue dans une transaction annulée, le mardi 4 mars 2030 à 19 h 30 de Paris : la pile locale sert à
@@ -103,7 +103,7 @@ const valide = (p: string, fil: string, bloc: string, { action = 'valider', clie
     [fil, bloc, action, AUJOURDHUI, 'diner'], client)
 
 const brouillon = (p: string, client = admin): Promise<Record<string, unknown>> =>
-  enTantQue(p, 'select public.ia_lit_le_brouillon() as r', [], client)
+  enTantQue(p, 'select public.budget_lit_brouillon() as r', [], client)
 
 const charges = async (f: string, client = admin): Promise<Ligne[]> =>
   (await client.query(
@@ -146,7 +146,7 @@ afterAll(async () => {
 describe('les droits', () => {
   it('`authenticated` seul lit le brouillon et valide ; la pose des lignes n’est à aucun rôle', async () => {
     const fonctions: [string, string[]][] = [
-      ['public.ia_lit_le_brouillon()', ['authenticated']],
+      ['public.budget_lit_brouillon()', ['authenticated']],
       ['public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)', ['authenticated']],
       ['private.ia_pose_les_charges(uuid, jsonb)', []],
       ['private.ia_charge_de_la_ligne(uuid, bigint)', []],

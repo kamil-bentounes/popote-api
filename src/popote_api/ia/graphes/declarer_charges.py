@@ -1,8 +1,9 @@
 """La branche `declarer_charges` du fil : les charges du foyer dites en conversation, thème par thème (plan
 0.5 IA, I20).
 
-La progression vit à deux endroits. Le brouillon du Budget, relu à chaque tour (`ia_lit_le_brouillon`), dit ce
-qui est posé et fait foi ; jamais l'historique, qui ne garde que douze messages. L'état du fil
+La progression vit à deux endroits. Le brouillon du Budget, relu à chaque tour (`budget_lit_brouillon`), dit
+ce qui est posé et fait foi ; jamais l'historique, qui ne garde que douze messages. Ses montants ne servent
+qu'à reconnaître une charge déjà posée : ils ne partent jamais chez le modèle. L'état du fil
 (`ChargesProgress`) ne garde que ce que la base ne sait pas : le thème demandé, ceux où la personne n'a rien,
 les lignes dites et pas encore posées, et si les oublis ont été rappelés.
 
@@ -59,7 +60,7 @@ from popote_api.schemas.valeurs import sans_controle
 
 PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "declarer_charges" / "ranger.v1.md"
 BUDGET_SCREEN: Final = "/budget"
-READ_DRAFT: Final = "select public.ia_lit_le_brouillon() as brouillon"
+READ_DRAFT: Final = "select public.budget_lit_brouillon() as brouillon"
 
 NOT_STARTED: Final = (
     "Ton budget n'est pas encore commencé : commence-le dans le Budget, puis dis-moi tes charges."
@@ -107,7 +108,7 @@ class DraftCharge(BaseModel):
 
 
 class Draft(BaseModel):
-    """`public.ia_lit_le_brouillon()` : l'état du plan (nul sans plan) et les charges que la personne voit."""
+    """`public.budget_lit_brouillon()` : l'état du plan (nul sans plan), les charges que la personne voit."""
 
     state: Literal["drafting", "posed", "paused"] | None = Field(alias="etat")
     charges: list[DraftCharge]

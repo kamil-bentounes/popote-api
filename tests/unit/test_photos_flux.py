@@ -324,12 +324,14 @@ def app_with_reading_route() -> tuple[FastAPI, list[int]]:
     app = create_app(reglages("local"))
     reached: list[int] = []
 
-    @app.post(PATH)
     async def reading(request: Request) -> dict[str, int]:
         reached.append(1)
         result = await read_photo_form(request, TEXT_FIELDS)
         return {"photos": len(result.photos)}
 
+    # Devant la vraie lecture, qui exige une session : seule la pile des photos est sous test ici.
+    app.router.add_api_route(PATH, reading, methods=["POST"])
+    app.router.routes.insert(0, app.router.routes.pop())
     return app, reached
 
 

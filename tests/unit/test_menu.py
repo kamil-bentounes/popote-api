@@ -29,6 +29,7 @@ from popote_api.domain.menu import (
     WithStock,
     change_recipe,
     rank_menus,
+    resize_recipe,
 )
 
 TODAY = date(2026, 11, 20)
@@ -449,6 +450,89 @@ class TestChange:
     def test_a_card_outside_the_menu_is_refused(self) -> None:
         with pytest.raises(ValueError, match="card"):
             change_recipe([recipe(1), recipe(2)], CONTEXT, 8, kept((1, 4)), UUID(int=2))
+
+
+class TestResize:
+    """« Moins » et « plus » sur une carte (§ 6.2) : ses parts changent, le reste du menu ne bouge pas ; à 0
+    elle s'en va."""
+
+    def test_the_card_takes_the_new_servings_and_the_total_follows(self) -> None:
+        menu = resize_recipe([recipe(1), recipe(2)], CONTEXT, kept((1, 6), (2, 4)), UUID(int=2), 5)
+        assert menu is not None
+        assert (lines(menu), menu.servings) == ([(1, 6), (2, 5)], 11)
+
+    def test_at_zero_the_card_leaves_the_menu(self) -> None:
+        menu = resize_recipe([recipe(1), recipe(2)], CONTEXT, kept((1, 6), (2, 4)), UUID(int=1), 0)
+        assert menu is not None
+        assert (lines(menu), menu.servings) == ([(2, 4)], 4)
+
+    def test_servings_beyond_what_the_ranking_would_offer_are_kept(self) -> None:
+        menu = resize_recipe(
+            [recipe(1, servings=2)],
+            CONTEXT,
+            kept(
+                (1, 2),
+            ),
+            UUID(int=1),
+            20,
+        )
+        assert menu is not None
+        assert lines(menu) == [(1, 20)]
+
+    def test_the_filters_do_not_touch_the_menu_shown(self) -> None:
+        context = filtered(excluded_dish_types=frozenset({DishType.SOUP}), max_minutes=10)
+        soup = recipe(2, dish_type=DishType.SOUP, minutes=90)
+        menu = resize_recipe([recipe(1), soup], context, kept((1, 4), (2, 4)), UUID(int=1), 2)
+        assert menu is not None
+        assert lines(menu) == [(1, 2), (2, 4)]
+
+    def test_the_reasons_and_freezing_follow_the_menu_left(self) -> None:
+        candidates = [recipe(1, freezable=True, liked=True), recipe(2)]
+        menu = resize_recipe(candidates, CONTEXT, kept((1, 4), (2, 4)), UUID(int=2), 0)
+        assert menu is not None
+        assert menu.all_freeze
+        assert menu.recipes[0].reason == Liked()
+
+    def test_a_menu_with_a_recipe_that_can_no_longer_be_proposed_gives_nothing(self) -> None:
+        candidates = [recipe(1, never_again=True), recipe(2)]
+        assert resize_recipe(candidates, CONTEXT, kept((1, 4), (2, 4)), UUID(int=2), 6) is None
+
+    def test_a_card_outside_the_menu_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="card"):
+            resize_recipe(
+                [recipe(1), recipe(2)],
+                CONTEXT,
+                kept(
+                    (1, 4),
+                ),
+                UUID(int=2),
+                2,
+            )
+
+    @pytest.mark.parametrize("servings", [-1, 21])
+    def test_servings_outside_zero_to_twenty_are_refused(self, servings: int) -> None:
+        with pytest.raises(ValueError, match="servings"):
+            resize_recipe(
+                [recipe(1)],
+                CONTEXT,
+                kept(
+                    (1, 4),
+                ),
+                UUID(int=1),
+                servings,
+            )
+
+    def test_the_last_card_cannot_leave(self) -> None:
+        with pytest.raises(ValueError, match="dernière"):
+            resize_recipe(
+                [recipe(1)],
+                CONTEXT,
+                kept(
+                    (1, 4),
+                ),
+                UUID(int=1),
+                0,
+            )
 
 
 OVEN = frozenset({"four"})
