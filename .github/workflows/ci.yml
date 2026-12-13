@@ -154,37 +154,64 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # edge-runtime reste : les tests appellent des fonctions Edge.
-      - name: Démarrer la pile Supabase (3 essais)
+      # Deux piles : vitest règle l'heure de toute sa base (tests/db/helpers/horloge.ts), il ne peut donc pas
+      # partager la sienne avec pytest ; sur une pile à lui, il joue pendant les tests d'intégration au lieu
+      # d'avant eux. Même supabase/, autre projet, ports 553xx au lieu de 543xx (docs/ci.md).
+      - name: Préparer la pile de vitest
         run: |
-          for essai in 1 2 3; do
-            npx supabase start -x studio,imgproxy,logflare,vector,supavisor && exit 0
-            echo "essai $essai échoué, nouvel essai dans 20 s"; npx supabase stop --no-backup || true; sleep 20
-          done
-          exit 1
+          pile="$RUNNER_TEMP/pile-vitest"
+          mkdir -p "$pile"
+          cp -r supabase "$pile/"
+          sed -i -E -e 's/^project_id = .*/project_id = "popote-vitest"/' -e 's/\b543([0-9]{2})\b/553\1/g' \
+            "$pile/supabase/config.toml"
+          echo "PILE_VITEST=$pile" >> "$GITHUB_ENV"
+      # edge-runtime reste : les tests appellent des fonctions Edge.
+      - name: Démarrer les deux piles Supabase (3 essais chacune)
+        run: |
+          demarre() {
+            for essai in 1 2 3; do
+              npx supabase start --workdir "$1" -x studio,imgproxy,logflare,vector,supavisor && return 0
+              echo "$1 : essai $essai échoué, nouvel essai dans 20 s"
+              npx supabase stop --workdir "$1" --no-backup || true; sleep 20
+            done
+            return 1
+          }
+          demarre . & pytest=$!
+          demarre "$PILE_VITEST" & vitest=$!
+          wait "$pytest" && wait "$vitest"
       # Les clés locales de démonstration ne sont pas des secrets.
-      - run: bash ops/env-local.sh
+      - run: bash ops/env-local.sh && bash ops/env-local.sh "$PILE_VITEST"
       # `supabase start` applique déjà les migrations d'une base neuve, et il n'y a pas de seed.sql :
-      # un `db reset` ne ferait que redémarrer la pile.
-      - run: npm run seed
+      # un `db reset` ne ferait que redémarrer la pile. Le seed lit le .env du dossier courant.
+      - run: npm run seed && (cd "$PILE_VITEST" && node "$GITHUB_WORKSPACE/scripts/seed.mjs")
       - name: Servir les fonctions Edge
         run: |
-          nohup npx supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
-          for _ in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
-              -H 'Origin: http://localhost:5173' \
-              -H 'Access-Control-Request-Method: POST' \
-              http://127.0.0.1:54321/functions/v1/accept-invite || true)
-            if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
-              echo "fonctions prêtes"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "les fonctions ne répondent pas (dernier code : $code)"
-          cat "$RUNNER_TEMP/functions.log"
-          exit 1
-      - run: npx vitest run
+          sert() {
+            nohup npx supabase functions serve --workdir "$1" > "$RUNNER_TEMP/functions-$3.log" 2>&1 &
+            for _ in $(seq 1 60); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
+                -H 'Origin: http://localhost:5173' \
+                -H 'Access-Control-Request-Method: POST' \
+                "http://127.0.0.1:$2/functions/v1/accept-invite" || true)
+              if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+                echo "fonctions de $3 prêtes"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "les fonctions de $3 ne répondent pas (dernier code : $code)"
+            cat "$RUNNER_TEMP/functions-$3.log"
+            return 1
+          }
+          sert . 54321 pytest && sert "$PILE_VITEST" 55321 vitest
+      # Le .env de la pile de vitest passe par l'environnement : dotenv n'écrase pas une variable déjà posée.
+      - name: Lancer vitest sur sa pile
+        id: vitest
+        run: |
+          set -a; . "$PILE_VITEST/.env"; set +a
+          export SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:55322/postgres
+          export SUPABASE_ADMIN_DB_URL=postgresql://supabase_admin:postgres@127.0.0.1:55322/postgres
+          nohup sh -c 'npx vitest run; echo $? > "$RUNNER_TEMP/vitest.code"' > "$RUNNER_TEMP/vitest.log" 2>&1 &
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # Même version que `required-version` du pyproject et que l'image.
@@ -199,9 +226,15 @@ jobs:
       - name: Tests d'intégration en série
         if: ${{ !cancelled() }}
         run: uv run pytest -m "integration and serie" -q
+      - name: Tests de la base (vitest)
+        if: ${{ !cancelled() && steps.vitest.outcome == 'success' }}
+        run: |
+          until [ -f "$RUNNER_TEMP/vitest.code" ]; do sleep 5; done
+          cat "$RUNNER_TEMP/vitest.log"
+          exit "$(cat "$RUNNER_TEMP/vitest.code")"
       - name: Journal des fonctions
         if: failure()
-        run: cat "$RUNNER_TEMP/functions.log" || true
+        run: cat "$RUNNER_TEMP"/functions-*.log || true
   image:
     name: ${{ github.event.pull_request.draft && 'image (au passage en prêt)' || 'image' }}
     if: ${{ !github.event.pull_request.draft }}
