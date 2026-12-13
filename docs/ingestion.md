@@ -24,6 +24,14 @@ bibliothèque personnelle, pas du scraping.
 | 4 | `worker/src/etape.ts` | Verbe, appareil, durée, température, charge, gestes |
 | 5 | `worker/src/ingere.ts` | Assemble, décide `plannable`, construit le graphe |
 
+L'API lit les recettes de Cuisiner avec le portage Python des étapes 2 et 3
+(`domain/recipes/ingredient_line.py`, `domain/recipes/food_recognition.py`). Le
+rattachement rend le même aliment et la même confiance que `aliment.ts`, plus
+deux autres candidats : `tests/fixtures/generees/reconnaissance.mts` fige les
+réponses de l'original. La lecture de ligne corrige quatre défauts de
+`ingredient.ts`, écrits dans ses tests : « 11/2 », les accents en bord de mot,
+« fond de veau » et « crème fraîche ».
+
 ## Mesuré sur 25 recettes réelles
 
 167 étapes, 200 lignes d'ingrédients.

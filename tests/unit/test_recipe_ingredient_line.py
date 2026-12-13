@@ -1,0 +1,162 @@
+"""La lecture d'une ligne d'ingrédient (plan R8a) : les cas de `worker/test/ingredient.test.ts`, un pour un,
+puis les écarts voulus du portage."""
+
+from decimal import Decimal
+
+import pytest
+
+from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+
+
+def test_lit_une_masse() -> None:
+    line = read_line("250 g de farine")
+
+    assert (line.quantity, line.unit, line.name, line.shape) == (Decimal(250), "g", "farine", LineShape.MASS)
+
+
+def test_lit_un_volume() -> None:
+    line = read_line("15 cl de lait de soja")
+
+    assert (line.quantity, line.unit, line.shape) == (Decimal(15), "cl", LineShape.VOLUME)
+
+
+@pytest.mark.parametrize(
+    "raw", ["2 c. à soupe d'huile", "2 cuillères à soupe d'huile", "2 c.à.s d'huile", "2 càs d'huile"]
+)
+def test_reconnait_les_graphies_de_la_cuillere(raw: str) -> None:
+    line = read_line(raw)
+
+    assert (line.unit, line.quantity, line.shape) == ("c. à soupe", Decimal(2), LineShape.MEASURE)
+
+
+def test_distingue_cuillere_a_cafe_et_a_soupe() -> None:
+    assert read_line("1 c. à café de levure").unit == "c. à café"
+    assert read_line("1 c. à soupe de levure").unit == "c. à soupe"
+
+
+def test_lit_un_compte_sans_unite() -> None:
+    eggs = read_line("3 œufs")
+    garlic = read_line("2 gousses d'ail")
+
+    assert (eggs.quantity, eggs.unit, eggs.name, eggs.shape) == (Decimal(3), None, "œufs", LineShape.COUNT)
+    assert (garlic.quantity, garlic.unit, garlic.shape) == (Decimal(2), "gousse", LineShape.MEASURE)
+
+
+@pytest.mark.parametrize(
+    ("raw", "quantity"),
+    [
+        ("1/2 oignon", Decimal("0.5")),
+        ("½ citron", Decimal("0.5")),
+        ("1 1/2 c. à café de sel", Decimal("1.5")),
+        ("60 à 70 g d'eau froide", Decimal(65)),  # le milieu de l'intervalle
+    ],
+)
+def test_lit_les_fractions_et_les_intervalles(raw: str, quantity: Decimal) -> None:
+    assert read_line(raw).quantity == quantity
+
+
+def test_accepte_la_virgule_decimale_francaise() -> None:
+    line = read_line("2,5 kg de pommes de terre")
+
+    assert (line.quantity, line.unit, line.shape) == (Decimal("2.5"), "kg", LineShape.MASS)
+
+
+# Les 16 % mesurés : ces lignes n'ont aucune quantité et ne doivent pas en inventer.
+@pytest.mark.parametrize("raw", ["sel, poivre", "romaine (ou laitue)", "bacon émietté", "parmesan râpé"])
+def test_ne_devine_rien_quand_il_n_y_a_pas_de_quantite(raw: str) -> None:
+    line = read_line(raw)
+
+    assert (line.quantity, line.shape) == (None, LineShape.NONE)
+
+
+@pytest.mark.parametrize("raw", ["Pour la pâte :", "Pour la frangipane :", "Garniture :"])
+def test_reconnait_les_intertitres_de_section(raw: str) -> None:
+    assert read_line(raw).shape is LineShape.SECTION
+
+
+def test_une_ligne_chiffree_n_est_pas_un_intertitre() -> None:
+    assert read_line("250 g de farine").shape is not LineShape.SECTION
+
+
+def test_separe_la_preparation_du_nom_de_l_aliment() -> None:
+    line = read_line("2 gousses d'ail finement hachées")
+
+    assert line.name == "ail"
+    assert line.preparation is not None and "hach" in line.preparation
+
+
+def test_retire_les_alternatives_entre_parentheses() -> None:
+    assert read_line("1 oignon (ou 2 échalotes)").name == "oignon"
+
+
+def test_garde_le_nom_entier_quand_il_contient_un_mot_inconnu() -> None:
+    assert "tomates" in read_line("400 g de tomates concassées").name
+
+
+# Écarts voulus au portage : chacun corrige un défaut de l'original.
+
+
+def test_onze_demis_ne_se_lit_pas_un_et_demi() -> None:
+    """L'original lisait « 11/2 » comme « 1 1/2 » : le nombre entier d'un mixte est suivi d'une espace."""
+    assert read_line("11/2 tasses de riz").quantity == Decimal("5.5")
+
+
+def test_une_preparation_accentuee_en_bord_de_mot_se_retire() -> None:
+    """`\\b` de JavaScript ne voit pas une lettre accentuée : « parmesan râpé » gardait « râpé »."""
+    line = read_line("parmesan râpé")
+
+    assert (line.name, line.preparation) == ("parmesan", "râpé")
+
+
+def test_un_chiffre_d_une_autre_ecriture_n_est_pas_une_quantite() -> None:
+    """Un chiffre arabe-indien n'est pas une quantité lue : la ligne part sans quantité, jamais avec 3."""
+    assert read_line("٣ œufs").quantity is None
+
+
+def test_les_espaces_se_resserrent_et_le_brut_reste_tel_quel() -> None:
+    line = read_line("  3   carottes\u00a0 ")
+
+    assert (line.raw, line.quantity, line.name) == ("  3   carottes\u00a0 ", Decimal(3), "carottes")
+
+
+@pytest.mark.parametrize("raw", ["0 g de sel", "1/0 oignon"])
+def test_une_quantite_nulle_ou_impossible_ne_se_lit_pas(raw: str) -> None:
+    """Une quantité nulle ferait refuser la pesée (`quantity.weigh`) ; une division par zéro, tomber la
+    lecture."""
+    line = read_line(raw)
+
+    assert (line.quantity, line.shape) == (None, LineShape.NONE)
+    assert line.name in {"sel", "oignon"}
+
+
+def test_fond_n_est_pas_une_preparation() -> None:
+    """L'original retirait « fond » comme « fondu » : « fond de veau » devenait « de veau »."""
+    assert read_line("2 c. à soupe de fond de veau").name == "fond de veau"
+
+
+@pytest.mark.parametrize(
+    ("raw", "name"), [("20 cl de crème fraîche", "crème fraîche"), ("fromage frais", "fromage frais")]
+)
+def test_frais_reste_dans_le_nom_d_un_aliment_qui_le_porte(raw: str, name: str) -> None:
+    """CIQUAL nomme « Crème fraîche » et « Fromage frais » : sans ce mot, c'est un autre aliment."""
+    assert read_line(raw).name == name
+
+
+def test_frais_se_retire_ailleurs() -> None:
+    line = read_line("1 bouquet de persil frais")
+
+    assert (line.name, line.preparation) == ("persil", "frais")
+
+
+@pytest.mark.parametrize(
+    ("raw", "unit", "name"),
+    [
+        ("1 boîte de tomates concassées", "boîte", "tomates concassées"),
+        ("2 bocaux de cornichons", "bocal", "cornichons"),
+    ],
+)
+def test_un_contenant_est_une_unite(raw: str, unit: str, name: str) -> None:
+    """Sans lui, `quantity.container_of` ne voyait jamais le poids que le foyer a dit pour ce contenant."""
+    line = read_line(raw)
+
+    assert (line.unit, line.name, line.shape) == (unit, name, LineShape.MEASURE)

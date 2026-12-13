@@ -1,0 +1,199 @@
+"""Une ligne d'ingrédient lue telle qu'écrite (plan R8a) : pur, port de `worker/src/ingredient.ts`.
+
+Mesuré sur 475 lignes réelles : 24 % en masse, 9 % en volume, 23 % en mesures de cuisine, 27 % en
+compte, 16 % sans aucune quantité. La lecture rend cette structure ; la pesée vient ensuite
+(`quantity.weigh`), et une quantité absente reste absente.
+"""
+
+import re
+from dataclasses import dataclass
+from decimal import Decimal
+from enum import StrEnum
+from typing import Final
+
+
+class LineShape(StrEnum):
+    MASS = "mass"
+    VOLUME = "volume"
+    MEASURE = "measure"  # cuillère, pincée, verre, gousse, contenant… : pesée par une table
+    COUNT = "count"
+    NONE = "none"
+    SECTION = "section"  # « Pour la pâte : » est un intertitre, pas un ingrédient
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedLine:
+    raw: str
+    quantity: Decimal | None  # positive ; `None` quand la ligne n'en écrit pas
+    unit: str | None  # normalisée vers les libellés de `unit_conversion` ; `None` sans quantité
+    name: str
+    shape: LineShape
+    preparation: str | None  # « finement hachées », retiré du nom
+
+
+_VULGAR_FRACTIONS: Final = {
+    "½": Decimal("0.5"),
+    "⅓": Decimal(1) / 3,
+    "⅔": Decimal(2) / 3,
+    "¼": Decimal("0.25"),
+    "¾": Decimal("0.75"),
+    "⅛": Decimal("0.125"),
+}
+_VULGAR: Final = f"[{''.join(_VULGAR_FRACTIONS)}]"
+# `\d` de Python lit aussi les chiffres des autres écritures : une quantité ne s'écrit qu'en chiffres 0-9.
+_INTEGER: Final = "[0-9]+"
+_DECIMAL: Final = f"{_INTEGER}(?:[.,][0-9]+)?"
+
+# L'ordre compte : « 1 1/2 » et « 1/2 » avant « 1 », sinon « 1/2 oignon » vaut 1. Le nombre entier d'un
+# mixte est suivi d'une espace : « 11/2 » est onze demis, pas un et demi.
+_LEADING_AMOUNT: Final = re.compile(
+    rf"({_INTEGER}\s+{_INTEGER}/{_INTEGER}|{_INTEGER}\s*{_VULGAR}|{_INTEGER}/{_INTEGER}|{_VULGAR}"
+    rf"|{_DECIMAL}\s*(?:à|-)\s*{_DECIMAL}|{_DECIMAL})\s*"
+)
+_MIXED: Final = re.compile(rf"({_INTEGER})(?:\s+({_INTEGER})/({_INTEGER})|\s*({_VULGAR}))")
+_FRACTION: Final = re.compile(rf"({_INTEGER})/({_INTEGER})")
+_RANGE: Final = re.compile(rf"({_DECIMAL})\s*(?:à|-)\s*({_DECIMAL})")
+
+_MASS: Final = re.compile(r"g|gr|gramm?es?|kg|kilos?|kilogramm?es?|mg", re.IGNORECASE)
+_VOLUME: Final = re.compile(r"ml|cl|dl|l|litres?|centilitres?|millilitres?", re.IGNORECASE)
+_MEASURE: Final = re.compile(
+    # « c.à.s », « c. à s. », « c à soupe » : les points peuvent être partout.
+    r"c\.?\s*[àa]\.?\s*(?:s|c|soupe|caf[ée])\.?|cuill?[eè]?re?s?(?:\s*[àa]\s*(?:soupe|caf[ée]))?"
+    r"|c[àa][sc]|pinc[ée]es?|poign[ée]es?|verres?|bols?|tasses?|sachets?|gousses?|brins?"
+    r"|bouquets?|feuilles?|filets?|traits?|noix|noisettes?|tranches?|rondelles?|louches?"
+    # Les contenants de `quantity.container_of` : le foyer en dit le poids pour un aliment.
+    r"|pots?|bo[îi]tes?|conserves?|paquets?|bouteilles?|bocal|bocaux",
+    re.IGNORECASE,
+)
+_MAX_UNIT_WORDS: Final = 4
+
+_TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]s")
+_TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]c")
+_UNIT_SPELLINGS: Final = (
+    (re.compile(r"gr|gramm?es?"), "g"),
+    (re.compile(r"kilos?|kilogramm?es?"), "kg"),
+    (re.compile(r"litres?"), "l"),
+    (re.compile(r"centilitres?"), "cl"),
+    (re.compile(r"millilitres?"), "ml"),
+    (re.compile(r"pinc[ée]e?s?"), "pincée"),
+    (re.compile(r"poign[ée]e?s?"), "poignée"),
+    (re.compile(r"bo[îi]tes?"), "boîte"),
+    (re.compile(r"bocal|bocaux"), "bocal"),
+)
+
+# « Pour le glaçage » s'écrit aussi sans deux-points.
+_SECTION_OPENING: Final = re.compile(r"pour\s+(?:la|le|les|l['\u2019])\s*\S", re.IGNORECASE)
+_SECTION_TITLE: Final = re.compile(r"[^:]{3,40}\s*:\s*")
+_DIGIT: Final = re.compile("[0-9]")
+
+_PREPOSITION: Final = re.compile(r"^\s*(?:de\s+|du\s+|des\s+|d['\u2019]\s*)", re.IGNORECASE)
+_PREPARATION: Final = re.compile(
+    r"\b((?:finement\s+|grossi[èe]rement\s+)?(?:hach[ée]?e?s?|[ée]minc[ée]e?s?|r[âa]p[ée]e?s?"
+    r"|coup[ée]e?s?(?:\s+en\s+\w+)?|[ée]pluch[ée]e?s?|pel[ée]e?s?|d[ée]taill[ée]e?s?|[ée]queut[ée]e?s?"
+    r"|d[ée]noyaut[ée]e?s?|[ée]goutt[ée]e?s?|lav[ée]e?s?|tamis[ée]e?s?|fondue?s?|ramollie?s?|ti[èe]de"
+    r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))\b",
+    re.IGNORECASE,
+)
+_FRESH: Final = re.compile(r"frais|fra[îi]che?s?", re.IGNORECASE)
+# CIQUAL nomme « Crème fraîche » et « Fromage frais » : là, le mot fait partie de l'aliment.
+_FRESH_BY_NAME: Final = re.compile(r"\b(?:cr[èe]mes?|fromages?)\s+$", re.IGNORECASE)
+_ALTERNATIVE: Final = re.compile(r"\([^)]*\)")  # « (ou 2 rouleaux de pâte) »
+_TRAILING_SEPARATOR: Final = re.compile(r"[,;]\s*$")
+_SPACES: Final = re.compile(r"\s+")
+
+
+def read_line(raw: str) -> ParsedLine:
+    text = _SPACES.sub(" ", raw).strip()
+
+    if (_SECTION_OPENING.match(text) or _SECTION_TITLE.fullmatch(text)) and not _DIGIT.search(text):
+        return ParsedLine(raw, None, None, text.removesuffix(":").strip(), LineShape.SECTION, None)
+
+    quantity: Decimal | None = None
+    unit: str | None = None
+    rest = text
+    if leading := _LEADING_AMOUNT.match(text):
+        quantity = _amount(leading.group(1))
+        rest, unit = _leading_unit(text[leading.end() :])
+        if quantity is None:
+            unit = None
+    rest = _PREPOSITION.sub("", rest, count=1)
+
+    preparations: list[str] = []
+
+    def set_aside(match: re.Match[str]) -> str:
+        if _FRESH.fullmatch(match.group()) and _FRESH_BY_NAME.search(match.string, 0, match.start()):
+            return match.group()
+        preparations.append(match.group().strip())
+        return ""
+
+    name = _PREPARATION.sub(set_aside, rest)
+    name = _ALTERNATIVE.sub("", name)
+    name = _SPACES.sub(" ", _TRAILING_SEPARATOR.sub("", name)).strip()
+
+    return ParsedLine(
+        raw=raw,
+        quantity=quantity,
+        unit=unit,
+        name=name or text,
+        shape=_shape(quantity, unit),
+        preparation=", ".join(preparations) or None,
+    )
+
+
+def _amount(token: str) -> Decimal | None:
+    """`None` pour une quantité nulle ou une division par zéro : la pesée refuse une quantité non positive."""
+    text = token.replace(",", ".")
+    value: Decimal | None
+    if text in _VULGAR_FRACTIONS:
+        value = _VULGAR_FRACTIONS[text]
+    elif mixed := _MIXED.fullmatch(text):
+        whole, numerator, denominator, vulgar = mixed.groups()
+        part = _VULGAR_FRACTIONS[vulgar] if vulgar else _ratio(numerator, denominator)
+        value = None if part is None else Decimal(whole) + part
+    elif fraction := _FRACTION.fullmatch(text):
+        value = _ratio(*fraction.groups())
+    elif interval := _RANGE.fullmatch(text):
+        # « 60 à 70 g » : le milieu de l'intervalle.
+        value = (Decimal(interval.group(1)) + Decimal(interval.group(2))) / 2
+    else:
+        value = Decimal(text)
+    return value if value is not None and value > 0 else None
+
+
+def _ratio(numerator: str, denominator: str) -> Decimal | None:
+    return None if int(denominator) == 0 else Decimal(numerator) / Decimal(denominator)
+
+
+def _leading_unit(rest: str) -> tuple[str, str | None]:
+    """L'unité connue en tête du reste, la plus longue d'abord : « c. à soupe » avant « c »."""
+    words = rest.split()
+    for count in range(min(_MAX_UNIT_WORDS, len(words)), 0, -1):
+        candidate = " ".join(words[:count]).rstrip(",;")
+        if _MASS.fullmatch(candidate) or _VOLUME.fullmatch(candidate) or _MEASURE.fullmatch(candidate):
+            return " ".join(words[count:]), _normalized_unit(candidate)
+    return rest, None
+
+
+def _normalized_unit(written: str) -> str:
+    # Les points retirés, « c. à s. » devient « c à s » et « c. à soupe » « c à soupe ».
+    unit = written.lower().replace(".", "").strip()
+    if _TABLESPOON.fullmatch(unit):
+        return "c. à soupe"
+    if _TEASPOON.fullmatch(unit):
+        return "c. à café"
+    for spelling, label in _UNIT_SPELLINGS:
+        if spelling.fullmatch(unit):
+            return label
+    return unit.removesuffix("s")
+
+
+def _shape(quantity: Decimal | None, unit: str | None) -> LineShape:
+    if quantity is None:
+        return LineShape.NONE
+    if unit is None:
+        return LineShape.COUNT
+    if _MASS.fullmatch(unit):
+        return LineShape.MASS
+    if _VOLUME.fullmatch(unit):
+        return LineShape.VOLUME
+    return LineShape.MEASURE
