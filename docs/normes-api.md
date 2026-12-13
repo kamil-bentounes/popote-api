@@ -536,9 +536,10 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   portion_version, expired_ok}`, la version lue, un `integer` de la base, entier strict) dans `POST /me/meal-entries` et
   `/members/{person_id}/meal-entries` ; une part au plus une fois par saisie, jamais aussi `planned_dish`. Le repas prévu
   reste prévu (`kind: addition`). Les réponses portent `lost_meals` (les repas qui portaient la part) et
-  `replacement_offers` (`[{portion_id, day, meal, person_id, slot_version}]`, pour chaque repas perdu encore à venir, à
-  poser par `meal-changes`), vides au rejeu. Refus : `409 parts_changees` (version lue dépassée), `part_plus_disponible`,
-  `part_non_eligible` avec `parts` ; tous portent `today`. L'annulation rend la part, pas les repas perdus.
+  `replacement_offers` (`[{portion_id, day, meal, person_id, slot_version, dish_id, short_name}]`, pour chaque repas
+  perdu encore à venir, à poser par `meal-changes` ; le plat est celui de la part offerte, migration 0466), vides au
+  rejeu. Refus : `409 parts_changees` (version lue dépassée), `part_plus_disponible`, `part_non_eligible` avec `parts` ;
+  tous portent `today`. L'annulation rend la part, pas les repas perdus.
 - **En manger une** (plan Semaine et Frigo, W15c, § 9 ; `api/plats.py`) : `POST /api/v1/dishes/{dish_id}/eatings`,
   `Idempotency-Key` obligatoire, `{id, parts, day, meal, expired_ok, part_fate}` : les parts choisies remplacent le plat
   prévu du repas montré (ou s'ajoutent au repas déjà noté). `201 {entry, release_offer, lost_meals, replacement_offers,

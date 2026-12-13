@@ -10902,7 +10902,7 @@
           "replacement_offers": {
             "description": "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu.",
             "items": {
-              "$ref": "#/components/schemas/MealOffer"
+              "$ref": "#/components/schemas/ReplacementOffer"
             },
             "title": "Replacement Offers",
             "type": "array"
@@ -16488,7 +16488,7 @@
           "replacement_offers": {
             "description": "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu.",
             "items": {
-              "$ref": "#/components/schemas/MealOffer"
+              "$ref": "#/components/schemas/ReplacementOffer"
             },
             "title": "Replacement Offers",
             "type": "array"
@@ -20460,6 +20460,62 @@
           "portion_version"
         ],
         "title": "Replacement",
+        "type": "object"
+      },
+      "ReplacementOffer": {
+        "description": "Une part libre pour un repas qui a perdu la sienne : « Je te mets une part de gratin lundi soir ? ».",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "dish_id": {
+            "description": "Le plat de la part offerte, pas forcément celui de la part perdue.",
+            "format": "uuid",
+            "title": "Dish Id",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "person_id": {
+            "description": "C'est son repas : qui a sorti la part, ou dont le repas prévu la portait.",
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "short_name": {
+            "title": "Short Name",
+            "type": "string"
+          },
+          "slot_version": {
+            "description": "À rendre telle quelle pour y poser la part.",
+            "minimum": 0.0,
+            "title": "Slot Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portion_id",
+          "day",
+          "meal",
+          "person_id",
+          "slot_version",
+          "dish_id",
+          "short_name"
+        ],
+        "title": "ReplacementOffer",
         "type": "object"
       },
       "ReponseAuDoublePaiement": {

@@ -906,7 +906,8 @@ mange pas (`part_non_eligible` avec `parts` : déjà mangée, jetée, ou à jete
 repas prévu, la case reste prévue (`kind = 'addition'`) ; sinon la saisie note le repas. Une part du congélateur sort au
 frigo, la part devient `mangee`, sa question de devenir tombe, et `private.prend_la_part_des_autres` la retire des repas
 qui la portaient : il rend ces repas perdus (`lost_meals`), et `private.offres_de_remplacement` (fermée) propose, pour
-chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, avant sa date. `public.annule_une_saisie`
+chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, avant sa date ; depuis 0466, chaque offre
+porte le plat de la part offerte (`dish_id`, `short_name` par `private.nom_court`). `public.annule_une_saisie`
 rend chaque part à son état d'avant (« sortie » si elle venait du congélateur), ou refuse `part_plus_disponible` si elle a
 changé depuis ; les repas perdus ne reviennent pas. Retour arrière : en tête de la migration.
 
