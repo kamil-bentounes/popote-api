@@ -554,7 +554,9 @@ def test_un_virement_annonce_ou_recu_ne_bouge_plus_meme_sous_le_reglage(duo: Foy
     with comme(duo.admin, None, garde=True) as curseur:
         curseur.execute("select private.budget_autorise('annonce', true)")
         curseur.execute(
-            "update public.budget_transfer set announced_at = now() where id = %s", (identifiant,)
+            "update public.budget_transfer set announced_at = now(), announced_source = 'declared'"
+            " where id = %s",
+            (identifiant,),
         )
     with (
         pytest.raises(errors.CheckViolation, match="virement_annonce_ou_recu"),
@@ -708,7 +710,9 @@ def test_le_prochain_virement_est_le_premier_ni_annonce_ni_recu(duo: Foyers) -> 
     with comme(duo.admin, None, garde=True) as curseur:
         curseur.execute("select private.budget_autorise('annonce', true)")
         curseur.execute(
-            "update public.budget_transfer set announced_at = now() where id = %s", (decembre[0][1],)
+            "update public.budget_transfer set announced_at = now(), announced_source = 'declared'"
+            " where id = %s",
+            (decembre[0][1],),
         )
     assert [(str(m), t, p) for m, t, p in prochain(duo.sam, duo.place_sam, DECEMBRE)] == [
         (JANVIER, None, False)

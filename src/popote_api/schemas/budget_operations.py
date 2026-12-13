@@ -15,9 +15,18 @@ from popote_api.schemas.budget_etat import Mois, PersonneNommee
 from popote_api.schemas.budget_regles import Perimetre, RegleRetenue
 
 GenreDEtiquette = Literal[
-    "post", "fixed", "transfer", "advance_refund", "not_shared", "unplanned", "other", "leftover_take"
+    "post",
+    "fixed",
+    "transfer",
+    "advance_refund",
+    "not_shared",
+    "unplanned",
+    "transfer_to_joint",
+    "other",
+    "leftover_take",
 ]
 StatutDOperation = Literal["to_sort", "validated"]
+QuestionDOperation = Literal["whose_transfer", "for_household", "transfer_to_joint", "double_payment"]
 ResultatDeValidation = Literal[
     "validated", "already_validated", "needs_label", "stale_version", "not_found", "forbidden"
 ]
@@ -63,10 +72,13 @@ class Operation(Sortie):
     estimated: bool = Field(
         description="Popote a deviné l'étiquette (dictionnaire de commerçants) : à confirmer."
     )
-    question: Literal["whose_transfer", "for_household"] | None = Field(
+    question: QuestionDOperation | None = Field(
         description=(
             "`whose_transfer` : deux virements attendus du même montant, la personne dit de qui il est ; "
-            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette posée."
+            "`for_household` : un débit du perso qui ressemble à une dépense du foyer, sans étiquette "
+            "posée ; `transfer_to_joint` : un débit du perso du montant de son virement, sans crédit qui le "
+            "confirme ; `double_payment` : « Payée deux fois ? », la charge avait déjà été avancée ce "
+            "mois-ci."
         )
     )
     validated_at: datetime | None
@@ -122,6 +134,15 @@ class ChangementDEtiquette(Entree):
         if retenir and etiquette is not None and etiquette.kind == "leftover_take":
             raise ValueError("Une reprise du reste ne se retient pas comme règle.")
         return retenir
+
+
+class ReponseAuDoublePaiement(Entree):
+    double_payment: Literal["paid_twice", "mistaken"] = Field(
+        description=(
+            "`paid_twice` : l'avance reste, l'opération se range sur la charge ; `mistaken` : l'avance est "
+            "annulée, puis l'opération se range sur la charge."
+        )
+    )
 
 
 class EtiquettePosee(Sortie):
