@@ -1252,6 +1252,11 @@ def _recette_supprimee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 204
 
 
+def _correction_ouverte(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.headers["Location"] == f"/api/v1/recipe-drafts/{reponse.json()['id']}"
+
+
 def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "recette_introuvable"
@@ -3140,6 +3145,14 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_supprimee,
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/recipes/{id}/corrections"): Cas(
+        lambda monde: f"/api/v1/recipes/{monde.recette}/corrections",
+        _correction_ouverte,
+        _recette_introuvable,
+        lambda _: {"id": str(uuid4())},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
         lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable

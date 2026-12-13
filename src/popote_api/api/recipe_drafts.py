@@ -18,7 +18,9 @@ brouillon ou apprend au foyer ce qu'il ne faudra plus demander (le poids d'un po
 derrière un mot), dans la même transaction.
 
 Garder (`POST …/keeps`), c'est écrire la recette du foyer que le brouillon décrit, telle que la relecture la
-montre : ses valeurs par part seulement si elles sont connues. Un second appui rend la même recette.
+montre : ses valeurs par part seulement si elles sont connues. Un second appui rend la même recette. Une
+correction (`recipe_corrections`) écrit la recette qu'elle corrige, ou la copie du foyer d'une recette du
+catalogue.
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -129,6 +131,9 @@ WRITE: Final[LiteralString] = (
     "select public.cuisiner_ecrit_un_brouillon(%s, %s, 'ready', %s::jsonb) as result"
 )
 KEEP: Final[LiteralString] = "select public.cuisiner_garde_une_recette(%s, %s, %s::jsonb) as result"
+KEEP_CORRECTION: Final[LiteralString] = (
+    "select public.cuisiner_garde_une_correction(%s, %s, %s::jsonb) as result"
+)
 FOOD_EXISTS: Final[LiteralString] = "select exists(select 1 from public.food where id = %s) as known"
 
 INTROUVABLE: Final = Probleme(404, "brouillon_introuvable", "Ce brouillon n'existe pas, ou plus.")
@@ -159,6 +164,16 @@ STEP_TO_VERIFY: Final = Probleme(
 )
 QUESTIONS_LEFT: Final = Probleme(
     409, "questions_restantes", "Il reste des questions : réponds-y, ou garde la recette quand même."
+)
+CHANGED_RECIPE: Final = Probleme(
+    409,
+    "recette_modifiee",
+    "La recette a changé depuis que tu as commencé à la corriger : rouvre la correction depuis sa fiche.",
+)
+BEING_COOKED: Final = Probleme(
+    409,
+    "recette_en_cuisine",
+    "Cette recette est en train de cuire : garde la correction une fois la session finie ou arrêtée.",
 )
 QUANTITY_CHOICES: Final = (QuantityChoice(quantity=1, unit=SPOON), QuantityChoice(quantity=2, unit=SPOON))
 
@@ -541,6 +556,7 @@ def recipe_to_keep(
         "plannable": bool(content.steps) and all(step.minutes is not None for step in content.steps),
         "ingredients": [
             {
+                "id": str(line.id),
                 "rank": rank,
                 "text": line.text,
                 "food_id": str(line.food_id) if line.food_id in known_foods else None,
@@ -556,6 +572,7 @@ def recipe_to_keep(
         ],
         "steps": [
             {
+                "id": str(step.id),
                 "rank": rank,
                 "text": step.text,
                 "load_type": load_type_of(step.nature),
@@ -602,6 +619,15 @@ async def _result(cursor: Curseur, query: LiteralString, parameters: tuple[Any, 
     if result["status"] == "aucun_foyer":
         raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
     return result
+
+
+def already_replaced(copy: UUID) -> Probleme:
+    return Probleme(
+        409,
+        "recette_deja_remplacee",
+        "Tu as déjà corrigé cette recette du catalogue : corrige ta version (`recipe_id`).",
+        extensions={"recipe_id": str(copy)},
+    )
 
 
 def _stale(version: int) -> Probleme:
@@ -760,7 +786,10 @@ async def answer_recipe_draft(
         "(titre, parts, ni ingrédient ni étape) ; `409 questions_restantes` sans `force` (« Garder quand "
         "même » : les manques restent marqués, les valeurs inconnues) ; `409 etape_a_verifier` pour une "
         "recette inventée, même avec `force` ; `409 brouillon_non_lu`, ou `409 brouillon_garde` si sa "
-        "recette a été supprimée."
+        "recette a été supprimée. Une correction (`source` `correction`) met à jour en place la recette du "
+        "foyer (`200`), ou crée la copie du foyer d'une recette du catalogue, qui la remplace pour lui seul "
+        "(`201`) ; refus : `409 recette_modifiee` (la recette a changé depuis l'ouverture), `409 "
+        "recette_en_cuisine` (une session la cuisine), `409 recette_deja_remplacee` (`recipe_id` : la copie)."
     ),
     response_model=KeptRecipe,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -795,14 +824,23 @@ async def keep_recipe_draft(
         invented=row["source_kind"] == "invented",
         force=body.force,
     )
-    result = await _result(cursor, KEEP, (draft_id, expected, Jsonb(recipe)))
+    correction = row["source_kind"] == "correction"
+    result = await _result(
+        cursor, KEEP_CORRECTION if correction else KEEP, (draft_id, expected, Jsonb(recipe))
+    )
     match result["status"]:
         case "ok":
             response.status_code = 201
             response.headers["Location"] = f"/api/v1/recipes/{result['recipe_id']}"
             return KeptRecipe(recipe_id=result["recipe_id"])
-        case "deja_gardee":
+        case "corrigee" | "deja_gardee":
             return KeptRecipe(recipe_id=result["recipe_id"])
+        case "recette_modifiee":
+            raise CHANGED_RECIPE
+        case "recette_en_cuisine":
+            raise BEING_COOKED
+        case "deja_remplacee":
+            raise already_replaced(result["recipe_id"])
         case "version_perimee":
             raise _stale(result["version"])
         case "transition_refusee":

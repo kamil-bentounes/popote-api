@@ -129,7 +129,12 @@ ne le lit pas). Identifiant choisi par le client ; `state` `reading` (sous un ba
 `lease_until`) · `ready` · `failed` · `kept` ; `version` pour `If-Match`. Sept jours,
 puis la purge de la nuit (`recipe-draft-purge`, 03 h 23 UTC) ; il part avec le compte de
 la personne. `select` seul à `authenticated` : deux fonctions l'écrivent (ci-dessous).
-Dans l'export, les brouillons de la personne seule.
+Dans l'export, les brouillons de la personne seule. Une correction (`source_kind`
+`correction`, 0502) nomme la recette corrigée (`replaces_recipe_id`) et la version lue
+(`replaces_version`) ; gardée, elle met à jour la recette du foyer
+(`cuisiner_garde_une_correction`), ou crée sa copie d'une recette du catalogue et la
+remplace pour le foyer (`household_recipe_override`). Une étape dont la durée écrite change
+perd ses durées apprises, ses mesures et ses rallonges.
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
@@ -288,7 +293,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `etat_invitation(p_hash)`, `consomme_invitation(p_hash)`, `rend_invitation(p_id)`, `termine_invitation(p_id, p_person)`, `compte_pour_email(p_email)`, `reserve_reprise(p_key)`, `libere_reprise(p_key)`, `prend_un_creneau_invitation(p_scope, p_key, p_limit, p_window_s)` | 0144, `SECURITY DEFINER`, `search_path = ''`. Acceptation d'un lien (T13) : `etat_invitation` et `prend_un_creneau_invitation` pour `popote_api` et `service_role`, les autres pour `service_role` seul. `consomme_invitation` : un seul `update` atomique. Table `reprise_en_cours` (réservation de 60 s par clé HMAC d'adresse), RLS forcée, sans droit. Scopes `invitation_ip` et `invitation_link` ajoutés au CHECK de `login_throttle`. Détail : `docs/securite.md` § 4.10. |
 | `journalise(p_kind, p_person, p_session, p_invitation, p_account_key, p_ip_hash, p_request_id)` | `SECURITY DEFINER`, `search_path = ''`, exécutable par `popote_api` et `service_role` (le rôle courant, pas `popote_internal`), jamais par `authenticated` (0136). Écrit une ligne de `security_event` (liste fermée de types ; clés HMAC de 32 octets, jamais d'e-mail ni d'IP). La table : RLS forcée, sans politique, aucun droit. Aide interne `private.ecrit_evenement` et purge `private.purge_journal_securite(p_now, p_lot)` dans le schéma `private`, fermé à tout rôle applicatif ; purge quotidienne par `pg_cron` (échecs de connexion 90 jours, le reste 1 an). Voir `docs/securite.md` § 4.2. |
 | `verifie_mot_de_passe(p_email, p_password)` / `verifie_mot_de_passe_de(p_person, p_password)` | `SECURITY DEFINER`, `search_path = ''`, exécutables par `popote_api` **seul** (0137) ; **0150 retire ce droit à la variante par adresse** (aucun appelant), seule `verifie_mot_de_passe_de` reste exécutable. Comparent le mot de passe au hachage `$2a$` de `auth.users` par `crypt()` : la personne (ou vrai), jamais la raison du refus ; un seul `crypt()` dans toutes les branches (hachage factice sinon) ; `$2b$`, `$2y$`, banni, supprimé, SSO, anonyme, plus de 72 octets : refus. Cœur interne `private.mot_de_passe_correspond`. Voir `docs/securite.md` § 4. |
-| `tg_class_b_guard` | `BEFORE UPDATE` sur les 4 tables de classe B. Pose la traçabilité, refuse les lignes sûres. Générique via `to_jsonb(old) ? 'confidence'`. |
+| `tg_class_b_guard` | `BEFORE UPDATE` sur les 4 tables de classe B. Pose la traçabilité, refuse les lignes sûres d'une recette du catalogue (celles d'une recette du foyer se corrigent, 0502). Générique via `to_jsonb(old) ? 'confidence'`. |
 | `tg_nutrition_target_household` | `BEFORE INSERT` : remplit `household_id`. S'exécute avant `NOT NULL` et avant le `WITH CHECK`. |
 | `current_cycle()` | Le cycle vivant du foyer, ou `NULL`. |
 | `cycle_a_reprendre()` | L'id de la dernière session `interrompue` du foyer dont la semaine est la courante, la dernière ou une à venir (horloge de la base, 0117), sinon `NULL`. L'écran ne calcule plus de date. |

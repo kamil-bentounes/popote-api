@@ -4,10 +4,13 @@ import { makeActor, admin, type Actor } from './helpers/db'
 let alice: Actor
 beforeAll(async () => { alice = await makeActor('alice-guard') })
 
-async function seedStep(confidence: number) {
+async function seedStep(confidence: number, ownerHouseholdId: string | null = null) {
   const a = admin()
   const { data: r } = await a.from('recipe')
-    .insert({ source_url: `https://x/${Date.now()}-${Math.random()}`, yield_servings: 4 })
+    .insert({
+      source_url: `https://x/${Date.now()}-${Math.random()}`, yield_servings: 4,
+      owner_household_id: ownerHouseholdId,
+    })
     .select().single()
   const { data: s } = await a.from('recipe_step')
     .insert({ recipe_id: r!.id, ordinal: 1, text: 'Enfourner', duration_min: 25, confidence })
@@ -34,6 +37,22 @@ describe("garde d'écriture de la classe B", () => {
     const { error } = await alice.client
       .from('recipe_step').update({ duration_min: 999 }).eq('id', step.id)
     expect(error, 'une ligne sûre est modifiable par un foyer').not.toBeNull()
+  })
+
+  it("laisse le foyer corriger une ligne sûre de SA recette, pas de celle d'un autre", async () => {
+    const step = await seedStep(0.95, alice.householdId)
+    const { error } = await alice.client
+      .from('recipe_step').update({ duration_min: 40 }).eq('id', step.id)
+    expect(error).toBeNull()
+    const { data } = await admin().from('recipe_step').select('duration_min').eq('id', step.id).single()
+    expect(Number(data!.duration_min)).toBe(40)
+
+    const bob = await makeActor('bob-guard')
+    const { data: untouched } = await bob.client
+      .from('recipe_step').update({ duration_min: 999 }).eq('id', step.id).select()
+    expect(untouched ?? []).toHaveLength(0)
+    const { data: after } = await admin().from('recipe_step').select('duration_min').eq('id', step.id).single()
+    expect(Number(after!.duration_min)).toBe(40)
   })
 
   it('laisse passer le rôle de service quelle que soit la confiance', async () => {

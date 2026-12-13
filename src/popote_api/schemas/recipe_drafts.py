@@ -198,6 +198,12 @@ class DraftVersion(Sortie):
     version: int
 
 
+class CorrectionOpening(Entree):
+    id: UUID = Field(
+        description="L'identifiant du brouillon, choisi par le client : le rejouer rend le même."
+    )
+
+
 class DraftKeep(Entree):
     force: bool = Field(
         default=False,
