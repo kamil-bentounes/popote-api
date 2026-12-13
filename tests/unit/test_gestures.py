@@ -187,10 +187,8 @@ class TestSyncToken:
 
 
 class TestBoundGestureTime:
-    def _bound(
-        self, elapsed_ms: int, *, now: datetime = NOW, previous_step_end: datetime | None = None
-    ) -> datetime:
-        return bound_gesture_time(ISSUED, elapsed_ms, now=now, previous_step_end=previous_step_end)
+    def _bound(self, elapsed_ms: int, *, now: datetime = NOW) -> datetime:
+        return bound_gesture_time(ISSUED, elapsed_ms, now=now)
 
     def test_gesture_time_is_the_server_instant_plus_the_elapsed_time(self) -> None:
         assert self._bound(90_000) == ISSUED + timedelta(seconds=90)
@@ -223,9 +221,3 @@ class TestBoundGestureTime:
         with pytest.raises(GestureOutOfBounds):
             self._bound(0, now=now)
         assert self._bound(1, now=now) == ISSUED + timedelta(milliseconds=1)
-
-    def test_gesture_before_the_end_of_the_previous_step_is_refused(self) -> None:
-        end = ISSUED + timedelta(minutes=5)
-        assert self._bound(5 * 60_000, previous_step_end=end) == end
-        with pytest.raises(GestureOutOfBounds):
-            self._bound(5 * 60_000 - 1, previous_step_end=end)

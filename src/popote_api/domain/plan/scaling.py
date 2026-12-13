@@ -106,7 +106,7 @@ def retain(
     chain_gap: int = 2,
     learned: Mapping[str, Decimal] | None = None,
 ) -> Instance:
-    """`menu` : chaque recette et ses parts retenues. `learned` : durées apprises par le foyer,
+    """`menu` : chaque recette et ses parts retenues. `learned` : durées du foyer, apprises ou dites,
     ramenées aux parts écrites et rangées par identifiant d'étape ; elles priment sur la recette."""
     steps: list[Step] = []
     links: list[Link] = []
