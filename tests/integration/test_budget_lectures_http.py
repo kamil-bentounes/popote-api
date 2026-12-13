@@ -21,9 +21,12 @@ from fastapi import FastAPI
 from pydantic import SecretStr
 from test_budget_lecture_http import Branchement, branche
 
+from popote_api.api import internes_budget
 from popote_api.infra.banque import BanqueIndisponible
 from popote_api.infra.banque_fabrique import DispositifBancaire
+from popote_api.infra.db import Base
 from popote_api.security import lectures, signature
+from popote_api.security.classement_modele import PASS_DURATION_S, LabelClassifier, ModelClassificationReport
 
 pytestmark = [
     pytest.mark.integration,
@@ -252,6 +255,39 @@ async def test_hors_du_temps_de_la_passe_rien_ne_commence_et_le_reste_est_compte
     assert reponse.json() == RIEN | {"remaining": 1, "stale": 1}
     assert lectures_de(monde, branchement) == []
     assert requetes_sans_les_en_tetes(banque) == 0
+
+
+@pytest.mark.parametrize(
+    ("ouvert", "avec_un_classeur", "appels"),
+    [(False, True, 0), (True, False, 0), (True, True, 1)],
+    ids=["interrupteur fermé", "sans classeur", "ouvert"],
+)
+async def test_le_classement_par_un_modele_ne_part_que_ouvert_et_avant_la_limite_de_la_route(
+    application: FastAPI, monkeypatch: pytest.MonkeyPatch, ouvert: bool, avec_un_classeur: bool, appels: int
+) -> None:
+    classeur = object()
+    vus: list[tuple[object, datetime, float, float]] = []
+
+    async def classe(
+        base: Base, recu: LabelClassifier, maintenant: datetime, echeance: float
+    ) -> ModelClassificationReport:
+        vus.append((recu, maintenant, echeance, asyncio.get_running_loop().time()))
+        return ModelClassificationReport()
+
+    monkeypatch.setattr(internes_budget, "classify_with_model", classe)
+    application.state.settings = application.state.settings.model_copy(
+        update={"budget_classement_par_modele": ouvert}
+    )
+    application.state.classeur_des_libelles = classeur if avec_un_classeur else None
+    debut = asyncio.get_running_loop().time()
+
+    reponse = await passe(application)
+
+    assert reponse.json() == RIEN
+    assert len(vus) == appels
+    for recu, maintenant, echeance, appel in vus:
+        assert (recu, maintenant) == (classeur, MATIN)
+        assert echeance <= min(debut + internes_budget.FIN_DU_CLASSEMENT_S, appel + PASS_DURATION_S)
 
 
 async def test_un_reveil_qui_n_a_pas_appele_se_voit(

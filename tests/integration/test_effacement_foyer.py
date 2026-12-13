@@ -28,6 +28,8 @@ pytestmark = pytest.mark.integration
 # Les tables qu'inscrivent les migrations de ce plan, chacune avec sa colonne de personne.
 TABLES_DE_LA_PERSONNE = (
     ("public", "person_setting"),
+    ("public", "person_food_preference"),
+    ("public", "person_allergy"),
     ("public", "goal_change"),
     ("public", "bug_report"),
     ("public", "bug_report_message"),
@@ -39,6 +41,12 @@ def pose_les_reglages(moi: Personne, personne: UUID) -> None:
     admin = moi.banc.fabrique.admin
     admin.execute(
         "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (personne,)
+    )
+    admin.execute(
+        "insert into public.person_food_preference (person_id, vegetarian) values (%s, true)", (personne,)
+    )
+    admin.execute(
+        "insert into public.person_allergy (person_id, allergens) values (%s, '{gluten}')", (personne,)
     )
     admin.execute(
         "insert into public.goal_change (id, person_id, effective_on, energy_kcal, protein_g)"

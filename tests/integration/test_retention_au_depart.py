@@ -41,6 +41,12 @@ def _pose_ses_repas_et_reglages(admin: psycopg.Connection[Ligne], foyer: UUID, p
         "insert into public.rappel_reglage (user_id, type, actif) values (%s, 'choisir_les_repas', true)",
         (personne,),
     )
+    admin.execute(
+        "insert into public.person_food_preference (person_id, vegetarian) values (%s, true)", (personne,)
+    )
+    admin.execute(
+        "insert into public.person_allergy (person_id, allergens) values (%s, '{egg}')", (personne,)
+    )
 
 
 def _les_siens(admin: psycopg.Connection[Ligne], personne: UUID) -> dict[str, int]:
@@ -54,6 +60,12 @@ def _les_siens(admin: psycopg.Connection[Ligne], personne: UUID) -> dict[str, in
         "rappel_reglage": nombre(
             admin, "select count(*) from public.rappel_reglage where user_id = %s", personne
         ),
+        "person_food_preference": nombre(
+            admin, "select count(*) from public.person_food_preference where person_id = %s", personne
+        ),
+        "person_allergy": nombre(
+            admin, "select count(*) from public.person_allergy where person_id = %s", personne
+        ),
     }
 
 
@@ -63,7 +75,13 @@ def test_supprimer_son_compte_efface_ses_repas_ses_objectifs_et_ses_reglages(fab
     admin = fabrique.admin
     for personne in (graine.a, graine.b):
         _pose_ses_repas_et_reglages(admin, graine.foyer_id, personne.id)
-    plein = {"meal_slot": 2, "nutrition_target": 2, "rappel_reglage": 1}
+    plein = {
+        "meal_slot": 2,
+        "nutrition_target": 2,
+        "rappel_reglage": 1,
+        "person_food_preference": 1,
+        "person_allergy": 1,
+    }
     assert _les_siens(admin, graine.a.id) == plein
 
     _efface(admin, graine.a.id)
