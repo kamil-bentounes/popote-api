@@ -31,6 +31,7 @@ from popote_api.ia.adaptateurs.base import (
     Tool,
     ToolCall,
     ToolResult,
+    TranscriptionCall,
     reply,
 )
 from popote_api.ia.charge import (
@@ -536,6 +537,32 @@ async def test_le_schema_de_reponse_est_verifie_aussi() -> None:
 
     assert refus.value.kinds == {"prenom", "adresse"}
     assert modele.sent == []
+
+
+@pytest.mark.parametrize(
+    ("mot", "trouve"),
+    [("gâteau de Léa", {"prenom"}), ("jo@exemple.fr", {"adresse"}), (IDENTIFIANT, {"identifiant"})],
+)
+async def test_une_dictee_dont_le_vocabulaire_nomme_quelqu_un_ne_part_jamais(
+    mot: str, trouve: set[str]
+) -> None:
+    modele = SimulatedModel({MAILLON: [reply("jamais")]})
+    dictee = TranscriptionCall(MAILLON, b"RIFF-son", "audio/wav", 5, ("poireau", mot))
+
+    with pytest.raises(PayloadRefusedError) as refus:
+        await GuardedClient(modele, MEMBRES).transcribe(dictee)
+
+    assert refus.value.kinds == trouve
+    assert modele.sent == []
+
+
+async def test_une_dictee_au_vocabulaire_propre_part_telle_quelle() -> None:
+    modele = SimulatedModel({MAILLON: [reply("deux poireaux")]})
+    dictee = TranscriptionCall(MAILLON, b"RIFF-son", "audio/wav", 5, ("poireau", "crème fraîche"))
+
+    resultat = await GuardedClient(modele, MEMBRES).transcribe(dictee)
+
+    assert (resultat.text, modele.sent) == ("deux poireaux", [dictee])
 
 
 async def test_un_appel_propre_part_tel_quel() -> None:

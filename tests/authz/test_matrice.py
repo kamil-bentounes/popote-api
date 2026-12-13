@@ -2121,6 +2121,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
     ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("POST", "/api/v1/assistant/transcriptions"): Cas(
+        lambda _: "/api/v1/assistant/transcriptions",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
     ),

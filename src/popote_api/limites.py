@@ -15,6 +15,7 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from popote_api.errors import reponse
+from popote_api.ia.transcription import WAV_MIME_TYPE
 
 journal = logging.getLogger(__name__)
 
@@ -38,6 +39,8 @@ METHODES_AVEC_CORPS = frozenset({"POST", "PUT", "PATCH"})
 TYPE_JSON = "application/json"
 TYPE_MERGE_PATCH = "application/merge-patch+json"  # RFC 7396, `PATCH` seulement
 FORM_TYPE = "multipart/form-data"  # sur `PHOTO_PATHS` seulement ; la frontière est lue par `infra.photos`
+# La dictée envoie son son brut, lu en mémoire par `ia.transcription` : ce type seul, sur ce chemin seul.
+DICTATION_PATH = "/api/v1/assistant/transcriptions"
 LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon toute limite
 
 
@@ -142,23 +145,27 @@ def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
     return True
 
 
+def _type_accepte(valeurs: list[str], methode: str, path: str) -> bool:
+    if path == DICTATION_PATH:
+        return len(valeurs) == 1 and valeurs[0].strip().lower() == WAV_MIME_TYPE
+    return _type_json_accepte(valeurs, methode, path)
+
+
 class TypeJson:
-    """`415` si une écriture qui porte un corps n'est pas en JSON (ni un formulaire de photos)."""
+    """`415` si une écriture qui porte un corps n'est pas en JSON (ni un formulaire de photos, ni le WAV d'une
+    dictée)."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and self._refuse(scope):
-            await _refuse(
-                scope,
-                receive,
-                send,
-                415,
-                "type_non_supporte",
-                "Le corps doit être du JSON (application/json).",
-                {},
+            attendu = (
+                "Le corps doit être un son WAV (audio/wav)."
+                if scope["path"] == DICTATION_PATH
+                else "Le corps doit être du JSON (application/json)."
             )
+            await _refuse(scope, receive, send, 415, "type_non_supporte", attendu, {})
             return
         await self.app(scope, receive, send)
 
@@ -169,7 +176,7 @@ class TypeJson:
         en_tetes = Headers(scope=scope)
         longueur = en_tetes.get("content-length")
         a_un_corps = "transfer-encoding" in en_tetes or (longueur is not None and longueur.strip() != "0")
-        return a_un_corps and not _type_json_accepte(
+        return a_un_corps and not _type_accepte(
             en_tetes.getlist("content-type"), scope["method"], scope["path"]
         )
 

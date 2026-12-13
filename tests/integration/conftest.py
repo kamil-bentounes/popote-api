@@ -4,5 +4,6 @@ from _budget_http import monde  # noqa: F401  # fixture des tests HTTP de la mis
 from _budget_perso import perso  # noqa: F401  # fixture des tests des comptes perso
 from _cadre_acceptation import cadre, cadre_de  # noqa: F401  # fixtures des tests de l'acceptation
 from _calculs_budget import connexion  # noqa: F401  # fixture des tests des fonctions pures du Budget
+from _dictee import dictation_link  # noqa: F401  # le maillon de transcription d'un test de la dictée
 from _fixtures import base, fabrique, mots_de_passe_locaux, pools  # noqa: F401  # fixtures reprises du module partagé
 from _ia import mirror, popote_available, settings  # noqa: F401  # le miroir et les réglages de l'assistant

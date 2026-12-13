@@ -315,6 +315,38 @@ async def test_any_other_path_keeps_one_mebibyte(path: str) -> None:
     assert (r.status_code, r.json()["detail"]) == (413, "Le corps dépasse 1 Mio.")
 
 
+DICTATION = "/api/v1/assistant/transcriptions"
+WAV = {"Content-Type": "audio/wav"}
+
+
+@pytest.mark.parametrize("type_media", ["audio/wav", "Audio/WAV"])
+async def test_the_dictation_path_takes_a_wav(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(
+        DICTATION, content=b"RIFF", headers={"Content-Type": type_media}
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "type_media",
+    ["application/json", "audio/wav; codecs=1", "audio/x-wav", "audio/webm", "multipart/form-data"],
+)
+async def test_the_dictation_path_refuses_anything_but_a_wav(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(DICTATION, content=b"{}", headers={"Content-Type": type_media})
+    assert (r.status_code, r.json()["detail"]) == (415, "Le corps doit être un son WAV (audio/wav).")
+
+
+@pytest.mark.parametrize("path", [f"{DICTATION}/", f"{DICTATION}x", "/api/v1/assistant", PHOTO_PATHS[0]])
+async def test_a_wav_is_refused_outside_the_dictation_path(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"RIFF", headers=WAV)
+    assert (r.status_code, r.json()["detail"]) == (415, "Le corps doit être du JSON (application/json).")
+
+
+async def test_the_dictation_path_keeps_one_mebibyte() -> None:
+    r = await client(TailleMax(lit_tout)).post(DICTATION, content=b"x" * (TAILLE_MAX_OCTETS + 1), headers=WAV)
+    assert (r.status_code, r.json()["code"]) == (413, "corps_trop_gros")
+
+
 # --- Délai ----------------------------------------------------------------------------------------
 
 

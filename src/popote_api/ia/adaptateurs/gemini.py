@@ -83,6 +83,7 @@ def _thinking_levels() -> dict[ThinkingLevel, types.ThinkingLevel]:
 
 _THINKING_LEVELS = _thinking_levels()
 _TRANSCRIPTION_INSTRUCTION = "Transcris fidèlement cet enregistrement, sans rien ajouter ni commenter."
+_DICTATION_LANGUAGE = "fr-FR"
 
 
 # Les réponses HTTP ouvertes par le flux en cours : le SDK ne ferme celle d'un flux abandonné qu'au passage du
@@ -166,7 +167,11 @@ class GeminiClient:
         contents = [
             types.Content(role=Role.USER.value, parts=[types.Part(text=_TRANSCRIPTION_INSTRUCTION), audio])
         ]
-        response = await self._generate(call, contents, _single_request(call.timeout_seconds))
+        config = _single_request(call.timeout_seconds)
+        config.audio_transcription_config = types.AudioTranscriptionConfig(
+            language_codes=[_DICTATION_LANGUAGE], custom_vocabulary=list(call.vocabulary) or None
+        )
+        response = await self._generate(call, contents, config)
         answer = _Answer()
         answer.add(response)
         return answer.result(call.link)

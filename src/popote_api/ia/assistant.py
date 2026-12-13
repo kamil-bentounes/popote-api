@@ -4,7 +4,7 @@ tour assemble autour de la base et de la mémoire de sa requête."""
 from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import partial
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
 
 from popote_api.ia.adaptateurs.base import ModelClient
 from popote_api.ia.adaptateurs.cloudflare import cloudflare_client
@@ -24,6 +24,10 @@ from popote_api.ia.outils.registre import Registry, load_registry
 from popote_api.ia.rapprochement import DatabaseFoodFinder
 from popote_api.ia.routeur import DatabaseStore, Router
 from popote_api.infra.db import Base
+
+# La dictée attend le modèle dans la transaction de la personne, que la base coupe après 15 s d'inactivité :
+# deux essais de 6 s (`transcrire.timeout_seconds`) tiennent dessous.
+DICTATION_DEADLINE_SECONDS: Final = 12.0
 
 
 @runtime_checkable
@@ -53,6 +57,11 @@ class Assistant:
                 "noter_repas": meal_branch(build_meal_graph(router, DatabaseFoodFinder(base), blocks)),
             },
             checkpointer=memory.saver,
+        )
+
+    def dictation_router(self, base: Base) -> Router:
+        return Router(
+            self.config, self.clients, DatabaseStore(base), deadline_seconds=DICTATION_DEADLINE_SECONDS
         )
 
     async def aclose(self) -> None:

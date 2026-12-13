@@ -409,5 +409,8 @@ class GuardedClient:
         return await self.inner.structure(call, schema)
 
     async def transcribe(self, call: TranscriptionCall) -> Result:
-        # Du son, aucun texte à vérifier : la classe D3 décide seule où il peut partir.
+        # Le son, la classe D3 décide seule où il peut partir ; le vocabulaire est du texte, vérifié ici.
+        kinds = forbidden_kinds(call.vocabulary, self.member_names)
+        if kinds:
+            raise PayloadRefusedError(kinds)
         return await self.inner.transcribe(call)

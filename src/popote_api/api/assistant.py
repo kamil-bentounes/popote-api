@@ -1,5 +1,6 @@
 """`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
-données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a) et la limite du foyer (P9).
+données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a), la limite du foyer (P9) et
+la dictée (socle 0.6, J1).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -9,18 +10,25 @@ données de tout le foyer. Comme toute écriture d'un connecté, chaque `PUT` ex
 
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Final
+from uuid import uuid4
 
-from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import TypeAdapter
 
+from popote_api.api.threads import session_facts
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.formats import Montant, jour_a_paris
-from popote_api.ia import limite, reglage
+from popote_api.formats import Instant, Montant, jour_a_paris
+from popote_api.ia import limite, reglage, routeur
+from popote_api.ia.adaptateurs.base import Result
+from popote_api.ia.assistant import Assistant
 from popote_api.ia.llm_config import LlmConfig, PresetName
 from popote_api.ia.outils.ecrans import Catalogue, Viewer
 from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.ia.transcription import WAV_MIME_TYPE, AudioTooLongError, UnreadableAudioError, read_dictation
+from popote_api.ia.vocabulaire import household_vocabulary
 from popote_api.infra.db import Curseur
 from popote_api.schemas.assistant import (
     AssistantLimit,
@@ -28,16 +36,20 @@ from popote_api.schemas.assistant import (
     ChosenPreset,
     DataService,
     DataServices,
+    DictationResting,
     ModelOption,
     ModelSettings,
     PresetOffer,
     ScreenOffer,
     Screens,
     TaskSetting,
+    Transcription,
+    TranscriptionUsage,
 )
+from popote_api.security.debit import limite_des_dictees
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
-from popote_api.security.session import PersonneDeLaSession, PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDeLaSession, PersonneDuFoyer
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=RouteIdempotente)
 
@@ -257,4 +269,125 @@ async def search_screens(
             )
             for screen in catalogue.search(q, viewer)
         ]
+    )
+
+
+DICTATION_TASK: Final = "transcrire"
+CANNOT_HEAR: Final = "Écris-moi, je ne t'entends pas pour le moment."
+_INSTANT: Final = TypeAdapter(Instant)
+
+
+async def _dictation_limit(request: Request, member: PersonneDuFoyer) -> MembreDuFoyer:
+    await limite_des_dictees(request, str(member.personne.id))
+    return member
+
+
+async def _require_popote_awake(cursor: Curseur) -> None:
+    """Le verdict de P9, avant de lire le son : Popote au repos n'écoute pas."""
+    reading = await limite.read(cursor)
+    if reading.limit.available:
+        return
+    if reading.limit.back_at is None:
+        raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
+    raise Probleme(
+        409,
+        "popote_au_repos",
+        "Popote se repose ; elle revient à l'heure dite.",
+        extensions=reading.limit.model_dump(mode="json", include={"back_at"}),
+    )
+
+
+async def _not_served(cursor: Curseur, outcome: routeur.Outcome[Result]) -> Probleme:
+    if (
+        isinstance(outcome, routeur.Unavailable)
+        and outcome.reason == routeur.UnavailableReason.LIMIT
+        and outcome.back_at is not None
+    ):
+        # À l'horloge de la base, celle qui a fixé `back_at`.
+        await cursor.execute(
+            "select greatest(1, ceil(extract(epoch from %s - public.maintenant())))::bigint as seconds",
+            (outcome.back_at,),
+        )
+        row = await cursor.fetchone()
+        assert row is not None  # noqa: S101  # un select sans from rend toujours sa ligne
+        return Probleme(
+            429,
+            "limite_assistant",
+            CANNOT_HEAR,
+            headers={"Retry-After": str(row["seconds"])},
+            extensions={"back_at": _INSTANT.dump_python(outcome.back_at, mode="json")},
+        )
+    return Probleme(503, "dictee_indisponible", CANNOT_HEAR)
+
+
+@router.post(
+    "/transcriptions",
+    operation_id="post_assistant_transcription",
+    summary="Transcrire une dictée",
+    description=(
+        f"Le corps est le son lui-même, `{WAV_MIME_TYPE}` (PCM 16 bits, mono, de 8 à 48 kHz) : 60 s et 1 Mio "
+        "au plus. Il est lu en mémoire et n'est jamais écrit, ni sur disque, ni au journal, ni dans une "
+        "erreur ; seul le texte rendu est gardé 24 h avec la clé d'idempotence. Le modèle reçoit les "
+        "aliments que le foyer note le plus, jamais un prénom. Un autre type : `415 type_non_supporte` ; "
+        "plus de 1 Mio : `413 corps_trop_gros` ; plus de 60 s : `413 audio_trop_long` ; pas un WAV "
+        "attendu, ou sans son : `422 audio_illisible`. 8 dictées par minute et par personne : au-delà, "
+        "`429 trop_de_requetes`. "
+        "Popote au repos (`GET /assistant/limite` en `rest`) : `409 popote_au_repos`, avec `back_at`. Les "
+        "modèles de transcription à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. "
+        "L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de transcription "
+        "ne répond : `503 dictee_indisponible`. `403 aucun_foyer` sans foyer."
+    ),
+    response_model=Transcription,
+    responses={
+        409: {"model": DictationResting, "description": "Popote se repose (`popote_au_repos`)."},
+        **reponses_erreur(400, 403, 413, 415, 422, 429, 503),
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {WAV_MIME_TYPE: {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+async def transcribe(
+    request: Request, member: Annotated[MembreDuFoyer, Depends(_dictation_limit, scope="function")]
+) -> Transcription:
+    cursor = member.personne.curseur
+    await _require_popote_awake(cursor)
+    assistant: Assistant | None = request.app.state.assistant
+    if assistant is None:
+        raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
+    max_seconds = assistant.config.tasks[DICTATION_TASK].max_audio_seconds
+    assert max_seconds is not None  # noqa: S101  # la configuration refuse une tâche audio sans durée
+    try:
+        dictation = read_dictation(await request.body(), max_seconds)
+    except AudioTooLongError:
+        raise Probleme(413, "audio_trop_long", f"Une dictée dure {max_seconds} s au plus.") from None
+    except UnreadableAudioError:
+        raise Probleme(
+            422, "audio_illisible", "Le son doit être un WAV PCM 16 bits mono, de 8 à 48 kHz."
+        ) from None
+    facts = await session_facts(member)
+    names = tuple(name for name in (facts["name"], facts["other_name"]) if name is not None)
+    vocabulary = await household_vocabulary(cursor, member.foyer, names)
+    outcome = await assistant.dictation_router(request.app.state.base).transcribe(
+        routeur.Request(
+            graph="dictee",
+            node=DICTATION_TASK,
+            task=DICTATION_TASK,
+            household_id=member.foyer,
+            person_id=member.personne.id,
+            turn_id=uuid4(),
+            system="",
+            messages=(),
+            member_names=names,
+        ),
+        dictation.audio,
+        dictation.mime_type,
+        vocabulary,
+    )
+    if not isinstance(outcome, routeur.Served):
+        raise await _not_served(cursor, outcome)
+    return Transcription(
+        text=outcome.value.text.strip(), usage=TranscriptionUsage(audio_seconds=dictation.seconds)
     )

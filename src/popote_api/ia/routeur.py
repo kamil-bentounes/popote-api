@@ -44,6 +44,7 @@ from popote_api.ia.adaptateurs.base import (
     TextDelta,
     Tool,
     ToolCall,
+    TranscriptionCall,
     TransientError,
     Usage,
     journal,
@@ -357,6 +358,20 @@ class Router:
             result = await _last_result(client.stream(call))
             if not result.text.strip() and not any(isinstance(block, ToolCall) for block in result.blocks):
                 raise InvalidOutputError("réponse vide")
+            return result, result
+
+        return await _Routing(self, request, invoke).run()
+
+    async def transcribe(
+        self, request: Request, audio: bytes, mime_type: str, vocabulary: tuple[str, ...] = ()
+    ) -> Outcome[Result]:
+        """Le texte dit dans `audio` ; `vocabulary` aide le modèle qui en prend à entendre les mots du
+        foyer."""
+
+        async def invoke(client: ModelClient, call: Call) -> tuple[Result, Result]:
+            result = await client.transcribe(
+                TranscriptionCall(call.link, audio, mime_type, call.timeout_seconds, vocabulary)
+            )
             return result, result
 
         return await _Routing(self, request, invoke).run()

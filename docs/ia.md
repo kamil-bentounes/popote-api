@@ -117,6 +117,8 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
   bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
 - **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
+- **La dictée** : en français (`audioTranscriptionConfig.language_codes` `fr-FR`), avec le vocabulaire du
+  foyer en `custom_vocabulary` ; Groq et Cloudflare n'en prennent pas.
 
 ## L'adaptateur Groq
 
@@ -634,6 +636,33 @@ l'assistant, rendu en `text/event-stream`.
 - **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
   encore au graphe ; `remaining_today`, `served_by` et `reduced_reason` viennent avec I17e.
 
+## La dictée
+
+`POST /assistant/transcriptions` (socle 0.6, J1, `api/assistant.py`, `ia/transcription.py`,
+`ia/vocabulaire.py`) : le corps est le son, `audio/wav` (PCM 16 bits mono, de 8 à 48 kHz), la réponse
+`{text, usage: {audio_seconds}}`, à relire avant de l'envoyer comme un message.
+
+- **Le son** est lu en mémoire, jamais écrit : ni fichier, ni journal (`TranscriptionCall` et `Dictation` le
+  taisent dans leur `repr`), ni corps d'erreur ; seul le texte rendu se garde, 24 h, avec la clé
+  d'idempotence. Sa durée se calcule des octets reçus, pas de la taille annoncée : 60 s au plus
+  (`max_audio_seconds`, que `llm-config.yaml` exige de toute tâche audio), `413 audio_trop_long` ; 1 Mio au
+  plus (`limites.py`), `413 corps_trop_gros` ; un autre type, `415` ; un WAV d'un autre format ou sans son,
+  `422 audio_illisible`. Rien ne part au modèle avant ces contrôles.
+- **Le vocabulaire** : au plus 100 aliments du foyer, le plus noté d'abord, lus sous la RLS de la personne ;
+  un libellé qui nomme un membre, une adresse ou un identifiant est retiré avant l'appel (le client gardé
+  refuserait toute la dictée).
+- **Le débit** : 8 dictées par minute et par personne (`DICTEES`, `429 trop_de_requetes`), à part des tours.
+- **Les délais** : la route tient la transaction de la personne (l'idempotence y garde la réponse) pendant
+  l'appel ; le routeur a 12 s, chaque appel 6 s (deux essais), sous les 15 s de
+  `idle_in_transaction_session_timeout` et les 25 s de la requête. Une dictée occupe donc une connexion du
+  pool jusqu'à 12 s : choix révisable, le passage en tâche `202` si la file des connexions en souffre.
+- **Les refus** : Popote au repos (P9), `409 popote_au_repos` avec `back_at` ; l'assistant en pause ou sans
+  clé, `503 assistant_indisponible` ; les modèles de transcription à leur limite, `429 limite_assistant` avec
+  `Retry-After` (à l'horloge de la base) et `back_at` ; aucun ne répond, `503 dictee_indisponible` (« Écris-moi,
+  je ne t'entends pas pour le moment. »).
+- **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
+  n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
@@ -779,8 +808,8 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   `GuardedClient`, le seul client que tient le routeur, relit tout l'appel (consignes, messages, outils, leurs
   résultats et le schéma de réponse) et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y
   trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,
-  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son
-  de la dictée n'a pas de texte à relire.
+  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. De la
+  dictée, il relit le vocabulaire ; le son n'a pas de texte à relire.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.

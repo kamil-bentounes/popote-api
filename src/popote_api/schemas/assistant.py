@@ -1,7 +1,7 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), un tour de l'assistant (I9b), et la validation ou la correction d'un bloc (I13b). Tout ce qui est dit
-d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), et la dictée (socle 0.6,
+J1). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -325,3 +325,22 @@ class TurnReply(Sortie):
         "`back_at`. Jamais une erreur."
     )
     back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")
+
+
+class TranscriptionUsage(Sortie):
+    audio_seconds: float = Field(description="La durée du son, calculée des octets reçus.")
+
+
+class Transcription(Sortie):
+    """Le texte dit ; rien du son n'est gardé, ni sur disque ni dans le journal."""
+
+    text: str = Field(description="Ce que la personne a dit, à relire avant de l'envoyer.")
+    usage: TranscriptionUsage
+
+
+class DictationResting(ProblemDetails, Sortie):
+    """`popote_au_repos` dit quand Popote revient."""
+
+    back_at: datetime | None = Field(
+        None, description="Pour `popote_au_repos` seulement : quand Popote revient."
+    )

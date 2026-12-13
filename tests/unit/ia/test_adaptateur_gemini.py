@@ -580,3 +580,31 @@ async def test_la_dictee_envoie_le_son_et_compte_ses_secondes() -> None:
     assert {
         "inlineData": {"data": base64.b64encode(b"RIFF-son").decode(), "mime_type": "audio/wav"}
     } in parties
+
+
+async def test_la_dictee_donne_le_francais_et_le_vocabulaire_du_foyer() -> None:
+    transport = Transport(reponse({"text": "deux poireaux"}))
+    dictee = TranscriptionCall(
+        "gemini_payant/gemini-3.5-transcribe",
+        b"RIFF-son",
+        "audio/wav",
+        timeout_seconds=10,
+        vocabulary=("poireau", "crème fraîche"),
+    )
+
+    await client(transport).transcribe(dictee)
+
+    assert transport.body["generationConfig"]["audioTranscriptionConfig"] == {
+        "language_codes": ["fr-FR"],
+        "custom_vocabulary": ["poireau", "crème fraîche"],
+    }
+
+
+async def test_une_dictee_sans_vocabulaire_n_en_envoie_aucun() -> None:
+    transport = Transport(reponse({"text": "deux poireaux"}))
+
+    await client(transport).transcribe(
+        TranscriptionCall("gemini_payant/gemini-3.5-transcribe", b"RIFF-son", "audio/wav", timeout_seconds=10)
+    )
+
+    assert transport.body["generationConfig"]["audioTranscriptionConfig"] == {"language_codes": ["fr-FR"]}

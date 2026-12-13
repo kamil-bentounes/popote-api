@@ -54,7 +54,15 @@ from popote_api.ia.alertes import Alert, AlertType
 from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import PayloadRefusedError
 from popote_api.ia.config import ProviderTier
-from popote_api.ia.llm_config import CONFIG_PATH, DatedSetting, LimitUnit, LimitWindow, LlmConfig, PresetName
+from popote_api.ia.llm_config import (
+    CONFIG_PATH,
+    DatedSetting,
+    LimitUnit,
+    LimitWindow,
+    LlmConfig,
+    PresetName,
+    tier_of,
+)
 from popote_api.ia.maillons import LinkState, LinkStatus, RecalibrationSource, RouteState
 from popote_api.ia.prix import call_cost_microusd, worst_case_microusd
 from popote_api.ia.reglage import HouseholdSetting
@@ -1321,3 +1329,68 @@ async def test_valider_une_lecture_designe_celle_qui_a_ete_rendue() -> None:
 
     assert await le_routeur.validate_cached(lecture.household_id, lecture.person_id, jeton)
     assert magasin.validations == [(lecture.household_id, lecture.person_id, jeton)]
+
+
+# --- la dictée ----------------------------------------------------------------------------------------------
+
+WHISPER = "groq/whisper-large-v3"
+SON = b"RIFF-son"
+
+
+def dictee() -> Request:
+    return Request(
+        graph="dictee",
+        node="transcrire",
+        task="transcrire",
+        household_id=uuid4(),
+        person_id=uuid4(),
+        turn_id=TOUR,
+        system="",
+        messages=(),
+        member_names=(TEMOIN, "Sam"),
+    )
+
+
+async def test_la_dictee_part_avec_le_vocabulaire_du_foyer_et_rend_le_texte() -> None:
+    modele = SimulatedModel({WHISPER: [Reply((Text("deux poireaux"),), Usage(audio_seconds=10))]})
+    magasin = Magasin()
+    vocabulaire = ("poireau", "crème fraîche")
+
+    issue = servi(await routeur(modele, magasin).transcribe(dictee(), SON, "audio/wav", vocabulaire))
+
+    assert issue.value.text == "deux poireaux"
+    delai = CATALOGUE.tasks["transcrire"].timeout_seconds
+    assert modele.sent == [TranscriptionCall(WHISPER, SON, "audio/wav", delai, vocabulaire)]
+    trace = magasin.trace
+    assert (trace.task, trace.served_link, trace.outcome, trace.usage.audio_seconds) == (
+        "transcrire",
+        WHISPER,
+        "ok",
+        10,
+    )
+
+
+async def test_le_son_ne_part_jamais_au_gratuit_de_gemini_meme_quand_toute_la_chaine_tombe() -> None:
+    chaine = [entree.link for entree in CATALOGUE.chains["transcrire"]]
+    gratuits = [lien for lien in CATALOGUE.links if tier_of(lien) == ProviderTier.GEMINI_FREE]
+    modele = SimulatedModel(
+        {
+            **{lien: [TransientError()] for lien in chaine},
+            **{lien: [reply("jamais")] for lien in gratuits},
+        }
+    )
+
+    issue = await routeur(modele, Magasin()).transcribe(dictee(), SON, "audio/wav")
+
+    assert issue == Unavailable("transcrire", UnavailableReason.OUTAGE, None)
+    assert appeles(modele)
+    assert not set(appeles(modele)) & set(gratuits)
+
+
+async def test_un_vocabulaire_qui_porte_un_prenom_ne_part_vers_aucun_maillon() -> None:
+    modele = SimulatedModel({WHISPER: [reply("jamais")]})
+
+    with pytest.raises(PayloadRefusedError):
+        await routeur(modele, Magasin()).transcribe(dictee(), SON, "audio/wav", ("gâteau de Léa",))
+
+    assert modele.sent == []

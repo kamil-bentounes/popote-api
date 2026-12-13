@@ -399,7 +399,7 @@ tasks:
     max_input_tokens: 2000
     max_output_tokens: 500
     max_audio_seconds: 60
-    timeout_seconds: 15
+    timeout_seconds: 6
     target_cost_microusd: 2083
     result_cache: false
   parler:

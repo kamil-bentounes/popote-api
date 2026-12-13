@@ -94,9 +94,11 @@ class Call:
 @dataclass(frozen=True)
 class TranscriptionCall:
     link: str
-    audio: bytes
+    audio: bytes = field(repr=False)
     mime_type: str
     timeout_seconds: float
+    # Les mots du foyer que le modèle doit savoir entendre ; seul Gemini en prend.
+    vocabulary: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
