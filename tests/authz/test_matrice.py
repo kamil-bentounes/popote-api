@@ -828,7 +828,7 @@ def _ligne_changee(monde: Monde, reponse: httpx.Response) -> None:
     )
 
 
-def _ligne_retiree(monde: Monde, reponse: httpx.Response) -> None:
+def _ligne_du_jour_retiree(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["removed"]) == (200, "entry")
 
 
@@ -2310,7 +2310,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("POST", "/api/v1/meal-lines/{line_id}/removals"): Cas(
         lambda monde: f"/api/v1/meal-lines/{monde.ligne_de_repas}/removals",
-        _ligne_retiree,
+        _ligne_du_jour_retiree,
         _ligne_introuvable,
         lambda _: {"line_version": 1},
         avec_cle_d_idempotence=True,
