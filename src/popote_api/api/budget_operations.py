@@ -4,9 +4,11 @@ Tout le foyer lit et range le joint. Une opération se lit d'abord « à ranger 
 dire ») ; la personne accepte ou corrige son étiquette, dans la liste fermée de son sens (un débit n'est
 jamais un virement reçu), puis la valide, seule ou avec les autres. Une opération perso se range dans la
 liste de son titulaire (ses charges « à moi », « Pas prévu », « Autre »), par lui seul : l'autre la lit
-sans y toucher (D39 à D41). L'historique ne se montre jamais. Deux virements attendus du même montant :
-un crédit que rien ne départage pose « C'est le tien ? » à chacun, et ne s'attribue que quand les
-réponses s'accordent. Un libellé de banque est une donnée : rendu tel quel, jamais journalisé.
+sans y toucher (D39 à D41). Exception au joint : à « Payée deux fois ? » (une charge avancée qui passe aussi
+sur le joint, 0213), seule la personne qui a payé ou celle qui a dit l'avance répond. L'historique ne se
+montre jamais. Deux virements attendus du même montant : un crédit que rien ne départage pose « C'est le
+tien ? » à chacun, et ne s'attribue que quand les réponses s'accordent. Un libellé de banque est une
+donnée : rendu tel quel, jamais journalisé.
 """
 
 from datetime import date
@@ -47,6 +49,7 @@ from popote_api.schemas.budget_operations import (
     OperationsAValider,
     OperationsValidees,
     ProblemeOperationPerimee,
+    ReponseAuDoublePaiement,
     ReponseDeVirement,
     ResultatDUneLigne,
     VirementAttribue,
@@ -80,6 +83,16 @@ REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
         "Cette opération est celle du compte perso d'un autre membre du foyer : lui seul la range.",
     ),
     "mois_valide": (409, "mois_valide", "Le point de ce mois est validé : l'opération ne se corrige plus."),
+    "sans_double_paiement": (
+        409,
+        "sans_double_paiement",
+        "La question « Payée deux fois ? » est déjà tranchée, ou l'avance a été annulée.",
+    ),
+    "reserve_au_payeur": (
+        403,
+        "reserve_au_payeur",
+        "Seule la personne qui a payé, ou celle qui a dit l'avance, répond à « Payée deux fois ? ».",
+    ),
     "mois_clos": (
         409,
         "mois_clos",
@@ -102,7 +115,12 @@ REFUS_DU_RANGEMENT: Final[dict[str, tuple[int, str, str]]] = {
 LIT_LES_OPERATIONS: Final[LiteralString] = """
     select o.id, o.version, o.op_date, o.counted_month, o.amount_cents, o.label, o.state, o.label_kind,
            o.charge_id, c.label as charge_label, o.transfer_seat_id,
-           coalesce(u.display_name, s.display_name) as seat_name, o.estimated, o.household_question,
+           coalesce(u.display_name, s.display_name) as seat_name, o.estimated,
+           coalesce(o.household_question, case when o.state = 'to_tell' and exists (
+             select 1 from public.budget_advance_line l join public.budget_advance a on a.id = l.advance_id
+              where l.id = o.conflict_advance_line_id and a.state <> 'cancelled') then 'double_payment' end)
+             as household_question,
+           public.budget_attend_le_credit(o.link_state, o.op_date) as waiting_credit,
            o.validated_at, o.validated_by, v.display_name as validator_name,
            o.validated_by = auth.uid() as validated_by_me, o.scope, o.owner_person_id,
            t.display_name as owner_name, coalesce(o.owner_person_id = auth.uid(), false) as owner_is_me,
@@ -137,6 +155,9 @@ CHOIX: Final[LiteralString] = "select public.budget_choix_d_etiquette(%s::uuid) 
 ETIQUETTE: Final[LiteralString] = (
     "select public.budget_etiquette_une_operation(%s::uuid, %s::text, %s::uuid, %s::boolean, %s::integer)"
     " as resultat"
+)
+TRANCHE: Final[LiteralString] = (
+    "select public.budget_tranche_un_double_paiement(%s::uuid, %s::text, %s::integer) as resultat"
 )
 CORRIGE_PERSO: Final[LiteralString] = (
     "select public.budget_corrige_une_operation_perso(%s::uuid, %s::text, %s::uuid, %s::boolean, %s::integer)"
@@ -247,7 +268,8 @@ def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
         "de dire ») ; `validated` : rangées ; `all` (par défaut) : les deux. `month` : le mois où elles "
         "comptent ; `charge_id` : celles d'un poste ou d'une charge fixe. Sans `scope`, le joint et ton "
         "perso ; `scope=personal&owner=partner` : le perso de l'autre, en lecture seule. L'historique n'y "
-        "est jamais."
+        "est jamais, ni un débit du perso qui attend, trois jours au plus, le crédit de son virement vers le "
+        "joint."
     ),
     response_model=Page[Operation],
     responses=reponses_erreur(400, 403, 422),
@@ -264,7 +286,7 @@ async def liste_les_operations(
     apres, parametres = clause_apres(TRI_DES_OPERATIONS, lire_curseur(TRI_DES_OPERATIONS, page.cursor))
     requete = sql.SQL(
         "select * from ({lecture}) as operations"
-        " where state = any(%s) and (%s::date is null or counted_month = %s::date)"
+        " where state = any(%s) and not waiting_credit and (%s::date is null or counted_month = %s::date)"
         " and (%s::uuid is null or charge_id = %s::uuid) and {perimetre} and {apres}"
         " order by {ordre} limit %s"
     ).format(
@@ -294,8 +316,8 @@ async def liste_les_operations(
         "La liste fermée, dans l'ordre de l'écran et selon le sens. Le joint : un débit se range sur un "
         "poste, une charge fixe ou le remboursement d'une avance ; un crédit, sur le virement d'une place ; "
         "les deux, « Pas pour le foyer » ou « Autre ». Ton perso : un débit sur un poste ou une charge fixe "
-        "« à moi » ; les deux, « Pas prévu » ou « Autre ». `404 operation_introuvable` hors du foyer ; "
-        "`403 compte_d_un_autre` pour le perso de l'autre."
+        "« à moi », ou « Virement vers le joint » ; les deux, « Pas prévu » ou « Autre ». "
+        "`404 operation_introuvable` hors du foyer ; `403 compte_d_un_autre` pour le perso de l'autre."
     ),
     response_model=ChoixDEtiquettes,
     responses=reponses_erreur(403, 404, 422),
@@ -312,15 +334,19 @@ async def liste_les_choix(
 @router.patch(
     "/operations/{id}",
     operation_id="update_budget_operation",
-    summary="Poser l'étiquette d'une opération",
+    summary="Poser l'étiquette d'une opération, ou trancher « Payée deux fois ? »",
     description=(
-        "Accepter ou corriger une proposition, répondre à « À toi de dire », recorriger une opération "
-        "validée tant que le point de son mois ne l'est pas (`409 mois_valide`) ; pour un perso, dans le "
-        "mois courant seulement (`409 mois_clos`), et par son titulaire seul (`403 compte_d_un_autre`). "
-        "L'étiquette doit être dans la liste de l'opération (`422 etiquette_hors_liste`) ; un crédit à "
-        "départager ne se range pas chez une place (`409 virement_a_departager` : chacun répond). "
-        "`remember_rule` retient le libellé (pour un perso, une règle à toi) : la règle est rendue "
-        "(`409 trop_de_regles` au-delà de 500, rien n'est alors rangé). "
+        "`{label, remember_rule}` : accepter ou corriger une proposition, répondre à « À toi de dire », "
+        "recorriger une opération validée tant que le point de son mois ne l'est pas (`409 mois_valide`) ; "
+        "pour un perso, dans le mois courant seulement (`409 mois_clos`), et par son titulaire seul "
+        "(`403 compte_d_un_autre`). L'étiquette doit être dans la liste de l'opération "
+        "(`422 etiquette_hors_liste`) ; un crédit à départager ne se range pas chez une place "
+        "(`409 virement_a_departager` : chacun répond). `remember_rule` retient le libellé (pour un perso, "
+        "une règle à toi) : la règle est rendue (`409 trop_de_regles` au-delà de 500, rien n'est alors "
+        "rangé). `{double_payment}` (`question: double_payment`) : l'opération se range sur la charge "
+        "avancée ; `mistaken` annule aussi l'avance (`409 mois_valide` si son point est validé). La "
+        "personne qui a payé ou celle qui a dit l'avance répond (`403 reserve_au_payeur`) ; "
+        "`409 sans_double_paiement` si la question est tombée. "
         '`If-Match: "v<version>"` ; version périmée : `412` avec l\'opération à jour.'
     ),
     response_model=EtiquettePosee,
@@ -332,16 +358,23 @@ async def liste_les_choix(
     },
 )
 async def etiquette_une_operation(
-    id: UUID, corps: ChangementDEtiquette, request: Request, response: Response, personne: PersonneDuBudget
+    id: UUID,
+    corps: ChangementDEtiquette | ReponseAuDoublePaiement,
+    request: Request,
+    response: Response,
+    personne: PersonneDuBudget,
 ) -> EtiquettePosee:
     version = exige_une_version(request)
-    etiquette = corps.label
-    await personne.curseur.execute(PERIMETRE_DE_L_OPERATION, (id,))
-    lue = await personne.curseur.fetchone()
-    range_ = CORRIGE_PERSO if lue and lue["scope"] == "personal" else ETIQUETTE
-    resultat = await _appelle(
-        personne, range_, (id, etiquette.kind, etiquette.ref, corps.remember_rule, version)
-    )
+    if isinstance(corps, ReponseAuDoublePaiement):
+        resultat = await _appelle(personne, TRANCHE, (id, corps.double_payment, version))
+    else:
+        etiquette = corps.label
+        await personne.curseur.execute(PERIMETRE_DE_L_OPERATION, (id,))
+        lue = await personne.curseur.fetchone()
+        range_ = CORRIGE_PERSO if lue and lue["scope"] == "personal" else ETIQUETTE
+        resultat = await _appelle(
+            personne, range_, (id, etiquette.kind, etiquette.ref, corps.remember_rule, version)
+        )
     if resultat["status"] == "version_perimee":
         courante = await _lit_une_operation(personne.curseur, id)
         raise Probleme(

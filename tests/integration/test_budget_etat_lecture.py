@@ -22,6 +22,7 @@ from _budget_etat import (
 )
 from _budget_foyers import Foyers, appelle, appelle_a, change_l_etat
 from _budget_mois import NOVEMBRE_15, NOVEMBRE_20, admin_a, ouvre, pose_et_accepte, pose_le_budget, prepare
+from _budget_point import NOVEMBRE, valide
 from _fabrique import Fabrique
 
 pytestmark = pytest.mark.integration
@@ -364,6 +365,9 @@ def test_un_virement_de_novembre_non_verse_reste_en_retard_en_decembre(duo: Foye
     commence_en_novembre(duo)
     prepare(duo, "2026-12-01", "2026-11-29 00:00:00+01")
     ouvre(duo, "2026-12-01", "2026-12-01 08:00:00+01")
+    # Le point de novembre, dû, passe avant le virement ; validé, le virement en retard revient.
+    assert etat(duo, duo.sam, "2026-12-03 10:00:00+01")["bubble"]["situation"] == "month_review"
+    valide(duo, NOVEMBRE)
     b1 = etat(duo, duo.sam, "2026-12-03 10:00:00+01")
     assert (b1["bubble"]["situation"], b1["bubble"]["month"]) == ("transfer_due", "2026-11")
     assert b1["bubble"]["late"] is True

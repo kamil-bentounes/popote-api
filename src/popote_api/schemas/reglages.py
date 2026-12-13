@@ -30,6 +30,8 @@ class HouseholdCard(Sortie):
 
 
 class SettingsCards(Sortie):
+    """Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés)."""
+
     goals: GoalsCard | None = Field(
         default=None, description="Nulle si la route ne change pas les objectifs."
     )
@@ -39,5 +41,7 @@ class SettingsCards(Sortie):
 
 
 class SettingsPatch(Sortie):
-    cards: SettingsCards
-    server_now: datetime = Field(description="L'heure de la base au moment de l'écriture.")
+    """Le morceau de `GET /me/settings` à remplacer après une écriture ; un `409` porte le même."""
+
+    cards: SettingsCards = Field(description="Les cartes changées ; vides si l'écriture n'en change aucune.")
+    server_now: datetime = Field(description="L'instant du serveur qui a fait l'écriture.")
