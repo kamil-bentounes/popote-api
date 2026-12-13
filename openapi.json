@@ -8433,6 +8433,17 @@
             "title": "Lost Meals",
             "type": "array"
           },
+          "pantry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/popote_api__schemas__repas__Pantry"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que les aliments notés ont pris au stock, rendu à l'annulation. Nul au rejeu."
+          },
           "patch": {
             "$ref": "#/components/schemas/MealPatchWithOutcome"
           },
@@ -8462,6 +8473,7 @@
           "release_offer",
           "lost_meals",
           "replacement_offers",
+          "pantry",
           "patch"
         ],
         "title": "MealEntryNoted",
@@ -11009,20 +11021,85 @@
         "title": "Page[RegleRetenue]",
         "type": "object"
       },
-      "Pantry": {
+      "PantryLine": {
         "properties": {
+          "index": {
+            "description": "Le rang de l'aliment dans `items`.",
+            "exclusiveMaximum": 20.0,
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "outcome": {
+            "description": "`untouched` : aucun produit compté ne se convertit dans l'unité mangée ; le stock n'a pas bougé.",
+            "enum": [
+              "followed",
+              "untouched"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
           "products": {
+            "description": "Les produits pris, du plus tôt périmé au plus tard.",
             "items": {
-              "$ref": "#/components/schemas/Product"
+              "$ref": "#/components/schemas/PantryProduct"
             },
             "title": "Products",
             "type": "array"
           }
         },
         "required": [
+          "index",
+          "outcome",
           "products"
         ],
-        "title": "Pantry",
+        "title": "PantryLine",
+        "type": "object"
+      },
+      "PantryProduct": {
+        "properties": {
+          "after": {
+            "description": "`0` : le produit est fini, il a quitté le stock.",
+            "title": "After",
+            "type": "number"
+          },
+          "before": {
+            "title": "Before",
+            "type": "number"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "place": {
+            "enum": [
+              "fridge",
+              "freezer",
+              "pantry"
+            ],
+            "title": "Place",
+            "type": "string"
+          },
+          "product_id": {
+            "format": "uuid",
+            "title": "Product Id",
+            "type": "string"
+          },
+          "unit": {
+            "description": "L'unité du produit, celle de `before` et `after`.",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_id",
+          "label",
+          "place",
+          "unit",
+          "before",
+          "after"
+        ],
+        "title": "PantryProduct",
         "type": "object"
       },
       "ParametreEnCause": {
@@ -11774,7 +11851,7 @@
             "$ref": "#/components/schemas/ColdPlace"
           },
           "pantry": {
-            "$ref": "#/components/schemas/Pantry"
+            "$ref": "#/components/schemas/popote_api__schemas__frigo__Pantry"
           }
         },
         "required": [
@@ -19258,6 +19335,22 @@
         "title": "Worlds",
         "type": "object"
       },
+      "popote_api__schemas__frigo__Pantry": {
+        "properties": {
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            },
+            "title": "Products",
+            "type": "array"
+          }
+        },
+        "required": [
+          "products"
+        ],
+        "title": "Pantry",
+        "type": "object"
+      },
       "popote_api__schemas__kitchen__GestureCancelled": {
         "properties": {
           "cancelled_at": {
@@ -19416,6 +19509,34 @@
           "portion_version"
         ],
         "title": "ChosenPortion",
+        "type": "object"
+      },
+      "popote_api__schemas__repas__Pantry": {
+        "properties": {
+          "lines": {
+            "description": "Les aliments qui ont un produit compté au stock.",
+            "items": {
+              "$ref": "#/components/schemas/PantryLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "outcome": {
+            "description": "`untouched` dès qu'un aliment n'a pas pu suivre son stock ; `none` : aucun aliment noté n'a de produit compté.",
+            "enum": [
+              "followed",
+              "untouched",
+              "none"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "lines"
+        ],
+        "title": "Pantry",
         "type": "object"
       }
     },
@@ -50493,7 +50614,7 @@
     },
     "/api/v1/me/meal-entries": {
       "post": {
-        "description": "« Mangé » est une ligne `planned_dish` ; un plat du stock, des aliments du foyer et des lignes libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des 7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, `already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse (`POST /parts/{portion_id}/fates`). Des lignes `chosen_portion` mangent des parts en plus : le repas prévu reste prévu, et les repas qui portaient ces parts les perdent (`lost_meals`, avec `replacement_offers`). Un `409` porte l'état à jour dans `today`.",
+        "description": "« Mangé » est une ligne `planned_dish` ; un plat du stock, des aliments du foyer et des lignes libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des 7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un aliment sont calculées par le serveur, et ce qu'il mange se retire de ses produits comptés au stock, du plus tôt périmé au plus tard (`pantry`). Le même `id` renvoyé ne note rien de plus (`200`, `already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse (`POST /parts/{portion_id}/fates`). Des lignes `chosen_portion` mangent des parts en plus : le repas prévu reste prévu, et les repas qui portaient ces parts les perdent (`lost_meals`, avec `replacement_offers`). Un `409` porte l'état à jour dans `today`.",
         "operationId": "note_meal_entry",
         "parameters": [
           {
@@ -50804,7 +50925,7 @@
     },
     "/api/v1/me/meal-entries/{entry_id}/cancellations": {
       "post": {
-        "description": "Défait exactement ce que la saisie a écrit : ses lignes, et pour un repas, la part mangée et le plat prévu d'avant s'il est encore disponible (`restored_planned`). Seule la dernière saisie du repas s'annule. La même annulation renvoyée, d'ici ou d'un autre appareil, rend la même réponse, sans effet. Une saisie d'un membre du foyer s'annule aussi ; une saisie inconnue ou d'un autre foyer rend le même `404`. Un `409` porte l'état à jour dans `today`.",
+        "description": "Défait exactement ce que la saisie a écrit : ses lignes, et pour un repas, la part mangée et le plat prévu d'avant s'il est encore disponible (`restored_planned`), et ce que ses aliments ont pris au stock. Seule la dernière saisie du repas s'annule. La même annulation renvoyée, d'ici ou d'un autre appareil, rend la même réponse, sans effet. Une saisie d'un membre du foyer s'annule aussi ; une saisie inconnue ou d'un autre foyer rend le même `404`. Un `409` porte l'état à jour dans `today`.",
         "operationId": "cancel_meal_entry",
         "parameters": [
           {

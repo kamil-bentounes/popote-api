@@ -99,9 +99,10 @@ REFUS_D_ANNULATION: Final[Refus] = {
         "« Mangé » est une ligne `planned_dish` ; un plat du stock, des aliments du foyer et des lignes "
         "libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des "
         "7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un "
-        "aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, "
-        "`already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part "
-        "prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse "
+        "aliment sont calculées par le serveur, et ce qu'il mange se retire de ses produits comptés au "
+        "stock, du plus tôt périmé au plus tard (`pantry`). Le même `id` renvoyé ne note rien de plus "
+        "(`200`, `already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. "
+        "La part prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse "
         "(`POST /parts/{portion_id}/fates`). Des lignes `chosen_portion` mangent des parts en plus : le "
         "repas prévu reste prévu, et les repas qui portaient ces parts les perdent (`lost_meals`, avec "
         "`replacement_offers`). Un `409` porte l'état à jour dans `today`."
@@ -217,6 +218,7 @@ async def _note(
             "release_offer": resultat["release_offer"],
             "lost_meals": resultat["lost_meals"],
             "replacement_offers": resultat["replacement_offers"],
+            "pantry": resultat["pantry"],
             "patch": resultat["today"] | {"server_now": server_now, "outcome": resultat["outcome"]},
         }
     )
@@ -241,10 +243,11 @@ def _parts_refusees(resultat: Mapping[str, Any]) -> dict[str, Any] | None:
     summary="Annuler une saisie",
     description=(
         "Défait exactement ce que la saisie a écrit : ses lignes, et pour un repas, la part mangée et le "
-        "plat prévu d'avant s'il est encore disponible (`restored_planned`). Seule la dernière saisie du "
-        "repas s'annule. La même annulation renvoyée, d'ici ou d'un autre appareil, rend la même réponse, "
-        "sans effet. Une saisie d'un membre du foyer s'annule aussi ; une saisie inconnue ou d'un autre "
-        "foyer rend le même `404`. Un `409` porte l'état à jour dans `today`."
+        "plat prévu d'avant s'il est encore disponible (`restored_planned`), et ce que ses aliments ont pris "
+        "au stock. Seule la dernière saisie du repas s'annule. La même annulation renvoyée, d'ici ou d'un "
+        "autre appareil, rend la même réponse, sans effet. Une saisie d'un membre du foyer s'annule aussi ; "
+        "une saisie inconnue ou d'un autre foyer rend le même `404`. Un `409` porte l'état à jour dans "
+        "`today`."
     ),
     response_model=MealEntryCancelled,
     responses={
