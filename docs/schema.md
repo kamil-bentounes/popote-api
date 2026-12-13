@@ -442,10 +442,9 @@ et documentés, mais **aucun écran ne les lit** :
 | `household_ingredient_resolution` | La correction d'un rattachement PAR LE FOYER (D3, D16). La table, la RLS et les tests existent ; l'écran qui permettrait de corriger « crème » quand il tombe sur la crème dessert n'est pas écrit. |
 | `duration_observation` → `default_duration` | La boucle D48 est à moitié fermée : la durée réelle est bien MESURÉE et consignée à chaque session, mais rien ne la réagrège vers `default_duration`. Les durées par défaut restent donc celles du seed. |
 | `poids_unitaire()` | La règle « poids appris s'il est actif, sinon la référence » est appliquée côté client dans `courses.ts`. La fonction SQL dit la même chose et n'a pas d'appelant. |
-| `food_allergen`, `private.allergies_du_foyer()`, `private.allergies_connues()` (0265) | Enregistrer une allergie, donnée de santé, attend la décision du propriétaire (consentement, article 9 du RGPD). Les deux fonctions sont l'interface que le filtre des recettes lit : aucune ligne et `false` en attendant, et l'API dit « Je ne connais pas tes allergies » au lieu de filtrer. Le jour où il tranche, seul leur corps change. `food_allergen` dit en une ligne par aliment ce qu'il contient (`contains`) et ce qu'on ne peut pas exclure (`unverifiable`) ; un aliment sans ligne ne se vérifie pas, une ligne aux deux listes vides dit « ne contient rien ». Aucun rôle de l'appli n'appelle les deux fonctions en direct. |
 
 > Les deux premières lignes sont des fonctionnalités promises par la conception.
-> La troisième est une duplication à résorber le jour où la règle bougera. La quatrième attend une décision.
+> La troisième est une duplication à résorber le jour où la règle bougera.
 
 ## Le budget (migrations 0049 à 0057)
 
@@ -630,6 +629,8 @@ les adresses. Détail : `docs/securite.md` § 4.20.
 
 **0294 (Foyer et réglages G9a, GM5) : ce que Popote a retenu du foyer.** `private.retenu_genre (genre pk, can_forget_all, rang unique)`, rempli par `private.declare_un_genre_retenu(genre, can_forget_all, rang)`, qui refuse un genre sans ses trois fonctions `private.retenu_lit_<genre>(p_person, p_household, p_after, p_limit)` (`id, sort_key, item`, triées par `sort_key`), `private.retenu_oublie_<genre>(p_person, p_household, p_item)` (le tableau des instantanés, null si rien) et `private.retenu_restaure_<genre>(p_person, p_household, p_payload)` (`ok`, `deja_reappris`, `source_disparue`, tout ou rien). Genres posés : `unit_weight` (rang 10, `household_unit_weight` et ses pesées, `piece` ou `container` d'après `private.contenants()`, sans « tout oublier »), `step_duration` (40, `duration_observation`, une seule chose) et `aisle_order` (60, une chose par magasin) ; les rangs 20, 30 et 50 attendent `ingredient_word`, `container_weight` et `bank_label`. `private.retenu_oubli (id pk choisi par le client, person_id → auth.users, household_id → household, genre → retenu_genre, item_id null pour « tout », payload jsonb tableau, created_at = maintenant(), undone_at)` : RLS forcée, aucun droit, inscrite au registre de l'effacement, effacée après 15 s par chaque appel de la personne et par `private.purge_retenu_oubli()` (pg_cron `retenu-purge`, `17 3 * * *`, tolérant). `public.retenu_resume()` (jsonb `{total, genres}`, null sans foyer), `public.retenu_page(p_genre, p_after, p_limit 1 à 100)` (`etat, items, suivant`), `public.retenu_oublie(p_id, p_genre, p_item, p_all)` (`etat, count, undo_until` = `created_at` + 10 s) et `public.retenu_annule_l_oubli(p_id)` : `security definer`, `authenticated` seul ; statuts `ok`, `aucun_foyer`, `genre_inconnu`, `identifiant_pris`, `oubli_total_impossible`, `element_introuvable`, `oubli_introuvable`, `annulation_expiree`, `deja_reappris`, `source_disparue`. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.58.
 
+**0350 (amendement n° 14) : ce que je mange.** `public.person_food_preference (person_id pk → auth.users on delete cascade, vegetarian, more_protein boolean default false, updated_at)` et `public.person_allergy (person_id pk → auth.users on delete cascade, allergens text[] contenu dans private.allergenes(), consented_at, updated_at)` : RLS forcée, aucun droit, inscrites au registre de l'effacement. Une ligne d'allergies n'existe qu'avec l'accord explicite de la personne ; la liste vide dit « aucune allergie ». `public.ce_que_mange_le_foyer()`, `public.ce_que_je_mange()` (`member_id, first_name, is_me, vegetarian, more_protein, consented, allergens`), `public.regle_mon_gout(p_session, p_key, p_enabled)`, `public.enregistre_mes_allergies(p_session, p_allergens, p_consent)` et `public.retire_mes_allergies(p_session)` : `security definer`, `auth.uid()`, statut `ok` ou `session_inconnue`, `execute` à `authenticated` seul. Les corps de `private.allergies_du_foyer()` (l'union des membres) et `private.allergies_connues()` (tous ont répondu, ou un allergène est dit) remplacent ceux de 0265 ; `food_allergen` dit ce que contient chaque aliment. `mon_export_reglages` ajoute les deux tables. Compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Détail : `docs/securite.md` § 4.65.
+
 ### La connexion par clé d'accès (0154, étape 0.4bis S9a)
 
 `login_session.opened_with_credential` (uuid, nulle, **sans clé étrangère** : supprimer une clé ferme ses sessions, S10 ; index partiel). `webauthn_challenge` : `person_id` et
@@ -639,7 +640,7 @@ publiques pour `popote_api` seul (`cree_un_defi_anonyme`, `consomme_un_defi_anon
 `p_now` et `private.purge_defis_anonymes` dans `private` (pg_cron `webauthn-defis-anonymes-purge`, chaque heure). Objets neufs, trois `CHECK` élargis, une colonne nulle : compatible avec
 l'appli en ligne. Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.17.
 
-## Le Budget neuf (migrations 0156 à 0159, 0162, 0163, 0165, 0166, 0169, 0170, 0178, 0224, 0226)
+## Le Budget neuf (migrations `budget_*` et `banque_*` de 0156 à 0226, puis 0442 et 0443)
 
 Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (qui reste jusqu'à la bascule).
 
@@ -661,7 +662,11 @@ Tables et fonctions neuves, préfixe `budget_`, sans lien avec l'ancien budget (
 | `budget_bank_connection` (0172) | Un consentement donné à une banque : `account_use` `joint` (un vivant par foyer) ou `personal` (sans plafond), `granted_by` (nul si le donneur est parti), `state` (`choosing_account`, `reading`, `connected`, `unreachable`, `revoked`, `expired`), fin du consentement, pause de fond de 6 h. Le foyer la lit ; un déclencheur fige l'identité, le foyer, la banque et l'usage, interdit de sauter `version` et de quitter un état terminal. |
 | `budget_bank_account` (0172) | Les comptes d'une connexion : quatre derniers caractères, type, empreinte d'identité (HMAC), `uid_enc` (chiffré, seulement pour un compte `chosen`). Un seul compte choisi pour un joint, plusieurs pour un perso (`owner_person_id`). Les comptes seulement proposés ne se voient que par celui qui choisit ; `identity_hmac`, `uid_enc` et `uid_key_id` ne se lisent d'aucun membre (droit `select` par colonnes). |
 | `budget_bank_secret`, `budget_bank_authorization`, `budget_bank_closure` (0172) | La session chiffrée de la banque, la demande d'accord en cours (le secret du retour n'y est qu'une empreinte) et la file des sessions à fermer chez la banque. **Aucun droit pour aucun rôle** : RLS activée et forcée, aucune politique ; les fonctions `security definer` seules y touchent. |
-| `budget_bank_read`, `budget_operation`, `budget_balance` (0176) | Une lecture chez la banque (genre, issue, requêtes et chargements : le quota se compte ici, curseur chiffré), une opération lue (date, montant signé, libellé de 140 caractères, clé de dédoublonnage opaque, état de rangement, périmètre `household` ou `personal` avec son titulaire, jamais modifiés) et le solde du compte joint seul. Le foyer lit les opérations rangées (jamais `history`) ; ni la clé ni le curseur ne se lisent ; aucune écriture directe. Débrancher efface ce qui a été lu (D29, D44). |
+| `budget_bank_read`, `budget_operation`, `budget_balance` (0176) | Une lecture chez la banque (genre, issue, requêtes et chargements : le quota se compte ici, curseur chiffré), une opération lue (date, montant signé, libellé de 140 caractères, clé de dédoublonnage opaque, état de rangement, périmètre `household` ou `personal` avec son titulaire, jamais modifiés) et le solde du compte joint seul. Le foyer lit les opérations rangées (jamais `history`) ; ni la clé ni le curseur ne se lisent ; aucune écriture directe. Débrancher efface ce qui a été lu (D29, D44). `new_count` d'une lecture (0442) ne compte que les opérations montrées (`to_tell`), jamais l'historique. |
+| `budget_operation`, l'étiquette (0210) | Douze colonnes de rangement sur une opération du joint : `label_kind` (un poste, une charge fixe, le virement d'une place, le remboursement d'une avance, `not_shared`, `other`, `leftover_take`), sa cible (`charge_id`, `transfer_seat_id`), la règle qui l'a rangée, `estimated`, `household_question`, `counted_month` (le mois de la date, ou le premier mois ouvert quand le point de ce mois est validé, D25), la validation et `version`. Le sens compte (D31) : un poste, une charge fixe, un remboursement ne rangent qu'un débit, un virement qu'un crédit ; des contraintes le gardent. Toute fonction qui lit `budget_operation` s'inscrit au registre `private.budget_lecteurs_d_operations` avec son périmètre (foyer ou perso, D40). |
+| `budget_transfer_claim` (0211) | « C'est le tien ? » : la réponse de chaque place sur un crédit du joint à départager (`seat_id` nul : « pas le mien »), son auteur et sa date ; une par opération et par place. `budget_operation.transfer_id` dit le virement qu'un crédit compte. |
+| `budget_advance`, `budget_advance_line` (0212) | Une dépense en liquide ou une avance faite de sa poche pour le foyer : la place qui a payé, la date, le mois compté, `deduct` (retirée du prochain virement de cette place qui n'est ni annoncé ni reçu) ou `reimburse`, `recurring`, `pending_confirmation` tant que l'autre n'a pas confirmé une avance dite pour lui, `double_payment` (0213) ; jusqu'à dix lignes (un poste ou une charge fixe à deux, un libellé de 80 caractères, un montant). L'identifiant est celui du bloc dit par Popote : un rejeu ne note rien de plus. |
+| `budget_review` (0214) | Le point d'un mois bouclé, un par mois : ouvert par le calendrier le 1er (dès la lecture du matin réussie, à midi sans elle, à 0 h sans banque), la décision du manque (`cover_from_cushion` ou `pay_more`, avec le manque au moment de décider et la proposition `review` d'une hausse), puis la validation et la date des chiffres. Les montants ne se figent jamais : le point se relit toujours. |
 | `budget_setting`, `budget_month_total` (0220) | Les réglages du foyer (`leftover_rule` : `ask` par défaut, `take`, `cushion`, `deduct` ; écrits par C16) et le dépensé validé du joint des mois purgés, par mois, genre (`post`, `fixed`, `other`) et charge (unique `nulls not distinct` ; des nombres, aucun libellé, jamais un perso ; `charge_id` sans clé étrangère : une charge disparue se lit nulle, en « autres dépenses »). Lecture du foyer, aucune écriture directe. |
 | `budget_leftover` (0221) | Le reste du mois (D45) : né à la validation d'un point qui laisse un reste ; `months` (les mois accumulés), `amount_cents`, `status` (`to_decide`, `proposed`, `decided`, `applied`), `choice` (`take`, `cushion`, `deduct`), `proposal_id`, `version`. Une seule question ouverte (`to_decide` ou `proposed`) par foyer : un autre point validé s'y ajoute et retire la proposition ouverte ; un reste dont personne ne reçoit 1 € est `applied` au coussin tout de suite (ligne `leftover`, `ref` = le reste). Montant et mois ne bougent que sur une question rendue à décider ; un reste appliqué est figé (`reste_fige`). `budget_transfer_deduction.leftover_id` y renvoie. |
 | `budget_leftover_share` (0222) | « Le reprendre » accepté : la part de chaque place (`share_cents`, à l'euro inférieur, sur la règle du dernier mois accumulé), mise de côté sur le joint ; seules `taken_cents`, `taken_on` et `taken_operation_id` bougent (`part_figee`) : 0223 (C16c) lie la part au débit étiqueté `leftover_take` qui la reprend (unique ; `taken_cents` vaut 0 ou la part entière), et ce qui n'est pas repris au point suivant va au coussin (ligne `leftover`, `ref` = la part). `budget_leftover.by_rule` (0222) : le reste décidé seul par la règle du foyer (`budget_setting.leftover_rule`), sans proposition. |
@@ -672,6 +677,18 @@ passe par une fonction `security definer` (0158, 0159) qui lit `auth.uid()` et `
 Les gardes (déclencheurs de 0157) restent le filet : états du plan, version, accords, revenu, identité d'une charge. Les accords
 ne s'écrivent que sous `popote.budget_accord`, posé le temps d'une écriture par les fonctions d'accord puis remis à vide.
 Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/budget/catalogue.py`.
+
+**Le rangement** (0210, voie Cœur C6) : la lecture classe les opérations du joint dans sa transaction, en SQL (`private.budget_classe_les_operations`), dans l'ordre : une règle retenue, une charge fixe au centime et par un mot de son libellé, un virement attendu, le dictionnaire public de commerçants (estimé), sinon « À toi de dire ». `domain/budget/classement.py` reste la référence lisible, et `tests/integration/test_budget_classement_sql.py` prouve que les deux disent la même chose. Un libellé est une donnée comparée mot à mot, jamais interprétée ni écrite dans un message ou un journal. L'historique d'avant le suivi ne se range jamais : il donne des règles à la validation du budget, puis s'efface. `public.budget_etiquette_une_operation` corrige une étiquette (et retient la règle), `public.budget_valide_les_operations` valide.
+
+**Les virements reçus** (0211, voie Cœur C7b) : une seule porte, le déclencheur `budget_operation_virement` sur l'étiquette : tout changement retire le crédit du virement qu'il comptait et l'ajoute à celui qu'il vise (le plus ancien qui attend exactement ce montant, D46, sinon le plus ancien qui attend, sinon le dernier), sous le réglage `reception`. Deux places possibles : le prénom dans le libellé, puis l'annonce (si le libellé ne nomme personne, A-6) départagent ; sinon la question `whose_transfer`, que chacun tranche pour soi (`public.budget_attribue_un_virement`). Un compte débranché laisse le virement reçu : l'argent est arrivé.
+
+**Les avances et « Payée deux fois ? »** (0212, 0213, voie Cœur C8) : une avance confirmée « à déduire » se retire du prochain virement de la place qui l'a payée ; avant le jour de préparation, la préparation la compte (`private.budget_applique_les_avances`) ; un virement déjà préparé est recalculé (`private.budget_recalcule_un_virement`, seule écriture d'un montant par une avance). Annuler, ou « Me rembourser plutôt », rend l'argent au même virement s'il peut encore changer, sinon au prochain (`budget_transfer_deduction.advance_id`). Pas deux fois (D28) : une charge fixe déjà passée ou déjà avancée ce mois n'est pas notée. Passée ensuite sur le joint, elle redevient « À toi de dire » reliée à la ligne d'avance (`conflict_advance_line_id`) ; `public.budget_tranche_un_double_paiement` : `paid_twice` (l'avance reste) ou `mistaken` (l'avance est annulée, le virement recalculé).
+
+**Le point du mois** (0214, 0215, voie Cœur C9) : `public.budget_lit_le_point` rend, pour le mois bouclé, le dépensé validé du joint sur le prévu par poste, les charges fixes (une charge non mensuelle compte pour sa mensualité, A-4), les autres dépenses, le reste ou le manque, le coussin et ce qui reste à ranger. `public.budget_decide_le_manque` : « Prendre sur le coussin » (seul, s'il couvre) ou « Verser plus » (une proposition `review` que l'autre accepte ; acceptée, la préparation l'ajoute au premier virement pas encore préparé). `public.budget_valide_le_point`, par l'un des deux : la décision se fige, jamais les montants ; une décision prise sur d'autres chiffres se redemande (`decision_perimee`) ; le coussin se tire à ce moment-là, une fois. Aucun défaut ne s'applique au 5 : un point non validé reste dû (`defaulted` toujours faux).
+
+**Le virement du perso vers le joint** (0219, voie Cœur C15c, D47) : un seul écrivain de la coche « Annoncé », `private.budget_marque_annonce` (`announced_source` : `declared`, `personal_auto`, `personal_validation`). Après chaque lecture, `private.budget_rapproche_un_virement_perso` relie un débit du perso du titulaire, daté entre le jour de préparation et le 5, au virement de sa place qui attend exactement ce montant : sûr (un crédit du joint du même montant dans les trois jours, ou le libellé), il coche ; sinon le débit attend le crédit (`waiting_credit`) trois jours au plus, puis la question « C'est ton virement vers le joint ? » (`public.budget_repond_au_lien`). « Pas encore fait » ferme la coche automatique de ce virement pour toujours.
+
+**Les réglages et le départ** (0225, voie Cœur C10) : `public.budget_reglages()` rend l'écran « Réglages » du budget, le même pour les deux membres (B-C4) au `is_me` près : le plan, le mois d'effet d'un changement, la banque du joint et qui l'a branchée, les comptes perso (ceux de l'autre ne disent que leur existence), la règle du reste, le partage, « Mémoire : 1 an » comme un code (D50), les charges, les revenus et les parts, le nombre de règles retenues. `private.budget_apres_un_depart`, dans la transaction de `sort_du_foyer` et sous le verrou du foyer, fait tout le départ côté budget : la place reste mais se détache ; ses propositions ouvertes se ferment, ses virements à venir sans rien de reçu, ses avances non figées, ses charges « à moi » et ses règles partent ; le plan posé passe en pause.
 
 **Le calendrier** (0163) : `private.budget_tourne_le_calendrier()`, planifié par `pg_cron` chaque heure, idempotent : à partir de 0 h de Paris le jour de préparation (le 29, ou le dernier jour du mois s'il n'a pas de 29) il prépare le mois suivant de chaque budget posé, et il ouvre le mois courant s'il ne l'est pas (`private.budget_ouvre_le_mois`, qui prépare aussi un mois que le calendrier a manqué). Une heure manquée est reprise à la suivante ; un foyer en échec est compté et dit, les autres passent. Un mois ne se prépare que si le budget est posé, accepté par toute place qui a une personne, et commencé (`transfers_from`) ; l'accord de l'autre, après le jour de préparation, prépare le premier mois tout de suite. Avant, tout montant du mois suivant est une prévision (`public.budget_virements_prevus`).
 
@@ -711,6 +728,95 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 **Les notifications des virements du Budget** (0440, Budget cœur C11b, c, d, h) : quatre types inscrits au registre de 0297, sous le seul interrupteur `budget`. `private.budget_notifie(type, personne, clé, durée)` est le garde commun : il ne met en file que pour une personne qui a une place d'un budget posé, avec un envoi immédiat (`now()`). L'état d'un virement est celui de l'écran (`private.budget_virements_lus`, par `private.budget_etats_des_virements`) : ni place sans personne, ni part à confirmer, ni virement de 0 €. `budget_transfer_due` (le jour de préparation à 9 h de Paris, `private.budget_rappel_virement_a_preparer`, clé = le mois suivant `AAAA-MM`, virement `to_pay`) ; `budget_transfer_late` (le 6 à 9 h, `private.budget_rappel_virement_en_retard`, clé = le mois, virement `late`) ; `budget_transfer_nudge` (mis en file par `budget_rappelle_le_virement` dans sa transaction, pour l'autre, clé `jour:<date de Paris>` ; la condition tombe dès que le virement rappelé ce jour-là est reçu ou annoncé) ; `budget_partner_transferred` (de 9 h à 21 h, `private.budget_rappel_l_autre_a_vire`, pour qui n'a pas viré quand l'autre a viré, sur le mois que montrent les virements, clé `<personne>:<AAAA-MM>`). Les textes ne disent que le prénom de l'autre membre (`private.push_parametres_budget_l_autre`, lu dans `user_profile`), jamais un montant.
 
 **Les autres notifications du Budget** (0441, Budget cœur C11a, e, f, g, i) : cinq types de plus au registre, par le même garde. `budget_share_to_confirm` (déclencheur `budget_plan_part_a_confirmer` quand le plan passe à `posed`, pour chaque autre place occupée sans « D'accord », clé `<place>:<version>` ; la condition tombe dès la part acceptée) ; `budget_to_sort` (le crochet `private.budget_apres_classement`, après une lecture du soir réussie ou sa reprise jusqu'à 3 h : le joint prévient chaque membre, un perso son titulaire, s'il a des opérations à ranger selon les comptes de l'écran, `private.budget_a_ranger_de` ; clé `<personne>:<jour du soir>`, le jour commençant à 21 h de Paris ; l'heure calme l'abandonne) ; `budget_bank_access` (à 9 h de Paris, `private.budget_rappel_acces_banque`, sept jours avant la fin d'un accord vivant et le jour même, pour qui l'a donné, clé `<accord>:7j` ou `:0j` ; sans interrupteur, rangée sous `budget` ; la condition tombe dès l'accord renouvelé) ; `budget_month_review` (le 1er, `private.budget_rappel_point_du_mois`, dès que `private.budget_point_du` rend le mois d'avant et tant qu'il n'est pas validé, pour chaque membre, clé `<foyer>:<AAAA-MM>`) ; `budget_proposal` (déclencheur `budget_proposal_a_l_autre` à l'ouverture d'une proposition, pour l'autre place occupée, clé `<place>:<proposition>` ; la condition tombe dès la proposition close). Les déclencheurs et le crochet ne lèvent jamais : un échec de mise en file laisse un avertissement et ne défait pas l'écriture.
+
+## Le quota de l'assistant (migration 0310, plan 0.5 IA I4a)
+
+`ia_quota (portee, household_id, person_id, debut, consomme_microusd, reserve_microusd)` : une ligne d'agrégat par portée (`global_mois`, `foyer_mois`, `foyer_jour`, `personne_jour`) et par fenêtre (jour et mois de 6 h, Paris), unique `nulls not distinct`. `ia_reservation` : un pire cas réservé avant un appel payant, réglé (`reglee`) ou imputé en entier au bout de 5 minutes (`expiree`), avec la version du taux ; pas de clé étrangère vers le foyer (une réservation d'un foyer supprimé doit encore rendre la réserve globale), `person_id` mis à `null` au départ. `ia_taux_change (version, usd_par_eur, valable_depuis)` : ajout seulement. Aucun droit de table, RLS forcée ; la politique `instance_setting_read` cache désormais `ia_solde_prepaye_microusd` aux membres ; `private.ia_reserve` et `private.ia_regle` sont à `popote_api` seul, qui a `usage` sur `private` pour elles ; `private.ia_reserve_expirees` n'est qu'à pg_cron. Réglages : `assistant_actif`, `ia_paliers_coupes`, `ia_plafond_jour_microusd`, `ia_plafond_foyer_max_eur`, `ia_solde_prepaye_microusd`, `ia_seuil_jaune_pct`. Le détail : [ia.md](ia.md#le-quota-de-dépense).
+
+## La trace des appels de l'assistant (migration 0311, plan 0.5 IA I4d)
+
+`ia_appel` : une ligne par appel du routeur, des identifiants et des nombres seulement (liste de colonnes fermée, textes au motif d'un identifiant) ; `palier` est généré depuis `maillon_servi` ; `person_id` mis à `null` au départ (`private.efface_ia_appel`) et à la suppression du compte ; purgée après 90 jours (`private.ia_appel_purge`, pg_cron). Aucun droit de table, RLS forcée ; `private.ia_trace_appel` à `popote_api` seul. Vues `ia_cout_par_noeud` et `ia_repli_total` (`security_invoker`, aucun droit). Le détail : [ia.md](ia.md#la-trace-des-appels).
+
+## Les compteurs de maillon de l'assistant (migration 0312, plan 0.5 IA I4c)
+
+`ia_config_miroir` (une ligne : version et empreinte de la configuration publiée), `ia_chaine_maillon` (tâche,
+rang, maillon, niveau, variante, pire cas en µ$) et `ia_maillon_limite` (maillon ou palier, unité, fenêtre,
+plafond) : le miroir de `llm-config.yaml`, remplacé d'un coup par `private.ia_publie_les_chaines`.
+`ia_maillon_etat` (`ok`, `repos`, `epuise`, `retire`, jusqu'à quand, motif), `ia_maillon_conso` (réservé et
+consommé par maillon ou palier, unité, fenêtre et début, avec la source du dernier recalage) et
+`ia_maillon_reservation` (le pire cas réservé, imputé en entier après 3 minutes par `private.ia_maillon_expire`,
+pg_cron). Aucune colonne de personne ni de foyer. Aucun droit de table, RLS forcée ; `ia_publie_les_chaines`,
+`ia_maillon_reserve`, `ia_maillon_regle`, `ia_maillon_recale` et `ia_maillon_marque` à `popote_api` seul. Le
+détail : [ia.md](ia.md#les-compteurs-de-maillon).
+
+## Le routeur de l'assistant (migration 0313, plan 0.5 IA I17b)
+
+Aucune table. `private.ia_route_etat(maillons, lignes)` lit en une fois l'état et la marge de chaque maillon,
+la fin de son jour, l'heure de la base, les paliers et maillons coupés (`ia_paliers_coupes`, refusé s'il est
+illisible) et celles des lignes datées demandées qui sont posées à une date passée.
+`private.ia_maillon_retablit(maillon)` remet à `ok` un maillon dont le repos ou l'épuisement est échu ;
+`private.ia_solde_nul()` met le solde prépayé à zéro sur un `402`. Les trois à `popote_api` seul. Le détail :
+[ia.md](ia.md#le-routeur).
+
+## Le cache de résultats de l'assistant (migration 0314, plan 0.5 IA I17c)
+
+`ia_cache_resultat (household_id, cle, person_id, tache, maillon, mode, resultat, empreinte, cree_le,
+valide_le, expire_le)` : une lecture déterministe rendue par le modèle, par foyer et par clé SHA-256 (jamais
+l'entrée : ni page, ni image, ni texte) ; 10 minutes, 30 jours une fois validée (au nom de qui valide, et
+seulement si `empreinte` est celle de la lecture vue). Clés étrangères
+vers le foyer et la personne en cascade ; `private.efface_ia_cache(personne)` pour le départ ;
+`private.ia_cache_purge()` chaque heure (pg_cron). Aucun droit de table, RLS forcée ; `private.ia_cache_lit`,
+`ia_cache_garde` et `ia_cache_valide` à `popote_api` seul, qui vérifient l'appartenance au foyer. Le détail :
+[ia.md](ia.md#le-cache-de-résultats).
+
+## Le réglage de modèle de l'assistant (migration 0315, plan 0.5 IA I17d)
+
+`ia_reglage_modele (household_id, preset, premiers, modifie_par, modifie_le)` : le préréglage du foyer
+(`econome`, `equilibre`, `qualite`) et, tâche par tâche, le premier maillon choisi (`premiers`, un objet
+`{tâche: maillon}`, 64 tâches au plus). `ia_reglage_journal (household_id, person_id, avant, apres, cree_le)` :
+une ligne par changement. Clés étrangères vers le foyer en cascade, vers la personne à null. Aucun droit de
+table, RLS forcée. `public.ia_reglage_du_foyer()`, `ia_choisis_le_prereglage(preset)` et
+`ia_choisis_le_premier(tâche, maillon)` à `authenticated`, mais sous la connexion de l'API seulement ;
+`private.ia_reglage_lit(foyer, personne)` à `popote_api` (le routeur). Le détail :
+[ia.md](ia.md#le-réglage-de-modèle-par-tâche).
+
+## Les alertes de l'assistant (migration 0316, plan 0.5 IA I17g)
+
+`ia_alerte (id, type, maillon, tache, depuis, resolue_le)` : une alerte, ouverte tant que `resolue_le` est
+null ; une seule ouverte par type et par objet (`ia_alerte_ouverte`). Ni personne ni foyer. Aucun droit de
+table, RLS forcée. `private.ia_alerte_leve` et `private.ia_surveille` à `popote_api` (le routeur) ;
+`private.ia_recharge` et `private.ia_remet_le_maillon` au seul compte administrateur. Index
+`ia_appel_tache` sur `ia_appel (tache, cree_le desc)` pour les 20 derniers appels d'une tâche. Le détail :
+[ia.md](ia.md#les-alertes).
+
+## L'état de l'assistant (migration 0317, plan 0.5 IA I2a)
+
+Le checkpointer de LangGraph : `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
+la forme exacte d'`AsyncPostgresSaver` (versions 0 à 9 inscrites, `setup()` jamais appelé ;
+`tests/integration/ia/test_ddl_checkpointer.py` détecte une dérive). Ni personne ni foyer : `thread_id` vaut
+`<fil>.<génération>`. RLS forcée, droits et politique à `popote_api` seul (`checkpoint_migrations` en lecture).
+
+`ia_fil (id, person_id, household_id, etat, jeton, bail_jusqu_a, generation, dernier_point_complet,
+dernier_point_generation, cree_le, derniere_activite, expire_a)` : un fil de conversation (`libre`, `en_cours`,
+`attente_validation`, `conclusion_due`), tenu par un bail de 90 secondes et un jeton ; il expire 30 jours après
+sa dernière activité. `ia_tour (fil_id, id, person_id, empreinte, etat, issue, reponse, texte, repris, cree_le,
+fini_le)` : un tour, clé d'idempotence `turn_id` ; un seul en cours par fil. `ia_bloc (id, fil_id, person_id,
+version, genre, etat, charge, valide_possible, a_recomposer, resultat, jour_bloc, expire_a, cree_le,
+modifie_le)` : une proposition à valider ; une seule en attente par fil, échue à minuit de Paris. Clés
+étrangères vers le profil et le foyer en cascade, tours et blocs suivent leur fil. RLS forcée ; `select` par
+colonnes à `authenticated` sur ses lignes (ni `jeton` ni `bail_jusqu_a`), aucune écriture directe. Les
+fonctions de `private` `ia_cree_le_fil`, `ia_ouvre_tour`, `ia_renouvelle_le_bail`, `ia_cree_le_bloc`,
+`ia_modifie_le_bloc`, `ia_prend_la_conclusion`, `ia_ferme_le_tour` et `ia_expire_les_blocs` à `popote_api`
+seul. Le détail : [ia.md](ia.md#létat-en-base).
+
+## L'effacement de l'assistant (migration 0318, plan 0.5 IA I2b)
+
+`ia_effacement (fil_id, efface_le)` : le journal des fils effacés au départ d'une personne, gardé 35 jours pour
+les effacer de nouveau après une restauration (`private.ia_reefface()`). RLS forcée, aucun droit. Le
+déclencheur `user_profile_efface_l_ia` (`before delete`) appelle `private.efface_l_ia_de`, le répartiteur de
+l'effacement de l'assistant. `private.ia_purge()` (cron `ia-purge`, 03:41 UTC) purge les fils échus, les points
+de contrôle orphelins, les blocs à 7 jours, le message des tours à 2 jours et le journal. Toutes ces fonctions,
+à personne. Le détail : [ia.md](ia.md#leffacement-et-la-purge).
 
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 

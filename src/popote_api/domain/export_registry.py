@@ -18,6 +18,7 @@ class PersonalContent(StrEnum):
     PROFILE = "profile"
     EMAIL_ADDRESS = "email_address"
     SETTINGS = "settings"
+    FOOD_PREFERENCES = "food_preferences"
     NOTED_MEALS = "noted_meals"
     HABITS = "habits"
     GOAL_CHANGES = "goal_changes"
@@ -72,6 +73,17 @@ _COOKING_NOT_YET_REGISTERED: Final = NotExported(
 _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
     "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
+# L'export de l'assistant est servi par Python (plan 0.5 IA, I11b) : ses fils vivent en partie dans les points
+# de contrôle de LangGraph, que les fonctions SQL de l'export ne lisent pas.
+_ASSISTANT_NOT_YET_EXPORTED: Final = NotExported(
+    "fil de l'assistant ou son usage, servi par les sections `assistant_*` de l'export (plan 0.5 IA, I11b)"
+)
+_ASSISTANT_SETTING: Final = NotExported(
+    "modèle choisi par tâche pour le foyer, et son journal : à joindre aux sections `assistant_*` (I11b)"
+)
+_ASSISTANT_LINK: Final = NotExported(
+    "compteur, limite ou état d'un maillon de l'assistant : le même pour toute l'instance"
+)
 _INVITATION: Final = NotExported(
     "invitation du foyer : porte le jeton et l'adresse de l'invité, un secret et la donnée d'un autre"
 )
@@ -83,6 +95,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.push_setting": PersonalContent.SETTINGS,
     "public.rappel_reglage": PersonalContent.SETTINGS,
     "public.meal_fill_setting": PersonalContent.SETTINGS,
+    "public.person_food_preference": PersonalContent.FOOD_PREFERENCES,
+    "public.person_allergy": PersonalContent.FOOD_PREFERENCES,
     "public.meal_entry": PersonalContent.NOTED_MEALS,
     "public.meal_entry_line": PersonalContent.NOTED_MEALS,
     "public.day_not_noted": PersonalContent.NOTED_MEALS,
@@ -251,6 +265,34 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
+    "public.checkpoints": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoint_blobs": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoint_writes": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoint_migrations": NotExported("versions du schéma des points de contrôle de LangGraph"),
+    "public.ia_fil": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_tour": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_bloc": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_appel": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_reglage_modele": _ASSISTANT_SETTING,
+    "public.ia_reglage_journal": _ASSISTANT_SETTING,
+    "public.ia_quota": NotExported(
+        "agrégat de dépense de l'assistant : le détail par appel sort avec la section `assistant_usage`"
+    ),
+    "public.ia_reservation": NotExported(
+        "réservation du pire coût d'un appel en cours, réglée ou imputée en quelques minutes"
+    ),
+    "public.ia_cache_resultat": NotExported(
+        "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"
+    ),
+    "public.ia_taux_change": _REFERENCE,
+    "public.ia_chaine_maillon": _ASSISTANT_LINK,
+    "public.ia_config_miroir": _ASSISTANT_LINK,
+    "public.ia_maillon_conso": _ASSISTANT_LINK,
+    "public.ia_maillon_etat": _ASSISTANT_LINK,
+    "public.ia_maillon_limite": _ASSISTANT_LINK,
+    "public.ia_maillon_reservation": _ASSISTANT_LINK,
+    "public.ia_alerte": _SERVICE,
+    "public.ia_effacement": _SERVICE,
     "public.compte_a_supprimer": _SERVICE,
     "public.depart_passe": _SERVICE,
     "public.ingestion_job": _SERVICE,
@@ -272,7 +314,8 @@ HOUSEHOLD_TABLES: Final = tuple(
 )
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
-_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE})
+# Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
+_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES})
 
 # Ce qui, de l'autre membre, ne sort jamais du téléchargement de la personne, ni ne se lit dans l'appli.
 NEVER_FROM_THE_OTHER_MEMBER: Final = tuple(

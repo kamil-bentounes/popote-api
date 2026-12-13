@@ -29,6 +29,7 @@ def fournisseur(
     classes: list[str], *, entraine: bool = False, datees: dict[str, str] | None = None
 ) -> dict[str, Any]:
     return {
+        "label": "Un fournisseur",
         "location": "n'importe quel pays",
         "keeps": "rien",
         "trains": entraine,
@@ -352,6 +353,23 @@ def test_une_ligne_datee_compte_comme_une_classe_admise() -> None:
     donnees = valide()
     donnees["tasks"]["classer_operations"] = tache("D4", exactitude=True, capacites=["json"])
     donnees["chains"]["classer_operations"] = [{"link": FORT}]
+
+    LlmConfig.model_validate(donnees)
+
+
+def test_un_palier_actif_n_attend_aucune_ligne_datee() -> None:
+    donnees = valide()
+    donnees["providers"]["gemini_gratuit"]["activated_by"] = "ia_gemini_gratuit_accepte_le"
+
+    assert "gemini_gratuit : déjà actif, il n'attend aucune ligne datée" in refus(donnees)
+
+
+def test_un_palier_inactif_peut_attendre_sa_ligne_datee() -> None:
+    donnees = valide()
+    donnees["providers"]["gemini_gratuit"] |= {
+        "active": False,
+        "activated_by": "ia_gemini_gratuit_accepte_le",
+    }
 
     LlmConfig.model_validate(donnees)
 

@@ -116,6 +116,15 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
             "insert into public.push_setting (person_id, world, enabled) values (%s, 'cuisine', false)",
             (personne.id,),
         )
+        admin.execute(
+            "insert into public.person_food_preference (person_id, vegetarian, more_protein)"
+            " values (%s, %s, %s)",
+            (personne.id, personne is sam, personne is lea),
+        )
+        admin.execute(
+            "insert into public.person_allergy (person_id, allergens) values (%s, %s)",
+            (personne.id, ["egg", "milk"] if personne is sam else ["fish"]),
+        )
         fabrique.session(personne.id, vue_il_y_a=timedelta(days=2))
     yield Monde(sam, lea, dehors, ami)
 
@@ -354,8 +363,27 @@ async def test_chacun_recoit_ses_reglages_et_pas_ceux_de_l_autre(
     )
     reglages = await section_entiere(client, fabrique.session(monde.sam.id), "reglages")
     for reglage in reglages:
-        reglage["data"]["updated_at"] = datetime.fromisoformat(reglage["data"]["updated_at"])
+        for date in ("updated_at", "consented_at"):
+            if date in reglage["data"]:
+                reglage["data"][date] = datetime.fromisoformat(reglage["data"][date])
+    admin = fabrique.admin
     assert sorted(reglages, key=lambda reglage: str(reglage["table"])) == [
+        {
+            "table": "person_allergy",
+            "data": {
+                "allergens": ["egg", "milk"],
+                "consented_at": consenti_le(admin, monde.sam),
+                "updated_at": mis_a_jour(admin, "person_allergy", monde.sam),
+            },
+        },
+        {
+            "table": "person_food_preference",
+            "data": {
+                "vegetarian": True,
+                "more_protein": False,
+                "updated_at": mis_a_jour(admin, "person_food_preference", monde.sam),
+            },
+        },
         {
             "table": "person_setting",
             "data": {
@@ -372,6 +400,14 @@ async def test_chacun_recoit_ses_reglages_et_pas_ceux_de_l_autre(
             },
         },
     ]
+
+
+def consenti_le(admin: psycopg.Connection[Ligne], personne: Personne) -> object:
+    ligne = admin.execute(
+        "select consented_at from public.person_allergy where person_id = %s", (personne.id,)
+    ).fetchone()
+    assert ligne is not None
+    return ligne[0]
 
 
 def mis_a_jour(admin: psycopg.Connection[Ligne], table: str, personne: Personne) -> object:

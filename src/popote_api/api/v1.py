@@ -10,6 +10,7 @@ from popote_api.api import (
     about,
     aliments,
     appareils,
+    assistant,
     aujourdhui,
     budget_avances,
     budget_banque,
@@ -34,6 +35,7 @@ from popote_api.api import (
     cuisine,
     data_contents,
     export,
+    food_preferences,
     food_references,
     foyer,
     frigo,
@@ -62,6 +64,7 @@ from popote_api.api import (
     shopping_lines,
     shopping_list,
     signalements,
+    threads,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
 
@@ -96,6 +99,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     appareils.router,
     preferences.router,
     preferences.writing_router,
+    food_preferences.router,
+    food_preferences.writing_router,
     cuisine.router,
     cuisine.writing_router,
     remembered.router,
@@ -150,6 +155,8 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_des_defis,
     cles.routeur_des_cles,
     cles.routeur_de_gestion,
+    assistant.router,
+    threads.router,
     food_references.router,
 )
 
