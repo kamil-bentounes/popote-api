@@ -22,7 +22,8 @@ Difficulty = Literal["directe", "outils"]
 # Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
 NeededData = Literal["journee", "semaine", "frigo", "courses", "budget", "recettes", "foyer"]
 Issue = Literal["repondu", "panne"]
-# Les messages plus anciens sortent de l'état ; leur résumé viendra avec la tâche `resumer`.
+# La fenêtre des derniers messages, celle que `GET /threads/{id}` relit ; les plus anciens passent dans
+# `earlier`, que le modèle lit encore jusqu'à ce que la tâche `resumer` les replie (`parent.py`).
 MAX_MESSAGES: Final = 12
 
 
@@ -57,6 +58,11 @@ def keep_latest(current: list[ThreadMessage], new: list[ThreadMessage]) -> list[
     return [*current, *new][-MAX_MESSAGES:]
 
 
+def plain_text(segments: list[Segment]) -> str:
+    """Le texte d'un message tel que le modèle le lit : le gras garde ses `**`."""
+    return "".join(f"**{segment['v']}**" if segment["t"] == "gras" else segment["v"] for segment in segments)
+
+
 def latest_issue(_current: Issue | None, new: Issue | None) -> Issue | None:
     """Deux nœuds d'un même pas peuvent tomber ensemble (le contexte et l'aiguillage) : chacun dit `panne`."""
     return new
@@ -67,6 +73,10 @@ class ThreadState(TypedDict, total=False):
     thread_id: str
     person_id: str
     messages: Annotated[list[ThreadMessage], keep_latest]
+    # Sortis de la fenêtre, pas encore résumés : le plus ancien d'abord.
+    earlier: list[ThreadMessage]
+    # Le résumé des messages repliés : écrit par un modèle, une donnée non fiable, jamais promue en fait.
+    summary: str | None
     demand: str
     # Le message d'un tour mort en route, relu par `fil.open_turn` : il entre une fois, avant `demand`.
     resumed: str | None

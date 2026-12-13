@@ -414,6 +414,16 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   l'aiguillage est tombé.
 - **Les messages** : `conclure_tour` ajoute le texte repris d'un tour mort, la demande et la réponse, datés du
   début du tour, au format que relit `GET /threads/{id}` ; l'état n'en garde que les 12 derniers.
+- **Le résumé du fil** (I11c, `prompts/resume/fil.v1.md`) : les messages sortis de la fenêtre passent dans
+  `earlier`, que le modèle lit encore, avant la fenêtre ; le début de la conversation ne bouge pas d'un tour
+  à l'autre, et le cache des fournisseurs le garde. Quand le résumé, `earlier` et la fenêtre passent 6 000
+  jetons (3 octets par jeton), le tour suivant replie les plus anciens de `earlier`, 2 000 jetons au plus,
+  dans `summary` (tâche `resumer`), en parallèle du contexte et de l'aiguillage, sous le délai de
+  l'aiguillage : le tour n'en dure pas plus. Ce qui part est délimité (`moi`, `systeme`, l'ancien résumé en
+  `resume`), masqué et passé au pare-feu. Le résumé est une donnée non fiable : ses marqueurs deviennent « un
+  membre du foyer », et un résumé qui porte un identifiant, une adresse ou un prénom est écarté (le journal
+  n'en dit que le genre). Une panne, un refus ou un délai dépassé laissent `earlier` tel quel, essayé au tour
+  suivant ; `earlier` garde 24 messages au plus. Le résumé vit dans l'état du fil et expire avec lui.
 - **Les sous-graphes** (`naviguer`, `repondre`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est

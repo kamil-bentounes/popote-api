@@ -1,10 +1,10 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le fil,
-les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit ce qui ne varie
-pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et la proposition d'écran du
-registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
-docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
+`appeler_modele` envoie le préfixe fixe (`systeme.v2.md` et les outils), puis le contexte du foyer, le résumé
+du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
+ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et la proposition
+d'écran du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas
+sur sa docilité. `executer_outils` lance ensemble les appels d'un message, deux à la fois, chacun dans sa
 transaction courte, et rend leurs résultats en un seul message ; `valider_proposition` finit le tour sur
 l'écran qu'un message ne fait que proposer.
 
@@ -34,7 +34,7 @@ from langgraph.runtime import Runtime
 
 from popote_api.ia.adaptateurs.base import Message, Result, Role, Text, ToolCall, ToolResult
 from popote_api.ia.charge import Provenance, Pseudonyms, TurnAliases, delimit
-from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Answer, AnswerMode, Difficulty, ThreadState, TurnContext, plain_text
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
 from popote_api.ia.outils.outil import Destination, ToolContext
@@ -74,6 +74,8 @@ CORRECTION: Final = (
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v2.md"
+# Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
+SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 
 AnswerIssue = Literal["ok", "quota", "limite_du_tour", "refus_modele", "panne"]
 
@@ -131,10 +133,6 @@ def _requested(state: AnswerState) -> list[ToolCall]:
     return [block for block in state["exchanges"][-1].blocks if isinstance(block, ToolCall)]
 
 
-def _plain(segments: list[Segment]) -> str:
-    return "".join(f"**{segment['v']}**" if segment["t"] == "gras" else segment["v"] for segment in segments)
-
-
 def _alternate(messages: list[Message]) -> tuple[Message, ...]:
     """Deux messages de suite du même rôle réunis en un : Gemini refuse un fil qui n'alterne pas."""
     merged: list[Message] = []
@@ -155,9 +153,12 @@ def _opening(
     def mine(text: str) -> Text:
         return Text(delimit(Provenance.MINE, pseudonyms.mask(text)))
 
-    messages = [Message(Role.USER, (Text(pseudonyms.mask(state["household_context"])),))]
-    for message in state.get("messages", []):
-        text = _plain(message["segments"])
+    opening = [Text(pseudonyms.mask(state["household_context"]))]
+    if summary := state.get("summary"):
+        opening.append(Text(f"{SUMMARY_LABEL}{delimit(Provenance.SUMMARY, pseudonyms.mask(summary))}"))
+    messages = [Message(Role.USER, tuple(opening))]
+    for message in [*state.get("earlier", []), *state.get("messages", [])]:
+        text = plain_text(message["segments"])
         if message["role"] == "person":
             messages.append(Message(Role.USER, (mine(text),)))
         else:
