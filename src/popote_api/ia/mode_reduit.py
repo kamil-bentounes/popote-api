@@ -6,6 +6,7 @@ viennent des compteurs du maillon servi (`public.ia_reste_du_maillon`, 0328) ; l
 normale, de `public.ia_limite()` (0323). Une heure se dit à Paris.
 """
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final, LiteralString
@@ -49,6 +50,10 @@ class Reduced:
     remaining_today: int | None
     remaining_until: datetime | None
     back_at: datetime | None
+
+
+# Ce que lit `read`, la base et la configuration posées : la personne, la tâche et le maillon servis.
+type ReducedReader = Callable[[UUID, str, str], Awaitable[Reduced]]
 
 
 async def read(base: Base, config: LlmConfig, person: UUID, task: str, link: str) -> Reduced:

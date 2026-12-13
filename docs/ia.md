@@ -120,6 +120,12 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
   bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
 - **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
+- **La dictée** : en français (`audioTranscriptionConfig.language_codes` `fr-FR`), avec le vocabulaire du
+  foyer en `custom_vocabulary` ; Groq et Cloudflare n'en prennent pas.
+- **La voix** (`speak`) : `response_modalities` `AUDIO`, la voix écrite dans la chaîne (`speech_config`),
+  jamais une autre ; seul `audio/L16` à 24 kHz est accepté, tout autre format est `sortie_invalide`. Arrêtée
+  par `MAX_TOKENS`, la phrase est coupée (`voix_coupee`) ; chaque morceau part dès qu'il arrive. Groq et
+  Cloudflare n'ont aucune voix : un appel lève, la configuration ne leur en donne pas.
 
 ## L'adaptateur Groq
 
@@ -330,6 +336,11 @@ un appel, sans réserver ni rien écrire.
   le foyer de la personne connectée. Aucune ne lève : une panne rend « indisponible » (`rest`), jamais
   « disponible », avec un avertissement qui ne porte que le code d'erreur.
 - **La route** : la même réponse pour les deux membres du foyer, `ETag` et `304`, `403 aucun_foyer` sans foyer.
+- **Le compteur de « Popote et moi »** (`GET /me/popote-usage`, R7) : la même lecture, à la forme de l'écran.
+  `today` et `month` portent le reste en pourcentages et leur retour (l'instant du prochain 6 h ; le 1er, en jour
+  de Paris), nuls si la base n'a pas pu compter. `blocking` dit la limite atteinte qui fait taire Popote, en
+  `rest` seulement : `day` se lit `today`, `month` et `global` se lisent `month` (le plafond global repart avec
+  le mois) ; nul sinon, y compris en `reduced` (un maillon plus léger répond) ou pour une autre cause.
 - **Le pré-contrôle** : avant un tour (`POST /threads/{id}/messages`), P9 en `rest` rend `429 limite_assistant`
   avec `Retry-After` (les secondes jusqu'à `back_at`, à l'horloge de la base), `cause` et `back_at`, ou
   `503 assistant_indisponible` sans heure connue ; aucun tour n'est ouvert. Rejouer un tour gardé pendant un
@@ -703,6 +714,103 @@ l'assistant, rendu en `text/event-stream`.
 - **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
   encore au graphe.
 
+## La dictée
+
+`POST /assistant/transcriptions` (socle 0.6, J1, `api/assistant.py`, `ia/transcription.py`,
+`ia/vocabulaire.py`) : le corps est le son, `audio/wav` (PCM 16 bits mono, de 8 à 48 kHz), la réponse
+`{text, usage: {audio_seconds}}`, à relire avant de l'envoyer comme un message.
+
+- **Le son** est lu en mémoire, jamais écrit : ni fichier, ni journal (`TranscriptionCall` et `Dictation` le
+  taisent dans leur `repr`), ni corps d'erreur ; seul le texte rendu se garde, 24 h, avec la clé
+  d'idempotence. Sa durée se calcule des octets reçus, pas de la taille annoncée : 60 s au plus
+  (`max_audio_seconds`, que `llm-config.yaml` exige de toute tâche audio), `413 audio_trop_long` ; 1 Mio au
+  plus (`limites.py`), `413 corps_trop_gros` ; un autre type, `415` ; un WAV d'un autre format ou sans son,
+  `422 audio_illisible`. Rien ne part au modèle avant ces contrôles.
+- **Le vocabulaire** : au plus 100 aliments du foyer, le plus noté d'abord, lus sous la RLS de la personne ;
+  un libellé qui nomme un membre, une adresse ou un identifiant est retiré avant l'appel (le client gardé
+  refuserait toute la dictée).
+- **Le débit** : 8 dictées par minute et par personne (`DICTEES`, `429 trop_de_requetes`), à part des tours.
+- **Les délais** : la route tient la transaction de la personne (l'idempotence y garde la réponse) pendant
+  l'appel ; le routeur a 12 s, chaque appel 6 s (deux essais), sous les 15 s de
+  `idle_in_transaction_session_timeout` et les 25 s de la requête. Une dictée occupe donc une connexion du
+  pool jusqu'à 12 s : choix révisable, le passage en tâche `202` si la file des connexions en souffre.
+- **Les refus** : Popote au repos (P9), `409 popote_au_repos` avec `back_at` ; l'assistant en pause ou sans
+  clé, `503 assistant_indisponible` ; les modèles de transcription à leur limite, `429 limite_assistant` avec
+  `Retry-After` (à l'horloge de la base) et `back_at` ; aucun ne répond, `503 dictee_indisponible` (« Écris-moi,
+  je ne t'entends pas pour le moment. »).
+- **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
+  n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
+
+## La voix de Popote
+
+`POST /assistant/voix` (socle 0.6, J2, `api/assistant.py`, `ia/voix.py`, `ia/parlable.py`, migration 0351) :
+le corps est `{thread_id, turn_id}` d'un tour fini de la personne, la réponse un flux `text/event-stream`.
+Le texte est déjà à l'écran : quand Popote ne peut pas parler, l'appareil lit avec sa voix à lui, et ce
+n'est jamais une erreur.
+
+- **Les événements** : `phrases` (toutes, d'abord), `son` (`sentence`, `pcm` en base 64 : PCM 16 bits signé
+  petit-boutiste, 24 kHz, mono), puis `fin` (`device_from`, le rang de la première phrase que l'appareil
+  lit, `null` si Popote a tout dit ; `reason`). Une phrase coupée en plein son se relit en entier.
+- **Ce qui ne se dit pas** : une phrase qui porte un montant devient « Je te l'affiche. » (`parlable.py`) ;
+  une phrase qui porte un prénom, un identifiant ou une adresse ne part jamais au fournisseur : elle et les
+  suivantes vont à l'appareil (`donnee_personnelle`), sans alerte.
+- **Le plafond** : 8 réponses dites par jour et par foyer (`ia_voix_du_jour`, de 6 h à 6 h,
+  `private.ia_dit_une_reponse`), compté avant le premier appel : une réponse redite ou en panne compte.
+  Sans maillon admis, rien n'est compté. Au-delà, `plafond`.
+- **Le routeur** : une phrase est un appel de la tâche `parler`, sans reprise de correction (la voix la
+  lirait) ; un son commencé ne se reprend sur aucun autre maillon (`voix_coupee`, payé au pire cas). La voix
+  s'arrête d'elle-même à 23 s, sous les 25 s de la requête (`delai`), et avec le client s'il s'en va. La
+  route ne tient aucune transaction pendant le flux.
+- **Le débit** : 8 voix par minute et par personne (`VOIX`, `429 trop_de_requetes`). Pas de clé
+  d'idempotence : rejouée, la voix redit la même réponse, que le plafond borne.
+- **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
+  rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
+
+## Mesurer la latence de la voix
+
+`ops/ia_mesure_latence.py` (socle 0.6, J4) appelle chaque maillon de `transcrire`, `repondre_directe` et
+`parler`, sans le routeur, 30 fois, et écrit p50 et p95 dans `evals/ia/rapports/latence-<date>.md` :
+jusqu'au texte entier pour une transcription, jusqu'au premier morceau de texte pour une réponse, jusqu'au
+premier paquet de son pour la voix. `--wake-url` (le `readyz` de l'essai, conteneur arrêté) mesure d'abord
+le réveil réel, ce que la personne sentira à la première phrase de la journée.
+
+- **Payante, donc gardée** : rien ne part sans `POPOTE_EVAL_REEL=1` et `--budget-usd` (0,40 $ au plus). Le
+  pire cas de chaque appel est réservé avant lui, un appel en échec le compte entier : la passe s'arrête au
+  plafond sans le dépasser (« Plafond atteint » dans le rapport). Un réveil manqué arrête tout avant le
+  premier appel payant.
+- **La voix** : tant que `parler` n'a pas de voix réglée (J3), la mesure parle avec `Kore`.
+- **La passe réelle** se fait par le responsable, sur l'essai ; le rapport se commite avec le choix qu'il
+  éclaire.
+
+## La lecture d'une étiquette
+
+`POST /assistant/etiquettes` (socle 0.6, J7, `api/assistant.py`, `ia/etiquette.py`, prompt
+`lire_etiquette/lire.v1.md`) : le corps est un formulaire de 1 à 3 photos (celles de J6 : 4 Mio et
+1600 px chacune au plus, ré-encodées en JPEG sans métadonnées), la réponse `{name, basis, portion_g, unit, kcal,
+protein_g}`, à la forme de `POST /foods` : le client l'y envoie avec `source: label` une fois relue. La route
+n'écrit rien.
+
+- **Le modèle copie, le code calcule** : la tâche `lire_etiquette` (vision, JSON) rend les cases du tableau
+  nutritionnel telles qu'imprimées (`LabelCells`, chaînes bornées) ; `etiquette.propose` en tire les nombres.
+  Une valeur `<`, hors des bornes de `aliments` ou d'une unité inattendue est nulle ; la colonne d'une
+  portion ne sert que si son poids est imprimé en grammes (entre `PORTION_MIN` et `PORTION_MAX`) ;
+  `per_100g` l'emporte à égalité ; une colonne de 100 ml est ignorée. Sans aucune valeur,
+  `422 etiquette_illisible`.
+- **Le texte de l'emballage est une donnée** : le prompt le dit, et rien de ce que le modèle rend n'est une
+  consigne ; au pire, une case fausse, que la personne relit. Les prénoms du foyer passent à la garde comme
+  pour un tour.
+- **Le coût** : 8 lectures par minute et par personne (`ETIQUETTES`, `429 trop_de_requetes`), le quota de
+  dépense du foyer comme toute tâche ; les mêmes photos (leurs empreintes) relues dans les 10 minutes sortent
+  du cache de résultats, sans appel. Pas de clé d'idempotence.
+- **Les délais** : la route lit le foyer et vérifie que Popote est réveillée dans une transaction courte,
+  puis attend le modèle hors de toute transaction (`RouteSansTransaction`) ; le routeur a 18 s
+  (`PHOTO_DEADLINE_SECONDS`), un essai 15 s : un second maillon n'est essayé que si le premier échoue vite.
+- **Les refus** : ceux de la dictée, avec `503 lecture_indisponible` ; du JSON sur ce chemin, `415`.
+- **Choix révisables** : l'énergie et les protéines seules, aucun rapprochement avec les aliments du foyer,
+  le poids d'une portion en grammes seulement.
+- **Pas encore** : la chaîne `*photo` livrée n'a aucune admission (J11) ; d'ici là, la route rend
+  `503 lecture_indisponible`.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
@@ -1024,8 +1132,8 @@ en contient.
   `GuardedClient`, le seul client que tient le routeur, relit tout l'appel (consignes, messages, outils, leurs
   résultats et le schéma de réponse) et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y
   trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,
-  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son
-  de la dictée n'a pas de texte à relire.
+  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. De la
+  dictée, il relit le vocabulaire ; le son n'a pas de texte à relire.
 - **La voix** (`ia/parlable.py`) : la réponse est coupée en phrases dès qu'elles sont finies, et une phrase
   qui a l'air de porter une somme n'est jamais dite : elle devient « Je te l'affiche. », une seule fois pour
   une suite de montants. Une somme, c'est (après NFKC, caractères invisibles ôtés) un symbole monétaire
