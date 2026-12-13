@@ -162,6 +162,7 @@ async def test_l_ecran_rend_la_capture_de_reference_champ_par_champ(ecran: Ecran
                 "image_id": str(recette),
                 "portion_id": str(parts[0]),
             },
+            "label": None,
             "last_entry": None,
             "other_ate_planned": {"first_name": ecran.prenom(ecran.lea)},
         },
@@ -227,7 +228,7 @@ async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ec
     }
     assert corps["worlds"]["week"] == {
         "state": "upcoming",
-        "next": [{"day": demain.isoformat(), "meal": "lunch", "short_name": "Curry"}],
+        "next": [{"day": demain.isoformat(), "meal": "lunch", "kind": "portion", "short_name": "Curry"}],
     }
     assert corps["worlds"]["fridge"]["state"] == "to_take_out"
     assert corps["journey"]["energy"] == {"value": 90, "goal": None}

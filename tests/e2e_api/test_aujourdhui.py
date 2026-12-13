@@ -199,6 +199,7 @@ async def test_la_soiree_de_sam_du_mange_au_dessert_puis_tout_annule(journee: Jo
                 "image_id": None,
                 "portion_id": str(sa_part),
             },
+            "label": None,
             "last_entry": None,
             "other_ate_planned": None,
         },
