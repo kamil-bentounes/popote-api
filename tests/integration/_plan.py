@@ -2,6 +2,7 @@
 et du travailleur."""
 
 import time
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,6 +21,19 @@ def ready_session(fabrique: Fabrique, household: UUID) -> UUID:
     )
     fabrique.admin.execute("update public.cook_session set state = 'ready' where id = %s", (session,))
     return session
+
+
+def start_cooking(fabrique: Fabrique, session: UUID, at: datetime) -> None:
+    """« C'est parti ! » sans ses étapes : la session en cuisine depuis `at`, son plan courant ancré à cette
+    heure, comme au départ."""
+    fabrique.admin.execute(
+        "update public.cook_session set state = 'cooking', started_at = %s where id = %s", (at, session)
+    )
+    fabrique.admin.execute(
+        "update public.cook_plan p set origin_at = %s from public.cook_session s"
+        " where s.id = %s and p.id = s.current_plan_id",
+        (at, session),
+    )
 
 
 def as_worker(sql: str, *parameters: object) -> Any:

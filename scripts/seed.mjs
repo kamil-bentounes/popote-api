@@ -118,5 +118,19 @@ const allergenRules = readRules()
 await charger('food_allergen',
   readCiqualFoods().map(food => ({ food_id: foodIdByCode[food.code], ...allergensOf(food, allergenRules) })),
   'food_id')
+// Le rendement de cuisson, pour le poids cuit estimé du dressage : un
+// sous-groupe donne la règle, un code l'emporte sur elle.
+const rendements = new Map(aliments
+  .flatMap(a => c.cooking_yield.par_sous_groupe
+    .filter(r => r.ciqual_subgroup === a.ciqual_subgroup && r.etat === a.state)
+    .map(r => [a.source_code, r.factor])))
+for (const r of c.cooking_yield.par_code) rendements.set(r.ciqual_code, r.factor)
+const { data: cuits, error: erreurDesCuits } = await db.from('food')
+  .select('id, source_code').eq('source', 'ciqual').in('source_code', [...rendements.keys()])
+if (erreurDesCuits) throw erreurDesCuits
+await charger('food_yield_factor',
+  cuits.map(f => ({ food_id: f.id, factor: rendements.get(f.source_code) })), 'food_id')
+if (cuits.length < rendements.size)
+  console.warn(`  ⚠️  ${rendements.size - cuits.length} rendement(s) sans aliment correspondant`)
 
 console.log('\nTerminé.\n')

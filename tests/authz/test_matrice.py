@@ -1201,10 +1201,30 @@ def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> No
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _plus_de_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "plus_de_menu"
+
+
+def _menu_perime(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "menu_perime"
+
+
 def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "session_etat_incompatible"
     assert reponse.json()["state"] == "menu"
+
+
+def _cuisinier_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "cuisinier_introuvable"
+
+
+def _appareil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "appareil_introuvable"
 
 
 def _geste_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1230,6 +1250,7 @@ def _calcul_echoue(monde: Monde, reponse: httpx.Response) -> None:
         "state": "failed",
         "error_code": "trop_gros",
         "plan_version": None,
+        "minutes_two": None,
     }
 
 
@@ -2864,6 +2885,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
     ),
+    # Après le dixième menu, il n'y en a plus, que le catalogue soit vide ou non.
+    ("POST", "/api/v1/cooking-sessions/{id}/menu-proposals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-proposals",
+        _plus_de_menu,
+        _session_de_cuisine_introuvable,
+        lambda _: {"mode": "another", "rank": 9},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/menu-confirmations"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-confirmations",
+        _menu_perime,
+        _session_de_cuisine_introuvable,
+        lambda _: {"key": str(uuid4()), "menu_hash": "0" * 64},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/cooking-sessions/{id}/plans"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/plans",
         _session_au_menu_refusee,
@@ -2902,11 +2938,120 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"helped_cook_id": str(uuid4())},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/cooking-sessions/{id}/forced-finishes"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/forced-finishes",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"cooked": {}},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/stop-preview"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/stop-preview",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/stops"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/stops",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"cooked": {}},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/timers"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/timers",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"id": str(uuid4()), "minutes": 8},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/resumptions"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/resumptions",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cooks/{cook_id}/departures"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cooks/{uuid4()}/departures",
+        _cuisinier_introuvable,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cooks/{cook_id}/arrivals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cooks/{uuid4()}/arrivals",
+        _cuisinier_introuvable,
+        _session_de_cuisine_introuvable,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
+        _appareil_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"appliance": "four"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/problems"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/problems",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"key": str(uuid4()), "kind": "failed", "step_id": "r1:1", "choice": "redo"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/duration-proposals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/duration-proposals",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"recipe_id": str(uuid4()), "step_rank": 1, "accept": True},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/thumbs"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/thumbs",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {"recipe_id": str(uuid4()), "kind": "up"},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/cooking-sessions/{id}/starts"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/starts",
         _session_au_menu_refusee,
         _session_de_cuisine_introuvable,
         lambda _: {"plan_version": "0" * 32},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/dressing"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("PUT", "/api/v1/cooking-sessions/{id}/dressing"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipes": [{"recipe_id": str(monde.recette), "containers": 2, "split": None}]},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/dressing/weighings"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/dressing/weighings",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipe_id": str(monde.recette), "grams": 800},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/storage-preview"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/storage-preview",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/storages"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/storages",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+        lambda _: {
+            "key": str(uuid4()),
+            "dressing_version": 1,
+            "cooked_on": aujourdhui_a_paris().isoformat(),
+            "placements": [],
+        },
         avec_cle_d_idempotence=True,
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}"): Cas(
