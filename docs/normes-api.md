@@ -443,14 +443,20 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   (`entry: null`). `patch` est le morceau d'« Aujourd'hui » du repas **courant** (`meal_row`, `journey`, `streak`, `chore`,
   `worlds.week`, `worlds.fridge`), daté par `server_now` (l'horloge lue une fois), avec `outcome`. Les statuts de la base deviennent un
   `Probleme` avant que la réponse soit gardée : `403 aucun_foyer` ; `422 donnees_invalides`, `cible_impossible`, `aucun_plat_prevu` ;
-  `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans
-  `outcome`).
+  `409 repas_change`, `repas_deja_note`, `part_plus_disponible`, `part_non_eligible` (une part à jeter, A-1),
+  `identifiant_deja_utilise`, qui portent `today` (le même morceau, sans `outcome`).
+- **Noter pour un membre du foyer** (plan Semaine et Frigo, W13, A-2, `api/repas.py`) : `POST /api/v1/members/{person_id}/meal-entries`,
+  le corps et les réponses de `POST /me/meal-entries` pour le repas de `person_id` (`public.note_un_repas_pour`, 0286). La saisie
+  est à lui, notée par la personne connectée (`noted_by`) ; l'habitude est celle de qui note ; `patch` et `today` sont le morceau de
+  qui note. `Location` : `/api/v1/members/{person_id}/meal-entries/{id}`. Un membre d'un autre foyer ou inconnu : le même
+  `404 introuvable`, sans `today`.
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
   `restored_planned` est faux quand le plat prévu d'avant n'est plus disponible (ou qu'il n'y en avait pas). La même annulation
   renvoyée sous une autre clé (un autre appareil) rend `200` et la même réponse, sans effet. `patch` est le morceau du repas
-  **courant**, sans `outcome`. Refus : `403 aucun_foyer` ; `404 saisie_introuvable` (inconnue ou d'une autre personne : le même corps) ;
+  **courant**, sans `outcome`. La saisie d'un membre du foyer s'annule aussi (A-2, 0286). Refus : `403 aucun_foyer` ;
+`404 saisie_introuvable` (inconnue ou d'un autre foyer : le même corps) ;
   `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
 - **Régler une chose, annuler un « Jeté »** (parcours « Aujourd'hui » A9, `api/choses.py`) : `POST /api/v1/me/chore-resolutions`,
   `Idempotency-Key` obligatoire, corps `{kind, portion_ids}` (`discard_thawed` ou `take_out`, 1 à 50 identifiants sans doublon,
@@ -469,7 +475,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   une fois ramenées à 100 g comme la base les ramène (au dixième, la moitié vers le haut), pour que chaque refus soit un `422`
   qui pointe son champ. `public.apprend_un_aliment` (0240) : `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris au
   même contenu (l'existant) ; `409 aliment_existe` qui porte l'existant (`food`) ; `409 identifiant_deja_utilise`, le même
-  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui.
+  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui. La liste rend aussi
+  `version` et `eligible_as_supplement` (protéines au-dessus de 0).
+- **« Nos produits » : corriger et retirer** (Foyer et réglages G8b, `api/aliments.py`) : `PATCH /api/v1/foods/{id}` (merge-patch,
+  `Idempotency-Key` et `If-Match: "v<version>"`), corps `{name?, kcal?, protein_g?, unit?, unit_g?}` pour 100 g : rien ne
+  s'efface (`null` : `422`), `unit` et `unit_g` vont ensemble, le gramme pèse 1 g ; `200` et le produit à jour, `ETag` de sa
+  version. `DELETE /api/v1/foods/{id}` (`If-Match`, sans clé : un rejeu trouve `404`) : `204`. Refus : `404 produit_introuvable`
+  (inconnu ou d'un autre foyer : le même corps) ; `409 aliment_existe` (nom pris) ; `409 produit_complement` (« C'est ton
+  complément. Choisis-en un autre d'abord. ») ; `422 complement_sans_proteines` ; `412` avec `current` et l'`ETag` courant ;
+  `428`. Les glucides, lipides et fibres ne se corrigent pas : « Nos produits » ne les montre pas ; leur somme avec les protéines
+  reste gardée par la contrainte de 0124 (`422 donnees_invalides`, sans pointeur).
 - **Les habitudes de la personne** (parcours « Aujourd'hui » A10, `api/habitudes.py`) : `GET /api/v1/me/habits?limit&cursor`,
   liste paginée (§ 3.4), la plus récemment reprise (ou enregistrée) d'abord ; l'autre membre du foyer n'en lit aucune. Une ligne
   `{food_id, name, unit, step, usual_quantity, available}` est l'instantané de l'enregistrement (`unit` `g` au pas de 5, ou
@@ -543,6 +558,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **« Fait »** (voie Cuisiner S8, `api/kitchen.py`) : `POST /api/v1/cooking-sessions/{id}/gestures` `{key, kind: "done", target_id, cook_id?}` (`key`, l'identifiant du geste choisi par l'écran ; `Idempotency-Key` obligatoire ; aucun instant dans le corps, `at` est refusé) appelle `public.cuisiner_fait` : la carte en cours du cuisinier est faite à l'heure du serveur et les minuteurs qu'elle libère démarrent. `200 {step_id, done_at}`, un accusé : l'écran relit sa cuisine. La même `key` renvoyée par la même personne rend le même accusé sans rien refaire. `409 etape_deja_prise` (l'étape d'un autre cuisinier) et `409 plan_perime` (une étape qui n'est pas la carte en cours) portent la cuisine à jour (`kitchen`, celle du `GET`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 identifiant_pris` (la `key` d'un autre geste) ; `403 geste_d_un_autre_compte` (la `key` d'une autre personne, ou un `cook_id` qui n'est pas le sien) ; `404 session_introuvable`.
 - **Annuler un « Fait »** (voie Cuisiner S8, `api/kitchen.py`) : `POST /api/v1/cooking-sessions/{id}/gesture-cancellations` `{key}` (la `key` du « Fait » ; `Idempotency-Key` obligatoire) appelle `public.cuisiner_annule_un_fait` : l'étape redevient à faire et les minuteurs des étapes qu'elle avait libérées s'arrêtent, sans limite de temps. `200 {step_id, cancelled_at}` ; une annulation rejouée rend le même accusé. `409 annulation_impossible` dès qu'une étape qui en dépend est finie ou donnée à un cuisinier, même pas commencée (critère 31), avec la cuisine à jour (`kitchen`, celle du cuisinier de l'étape s'il est le sien) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `403 geste_d_un_autre_compte` (le « Fait » d'une autre personne) ; `404 geste_introuvable` (aucun « Fait » de la session sous cette `key`) ; `404 session_introuvable`. L'annulation ne se rejoue pas hors ligne.
 - **Prendre une étape de l'autre** (voie Cuisiner S8, `api/kitchen.py`) : `POST /api/v1/cooking-sessions/{id}/steps/{step_id}/claims` `{cook_id?, helped_cook_id}` (`Idempotency-Key` obligatoire) appelle `public.cuisiner_prend_une_etape` : une étape de `others_todo` (à faire, ses dépendances finies, pas la carte en cours de `helped_cook_id`) passe au cuisinier de la personne ou à `cook_id`. `200 {step_id}`, un accusé : l'écran relit sa cuisine ; une étape déjà à ce cuisinier rend le même accusé sans rien écrire. De deux prises simultanées, une seule l'obtient (critère 17). `409 etape_deja_prise` (faite, à un autre cuisinier, ou devenue la carte en cours) et `409 plan_perime` (inconnue, retirée, sans cuisinier, qui attend encore, ou `helped_cook_id` hors de la session) portent la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson ; `403 geste_d_un_autre_compte` (un `cook_id` qui n'est pas le sien) ; `404 session_introuvable`. La prise ne se rejoue pas hors ligne.
+- **L'état du monde Cuisiner** (voie Cuisiner S5b, `api/cooking_state.py`) : `GET /api/v1/cooking/state` : une requête SQL (`public.cuisiner_etat()`, à l'heure de la base), du foyer seulement (`403 aucun_foyer` sans foyer). `sessions` (les cartes des sessions ouvertes, dans l'ordre de la bulle : vignettes, parts, jour, avancement en cuisine ou en pause, `ask_still_current` après 14 jours sans activité avant la cuisine), `bubble` (une situation parmi `ringing`, `cooking`, `to_store`, `paused`, `ready`, `shopping`, `menu`, `nothing`, avec ses chiffres et la session dont elle parle), `ringing` (les minuteurs échus). Aucun texte rédigé. `ETag` fort, `304`, `no-store` : le front la relit toutes les 3 s en cuisine.
 - **`POST /api/v1/me/reauthentication-codes`** (0.4bis S11) : sans corps ; `202 {code_request_id, expires_in_s,
   resend_after_s, message}` (le code part par mail après la réponse, à l'adresse de la session) ; `429 trop_de_requetes` +
   `Retry-After` (3 par 15 minutes) ; `401` ; `403` (garde d'origine, compte sans adresse) ; `503`. Sans `Idempotency-Key` (exemption écrite dans

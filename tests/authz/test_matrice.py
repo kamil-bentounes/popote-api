@@ -658,6 +658,13 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _jete_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["resolved"], reponse.json()["skipped"]) == (1, 0)
@@ -718,6 +725,27 @@ def _identifiant_pris_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response)
     assert "food" not in reponse.json()
     assert "Yaourt" not in reponse.text
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _produit_corrige_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["name"]) == (str(monde.aliment_du_foyer), "Yaourt grec")
+
+
+def _produit_retire_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _produit_introuvable_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit de mon foyer : introuvable ailleurs, comme un inconnu, et resté intact (`test_aliments.py`).
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "produit_introuvable")
+    assert "current" not in reponse.json()
+    assert "yaourt" not in reponse.text.casefold()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _version_du_produit(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
 
 
 def _habitudes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1041,6 +1069,17 @@ def _calcul_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "travail_introuvable"
     assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _etat_cuisiner_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [s["id"] for s in reponse.json()["sessions"]] == [str(monde.cuisine)]
+
+
+def _etat_cuisiner_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer lit son propre état : aucune session, jamais celle du foyer de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"sessions": [], "bubble": {"situation": "nothing"}, "ringing": []}
 
 
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1580,6 +1619,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"entry_version": 1},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/members/{person_id}/meal-entries"): Cas(
+        lambda monde: f"/api/v1/members/{monde.moi.id}/meal-entries",
+        _repas_note_chez_moi,
+        _personne_introuvable,
+        corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(
         lambda _: "/api/v1/me/chore-resolutions",
         _jete_chez_moi,
@@ -1602,6 +1648,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _identifiant_pris_chez_un_autre_foyer,
         _le_yaourt_rejoue,
         avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/foods/{id}"): Cas(
+        lambda monde: f"/api/v1/foods/{monde.aliment_du_foyer}",
+        _produit_corrige_chez_moi,
+        _produit_introuvable_chez_un_autre_foyer,
+        lambda _: {"name": "Yaourt grec"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_du_produit,
+    ),
+    ("DELETE", "/api/v1/foods/{id}"): Cas(
+        lambda monde: f"/api/v1/foods/{monde.aliment_du_foyer}",
+        _produit_retire_chez_moi,
+        _produit_introuvable_chez_un_autre_foyer,
+        entetes=_version_du_produit,
     ),
     ("GET", "/api/v1/me/habits"): Cas(
         lambda _: "/api/v1/me/habits", _habitudes_chez_moi, _habitudes_chez_un_autre_foyer
@@ -2107,6 +2167,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _appris_pour_soi,
         lambda monde: {"food_id": str(monde.aliment)},
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking/state"): Cas(
+        lambda _: "/api/v1/cooking/state",
+        _etat_cuisiner_chez_moi,
+        _etat_cuisiner_chez_un_autre_foyer,
     ),
 }
 
