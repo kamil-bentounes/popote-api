@@ -65,8 +65,9 @@ def etat_en_sql(fabrique: Fabrique, personne: UUID, session: UUID) -> object:
 
 
 async def test_la_route_rend_l_etat_de_la_base_pour_la_session_de_la_requete(
-    client: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+    client: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, popote_available: str
 ) -> None:
+    del popote_available  # la carte Popote remplie, pour qu'elle passe aussi par le schéma de la route
     session = fabrique.session(foyer.sam)
     abonne(fabrique, foyer.sam, session)
 
@@ -76,6 +77,7 @@ async def test_la_route_rend_l_etat_de_la_base_pour_la_session_de_la_requete(
     corps = reponse.json()
     assert corps == etat_en_sql(fabrique, foyer.sam, session.id)
     assert corps["cards"]["notifications"] == {"state": "this_device", "devices_activated": 1}
+    assert corps["cards"]["popote"] == {"state": "ok", "remaining_pct": 100, "blocking": None}
     assert set(corps["cards"]) == CLES_DES_CARTES
     assert "server_now" not in reponse.text
     assert reponse.headers["etag"].startswith('"')
