@@ -15,6 +15,7 @@ from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails
 from popote_api.formats import Montant
 from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
+from popote_api.ia.graphes.etat import LimitCause
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.schemas.aliments import Base
@@ -118,7 +119,7 @@ class AssistantLimit(Sortie):
     mode: Literal["normal", "reduced", "rest"] = Field(
         description="`reduced` : seuls des maillons sous le niveau de la tâche peuvent répondre."
     )
-    cause: Literal["day", "month", "global", "balance", "removed", "off", "outage"] | None = Field(
+    cause: LimitCause | None = Field(
         description="Ce qui écarte le premier maillon fermé ; `null` en mode `normal`."
     )
     back_at: datetime | None = Field(
@@ -350,10 +351,27 @@ class TurnReply(Sortie):
         description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
     )
     mode: Literal["normal", "reduced", "rest"] = Field(
-        description="`reduced` : servi par un modèle plus léger ; `rest` : l'assistant se repose jusqu'à "
-        "`back_at`. Jamais une erreur."
+        description="`reduced` : servi par un modèle sous le niveau de la tâche, ce que `segments` dit "
+        "d'abord ; un modèle équivalent ne s'annonce pas. `rest` : l'assistant se repose jusqu'à `back_at`. "
+        "Jamais une erreur."
     )
-    back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")
+    back_at: datetime | None = Field(
+        description="En `rest`, quand l'assistant revient ; en `reduced`, quand le mode normal revient. "
+        "`null` sans heure connue, et en `normal`."
+    )
+    served_by: str | None = Field(
+        description="En `reduced`, le fournisseur et le modèle qui ont répondu, à montrer tels quels ; "
+        "`null` sinon."
+    )
+    reduced_reason: LimitCause | None = Field(
+        description="En `reduced`, ce qui écarte les modèles du niveau de la tâche (la `cause` de "
+        "`GET /assistant/limite`) ; `null` sinon, ou quand rien ne les écarte."
+    )
+    remaining_today: int | None = Field(
+        ge=0,
+        description="En `reduced`, les réponses que le modèle servi peut encore donner avant la fin de son "
+        "jour chez le fournisseur ; `null` sinon, ou quand aucun compteur d'un jour ne le borne.",
+    )
 
 
 class TranscriptionUsage(Sortie):

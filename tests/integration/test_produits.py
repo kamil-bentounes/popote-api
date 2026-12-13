@@ -345,6 +345,21 @@ async def test_changer_un_produit_rend_sa_fiche_sa_version_les_lieux_et_la_porte
     assert set(rendu["door"]) >= {"state"}
 
 
+async def test_renommer_un_produit_rend_le_nom_sans_ses_blancs_du_bord(foyer: Foyer) -> None:
+    cafe = foyer.produit("Café", 500, "g")
+
+    reponse = await foyer.change(cafe, {"label": "  Café moulu "}, **si_version(1))
+
+    assert reponse.status_code == 200, reponse.text
+    rendu = reponse.json()
+    assert (rendu["product"]["label"], rendu["product"]["quantity"], rendu["product"]["version"]) == (
+        "Café moulu",
+        500,
+        2,
+    )
+    assert [p["label"] for p in rendu["places"]["pantry"]["products"]] == ["Café moulu"]
+
+
 async def test_une_cle_nulle_efface_une_cle_absente_ne_change_rien(foyer: Foyer) -> None:
     cafe = foyer.produit("Café", 500, "g")
     foyer.fabrique.admin.execute(
@@ -404,7 +419,10 @@ async def test_une_unite_sans_quantite_est_refusee_par_la_base(foyer: Foyer) -> 
     ("cas", "corps"),
     [
         ("corps vide", {}),
-        ("champ inconnu", {"label": "Thé"}),
+        ("champ inconnu", {"aliment_id": str(uuid4())}),
+        ("nom nul", {"label": None}),
+        ("nom vide", {"label": " \t "}),
+        ("nom de 81 caractères", {"label": "x" * 81}),
         ("lieu nul", {"place": None}),
         ("lieu inconnu", {"place": "cave"}),
         ("quantité nulle", {"quantity": 0}),

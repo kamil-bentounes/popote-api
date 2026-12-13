@@ -307,6 +307,10 @@ class LlmConfig(_Closed):
         """Les maillons admis par un rapport, dans l'ordre ; un maillon pas encore admis est écarté."""
         return tuple(entry for entry in self.chains.get(task, ()) if entry.admission is not None)
 
+    def label_of(self, link: str) -> str:
+        """Le fournisseur et le modèle, à montrer tels quels."""
+        return f"{self.providers[ProviderTier(tier_of(link))].label} ({model_id_of(link)})"
+
     def is_reduced(self, task_name: str, entry: ChainEntry) -> bool:
         """Sous le niveau de la tâche : admis `reduit`, ou une variante privée d'une capacité de la tâche."""
         task = self.tasks[task_name]

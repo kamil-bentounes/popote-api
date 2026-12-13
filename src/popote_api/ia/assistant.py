@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Final, Protocol, runtime_checkable
 
+from popote_api.ia import mode_reduit
 from popote_api.ia.adaptateurs.base import ModelClient
 from popote_api.ia.adaptateurs.cloudflare import cloudflare_client
 from popote_api.ia.adaptateurs.gemini import gemini_clients
@@ -49,15 +50,23 @@ class Assistant:
     def thread_graph(self, base: Base, memory: Memory) -> Any:
         router = Router(self.config, self.clients, DatabaseStore(base))
         blocks = DatabaseBlocks(base)
+        read_reduced = partial(mode_reduit.read, base, self.config)
         return build_thread_graph(
             router=router,
             catalogue=self.catalogue,
             read_context=partial(read_household_context, base),
             read_effect=blocks.result,
             branches={
-                "repondre": build_answer_branch(router=router, registry=self.registry, base=base),
+                "repondre": build_answer_branch(
+                    router=router,
+                    registry=self.registry,
+                    base=base,
+                    read_reduced=read_reduced,
+                ),
                 "naviguer": navigation_branch(build_navigate_graph(router, self.catalogue)),
-                "noter_repas": meal_branch(build_meal_graph(router, DatabaseFoodFinder(base), blocks)),
+                "noter_repas": meal_branch(
+                    build_meal_graph(router, DatabaseFoodFinder(base), blocks), read_reduced
+                ),
             },
             checkpointer=memory.saver,
         )

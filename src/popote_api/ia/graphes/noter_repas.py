@@ -16,7 +16,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from string import Template
-from typing import Annotated, Final, Literal, Protocol, TypedDict
+from typing import Annotated, Any, Final, Literal, Protocol, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -30,9 +30,10 @@ from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.graphes.etat import Answer, AnswerMode, BlockRef, MealTarget, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import WEEKDAYS
 from popote_api.ia.graphes.parent import Branch
+from popote_api.ia.mode_reduit import ReducedReader, announcement
 from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
 from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
-from popote_api.ia.segments import Segment
+from popote_api.ia.segments import Segment, merge
 from popote_api.ia.trace import Mode
 from popote_api.schemas.valeurs import sans_controle
 
@@ -41,6 +42,8 @@ UNDERSTAND: Final = "comprendre"
 RECONCILE: Final = "rapprocher"
 ESTIMATE: Final = "estimer"
 COMPOSE: Final = "composer_recap"
+UNDERSTAND_TASK: Final = "repas_dit"
+ESTIMATE_TASK: Final = "estimer"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
 _TENTH: Final = Decimal("0.1")
 _MODES: Final[Mapping[Mode, AnswerMode]] = {Mode.NORMAL: "normal", Mode.REDUCED: "reduced", Mode.REST: "rest"}
@@ -101,7 +104,10 @@ class MealState(TypedDict, total=False):
     block: BlockRef
     # Une réponse sans bloc : la phrase n'a rien donné à noter, ou aucun modèle n'a répondu.
     reply: str
+    # Le mode du dernier appel au modèle, sa tâche et son maillon : le mode réduit s'annonce avec eux.
     mode: AnswerMode
+    served_task: str
+    served_link: str
     back_at: str | None
 
 
@@ -165,6 +171,10 @@ def _unavailable(outcome: Unavailable) -> MealState:
     return {"reply": OUTAGE}
 
 
+def _served(outcome: Served[Any], task: str) -> MealState:
+    return {"mode": _MODES[outcome.mode], "served_task": task, "served_link": outcome.link}
+
+
 def build_meal_graph(
     router: Structurer, finder: FoodFinder, blocks: BlockWriter
 ) -> CompiledStateGraph[MealState, TurnContext, MealState, MealState]:
@@ -191,22 +201,23 @@ def build_meal_graph(
         today = f"{WEEKDAYS[turn.today.weekday()]} {turn.today.isoformat()}"
         system = understand_prompt.substitute(today=today)
         pseudonyms = Pseudonyms(turn.member_names)
-        call = request(turn, UNDERSTAND, "repas_dit", system, state["demand"], pseudonyms)
+        call = request(turn, UNDERSTAND, UNDERSTAND_TASK, system, state["demand"], pseudonyms)
         outcome = await router.structure(call, Phrase)
         if isinstance(outcome, Unavailable):
             return _unavailable(outcome)
         if not isinstance(outcome, Served):
             return {"reply": OUTAGE}
-        phrase, mode = outcome.value.value, _MODES[outcome.mode]
+        phrase = outcome.value.value
+        served = _served(outcome, UNDERSTAND_TASK)
         if phrase.for_other:
-            return {"reply": FOR_OTHER, "mode": mode}
+            return served | {"reply": FOR_OTHER}
         if not phrase.lines:
-            return {"reply": NOT_UNDERSTOOD, "mode": mode}
+            return served | {"reply": NOT_UNDERSTOOD}
         # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
         lines = [
             line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines
         ]
-        return {"phrase": phrase.model_copy(update={"lines": lines}), "mode": mode}
+        return served | {"phrase": phrase.model_copy(update={"lines": lines})}
 
     def after_understand(state: MealState) -> str:
         return END if "reply" in state else RECONCILE
@@ -231,12 +242,12 @@ def build_meal_graph(
         lines = state["lines"]
         unknown = [index for index, line in enumerate(lines) if line.mark == "estime"]
         data = "\n".join(_describe(number, lines[index]) for number, index in enumerate(unknown, 1))
-        call = request(turn, ESTIMATE, "estimer", estimate_prompt, data, Pseudonyms(turn.member_names))
+        call = request(turn, ESTIMATE, ESTIMATE_TASK, estimate_prompt, data, Pseudonyms(turn.member_names))
         outcome = await router.structure(call, Estimates)
         update: MealState = {}
         by_number: dict[int, Estimate] = {}
         if isinstance(outcome, Served):
-            update["mode"] = _MODES[outcome.mode]
+            update = _served(outcome, ESTIMATE_TASK)
             by_number = {estimate.line: estimate for estimate in outcome.value.value.estimates}
         estimated = list(lines)
         for number, index in enumerate(unknown, 1):
@@ -287,20 +298,43 @@ def _recap_segments(recap: MealRecap, today: date) -> list[Segment]:
             return [*segments, Segment(t="txt", v=f". Il me manque {missing} précisions avant de le noter.")]
 
 
-def meal_branch(graph: CompiledStateGraph[MealState, TurnContext, MealState, MealState]) -> Branch:
-    """Le sous-graphe `noter_repas` comme branche : sa réponse propose le bloc que le fil attend."""
+def meal_branch(
+    graph: CompiledStateGraph[MealState, TurnContext, MealState, MealState], read_reduced: ReducedReader
+) -> Branch:
+    """Le sous-graphe `noter_repas` comme branche : sa réponse propose le bloc que le fil attend. En mode
+    réduit, elle le dit d'abord, avec ce que `read_reduced` lit des compteurs du dernier maillon servi."""
+
+    async def answer(result: Mapping[str, Any], segments: list[Segment], turn: TurnContext) -> Answer:
+        mode = result.get("mode", "normal")
+        if mode != "reduced":
+            return Answer(
+                segments=segments,
+                action=None,
+                mode=mode,
+                back_at=result.get("back_at"),
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
+            )
+        reduced = await read_reduced(turn.person, result["served_task"], result["served_link"])
+        notice = announcement(reduced, turn.started_at) + " "
+        return Answer(
+            segments=merge([Segment(t="txt", v=notice), *segments]),
+            action=None,
+            mode=mode,
+            back_at=None if reduced.back_at is None else reduced.back_at.isoformat(),
+            served_by=reduced.served_by,
+            reduced_reason=reduced.reason,
+            remaining_today=reduced.remaining_today,
+        )
 
     async def note_meal(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        turn = runtime.context
         # Sans saver, rien à écrire (voir `navigation_branch`).
-        result = await graph.ainvoke({"demand": state["demand"]}, context=runtime.context, durability="exit")
-        mode, back_at = result.get("mode", "normal"), result.get("back_at")
+        result = await graph.ainvoke({"demand": state["demand"]}, context=turn, durability="exit")
         if "reply" in result:
-            segments = [Segment(t="txt", v=result["reply"])]
-            return {"answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at)}
-        segments = _recap_segments(result["recap"], runtime.context.today)
-        return {
-            "answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at),
-            "pending_block": result["block"],
-        }
+            return {"answer": await answer(result, [Segment(t="txt", v=result["reply"])], turn)}
+        segments = _recap_segments(result["recap"], turn.today)
+        return {"answer": await answer(result, segments, turn), "pending_block": result["block"]}
 
     return note_meal

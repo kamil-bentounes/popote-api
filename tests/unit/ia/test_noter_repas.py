@@ -32,6 +32,7 @@ from popote_api.ia.graphes.noter_repas import (
     meal_target,
 )
 from popote_api.ia.graphes.parent import Branch, build_thread_graph
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.rapprochement import (
     QUANTITY_QUESTION,
@@ -167,10 +168,17 @@ class Meal:
     router: Router = field(default_factory=Router)
     finder: Finder = field(default_factory=Finder)
     blocks: Blocks = field(default_factory=Blocks)
+    reduced: Reduced | None = None
+    reduced_reads: list[tuple[UUID, str, str]] = field(default_factory=list)
+
+    async def read_reduced(self, person: UUID, task: str, link: str) -> Reduced:
+        self.reduced_reads.append((person, task, link))
+        assert self.reduced is not None, "le mode réduit lu hors du mode réduit"
+        return self.reduced
 
     @property
     def branch(self) -> Branch:
-        return meal_branch(build_meal_graph(self.router, self.finder, self.blocks))
+        return meal_branch(build_meal_graph(self.router, self.finder, self.blocks), self.read_reduced)
 
     def context(self, target: MealTarget | None) -> TurnContext:
         return TurnContext(
@@ -590,15 +598,76 @@ async def test_comprendre_hors_service_repond_sans_bloc() -> None:
     assert meal.blocks.created == []
 
 
-async def test_le_mode_reduit_du_modele_passe_a_la_reponse() -> None:
+REDUCED = Reduced(
+    served_by="Un service (petit-modele)",
+    reason="day",
+    remaining_today=12,
+    remaining_until=datetime(2026, 11, 21, 8, tzinfo=UTC),
+    back_at=datetime(2026, 11, 21, 5, tzinfo=UTC),
+)
+REDUCED_NOTICE = (
+    "Je suis en mode réduit. Je réponds avec un autre modèle (Un service (petit-modele)) ; il me reste "
+    "12 réponses d'ici demain à 9 h. Retour à la normale demain à 6 h. "
+)
+
+
+async def test_un_modele_du_niveau_de_la_tache_ne_s_annonce_pas_ni_ne_lit_les_compteurs() -> None:
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("pomme", (150, "g")))]}), Finder({"pomme": Found(reference=APPLE)})
+    )
+
+    answer = (await meal.say())["answer"]
+
+    assert meal.reduced_reads == []
+    assert (answer["mode"], answer["back_at"]) == ("normal", None)
+    assert (answer["served_by"], answer["reduced_reason"], answer["remaining_today"]) == (None, None, None)
+
+
+async def test_le_mode_reduit_dit_le_nom_le_reste_et_l_heure_avant_le_recapitulatif() -> None:
     meal = Meal(
         Router({"repas_dit": [phrase(said("pomme", (150, "g")))]}, mode=Mode.REDUCED),
         Finder({"pomme": Found(reference=APPLE)}),
+        reduced=REDUCED,
     )
 
     update = await meal.say()
 
-    assert update["answer"]["mode"] == "reduced"
+    answer = update["answer"]
+    assert meal.reduced_reads == [(PERSON, "repas_dit", QWEN)]
+    assert text(update) == REDUCED_NOTICE + "Voici ton déjeuner : vérifie, puis valide."
+    assert answer["mode"] == "reduced"
+    assert (answer["served_by"], answer["reduced_reason"], answer["remaining_today"], answer["back_at"]) == (
+        "Un service (petit-modele)",
+        "day",
+        12,
+        "2026-11-21T05:00:00+00:00",
+    )
+    assert len(meal.blocks.created) == 1
+
+
+async def test_en_mode_reduit_les_compteurs_lus_sont_ceux_du_dernier_appel() -> None:
+    meal = Meal(
+        Router(
+            {"repas_dit": [phrase(said("tarte", (150, "g")))], "estimer": [estimates((1, 300, 4.0))]},
+            mode=Mode.REDUCED,
+        ),
+        reduced=REDUCED,
+    )
+
+    await meal.say()
+
+    assert meal.reduced_reads == [(PERSON, "estimer", QWEN)]
+
+
+async def test_une_reponse_sans_bloc_en_mode_reduit_le_dit_aussi() -> None:
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("pomme"), for_other=True)]}, mode=Mode.REDUCED), reduced=REDUCED
+    )
+
+    update = await meal.say()
+
+    assert text(update) == REDUCED_NOTICE + FOR_OTHER
+    assert update["answer"]["served_by"] == "Un service (petit-modele)"
 
 
 async def test_un_tour_dont_le_jeton_a_change_est_une_panne_que_le_journal_dit_sans_la_phrase(

@@ -1,0 +1,9 @@
+# Raison : « Il me manque un ingrédient » (S11c) passe par POST /cooking-sessions/{id}/problems avec kind missing_ingredient : la réponse devient StepFailed ou IngredientMissing selon le kind envoyé ; la nouvelle appli n'est pas en ligne et personne ne consomme ce contrat
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems added `#/components/schemas/StepFailed, #/components/schemas/IngredientMissing` to the response body `anyOf` list for the response status `200` [response-body-any-of-added].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems the response's body `type` changed from `object` to `any` for status `200` [response-body-type-changed].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems removed the required property `choice` from the response with the `200` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems removed the required property `dropped_recipe_ids` from the response with the `200` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems removed the required property `finished` from the response with the `200` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems removed the required property `redo` from the response with the `200` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems removed the required property `state` from the response with the `200` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/cooking-sessions/{id}/problems removed the required property `step_id` from the response with the `200` status [response-required-property-removed].

@@ -26,7 +26,6 @@ from popote_api.ia.llm_config import (
     LlmConfig,
     PresetChoice,
     PresetName,
-    model_id_of,
     tier_of,
 )
 from popote_api.ia.prix import call_cost_microusd
@@ -139,7 +138,7 @@ def options(config: LlmConfig, task_name: str) -> tuple[Option, ...]:
         found.append(
             Option(
                 link=entry.link,
-                label=f"{provider.label} ({model_id_of(entry.link)})",
+                label=config.label_of(entry.link),
                 location=provider.location,
                 keeps=provider.keeps,
                 reduced=config.is_reduced(task_name, entry),
