@@ -3159,7 +3159,6 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _plus_de_menu,
         _session_de_cuisine_introuvable,
         lambda _: {"mode": "another", "rank": 9},
-        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/menu-confirmations"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-confirmations",

@@ -78,6 +78,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Réserver et régler le quota de l'assistant : des fonctions réservées à `popote_api`, qui ne
     # rendent aucune donnée d'un membre (I4a).
     "ia/quota.py",
+    # Prendre et rendre un quota du mois de Cuisiner : le foyer vient de la session, seuls des compteurs en
+    # sortent ; chaque écriture est une courte transaction, jamais autour de l'appel au modèle (R7).
+    "ia/quota_cuisiner.py",
     # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
     "ia/trace.py",
     # Compter une réponse dite au plafond du jour du foyer : une fonction réservée à `popote_api`, qui ne
@@ -930,6 +933,35 @@ def test_aucun_module_n_importe_langchain() -> None:
         if (imports := imports_interdits(chemin.read_text(), LANGCHAIN))
     }
     assert fautes == {}
+
+
+# « Fait », les minuteurs et la pause marchent quota du mois épuisé et assistant coupé (spec § 8.6, plan R7) :
+# les routes de la cuisine n'importent ni le modèle ni ses quotas.
+ROUTES_DE_LA_CUISINE = ("api/cuisine.py", "api/cooking_*.py", "api/kitchen*.py")
+L_ASSISTANT = re.compile(r"^popote_api\.ia(\.|$)")
+
+
+def test_les_routes_de_la_cuisine_n_importent_ni_le_modele_ni_ses_quotas() -> None:
+    chemins = [chemin for motif in ROUTES_DE_LA_CUISINE for chemin in SRC.glob(motif)]
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in chemins
+        if (imports := imports_interdits(chemin.read_text(), L_ASSISTANT))
+    }
+    assert len(chemins) >= 8
+    assert fautes == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["from popote_api.ia.quota_cuisiner import spend", "from popote_api import ia", "import popote_api.ia"],
+)
+def test_le_controle_attrape_un_import_de_l_assistant(source: str) -> None:
+    assert imports_interdits(source, L_ASSISTANT) != []
+
+
+def test_le_controle_laisse_passer_un_module_dont_le_nom_commence_par_ia() -> None:
+    assert imports_interdits("from popote_api.identifiant import uuid7", L_ASSISTANT) == []
 
 
 @pytest.mark.parametrize(

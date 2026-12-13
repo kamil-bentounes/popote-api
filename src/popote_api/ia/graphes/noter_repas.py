@@ -28,10 +28,10 @@ from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.blocs import MealRecap, Quantity, RecapLine, compose_recap
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.graphes.etat import Answer, AnswerMode, BlockRef, MealTarget, ThreadState, TurnContext
-from popote_api.ia.graphes.naviguer import WEEKDAYS, Structurer
+from popote_api.ia.graphes.naviguer import WEEKDAYS
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
-from popote_api.ia.routeur import Request, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment
 from popote_api.ia.trace import Mode
 from popote_api.schemas.valeurs import sans_controle
