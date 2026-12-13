@@ -300,6 +300,40 @@ def test_une_variante_sans_image_ne_rouvre_pas_le_palier_gratuit_a_une_tache_d_i
     assert f"decrire : {GRATUIT} : le palier gratuit ne reçoit ni image ni son" in refus(donnees)
 
 
+VOIX = "gemini_payant/gemini-3.8-flash-lite-tts"
+
+
+def qui_parle(maillon: dict[str, Any]) -> dict[str, Any]:
+    donnees = valide()
+    donnees["models"]["gemini-3.8-flash-lite-tts"] = {"capabilities": ["voice"], "status": "ga"}
+    donnees["links"][VOIX] = {"prices": PRIX}
+    donnees["tasks"]["parler"] = tache("D1", exactitude=False, capacites=["voice"], reflexion=None)
+    donnees["chains"]["parler"] = [{"link": VOIX, **maillon}]
+    return donnees
+
+
+def test_un_maillon_qui_parle_prend_une_voix_preconstruite() -> None:
+    configuration = LlmConfig.model_validate(qui_parle({"voice": "Sulafat", "admission": ADMIS}))
+
+    assert configuration.chains["parler"][0].voice == "Sulafat"
+
+
+@pytest.mark.parametrize("voix", ["voice_3f2a9c0d", "voicekey_3f2a9c0d", "sulafat", ""])
+def test_une_voix_clonee_ou_hors_catalogue_est_refusee(voix: str) -> None:
+    assert "chains.parler.0.voice\n  Input should be 'Zephyr'" in refus(qui_parle({"voice": voix}))
+
+
+def test_un_maillon_qui_parle_et_admis_ecrit_sa_voix() -> None:
+    assert f"parler : {VOIX} exige une voix écrite" in refus(qui_parle({"admission": ADMIS}))
+
+
+def test_un_maillon_qui_ne_parle_pas_n_a_pas_de_voix() -> None:
+    donnees = valide()
+    donnees["chains"]["estimer"][0]["voice"] = "Sulafat"
+
+    assert f"estimer : {FORT} ne parle pas, la voix est de trop" in refus(donnees)
+
+
 def test_une_classe_a_la_fois_admise_et_datee_est_refusee() -> None:
     donnees = valide()
     donnees["providers"]["groq"]["data_classes"].append("D5")
