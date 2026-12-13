@@ -10,7 +10,7 @@ qu'il parte.
 import re
 import types
 import unicodedata
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -41,6 +41,8 @@ class Provenance(StrEnum):
     HOUSEHOLD = "foyer"
     OTHER_MEMBER = "autre"
     SYSTEM = "systeme"
+    # Le résumé du fil : écrit par un modèle, donc non fiable.
+    SUMMARY = "resume"
 
 
 def delimit(origin: Provenance, text: str, max_chars: int = 2_000) -> str:
@@ -233,6 +235,11 @@ OTHER_MEMBER = "⟦autre⟧"
 _MARKER_BRACKETS = str.maketrans("⟦⟧", "[]")
 
 
+def without_markers(text: str, replacement: str) -> str:
+    """Un marqueur ne vaut que pour le tour qui l'a posé : un texte gardé d'un tour à l'autre n'en a aucun."""
+    return _MARKER.sub(replacement, text.replace(OTHER_MEMBER, replacement))
+
+
 @dataclass
 class Pseudonyms:
     """Les prénoms des membres partent sous un marqueur `⟦n1⟧` et reviennent tels qu'ils étaient écrits.
@@ -364,9 +371,15 @@ def check_payload(
     """Parcourt tout ce qui part (consignes, messages, outils et leurs résultats) ; refuse l'appel au
     moindre identifiant, adresse ou prénom de membre. Une valeur seule (des kilocalories sans nom) ne se voit
     pas ici : seule la projection la retient."""
+    kinds = forbidden_kinds([*_payload_strings(call), *_strings(response_schema)], member_names)
+    if kinds:
+        raise PayloadRefusedError(kinds)
+
+
+def forbidden_kinds(texts: Iterable[str], member_names: tuple[str, ...]) -> frozenset[str]:
+    """Ce qui ne part jamais vers un modèle et que ces textes portent : identifiant, adresse ou prénom."""
     pattern = _names_pattern(member_names)
     kinds: set[str] = set()
-    texts = [*_payload_strings(call), *_strings(response_schema)]
     for text in texts:
         for folded, _ in _foldings(text):
             if _IDENTIFIER.search(folded):
@@ -375,8 +388,7 @@ def check_payload(
                 kinds.add("adresse")
             if pattern is not None and pattern.search(folded):
                 kinds.add("prenom")
-    if kinds:
-        raise PayloadRefusedError(frozenset(kinds))
+    return frozenset(kinds)
 
 
 @dataclass(frozen=True)
