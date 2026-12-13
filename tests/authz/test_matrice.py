@@ -658,6 +658,13 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _jete_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["resolved"], reponse.json()["skipped"]) == (1, 0)
@@ -1565,6 +1572,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _saisie_annulee,
         _saisie_introuvable,
         lambda _: {"entry_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/members/{person_id}/meal-entries"): Cas(
+        lambda monde: f"/api/v1/members/{monde.moi.id}/meal-entries",
+        _repas_note_chez_moi,
+        _personne_introuvable,
+        corps=_yaourt_du_jour,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(

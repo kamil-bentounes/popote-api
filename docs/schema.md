@@ -672,6 +672,23 @@ qu'une fois, sur une saisie finalisée, avec `version + 1`. Une ligne ne porte q
 **0243** greffe la même section sur la copie de départ (`private.export_de_la_personne`, section `meal_entry`) : les saisies
 partent avec le profil.
 
+**0286** (plan Semaine et Frigo, W13, A-1, A-2, A-8) : `noted_by` (qui a noté : la personne ou un membre de son foyer ; nul quand
+ce profil part, figé sinon), `kind` gagne `nothing` (« rien mangé », un repas noté comme `meal`, annulable ; l'index
+`meal_entry_un_repas_vivant` les compte tous deux), `meal` gagne `collation` (rien n'y écrit encore). La RLS reste par personne :
+qui note pour l'autre ne lit pas ses saisies.
+
+## Noter et annuler pour un membre du foyer (migration 0286, plan Semaine et Frigo W13, A-1, A-2)
+
+`private.ecrit_un_repas(p_for, p_by, …)` est le corps de `note_un_repas` pour la personne visée `p_for`, membre du foyer de
+`p_by` (sinon `introuvable`) : son verrou de repas, ses parts, sa case, son « déjà noté » ; l'habitude reprise est celle de
+`p_by` ; un rejeu exige la même personne et le même auteur. `security invoker`, fermée à tout rôle. A-1 : une part à jeter ne se
+mange pas (`part_non_eligible`) : `planned_dish` la refuse sauf sur le repas passé où elle était prévue, `stock_dish` ne la
+choisit jamais et refuse quand le plat n'a plus qu'elles. `public.note_un_repas` en devient l'enveloppe (`p_for = p_by = moi`) ;
+`public.note_un_repas_pour(p_person, …)` note pour un membre (`security definer`, `authenticated` seul) ; le morceau
+d'« Aujourd'hui » rendu est celui de qui note. `public.annule_une_saisie` annule aussi la saisie d'un membre du foyer ; une
+saisie d'un autre foyer reste `saisie_introuvable`. Le repas mangé se défait par `private.rend_le_repas_mange` (fermée à tout
+rôle), le cœur de `annule_mange` (0129), qui garde sa garde « ma case ».
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
