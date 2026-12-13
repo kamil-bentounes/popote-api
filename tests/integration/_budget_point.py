@@ -65,15 +65,16 @@ def operation(
     charge_id: UUID | None = None,
     etat: str = "validated",
     titulaire: UUID | None = None,
+    libelle: str = "CB",
 ) -> UUID:
     """Une opération du joint (du compte perso de `titulaire`), rangée et comptée dans le mois de sa date."""
     identifiant = uuid4()
     duo.admin.execute(
         "insert into public.budget_operation (id, household_id, scope, owner_person_id, op_date,"
         " amount_cents, label, dedupe_key, state, label_kind, charge_id, counted_month)"
-        " values (%s, %s, %s, %s, %s, %s, 'CB', %s, %s, %s, %s,"
+        " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
         " case when %s = 'validated' then date_trunc('month', %s::date) end)",
-        (identifiant, duo.a, "personal" if titulaire else "household", titulaire, le, centimes,
+        (identifiant, duo.a, "personal" if titulaire else "household", titulaire, le, centimes, libelle,
          uuid4().bytes * 2, etat, genre, charge_id, etat, le),
     )  # fmt: skip
     return identifiant

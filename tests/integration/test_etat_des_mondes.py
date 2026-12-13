@@ -1,9 +1,9 @@
 """L'état des mondes de l'écran « Aujourd'hui » (0232, 0233) : ce que la composition attend des fournisseurs.
 
 `public.aujourdhui_etat` les appelle tous avec la même signature ; un monde change de règles en remplaçant
-sa fonction, jamais l'écran : ce test fige la signature, la forme et la volatilité. Les seuils du frigo
-sont provisoires (C5) et ne vivent que dans `private.seuils_du_frigo()` : un fournisseur qui en écrirait
-un en dur échapperait au parcours du frigo qui les reprendra. Le plan IA remplacera le corps de
+sa fonction, jamais l'écran : ce test fige la signature, la forme et la volatilité. Depuis 0459, la tuile
+et la chose du frigo ne font que déléguer aux fonctions du frigo (0275), qui comptent en jours (`due_on`) :
+un fournisseur qui écrirait un seuil en dur dirait autre chose que le frigo. Le plan IA remplacera le corps de
 `private.disponibilite_de_popote`, jamais sa signature : ce test la fige aussi.
 """
 
@@ -21,7 +21,10 @@ FOURNISSEURS = (
     "private.etat_monde_cuisine",
     "private.chose_a_faire",
 )
-LECTEURS_DU_FRIGO = ("private.parts_du_frigo", "private.etat_monde_frigo", "private.chose_a_faire")
+DELEGUES_DU_FRIGO = {
+    "private.etat_monde_frigo": "private.etat_du_frigo(",
+    "private.chose_a_faire": "private.chose_a_faire_du_foyer(",
+}
 
 
 @pytest.mark.parametrize("fournisseur", FOURNISSEURS)
@@ -50,8 +53,10 @@ def test_les_seuils_du_frigo_sont_24_h_pour_sortir_et_l_echeance_pour_jeter(fabr
     ).fetchone() == ("i",)
 
 
-@pytest.mark.parametrize("lecteur", LECTEURS_DU_FRIGO)
-def test_un_lecteur_du_frigo_n_ecrit_aucun_seuil_en_dur(lecteur: str, fabrique: Fabrique) -> None:
+@pytest.mark.parametrize(("lecteur", "delegue"), DELEGUES_DU_FRIGO.items())
+def test_un_lecteur_du_frigo_delegue_au_frigo_sans_seuil_en_dur(
+    lecteur: str, delegue: str, fabrique: Fabrique
+) -> None:
     corps = fabrique.admin.execute(
         "select string_agg(prosrc, '') from pg_proc where oid = %s::regproc", (lecteur,)
     ).fetchone()
@@ -59,7 +64,7 @@ def test_un_lecteur_du_frigo_n_ecrit_aucun_seuil_en_dur(lecteur: str, fabrique: 
     source = str(corps[0]).lower()
     assert "interval" not in source
     assert "hour" not in source
-    assert "seuils_du_frigo" in source or "parts_du_frigo" in source
+    assert delegue in source
 
 
 @pytest.mark.parametrize(

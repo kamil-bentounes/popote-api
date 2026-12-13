@@ -9,7 +9,7 @@ et « Chocolat au lait », pas « Laitue ». Mieux vaut écarter un plat de trop
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final
 from uuid import UUID
 
 from popote_api.domain.dish_type import DishType, words
@@ -27,12 +27,6 @@ class FilterReading:
     foods: tuple[str, ...]  # comme la personne les nomme
     appliance: str | None
     max_minutes: int | None
-
-
-class MenuFilterReader(Protocol):
-    async def read(self, phrase: str, appliances: frozenset[str]) -> FilterReading:
-        """`appliances` : les codes du catalogue, les seuls que le modèle peut rendre."""
-        ...
 
 
 def understand(

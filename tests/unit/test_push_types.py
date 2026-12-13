@@ -107,8 +107,12 @@ class TestUneDefinition:
         assert definition.urgence in {"very-low", "low", "normal", "high"}
 
     def test_le_sujet_des_envois_d_un_type_regle_est_son_monde(self, definition: DefinitionDePush) -> None:
-        # Hors d'un monde : la cuisine (jamais coupée) ou l'essai (demandé).
-        attendu = {definition.monde.value} if definition.monde else {"kitchen", "test"}
+        # Hors d'un monde : la cuisine (jamais coupée), l'essai (demandé) ; l'accès à la banque n'a pas
+        # d'interrupteur (sans lui, la lecture s'arrêterait en silence) mais se range sous le Budget.
+        if definition.type is TypeDePush.BUDGET_ACCES_BANQUE:
+            attendu = {"budget"}
+        else:
+            attendu = {definition.monde.value} if definition.monde else {"kitchen", "test"}
         assert definition.sujet_des_envois in attendu
 
     def test_la_conduite_aux_heures_calmes_est_connue(self, definition: DefinitionDePush) -> None:
@@ -200,6 +204,62 @@ def test_la_relance_des_journees_a_trois_formes(parametres: dict[str, object], a
 
 
 @pytest.mark.parametrize(
+    ("type_", "monde", "chemin", "ttl_s", "condition", "parametres", "texte"),
+    [
+        pytest.param(
+            "fridge_take_out",
+            Monde.FRIGO,
+            "/frigo?arrivee=sortir",
+            3 * 3600,
+            "rappel_a_sortir",
+            {"prenom": "Léa", "plat": "curry"},
+            "Léa, le curry dort au congélateur. Réveille-le ce soir pour demain !",
+            id="a_sortir",
+        ),
+        pytest.param(
+            "fridge_last_day",
+            Monde.FRIGO,
+            "/frigo",
+            12 * 3600,
+            "rappel_du_dernier_jour",
+            {"prenom": "Léa", "plat": "Lasagnes"},
+            "Lasagnes fête son dernier jour au frigo. Un dernier repas, Léa ?",
+            id="dernier_jour",
+        ),
+        pytest.param(
+            "week_empty",
+            Monde.SEMAINE,
+            "/semaine",
+            4 * 3600,
+            "rappel_de_la_semaine_vide",
+            {"prenom": "Léa"},
+            "Léa, ta semaine est encore blanche. Il reste des parts à placer !",
+            id="semaine_vide",
+        ),
+    ],
+)
+def test_les_rappels_du_frigo_et_de_la_semaine_sont_abandonnes_la_nuit_et_relus_a_l_envoi(
+    type_: str,
+    monde: Monde,
+    chemin: str,
+    ttl_s: int,
+    condition: str,
+    parametres: dict[str, object],
+    texte: str,
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.monde, definition.sujet_des_envois, definition.chemin) == (monde, monde.value, chemin)
+    # Mis en file à l'heure pile (0461) : « À sortir » et « Semaine vide » vivent jusqu'à 22 h de Paris.
+    assert definition.ttl_s == ttl_s
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "abandonner",
+        True,
+        condition,
+    )
+    assert forme_le_texte(definition.texte, parametres) == texte
+
+
+@pytest.mark.parametrize(
     ("type_", "texte"),
     [
         ("report_fixed", "Un bug que tu as signalé est réparé."),
@@ -219,3 +279,130 @@ def test_les_nouvelles_d_un_signalement_attendent_le_matin_sous_le_sujet_du_foye
         False,
         None,
     )
+
+
+# Le Budget : un seul interrupteur, et aucun texte ne dit un montant (spec Budget § 16).
+@pytest.mark.parametrize(
+    ("type_", "texte", "ttl_s", "une_par_jour", "condition"),
+    [
+        (
+            "budget_transfer_due",
+            "Bientôt le 1er : ton virement est prêt.",
+            12 * 3600,
+            False,
+            "budget_virement_a_faire",
+        ),
+        (
+            "budget_transfer_late",
+            "Ton virement du mois n'est pas encore arrivé. On s'y met ?",
+            12 * 3600,
+            False,
+            "budget_virement_en_retard",
+        ),
+        (
+            "budget_transfer_nudge",
+            "{prenom} te fait un petit signe : ton virement t'attend.",
+            24 * 3600,
+            True,
+            "budget_virement_non_recu",
+        ),
+        (
+            "budget_partner_transferred",
+            "{prenom} a fait son virement. À toi !",
+            12 * 3600,
+            False,
+            "budget_l_autre_a_vire",
+        ),
+    ],
+)
+def test_un_rappel_de_virement_attend_le_matin_sous_le_sujet_du_budget(
+    type_: str, texte: str, ttl_s: int, une_par_jour: bool, condition: str
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.texte, definition.chemin, definition.ttl_s) == (texte, "/budget", ttl_s)
+    assert (definition.monde, definition.sujet_des_envois, definition.urgence) == (
+        Monde.BUDGET,
+        "budget",
+        "normal",
+    )
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "differer",
+        une_par_jour,
+        condition,
+    )
+
+
+@pytest.mark.parametrize(
+    ("type_", "texte", "chemin", "ttl_s", "monde", "conduite", "condition"),
+    [
+        (
+            "budget_share_to_confirm",
+            "{prenom} a posé le budget. À toi de dire si ça te va !",
+            "/budget",
+            24 * 3600,
+            Monde.BUDGET,
+            "differer",
+            "budget_a_confirmer",
+        ),
+        (
+            "budget_to_sort",
+            "Quelques opérations t'attendent. Deux minutes, promis.",
+            "/budget/operations",
+            10 * 3600,
+            Monde.BUDGET,
+            "abandonner",
+            "budget_a_ranger",
+        ),
+        (
+            "budget_bank_access",
+            "Ta banque va te redemander ton accord. Un petit tour chez elle ?",
+            "/budget/reglages",
+            24 * 3600,
+            None,
+            "differer",
+            "budget_acces_a_renouveler",
+        ),
+        (
+            "budget_month_review",
+            "Le mois est dans la boîte : on fait le point ensemble ?",
+            "/budget/point",
+            12 * 3600,
+            Monde.BUDGET,
+            "differer",
+            "budget_point_a_faire",
+        ),
+        (
+            "budget_proposal",
+            "{prenom} te propose quelque chose : jette un œil !",
+            "/budget",
+            24 * 3600,
+            Monde.BUDGET,
+            "differer",
+            "budget_proposition_ouverte",
+        ),
+    ],
+)
+def test_les_autres_notifications_du_budget_suivent_la_spec(
+    type_: str, texte: str, chemin: str, ttl_s: int, monde: Monde | None, conduite: str, condition: str
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.texte, definition.chemin, definition.ttl_s) == (texte, chemin, ttl_s)
+    assert (definition.monde, definition.sujet_des_envois, definition.urgence) == (monde, "budget", "normal")
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        conduite,
+        False,
+        condition,
+    )
+
+
+@pytest.mark.parametrize(
+    "type_",
+    [type_ for type_ in TypeDePush if type_.value.startswith("budget_")],
+    ids=lambda type_: type_.value,
+)
+def test_un_texte_du_budget_ne_nomme_que_l_autre_membre(type_: TypeDePush) -> None:
+    texte = DEFINITIONS[type_].texte
+    assert isinstance(texte, str)
+    assert parametres_du_gabarit(texte) <= {"prenom"}
+    if parametres_du_gabarit(texte):
+        assert forme_le_texte(texte, {"prenom": "Léa"}).startswith("Léa ")

@@ -95,7 +95,10 @@ class Ecran:
 
 
 @pytest.fixture
-async def ecran(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> AsyncIterator[Ecran]:
+async def ecran(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, popote_available: str
+) -> AsyncIterator[Ecran]:
+    del popote_available  # Popote disponible : le miroir le dit (0322, 0323)
     app = application_de_test(base, monkeypatch)
     foyer, autre = fabrique.foyer(), fabrique.foyer()
     sam = fabrique.personne(foyer).id
@@ -195,8 +198,8 @@ async def test_l_ecran_rend_la_capture_de_reference_champ_par_champ(ecran: Ecran
 
 async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ecran: Ecran) -> None:
     chili = ecran.parts("Chili con carne", 1)[0]
-    ecran.fabrique.admin.execute("update public.portion set location = 'congelateur' where id = %s", (chili,))
-    ce_soir = ecran.case(ecran.sam, "diner", "prevu", chili)
+    ecran.fabrique.admin.execute("update public.portion set due_on = %s where id = %s", (ecran.jour, chili))
+    ce_soir = ecran.case(ecran.sam, "diner", "prevu", ecran.parts("Gratin", 1)[0])
     demain = ecran.jour + timedelta(days=1)
     ecran.case(ecran.sam, "dejeuner", "prevu", ecran.parts("Curry", 1)[0], jour=demain)
     saisie = uuid4()
@@ -214,11 +217,17 @@ async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ec
 
     corps = (await ecran.lit(ecran.sam)).json()
 
+    plat = ecran.fabrique.admin.execute(
+        "select dish_id from public.portion where id = %s", (chili,)
+    ).fetchone()[0]
     assert corps["chore"] == {
-        "kind": "take_out",
+        "kind": "discard",
+        "origin": "fridge",
+        "due_on": ecran.jour.isoformat(),
+        "taken_out_on": None,
+        "dish_id": str(plat),
         "dish_short_name": "Chili con carne",
         "portion_ids": [str(chili)],
-        "for": {"day": ecran.jour.isoformat(), "meal": "dinner"},
     }
     assert corps["meal_row"]["last_entry"] == {
         "id": str(saisie),
@@ -230,7 +239,7 @@ async def test_l_ecran_rend_la_chose_a_faire_la_semaine_et_la_derniere_saisie(ec
         "state": "upcoming",
         "next": [{"day": demain.isoformat(), "meal": "lunch", "kind": "portion", "short_name": "Curry"}],
     }
-    assert corps["worlds"]["fridge"]["state"] == "to_take_out"
+    assert corps["worlds"]["fridge"]["state"] == "to_discard"
     assert corps["journey"]["energy"] == {"value": 90, "goal": None}
 
 

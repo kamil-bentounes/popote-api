@@ -26,6 +26,9 @@ class TypeDePush(StrEnum):
     ESSAI = "test"
     FOYER_ARRIVEE = "household_member_joined"
     RELANCE_DES_JOURNEES = "day_reminder"
+    A_SORTIR = "fridge_take_out"
+    DERNIER_JOUR = "fridge_last_day"
+    SEMAINE_VIDE = "week_empty"
     SIGNALEMENT_REPARE = "report_fixed"
     SIGNALEMENT_REPONDU = "report_answered"
     # La file SQL de la cuisine écrit ces valeurs et ces durées de vie (migration 0395).
@@ -33,6 +36,17 @@ class TypeDePush(StrEnum):
     MINUTEUR_OUBLIE = "cook_timer_forgotten"
     SESSION_COMMENCE = "cook_started"
     SESSION_A_RANGER = "cook_to_store"
+    # Les virements du Budget (migration 0440).
+    BUDGET_VIREMENT_A_PREPARER = "budget_transfer_due"
+    BUDGET_VIREMENT_EN_RETARD = "budget_transfer_late"
+    BUDGET_RAPPEL_DE_L_AUTRE = "budget_transfer_nudge"
+    BUDGET_L_AUTRE_A_VIRE = "budget_partner_transferred"
+    # Les accords, le rangement, la banque et le point du Budget (migration 0441).
+    BUDGET_PART_A_CONFIRMER = "budget_share_to_confirm"
+    BUDGET_OPERATIONS_A_RANGER = "budget_to_sort"
+    BUDGET_ACCES_BANQUE = "budget_bank_access"
+    BUDGET_POINT_DU_MOIS = "budget_month_review"
+    BUDGET_PROPOSITION = "budget_proposal"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -120,6 +134,44 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         sujet_des_envois="week",
         condition="relance_des_journees",
     ),
+    # Mises en file par la base à l'heure pile de Paris (0461), une par jour et par appareil ; jamais
+    # reportées au lendemain : le moment est passé.
+    TypeDePush.A_SORTIR: DefinitionDePush(
+        type=TypeDePush.A_SORTIR,
+        texte="{prenom}, le {plat} dort au congélateur. Réveille-le ce soir pour demain !",
+        chemin="/frigo?arrivee=sortir",
+        ttl_s=3 * 3600,
+        urgence="normal",
+        monde=Monde.FRIGO,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="fridge",
+        condition="rappel_a_sortir",
+    ),
+    TypeDePush.DERNIER_JOUR: DefinitionDePush(
+        type=TypeDePush.DERNIER_JOUR,
+        texte="{plat} fête son dernier jour au frigo. Un dernier repas, {prenom} ?",
+        chemin="/frigo",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.FRIGO,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="fridge",
+        condition="rappel_du_dernier_jour",
+    ),
+    TypeDePush.SEMAINE_VIDE: DefinitionDePush(
+        type=TypeDePush.SEMAINE_VIDE,
+        texte="{prenom}, ta semaine est encore blanche. Il reste des parts à placer !",
+        chemin="/semaine",
+        ttl_s=4 * 3600,
+        urgence="normal",
+        monde=Monde.SEMAINE,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="week",
+        condition="rappel_de_la_semaine_vide",
+    ),
     # Mises en file par le propriétaire (`owner_passe`, 0306) pour l'auteur du signalement.
     TypeDePush.SIGNALEMENT_REPARE: DefinitionDePush(
         type=TypeDePush.SIGNALEMENT_REPARE,
@@ -187,5 +239,125 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         aux_heures_calmes="passer",
         une_par_jour=False,
         sujet_des_envois="kitchen",
+    ),
+    # Le jour de préparation à 9 h de Paris, jusqu'à 21 h (0440).
+    TypeDePush.BUDGET_VIREMENT_A_PREPARER: DefinitionDePush(
+        type=TypeDePush.BUDGET_VIREMENT_A_PREPARER,
+        texte="Bientôt le 1er : ton virement est prêt.",
+        chemin="/budget",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_virement_a_faire",
+    ),
+    # Le 6 à 9 h de Paris, une fois par mois (0440).
+    TypeDePush.BUDGET_VIREMENT_EN_RETARD: DefinitionDePush(
+        type=TypeDePush.BUDGET_VIREMENT_EN_RETARD,
+        texte="Ton virement du mois n'est pas encore arrivé. On s'y met ?",
+        chemin="/budget",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_virement_en_retard",
+    ),
+    # « Lui rappeler » met en file pour l'autre, un rappel par jour (0440) ;
+    # `{prenom}` : celui qui l'a demandé.
+    TypeDePush.BUDGET_RAPPEL_DE_L_AUTRE: DefinitionDePush(
+        type=TypeDePush.BUDGET_RAPPEL_DE_L_AUTRE,
+        texte="{prenom} te fait un petit signe : ton virement t'attend.",
+        chemin="/budget",
+        ttl_s=24 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=True,
+        sujet_des_envois="budget",
+        condition="budget_virement_non_recu",
+    ),
+    # De 9 h à 21 h de Paris, une fois par mois (0440) ; `{prenom}` : celui qui a viré.
+    TypeDePush.BUDGET_L_AUTRE_A_VIRE: DefinitionDePush(
+        type=TypeDePush.BUDGET_L_AUTRE_A_VIRE,
+        texte="{prenom} a fait son virement. À toi !",
+        chemin="/budget",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_l_autre_a_vire",
+    ),
+    # Le budget posé, pour l'autre membre qui n'a pas encore dit « D'accord » (0441) ;
+    # `{prenom}` : celui qui l'a posé.
+    TypeDePush.BUDGET_PART_A_CONFIRMER: DefinitionDePush(
+        type=TypeDePush.BUDGET_PART_A_CONFIRMER,
+        texte="{prenom} a posé le budget. À toi de dire si ça te va !",
+        chemin="/budget",
+        ttl_s=24 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_a_confirmer",
+    ),
+    # Après la lecture du soir (0441) : passé la nuit, elle ne sert plus à rien.
+    TypeDePush.BUDGET_OPERATIONS_A_RANGER: DefinitionDePush(
+        type=TypeDePush.BUDGET_OPERATIONS_A_RANGER,
+        texte="Quelques opérations t'attendent. Deux minutes, promis.",
+        chemin="/budget/operations",
+        ttl_s=10 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="abandonner",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_a_ranger",
+    ),
+    # Sept jours avant la fin de l'accord, et le jour même, à 9 h de Paris (0441). Sans interrupteur :
+    # coupée, elle laisserait la lecture s'arrêter en silence.
+    TypeDePush.BUDGET_ACCES_BANQUE: DefinitionDePush(
+        type=TypeDePush.BUDGET_ACCES_BANQUE,
+        texte="Ta banque va te redemander ton accord. Un petit tour chez elle ?",
+        chemin="/budget/reglages",
+        ttl_s=24 * 3600,
+        urgence="normal",
+        monde=None,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_acces_a_renouveler",
+    ),
+    # Le 1er, dès que le point du mois d'avant est dû (0441) ; aucune relance ne la suit.
+    TypeDePush.BUDGET_POINT_DU_MOIS: DefinitionDePush(
+        type=TypeDePush.BUDGET_POINT_DU_MOIS,
+        texte="Le mois est dans la boîte : on fait le point ensemble ?",
+        chemin="/budget/point",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_point_a_faire",
+    ),
+    # Une proposition ouverte, pour l'autre place (0441) ; `{prenom}` : son auteur.
+    TypeDePush.BUDGET_PROPOSITION: DefinitionDePush(
+        type=TypeDePush.BUDGET_PROPOSITION,
+        texte="{prenom} te propose quelque chose : jette un œil !",
+        chemin="/budget",
+        ttl_s=24 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_proposition_ouverte",
     ),
 }

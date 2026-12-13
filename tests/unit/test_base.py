@@ -29,6 +29,19 @@ async def test_sans_pool_interne_le_service_n_a_pas_de_base() -> None:
             pass
 
 
+def test_sans_pool_api_les_points_de_controle_n_ont_pas_de_base() -> None:
+    with pytest.raises(BaseIndisponibleError):
+        Base(None, None).graphe()
+
+
+async def test_le_pool_des_points_de_controle_s_ouvre_et_se_ferme_avec_la_base() -> None:
+    base = Base.depuis_dsn(DSN, None)
+    await base.ouvre()
+    assert not base.graphe().closed
+    await base.ferme()
+    assert base.graphe().closed
+
+
 async def test_ouvrir_et_fermer_sans_pool_ne_fait_rien() -> None:
     base = Base(None, None)
     await base.ouvre()

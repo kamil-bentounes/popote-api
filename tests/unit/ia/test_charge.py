@@ -450,6 +450,32 @@ def test_un_marqueur_inconnu_reste_tel_quel() -> None:
     assert Pseudonyms(MEMBRES).unmask("⟦n9⟧ dit bonjour") == "⟦n9⟧ dit bonjour"
 
 
+def test_le_jeton_de_l_autre_membre_redevient_son_prenom_a_l_affichage() -> None:
+    noms = Pseudonyms(MEMBRES, other_member_name="Léa")
+
+    assert noms.unmask("⟦autre⟧ a prévu un curry ; ⟦autre⟧ le mange ce soir") == (
+        "Léa a prévu un curry ; Léa le mange ce soir"
+    )
+
+
+def test_sans_autre_membre_le_jeton_devient_l_autre() -> None:
+    assert Pseudonyms(MEMBRES).unmask("c'est ⟦autre⟧ qui l'a noté") == "c'est l'autre qui l'a noté"
+
+
+def test_un_jeton_de_l_autre_ecrit_par_la_personne_ne_part_pas_comme_jeton() -> None:
+    noms = Pseudonyms(MEMBRES, other_member_name="Léa")
+
+    masquee = noms.mask("que dit ⟦autre⟧ ?")
+
+    assert masquee == "que dit [autre] ?"
+    assert noms.unmask(masquee) == "que dit [autre] ?"
+
+
+def test_le_prenom_de_l_autre_est_un_des_prenoms_masques() -> None:
+    with pytest.raises(ValueError, match="autre"):
+        Pseudonyms(("Sam",), other_member_name="Léa")
+
+
 def test_l_appel_entier_est_masque() -> None:
     noms = Pseudonyms(MEMBRES)
     demande = appel(

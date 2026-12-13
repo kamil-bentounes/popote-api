@@ -33,7 +33,24 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    # Les compteurs de maillon de l'assistant (0312, I4c) : lus et écrits par des fonctions seulement.
+    "public.ia_config_miroir",
+    "public.ia_chaine_maillon",
+    "public.ia_maillon_limite",
+    "public.ia_maillon_etat",
+    "public.ia_maillon_conso",
+    "public.ia_maillon_reservation",
+    # Le cache de résultats (0314, I17c) : lu et écrit par des fonctions qui vérifient le foyer.
+    "public.ia_cache_resultat",
+    # Le réglage de modèle et son journal (0315, I17d) : par des fonctions, sous la connexion de l'API.
+    "public.ia_reglage_modele",
+    "public.ia_reglage_journal",
+    # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
+    "public.ia_alerte",
     "public.person_setting",
+    # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
+    "public.person_food_preference",
+    "public.person_allergy",
     "private.retenu_genre",
     "private.retenu_oubli",
     "private.export_tables",
@@ -48,6 +65,12 @@ TABLES = [
     # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
     "public.meal_entry_portion",
     "public.goal_change",
+    # 0453 (W16b) : les « Fini » d'un produit, gardés 24 h pour « Annuler », lus et écrits par leurs
+    # fonctions.
+    "public.product_finish",
+    # 0454 (W16c) : ce que les lignes de repas ont pris au stock, rendu à l'annulation, lu et écrit par
+    # leurs fonctions.
+    "public.meal_line_stock",
     "public.bug_report_image",
     "private.proprietaire",
 ]
@@ -118,6 +141,45 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.push_parametres_relance_des_journees(uuid, text)": set(),
     "private.envoi_de_la_relance(timestamptz)": set(),
     "private.planifie_la_relance_des_journees(timestamptz)": set(),
+    # 0461 (Semaine et Frigo, W20) : les rappels du frigo et de la semaine.
+    "private.heure_pile_a_paris(timestamptz, integer)": set(),
+    "private.a_des_parts_a_sortir(uuid, timestamptz)": set(),
+    "private.a_une_part_a_son_dernier_jour(uuid, timestamptz)": set(),
+    "private.a_une_semaine_vide(uuid, timestamptz)": set(),
+    "private.push_condition_rappel_a_sortir(uuid, text)": set(),
+    "private.push_parametres_rappel_a_sortir(uuid, text)": set(),
+    "private.push_condition_rappel_du_dernier_jour(uuid, text)": set(),
+    "private.push_parametres_rappel_du_dernier_jour(uuid, text)": set(),
+    "private.push_condition_rappel_de_la_semaine_vide(uuid, text)": set(),
+    "private.push_parametres_rappel_de_la_semaine_vide(uuid, text)": set(),
+    "private.planifie_le_rappel_a_sortir(timestamptz)": set(),
+    "private.planifie_le_rappel_du_dernier_jour(timestamptz)": set(),
+    "private.planifie_le_rappel_de_la_semaine_vide(timestamptz)": set(),
+    "private.budget_notifie(text, uuid, text, integer)": set(),
+    "private.budget_etats_des_virements(uuid, date, timestamptz)": set(),
+    "private.budget_etat_du_virement_de(uuid, date)": set(),
+    "private.budget_mois_des_virements(uuid, timestamptz)": set(),
+    "private.budget_mois_de_la_cle(text)": set(),
+    "private.budget_attendent_leur_virement(uuid, date, timestamptz)": set(),
+    "private.push_condition_budget_virement_a_faire(uuid, text)": set(),
+    "private.push_condition_budget_virement_en_retard(uuid, text)": set(),
+    "private.push_condition_budget_virement_non_recu(uuid, text)": set(),
+    "private.push_condition_budget_l_autre_a_vire(uuid, text)": set(),
+    "private.push_parametres_budget_l_autre(uuid, text)": set(),
+    "private.budget_notifie_les_virements(text, date, text, timestamptz, integer)": set(),
+    "private.budget_rappel_virement_a_preparer(timestamptz)": set(),
+    "private.budget_rappel_virement_en_retard(timestamptz)": set(),
+    "private.budget_rappel_l_autre_a_vire(timestamptz)": set(),
+    "private.budget_notifie_la_part_a_confirmer()": set(),
+    "private.push_condition_budget_a_confirmer(uuid, text)": set(),
+    "private.budget_a_ranger_de(uuid, uuid)": set(),
+    "private.push_condition_budget_a_ranger(uuid, text)": set(),
+    "private.push_condition_budget_acces_a_renouveler(uuid, text)": set(),
+    "private.budget_rappel_acces_banque(timestamptz)": set(),
+    "private.push_condition_budget_point_a_faire(uuid, text)": set(),
+    "private.budget_rappel_point_du_mois(timestamptz)": set(),
+    "private.budget_notifie_la_proposition()": set(),
+    "private.push_condition_budget_proposition_ouverte(uuid, text)": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
@@ -296,6 +358,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etat_du_point(uuid, date, timestamptz)": set(),
     "private.budget_etat_du_reste(uuid, uuid, timestamptz)": set(),
     "private.budget_etat_du_perso(uuid, uuid)": set(),
+    "private.budget_jours_d_acces(timestamptz, timestamptz)": set(),
+    "private.budget_etat_de_l_acces(text, timestamptz, timestamptz)": set(),
+    "private.budget_fraicheur(timestamptz, timestamptz)": set(),
     "private.budget_montant(bigint)": set(),
     "private.budget_prenom_de_place(uuid)": set(),
     "private.budget_uuids(jsonb)": set(),
@@ -444,6 +509,18 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_ferme_les_propositions(uuid, uuid, timestamp with time zone)": set(),
     "private.budget_part_en_bps(bigint[], integer)": set(),
     "public.budget_reglages()": {"authenticated"},
+    "private.budget_libelle_pour_popote(uuid, text)": set(),
+    "private.budget_operations_pour_popote(uuid, uuid, date, uuid, integer)": set(),
+    "public.budget_lit_etat()": {"authenticated"},
+    "public.budget_lit_postes(date)": {"authenticated"},
+    "public.budget_lit_operations(date, uuid, integer)": {"authenticated"},
+    "public.budget_lit_virements()": {"authenticated"},
+    "public.budget_lit_avances()": {"authenticated"},
+    "public.budget_lit_charges()": {"authenticated"},
+    "public.budget_lit_perso(uuid, date, integer)": {"authenticated"},
+    "public.budget_etiquette_une_operation(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_corrige_une_operation_perso(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_propose_un_reste(uuid, uuid, text, boolean, integer)": {"authenticated"},
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
     },
@@ -528,6 +605,83 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    # Le quota de l'assistant (0310, I4a) : réserver et régler à `popote_api` seul ; l'expiration à pg_cron.
+    "private.ia_taux_change_ajout_seulement()": set(),
+    "private.ia_taux_courant(timestamptz)": set(),
+    "private.ia_fenetres(timestamptz)": set(),
+    "private.ia_reserve(uuid, uuid, bigint)": {"popote_api"},
+    "private.ia_impute(ia_reservation, bigint, text)": set(),
+    "private.ia_regle(uuid, bigint)": {"popote_api"},
+    "private.ia_reserve_expirees()": set(),
+    "private.efface_ia_quota(uuid)": set(),
+    # La trace des appels (0311, I4d) : écrire à `popote_api` seul ; le départ et la purge, à personne.
+    "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
+    " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
+    "private.efface_ia_appel(uuid)": set(),
+    "private.ia_appel_purge()": set(),
+    # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
+    # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
+    "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},
+    "private.ia_maillon_reserve(text, jsonb)": {"popote_api"},
+    "private.ia_maillon_regle(text, uuid, jsonb)": {"popote_api"},
+    "private.ia_maillon_recale(text, text, text, bigint, timestamptz, text)": {"popote_api"},
+    "private.ia_maillon_marque(text, text, timestamptz, text)": {"popote_api"},
+    "private.ia_maillon_fenetre(text, text, timestamptz)": set(),
+    "private.ia_maillon_quantites(jsonb)": set(),
+    "private.ia_maillon_impute(uuid[], jsonb)": set(),
+    "private.ia_maillon_expire()": set(),
+    # Le routeur (0313, I17b) : lire l'état de la route, rétablir un maillon, solder à zéro (`popote_api`).
+    "private.ia_route_etat(text[], text[])": {"popote_api"},
+    "private.ia_maillon_retablit(text)": {"popote_api"},
+    "private.ia_solde_nul()": {"popote_api"},
+    # Le cache de résultats (0314, I17c) : lire, garder et valider à `popote_api` seul ; l'appartenance, le
+    # départ et la purge, à personne.
+    "private.ia_cache_lit(uuid, uuid, text)": {"popote_api"},
+    "private.ia_cache_garde(uuid, uuid, text, text, text, text, jsonb, text, text)": {"popote_api"},
+    "private.ia_cache_valide(uuid, uuid, text, text)": {"popote_api"},
+    "private.ia_cache_membre(uuid, uuid)": set(),
+    "private.efface_ia_cache(uuid)": set(),
+    "private.ia_cache_purge()": set(),
+    # Le réglage de modèle (0315, I17d) : les membres le lisent et le changent, sous la connexion de l'API
+    # seulement (la fonction refuse toute autre) ; le routeur le lit (`popote_api`).
+    "public.ia_reglage_du_foyer()": {"authenticated"},
+    "public.ia_choisis_le_prereglage(text)": {"authenticated"},
+    "public.ia_choisis_le_premier(text, text)": {"authenticated"},
+    "private.ia_reglage_lit(uuid, uuid)": {"popote_api"},
+    "private.ia_reglage_qui()": set(),
+    "private.ia_reglage_tient(uuid)": set(),
+    "private.ia_reglage_ecrit(uuid, uuid, text, jsonb)": set(),
+    # Les alertes (0316, I17g) : le routeur les lève et surveille ; le propriétaire seul recharge et remet.
+    "private.ia_alerte_leve(text, text, text)": {"popote_api"},
+    "private.ia_surveille(text)": {"popote_api"},
+    "private.ia_solde_evalue()": set(),
+    "private.ia_cout_evalue(text)": set(),
+    "private.ia_recharge(bigint)": set(),
+    "private.ia_remet_le_maillon(text)": set(),
+    # L'état de l'assistant (0317, I2a) : le fil, ses tours et ses blocs ne s'écrivent que par l'API, avec la
+    # personne et le foyer de la session ; l'aide qui tient le fil, à personne.
+    "private.ia_fil_du_membre(uuid, uuid, uuid)": set(),
+    "private.ia_cree_le_fil(uuid, uuid)": {"popote_api"},
+    "private.ia_ouvre_tour(uuid, uuid, uuid, uuid, text, text)": {"popote_api"},
+    "private.ia_renouvelle_le_bail(uuid, uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_cree_le_bloc(uuid, uuid, uuid, uuid, text, jsonb, boolean)": {"popote_api"},
+    "private.ia_modifie_le_bloc(uuid, uuid, uuid, uuid, integer, jsonb, boolean, text)": {"popote_api"},
+    "private.ia_prend_la_conclusion(uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_ferme_le_tour(uuid, uuid, uuid, uuid, uuid, text, text, jsonb, uuid)": {"popote_api"},
+    "private.ia_expire_les_blocs()": {"popote_api"},
+    # L'effacement et la purge de l'assistant (0318, I2b) : le départ, la nuit et la restauration, à personne.
+    "private.ia_efface_les_fils(uuid[])": set(),
+    "private.efface_l_ia_de(uuid)": set(),
+    "private.efface_l_ia_du_profil()": set(),
+    "private.ia_reefface()": set(),
+    "private.ia_purge()": set(),
+    # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
+    "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
+    # La limite de l'assistant (0323, I4b) : les membres lisent la leur (P9) ; l'état du foyer et le reste en
+    # pourcentage, à personne (X1, plus bas, non plus : ses appelants sont `security definer`).
+    "public.ia_limite()": {"authenticated"},
+    "private.ia_etat_de_popote(uuid, timestamptz)": set(),
+    "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
@@ -563,6 +717,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
+    "private.allergenes()": set(),
+    "private.ce_que_mange(uuid)": set(),
+    "private.verrouille_ma_session(uuid, uuid)": set(),
+    "public.ce_que_mange_le_foyer()": {"authenticated"},
+    "public.ce_que_je_mange()": {"authenticated"},
+    "public.regle_mon_gout(uuid, text, boolean)": {"authenticated"},
+    "public.enregistre_mes_allergies(uuid, text[], boolean)": {"authenticated"},
+    "public.retire_mes_allergies(uuid)": {"authenticated"},
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),
@@ -594,6 +756,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0455 (Semaine et Frigo, MS9) : le bilan, de soi ou de l'autre membre.
+    "public.bilan_jours(uuid, text)": {"authenticated"},
     # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
@@ -735,6 +899,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
     "private.cuisiner_purge_la_cuisine()": set(),
+    "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
+    "private.cuisiner_rend_un_quota(uuid, text, date)": {"popote_api"},
     "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
     "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
     "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
@@ -745,6 +911,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
+    "private.serie_calculee(uuid, uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
     # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
     "private.repas_de_l_api(text)": set(),
@@ -791,7 +958,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.objectifs_de_l_autre(uuid)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
-    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)": set(),
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
@@ -811,11 +977,53 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.lit_les_parts_prises(uuid[])": {"authenticated"},
     # Les parts mangées en plus et les repas qui les perdent (0450, D23).
     "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
+    # « En manger une » depuis la fiche (0451) : le cœur d'écriture gagne le drapeau qui remplace le prévu.
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)": set(),
+    "public.mange_des_parts(uuid, uuid, date, text, jsonb, boolean, text, date, text)": {"authenticated"},
+    # 0452 (Semaine et Frigo, W16a) : la version et l'aliment d'un produit, les trois lieux, le lot.
+    "private.tg_stock_item_zz_version()": set(),
+    "private.aliment_du_produit(uuid, text)": set(),
+    "private.tg_stock_item_aliment()": set(),
+    "private.tg_aliment_lie_les_produits()": set(),
+    "private.lieux_du_frigo(uuid, timestamptz)": set(),
+    "private.article_de_rangement(jsonb)": set(),
+    "public.range_des_produits(uuid, jsonb)": {"authenticated"},
+    # 0453 (W16b) : la feuille d'un produit, le changer, « Fini » et son « Annuler », la purge à 24 h.
+    "private.fiche_du_produit(uuid, uuid, date)": set(),
+    "public.produit_detail(uuid)": {"authenticated"},
+    "private.changement_de_produit(jsonb)": set(),
+    "public.change_un_produit(uuid, integer, jsonb)": {"authenticated"},
+    "private.fini_deja_la(uuid, uuid, uuid, uuid, timestamptz)": set(),
+    "public.fini_un_produit(uuid, uuid)": {"authenticated"},
+    "public.annule_un_fini(uuid)": {"authenticated"},
+    "private.purge_des_fins(timestamptz)": set(),
+    # 0454 (W16c) : le stock suit la saisie, l'annulation le rend, la purge à 8 jours.
+    "private.convertit(numeric, text, text)": set(),
+    "private.suit_le_stock(uuid, numeric, text)": set(),
+    "private.rend_le_stock(uuid)": set(),
+    "private.purge_des_prises_de_stock(timestamptz)": set(),
+    # 0456 (W10) : le détail d'un jour.
+    "public.jour_detail(uuid, date)": {"authenticated"},
+    # 0457 (W14) : changer ou retirer une ligne du jour.
+    "private.quantite_dite(numeric, text)": set(),
+    "private.ligne_hors_saisie(uuid, uuid)": set(),
+    "public.change_une_ligne(uuid, integer, numeric, text, date, text)": {"authenticated"},
+    "public.retire_une_ligne(uuid, integer, date, text)": {"authenticated"},
+    # 0462 (W19) : Popote dans la Semaine et le Frigo, ses lectures et ses écritures de bloc.
+    "private.semaine_pour_popote(jsonb)": set(),
+    "public.ia_lit_semaine()": {"authenticated"},
+    "public.ia_lit_frigo(text)": {"authenticated"},
+    "public.ia_lit_jour(date)": {"authenticated"},
+    "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
+    "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
     "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
     "public.annule_un_jete(uuid, date, text)": {"authenticated"},
+    # Les règlements par les gestes du frigo (0459) ; les deux d'avant partent une version plus tard.
+    "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},
+    "public.annule_un_reglement(uuid, date, text)": {"authenticated"},
     # Apprendre un aliment (0240).
     "public.apprend_un_aliment(uuid, text, text, numeric, numeric, numeric, numeric, numeric, numeric, text,"
     " text)": {"authenticated"},
@@ -823,6 +1031,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # Corriger et supprimer une habitude (0304).
+    "private.juge_les_lignes_d_une_habitude(uuid, uuid[], numeric[])": set(),
+    "public.corrige_une_habitude(uuid, integer, text, uuid[], numeric[])": {"authenticated"},
+    "public.supprime_une_habitude(uuid, integer)": {"authenticated"},
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},
@@ -850,6 +1062,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_couleur_garde()": set(),
     "public.renomme_le_foyer(text, integer)": {"authenticated"},
     "public.regle_la_couleur(uuid, integer)": {"authenticated"},
+    # L'état des réglages (0307) : l'assemblage seul est ouvert, ses fournisseurs ne s'exécutent que par lui.
+    "public.etat_des_reglages(uuid)": {"authenticated"},
+    "private.carte_objectifs(timestamptz)": set(),
+    "private.carte_notifications(uuid)": set(),
+    "private.carte_cuisine()": set(),
+    "private.carte_foyer()": set(),
+    "private.carte_popote(timestamptz)": set(),
+    "private.carte_aide()": set(),
     "public.cuisiner_etat()": {"authenticated"},
     "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
     "private.cuisiner_articles_a_prendre(uuid)": set(),
@@ -928,8 +1148,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
-# `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
-USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_internal"}
+# `popote_internal`, et l'API y réserve le quota de l'assistant (0310). L'usage n'ouvre rien seul : chaque
+# fonction de `private` est listée ci-dessus.
+USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_api", "popote_internal"}
 
 
 @pytest.fixture

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
 import preuve_courses
 
-pytestmark = [pytest.mark.integration, pytest.mark.perf]
+pytestmark = [pytest.mark.integration, pytest.mark.perf, pytest.mark.serie("mesure une durée")]
 
 
 def test_la_liste_et_le_rangement_d_un_an_d_historique_tiennent_100_ms_au_p95_et_ne_laissent_rien() -> None:
