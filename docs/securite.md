@@ -564,7 +564,10 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   décodage : une bombe de pixels ou de passes est refusée sans être allouée ni parcourue. Deux photos au plus
   se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
   JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
-  survivent pas, avant tout envoi au modèle.
+  survivent pas, avant tout envoi au modèle. Son empreinte (`PreparedPhoto.fingerprint`, SHA-256 de ce JPEG
+  neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
+  (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
+  recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
   sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
