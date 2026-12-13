@@ -41,7 +41,7 @@ async def redress(
 ) -> httpx.Response:
     return await application.put(
         f"/api/v1/cooking-sessions/{session}/dressing",
-        headers=eater.headers | WRITE | {"If-Match": f'"v{version}"'},
+        headers=eater.headers | WRITE | {"If-Match": f'"v{version}"', "Idempotency-Key": f'"{uuid4()}"'},
         json={"recipes": list(recipes)},
     )
 
