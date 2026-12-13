@@ -461,6 +461,37 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   est à lui, notée par la personne connectée (`noted_by`) ; l'habitude est celle de qui note ; `patch` et `today` sont le morceau de
   qui note. `Location` : `/api/v1/members/{person_id}/meal-entries/{id}`. Un membre d'un autre foyer ou inconnu : le même
   `404 introuvable`, sans `today`.
+- **Rattraper un repas** (plan Semaine et Frigo, W13, `api/rattrapage.py`) : `GET /api/v1/me/catch-up?for_person_id=`
+  (les cartes d'un membre du foyer, soi par défaut, `public.repas_a_rattraper_de`, 0287 ; `ETag` fort, `304`) et
+  `POST /api/v1/catch-up-answers`, `Idempotency-Key` obligatoire, `{id, person_id, day, meal, slot_version, answer}`
+  (`eaten_planned`, `nothing`, `skip`) : `201 {outcome: done, day_complete, week_patch}` ; le même `id` renvoyé : `200`
+  `already_done` ; pris par un autre contenu ou une autre personne : `409 identifiant_deja_utilise`. Les `409`
+  `semaine_changee`, `repas_note`, `plus_de_part` (`dish_id`) portent `week_patch` ; `422 cible_impossible` (un repas à
+  venir, de plus de 7 jours, ou « Oui, mangé » sans plat prévu) ; une personne d'un autre foyer ou inconnue :
+  `404 introuvable`, sans `week_patch`.
+- **Le devenir d'une part prévue** (plan Semaine et Frigo, W13c1, D20) : `part_fate` (`fridge`, `freezer`, `trash`,
+  facultatif) dans le corps de `POST /me/meal-entries`, `/members/{person_id}/meal-entries` et `POST /catch-up-answers` (avec
+  `answer: nothing` seulement, sinon `422`) dit ce que devient la part prévue qu'on ne mange pas ; sans lui, elle attend.
+  Les réponses portent `release_offer` (pour `fridge` : le prochain repas vide avant sa date, « Je te la mets ce soir ? »,
+  accepté par `meal-changes`). Un congélateur refusé n'écrit rien : `409 part_non_eligible` avec `parts`
+  (`[{portion_id, reason}]`). `POST /api/v1/parts/{portion_id}/fates` (`api/plats.py`), `Idempotency-Key` obligatoire,
+  `{id, version, fate}` : la réponse plus tard. `201 {outcome, offer, week_patch}`, rejeu `200` `already_done` ; les `409`
+  `parts_changees` (la part a changé ou n'attend plus) et `part_non_eligible` portent `dish` ; une part d'un autre foyer :
+  `404`. Au rattrapage, aucun `replacement_offers` : une part rattrapée n'est jamais réservée ailleurs.
+- **Manger une part en plus** (plan Semaine et Frigo, W14b, D23) : une ligne `chosen_portion` (`{portion_id,
+  portion_version, expired_ok}`, la version lue, un `integer` de la base, entier strict) dans `POST /me/meal-entries` et
+  `/members/{person_id}/meal-entries` ; une part au plus une fois par saisie, jamais aussi `planned_dish`. Le repas prévu
+  reste prévu (`kind: addition`). Les réponses portent `lost_meals` (les repas qui portaient la part) et
+  `replacement_offers` (`[{portion_id, day, meal, person_id, slot_version}]`, pour chaque repas perdu encore à venir, à
+  poser par `meal-changes`), vides au rejeu. Refus : `409 parts_changees` (version lue dépassée), `part_plus_disponible`,
+  `part_non_eligible` avec `parts` ; tous portent `today`. L'annulation rend la part, pas les repas perdus.
+- **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
+  `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
+  jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,
+  week_patch}`, `already_done` quand rien ne change ; `422 cible_impossible` pour un jour de plus de 7 jours ou à venir.
+  `POST /api/v1/me/taken-notices/reads` (`Idempotency-Key` obligatoire), corps `{ids}` (les `bubble.ids` de `part_taken`, 1
+  à 50, sans doublon) : `200 {outcome, week_patch}` ; un avis d'un autre membre, d'un autre foyer ou inconnu : `404`, et
+  aucun n'est lu.
 - **Annuler une saisie** (parcours « Aujourd'hui » A8, `api/repas.py`) : `POST /api/v1/me/meal-entries/{entry_id}/cancellations`,
   `Idempotency-Key` obligatoire, corps `{entry_version}` (la version lue, un `integer` de la base : 1 à 2³¹ − 1, entier strict). `200
   {entry: {…, cancelled: true}, restored_planned, patch}` : `public.annule_une_saisie` (0238) défait ce que la saisie a écrit ;
@@ -532,17 +563,23 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   exported_at, format_version: 1}` + `Content-Disposition: attachment; filename="popote-mes-donnees-AAAA-MM-JJ.json"` (jour
   à Paris) ; puis `GET /api/v1/me/export/{section}?limit=&cursor=` (`limit` de 1 à 500, 500 par défaut) rend
   `{section, items, next_cursor}`. Sections, dans l'ordre : `donnees` (`{table, data}`, vivantes ou la copie du départ),
-  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte` ; `sortie` et `compte` tiennent en une page (un curseur y
-  est un `400`). Le curseur porte la clé native de la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
+  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte`, `reglages` (`{table, data}`), puis `foyer.<table>` pour
+  chaque table rangée au foyer dans le registre (la ligne telle que la personne la lit, aucune sans foyer : G20b) ;
+  `sortie`, `compte` et `reglages` tiennent en une page (un curseur y est un `400`). Le curseur porte la clé native de la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
   ci-dessus) : une page se redemande au même curseur. `400 curseur_invalide` ; `404 section_introuvable` ; `422` ;
   `403 reauthentification_requise` sur les deux routes (preuve de plus de 5 minutes, E-A1 : la refaire puis reprendre
-  au même curseur). Ouvertes sans foyer. Aucune écriture, aucun événement. Détail : `docs/securite.md` § 4.36.
+  au même curseur). Ouvertes sans foyer. Aucune écriture, aucun événement. Détail : `docs/securite.md` § 4.36 et § 4.61.
 - **Ce que Popote garde** (`GET /api/v1/me/data-retention`, R10) : `{items: [{thing, duration: {unit, value},
   on_account_deletion, in_backups_days}]}`, en codes (`unit` : `until_account_deletion`, `while_household_exists`,
   `days`, `months`, `until_read_end`, `until_closed_plus_days` ; `value` `null` sans nombre ; `on_account_deletion` :
   `erased_now`, `anonymised`, `stays_with_household`, `not_applicable` ; `in_backups_days` : `30` ou `null`). **À
   propos** (`GET /api/v1/about`) : `{api_version, news: [{id, date, text}]}`, trois nouveautés au plus, la plus
   récente d'abord. Les deux : session, ouvertes sans foyer, `ETag` et `304`. Détail : `docs/securite.md` § 4.39.
+- **Ce que contient le téléchargement** (`GET /api/v1/me/data-contents`, E-A2) : `{personal, household, never_other}`,
+  trois listes de codes tirées du registre de l'export (`personal` : `profile`, `email_address`, `settings`, … ;
+  `household` : `household`, `meals`, `goals`, …, `budget` ; `never_other` : les contenus de `personal` que l'autre
+  membre ne lit pas dans l'appli). Session, ouverte sans foyer et sans preuve récente, `ETag` et `304`. Détail :
+  `docs/securite.md` § 4.60.
 - **Les objectifs** (R2, `api/objectifs.py`, session et foyer ; jours de Paris, lus sur l'horloge de la base) :
   `GET /api/v1/me/goals` (`ETag` fort, `304`) : `{bounds: {energy_kcal, protein_g: {min, max, step}}, current,
   pending, latest, per_meal, first_time, effective_from_next, version}`, ceux de la personne seulement ; un objectif

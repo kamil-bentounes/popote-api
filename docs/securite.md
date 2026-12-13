@@ -1899,8 +1899,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   **Jamais un secret ni la donnée d'une autre** : ni l'empreinte d'un jeton, ni la date de la preuve, ni les empreintes
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
-  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les données du foyer (GM8) et les photos (F10b)
-  n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
+  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
+  les photos (F10b) n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
   rien de l'autre, la matrice d'autorisation.
 - **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
   d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
@@ -2019,7 +2019,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (`POST /members/{person_id}/meal-entries`, `annule_une_saisie`) : la saisie est à la personne visée, `noted_by` dit qui l'a
   écrite, et la RLS reste par personne (qui note ne relit pas les saisies de l'autre). Un membre d'un autre foyer ou inconnu rend
   le même `404 introuvable`, avant tout effet et sans l'écran. L'habitude reprise est celle de qui note : celles de l'autre lui
-  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ».
+  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ». Le rattrapage (0287) suit la même
+  portée : les cartes et les réponses d'un membre du foyer, le même `404 introuvable` pour toute autre personne, sans la
+  semaine.
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
@@ -2365,3 +2367,82 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   seconde attend et rend `element_introuvable`.
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
+
+### 4.59 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
+
+- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings` et
+  `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y compris pour qui vient de le quitter) et
+  n'appellent que les fonctions de 0294 (§ 4.58) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
+  un champ de plus est un `422`. La matrice d'autorisation couvre les quatre routes : l'autre foyer lit un résumé vide, `404` pour
+  ma chose et pour mon oubli.
+- **Le genre est une liste fermée côté API** : un genre que l'API ne décrit pas est `404 genre_inconnu` avant la base, et n'apparaît
+  pas dans le résumé même si une migration l'a déclaré : il n'est montré qu'avec le code qui sait le décrire. Le motif
+  `[a-z][a-z_]{0,39}` refuse en `422` tout autre texte.
+- **Le curseur** est celui des autres listes (`pagination.py`) : lié à son genre (un curseur d'un autre genre rend
+  `400 curseur_invalide`), sa clé bornée à 200 caractères par la base ; la base ne fait que comparer la clé, jamais l'exécuter.
+- **Oublier** exige `Idempotency-Key` (`RouteIdempotente`) : le double appui n'oublie qu'une fois, et le rejeu tardif est reconnu
+  au-delà des 15 s de l'instantané (§ 4.58). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
+- **Annuler** n'a pas de clé : l'effet est idempotent (un oubli déjà annulé rend encore `204` tant que son instantané vit).
+  L'oubli d'une autre personne, même du foyer, est `404 oubli_introuvable`, comme un oubli inconnu.
+- **Ce qui est rendu tel quel** : les noms de produits et de magasins sont du texte du foyer, jamais interprété ; le front les
+  affiche en texte.
+
+### 4.60 Ce que contient le téléchargement : le registre de l'export (Foyer et réglages G20a, E-A2 ; code : `domain/export_registry.py`, `api/data_contents.py`)
+
+- **Une liste fermée, table par table** : `EXPORT_REGISTRY` range chaque table de `public` (et `auth.users`, d'où sort
+  l'adresse) à la personne, au foyer, ou en exception avec sa raison (référentiel commun, secret ou trace d'accès, file du
+  service, invitation qui porte le jeton et l'adresse de l'invité).
+  `test_export_registry_tables.py` compare le registre aux tables de la base dans les deux sens : une table neuve fait
+  échouer le test tant que sa migration ne l'a pas classée, et un classement survivant à sa table aussi.
+- **`GET /me/data-contents`** rend trois listes tirées du registre, jamais écrites à la main : `personal`, `household`, et
+  `never_other`, ce qui, de l'autre membre, ne sort jamais (les contenus à la personne, moins le profil, qu'on lit déjà
+  à l'écran). Le corps ne porte rien de la personne : le même pour tous, avec ou sans foyer, sans preuve récente (il
+  décrit l'export sans en donner une ligne), `ETag` et `304`.
+- **Au foyer, ce que la personne lit dans l'appli** : un test exige de chaque table rangée au foyer sa RLS et au moins une
+  colonne lisible par `authenticated` (un secret rangé là par erreur le fait échouer).
+- **Ce que le registre annonce, l'export le sert** : les sections du foyer, une par table rangée au foyer (§ 4.61) ; les
+  photos (F10b) viennent ensuite. Le registre range des tables, pas des colonnes : la section d'une table ne sert que les
+  colonnes et les lignes que `authenticated` y lit.
+
+### 4.61 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migrations 0295 et 0308 ; code : `api/export.py`)
+
+- **Ce qui sort** : après les sections de § 4.36, `reglages` (`person_setting`, `push_setting` de la personne, qu'aucune
+  section ne servait ; ils survivent au départ) puis une section `foyer.<table>` par table rangée au foyer dans le
+  registre de § 4.60 : tout ce que la personne lit du foyer dans l'appli, l'autre membre compris (ses repas, ses
+  objectifs et leur date d'effet `effective_on`, jour à Paris, ses questions d'aide, ses revenus, sa place au Budget et
+  la banque qu'il a branchée : le foyer les lit dans l'appli, l'amendement E-A2 les range au foyer). Rien de ce qui
+  n'est qu'à l'autre : son adresse, ses réglages, ses sessions et ses clés restent dans ses sections « de soi ». Sans
+  foyer, aucune section du foyer : ni dans l'index, ni en lecture (`404 section_introuvable`).
+- **Sous la RLS de la personne** : `public.mon_export_table` est `security invoker`. Une section sort exactement les
+  lignes et les colonnes que `authenticated` lit, moins ce que la condition de la table écarte : les recettes publiques
+  ou des amis, que la RLS laisse lire, ne sortent pas ; ni les comptes proposés par l'autre et non choisis, ni
+  l'historique bancaire d'avant la mise en place (`history`), que la RLS cache ; ni `foyer_ami.jeton`, masqué par la
+  liste. Test, pour chacun des deux membres et chaque table : les clés exportées égalent celles que la personne lit
+  elle-même, moins celles que lit aussi un foyer étranger ou ami (sauf les liens entre les deux), et les champs égalent
+  ses colonnes lisibles. Le monde sème, sous chaque condition qui passe par un parent, des lignes qu'un autre foyer lit
+  (enfants d'une recette publique ou partagée, tâches d'une session rejointe) : le test échoue si l'une de ces
+  conditions devient `true`, ou si la fonction passe en `definer`.
+- **Liste blanche, aucun texte de la route dans le SQL** : `private.export_tables` (aucun rôle) porte chaque table, sa
+  condition, ses colonnes masquées et ses champs ajoutés ; une table n'y entre que par `private.inscrit_a_export`
+  (migrations seules), qui exige une table avec clé primaire, RLS, et une clé lisible par `authenticated` faite d'uuid,
+  de texte ou d'entiers (le texte d'un instant suit le fuseau de la session et déplacerait le curseur), et compile la
+  condition. `private.requete_d_export` (definer, pour lire la liste) écrit la requête à partir du catalogue et de la
+  liste seuls : le nom de section se compare à la liste (`22023` sinon), le curseur passe en paramètre. Un test compare
+  la liste au registre de l'API dans les deux sens. Les deux fonctions qui écrivent la requête passent par
+  `qui_exporte()` : l'API seule, comme § 4.36.
+- **Curseur** : l'empreinte SHA-256 de la clé primaire (64 caractères quelle que soit la clé), comparée en texte
+  (`collate "C"`). Validé, pas signé (écart au plan, qui prévoyait un HMAC) : le périmètre vient de `auth.uid()` et de la
+  condition, pas du curseur ; un curseur forgé ne déplace la lecture que parmi les lignes du foyer (test). Une ligne
+  écrite entre deux pages ne décale pas les suivantes ; le tri par empreinte ne suit pas l'ordre d'écriture.
+- **Les tables des plans fusionnés avant 0295** : 0308 inscrit celles que le registre range au foyer (le point du mois et
+  les virements réclamés, les totaux du mois, le réglage et le partage du reste du Budget, les préférences et substitutions de recettes, les poids et les mots du foyer, les parts
+  en attente). Les saisies, les habitudes, les signalements et l'historique des objectifs sont à la personne, servis par
+  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0308 (0330 à
+  0349, la liste de courses de 0370) ne peuvent pas s'inscrire depuis une migration plus ancienne : le registre les écarte en le disant, l'ancienne
+  `export_my_data` les sert encore, et leur inscription revient à une migration du plan Cuisiner.
+- **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
+  sections de § 4.36. Les sentinelles du plan sur ses faits « moi » et le fil attendent le plan IA (leurs tables
+  n'existent pas encore) ; `aide_signalement` sort comme la RLS le lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
+  nulle part : question posée.
+- **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
+  mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.

@@ -217,9 +217,14 @@ Refus = Mapping[str, tuple[int, str, str]]
 
 
 def refus_de_la_base(
-    refus: Refus, resultat: Mapping[str, Any], morceau: type[BaseModel], server_now: datetime
+    refus: Refus,
+    resultat: Mapping[str, Any],
+    morceau: type[BaseModel],
+    server_now: datetime,
+    extensions: Mapping[str, Any] | None = None,
 ) -> Probleme:
-    """Le refus que désigne `resultat["status"]` ; un `409` porte l'état à jour (`today`) à `server_now`.
+    """Le refus que désigne `resultat["status"]` ; un `409` porte l'état à jour (`today`) à `server_now`, et
+    `extensions` s'il y en a.
 
     À lever avant que `RouteIdempotente` garde la réponse : un refus n'est jamais rejoué comme un succès.
     """
@@ -231,7 +236,8 @@ def refus_de_la_base(
     if http != 409:
         return Probleme(http, code, detail)
     today = morceau.model_validate(resultat["today"] | {"server_now": server_now})
-    return Probleme(http, code, detail, extensions={"today": today.model_dump(mode="json", by_alias=True)})
+    champs = {**(extensions or {}), "today": today.model_dump(mode="json", by_alias=True)}
+    return Probleme(http, code, detail, extensions=champs)
 
 
 def _identifiant(request: Request) -> str:
