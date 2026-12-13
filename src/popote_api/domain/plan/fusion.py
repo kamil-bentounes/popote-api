@@ -32,26 +32,30 @@ def merge_candidates(instance: Instance) -> list[tuple[str, ...]]:
     return [tuple(sorted(group.values())) for group in groups.values() if len(group) > 1]
 
 
+def merged_id(group: tuple[str, ...]) -> str:
+    return "fusion:" + "+".join(sorted(group))
+
+
 def merge(instance: Instance, group: tuple[str, ...]) -> Instance | None:
     """L'instance où les étapes du groupe n'en font qu'une, ou None si la fusion crée une boucle ou donne
     deux liens entrants à l'étape fusionnée (les liens doivent rester des arbres)."""
     members = set(group)
-    merged_id = "fusion:" + "+".join(sorted(group))
+    merged_step_id = merged_id(group)
     originals = [step for step in instance.steps if step.id in members]
     merged = replace(
         originals[0],
-        id=merged_id,
+        id=merged_step_id,
         recipes=tuple(sorted({recipe for step in originals for recipe in step.recipes})),
         duration=merged_duration([step.duration for step in originals]),
     )
 
     def renamed(step_id: str) -> str:
-        return merged_id if step_id in members else step_id
+        return merged_step_id if step_id in members else step_id
 
     links = tuple(
         replace(link, before=renamed(link.before), after=renamed(link.after)) for link in instance.links
     )
-    if sum(link.after == merged_id for link in links) > 1:
+    if sum(link.after == merged_step_id for link in links) > 1:
         return None
     result = replace(
         instance,

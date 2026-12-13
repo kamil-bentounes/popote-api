@@ -39,6 +39,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/suppressions.py",
     # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
     "security/departs.py",
+    # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
+    "security/lectures.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
@@ -926,6 +928,12 @@ def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
         "$$;"
     )
     assert not lit_une_autre_horloge(source)
+
+
+# D17 : un repas de la semaine passe à `private.fin_du_repas` (15 h, minuit) ; les 12 h et 19 h de
+# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`.
+def test_les_migrations_de_semaine_et_frigo_ne_passent_pas_un_repas_a_12_h_ou_19_h() -> None:
+    assert [c.name for c in migrations_semaine_et_frigo() if "moment_du_repas" in c.read_text()] == []
 
 
 # ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
