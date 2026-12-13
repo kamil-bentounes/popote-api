@@ -2111,6 +2111,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   Les calculs communs (`objectif_en_vigueur`, `objectif_en_attente`, `journee_calculee`) n'ont **aucune garde** : fermés
   à tous les rôles, ils ne sont appelés que par une fonction gardée, qui borne la personne et le foyer avant eux. Aucune
   fonction d'écriture ne prend un membre en paramètre.
+- **Le bilan, de soi ou de l'autre membre (0455, plan « Semaine et Frigo » W9)** : `public.bilan_jours(p_person, p_period)`
+  (`security definer`, `authenticated` seul) ne rend rien sans foyer, ni pour une personne qui n'est ni `auth.uid()` ni
+  `private.est_l_autre_membre` : un étranger et un inconnu rendent le même `404 introuvable`. La garde passe avant tout
+  calcul ; `private.serie_calculee`, la série sans garde, est fermée à tous comme `journee_calculee`. Le foyer lu est
+  toujours `current_household()`, jamais celui de la personne demandée : les jours d'un ancien foyer ne comptent pas.
 - **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
   `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
   minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
