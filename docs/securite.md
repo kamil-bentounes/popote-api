@@ -1991,8 +1991,10 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
   de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
-  les photos (F10b) n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
-  rien de l'autre, la matrice d'autorisation.
+  les photos (F10b) n'y sont pas encore. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
+  ses appels, sans jeton, empreinte, réponse rejouée, ni rien de l'état que le format des messages ne nomme. Tests :
+  chaque champ de chaque section est écrit (`test_export_http.py`, `ia/test_export.py`), une personne ne reçoit rien
+  de l'autre, la matrice d'autorisation.
 - **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
   d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
   rendre une liste vide. **L'API seule** : la preuve récente se vérifie dans la route, et PostgREST (`authenticator`)

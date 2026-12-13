@@ -7,6 +7,7 @@ création par la connexion est l'étape 0.4.
 
 import base64
 import hashlib
+import json
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -162,6 +163,51 @@ class Fabrique:
         ).fetchone()
         assert ligne is not None
         return ligne[0]  # type: ignore[no-any-return]
+
+    def fil_et_son_bloc(self, personne: Personne) -> tuple[UUID, UUID]:
+        """Un fil de l'assistant et le récapitulatif qu'un tour y aurait laissé : 150 g de pomme au déjeuner
+        d'aujourd'hui, en attente de validation (version 1). Le fil passe en cours le temps de l'écrire."""
+        fil = self._admin.execute(
+            "select private.ia_cree_le_fil(%s, %s)", (personne.foyer_id, personne.id)
+        ).fetchone()
+        jour = self._admin.execute("select public.aujourdhui()").fetchone()
+        assert fil is not None and jour is not None
+        ligne = {
+            "id": str(uuid4()),
+            "mark": "compris",
+            "label": "Pomme",
+            "quantity": {"value": 150, "unit": "g"},
+            "kcal": 78,
+            "protein_g": 0.4,
+            "source": "dit",
+            "food_id": None,
+            "question": None,
+            "already_noted": False,
+        }
+        charge = {
+            "target": {"day": str(jour[0]), "meal": "lunch", "portion_id": None},
+            "lines": [ligne],
+            "total": {"kcal": 78, "protein_g": 0.4, "estimated": False},
+            "missing": 0,
+            "can_validate": True,
+            "question": None,
+        }
+        self._admin.execute(
+            "update public.ia_fil set etat = 'en_cours', jeton = id,"
+            " bail_jusqu_a = now() + interval '90 seconds' where id = %s",
+            fil,
+        )
+        bloc = self._admin.execute(
+            "select private.ia_cree_le_bloc(%s, %s, %s, %s, 'recapitulatif', %s::jsonb, true) ->> 'id'",
+            (personne.foyer_id, personne.id, fil[0], fil[0], json.dumps(charge)),
+        ).fetchone()
+        assert bloc is not None
+        self._admin.execute(
+            "update public.ia_fil set etat = 'attente_validation', jeton = null, bail_jusqu_a = null"
+            " where id = %s",
+            fil,
+        )
+        return fil[0], UUID(str(bloc[0]))  # type: ignore[arg-type]
 
     def nettoie(self) -> None:
         # Pas de clé étrangère de la recette vers le foyer : la suppression du foyer ne l'emporte pas.

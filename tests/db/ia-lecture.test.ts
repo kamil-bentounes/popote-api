@@ -213,6 +213,8 @@ describe('le contexte d’un tour', () => {
         { dish: 'Chili', portions: 1, taken_out: true, days_left: 2 },
       ],
       expiring_total: 2,
+      facts: [],
+      facts_total: 0,
     })
   })
 })
@@ -242,7 +244,7 @@ describe('la matrice d’autorisation', () => {
     const lue = await semaine(orphelin) as { days: { mine: unknown[], household: unknown[] }[] }
     expect(lue.days.every(j => j.mine.length === 0 && j.household.length === 0)).toBe(true)
     expect(await contexte(orphelin)).toEqual({
-      today: { day: AUJOURD_HUI, ...SANS_REPAS }, expiring: [], expiring_total: 0,
+      today: { day: AUJOURD_HUI, ...SANS_REPAS }, expiring: [], expiring_total: 0, facts: [], facts_total: 0,
     })
   })
 

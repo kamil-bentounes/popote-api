@@ -24,11 +24,14 @@ from popote_api import journal
 from popote_api.ia import maillons, quota
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
+    AudioChunk,
     Call,
     DailyQuotaError,
     Image,
     InputTooLongError,
+    InvalidOutputError,
     Message,
+    ModelError,
     ModelRemovedError,
     NoBalanceError,
     RefusalError,
@@ -39,6 +42,7 @@ from popote_api.ia.adaptateurs.base import (
     Role,
     SimulatedModel,
     Slow,
+    SpeechCutError,
     Step,
     Structured,
     Text,
@@ -54,7 +58,15 @@ from popote_api.ia.alertes import Alert, AlertType
 from popote_api.ia.cache import CachedReading, CacheInput, CacheToken, result_fingerprint, result_key
 from popote_api.ia.charge import PayloadRefusedError
 from popote_api.ia.config import ProviderTier
-from popote_api.ia.llm_config import CONFIG_PATH, DatedSetting, LimitUnit, LimitWindow, LlmConfig, PresetName
+from popote_api.ia.llm_config import (
+    CONFIG_PATH,
+    DatedSetting,
+    LimitUnit,
+    LimitWindow,
+    LlmConfig,
+    PresetName,
+    tier_of,
+)
 from popote_api.ia.maillons import LinkState, LinkStatus, RecalibrationSource, RouteState
 from popote_api.ia.prix import call_cost_microusd, worst_case_microusd
 from popote_api.ia.reglage import HouseholdSetting
@@ -1370,3 +1382,218 @@ async def test_valider_une_lecture_designe_celle_qui_a_ete_rendue() -> None:
 
     assert await le_routeur.validate_cached(lecture.household_id, lecture.person_id, jeton)
     assert magasin.validations == [(lecture.household_id, lecture.person_id, jeton)]
+
+
+# --- la dictée ----------------------------------------------------------------------------------------------
+
+WHISPER = "groq/whisper-large-v3"
+SON = b"RIFF-son"
+
+
+def dictee() -> Request:
+    return Request(
+        graph="dictee",
+        node="transcrire",
+        task="transcrire",
+        household_id=uuid4(),
+        person_id=uuid4(),
+        turn_id=TOUR,
+        system="",
+        messages=(),
+        member_names=(TEMOIN, "Sam"),
+    )
+
+
+async def test_la_dictee_part_avec_le_vocabulaire_du_foyer_et_rend_le_texte() -> None:
+    modele = SimulatedModel({WHISPER: [Reply((Text("deux poireaux"),), Usage(audio_seconds=10))]})
+    magasin = Magasin()
+    vocabulaire = ("poireau", "crème fraîche")
+
+    issue = servi(await routeur(modele, magasin).transcribe(dictee(), SON, "audio/wav", vocabulaire))
+
+    assert issue.value.text == "deux poireaux"
+    delai = CATALOGUE.tasks["transcrire"].timeout_seconds
+    assert modele.sent == [TranscriptionCall(WHISPER, SON, "audio/wav", delai, vocabulaire)]
+    trace = magasin.trace
+    assert (trace.task, trace.served_link, trace.outcome, trace.usage.audio_seconds) == (
+        "transcrire",
+        WHISPER,
+        "ok",
+        10,
+    )
+
+
+async def test_le_son_ne_part_jamais_au_gratuit_de_gemini_meme_quand_toute_la_chaine_tombe() -> None:
+    chaine = [entree.link for entree in CATALOGUE.chains["transcrire"]]
+    gratuits = [lien for lien in CATALOGUE.links if tier_of(lien) == ProviderTier.GEMINI_FREE]
+    modele = SimulatedModel(
+        {
+            **{lien: [TransientError()] for lien in chaine},
+            **{lien: [reply("jamais")] for lien in gratuits},
+        }
+    )
+
+    issue = await routeur(modele, Magasin()).transcribe(dictee(), SON, "audio/wav")
+
+    assert issue == Unavailable("transcrire", UnavailableReason.OUTAGE, None)
+    assert appeles(modele)
+    assert not set(appeles(modele)) & set(gratuits)
+
+
+async def test_un_vocabulaire_qui_porte_un_prenom_ne_part_vers_aucun_maillon() -> None:
+    modele = SimulatedModel({WHISPER: [reply("jamais")]})
+
+    with pytest.raises(PayloadRefusedError):
+        await routeur(modele, Magasin()).transcribe(dictee(), SON, "audio/wav", ("gâteau de Léa",))
+
+    assert modele.sent == []
+
+
+# --- la voix ------------------------------------------------------------------------------------------------
+
+VOIX_LEGERE = "gemini_payant/gemini-3.8-flash-lite-tts"
+VOIX_FORTE = "gemini_payant/gemini-3.8-flash-tts"
+
+
+def parole() -> Request:
+    return Request(
+        graph="voix",
+        node="parler",
+        task="parler",
+        household_id=uuid4(),
+        person_id=uuid4(),
+        turn_id=TOUR,
+        system="",
+        messages=(),
+        member_names=(TEMOIN, "Sam"),
+    )
+
+
+async def dit(
+    modele: Any, texte: str = "Ce soir, des pâtes.", magasin: Magasin | None = None, **options: Any
+) -> tuple[object, list[bytes]]:
+    entendu: list[bytes] = []
+    issue = await routeur(modele, magasin or Magasin(), **options).speak(
+        parole(), texte, lambda morceau: entendu.append(morceau.pcm)
+    )
+    return issue, entendu
+
+
+@dataclass
+class Coupe:
+    """Une voix qui rend un premier morceau de son, puis tombe ou se tait."""
+
+    panne: ModelError | None
+    sent: list[Call] = field(default_factory=list)
+
+    async def speak(self, call: Call) -> AsyncIterator[AudioChunk | Result]:
+        self.sent.append(call)
+        yield AudioChunk(b"Ce soir")
+        if self.panne is None:
+            await asyncio.sleep(3_600)
+        else:
+            raise self.panne
+
+    async def stream(self, call: Call) -> AsyncIterator[TextDelta | Result]:
+        raise AssertionError
+        yield
+
+    async def structure[T: BaseModel](self, call: Call, schema: type[T]) -> Structured[T]:
+        raise AssertionError
+
+    async def transcribe(self, call: TranscriptionCall) -> Result:
+        raise AssertionError
+
+
+async def test_la_voix_rend_chaque_morceau_de_la_phrase_seule_avec_la_voix_de_sa_chaine() -> None:
+    modele = SimulatedModel({VOIX_LEGERE: [reply("Ce soir, des pâtes.", Usage(output_tokens=40))]})
+    magasin = Magasin()
+
+    issue, entendu = await dit(modele, magasin=magasin)
+
+    assert servi(issue).link == VOIX_LEGERE
+    assert b"".join(entendu) == "Ce soir, des pâtes.".encode()
+    assert len(entendu) > 1
+    (appel,) = modele.sent
+    assert appel == Call(
+        link=VOIX_LEGERE,
+        system="",
+        messages=(Message(Role.USER, (Text("Ce soir, des pâtes."),)),),
+        max_output_tokens=CATALOGUE.tasks["parler"].max_output_tokens,
+        timeout_seconds=CATALOGUE.tasks["parler"].timeout_seconds,
+        voice="Sulafat",
+    )
+    assert (magasin.trace.task, magasin.trace.outcome) == ("parler", "ok")
+    assert magasin.tout_est_regle()
+
+
+async def test_une_voix_qui_tombe_avant_son_premier_son_passe_au_maillon_suivant() -> None:
+    modele = SimulatedModel({VOIX_LEGERE: [TransientError()], VOIX_FORTE: [reply("Des pâtes.")]})
+
+    issue, entendu = await dit(modele, "Des pâtes.")
+
+    assert servi(issue).link == VOIX_FORTE
+    assert b"".join(entendu) == "Des pâtes.".encode()
+
+
+async def test_une_reponse_sans_son_passe_au_maillon_suivant() -> None:
+    modele = SimulatedModel({VOIX_LEGERE: [reply("")], VOIX_FORTE: [reply("Des pâtes.")]})
+
+    issue, _ = await dit(modele, "Des pâtes.")
+
+    assert servi(issue).link == VOIX_FORTE
+
+
+async def test_une_sortie_invalide_ne_se_reprend_pas_avec_une_correction_que_la_voix_lirait() -> None:
+    modele = SimulatedModel(
+        {VOIX_LEGERE: [InvalidOutputError("pas de son"), reply("jamais")], VOIX_FORTE: [reply("Des pâtes.")]}
+    )
+
+    issue, _ = await dit(modele, "Des pâtes.")
+
+    assert servi(issue).link == VOIX_FORTE
+    assert appeles(modele) == [VOIX_LEGERE, VOIX_FORTE]
+
+
+@pytest.mark.parametrize("panne", [TransientError(), RefusalError()])
+async def test_une_voix_coupee_apres_son_premier_son_ne_se_reprend_nulle_part(panne: ModelError) -> None:
+    modele = Coupe(panne)
+    magasin = Magasin()
+
+    with pytest.raises(SpeechCutError):
+        await dit(modele, magasin=magasin)
+
+    assert [appel.link for appel in modele.sent] == [VOIX_LEGERE]
+    assert magasin.trace.outcome == SpeechCutError.code
+    assert magasin.depenses_reglees == [
+        (worst_case_microusd(CATALOGUE, "parler", CATALOGUE.chains["parler"][0]),) * 2
+    ]
+    assert magasin.tout_est_regle()
+
+
+async def test_un_delai_depasse_apres_le_premier_son_est_une_coupure() -> None:
+    modele = Coupe(None)
+    config = configuration(retouche={"tasks.parler.timeout_seconds": 0.05})
+
+    with pytest.raises(SpeechCutError):
+        await dit(modele, config=config)
+
+    assert [appel.link for appel in modele.sent] == [VOIX_LEGERE]
+
+
+async def test_un_delai_depasse_avant_le_premier_son_passe_au_maillon_suivant() -> None:
+    modele = SimulatedModel({VOIX_LEGERE: [Slow(1, reply("jamais"))], VOIX_FORTE: [reply("Des pâtes.")]})
+    config = configuration(retouche={"tasks.parler.timeout_seconds": 0.05})
+
+    issue, _ = await dit(modele, "Des pâtes.", config=config)
+
+    assert servi(issue).link == VOIX_FORTE
+
+
+async def test_une_phrase_qui_porte_un_prenom_ne_part_vers_aucune_voix() -> None:
+    modele = SimulatedModel({VOIX_LEGERE: [reply("jamais")]})
+
+    with pytest.raises(PayloadRefusedError):
+        await dit(modele, f"Bon appétit {TEMOIN}.")
+
+    assert modele.sent == []

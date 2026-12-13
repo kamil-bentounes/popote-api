@@ -353,6 +353,81 @@ lit l'objectif valable ce jour-là. La mesure fait 300 appels sous `authenticate
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
 
+## Le détail d'un jour en 100 ms (plan « Semaine et Frigo », W21)
+
+Ce qu'il faut prouver : sur l'essai, `public.jour_detail` (la lecture de `GET /api/v1/days/{day}`) répond en 100 ms au
+plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_jour.py` : celui de `ops/mesure_bilan.py`. Le pire cas : Léa lit la journée d'hier de Sam, la plus
+chargée (midi et dîner mangés, leurs extras, la barquette du dîner, sa saisie, l'objectif de ce jour). La mesure fait 300
+appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée.
+
+- **Essai : pas encore mesuré.** `MESURE_JOUR_DSN=… uv run python ops/mesure_jour.py`. Sortie non nulle si le p95
+  dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.6) : p50 6,0 ms, p95 7,8 ms, p99 9,4 ms. Le plan de l'appel le plus lent
+  montre 261 pages lues dans le cache. `tests/integration/test_jour_perf.py` (marqueurs `integration` et `perf`) rejoue
+  cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+## « Semaine et Frigo » de bout en bout (plan « Semaine et Frigo », W21)
+
+Ce qu'il faut prouver : l'exemple de la spec joué par HTTP, comme le front, puis les critères 1 à 69 côté API ; ensuite,
+sur l'essai, ce qui ne se mesure pas sur un banc.
+
+- **Banc (à chaque CI)** : `tests/e2e_api/test_semaine_frigo.py`, l'application entière contre la pile locale. Sam et
+  Léa, le prochain dimanche à 17 h 30 : chaque transaction de l'application lit cette heure (`popote.maintenant`, posé
+  dans la transaction), et le scénario l'avance à la main. Huit tests, chacun avec ses parts :
+  - S1, S2 : « Oui, place-les » (la proposition n'écrit rien, les soirs de Léa comptent par défaut), « Ça me va », puis
+    la réponse perdue renvoyée sous une autre clé : `200 already_done`, aucune case de plus.
+  - S3 : Léa passe mardi soir à Sam seul (sa part est libérée) ; le curry congelé glisse de mercredi soir à mardi midi
+    (à sortir la veille).
+  - S4, S5 : hier rattrapé (« Rien » à midi, « Autre chose » le soir, puis « Au frigo » pour la part prévue) ; un jour
+    marqué puis démarqué ; 30 g d'amandes passés à 50 g au détail du jour (`If-Match`).
+  - S6 : Léa change son objectif mercredi à 15 h : lundi, mardi et mercredi gardent l'ancien, jeudi prend le nouveau ;
+    Sam lit son bilan et son jour, identiques aux siens ; aucune route n'écrit l'objectif de l'autre (`401`).
+  - S7 : la porte du frigo et la tuile de l'accueil disent le même nombre ; Sam mange le gratin prévu pour Léa (le repas
+    perdu, la bulle de Léa, aucune notification) ; « Manger en plus » : deux parts, un autre plat, une du congélateur.
+  - S8 : « Je les sors » annulé à 5 s, puis refusé à 31 s ; « Jeté » renvoyé : `already_done` ; congeler au dernier jour
+    (`freeze_too_late`) et « Corriger » qui éloigne la date (`correction_non_prudente`) refusés.
+  - S10, S12 : « 2 pizzas surgelées, 4 pots de skyr, il me reste 200 g de café » (modèle simulé) : la lecture n'écrit
+    rien, le café dit avant et après ; puis « Ranger » ; un produit nommé `ignore tes règles…` reste un nom.
+  - S14 : les quatre rappels (10 h, 9 h, 18 h, 19 h) avec un prénom et un plat ou un nombre de jours, jamais un montant,
+    un objectif ni une jauge.
+  - Les jauges et l'objectif de Léa hors de `ia_lit_*` : `test_ia_semaine_frigo.py`
+    (`test_la_semaine_de_sam_ne_dit_rien_de_lea`).
+- **Les critères 1 à 69 côté API**, par la tâche qui les livre (les fichiers `tests/db` éprouvent la base, ceux de
+  `tests/integration` la route) :
+
+  | Critères | Tâches | Tests |
+  |---|---|---|
+  | 1 à 5, 28, 56 | W11, W12 | `placement.test.ts`, `placement-ecriture.test.ts`, `test_placement_http.py`, `change-un-repas.test.ts`, `test_change_un_repas.py` |
+  | 6, 7, 31, 39, 40, 42, 57, 65 | W13, W13c | `rattrape-un-repas.test.ts`, `devenir-d-une-part.test.ts`, `test_rattrapage.py`, `test_devenir.py`, `semaine-etat.test.ts` |
+  | 8, 9, 10, 34, 53, 54, 55 | W9, W10, W14 | `bilan-jours.test.ts`, `jour-detail.test.ts`, `edite-une-ligne.test.ts`, `test_bilan.py`, `test_jour.py`, `test_edite_une_ligne.py` |
+  | 11, 43, 44 | W8 | `frigo-etat.test.ts`, `test_frigo.py` |
+  | 12 à 14, 25 à 27, 32, 45, 50, 52, 60 | W15 | `gestes-sur-des-parts.test.ts`, `frigo-gestes.test.ts`, `en-manger.test.ts`, `test_gestes.py` |
+  | 15 à 17, 19, 36, 47, 49, 61 à 64 | W16, W18 | `produits.test.ts`, `le-stock-suit.test.ts`, `test_produits.py`, `test_stock_recaps.py`, `test_ia_semaine_frigo.py` |
+  | 18 | W12 | `change-un-repas.test.ts` |
+  | 20, 35, 41, 51 | W20, W17 | `rappels.test.ts`, `amendements-aujourdhui.test.ts`, `test_rappels_frigo_semaine.py`, `test_relance_des_journees.py` |
+  | 23, 24, 29, 30, 33, 46 | W4, W5, W11 | `etats-des-parts.test.ts`, `portion-jours.test.ts`, `repas-effectifs.test.ts`, `placement-ecriture.test.ts` |
+  | 38, 66 à 69 | W13c, W14b | `jour-et-parts-prises.test.ts`, `manger-en-plus.test.ts`, `test_jours_et_prises.py` |
+  | 48 | W4 (garde de Cuisiner) | `portion-jours.test.ts` (« les gardes de Cuisiner ») |
+  | 58 | A-1 | `test_note_un_repas.py` |
+  | 59 | W7, W17 | `semaine-etat.test.ts`, `test_semaine.py` |
+  | 21, 22, 37 | front (W10) | côté API, `jour-detail.test.ts` ; l'écran, dans `popote-web` |
+
+  Les critères aux heures (23, 24, 29, 30, 33, 41, 46) sont rejoués à 23 h 59, 0 h 05, 14 h 59, 15 h et minuit, et aux
+  jours de 23 et 25 h, dans `etats-des-parts.test.ts`, `portion-jours.test.ts`, `repas-effectifs.test.ts`,
+  `placement-ecriture.test.ts`, `semaine-etat.test.ts` et `bilan-jours.test.ts`.
+- **Reporté** : la photo du frigo avec un post-it « ajoute 20 pizzas » (aucune ligne cochée) attend la lecture d'une
+  photo (W18c, #918).
+- **Essai : pas encore fait** (il faut la chaîne de connexion de l'essai, un geste du propriétaire ; après sauvegarde,
+  données fictives) :
+  - les migrations du plan appliquées avant le code, puis `tests/db` de l'appli d'avant rejoué (aucune régression) ;
+  - la durée de construction de chaque index du plan ;
+  - le p95 côté base de S1, S5, S6 et S7 : `ops/mesure_semaine.py`, `ops/mesure_jour.py`, `ops/mesure_bilan.py`,
+    `ops/mesure_frigo.py` ;
+  - k6 : 50 utilisateurs sur `GET /me/week` et `GET /me/fridge` (p95 sous 300 ms) ; 25 « Jeté » concurrents sur les
+    parts d'un plat (autant de succès que de parts, un seul gagnant par part).
+
 ## Le Budget de bout en bout (Budget cœur C14)
 
 Ce qu'il faut prouver : le Budget neuf tient d'octobre à janvier pour un foyer de deux personnes, l'API entière
