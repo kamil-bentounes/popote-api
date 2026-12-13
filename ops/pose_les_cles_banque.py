@@ -26,7 +26,6 @@ import base64
 import datetime
 import os
 import secrets
-import ssl
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -46,12 +45,10 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
+from scaleway import CONTENEURS, Scaleway
 
 from popote_api.infra.jwt_banque import CleRefusee, SignataireBanque
 
-SCALEWAY = "https://api.scaleway.com"
-REGION = "fr-par"
-NOM_DU_CONTENEUR = "api"
 TAILLE_DE_CLE = 3072
 VALIDITE_DU_CERTIFICAT_JOURS = 365
 SECRETS_POSES = ("POPOTE_BANK_PRIVATE_KEY_B64", "POPOTE_BANK_VAULT_KEY", "POPOTE_BANK_DEDUPE_KEY")
@@ -87,56 +84,6 @@ def certificat_auto_signe(cle: rsa.RSAPrivateKey, maintenant: datetime.datetime)
         .sign(cle, hashes.SHA256())
     )
     return certificat.public_bytes(serialization.Encoding.PEM).decode("ascii")
-
-
-class Scaleway:
-    def __init__(self, cle: str, transport: httpx.BaseTransport | None) -> None:
-        self._http = httpx.Client(
-            base_url=SCALEWAY,
-            transport=transport,
-            verify=ssl.create_default_context(),
-            follow_redirects=False,
-            trust_env=False,
-            timeout=httpx.Timeout(20.0, connect=3.0),
-            headers={"X-Auth-Token": cle},
-        )
-
-    def __repr__(self) -> str:
-        return "Scaleway(...)"
-
-    def appelle(self, methode: str, chemin: str, corps: Any = None) -> tuple[int, dict[str, Any]]:
-        try:
-            reponse = self._http.request(methode, chemin, json=corps)
-        except httpx.HTTPError as erreur:
-            raise AccesError(f"Scaleway injoignable ({type(erreur).__name__})") from None
-        try:
-            contenu = reponse.json()
-        except ValueError:
-            contenu = {}
-        return reponse.status_code, contenu if isinstance(contenu, dict) else {}
-
-    def conteneur(self, projet: str) -> dict[str, Any]:
-        statut, liste = self.appelle(
-            "GET",
-            f"/containers/v1beta1/regions/{REGION}/containers?project_id={projet}&name={NOM_DU_CONTENEUR}",
-        )
-        trouves = [c for c in liste.get("containers", []) if c.get("name") == NOM_DU_CONTENEUR]
-        if statut != 200 or len(trouves) != 1:
-            raise AccesError(f"conteneur « {NOM_DU_CONTENEUR} » introuvable (HTTP {statut})")
-        premier: dict[str, Any] = trouves[0]
-        return premier
-
-    def etat(self, identifiant: str) -> tuple[dict[str, str], dict[str, str | None]]:
-        statut, conteneur = self.appelle(
-            "GET", f"/containers/v1beta1/regions/{REGION}/containers/{identifiant}"
-        )
-        if statut != 200:
-            raise AccesError(f"conteneur illisible (HTTP {statut})")
-        variables = {str(k): str(v) for k, v in (conteneur.get("environment_variables") or {}).items()}
-        secrets_vus = {
-            s["key"]: s.get("hashed_value") for s in conteneur.get("secret_environment_variables", [])
-        }
-        return variables, secrets_vus
 
 
 def lis_les_arguments(argv: Sequence[str]) -> argparse.Namespace:
@@ -192,9 +139,7 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
         # Relu juste avant d'écrire : le PATCH remplace les variables, une édition entre-temps serait perdue.
         variables, secrets_avant = scaleway.etat(conteneur)
         corps = _corps_de_pose(valeurs, variables, application, arguments.tourne)
-        statut, _ = scaleway.appelle(
-            "PATCH", f"/containers/v1beta1/regions/{REGION}/containers/{conteneur}", corps
-        )
+        statut, _ = scaleway.appelle("PATCH", f"{CONTENEURS}/{conteneur}", corps)
         if statut != 200:
             raise Ecart(f"Scaleway refuse la pose (HTTP {statut})")
         variables_apres, secrets_apres = scaleway.etat(conteneur)

@@ -8,7 +8,7 @@ Le catalogue livré n'a encore aucun maillon admis : ces tests en admettent quel
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -100,12 +100,18 @@ def tache(reponse: httpx.Response, nom: str) -> dict[str, Any]:
     return next(entree for entree in reponse.json()["tasks"] if entree["task"] == nom)
 
 
+async def pose(acteur: Acteur, chemin: str, corps: dict[str, Any]) -> httpx.Response:
+    """Un `PUT` du réglage, avec sa clé d'idempotence comme toute écriture d'un connecté."""
+    entetes = acteur.entetes() | {"Idempotency-Key": f'"{uuid4()}"'}
+    return await acteur.client.put(chemin, json=corps, headers=entetes)
+
+
 def refus(reponse: httpx.Response) -> tuple[int, str]:
     return reponse.status_code, reponse.json()["code"]
 
 
 async def test_le_modele_choisi_par_sam_vaut_pour_lea_et_pas_pour_eve(foyers: Foyers) -> None:
-    choisi = await foyers.sam.ecrit("PUT", f"{MODELES}/aider", {"first": FORT})
+    choisi = await pose(foyers.sam, f"{MODELES}/aider", {"first": FORT})
 
     assert tache(choisi, "aider")["first"] == FORT
     assert tache(await foyers.lea.lit(MODELES), "aider")["first"] == FORT
@@ -164,21 +170,21 @@ async def test_une_option_dit_qui_ou_ce_qu_il_garde_son_cout_et_son_niveau(foyer
 async def test_un_modele_hors_liste_est_refuse_sans_rien_ecrire(
     foyers: Foyers, nom: str, maillon: str
 ) -> None:
-    reponse = await foyers.sam.ecrit("PUT", f"{MODELES}/{nom}", {"first": maillon})
+    reponse = await pose(foyers.sam, f"{MODELES}/{nom}", {"first": maillon})
 
     assert refus(reponse) == (422, "modele_hors_liste")
     assert foyers.journal() == []
 
 
 async def test_une_tache_inconnue_est_introuvable(foyers: Foyers) -> None:
-    reponse = await foyers.sam.ecrit("PUT", f"{MODELES}/cuisiner", {"first": None})
+    reponse = await pose(foyers.sam, f"{MODELES}/cuisiner", {"first": None})
 
     assert refus(reponse) == (404, "tache_introuvable")
 
 
 async def test_sans_preuve_recente_rien_ne_change_mais_tout_se_lit(foyers: Foyers) -> None:
-    premier = await foyers.sam_sans_preuve.ecrit("PUT", f"{MODELES}/aider", {"first": FORT})
-    prereglage = await foyers.sam_sans_preuve.ecrit("PUT", MODELES, {"preset": "econome"})
+    premier = await pose(foyers.sam_sans_preuve, f"{MODELES}/aider", {"first": FORT})
+    prereglage = await pose(foyers.sam_sans_preuve, MODELES, {"preset": "econome"})
 
     assert refus(premier) == refus(prereglage) == (403, "reauthentification_requise")
     assert (await foyers.sam_sans_preuve.lit(MODELES)).status_code == 200
@@ -188,17 +194,17 @@ async def test_sans_preuve_recente_rien_ne_change_mais_tout_se_lit(foyers: Foyer
 async def test_sans_foyer_il_n_y_a_rien_a_regler(foyers: Foyers) -> None:
     reponses = [
         await foyers.orpheline.lit(MODELES),
-        await foyers.orpheline.ecrit("PUT", MODELES, {"preset": "econome"}),
-        await foyers.orpheline.ecrit("PUT", f"{MODELES}/aider", {"first": FORT}),
+        await pose(foyers.orpheline, MODELES, {"preset": "econome"}),
+        await pose(foyers.orpheline, f"{MODELES}/aider", {"first": FORT}),
     ]
 
     assert [refus(reponse) for reponse in reponses] == [(403, "aucun_foyer")] * 3
 
 
 async def test_econome_efface_les_choix_et_s_ecrit_au_journal(foyers: Foyers) -> None:
-    await foyers.sam.ecrit("PUT", f"{MODELES}/aider", {"first": FORT})
+    await pose(foyers.sam, f"{MODELES}/aider", {"first": FORT})
 
-    reponse = await foyers.lea.ecrit("PUT", MODELES, {"preset": "econome"})
+    reponse = await pose(foyers.lea, MODELES, {"preset": "econome"})
 
     assert reponse.json()["preset"] == "econome"
     assert tache(reponse, "aider")["first"] is None
@@ -213,7 +219,7 @@ async def test_qualite_depasse_le_plafond_du_foyer_et_ne_se_choisit_pas(
 ) -> None:
     offres = {offre["id"]: offre for offre in (await foyers.sam.lit(MODELES)).json()["presets"]}
 
-    reponse = await foyers.sam.ecrit("PUT", MODELES, {"preset": "qualite"})
+    reponse = await pose(foyers.sam, MODELES, {"preset": "qualite"})
 
     assert [offre["available"] for offre in offres.values()] == [True, True, False]
     assert (
@@ -230,7 +236,7 @@ async def test_qualite_se_choisit_quand_le_proprietaire_releve_le_plafond(
     settings.set("ia_plafond_foyer_max_eur", {"amount": 40})
 
     offres = {offre["id"]: offre for offre in (await foyers.sam.lit(MODELES)).json()["presets"]}
-    reponse = await foyers.sam.ecrit("PUT", MODELES, {"preset": "qualite"})
+    reponse = await pose(foyers.sam, MODELES, {"preset": "qualite"})
 
     assert offres["qualite"]["available"]
     assert reponse.status_code == 200, reponse.text
@@ -238,9 +244,9 @@ async def test_qualite_se_choisit_quand_le_proprietaire_releve_le_plafond(
 
 
 async def test_un_maillon_nul_rend_la_tache_a_son_prereglage(foyers: Foyers) -> None:
-    await foyers.sam.ecrit("PUT", f"{MODELES}/aider", {"first": FORT})
+    await pose(foyers.sam, f"{MODELES}/aider", {"first": FORT})
 
-    reponse = await foyers.sam.ecrit("PUT", f"{MODELES}/aider", {"first": None})
+    reponse = await pose(foyers.sam, f"{MODELES}/aider", {"first": None})
 
     assert tache(reponse, "aider")["first"] is None
 
