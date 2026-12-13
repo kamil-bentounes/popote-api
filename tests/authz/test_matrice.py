@@ -1169,6 +1169,15 @@ def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _lecture_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : un lien sous son identifiant est refusé avant toute lecture,
+    # chez moi comme chez l'autre foyer, par la même réponse. Le reste est éprouvé de bout en bout dans
+    # `tests/integration/test_recipe_readings_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["cooks"] == [{"person_id": str(monde.moi.id), "name": None}]
@@ -2940,6 +2949,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"title": "Tarte"},
         entetes=lambda _: {"If-Match": '"v1"'},
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-readings"): Cas(
+        lambda _: "/api/v1/recipe-readings",
+        _lecture_d_un_brouillon_pris,
+        _lecture_d_un_brouillon_pris,
+        lambda monde: {"id": str(monde.brouillon), "kind": "link", "url": "https://exemple.fr/tarte"},
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",

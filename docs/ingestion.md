@@ -266,3 +266,13 @@ lisent ensuite par le serveur, comme pour une recette écrite à la main.
 Limite connue : un texte injecté qui écrit lui-même « 1 kg de caviar » peut être
 désigné, puisque c'est dans la source ; la garantie est « rien hors de la
 source », et la personne relit le brouillon avant de le garder.
+
+La route `POST /api/v1/recipe-readings` (`api/recipe_readings.py`) enchaîne :
+ouvrir le brouillon tiré par le client (son bail de 90 s fait l'idempotence),
+prendre un usage du mois (`quota_cuisiner`, rendu si la lecture n'aboutit pas),
+lire hors de toute transaction, puis écrire le brouillon `ready`. Ce qui ne tient
+pas dans les bornes du brouillon est retiré et sera demandé (une quantité, une
+durée, une température hors borne) ; ce qui ne tiendrait qu'en tronquant rend
+`422 recette_trop_grande`. Toute lecture arrêtée, quota épuisé ou délai de la
+requête compris, écrit le brouillon `failed` avec sa raison : la même demande le
+relit aussitôt, sans attendre la fin du bail. Le texte source n'est pas gardé.

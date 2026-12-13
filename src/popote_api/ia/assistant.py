@@ -12,6 +12,7 @@ from popote_api.ia.adaptateurs.gemini import gemini_clients
 from popote_api.ia.adaptateurs.groq import groq_client
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.contexte import read_household_context
+from popote_api.ia.graphes.lire_une_recette import RecipeReader
 from popote_api.ia.graphes.naviguer import build_navigate_graph
 from popote_api.ia.graphes.parent import build_thread_graph, navigation_branch
 from popote_api.ia.graphes.repondre import build_answer_branch
@@ -48,6 +49,10 @@ class Assistant:
             },
             checkpointer=memory.saver,
         )
+
+    def recipe_reader(self, base: Base) -> RecipeReader:
+        # Sous les 75 s de `POST /recipe-readings` : la page (10 s au plus) et les écritures tiennent après.
+        return RecipeReader(Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=55.0))
 
     async def aclose(self) -> None:
         for client in self.clients.values():
