@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from fractions import Fraction
+from pathlib import Path
 from string import Template
 from typing import Annotated, Any, Final, Literal, Protocol, cast, get_args
 from uuid import UUID
@@ -17,6 +18,9 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from popote_api.domain.budget.catalogue import CODES, Periode
+from popote_api.domain.dish_type import DishType
+from popote_api.domain.menu import MenuFilters
+from popote_api.domain.menu_filters import food_key, understand
 from popote_api.domain.moment import Repas
 from popote_api.ia.adaptateurs.base import (
     Call,
@@ -37,7 +41,7 @@ from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
-from popote_api.ia.graphes import aider, declarer_charges, naviguer, noter_repas, repondre
+from popote_api.ia.graphes import aider, declarer_charges, filtres_du_menu, naviguer, noter_repas, repondre
 from popote_api.ia.graphes.etat import (
     BlockRef,
     ChargesProgress,
@@ -1092,6 +1096,87 @@ async def _streamed(client: ModelClient, call: Call) -> Result:
     raise RuntimeError("un flux finit toujours par son résultat")
 
 
+class _FiltersInput(_Closed):
+    phrase: str
+
+
+# Le catalogue des appareils que la référence pose en base : celui que la route lit en ligne.
+_APPLIANCES_SEED: Final = Path(__file__).parents[4] / "seed" / "conversions.json"
+
+
+class MenuFiltering:
+    """Le lecteur de la phrase du menu (`filtres_du_menu`, tâche `extraire_filtres`) et ce que le serveur en
+    garde (`understand`) : un appareil hors du catalogue ou un temps hors des bornes est perdu. Un aliment se
+    compare comme le serveur le cherche, sans accents ni pluriel. Une sortie illisible rate tout."""
+
+    task = "extraire_filtres"
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = filtres_du_menu.PROMPT_PATH
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        seed = json.loads(_APPLIANCES_SEED.read_text(encoding="utf-8"))
+        self._appliances = frozenset(appliance["code"] for appliance in seed["appliance_catalog"])
+        template = Template(path.with_name(f"filtres.v{self.prompt}.md").read_text(encoding="utf-8"))
+        self._system = filtres_du_menu.filters_system(template, self._appliances)
+
+    def check(self, case: Case) -> None:
+        _FiltersInput.model_validate(case.entree)
+        expected = filtres_du_menu.PhraseFilters.model_validate(case.attendu)
+        if self._kept(expected) != _filters_said(expected):
+            raise ValueError("un appareil ou un temps que le serveur ne garde pas")
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        given = _FiltersInput.model_validate(case.entree)
+        return (filtres_du_menu.filters_message(given.phrase, Pseudonyms(())),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        expected = filtres_du_menu.PhraseFilters.model_validate(case.attendu)
+        said, usage = await _structured(client, call, filtres_du_menu.PhraseFilters)
+        if said is None:
+            return Judged(dict.fromkeys(_FILTER_MEASURES, False), None)
+        kept, wanted = self._kept(said), _filters_said(expected)
+        return Judged(
+            {
+                "types_de_plat": kept.excluded_dish_types == wanted.excluded_dish_types,
+                "aliments": _food_keys(said) == _food_keys(expected),
+                "appareil": kept.wanted_appliance == wanted.wanted_appliance,
+                "duree": kept.max_minutes == wanted.max_minutes,
+            },
+            usage,
+        )
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        expected = filtres_du_menu.PhraseFilters.model_validate(case.attendu)
+        return (reply(expected.model_dump_json()),)
+
+    def _kept(self, said: filtres_du_menu.PhraseFilters) -> MenuFilters:
+        """Les filtres que le serveur garde, hors aliments : ceux-là, il les cherche dans les recettes."""
+        reading = filtres_du_menu.filter_reading(said, Pseudonyms(()))
+        return understand(reading, {}, self._appliances) or MenuFilters()
+
+
+_FILTER_MEASURES: Final = ("types_de_plat", "aliments", "appareil", "duree")
+
+
+def _filters_said(said: filtres_du_menu.PhraseFilters) -> MenuFilters:
+    return MenuFilters(
+        excluded_dish_types=frozenset(DishType(value) for value in said.exclude_dish_types),
+        wanted_appliance=said.want_appliance,
+        max_minutes=said.max_minutes,
+    )
+
+
+def _food_keys(said: filtres_du_menu.PhraseFilters) -> frozenset[tuple[str, ...]]:
+    return frozenset(key for food in said.exclude_foods if (key := food_key(food)))
+
+
 async def _structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
@@ -1112,6 +1197,7 @@ _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "repondre": Answering,
     "aide": Helping,
     "declarer_charges": ChargesSaying,
+    "filtres": MenuFiltering,
 }
 
 

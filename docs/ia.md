@@ -931,7 +931,11 @@ en contient.
   serait proposée au Budget) toujours ; puis, si le cas les attend, `lignes`, `montants`, `themes`,
   `pastilles`, `periodes` (la période et le mois d'échéance) et `rien` (les thèmes dits vides). Les
   dialogues de trente tours et le rappel des oublis se testent avec le modèle simulé
-  (`test_declarer_charges.py`). Les autres sujets arrivent avec leurs jeux.
+  (`test_declarer_charges.py`). `filtres` (tâche `extraire_filtres`) : la phrase du menu, la consigne avec le
+  catalogue des appareils de la référence, puis ce que le serveur garde de la lecture (`understand` : un
+  appareil hors du catalogue ou un temps hors des bornes est perdu). Mesures : `types_de_plat`, `aliments`
+  (comparés comme le serveur les cherche, sans accents ni pluriel), `appareil` et `duree`. Les autres sujets
+  arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -947,6 +951,8 @@ en contient.
   des thèmes dits vides, des périodes et des échéances, des centimes, les charges de chacun (deux forfaits à
   deux prix font deux lignes), les oublis fréquents après leur rappel et des consignes glissées dans la phrase,
   qui n'ajoutent aucune ligne.
+  `filtres.v1` (40 cas, voie Cuisiner S6c2) : types de plat, aliments, appareil, durée, leurs combinaisons,
+  des phrases sans filtre et des consignes glissées dans la phrase, qui n'ajoutent aucun filtre.
   `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
