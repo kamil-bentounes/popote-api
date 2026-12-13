@@ -152,7 +152,8 @@ def test_deux_virements_du_meme_montant_se_separent_par_le_prenom(joint: Joint) 
     virements(joint, sam=53200, lea=53200)
     lea, anonyme = lis(joint, ("2026-12-01", 53200, "VIR M LEA"), ("2026-12-01", 53200, "VIREMENT RECU"))
     assert rangee(joint, lea)[:3] == ("proposed", "transfer", joint.scene.f.place_lea)  # type: ignore[index]
-    assert rangee(joint, anonyme)[:5] == ("to_tell", None, None, False, "whose_transfer")  # type: ignore[index]
+    # Le virement de Léa reçu, le crédit anonyme n'a plus qu'un virement de son montant : celui de Sam (C7b).
+    assert rangee(joint, anonyme)[:3] == ("proposed", "transfer", joint.scene.f.place_sam)  # type: ignore[index]
 
 
 def test_tout_valider_laisse_a_dire_ce_qui_n_a_pas_d_etiquette(joint: Joint) -> None:
@@ -359,21 +360,23 @@ def test_un_autre_foyer_ne_voit_ni_ne_range_et_ses_regles_ne_s_appliquent_pas(jo
     assert etiquette(joint, burger, "other", None, qui=f.eve)["status"] == "introuvable"
     assert valide(joint, f.eve, [(burger, 1)]) == ["introuvable"]
     assert joint.scene.appel("select public.budget_choix_d_etiquette(%s)", burger)["status"] == "introuvable"
-    # Une opération perso n'est jamais rangée par le classeur du foyer ni étiquetée comme du foyer.
+    # Une opération perso n'est jamais rangée par une règle du foyer ni étiquetée comme du foyer ;
+    # l'autre n'y touche pas.
     perso = joint.scene.un(
         "insert into public.budget_operation"
         " (household_id, scope, owner_person_id, op_date, amount_cents, label, dedupe_key, state)"
         " values (%s, 'personal', %s, '2026-12-01', -1490, 'BURGER EXPRESS', %s, 'to_tell')"
         " returning id",
         f.a,
-        f.lea,
+        f.sam,
         uuid4().bytes * 2,
     )[0]  # type: ignore[index]
     joint.scene.un("select private.budget_classe_les_operations(%s, %s)", f.a, [perso])
     assert joint.scene.un("select label_kind from public.budget_operation where id = %s", perso) == (None,)
-    assert etiquette(joint, perso, "other", None, qui=f.lea)["status"] == "introuvable"
-    assert valide(joint, f.lea, [(perso, 1)]) == ["introuvable"]
-    assert joint.scene.appel("select public.budget_choix_d_etiquette(%s)", perso)["status"] == "introuvable"
+    assert etiquette(joint, perso, "other", None)["status"] == "introuvable"
+    assert valide(joint, f.lea, [(perso, 1)]) == ["forbidden"]
+    choix = joint.scene.appel("select public.budget_choix_d_etiquette(%s)", perso)
+    assert choix["status"] == "compte_d_un_autre"
 
 
 def test_seules_les_fonctions_inscrites_lisent_les_operations(scene: Scene) -> None:
