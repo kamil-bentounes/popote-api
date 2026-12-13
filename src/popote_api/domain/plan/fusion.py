@@ -26,8 +26,9 @@ def merged_duration(durations: Sequence[int]) -> int:
 def merge_candidates(instance: Instance) -> list[tuple[str, ...]]:
     """Les groupes d'étapes qui peuvent fusionner, une par recette, dans l'ordre de l'instance."""
     groups: dict[tuple[str, str, str | None], dict[str, str]] = {}
+    pinned = {pin.step for pin in instance.pins}
     for step in instance.steps:
-        if _mergeable(step) and step.gesture is not None and step.food is not None:
+        if _mergeable(step) and step.id not in pinned and step.gesture is not None and step.food is not None:
             groups.setdefault((step.gesture, step.food, step.cut), {}).setdefault(step.recipes[0], step.id)
     return [tuple(sorted(group.values())) for group in groups.values() if len(group) > 1]
 

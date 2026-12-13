@@ -50,6 +50,9 @@ DROP: Final[LiteralString] = "select public.cuisiner_retire_une_recette(%s, %s, 
 
 NOT_FOUND: Final = Probleme(404, "session_introuvable", "Cette session n'existe pas.")
 RECIPE_NOT_FOUND: Final = Probleme(404, "recette_introuvable", "Cette recette n'est pas au menu.")
+RECIPE_STARTED: Final = Probleme(
+    409, "recette_commencee", "Une étape de cette recette est commencée : elle ne quitte plus le menu."
+)
 MENU_CLOSED: Final = "La cuisine est lancée ou la session est close : son menu ne change plus."
 PAST_DAY: Final = Probleme(422, "jour_passe", "Ce jour est passé : choisis aujourd'hui ou un jour qui vient.")
 ETAG: Final = {"ETag": {"description": "La version de la session.", "schema": {"type": "string"}}}
@@ -363,7 +366,9 @@ async def change_cooking_session_recipe(
     summary="Retirer une recette du menu",
     description=(
         "Le menu change : le plan est oublié et la version avance ; la réponse rend la session et son "
-        "`ETag`. Avant la cuisine seulement (`409 session_etat_incompatible` avec `state`). "
+        "`ETag`. Avant la cuisine, ou en cuisine tant qu'aucune étape de la recette n'est commencée (finie, "
+        "en main ou au minuteur : `409 recette_commencee`) : ses étapes sont laissées tombées et le plan est "
+        "recalculé ; hors de là `409 session_etat_incompatible` avec `state`. "
         '`If-Match: "v<version>"` porte la version de la session : `428` sans lui, `412` si elle est '
         "périmée. Une recette absente du menu, ou déjà retirée, est un `404 recette_introuvable`."
     ),
@@ -380,6 +385,8 @@ async def drop_cooking_session_recipe(
 ) -> CookingSession:
     version = exige_une_version(request)
     result = await _call(member, DROP, (session_id, version, recipe_id))
+    if result["status"] == "recette_commencee":
+        raise RECIPE_STARTED
     if result["status"] != "ok":
         raise _menu_refused(result)
     return await _answer(member, session_id, response)
