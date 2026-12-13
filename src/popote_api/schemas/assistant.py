@@ -1,7 +1,8 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b) et les faits que
-l'assistant retient (I11d). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), les faits que
+l'assistant retient (I11d), la dictée et la voix (socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout
+ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -26,6 +27,7 @@ from popote_api.ia.faits import Category, FactContent, Scope, Value
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.trace import LimitCause
+from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.repas import MealEntryNoted
 
@@ -142,6 +144,33 @@ class AssistantLimit(Sortie):
         description="La fin du mois payant : le 1er du mois suivant à 6 h."
     )
     warn_below_pct: Percent | None = Field(description="Sous ce reste, l'écran prévient ; `null` : jamais.")
+
+
+class UsageToday(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du jour payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_at: datetime = Field(description="Le prochain 6 h de Paris.")
+
+
+class UsageMonth(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du mois payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_on: date = Field(description="Le 1er du mois suivant, en jour de Paris.")
+
+
+class PopoteUsage(Sortie):
+    """Le compteur de « Popote et moi » (R7) : la limite du foyer (P9) telle que l'écran la montre."""
+
+    today: UsageToday | None = Field(description="`null` : la base n'a pas pu compter.")
+    month: UsageMonth | None = Field(description="`null` : la base n'a pas pu compter.")
+    blocking: Literal["today", "month"] | None = Field(
+        description="La limite atteinte qui fait taire Popote ; `null` tant qu'un maillon répond encore, "
+        "ou quand elle se tait pour une autre raison (coupée, panne). Le plafond de toute l'instance repart "
+        "avec le mois : il se lit `month`."
+    )
+    warn_threshold: Percent | None = Field(
+        description="Sous ce reste, la jauge passe au jaune ; `null` : jamais."
+    )
 
 
 class CreatedThread(Sortie):
@@ -430,3 +459,42 @@ class ProblemeDuFait(ProblemDetails, Sortie):
     """Le `412` d'un fait : il est dans `current`, à sa version courante."""
 
     current: Fact | None = Field(None, description="Le fait à jour.")
+
+
+class TranscriptionUsage(Sortie):
+    audio_seconds: float = Field(description="La durée du son, calculée des octets reçus.")
+
+
+class Transcription(Sortie):
+    """Le texte dit ; rien du son n'est gardé, ni sur disque ni dans le journal."""
+
+    text: str = Field(description="Ce que la personne a dit, à relire avant de l'envoyer.")
+    usage: TranscriptionUsage
+
+
+class VoiceRequest(Entree):
+    thread_id: UUID = Field(description="Le fil du tour.")
+    turn_id: UUID = Field(description="Le tour fini dont la réponse est dite.")
+
+
+class DictationResting(ProblemDetails, Sortie):
+    """`popote_au_repos` dit quand Popote revient."""
+
+    back_at: datetime | None = Field(
+        None, description="Pour `popote_au_repos` seulement : quand Popote revient."
+    )
+
+
+class LabelReading(Sortie):
+    """Ce que l'étiquette dit, à la forme de `POST /foods` (sans `id` ni `source`, que le client pose) : rien
+    n'est appris avant que la personne relise et envoie. Une valeur que l'étiquette ne donne pas, ou pas
+    lisiblement, est nulle : la personne la dit."""
+
+    name: str | None = Field(description="Le produit tel qu'imprimé, gardé comme une donnée.")
+    basis: Base = Field(
+        description="La colonne lue : pour 100 g, ou pour une portion de `portion_g` grammes."
+    )
+    portion_g: float | None = Field(description="Le poids d'une portion, en grammes, s'il est imprimé.")
+    unit: str | None = Field(description="Ce qui pèse `portion_g` (`pot`, `barre`) ; jamais sans lui.")
+    kcal: float | None = Field(description="Dans la colonne `basis`, au dixième.")
+    protein_g: float | None = Field(description="Dans la colonne `basis`, au dixième.")

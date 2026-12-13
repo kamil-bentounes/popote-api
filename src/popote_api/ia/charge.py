@@ -10,7 +10,8 @@ qu'il parte.
 import re
 import types
 import unicodedata
-from collections.abc import AsyncIterator, Iterable, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
@@ -21,6 +22,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from popote_api.ia.adaptateurs.base import (
+    AudioChunk,
     Block,
     Call,
     Image,
@@ -409,5 +411,14 @@ class GuardedClient:
         return await self.inner.structure(call, schema)
 
     async def transcribe(self, call: TranscriptionCall) -> Result:
-        # Du son, aucun texte à vérifier : la classe D3 décide seule où il peut partir.
+        # Le son, la classe D3 décide seule où il peut partir ; le vocabulaire est du texte, vérifié ici.
+        kinds = forbidden_kinds(call.vocabulary, self.member_names)
+        if kinds:
+            raise PayloadRefusedError(kinds)
         return await self.inner.transcribe(call)
+
+    async def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        check_payload(call, self.member_names)
+        async with aclosing(self.inner.speak(call)) as events:
+            async for event in events:
+                yield event

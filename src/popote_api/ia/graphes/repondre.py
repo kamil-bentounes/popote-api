@@ -26,7 +26,7 @@ clair. Le graphe n'a pas de saver : ses échanges ne survivent pas au tour.
 
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -51,7 +51,7 @@ from popote_api.ia.graphes.etat import (
 )
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
-from popote_api.ia.mode_reduit import Reduced, announcement, rest_notice
+from popote_api.ia.mode_reduit import ReducedReader, announcement, rest_notice
 from popote_api.ia.outils.outil import Destination, ToolContext
 from popote_api.ia.outils.registre import Graph, Registry
 from popote_api.ia.outils.sante import load_health_lexicon
@@ -118,7 +118,6 @@ class FactWriter(Protocol):
 
 
 # Ce que les compteurs disent du maillon servi en mode réduit : la personne, la tâche, le maillon.
-type ReducedReader = Callable[[UUID, str, str], Awaitable[Reduced]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -300,6 +300,9 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.ia_reservation": NotExported(
         "réservation du pire coût d'un appel en cours, réglée ou imputée en quelques minutes"
     ),
+    "public.ia_voix_du_jour": NotExported(
+        "réponses dites par la voix de Popote ce jour, effacées le lendemain : un nombre, sans contenu"
+    ),
     "public.ia_cache_resultat": NotExported(
         "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"
     ),
