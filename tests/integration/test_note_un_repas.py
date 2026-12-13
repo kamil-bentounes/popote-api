@@ -459,11 +459,20 @@ async def test_une_part_de_lea_mangee_en_plus_du_plat_prevu_rend_le_repas_perdu_
     perdu = {"day": demain.isoformat(), "meal": "dinner", "person_id": str(lea)}
     assert reponse.json()["lost_meals"] == [perdu]
     ligne = repas.fabrique.admin.execute(
-        "select version from public.meal_slot where user_profile_id = %s", (lea,)
+        "select s.version, p.dish_id from public.meal_slot s, public.portion p"
+        " where s.user_profile_id = %s and p.id = %s",
+        (lea, libre_demain),
     ).fetchone()
     assert ligne is not None
+    version, plat = ligne
     assert reponse.json()["replacement_offers"] == [
-        perdu | {"portion_id": str(libre_demain), "slot_version": ligne[0]}
+        perdu
+        | {
+            "portion_id": str(libre_demain),
+            "slot_version": version,
+            "dish_id": str(plat),
+            "short_name": "Lasagnes légumes",
+        }
     ]
     assert [repas.etat(part) for part in (prevue, de_lea)] == ["au_frais", "mangee"]
 

@@ -307,6 +307,10 @@ class LlmConfig(_Closed):
         """Les maillons admis par un rapport, dans l'ordre ; un maillon pas encore admis est écarté."""
         return tuple(entry for entry in self.chains.get(task, ()) if entry.admission is not None)
 
+    def label_of(self, link: str) -> str:
+        """Le fournisseur et le modèle, à montrer tels quels."""
+        return f"{self.providers[ProviderTier(tier_of(link))].label} ({model_id_of(link)})"
+
     def is_reduced(self, task_name: str, entry: ChainEntry) -> bool:
         """Sous le niveau de la tâche : admis `reduit`, ou une variante privée d'une capacité de la tâche."""
         task = self.tasks[task_name]
@@ -335,6 +339,7 @@ class LlmConfig(_Closed):
             *self._model_errors(),
             *self._provider_errors(),
             *self._link_errors(),
+            *self._task_errors(),
             *self._chain_errors(),
             *self._node_and_preset_errors(),
         ]
@@ -404,6 +409,13 @@ class LlmConfig(_Closed):
             elif not model.candidate:
                 errors.append(f"{link_id} : le modèle {model_id_of(link_id)} est écarté")
         return errors
+
+    def _task_errors(self) -> list[str]:
+        return [
+            f"{task_name} : une tâche qui écoute un son dit sa durée maximale"
+            for task_name, task in self.tasks.items()
+            if Capability.AUDIO in task.required_capabilities and task.max_audio_seconds is None
+        ]
 
     def _chain_errors(self) -> list[str]:
         errors = []
