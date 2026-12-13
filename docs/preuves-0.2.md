@@ -281,3 +281,36 @@ la base.
   `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+## L'écran des réglages en 100 ms (plan « Foyer et réglages », G23b)
+
+Ce qu'il faut prouver : sur l'essai, `public.etat_des_reglages` (la lecture de `GET /api/v1/me/settings`) répond
+en 100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a trois ans de vie.
+
+Volume de `ops/mesure_reglages.py` :
+- ce que l'écran ne lit pas, mais qu'une lecture mal bornée paierait : 2 200 cases mangées, 6 000 extras,
+  400 observations de durée, 300 habitudes ;
+- ce qu'il lit : 37 objectifs datés (le dernier en attente), une cuisine de quatre appareils et un complément,
+  40 signalements (35 fermés, 3 reçus, 1 vu, 1 réparé pas encore vu), six sessions dont cinq abonnées.
+
+La mesure fait 200 appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction
+annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré** (geste du propriétaire). `public.etat_des_reglages` n'y sera qu'après la fusion
+  de 0307. Ensuite : `MESURE_REGLAGES_DSN=… uv run python ops/mesure_reglages.py`. Sortie non nulle si le p95
+  dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.6, machine chargée) : p50 9,8 ms, p95 15,1 ms, p99 18,7 ms. Le plan de
+  l'appel le plus lent montre 202 pages lues dans le cache. `tests/integration/test_reglages_perf.py` rejoue
+  cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+### L'index de la couleur (0303), en répétition sur une copie de la prod
+
+0303 ajoute `user_profile.color_slot`, la remplit par ancienneté dans chaque foyer, puis crée l'index unique
+`user_profile_couleur_unique (household_id, color_slot)`, le tout sous le verrou de `user_profile` et sous
+`lock_timeout = 5s`, `statement_timeout = 30s`. Ce qu'il faut prouver, sur une copie de la prod : le remplissage et
+l'index tiennent dans ces délais.
+
+- **Pas encore fait** (geste du propriétaire, qui seul a la copie). `user_profile` compte une ligne par personne :
+  quelques millisecondes attendues.

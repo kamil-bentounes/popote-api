@@ -100,7 +100,7 @@ class Releve:
     valeur: int | bool | tuple[str, ...]
 
     def __post_init__(self) -> None:
-        if not CLE_DE_RELEVE.fullmatch(self.cle) or not re.fullmatch(r"N\d{1,2}|contrat", self.inconnue):
+        if not CLE_DE_RELEVE.fullmatch(self.cle) or not re.fullmatch(r"[NCK]\d{1,2}|contrat", self.inconnue):
             raise ValeurRefusee("clé ou inconnue de relevé invalide")
         if (
             isinstance(self.valeur, int)
@@ -561,9 +561,11 @@ def ferme_les_sessions(client: Client, identifiants: list[Any], moyens: Moyens) 
             moyens.sortie("ATTENTION : une session n'a pas pu être supprimée ; la fermer au Control Panel.")
 
 
-def ecrit_la_section(chemin: Path, mode: str, releves: Sequence[Releve], jour: date) -> None:
+def ecrit_la_section(
+    chemin: Path, mode: str, releves: Sequence[Releve], jour: date, plage: str = PLAGE_DES_ESSAIS
+) -> None:
     """Remplace la section `mode` du document de preuves ; refuse un document sans ses deux repères."""
-    debut, fin = (PLAGE_DES_ESSAIS.format(mode=mode, bord=bord) for bord in ("debut", "fin"))
+    debut, fin = (plage.format(mode=mode, bord=bord) for bord in ("debut", "fin"))
     texte = chemin.read_text(encoding="utf-8")
     if texte.count(debut) != 1 or texte.count(fin) != 1 or texte.index(debut) > texte.index(fin):
         raise AccesError("le document de preuves n'a pas les repères de cette section")

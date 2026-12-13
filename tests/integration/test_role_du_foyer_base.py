@@ -182,6 +182,7 @@ class TestLaGardeDuRole:
             ).fetchone()
             assert ligne == (False,)
 
+    @pytest.mark.serie("pose un déclencheur sur user_profile")
     def test_la_garde_voit_le_role_qu_un_autre_declencheur_change(
         self, fabrique: Fabrique, duo: tuple[UUID, Personne, Personne]
     ) -> None:

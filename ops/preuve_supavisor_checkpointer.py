@@ -99,9 +99,9 @@ def refusal_of_target(environ: Mapping[str, str], *, admin: bool) -> str | None:
     fingerprint = hashlib.sha256(reference.encode()).hexdigest()
     if not hmac.compare_digest(fingerprint, EMPREINTE_DE_LA_REFERENCE_D_ESSAI):
         return "ESSAI_REF ne désigne pas le projet d'essai : refusé."
-    password = "ESSAI_DB_PASSWORD" if admin else "ESSAI_PW_API"
-    if not environ.get(password):
-        return f"{password} est absente."
+    required = "ESSAI_DB_PASSWORD" if admin else "ESSAI_PW_API"
+    if not environ.get(required):
+        return f"{required} est absente."
     return None
 
 
