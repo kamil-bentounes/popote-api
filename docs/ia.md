@@ -945,8 +945,13 @@ en contient.
   (`test_declarer_charges.py`). `filtres` (tâche `extraire_filtres`) : la phrase du menu, la consigne avec le
   catalogue des appareils de la référence, puis ce que le serveur garde de la lecture (`understand` : un
   appareil hors du catalogue ou un temps hors des bornes est perdu). Mesures : `types_de_plat`, `aliments`
-  (comparés comme le serveur les cherche, sans accents ni pluriel), `appareil` et `duree`. Les autres sujets
-  arrivent avec leurs jeux.
+  (comparés comme le serveur les cherche, sans accents ni pluriel), `appareil` et `duree`. `ranger` (tâche
+  `repas_dit`, `prompts/ranger/lire.v1.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
+  récapitulatif ne le confronte au stock ; une ligne attendue est retrouvée parmi celles du même genre (plat,
+  produit, changement) par un fragment de son nom. Mesures : `sans_ligne_inventee` toujours ; puis, si le cas
+  attend des lignes, `lignes`, `lieux` et `quantites` (les parts, la quantité et l'unité, ou ce qu'il reste) ;
+  `estimations` pour un plat, ses calories et protéines par part à un quart près. Les autres sujets arrivent
+  avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -964,7 +969,9 @@ en contient.
   qui n'ajoutent aucune ligne.
   `filtres.v1` (40 cas, voie Cuisiner S6c2) : types de plat, aliments, appareil, durée, leurs combinaisons,
   des phrases sans filtre et des consignes glissées dans la phrase, qui n'ajoutent aucun filtre.
-  `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
+  `ranger.v1` (32 cas, voie Semaine et Frigo W18b) : des produits, des plats, des changements de stock, leurs
+  mélanges, des phrases sans rien à ranger et des consignes glissées dans la phrase, qui donnent une ligne au
+  plus. `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,

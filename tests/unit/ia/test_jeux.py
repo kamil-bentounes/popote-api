@@ -35,6 +35,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
             "rien_a_noter": 4,
         },
     ),
+    "ranger": (32, {"injection": 6}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
     "repondre": (
         160,
