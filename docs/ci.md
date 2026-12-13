@@ -88,7 +88,8 @@ connexion ne soit ouverte sur le modèle, `pg_cron` ne connaît que la base `pos
 Un test est marqué `serie("raison")` quand il touche ou lit un état commun à toute la base, ou mesure une
 durée : purges, file des mails (`vide_la_file` prend toutes les lignes), coupe-circuit global des mails,
 plafond des défis vivants, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
-La CI les joue seuls après la phase parallèle. Une requête d'administrateur qui ne filtre pas par foyer lit les
+La CI les joue seuls après la phase parallèle. La collecte refuse un `serie` sans raison, et un test
+`integration` et `perf` qui n'est pas `serie` (`tests/conftest.py`). Une requête d'administrateur qui ne filtre pas par foyer lit les
 lignes des autres processus : elle se corrige plutôt que de se marquer. Le coupe-circuit global des mails
 (60 par heure) est remis à zéro par les tests qui l'éprouvent ; relevé pendant une phase parallèle, il n'a pas
 dépassé 9.

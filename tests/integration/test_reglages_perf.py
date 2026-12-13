@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
 import mesure_reglages
 
-pytestmark = [pytest.mark.integration, pytest.mark.perf]
+pytestmark = [pytest.mark.integration, pytest.mark.perf, pytest.mark.serie("mesure une durée")]
 
 
 def test_les_reglages_d_un_foyer_de_trois_ans_se_lisent_en_100_ms_au_p95_et_ne_laissent_rien() -> None:
