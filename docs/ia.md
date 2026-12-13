@@ -472,7 +472,31 @@ repas avant la validation.
 - **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
   serveur ; `private.ia_cree_le_bloc` (par `base.connexion()`, avec le jeton du tour) remplace le bloc qui
   attendait. Un jeton périmé n'écrit rien et le tour tombe en panne. Le client lit le bloc par
-  `GET /threads/{id}` (`pending_block`).
+  `GET /threads/{id}` (`pending_block`, et `last_block` une fois traité).
+
+## Valider et corriger un bloc
+
+`api/thread_blocks.py` (I13b2) ; aucun modèle n'y est appelé, ni de quota pris.
+
+- **`POST /threads/{id}/blocks/{block_id}/validations`** (`{version, action}`) appelle
+  `ia_valide_le_bloc` sous la session de la personne, au moment de l'horloge, et rend le bloc, avec la saisie
+  notée pour un récapitulatif validé (`meal_entry`, comme `POST /me/meal-entries`). Les refus d'un bloc
+  (`409`, `410`, `422 bloc_incomplet`) sont **rendus** avec le bloc, pas levés : la transaction se valide et
+  garde ce que la base a constaté. Un bloc `a_recomposer` rend `409 moment_change` et se recompose après la
+  réponse. Hors de `RouteIdempotente` par exemption écrite : la version rend la route idempotente.
+- **La conclusion** (`ia/conclusion.py`) tourne après la réponse, sous 15 secondes : `fil.take_conclusion`
+  prend le fil `conclusion_due` (sans point complet, il le rend), reprend `valider` si le graphe y attend ce
+  bloc, puis ferme le fil `fini`. Une panne, un délai ou une coupure le ferment `interrompu` ; un tour qui a
+  repris le fil entre-temps le garde. Sans assistant, le fil se ferme sans rien dire : le bloc validé se lit.
+- **`POST /threads/{id}/blocks/{block_id}/modifications`** (`{version, meal?, lines}`) : la personne corrige
+  une ligne (quantité, valeurs, `remove`) ou donne le repas ; `recompose` (`ia/rapprochement.py`) refait le
+  récapitulatif sans modèle, ce qu'elle a dit faisant foi, le plat prévu relu du planning (jamais du client),
+  puis `ia_modifie_le_bloc` écrit la version suivante. Une ligne inconnue ou un bloc qui n'est pas un
+  récapitulatif : `422 action_hors_liste` ; plus aucune ligne : `422 bloc_vide`.
+- **La recomposition d'un bloc `a_recomposer`** (`ia/recomposition.py`) : après une validation refusée, ou à
+  la lecture du fil s'il attend encore. Toutes les lignes sont rapprochées de nouveau ; un moment sorti de la
+  semaine perd sa cible et le bloc redemande le repas. Deux recompositions du même bloc n'écrivent qu'une
+  version.
 
 ## Le graphe `repondre`
 

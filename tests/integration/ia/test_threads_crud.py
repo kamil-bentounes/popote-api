@@ -268,6 +268,7 @@ async def test_un_fil_neuf_n_a_ni_message_ni_bloc_ni_tour(world: World) -> None:
         "id": str(thread),
         "messages": [],
         "pending_block": None,
+        "last_block": None,
         "last_turn": None,
     }
 
@@ -295,7 +296,19 @@ async def test_lire_un_fil_rend_ses_messages_son_bloc_en_attente_et_son_dernier_
         "can_validate": True,
         "content": {"lignes": []},
     }
-    assert set(pending) == {"id", "version", "kind", "day", "expires_at", "can_validate", "content"}
+    assert (pending["state"], pending["recompose_reason"]) == ("pending", None)
+    assert set(pending) == {
+        "id",
+        "version",
+        "kind",
+        "day",
+        "expires_at",
+        "state",
+        "can_validate",
+        "recompose_reason",
+        "content",
+    }
+    assert body["last_block"] == pending
     assert body["last_turn"] == {"state": "finished", "issue": "repondu"}
 
 

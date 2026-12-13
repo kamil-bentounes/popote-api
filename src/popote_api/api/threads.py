@@ -1,10 +1,12 @@
 """`/api/v1/threads` : les fils de l'assistant de la personne (plan socle 0.5 IA, I9a), et leurs tours (I9b).
+Les blocs d'un fil se valident et se corrigent dans `thread_blocks.py` (I13b).
 
 Un fil est à une personne et à son foyer : un autre membre, un autre foyer ou un fil échu le voient
 introuvable (`404`), jamais interdit. La création et l'effacement passent par les fonctions de la base
 (`ia/fil.py`), qui tiennent le foyer puis la personne ; les lectures se font sous la RLS de la personne. Les
 messages viennent du dernier tour complet : un tour en cours ou coupé n'y laisse rien, et seuls les champs du
-contrat sortent de l'état du graphe.
+contrat sortent de l'état du graphe. Un bloc en attente que le repas a dépassé (`a_recomposer`) est
+recomposé avant d'être lu : la personne ne voit jamais un récapitulatif qu'elle ne peut plus valider.
 
 Un tour (`POST /threads/{id}/messages`) répond en flux SSE (`ia/sse.py`) ; son `turn_id` le rend idempotent
 par la base (`ia_tour`), d'où un routeur sans `RouteIdempotente`.
@@ -22,7 +24,7 @@ from psycopg import sql
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.ia import fil, limite, sse
+from popote_api.ia import fil, limite, recomposition, sse
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.graphes.etat import MealTarget, TurnContext
 from popote_api.ia.memoire import Generation, Memory
@@ -41,9 +43,9 @@ from popote_api.pagination import (
 )
 from popote_api.schemas.assistant import (
     MAX_MESSAGE_LENGTH,
+    Block,
     CreatedThread,
     LastTurn,
-    PendingBlock,
     Thread,
     ThreadMessage,
     ThreadSummary,
@@ -65,6 +67,13 @@ _TURN_STATES: Final[dict[str, TurnState]] = {
     "fini": "finished",
     "interrompu": "interrupted",
 }
+
+# Les colonnes que `Block.from_row` lit, nommées comme `to_jsonb(ia_bloc)` les rend ; une attente dont
+# minuit est passé se lit échue, comme la base la passera.
+BLOCK_COLUMNS: Final = sql.SQL(
+    "id, fil_id, version, genre, jour_bloc, expire_a, charge, valide_possible, a_recomposer,"
+    " case when etat = 'attente' and expire_a <= public.maintenant() then 'expire' else etat end as etat"
+)
 
 _ETAG_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
     200: {"headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}},
@@ -207,33 +216,37 @@ async def _messages(request: Request, cursor: Curseur, household: UUID, thread: 
 async def get_thread(request: Request, member: PersonneDuFoyer, id: UUID) -> Thread:
     cursor = member.personne.curseur
     messages = await _messages(request, cursor, member.foyer, id)
-    await cursor.execute(
-        "select id, version, genre, jour_bloc, expire_a, charge, valide_possible from public.ia_bloc"
-        " where fil_id = %s and etat = 'attente' and expire_a > public.maintenant()",
-        (id,),
-    )
-    block = await cursor.fetchone()
+    block = await _last_block(cursor, id)
+    if block is not None and block["etat"] == "attente" and block["a_recomposer"] is not None:
+        await recomposition.recompose_block(
+            request.app.state.base, household=member.foyer, person=member.personne.id, block=block
+        )
+        # Recomposé ici ou par une autre lecture, il est relu tel que la base le garde.
+        block = await _last_block(cursor, id)
     await cursor.execute(
         "select etat, issue from public.ia_tour where fil_id = %s order by cree_le desc, id desc limit 1",
         (id,),
     )
     turn = await cursor.fetchone()
+    last_block = None if block is None else Block.from_row(block)
     return Thread(
         id=id,
         messages=messages,
-        pending_block=None
-        if block is None
-        else PendingBlock(
-            id=block["id"],
-            version=block["version"],
-            kind=block["genre"],
-            day=block["jour_bloc"],
-            expires_at=block["expire_a"],
-            can_validate=block["valide_possible"],
-            content=block["charge"],
-        ),
+        pending_block=last_block if last_block is not None and last_block.state == "pending" else None,
+        last_block=last_block,
         last_turn=None if turn is None else LastTurn(state=_TURN_STATES[turn["etat"]], issue=turn["issue"]),
     )
+
+
+async def _last_block(cursor: Curseur, thread: UUID) -> dict[str, Any] | None:
+    """Le dernier bloc du fil : celui qui attend, s'il y en a un, puisqu'un bloc neuf abandonne l'ancien."""
+    await cursor.execute(
+        sql.SQL(
+            "select {columns} from public.ia_bloc where fil_id = %s order by cree_le desc, id desc limit 1"
+        ).format(columns=BLOCK_COLUMNS),
+        (thread,),
+    )
+    return await cursor.fetchone()
 
 
 @router.delete(
@@ -260,7 +273,7 @@ async def _turn_limit(request: Request, member: PersonneDuFoyer) -> MembreDuFoye
     return member
 
 
-async def _session_facts(member: MembreDuFoyer) -> Mapping[str, Any]:
+async def session_facts(member: MembreDuFoyer) -> Mapping[str, Any]:
     """Les prénoms et le jour, lus sous la RLS de la personne avant d'ouvrir le tour. Un prénom vide n'est
     pas un prénom."""
     await member.personne.curseur.execute(
@@ -277,19 +290,19 @@ async def _session_facts(member: MembreDuFoyer) -> Mapping[str, Any]:
     return row
 
 
-def _turn_context(
+def turn_context(
     request: Request,
     member: MembreDuFoyer,
     facts: Mapping[str, Any],
-    body: TurnRequest,
+    *,
     thread: UUID,
-    opened: fil.Turn,
+    turn: UUID,
+    token: UUID,
+    target: MealTarget | None,
 ) -> TurnContext:
-    """Le repas de l'écran, dit par le client : la lecture du plat prévu et la validation le vérifient."""
-    target = body.target
     return TurnContext(
         thread=thread,
-        turn=opened.turn,
+        turn=turn,
         person=member.personne.id,
         household=member.foyer,
         viewer=Viewer(
@@ -299,10 +312,8 @@ def _turn_context(
         other_member_name=facts["other_name"],
         today=facts["today"],
         started_at=request.app.state.horloge(),
-        token=opened.token,
-        target=None
-        if target is None
-        else MealTarget(day=target.day, meal=target.meal, portion_id=target.portion_id),
+        token=token,
+        target=target,
     )
 
 
@@ -354,7 +365,7 @@ async def send_message(
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise _assistant_unavailable()
-    facts = await _session_facts(member)
+    facts = await session_facts(member)
     base = request.app.state.base
     memory = Memory.of(base)
     opened = await fil.open_turn(
@@ -369,7 +380,19 @@ async def send_message(
     )
     if isinstance(opened, fil.Replay):
         return JSONResponse(opened.response)
-    context = _turn_context(request, member, facts, body, id, opened)
+    # Le repas de l'écran, dit par le client : la lecture du plat prévu et la validation le vérifient.
+    target = body.target
+    context = turn_context(
+        request,
+        member,
+        facts,
+        thread=id,
+        turn=opened.turn,
+        token=opened.token,
+        target=None
+        if target is None
+        else MealTarget(day=target.day, meal=target.meal, portion_id=target.portion_id),
+    )
     return sse.TurnStream(
         sse.TurnRun(
             base=base,
