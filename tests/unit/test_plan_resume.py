@@ -1,12 +1,12 @@
 """La reprise des travaux du plan, sans base : un vidage par processus, jamais plus, borné dans le temps,
-et la route interne qui la lance."""
+et la route interne qui la lance ; le lancement d'un travail par la route qui le demande ou le lit."""
 
 import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -33,8 +33,11 @@ class Queue:
         self.running = 0
         self.most_running = 0
         self.cancelled = 0
+        self.taken: list[UUID | None] = []
+        self.finished = asyncio.Event()
 
     async def run(self, job: UUID | None = None) -> bool:
+        self.taken.append(job)
         if self.left == 0:
             self.emptied.set()
             return False
@@ -48,6 +51,7 @@ class Queue:
             raise
         finally:
             self.running -= 1
+            self.finished.set()
         return True
 
 
@@ -133,6 +137,83 @@ class TestResume:
     ) -> None:
         queue = drains(worker, monkeypatch, Queue(jobs=5, hold=True))
         assert await bounded(worker.resume()) == 2
+
+        await bounded(worker.close())
+
+        assert (queue.cancelled, queue.running) == (2, 0)
+
+
+async def settled() -> None:
+    """Laisse tourner les tâches lancées jusqu'à leur première attente."""
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+
+class TestStart:
+    async def test_it_runs_the_job_without_waiting_for_it(
+        self, worker: PlanWorker, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        queue = drains(worker, monkeypatch, Queue(jobs=1, hold=True))
+        job = uuid4()
+
+        await worker.start(job)
+        await settled()
+
+        assert (queue.taken, queue.running) == ([job], 1)
+
+    async def test_a_job_still_running_here_is_not_started_twice(
+        self, worker: PlanWorker, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        queue = drains(worker, monkeypatch, Queue(jobs=5, hold=True))
+        job, other = uuid4(), uuid4()
+
+        await worker.start(job)
+        await worker.start(job)
+        await worker.start(other)
+        await settled()
+
+        assert queue.taken == [job, other]
+
+    async def test_a_finished_job_can_be_started_again(
+        self, worker: PlanWorker, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        queue = drains(worker, monkeypatch, Queue(jobs=5))
+        job = uuid4()
+        await worker.start(job)
+        await bounded(queue.finished.wait())
+        await settled()
+
+        await worker.start(job)
+        await settled()
+
+        assert queue.taken == [job, job]
+
+    async def test_a_failing_job_logs_only_the_error_type(
+        self, worker: PlanWorker, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        failed = asyncio.Event()
+
+        async def fails(job: UUID | None = None) -> bool:
+            failed.set()
+            raise psycopg.OperationalError("connexion refusée pour mot-de-passe-secret")
+
+        monkeypatch.setattr(worker, "run", fails)
+
+        with caplog.at_level(logging.WARNING, logger=plan_worker.__name__):
+            await worker.start(uuid4())
+            await bounded(failed.wait())
+            await settled()
+
+        assert "OperationalError" in caplog.text
+        assert "secret" not in caplog.text
+
+    async def test_close_cancels_the_started_jobs(
+        self, worker: PlanWorker, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        queue = drains(worker, monkeypatch, Queue(jobs=5, hold=True))
+        await worker.start(uuid4())
+        await worker.start(uuid4())
+        await settled()
 
         await bounded(worker.close())
 
