@@ -169,7 +169,7 @@ async def test_when_the_old_photo_cannot_leave_the_storage_the_new_one_is_kept_a
     assert f"photos-des-plats/{world.image_of(recipe)[0]}" in world.storage.objects
 
 
-async def test_a_site_image_replaced_by_a_photo_stays_for_the_other_recipes_that_show_it(world: World) -> None:
+async def test_a_site_image_replaced_by_a_photo_stays_for_the_recipes_that_show_it(world: World) -> None:
     recipe = world.fabrique.recette(world.household)
     with world.fabrique.admin.transaction():
         world.fabrique.admin.execute("set local session_replication_role = replica")
