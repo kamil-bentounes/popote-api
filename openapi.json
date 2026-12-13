@@ -3195,6 +3195,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "ask_eaten": "#/components/schemas/AskEaten",
+                    "ask_fate": "#/components/schemas/AskFate",
+                    "discard": "#/components/schemas/DiscardChore",
                     "discard_thawed": "#/components/schemas/DiscardThawed",
                     "take_out": "#/components/schemas/TakeOut"
                   },
@@ -3206,6 +3209,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/TakeOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskEaten"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskFate"
                   }
                 ]
               },
@@ -3241,6 +3253,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "ask_eaten": "#/components/schemas/AskEaten",
+                    "ask_fate": "#/components/schemas/AskFate",
+                    "discard": "#/components/schemas/DiscardChore",
                     "discard_thawed": "#/components/schemas/DiscardThawed",
                     "take_out": "#/components/schemas/TakeOut"
                   },
@@ -3252,6 +3267,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/TakeOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskEaten"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskFate"
                   }
                 ]
               },
@@ -9593,6 +9617,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "ask_eaten": "#/components/schemas/AskEaten",
+                    "ask_fate": "#/components/schemas/AskFate",
+                    "discard": "#/components/schemas/DiscardChore",
                     "discard_thawed": "#/components/schemas/DiscardThawed",
                     "take_out": "#/components/schemas/TakeOut"
                   },
@@ -9604,6 +9631,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/TakeOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskEaten"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskFate"
                   }
                 ]
               },
@@ -9650,6 +9686,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "ask_eaten": "#/components/schemas/AskEaten",
+                    "ask_fate": "#/components/schemas/AskFate",
+                    "discard": "#/components/schemas/DiscardChore",
                     "discard_thawed": "#/components/schemas/DiscardThawed",
                     "take_out": "#/components/schemas/TakeOut"
                   },
@@ -9661,6 +9700,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/TakeOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskEaten"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskFate"
                   }
                 ]
               },
@@ -9722,7 +9770,19 @@
                 "type": "null"
               }
             ],
-            "description": "Nul pour `nothing_planned`."
+            "description": "Nul pour `nothing_planned`, `away` et `other_planned`."
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le libellé de `other_planned` (« Resto ») ; nul sinon.",
+            "title": "Label"
           },
           "last_entry": {
             "anyOf": [
@@ -9747,12 +9807,14 @@
             "description": "L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu ; nul sinon."
           },
           "state": {
-            "description": "Lu sur la case de la personne, jamais sur une saisie.",
+            "description": "Lu sur la case de la personne, jamais sur une saisie. `away` : « pas là » ; `other_planned` : autre chose de prévu, comme « Resto ».",
             "enum": [
               "planned",
               "eaten",
               "other_noted",
-              "nothing_planned"
+              "nothing_planned",
+              "away",
+              "other_planned"
             ],
             "title": "State",
             "type": "string"
@@ -11154,6 +11216,17 @@
             "title": "Day",
             "type": "string"
           },
+          "kind": {
+            "default": "portion",
+            "description": "Une part, autre chose de prévu (« Resto ») ou « pas là ».",
+            "enum": [
+              "portion",
+              "other",
+              "away"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "meal": {
             "enum": [
               "lunch",
@@ -11163,8 +11236,16 @@
             "type": "string"
           },
           "short_name": {
-            "title": "Short Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le nom court du plat ou le libellé ; nul pour `away`.",
+            "title": "Short Name"
           }
         },
         "required": [
@@ -19873,6 +19954,9 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "ask_eaten": "#/components/schemas/AskEaten",
+                    "ask_fate": "#/components/schemas/AskFate",
+                    "discard": "#/components/schemas/DiscardChore",
                     "discard_thawed": "#/components/schemas/DiscardThawed",
                     "take_out": "#/components/schemas/TakeOut"
                   },
@@ -19884,6 +19968,15 @@
                   },
                   {
                     "$ref": "#/components/schemas/TakeOut"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskEaten"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskFate"
                   }
                 ]
               },
