@@ -1784,6 +1784,63 @@
         "title": "AvanceAConfirmer",
         "type": "object"
       },
+      "AvanceDepuisLOperation": {
+        "properties": {
+          "advance": {
+            "$ref": "#/components/schemas/Avance",
+            "description": "L'avance notée, confirmée : elle se retire du prochain virement."
+          },
+          "operation": {
+            "$ref": "#/components/schemas/Operation",
+            "description": "L'opération, validée « pour le foyer »."
+          }
+        },
+        "required": [
+          "advance",
+          "operation"
+        ],
+        "title": "AvanceDepuisLOperation",
+        "type": "object"
+      },
+      "AvanceDuBrouillon": {
+        "additionalProperties": false,
+        "description": "Le bloc d'avance validé : le brouillon de `yes`, que la personne a pu modifier.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Au plus le montant de l'opération : une partie seulement peut être pour le foyer."
+          },
+          "charge_id": {
+            "description": "La charge à deux avancée ; nulle dans le brouillon : à choisir avant.",
+            "format": "uuid",
+            "title": "Charge Id",
+            "type": "string"
+          },
+          "incurred_on": {
+            "description": "Le jour de la dépense, du début du suivi à aujourd'hui.",
+            "format": "date",
+            "title": "Incurred On",
+            "type": "string"
+          },
+          "kind": {
+            "description": "La nature de cette charge.",
+            "enum": [
+              "fixed",
+              "post"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "charge_id",
+          "kind",
+          "amount",
+          "incurred_on"
+        ],
+        "title": "AvanceDuBrouillon",
+        "type": "object"
+      },
       "Awaited": {
         "properties": {
           "ready_in_min": {
@@ -9120,19 +9177,27 @@
             "title": "Charge Label"
           },
           "kind": {
-            "enum": [
-              "post",
-              "fixed",
-              "transfer",
-              "advance_refund",
-              "not_shared",
-              "unplanned",
-              "transfer_to_joint",
-              "other",
-              "leftover_take"
+            "anyOf": [
+              {
+                "enum": [
+                  "post",
+                  "fixed",
+                  "transfer",
+                  "advance_refund",
+                  "not_shared",
+                  "unplanned",
+                  "transfer_to_joint",
+                  "other",
+                  "leftover_take"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "for_household",
+                "type": "string"
+              }
             ],
-            "title": "Kind",
-            "type": "string"
+            "title": "Kind"
           },
           "seat_id": {
             "anyOf": [
@@ -20934,6 +20999,77 @@
           "code"
         ],
         "title": "ProblemeDeValidation",
+        "type": "object"
+      },
+      "ProblemeDejaPassee": {
+        "description": "Le `409` de « Pas deux fois » : `deja_passee` dit le jour où la charge est passée sur le joint.",
+        "properties": {
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "paid_on": {
+            "anyOf": [
+              {
+                "description": "Un jour du calendrier AAAA-MM-JJ, au sens de Europe/Paris.",
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Présent pour `deja_passee`.",
+            "title": "Paid On"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDejaPassee",
         "type": "object"
       },
       "ProblemeDesChoses": {
@@ -42171,6 +42307,303 @@
           }
         ],
         "summary": "Poser l'étiquette d'une opération, ou trancher « Payée deux fois ? »",
+        "tags": [
+          "budget"
+        ]
+      }
+    },
+    "/api/v1/budget/operations/{id}/household-advances": {
+      "post": {
+        "description": "Note l'avance que ce débit de ton perso a payée pour le foyer et range l'opération « pour le foyer », d'un même geste : l'avance est confirmée et se retire de ton prochain virement. Le corps reprend le brouillon de `household-answers`, modifiable ; sa charge, nulle dans le brouillon, se choisit avant. Par toi seul (`403 compte_d_un_autre`), pour un débit (`422 etiquette_hors_liste`), au plus son montant (`422 montant_au_dela`). Une seule avance par opération : `409 deja_pour_le_foyer`. Une charge fixe déjà passée sur le joint ou déjà avancée ce mois-ci : `409 deja_passee` (avec `paid_on`) ou `409 deja_avancee`.",
+        "operationId": "create_budget_operation_household_advance",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvanceDuBrouillon"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvanceDepuisLOperation"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDejaPassee"
+                }
+              }
+            },
+            "description": "Déjà pour le foyer, mois clos, budget non posé, ou « pas deux fois ».",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Valider le bloc d'avance de « C'était pour le foyer ? »",
         "tags": [
           "budget"
         ]
