@@ -18,6 +18,8 @@ from _connexions import DSN_ADMIN, DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from psycopg import errors
 
+from popote_api.push.types import DEFINITIONS
+
 pytestmark = pytest.mark.integration
 
 LOT = "Z" * 87
@@ -297,6 +299,93 @@ def test_le_registre_n_est_lisible_ni_modifiable_par_aucun_role_applicatif(fabri
                 "select has_table_privilege(%s, 'private.push_registre_sql', %s)", (role, privilege)
             ).fetchone()
             assert ligne == (False,), f"{role} a {privilege}"
+
+
+# Les tables du Budget d'avant (`saisie`, `depense`…) et celles du chantier Budget (`budget_…`).
+TABLES_DU_BUDGET_D_AVANT = (
+    "saisie",
+    "depense",
+    "depense_part",
+    "facture",
+    "releve_annuel",
+    "compte",
+    "compte_a_supprimer",
+    "charge",
+    "charge_participant",
+    "catalogue_charge",
+    "revenu",
+    "enveloppe",
+    "poche_epargne",
+    "poche_poste",
+    "versement_epargne",
+    "regle_partage",
+    "cloture",
+    "cloture_choix",
+)
+
+
+def citations_du_budget(cx: psycopg.Connection[Any]) -> dict[str, list[str]]:
+    """Les tables du Budget que cite le corps de chaque fonction de paramètres inscrite, hors commentaires."""
+    lignes = cx.execute(
+        r"""
+        select r.parametres_fn, t.relname::text
+          from private.push_registre_sql r
+          join pg_proc p on p.oid = to_regprocedure(r.parametres_fn || '(uuid,text)')
+          join pg_class t on t.relkind in ('r', 'p', 'v', 'm')
+          join pg_namespace n on n.oid = t.relnamespace and n.nspname in ('public', 'private')
+         where (t.relname like 'budget\_%%' or t.relname = any(%s))
+           and regexp_replace(p.prosrc, '--[^\n]*', '', 'g') ~* ('\m' || t.relname || '\M')
+         order by 1, 2
+        """,
+        (list(TABLES_DU_BUDGET_D_AVANT),),
+    ).fetchall()
+    citations: dict[str, list[str]] = {}
+    for fonction, table in lignes:
+        citations.setdefault(fonction, []).append(table)
+    return citations
+
+
+def test_l_introspection_voit_une_fonction_de_parametres_qui_lit_le_budget(
+    essai: psycopg.Connection[Any],
+) -> None:
+    essai.execute(
+        """
+        create function private.push_parametres_test(p_person uuid, p_dedupe_key text) returns jsonb
+        language plpgsql stable set search_path = '' as $$
+        begin
+          -- on compte les jours, sans lire la charge ni le budget_plan
+          return (select jsonb_build_object('plat', d.libelle) from public.depense d limit 1);
+        end $$
+        """
+    )
+    essai.execute(
+        "insert into private.push_registre_sql (kind, parametres_fn)"
+        " values ('essai_budget', 'private.push_parametres_test')"
+    )
+
+    assert citations_du_budget(essai) == {"private.push_parametres_test": ["depense"]}
+
+
+def test_aucune_fonction_de_parametres_ne_lit_une_table_du_budget(fabrique: Fabrique) -> None:
+    # Ni montant ni libellé de banque dans un texte : par construction, pas seulement par le garde-fou.
+    assert citations_du_budget(fabrique.admin) == {}
+
+
+def test_les_conditions_du_registre_python_sont_celles_inscrites_en_base(fabrique: Fabrique) -> None:
+    # Déclarée sans inscription, une condition rend toujours vrai ; inscrite sans déclaration, la passe ne
+    # la lit jamais : elle n'interroge la base que pour un type qui en déclare une.
+    inscrites = dict(
+        fabrique.admin.execute(
+            "select kind, condition_fn from private.push_registre_sql where condition_fn is not null"
+        ).fetchall()
+    )
+    declarees = {
+        type_.value: f"private.push_condition_{definition.condition}"
+        for type_, definition in DEFINITIONS.items()
+        if definition.condition is not None
+    }
+
+    assert inscrites == declarees
 
 
 def test_l_arrivee_notifie_les_autres_membres_et_pas_la_personne_arrivee(fabrique: Fabrique) -> None:
