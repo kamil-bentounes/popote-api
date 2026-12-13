@@ -2140,6 +2140,21 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
 
+### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
+
+- **Le foyer, jamais un paramètre** : `PATCH` et `DELETE /foods/{id}` appellent `corrige_un_produit` et `retire_un_produit`
+  (§ 4.45) sous la personne ; un produit d'un autre foyer rend le même `404 produit_introuvable` qu'un inconnu, sans `current` ni
+  rien de lui (matrice d'autorisation). Le `412` ne relit le produit qu'une fois que la fonction l'a trouvé dans le foyer, sous verrou.
+- **Ce qui entre** : `FoodChange` refuse toute clé hors des cinq champs (`additionalProperties: false`), donc ni `household_id`,
+  ni `version`, ni `source` ; la fonction refuse de même toute autre colonne. Les bornes de 0124 sont vérifiées avant l'appel
+  (`422` pointé) ; la somme des macros, qui compte les valeurs non corrigées, reste à la contrainte.
+- **Mise à jour perdue** : `If-Match` obligatoire (`428`), comparé par la fonction sous verrou ; deux corrections de la même version
+  en même temps : une seule passe, l'autre reçoit `412` et le produit écrit par la première (`test_aliments.py`). Une même
+  `Idempotency-Key` rejoue la correction au lieu d'un `412`.
+- **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
+  l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
+  protéines (`422 complement_sans_proteines`).
+
 ### 4.56 L'écran Notifications (Foyer et réglages G11, migration 0296 ; code : `api/push_reglages.py`, `api/push_abonnements.py`)
 
 - **Lire sans droit de table** : `push_subscription`, `push_outbox` et `login_session` restent fermées à `authenticated` ; les deux
