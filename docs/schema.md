@@ -775,7 +775,7 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **La reprise de l'ancien budget** (0224, voie Cœur C13, décision D13) : `public.budget_reprend_l_ancien()` pose dans le brouillon du foyer de l'appelant ce que l'ancien budget savait : le dernier revenu daté de chaque membre (sur une place qui n'en a pas), la règle de partage (`prorata` → `income`, `moitie` → `half`, si le brouillon n'en a pas) et les charges non archivées et pas finies (deux participants ou plus : à deux ; un seul : à sa place ; `au_fil` : un poste ; la catégorie devient un thème par `private.budget_theme_de_l_ancien`). Rejouée, elle ne double rien (une charge déjà là, même portée, même place, même nom comparable, est comptée `already_there`) ; un budget posé est refusé (`plan_non_modifiable`). Les anciennes tables ne sont que lues. L'ancien modèle n'a pas d'échéance : `budget_charge_echeance` permet désormais une charge non mensuelle sans `due_month`, mais seulement au brouillon (déclencheur `budget_charge_echeance_du_brouillon`), le plan n'en sort pas tant qu'il en reste une (`budget_plan_echeances`), et `private.budget_ce_qui_manque` rend `echeance_manquante` : la personne la donne par la correction de la charge. Le script de bascule : `ops/reprend_l_ancien_budget.py` (`docs/exploitation.md` § 11).
 
-**L'état du Budget** (0169, voie Cœur C5) : `public.budget_etat()` rend en un appel tout ce que l'écran Budget lit (B1) : le plan, ma part à confirmer, la proposition à accepter, la bulle, « pour finir le mois », les virements du mois et du suivant, le calendrier du 29, les postes, les charges fixes, la tuile. Elle ouvre le mois courant s'il ne l'est pas (la première lecture du mois écrit, les suivantes non) et prépare le mois suivant si le calendrier a manqué le jour de préparation. Le calcul est fait une fois par `private.budget_etat_calcule` (stable), qui ne trie rien : la bulle (`private.budget_la_bulle`) et la tuile (`private.budget_la_tuile`, dix états) sont des fonctions pures sur des faits. `private.etat_monde_budget(p_person, p_household, p_now, p_day, p_meal)` (I6) rend la tuile seule, en lecture seule : un mois pas encore ouvert se lit dans la prévision, jamais dans une ligne de mois. Six crochets neutres, que les tâches qui possèdent les tables remplacent par `create or replace` à signature et forme égales : `budget_etat_banque` (K3, K5), `budget_etat_operations` (C6), `budget_etat_avances` (C8), `budget_etat_du_point` (C9), `budget_etat_du_reste` (C16), `budget_etat_du_perso` (C15a). L'acceptation d'office d'un changement du plan compare aussi, sur douze mois, le manque d'échéance de l'autre place (`private.budget_change_l_autre`).
+**L'état du Budget** (0169, voie Cœur C5) : `public.budget_etat()` rend en un appel tout ce que l'écran Budget lit (B1) : le plan, ma part à confirmer, la proposition à accepter, la bulle, « pour finir le mois », les virements du mois et du suivant, le calendrier du 29, les postes, les charges fixes, la tuile. Elle ouvre le mois courant s'il ne l'est pas (la première lecture du mois écrit, les suivantes non) et prépare le mois suivant si le calendrier a manqué le jour de préparation. Le calcul est fait une fois par `private.budget_etat_calcule` (stable), qui ne trie rien : la bulle (`private.budget_la_bulle`) et la tuile (`private.budget_la_tuile`, dix états) sont des fonctions pures sur des faits. `private.etat_monde_budget(p_person, p_household, p_now, p_day, p_meal)` (I6) rend la tuile seule, en lecture seule : un mois pas encore ouvert se lit dans la prévision, jamais dans une ligne de mois. Six crochets neutres, que les tâches qui possèdent les tables remplacent par `create or replace` à signature et forme égales : `budget_etat_banque` (K3, K5), `budget_etat_operations` (C6), `budget_etat_avances` (C8), `budget_etat_du_point` (C9), `budget_etat_du_reste` (C16), `budget_etat_du_perso` (C15a). **0443** remplit enfin les deux crochets de la banque : `budget_etat_banque` lit le joint du foyer (celui qui lit d'abord, sinon le choix en cours, sinon l'accès échu), dit `expiring` à 7 jours de Paris ou moins, `stopped` échu ou coupé par le départ de son donneur (`none` s'il a été débranché), la fraîcheur de la dernière lecture réussie (24 h), le solde du compte choisi et si la dernière lecture finie était partielle ; ses consentements sont le joint puis les comptes perso de la personne, jamais ceux de l'autre ; `budget_etat_du_perso` dit les comptes perso branchés (les miens : ce qui m'y attend, la fraîcheur du moins récent ; ceux de l'autre : leur seule existence). L'acceptation d'office d'un changement du plan compare aussi, sur douze mois, le manque d'échéance de l'autre place (`private.budget_change_l_autre`).
 
 **« Mon compte »** (0217, voie Cœur C15b) : `public.budget_mon_compte(p_owner_seat, p_month)` (`stable`, `security definer`, `authenticated` seul) rend le perso d'une place du foyer de l'appelant pour un mois (le courant sinon) : par thème le prévu (les charges `seat` de la place ramenées au mois, celles dites par l'autre comprises), le dépensé (les validées rangées sur une charge, avoirs déduits), le reste et le dépassement ; les charges fixes de la place qui tombent ce mois sans opération vue ; « Pas prévu » ; les comptes perso choisis et encore branchés du titulaire, avec leur lecture (`fresh` sous 24 h). Les opérations ne se lisent que par `private.budget_ops_perso_de` (0216), par leur date : rien n'est figé ni gardé. Une place d'un autre foyer rend `place_inconnue`.
 
@@ -805,6 +805,95 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 **Les notifications des virements du Budget** (0440, Budget cœur C11b, c, d, h) : quatre types inscrits au registre de 0297, sous le seul interrupteur `budget`. `private.budget_notifie(type, personne, clé, durée)` est le garde commun : il ne met en file que pour une personne qui a une place d'un budget posé, avec un envoi immédiat (`now()`). L'état d'un virement est celui de l'écran (`private.budget_virements_lus`, par `private.budget_etats_des_virements`) : ni place sans personne, ni part à confirmer, ni virement de 0 €. `budget_transfer_due` (le jour de préparation à 9 h de Paris, `private.budget_rappel_virement_a_preparer`, clé = le mois suivant `AAAA-MM`, virement `to_pay`) ; `budget_transfer_late` (le 6 à 9 h, `private.budget_rappel_virement_en_retard`, clé = le mois, virement `late`) ; `budget_transfer_nudge` (mis en file par `budget_rappelle_le_virement` dans sa transaction, pour l'autre, clé `jour:<date de Paris>` ; la condition tombe dès que le virement rappelé ce jour-là est reçu ou annoncé) ; `budget_partner_transferred` (de 9 h à 21 h, `private.budget_rappel_l_autre_a_vire`, pour qui n'a pas viré quand l'autre a viré, sur le mois que montrent les virements, clé `<personne>:<AAAA-MM>`). Les textes ne disent que le prénom de l'autre membre (`private.push_parametres_budget_l_autre`, lu dans `user_profile`), jamais un montant.
 
 **Les autres notifications du Budget** (0441, Budget cœur C11a, e, f, g, i) : cinq types de plus au registre, par le même garde. `budget_share_to_confirm` (déclencheur `budget_plan_part_a_confirmer` quand le plan passe à `posed`, pour chaque autre place occupée sans « D'accord », clé `<place>:<version>` ; la condition tombe dès la part acceptée) ; `budget_to_sort` (le crochet `private.budget_apres_classement`, après une lecture du soir réussie ou sa reprise jusqu'à 3 h : le joint prévient chaque membre, un perso son titulaire, s'il a des opérations à ranger selon les comptes de l'écran, `private.budget_a_ranger_de` ; clé `<personne>:<jour du soir>`, le jour commençant à 21 h de Paris ; l'heure calme l'abandonne) ; `budget_bank_access` (à 9 h de Paris, `private.budget_rappel_acces_banque`, sept jours avant la fin d'un accord vivant et le jour même, pour qui l'a donné, clé `<accord>:7j` ou `:0j` ; sans interrupteur, rangée sous `budget` ; la condition tombe dès l'accord renouvelé) ; `budget_month_review` (le 1er, `private.budget_rappel_point_du_mois`, dès que `private.budget_point_du` rend le mois d'avant et tant qu'il n'est pas validé, pour chaque membre, clé `<foyer>:<AAAA-MM>`) ; `budget_proposal` (déclencheur `budget_proposal_a_l_autre` à l'ouverture d'une proposition, pour l'autre place occupée, clé `<place>:<proposition>` ; la condition tombe dès la proposition close). Les déclencheurs et le crochet ne lèvent jamais : un échec de mise en file laisse un avertissement et ne défait pas l'écriture.
+
+## Le quota de l'assistant (migration 0310, plan 0.5 IA I4a)
+
+`ia_quota (portee, household_id, person_id, debut, consomme_microusd, reserve_microusd)` : une ligne d'agrégat par portée (`global_mois`, `foyer_mois`, `foyer_jour`, `personne_jour`) et par fenêtre (jour et mois de 6 h, Paris), unique `nulls not distinct`. `ia_reservation` : un pire cas réservé avant un appel payant, réglé (`reglee`) ou imputé en entier au bout de 5 minutes (`expiree`), avec la version du taux ; pas de clé étrangère vers le foyer (une réservation d'un foyer supprimé doit encore rendre la réserve globale), `person_id` mis à `null` au départ. `ia_taux_change (version, usd_par_eur, valable_depuis)` : ajout seulement. Aucun droit de table, RLS forcée ; la politique `instance_setting_read` cache désormais `ia_solde_prepaye_microusd` aux membres ; `private.ia_reserve` et `private.ia_regle` sont à `popote_api` seul, qui a `usage` sur `private` pour elles ; `private.ia_reserve_expirees` n'est qu'à pg_cron. Réglages : `assistant_actif`, `ia_paliers_coupes`, `ia_plafond_jour_microusd`, `ia_plafond_foyer_max_eur`, `ia_solde_prepaye_microusd`, `ia_seuil_jaune_pct`. Le détail : [ia.md](ia.md#le-quota-de-dépense).
+
+## La trace des appels de l'assistant (migration 0311, plan 0.5 IA I4d)
+
+`ia_appel` : une ligne par appel du routeur, des identifiants et des nombres seulement (liste de colonnes fermée, textes au motif d'un identifiant) ; `palier` est généré depuis `maillon_servi` ; `person_id` mis à `null` au départ (`private.efface_ia_appel`) et à la suppression du compte ; purgée après 90 jours (`private.ia_appel_purge`, pg_cron). Aucun droit de table, RLS forcée ; `private.ia_trace_appel` à `popote_api` seul. Vues `ia_cout_par_noeud` et `ia_repli_total` (`security_invoker`, aucun droit). Le détail : [ia.md](ia.md#la-trace-des-appels).
+
+## Les compteurs de maillon de l'assistant (migration 0312, plan 0.5 IA I4c)
+
+`ia_config_miroir` (une ligne : version et empreinte de la configuration publiée), `ia_chaine_maillon` (tâche,
+rang, maillon, niveau, variante, pire cas en µ$) et `ia_maillon_limite` (maillon ou palier, unité, fenêtre,
+plafond) : le miroir de `llm-config.yaml`, remplacé d'un coup par `private.ia_publie_les_chaines`.
+`ia_maillon_etat` (`ok`, `repos`, `epuise`, `retire`, jusqu'à quand, motif), `ia_maillon_conso` (réservé et
+consommé par maillon ou palier, unité, fenêtre et début, avec la source du dernier recalage) et
+`ia_maillon_reservation` (le pire cas réservé, imputé en entier après 3 minutes par `private.ia_maillon_expire`,
+pg_cron). Aucune colonne de personne ni de foyer. Aucun droit de table, RLS forcée ; `ia_publie_les_chaines`,
+`ia_maillon_reserve`, `ia_maillon_regle`, `ia_maillon_recale` et `ia_maillon_marque` à `popote_api` seul. Le
+détail : [ia.md](ia.md#les-compteurs-de-maillon).
+
+## Le routeur de l'assistant (migration 0313, plan 0.5 IA I17b)
+
+Aucune table. `private.ia_route_etat(maillons, lignes)` lit en une fois l'état et la marge de chaque maillon,
+la fin de son jour, l'heure de la base, les paliers et maillons coupés (`ia_paliers_coupes`, refusé s'il est
+illisible) et celles des lignes datées demandées qui sont posées à une date passée.
+`private.ia_maillon_retablit(maillon)` remet à `ok` un maillon dont le repos ou l'épuisement est échu ;
+`private.ia_solde_nul()` met le solde prépayé à zéro sur un `402`. Les trois à `popote_api` seul. Le détail :
+[ia.md](ia.md#le-routeur).
+
+## Le cache de résultats de l'assistant (migration 0314, plan 0.5 IA I17c)
+
+`ia_cache_resultat (household_id, cle, person_id, tache, maillon, mode, resultat, empreinte, cree_le,
+valide_le, expire_le)` : une lecture déterministe rendue par le modèle, par foyer et par clé SHA-256 (jamais
+l'entrée : ni page, ni image, ni texte) ; 10 minutes, 30 jours une fois validée (au nom de qui valide, et
+seulement si `empreinte` est celle de la lecture vue). Clés étrangères
+vers le foyer et la personne en cascade ; `private.efface_ia_cache(personne)` pour le départ ;
+`private.ia_cache_purge()` chaque heure (pg_cron). Aucun droit de table, RLS forcée ; `private.ia_cache_lit`,
+`ia_cache_garde` et `ia_cache_valide` à `popote_api` seul, qui vérifient l'appartenance au foyer. Le détail :
+[ia.md](ia.md#le-cache-de-résultats).
+
+## Le réglage de modèle de l'assistant (migration 0315, plan 0.5 IA I17d)
+
+`ia_reglage_modele (household_id, preset, premiers, modifie_par, modifie_le)` : le préréglage du foyer
+(`econome`, `equilibre`, `qualite`) et, tâche par tâche, le premier maillon choisi (`premiers`, un objet
+`{tâche: maillon}`, 64 tâches au plus). `ia_reglage_journal (household_id, person_id, avant, apres, cree_le)` :
+une ligne par changement. Clés étrangères vers le foyer en cascade, vers la personne à null. Aucun droit de
+table, RLS forcée. `public.ia_reglage_du_foyer()`, `ia_choisis_le_prereglage(preset)` et
+`ia_choisis_le_premier(tâche, maillon)` à `authenticated`, mais sous la connexion de l'API seulement ;
+`private.ia_reglage_lit(foyer, personne)` à `popote_api` (le routeur). Le détail :
+[ia.md](ia.md#le-réglage-de-modèle-par-tâche).
+
+## Les alertes de l'assistant (migration 0316, plan 0.5 IA I17g)
+
+`ia_alerte (id, type, maillon, tache, depuis, resolue_le)` : une alerte, ouverte tant que `resolue_le` est
+null ; une seule ouverte par type et par objet (`ia_alerte_ouverte`). Ni personne ni foyer. Aucun droit de
+table, RLS forcée. `private.ia_alerte_leve` et `private.ia_surveille` à `popote_api` (le routeur) ;
+`private.ia_recharge` et `private.ia_remet_le_maillon` au seul compte administrateur. Index
+`ia_appel_tache` sur `ia_appel (tache, cree_le desc)` pour les 20 derniers appels d'une tâche. Le détail :
+[ia.md](ia.md#les-alertes).
+
+## L'état de l'assistant (migration 0317, plan 0.5 IA I2a)
+
+Le checkpointer de LangGraph : `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
+la forme exacte d'`AsyncPostgresSaver` (versions 0 à 9 inscrites, `setup()` jamais appelé ;
+`tests/integration/ia/test_ddl_checkpointer.py` détecte une dérive). Ni personne ni foyer : `thread_id` vaut
+`<fil>.<génération>`. RLS forcée, droits et politique à `popote_api` seul (`checkpoint_migrations` en lecture).
+
+`ia_fil (id, person_id, household_id, etat, jeton, bail_jusqu_a, generation, dernier_point_complet,
+dernier_point_generation, cree_le, derniere_activite, expire_a)` : un fil de conversation (`libre`, `en_cours`,
+`attente_validation`, `conclusion_due`), tenu par un bail de 90 secondes et un jeton ; il expire 30 jours après
+sa dernière activité. `ia_tour (fil_id, id, person_id, empreinte, etat, issue, reponse, texte, repris, cree_le,
+fini_le)` : un tour, clé d'idempotence `turn_id` ; un seul en cours par fil. `ia_bloc (id, fil_id, person_id,
+version, genre, etat, charge, valide_possible, a_recomposer, resultat, jour_bloc, expire_a, cree_le,
+modifie_le)` : une proposition à valider ; une seule en attente par fil, échue à minuit de Paris. Clés
+étrangères vers le profil et le foyer en cascade, tours et blocs suivent leur fil. RLS forcée ; `select` par
+colonnes à `authenticated` sur ses lignes (ni `jeton` ni `bail_jusqu_a`), aucune écriture directe. Les
+fonctions de `private` `ia_cree_le_fil`, `ia_ouvre_tour`, `ia_renouvelle_le_bail`, `ia_cree_le_bloc`,
+`ia_modifie_le_bloc`, `ia_prend_la_conclusion`, `ia_ferme_le_tour` et `ia_expire_les_blocs` à `popote_api`
+seul. Le détail : [ia.md](ia.md#létat-en-base).
+
+## L'effacement de l'assistant (migration 0318, plan 0.5 IA I2b)
+
+`ia_effacement (fil_id, efface_le)` : le journal des fils effacés au départ d'une personne, gardé 35 jours pour
+les effacer de nouveau après une restauration (`private.ia_reefface()`). RLS forcée, aucun droit. Le
+déclencheur `user_profile_efface_l_ia` (`before delete`) appelle `private.efface_l_ia_de`, le répartiteur de
+l'effacement de l'assistant. `private.ia_purge()` (cron `ia-purge`, 03:41 UTC) purge les fils échus, les points
+de contrôle orphelins, les blocs à 7 jours, le message des tours à 2 jours et le journal. Toutes ces fonctions,
+à personne. Le détail : [ia.md](ia.md#leffacement-et-la-purge).
 
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 

@@ -57,6 +57,15 @@ def retards(nombres: Mapping[str, int], reveil_sain: bool) -> list[str]:
     return alertes
 
 
+def appelle_la_passe(adresse: str, secret: str, instant: int, transmet: Transmission) -> tuple[int, bytes]:
+    """`POST /internal/budget/readings` signée, avec le corps exact de `pg_net`."""
+    en_tetes = {
+        signature.EN_TETE: signature.signe(secret.encode(), "POST", CHEMIN.encode(), CORPS, instant),
+        "Content-Type": "application/json",
+    }
+    return transmet(adresse.rstrip("/") + CHEMIN, en_tetes, CORPS)
+
+
 def main(
     argv: Sequence[str], environ: Mapping[str, str], instant: int, transmet: Transmission = envoie
 ) -> int:
@@ -72,11 +81,7 @@ def main(
             file=sys.stderr,
         )
         return 2
-    en_tetes = {
-        signature.EN_TETE: signature.signe(secret.encode(), "POST", CHEMIN.encode(), CORPS, instant),
-        "Content-Type": "application/json",
-    }
-    statut, corps = transmet(argv[0].rstrip("/") + CHEMIN, en_tetes, CORPS)
+    statut, corps = appelle_la_passe(argv[0], secret, instant, transmet)
     lu = lit_le_bilan(corps) if statut == 200 else None
     if lu is None:
         print(f"Réponse inattendue (statut {statut}).", file=sys.stderr)

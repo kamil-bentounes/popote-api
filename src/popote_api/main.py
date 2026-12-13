@@ -26,6 +26,7 @@ from popote_api.api import (
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia.llm_config import load_llm_config
+from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -140,6 +141,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     )
     app.state.settings = settings
     app.state.llm_config = llm_config
+    app.state.catalogue = load_catalogue()
     app.state.base = base
     app.state.empreintes = empreintes
     app.state.debit = Debit(horloge)
