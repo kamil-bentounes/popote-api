@@ -1,8 +1,9 @@
-"""Les lectures « de soi » (`/me`, `/me/today`, `/me/week`) avec une session : leurs 200 et 304, en local.
+"""Les lectures « de soi » (`/me`, `/me/today`, `/me/goals`, `/me/week`…) avec une session : 200 et 304.
 
-`test_schemathesis.py` n'atteint que leur `401` (pas de cookie, pas de base). Ici la fabrique pose une
-vraie session ; la requête passe par httpx, dans la boucle du test (le pool de la base y reste),
-et Schemathesis valide la réponse contre le contrat : statut documenté, type de contenu, schéma, en-têtes.
+Sur la base locale. `test_schemathesis.py` n'atteint que leur `401` (pas de cookie, pas de base). Ici la
+fabrique pose une vraie session ; la requête passe par httpx, dans la boucle du test (le pool de la base y
+reste), et Schemathesis valide la réponse contre le contrat : statut documenté, type de contenu, schéma,
+en-têtes.
 """
 
 import pytest
@@ -29,6 +30,7 @@ CONTROLES = [
     [
         "/api/v1/me",
         "/api/v1/me/today",
+        "/api/v1/me/goals",
         "/api/v1/me/week",
         "/api/v1/me/fridge",
         "/api/v1/me/placement-settings",

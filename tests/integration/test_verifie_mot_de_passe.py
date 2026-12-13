@@ -432,6 +432,7 @@ def mediane(
     return statistics.median(durees)
 
 
+@pytest.mark.serie("compare des durées")
 def test_un_compte_inconnu_coute_le_meme_temps_qu_un_mauvais_mot_de_passe(
     cx_api: psycopg.Connection[Ligne], comptes: Comptes
 ) -> None:
@@ -441,6 +442,7 @@ def test_un_compte_inconnu_coute_le_meme_temps_qu_un_mauvais_mot_de_passe(
     assert RAPPORT_MIN <= inconnu / reference <= RAPPORT_MAX, (inconnu, reference)
 
 
+@pytest.mark.serie("compare des durées")
 @pytest.mark.parametrize(
     "nom",
     [
@@ -464,6 +466,7 @@ def test_un_refus_coute_le_meme_temps_qu_un_mauvais_mot_de_passe(
     assert RAPPORT_MIN <= mediane(cx_api, refuse) / reference <= RAPPORT_MAX
 
 
+@pytest.mark.serie("compare des durées")
 def test_un_prefixe_2b_et_un_mot_de_passe_trop_long_coutent_le_meme_temps(
     cx_api: psycopg.Connection[Ligne], comptes: Comptes
 ) -> None:
@@ -475,6 +478,7 @@ def test_un_prefixe_2b_et_un_mot_de_passe_trop_long_coutent_le_meme_temps(
         assert RAPPORT_MIN <= mediane(cx_api, connu, mot_de_passe) / reference <= RAPPORT_MAX
 
 
+@pytest.mark.serie("compare des durées")
 def test_un_doublon_d_adresse_coute_le_meme_temps_qu_un_mauvais_mot_de_passe(
     cx_api: psycopg.Connection[Ligne], comptes: Comptes
 ) -> None:

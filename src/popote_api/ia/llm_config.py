@@ -9,7 +9,7 @@ import hashlib
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import (
@@ -31,6 +31,41 @@ CONFIG_PATH = Path(__file__).with_name("llm-config.yaml")
 # Les modèles qu'Anthropic classe « Covered » : leurs conditions excluent notre usage.
 COVERED_MODEL_MARKERS = ("fable", "mythos")
 FREE_GEMINI_CLASSES = frozenset({"D0", "D1"})
+
+# Les 30 voix préconstruites de Gemini (aistudio.google.com/docs/speech-generation, relevé le 12/12/2026) :
+# une liste fermée : aucune voix dessinée ni répliquée d'une personne (`voice_…`, `voicekey_…`) ne parle.
+PrebuiltVoice = Literal[
+    "Zephyr",
+    "Puck",
+    "Charon",
+    "Kore",
+    "Fenrir",
+    "Leda",
+    "Orus",
+    "Aoede",
+    "Callirrhoe",
+    "Autonoe",
+    "Enceladus",
+    "Iapetus",
+    "Umbriel",
+    "Algieba",
+    "Despina",
+    "Erinome",
+    "Algenib",
+    "Rasalgethi",
+    "Laomedeia",
+    "Achernar",
+    "Alnilam",
+    "Schedar",
+    "Gacrux",
+    "Pulcherrima",
+    "Achird",
+    "Zubenelgenubi",
+    "Vindemiatrix",
+    "Sadachbia",
+    "Sadaltager",
+    "Sulafat",
+]
 
 
 class DataClass(StrEnum):
@@ -228,6 +263,8 @@ class ChainEntry(_Closed):
     group: Name | None = None
     # Appelé en lot (API Batch) : personne n'attend la réponse, le prix est moitié moindre.
     batch: bool = False
+    # Pour un maillon qui parle : la voix retenue à l'écoute à l'aveugle (0.6, J3).
+    voice: PrebuiltVoice | None = None
     admission: Admission | None = None
 
 
@@ -426,6 +463,11 @@ class LlmConfig(_Closed):
             and (task.required_capabilities | required) & MEDIA_CAPABILITIES
         ):
             errors.append(f"{link} : le palier gratuit ne reçoit ni image ni son")
+        if Capability.VOICE not in required and entry.voice is not None:
+            errors.append(f"{link} ne parle pas, la voix est de trop")
+        # Jamais la voix par défaut du fournisseur : les deux téléphones entendraient peut-être deux voix.
+        if Capability.VOICE in required and entry.voice is None and entry.admission is not None:
+            errors.append(f"{link} exige une voix écrite")
         thinking = entry.thinking or task.thinking
         if model.thinking_levels:
             # Jamais le défaut du fournisseur : il change d'un modèle à l'autre et coûte cher.
@@ -495,8 +537,11 @@ class LlmConfig(_Closed):
         return errors
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Le chargeur sûr, qui refuse une clé écrite deux fois au lieu de garder la dernière en silence."""
+class _UniqueKeyLoader(yaml.CSafeLoader):
+    """Le chargeur sûr, qui refuse une clé écrite deux fois au lieu de garder la dernière en silence.
+
+    Celui de libyaml : chaque application construite relit ce fichier, et chaque test HTTP en construit une.
+    """
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         seen = set()
@@ -510,7 +555,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 def load_llm_config(path: Path | None = None) -> LlmConfig:
     with (path or CONFIG_PATH).open(encoding="utf-8") as file:
-        content = yaml.load(file, Loader=_UniqueKeyLoader)  # noqa: S506 : un SafeLoader
+        content = yaml.load(file, Loader=_UniqueKeyLoader)  # noqa: S506 : un CSafeLoader
     return LlmConfig.model_validate(content)
 
 

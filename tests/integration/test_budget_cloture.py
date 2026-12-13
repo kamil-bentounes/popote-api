@@ -108,7 +108,9 @@ def test_l_ouverture_du_mois_suivant_clot_le_precedent(duo: Foyers) -> None:
     ouvre(duo, JANVIER, LE_1ER_JANVIER)
     assert coussin(duo) == [("2026-12-01", "rounding", 60)]
     assert duo.admin.execute(
-        "select month::text, closed_at is not null from public.budget_month order by month"
+        "select month::text, closed_at is not null from public.budget_month"
+        " where household_id = %s order by month",
+        (duo.a,),
     ).fetchall() == [("2026-12-01", True), ("2027-01-01", False)]
 
 
@@ -210,7 +212,7 @@ def test_closed_at_ne_s_ecrit_qu_une_fois(duo: Foyers) -> None:
     decembre_prepare(duo)
     cloture(duo, DECEMBRE, LE_1ER_JANVIER)
     with pytest.raises(errors.CheckViolation, match="mois_clos_fige"), comme(duo.admin, None) as curseur:
-        curseur.execute("update public.budget_month set closed_at = now()")
+        curseur.execute("update public.budget_month set closed_at = now() where household_id = %s", (duo.a,))
 
 
 def test_le_foyer_lit_son_coussin_et_rien_d_un_autre_et_ne_l_ecrit_pas(duo: Foyers, fabrique: Any) -> None:

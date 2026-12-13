@@ -10,7 +10,15 @@ from _commun import RELAIS, appeler, reglages
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from popote_api import limites
-from popote_api.limites import PHOTO_BODY_MAX_BYTES, TAILLE_MAX_OCTETS, Delai, SansCache, TailleMax, TypeJson
+from popote_api.limites import (
+    IMAGE_BODY_MAX_BYTES,
+    PHOTO_BODY_MAX_BYTES,
+    TAILLE_MAX_OCTETS,
+    Delai,
+    SansCache,
+    TailleMax,
+    TypeJson,
+)
 from popote_api.main import create_app
 
 JSON = {"Content-Type": "application/json"}
@@ -345,6 +353,76 @@ async def test_a_wav_is_refused_outside_the_dictation_path(path: str) -> None:
 async def test_the_dictation_path_keeps_one_mebibyte() -> None:
     r = await client(TailleMax(lit_tout)).post(DICTATION, content=b"x" * (TAILLE_MAX_OCTETS + 1), headers=WAV)
     assert (r.status_code, r.json()["code"]) == (413, "corps_trop_gros")
+
+
+IMAGE_PATH = "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/image"
+IMAGE_NEAR_MISSES = [
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/words",
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/image/",
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/imagex",
+    "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/x/image",
+    "/api/v1/me/bug-reports/../image",
+    "/api/v1/me/bug-reports/image",
+]
+
+
+@pytest.mark.parametrize("type_media", ["image/jpeg", "image/png", "IMAGE/PNG"])
+async def test_the_image_of_a_bug_report_is_put_as_a_jpeg_or_png(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(IMAGE_PATH, content=b"x", headers={"Content-Type": type_media})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "type_media",
+    [
+        "text/plain",
+        "image/gif",
+        "image/webp",
+        "image/svg+xml",
+        "image/png; charset=utf-8",
+        "application/json",
+    ],
+)
+async def test_the_image_of_a_bug_report_refuses_any_other_type(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).put(IMAGE_PATH, content=b"x", headers={"Content-Type": type_media})
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("methode", ["POST", "PATCH"])
+async def test_an_image_type_is_for_the_put_of_the_image_only(methode: str) -> None:
+    r = await client(TypeJson(lit_tout)).request(
+        methode, IMAGE_PATH, content=b"x", headers={"Content-Type": "image/png"}
+    )
+    assert r.status_code == 415
+
+
+@pytest.mark.parametrize("path", IMAGE_NEAR_MISSES)
+async def test_an_image_type_is_refused_beside_the_image_path(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers={"Content-Type": "image/png"})
+    put = await client(TypeJson(lit_tout)).put(path, content=b"x", headers={"Content-Type": "image/png"})
+    assert (r.status_code, put.status_code) == (415, 415)
+
+
+async def test_the_put_of_an_image_takes_two_mebibytes_and_a_margin() -> None:
+    app = TailleMax(lit_tout)
+    exact = await client(app).put(IMAGE_PATH, content=b"x" * IMAGE_BODY_MAX_BYTES)
+    over = await client(app).put(IMAGE_PATH, content=b"x" * (2 * 1_048_576 + 65 * 1024))
+    stream = await client(app).put(IMAGE_PATH, content=flux(b"x" * IMAGE_BODY_MAX_BYTES, b"x"))
+    assert (exact.status_code, exact.json()) == (200, {"octets": IMAGE_BODY_MAX_BYTES})
+    assert (over.status_code, over.json()["detail"]) == (413, "Le corps dépasse 2 Mio.")
+    assert stream.status_code == 413
+
+
+@pytest.mark.parametrize("methode", ["POST", "PATCH"])
+async def test_the_image_path_keeps_one_mebibyte_for_any_other_method(methode: str) -> None:
+    r = await client(TailleMax(lit_tout)).request(methode, IMAGE_PATH, content=b"x" * (TAILLE_MAX_OCTETS + 1))
+    assert r.status_code == 413
+
+
+@pytest.mark.parametrize("path", IMAGE_NEAR_MISSES)
+async def test_beside_the_image_path_a_put_keeps_one_mebibyte(path: str) -> None:
+    r = await client(TailleMax(lit_tout)).put(path, content=b"x" * (TAILLE_MAX_OCTETS + 1))
+    assert r.status_code == 413
 
 
 # --- Délai ----------------------------------------------------------------------------------------

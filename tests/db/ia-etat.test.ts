@@ -149,6 +149,16 @@ afterAll(async () => {
   await admin.end()
 })
 
+// Les lectures de l'assistant (0320) sont `security invoker` : leurs gardes d'argument s'exécutent sous la session de la
+// personne. Elles ne lisent aucune donnée (un libellé fermé, un jour borné) ; toute autre fonction ouverte est une fuite.
+// Les gardes des lectures de l'assistant (0320, 0321), exécutées sous la session de la personne.
+const GARDES_DES_LECTURES = [
+  'private.ia_jour_lisible(date)',
+  'private.ia_lieu_lisible(text)',
+  'private.ia_nom_du_repas(text)',
+  'private.ia_recherche_lisible(text)',
+]
+
 describe('les droits', () => {
   it('les points de contrôle ne sont qu’à `popote_api`, sous une RLS forcée', async () => {
     for (const table of ['checkpoint_migrations', ...POINTS]) {
@@ -228,11 +238,7 @@ describe('les droits', () => {
     }
   })
 
-  it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`', async () => {
-    // Sauf les gardes des lectures de la personne (0320, 0321) : `security invoker`, elles ne lisent aucune table et
-    // les `public.ia_lit_*` de `authenticated` les appellent.
-    const gardes = ['private.ia_jour_lisible(date)', 'private.ia_lieu_lisible(text)', 'private.ia_nom_du_repas(text)',
-      'private.ia_recherche_lisible(text)']
+  it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`, hors gardes des lectures', async () => {
     const { rows } = await admin.query(
       `select p.oid::regprocedure::text as fonction, r.role, p.prosecdef as definer
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -242,7 +248,7 @@ describe('les droits', () => {
                or exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
                            where a.grantee = 0))
         order by 1, 2`)
-    expect(rows).toEqual(gardes.map(fonction => ({ fonction, role: 'authenticated', definer: false })))
+    expect(rows).toEqual(GARDES_DES_LECTURES.map(fonction => ({ fonction, role: 'authenticated', definer: false })))
   })
 
   it('`checkpoint_migrations` porte les versions 0 à 9 de LangGraph', async () => {

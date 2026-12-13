@@ -32,7 +32,7 @@ afterAll(async () => {
 const AUJOURDHUI = '2027-03-10'
 const DEMAIN = '2027-03-11'
 const SOIR = '2027-03-10T19:30:00+01:00'
-const ECHUE = '2027-03-10T08:00:00+01:00'
+const ECHUE = '2027-03-09T08:00:00+01:00'
 const LASAGNES = 'Lasagnes aux légumes'
 const CHILI = 'Chili con carne'
 
@@ -60,7 +60,7 @@ async function part(membre: Actor, p: Part = {}) {
   return data!.id as string
 }
 
-/** Une part décongelée, échue à 8 h ce matin : la chose « Jeter ». */
+/** Une part décongelée, échue hier à 8 h : la chose « Jeter », pour l'ancienne fonction comme pour `due_on`. */
 const aJeter = (membre: Actor, p: Part = {}) => part(membre, p)
 /** Une part au congélateur : `take_out` la sort. */
 const auCongelateur = (membre: Actor, p: Part = {}) =>
@@ -93,7 +93,7 @@ async function valide<T>(c: pg.Client, travail: () => Promise<T>): Promise<T> {
   }
 }
 
-type Chose = { kind: string; portion_ids: string[]; thawed_on?: string }
+type Chose = { kind: string; portion_ids: string[]; due_on?: string }
 type Frigo = { state: string; portions: number; to_take_out: number; to_discard: number }
 type Morceau = { chore: Chose | null; worlds: { fridge: Frigo } }
 type Reglement = {
@@ -226,18 +226,18 @@ describe('Jeté', () => {
     expect((await partDe(chezLeVoisin)).state).toBe('decongelee')
   })
 
-  it('la chose suivante : la part à jeter passe devant une part à sortir, même plus ancienne', async () => {
+  it('la chose suivante : la part à jeter passe devant une part à sortir', async () => {
     const { sam } = await foyer('jete-suivante')
-    const lasagnes = await aJeter(sam, { expiresAt: '2027-03-10T18:00:00+01:00' })
-    const chili = await aJeter(sam, { label: CHILI, expiresAt: '2027-03-10T19:00:00+01:00' })
-    // À sortir pour le déjeuner d'aujourd'hui, passé : l'échéance la plus ancienne des trois.
+    const lasagnes = await aJeter(sam, { expiresAt: '2027-03-09T18:00:00+01:00' })
+    const chili = await aJeter(sam, { label: CHILI, expiresAt: '2027-03-09T19:00:00+01:00' })
+    // À sortir pour le déjeuner de demain : une sortie due passe après toute part à jeter.
     const curry = await auCongelateur(sam, { label: 'Curry de pois chiches' })
-    await prevu(sam, curry, AUJOURDHUI, 'dejeuner')
+    await prevu(sam, curry, DEMAIN, 'dejeuner')
 
     const premiere = await regle(sam, 'discard_thawed', [lasagnes])
     const seconde = await regle(sam, 'discard_thawed', [chili])
 
-    expect(premiere.today!.chore).toMatchObject({ kind: 'discard_thawed', portion_ids: [chili] })
+    expect(premiere.today!.chore).toMatchObject({ kind: 'discard', portion_ids: [chili] })
     expect(seconde.today!.chore).toMatchObject({ kind: 'take_out', portion_ids: [curry] })
   })
 
@@ -322,24 +322,22 @@ describe('annuler un « Jeté »', () => {
       const r = await annule(sam, resolution, plus(SOIR, 10))
 
       expect(r).toMatchObject({ status: 'ok', replay: false, restored: 1, outcome: 'done' })
-      expect(r.today!.chore).toMatchObject({ kind: 'discard_thawed', portion_ids: [lasagnes] })
+      expect(r.today!.chore).toMatchObject({ kind: 'discard', portion_ids: [lasagnes] })
       expect(r.today!.worlds.fridge).toMatchObject({ state: 'to_discard', to_discard: 1 })
       expect(await partDe(lasagnes)).toMatchObject({ state: 'decongelee', expires_at: new Date(ECHUE) })
     })
 
-  it('l’annulation n’est pas une décongélation : le jour de décongélation de la chose reste celui d’avant', async () => {
+  it('l’annulation n’est pas une décongélation : l’échéance de la chose reste celle d’avant', async () => {
     const { sam } = await foyer('annule-jete-journal')
     const lasagnes = await aJeter(sam)
     await proprietaire.query(
       `insert into public.portion_event (portion_id, household_id, kind, at)
        values ($1, $2, 'decongelee', now() - interval '3 days')`, [lasagnes, sam.householdId])
-    const { rows: [{ jour }] } = await proprietaire.query(
-      `select to_char((now() - interval '3 days') at time zone 'Europe/Paris', 'YYYY-MM-DD') as jour`)
     const resolution = await jete(sam, [lasagnes])
 
     const r = await annule(sam, resolution)
 
-    expect(r.today!.chore).toMatchObject({ kind: 'discard_thawed', thawed_on: jour })
+    expect(r.today!.chore).toMatchObject({ kind: 'discard', due_on: AUJOURDHUI })
     const { rows } = await proprietaire.query(
       'select kind from public.portion_event where portion_id = $1 order by at desc, kind limit 1', [lasagnes])
     expect(rows).toEqual([{ kind: 'remise' }])
@@ -469,7 +467,8 @@ describe('les courses', () => {
 
   it('Léa mange la part pendant que Sam la jette : Sam l’attend, relit, et ne jette pas une part mangée', async () => {
     const { sam, lea } = await foyer('course-mange')
-    const lasagnes = await aJeter(sam)
+    // Échue ce matin pour l'ancienne fonction, encore bonne aujourd'hui au jour près : Léa peut la manger.
+    const lasagnes = await aJeter(sam, { expiresAt: '2027-03-10T08:00:00+01:00' })
     await prevu(lea, lasagnes, AUJOURDHUI, 'diner')
 
     await commeLeClient(seconde, lea)

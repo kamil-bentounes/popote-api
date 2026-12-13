@@ -100,13 +100,17 @@ class Plat(BaseModel):
 def configuration(
     reduits: Mapping[str, set[str]] | None = None, retouche: dict[str, Any] | None = None
 ) -> LlmConfig:
-    """Le catalogue livré, chaque maillon admis (`equivalent`, sauf ceux de `reduits`), retouché au besoin."""
+    """Le catalogue livré, chaque maillon admis (`equivalent`, sauf ceux de `reduits`), retouché au besoin.
+
+    Un maillon admis qui parle a sa voix écrite, comme l'exige le catalogue."""
     donnees = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     reduits = reduits or {}
+    parlent = {nom for nom, tache in donnees["tasks"].items() if "voice" in tache["required_capabilities"]}
     donnees["chains"] = {
         tache: [
             {
                 **maillon,
+                **({"voice": "Sulafat"} if tache in parlent else {}),
                 "admission": {
                     "report": RAPPORT,
                     "level": "reduit" if maillon["link"] in reduits.get(tache, set()) else "equivalent",
