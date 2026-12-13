@@ -27,7 +27,7 @@ READ_SETTINGS_STATE: Final[LiteralString] = "select public.etat_des_reglages(%s)
     description=(
         "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et "
         "leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La "
-        "carte `popote` reste nulle tant que la limite de Popote n'existe pas. Aucune heure dans le corps : "
+        "carte `popote` lit le même compte que `GET /me/popote-usage`. Aucune heure dans le corps : "
         "l'`ETag` ne change qu'avec l'écran."
     ),
     response_model=SettingsState,

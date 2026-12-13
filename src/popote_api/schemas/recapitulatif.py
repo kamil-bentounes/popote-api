@@ -5,8 +5,13 @@ que lui : ni qu'un produit est « connu », ni de quel produit du stock il parle
 serveur rapproche les noms de « Nos produits » et du stock (`Matches`), puis `recap_of` écrit le
 récapitulatif, validé de nouveau avant d'être rendu. Rien n'est écrit : la personne corrige le récapitulatif,
 puis envoie ses lignes à `POST /stock-batches`, qui recalcule et borne tout.
+
+Une photo du frigo, d'un ticket ou d'une étiquette (S11, W18c) suit le même chemin, avec des produits seuls
+(`PhotoDraft`, puis `photo_recap_of`) : chaque ligne dit si elle est vue ou devinée, et si le stock du lieu a
+déjà ce produit ; aucune n'est cochée d'avance.
 """
 
+import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -35,6 +40,11 @@ Protein = Annotated[float, Field(ge=0, le=DISH_PROTEIN_MAX, strict=True, allow_i
 # Telle que le modèle l'a lue : `recap_of` écarte celle qui sort des bornes du récapitulatif.
 DraftQuantity = Annotated[float, Field(strict=True)]
 RecapQuantity = Annotated[float, Field(ge=RECAP_QUANTITY_MIN, le=RECAP_QUANTITY_MAX, strict=True)]
+PhotoKind = Literal["fridge", "receipt", "label"]
+Confidence = Literal["sure", "guess"]
+# Huit chiffres ou plus, même séparés d'un blanc (insécable compris), d'un point ou d'un tiret : une carte, un
+# code-barres, un numéro de fidélité, que le nom d'un produit ne porte jamais.
+LONG_NUMBER: Final = re.compile(r"\d(?:[\s.\-]?\d){7,}")
 
 
 def _one_line(value: object) -> object:
@@ -90,6 +100,28 @@ class RecapDraft(Entree):
     hors bornes. Elle n'a pas de plafond de lignes : `recap_of` coupe, et le dit."""
 
     items: list[DraftItem]
+
+
+class DraftSeen(Entree):
+    name: Label
+    quantity: DraftQuantity | None
+    unit: Unit | None
+    place: Place
+    confidence: Confidence
+
+
+def _without_numbers(items: list[DraftSeen]) -> list[DraftSeen]:
+    return [
+        item for item in items if not any(LONG_NUMBER.search(text or "") for text in (item.name, item.unit))
+    ]
+
+
+class PhotoDraft(Entree):
+    """La sortie du modèle pour une photo, refusée entière au moindre écart comme `RecapDraft`. Une ligne qui
+    porte un long numéro est retirée sans refuser le reste : le modèle a pu lire fidèlement un ticket, mais ce
+    numéro ne sort jamais du serveur, pas même vers le rapprochement."""
+
+    items: Annotated[list[DraftSeen], AfterValidator(_without_numbers)]
 
 
 @dataclass(frozen=True)
@@ -194,6 +226,28 @@ class StockRecap(Sortie):
         return self
 
 
+class PhotoRecapProduct(RecapProduct):
+    confidence: Confidence = Field(description="`sure` : vu sur la photo ; `guess` : deviné, à vérifier.")
+    already_there: bool = Field(description="Vrai : le stock de ce lieu a déjà ce produit.")
+
+
+class StockPhotoRecap(Sortie):
+    understood: bool = Field(description="Faux : rien n'est lisible sur la photo, et `items` est vide.")
+    items: list[PhotoRecapProduct] = Field(
+        max_length=RECAP_ITEMS_MAX, description="Aucune ligne n'est cochée d'avance : la personne choisit."
+    )
+    warnings: list[Literal["truncated"]] = Field(
+        description=f"`truncated` : la photo montrait plus de {RECAP_ITEMS_MAX} produits, seuls les premiers "
+        "sont gardés."
+    )
+
+    @model_validator(mode="after")
+    def _understood(self) -> Self:
+        if self.understood != bool(self.items):
+            raise ValeurRefusee("Une photo lue a des lignes ; une photo illisible n'en a pas.")
+        return self
+
+
 class AssistantLimited(ProblemDetails, Sortie):
     """`limite_assistant` dit quand Popote revient : sa limite est atteinte, la phrase n'est pas lue."""
 
@@ -209,6 +263,27 @@ def recap_of(draft: RecapDraft, matches: Matches) -> StockRecap:
         {
             "understood": bool(items),
             "items": [_line(item, matches) for item in items],
+            "warnings": ["truncated"] if len(draft.items) > RECAP_ITEMS_MAX else [],
+        },
+        context={"products": matches.products},
+    )
+
+
+def photo_recap_of(draft: PhotoDraft, matches: Matches) -> StockPhotoRecap:
+    items = draft.items[:RECAP_ITEMS_MAX]
+    return StockPhotoRecap.model_validate(
+        {
+            "understood": bool(items),
+            "items": [
+                item.model_dump()
+                | {
+                    "type": "product",
+                    "quantity": _bounded(item.quantity),
+                    "values": "known" if item.name in matches.products else "none",
+                    "already_there": (item.name, item.place) in matches.stock,
+                }
+                for item in items
+            ],
             "warnings": ["truncated"] if len(draft.items) > RECAP_ITEMS_MAX else [],
         },
         context={"products": matches.products},
