@@ -1,18 +1,26 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), et un tour de l'assistant (I9b). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), la dictée et la voix
+(socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout ce qui est dit d'un fournisseur vient de
+`llm-config.yaml`."""
 
+from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from popote_api.domain.moment import Repas
+from popote_api.errors import ProblemDetails
 from popote_api.formats import Montant
+from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
+from popote_api.ia.graphes.etat import LimitCause
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.repas import MealEntryNoted
 
 LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrogen`)."
 
@@ -111,7 +119,7 @@ class AssistantLimit(Sortie):
     mode: Literal["normal", "reduced", "rest"] = Field(
         description="`reduced` : seuls des maillons sous le niveau de la tâche peuvent répondre."
     )
-    cause: Literal["day", "month", "global", "balance", "removed", "off", "outage"] | None = Field(
+    cause: LimitCause | None = Field(
         description="Ce qui écarte le premier maillon fermé ; `null` en mode `normal`."
     )
     back_at: datetime | None = Field(
@@ -127,6 +135,33 @@ class AssistantLimit(Sortie):
         description="La fin du mois payant : le 1er du mois suivant à 6 h."
     )
     warn_below_pct: Percent | None = Field(description="Sous ce reste, l'écran prévient ; `null` : jamais.")
+
+
+class UsageToday(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du jour payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_at: datetime = Field(description="Le prochain 6 h de Paris.")
+
+
+class UsageMonth(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du mois payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_on: date = Field(description="Le 1er du mois suivant, en jour de Paris.")
+
+
+class PopoteUsage(Sortie):
+    """Le compteur de « Popote et moi » (R7) : la limite du foyer (P9) telle que l'écran la montre."""
+
+    today: UsageToday | None = Field(description="`null` : la base n'a pas pu compter.")
+    month: UsageMonth | None = Field(description="`null` : la base n'a pas pu compter.")
+    blocking: Literal["today", "month"] | None = Field(
+        description="La limite atteinte qui fait taire Popote ; `null` tant qu'un maillon répond encore, "
+        "ou quand elle se tait pour une autre raison (coupée, panne). Le plafond de toute l'instance repart "
+        "avec le mois : il se lit `month`."
+    )
+    warn_threshold: Percent | None = Field(
+        description="Sous ce reste, la jauge passe au jaune ; `null` : jamais."
+    )
 
 
 class CreatedThread(Sortie):
@@ -157,14 +192,51 @@ class ThreadMessage(Sortie):
     block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
 
 
-class PendingBlock(Sortie):
+BlockState = Literal["pending", "validated", "abandoned", "expired"]
+_BLOCK_STATES: Final[Mapping[str, BlockState]] = {
+    "attente": "pending",
+    "valide": "validated",
+    "abandonne": "abandoned",
+    "expire": "expired",
+}
+RecomposeReason = Literal[
+    "moment_change",
+    "repas_change",
+    "part_plus_disponible",
+    "aucun_plat_prevu",
+    "part_non_eligible",
+    "repas_deja_note",
+]
+
+
+class Block(Sortie):
     id: UUID
     version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
     kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
     day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
     expires_at: datetime
+    state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
     can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
+    recompose_reason: RecomposeReason | None = Field(
+        description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
+        "bloc ne se valide pas d'ici là. `null` sinon."
+    )
     content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> Self:
+        """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`)."""
+        return cls(
+            id=row["id"],
+            version=row["version"],
+            kind=row["genre"],
+            day=row["jour_bloc"],
+            expires_at=row["expire_a"],
+            state=_BLOCK_STATES[row["etat"]],
+            can_validate=row["valide_possible"],
+            recompose_reason=row["a_recomposer"],
+            content=row["charge"],
+        )
 
 
 TurnState = Literal["running", "finished", "interrupted"]
@@ -180,8 +252,58 @@ class Thread(Sortie):
     messages: list[ThreadMessage] = Field(
         description="Ceux du dernier tour complet : un tour en cours ou coupé n'y paraît pas."
     )
-    pending_block: PendingBlock | None
+    pending_block: Block | None
+    last_block: Block | None = Field(
+        description="Le dernier bloc du fil, quel que soit son état : validé, il reste lisible même si la "
+        "réponse qui le conclut n'est pas venue."
+    )
     last_turn: LastTurn | None = Field(description="`null` tant qu'aucun tour n'a commencé.")
+
+
+class BlockValidation(Entree):
+    version: int = Field(ge=1, le=2**31 - 1, description="La version que la personne a vue.")
+    action: Literal["valider", "abandonner"]
+
+
+class BlockValidated(Sortie):
+    block: Block
+    meal_entry: MealEntryNoted | None = Field(
+        description="Ce qu'un récapitulatif validé a noté, tel que `POST /me/meal-entries` le rend ; `null` "
+        "pour un bloc abandonné ou d'un autre genre. Rejoué à l'identique pour la même validation."
+    )
+
+
+class LineQuantity(Entree):
+    value: float = Field(gt=0, le=MAX_QUANTITY, allow_inf_nan=False)
+    unit: Unit
+
+
+class LineCorrection(Entree):
+    id: UUID = Field(description="La ligne du récapitulatif, telle que le bloc la donne.")
+    remove: bool = Field(default=False, description="Retire la ligne ; les autres champs sont alors ignorés.")
+    quantity: LineQuantity | None = None
+    kcal: int | None = Field(default=None, ge=0, le=MAX_KCAL)
+    protein_g: float | None = Field(default=None, ge=0, le=MAX_PROTEIN_G, allow_inf_nan=False)
+
+
+class BlockModification(Entree):
+    version: int = Field(ge=1, le=2**31 - 1, description="La version que la personne a vue.")
+    meal: Repas | None = Field(
+        default=None, description="Le repas du récapitulatif, quand il le demande ou qu'il faut le changer."
+    )
+    lines: list[LineCorrection] = Field(max_length=MAX_LINES, description="Une correction par ligne au plus.")
+
+    @model_validator(mode="after")
+    def _one_correction_per_line(self) -> "BlockModification":
+        if len({line.id for line in self.lines}) != len(self.lines):
+            raise ValueError("une ligne ne se corrige qu'une fois par modification")
+        return self
+
+
+class ProblemeDuBloc(ProblemDetails, Sortie):
+    """Un conflit sur un bloc rend le bloc tel qu'il est : l'écran le réaffiche sans relire le fil."""
+
+    block: Block | None = Field(None, description="Absent pour `bloc_introuvable`.")
 
 
 MAX_MESSAGE_LENGTH: Final = 2000
@@ -229,7 +351,63 @@ class TurnReply(Sortie):
         description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
     )
     mode: Literal["normal", "reduced", "rest"] = Field(
-        description="`reduced` : servi par un modèle plus léger ; `rest` : l'assistant se repose jusqu'à "
-        "`back_at`. Jamais une erreur."
+        description="`reduced` : servi par un modèle sous le niveau de la tâche, ce que `segments` dit "
+        "d'abord ; un modèle équivalent ne s'annonce pas. `rest` : l'assistant se repose jusqu'à `back_at`. "
+        "Jamais une erreur."
     )
-    back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")
+    back_at: datetime | None = Field(
+        description="En `rest`, quand l'assistant revient ; en `reduced`, quand le mode normal revient. "
+        "`null` sans heure connue, et en `normal`."
+    )
+    served_by: str | None = Field(
+        description="En `reduced`, le fournisseur et le modèle qui ont répondu, à montrer tels quels ; "
+        "`null` sinon."
+    )
+    reduced_reason: LimitCause | None = Field(
+        description="En `reduced`, ce qui écarte les modèles du niveau de la tâche (la `cause` de "
+        "`GET /assistant/limite`) ; `null` sinon, ou quand rien ne les écarte."
+    )
+    remaining_today: int | None = Field(
+        ge=0,
+        description="En `reduced`, les réponses que le modèle servi peut encore donner avant la fin de son "
+        "jour chez le fournisseur ; `null` sinon, ou quand aucun compteur d'un jour ne le borne.",
+    )
+
+
+class TranscriptionUsage(Sortie):
+    audio_seconds: float = Field(description="La durée du son, calculée des octets reçus.")
+
+
+class Transcription(Sortie):
+    """Le texte dit ; rien du son n'est gardé, ni sur disque ni dans le journal."""
+
+    text: str = Field(description="Ce que la personne a dit, à relire avant de l'envoyer.")
+    usage: TranscriptionUsage
+
+
+class VoiceRequest(Entree):
+    thread_id: UUID = Field(description="Le fil du tour.")
+    turn_id: UUID = Field(description="Le tour fini dont la réponse est dite.")
+
+
+class DictationResting(ProblemDetails, Sortie):
+    """`popote_au_repos` dit quand Popote revient."""
+
+    back_at: datetime | None = Field(
+        None, description="Pour `popote_au_repos` seulement : quand Popote revient."
+    )
+
+
+class LabelReading(Sortie):
+    """Ce que l'étiquette dit, à la forme de `POST /foods` (sans `id` ni `source`, que le client pose) : rien
+    n'est appris avant que la personne relise et envoie. Une valeur que l'étiquette ne donne pas, ou pas
+    lisiblement, est nulle : la personne la dit."""
+
+    name: str | None = Field(description="Le produit tel qu'imprimé, gardé comme une donnée.")
+    basis: Base = Field(
+        description="La colonne lue : pour 100 g, ou pour une portion de `portion_g` grammes."
+    )
+    portion_g: float | None = Field(description="Le poids d'une portion, en grammes, s'il est imprimé.")
+    unit: str | None = Field(description="Ce qui pèse `portion_g` (`pot`, `barre`) ; jamais sans lui.")
+    kcal: float | None = Field(description="Dans la colonne `basis`, au dixième.")
+    protein_g: float | None = Field(description="Dans la colonne `basis`, au dixième.")

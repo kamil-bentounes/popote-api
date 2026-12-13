@@ -58,6 +58,7 @@ from popote_api.api import (
     placement,
     plans,
     plats,
+    popote_usage,
     preferences,
     produits,
     push_abonnements,
@@ -77,6 +78,7 @@ from popote_api.api import (
     shopping_lines,
     shopping_list,
     signalements,
+    thread_blocks,
     threads,
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
@@ -185,8 +187,12 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_des_cles,
     cles.routeur_de_gestion,
     assistant.router,
+    assistant.voice_router,
+    assistant.reading_router,
+    popote_usage.router,
     threads.router,
     threads.turn_router,
+    thread_blocks.router,
     food_references.router,
 )
 

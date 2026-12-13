@@ -120,6 +120,12 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   `acces_refuse` ; `408`, `5xx`, délai et coupure → `transitoire` ; autre `4xx` → `requete` ; question
   bloquée ou arrêt de sécurité → `refus` ; appel d'outil mal formé → `sortie_invalide`.
 - **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
+- **La dictée** : en français (`audioTranscriptionConfig.language_codes` `fr-FR`), avec le vocabulaire du
+  foyer en `custom_vocabulary` ; Groq et Cloudflare n'en prennent pas.
+- **La voix** (`speak`) : `response_modalities` `AUDIO`, la voix écrite dans la chaîne (`speech_config`),
+  jamais une autre ; seul `audio/L16` à 24 kHz est accepté, tout autre format est `sortie_invalide`. Arrêtée
+  par `MAX_TOKENS`, la phrase est coupée (`voix_coupee`) ; chaque morceau part dès qu'il arrive. Groq et
+  Cloudflare n'ont aucune voix : un appel lève, la configuration ne leur en donne pas.
 
 ## L'adaptateur Groq
 
@@ -330,6 +336,11 @@ un appel, sans réserver ni rien écrire.
   le foyer de la personne connectée. Aucune ne lève : une panne rend « indisponible » (`rest`), jamais
   « disponible », avec un avertissement qui ne porte que le code d'erreur.
 - **La route** : la même réponse pour les deux membres du foyer, `ETag` et `304`, `403 aucun_foyer` sans foyer.
+- **Le compteur de « Popote et moi »** (`GET /me/popote-usage`, R7) : la même lecture, à la forme de l'écran.
+  `today` et `month` portent le reste en pourcentages et leur retour (l'instant du prochain 6 h ; le 1er, en jour
+  de Paris), nuls si la base n'a pas pu compter. `blocking` dit la limite atteinte qui fait taire Popote, en
+  `rest` seulement : `day` se lit `today`, `month` et `global` se lisent `month` (le plafond global repart avec
+  le mois) ; nul sinon, y compris en `reduced` (un maillon plus léger répond) ou pour une autre cause.
 - **Le pré-contrôle** : avant un tour (`POST /threads/{id}/messages`), P9 en `rest` rend `429 limite_assistant`
   avec `Retry-After` (les secondes jusqu'à `back_at`, à l'horloge de la base), `cause` et `back_at`, ou
   `503 assistant_indisponible` sans heure connue ; aucun tour n'est ouvert. Rejouer un tour gardé pendant un
@@ -359,7 +370,19 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **Les blocs** : `ia_cree_le_bloc` remplace le bloc en attente (l'ancien est `abandonne`) ;
   `ia_modifie_le_bloc` en fait la version suivante, la version servant de contrôle de concurrence
   (`bloc_version_perimee`) ; un bloc échoit à minuit de son jour (`bloc_expire`, `ia_expire_les_blocs` par
-  lots de 200 fils, en sautant les fils tenus). Aucune fonction d'ici ne valide un bloc.
+  lots de 200 fils, en sautant les fils tenus).
+- **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
+  session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
+  `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
+  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
+  changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
+  rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
+  recomposé (l'abandon reste possible). Refus rendus avec le bloc : `bloc_version_perimee`, `bloc_expire`,
+  `bloc_deja_traite` (aussi quand une autre saisie a pris son identifiant), `bloc_incomplet` ; `bloc_introuvable`
+  sans lui. Un fil libre ou en attente de validation
+  passe `conclusion_due` (30 secondes) : l'API prend la conclusion et reprend le graphe ; un tour en cours
+  conclut lui-même.
 - **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
   bloc. Un fil d'une autre personne, d'un autre foyer ou échu est introuvable.
 
@@ -417,12 +440,77 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   l'aiguillage est tombé.
 - **Les messages** : `conclure_tour` ajoute le texte repris d'un tour mort, la demande et la réponse, datés du
   début du tour, au format que relit `GET /threads/{id}` ; l'état n'en garde que les 12 derniers.
-- **Les sous-graphes** (`naviguer`, `repondre`) sont compilés avec `checkpointer=False` : ils
+- **Le résumé du fil** (I11c, `prompts/resume/fil.v1.md`) : les messages sortis de la fenêtre passent dans
+  `earlier`, que le modèle lit encore, avant la fenêtre ; le début de la conversation ne bouge pas d'un tour
+  à l'autre, et le cache des fournisseurs le garde. Quand le résumé, `earlier` et la fenêtre passent 6 000
+  jetons (3 octets par jeton), le tour suivant replie les plus anciens de `earlier`, 2 000 jetons au plus,
+  dans `summary` (tâche `resumer`), en parallèle du contexte et de l'aiguillage, sous le délai de
+  l'aiguillage : le tour n'en dure pas plus. Ce qui part est délimité (`moi`, `systeme`, l'ancien résumé en
+  `resume`), masqué et passé au pare-feu. Le résumé est une donnée non fiable : ses marqueurs deviennent « un
+  membre du foyer », et un résumé qui porte un identifiant, une adresse ou un prénom est écarté (le journal
+  n'en dit que le genre). Une panne, un refus ou un délai dépassé laissent `earlier` tel quel, essayé au tour
+  suivant ; `earlier` garde 24 messages au plus. Le résumé vit dans l'état du fil et expire avec lui.
+- **L'attente d'une validation** (I13c) : une branche qui propose un bloc le pose dans `pending_block` ;
+  `conclure_tour` met sa référence au message de l'assistant, puis `valider` s'arrête (`interrupt`). Le tour
+  est fini pour la base (`ia_ferme_le_tour` passe le fil `attente_validation`) : l'arrêt est dans le graphe
+  parent, pas dans la branche. La reprise (`Command(resume={"action", "block_id"})`, après que
+  `ia_valide_le_bloc` a écrit) relit `ia_bloc.resultat` (`enregistrer_effet`) et le dit par un gabarit
+  (`conclure_effet`, sans modèle) ; une reprise qui parle d'un autre bloc, ou un bloc validé sans résultat,
+  est une panne. Un nouveau message pendant l'attente joue un tour neuf ; le bloc reste à valider en base.
+- **Les sous-graphes** (`naviguer`, `repondre`, `noter_repas`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
   filtré.
 - **Les segments** (`ia/segments.py`) : un texte en flux devient des segments `txt` et `gras` ; `**` ouvre et
   ferme le gras, même coupé entre deux morceaux.
+
+## Le graphe `noter_repas`
+
+`ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
+repas avant la validation.
+
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v1.md`) : le repas que la phrase
+  nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
+  en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
+  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc.
+- **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
+  celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
+  prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
+  (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
+  son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
+  `a_preciser` et pose sa question.
+- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
+  Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
+  la ligne `a_preciser`.
+- **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
+  serveur ; `private.ia_cree_le_bloc` (par `base.connexion()`, avec le jeton du tour) remplace le bloc qui
+  attendait. Un jeton périmé n'écrit rien et le tour tombe en panne. Le client lit le bloc par
+  `GET /threads/{id}` (`pending_block`, et `last_block` une fois traité).
+
+## Valider et corriger un bloc
+
+`api/thread_blocks.py` (I13b2) ; aucun modèle n'y est appelé, ni de quota pris.
+
+- **`POST /threads/{id}/blocks/{block_id}/validations`** (`{version, action}`) appelle
+  `ia_valide_le_bloc` sous la session de la personne, au moment de l'horloge, et rend le bloc, avec la saisie
+  notée pour un récapitulatif validé (`meal_entry`, comme `POST /me/meal-entries`). Les refus d'un bloc
+  (`409`, `410`, `422 bloc_incomplet`) sont **rendus** avec le bloc, pas levés : la transaction se valide et
+  garde ce que la base a constaté. Un bloc `a_recomposer` rend `409 moment_change` et se recompose après la
+  réponse. Hors de `RouteIdempotente` par exemption écrite : la version rend la route idempotente.
+- **La conclusion** (`ia/conclusion.py`) tourne après la réponse, sous 15 secondes : `fil.take_conclusion`
+  prend le fil `conclusion_due` (sans point complet, il le rend), reprend `valider` si le graphe y attend ce
+  bloc, puis ferme le fil `fini`. Une panne, un délai ou une coupure le ferment `interrompu` ; un tour qui a
+  repris le fil entre-temps le garde. Sans assistant, le fil se ferme sans rien dire : le bloc validé se lit.
+- **`POST /threads/{id}/blocks/{block_id}/modifications`** (`{version, meal?, lines}`) : la personne corrige
+  une ligne (quantité, valeurs, `remove`) ou donne le repas ; `recompose` (`ia/rapprochement.py`) refait le
+  récapitulatif sans modèle, ce qu'elle a dit faisant foi, le plat prévu relu du planning (jamais du client),
+  puis `ia_modifie_le_bloc` écrit la version suivante. Une ligne inconnue ou un bloc qui n'est pas un
+  récapitulatif : `422 action_hors_liste` ; plus aucune ligne : `422 bloc_vide`.
+- **La recomposition d'un bloc `a_recomposer`** (`ia/recomposition.py`) : après une validation refusée, ou à
+  la lecture du fil s'il attend encore. Toutes les lignes sont rapprochées de nouveau ; un moment sorti de la
+  semaine perd sa cible et le bloc redemande le repas. Deux recompositions du même bloc n'écrivent qu'une
+  version.
 
 ## Le graphe `repondre`
 
@@ -467,7 +555,18 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   est déjà dit et ajoute « Je n'ai pas fini de chercher : demande-moi de continuer. » ; un outil de trop
   n'est pas lancé.
 - **Les issues** : `ok`, `limite_du_tour`, `quota` (le routeur dit `limite`), `refus_modele`, `panne` (aucun
-  maillon) ; chacune a sa phrase, ajoutée à ce qui est déjà dit.
+  maillon) ; chacune a sa phrase, ajoutée à ce qui est déjà dit. Celle de `quota` dit le repos et son heure de
+  retour (`back_at`), lue de P9.
+- **Le mode réduit** (I17e, `ia/mode_reduit.py`, migration 0328) : quand le maillon qui répond est réduit, la
+  réponse commence par « Je suis en mode réduit. Je réponds avec un autre modèle (*nom*) ; il me reste *n*
+  réponses d'ici *heure*. Retour à la normale *heure*. ». Le nom est le `label` du fournisseur et le modèle,
+  lus de `llm-config.yaml`, jamais écrits dans le code. Le reste et son heure viennent des compteurs du maillon
+  servi (`public.ia_reste_du_maillon(tâche, maillon)` : les pires cas de la tâche que ses fenêtres d'un jour, et
+  celles de son palier, tiennent encore, consommé et réservé compris ; la fin de la plus contraignante, à
+  l'heure du fournisseur) ; la cause et le retour à la normale, de `ia_limite()`. Sans fenêtre d'un jour, la
+  phrase du reste se tait. La fin (`fin`) porte les mêmes valeurs : `served_by`, `reduced_reason`,
+  `remaining_today`, `back_at`. Un maillon `equivalent` sert en `normal`, sans bandeau. Les heures se disent à
+  Paris.
 - **Les prompts** (`prompts/<graphe>/<nom>.v<N>.md`) ne changent jamais une fois fusionnés : `prompts.lock`
   garde l'empreinte SHA-256 de chacun, et `tests/unit/ia/test_prompts.py` échoue sur un fichier modifié ou
   absent du verrou. Un changement est un nouveau fichier `v<N+1>`.
@@ -479,7 +578,7 @@ fait son temps.
 
 - **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
   le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
-  le quota, les traces, le cache, puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  le quota, les traces, le cache, les faits « moi » (0324), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
   toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
   sa ligne à `efface_l_ia_de`.
 - **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
@@ -489,6 +588,24 @@ fait son temps.
   contrôle, les points de contrôle orphelins, les blocs 7 jours après leur échéance, le message d'un tour à 2
   jours (sa réponse reste avec le fil) et le journal à 35 jours. 200 lignes au plus par objet et par nuit, en
   sautant ce qu'un tour tient. Une échéance n'est pas journalisée : rien à effacer de nouveau.
+
+## L'export
+
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, cadrées comme les
+autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+
+- **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
+  gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
+  point complet ; l'API y lit le résumé et les messages (`earlier` puis la fenêtre), rendus au format de
+  `ThreadMessage` : rien d'autre de l'état ne sort. Un point élagué par un tour qui finit pendant la lecture fait
+  relire le fil une fois ; un fil effacé entre-temps ne sort pas.
+- **`assistant_faits`** : ses faits « moi », l'aliment par son nom. Les faits du foyer sont des données du foyer,
+  comme le reste du foyer hors de cet export.
+- **`assistant_usage`** : ses appels (`ia_appel`, 90 jours), sans identifiant ni contenu. Le quota et les
+  réservations ne font que sommer ces mêmes appels.
+
+Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
+journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).
 
 ## Les routes des fils
 
@@ -540,7 +657,104 @@ l'assistant, rendu en `text/event-stream`.
   maillons ne se comptent pas. Le cycle de vie publie donc `llm-config.yaml` en tâche de fond (30 s au plus) ;
   un échec se dit au journal sans empêcher l'API de démarrer.
 - **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
-  encore au graphe ; `remaining_today`, `served_by` et `reduced_reason` viennent avec I17e.
+  encore au graphe.
+
+## La dictée
+
+`POST /assistant/transcriptions` (socle 0.6, J1, `api/assistant.py`, `ia/transcription.py`,
+`ia/vocabulaire.py`) : le corps est le son, `audio/wav` (PCM 16 bits mono, de 8 à 48 kHz), la réponse
+`{text, usage: {audio_seconds}}`, à relire avant de l'envoyer comme un message.
+
+- **Le son** est lu en mémoire, jamais écrit : ni fichier, ni journal (`TranscriptionCall` et `Dictation` le
+  taisent dans leur `repr`), ni corps d'erreur ; seul le texte rendu se garde, 24 h, avec la clé
+  d'idempotence. Sa durée se calcule des octets reçus, pas de la taille annoncée : 60 s au plus
+  (`max_audio_seconds`, que `llm-config.yaml` exige de toute tâche audio), `413 audio_trop_long` ; 1 Mio au
+  plus (`limites.py`), `413 corps_trop_gros` ; un autre type, `415` ; un WAV d'un autre format ou sans son,
+  `422 audio_illisible`. Rien ne part au modèle avant ces contrôles.
+- **Le vocabulaire** : au plus 100 aliments du foyer, le plus noté d'abord, lus sous la RLS de la personne ;
+  un libellé qui nomme un membre, une adresse ou un identifiant est retiré avant l'appel (le client gardé
+  refuserait toute la dictée).
+- **Le débit** : 8 dictées par minute et par personne (`DICTEES`, `429 trop_de_requetes`), à part des tours.
+- **Les délais** : la route tient la transaction de la personne (l'idempotence y garde la réponse) pendant
+  l'appel ; le routeur a 12 s, chaque appel 6 s (deux essais), sous les 15 s de
+  `idle_in_transaction_session_timeout` et les 25 s de la requête. Une dictée occupe donc une connexion du
+  pool jusqu'à 12 s : choix révisable, le passage en tâche `202` si la file des connexions en souffre.
+- **Les refus** : Popote au repos (P9), `409 popote_au_repos` avec `back_at` ; l'assistant en pause ou sans
+  clé, `503 assistant_indisponible` ; les modèles de transcription à leur limite, `429 limite_assistant` avec
+  `Retry-After` (à l'horloge de la base) et `back_at` ; aucun ne répond, `503 dictee_indisponible` (« Écris-moi,
+  je ne t'entends pas pour le moment. »).
+- **Pas encore** : la chaîne `transcrire` livrée n'a aucune admission ; tant que le jeu d'évaluation `dictee`
+  n'a pas admis de maillon, la route rend `503 dictee_indisponible`.
+
+## La voix de Popote
+
+`POST /assistant/voix` (socle 0.6, J2, `api/assistant.py`, `ia/voix.py`, `ia/parlable.py`, migration 0351) :
+le corps est `{thread_id, turn_id}` d'un tour fini de la personne, la réponse un flux `text/event-stream`.
+Le texte est déjà à l'écran : quand Popote ne peut pas parler, l'appareil lit avec sa voix à lui, et ce
+n'est jamais une erreur.
+
+- **Les événements** : `phrases` (toutes, d'abord), `son` (`sentence`, `pcm` en base 64 : PCM 16 bits signé
+  petit-boutiste, 24 kHz, mono), puis `fin` (`device_from`, le rang de la première phrase que l'appareil
+  lit, `null` si Popote a tout dit ; `reason`). Une phrase coupée en plein son se relit en entier.
+- **Ce qui ne se dit pas** : une phrase qui porte un montant devient « Je te l'affiche. » (`parlable.py`) ;
+  une phrase qui porte un prénom, un identifiant ou une adresse ne part jamais au fournisseur : elle et les
+  suivantes vont à l'appareil (`donnee_personnelle`), sans alerte.
+- **Le plafond** : 8 réponses dites par jour et par foyer (`ia_voix_du_jour`, de 6 h à 6 h,
+  `private.ia_dit_une_reponse`), compté avant le premier appel : une réponse redite ou en panne compte.
+  Sans maillon admis, rien n'est compté. Au-delà, `plafond`.
+- **Le routeur** : une phrase est un appel de la tâche `parler`, sans reprise de correction (la voix la
+  lirait) ; un son commencé ne se reprend sur aucun autre maillon (`voix_coupee`, payé au pire cas). La voix
+  s'arrête d'elle-même à 23 s, sous les 25 s de la requête (`delai`), et avec le client s'il s'en va. La
+  route ne tient aucune transaction pendant le flux.
+- **Le débit** : 8 voix par minute et par personne (`VOIX`, `429 trop_de_requetes`). Pas de clé
+  d'idempotence : rejouée, la voix redit la même réponse, que le plafond borne.
+- **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
+  rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
+
+## Mesurer la latence de la voix
+
+`ops/ia_mesure_latence.py` (socle 0.6, J4) appelle chaque maillon de `transcrire`, `repondre_directe` et
+`parler`, sans le routeur, 30 fois, et écrit p50 et p95 dans `evals/ia/rapports/latence-<date>.md` :
+jusqu'au texte entier pour une transcription, jusqu'au premier morceau de texte pour une réponse, jusqu'au
+premier paquet de son pour la voix. `--wake-url` (le `readyz` de l'essai, conteneur arrêté) mesure d'abord
+le réveil réel, ce que la personne sentira à la première phrase de la journée.
+
+- **Payante, donc gardée** : rien ne part sans `POPOTE_EVAL_REEL=1` et `--budget-usd` (0,40 $ au plus). Le
+  pire cas de chaque appel est réservé avant lui, un appel en échec le compte entier : la passe s'arrête au
+  plafond sans le dépasser (« Plafond atteint » dans le rapport). Un réveil manqué arrête tout avant le
+  premier appel payant.
+- **La voix** : tant que `parler` n'a pas de voix réglée (J3), la mesure parle avec `Kore`.
+- **La passe réelle** se fait par le responsable, sur l'essai ; le rapport se commite avec le choix qu'il
+  éclaire.
+
+## La lecture d'une étiquette
+
+`POST /assistant/etiquettes` (socle 0.6, J7, `api/assistant.py`, `ia/etiquette.py`, prompt
+`lire_etiquette/lire.v1.md`) : le corps est un formulaire de 1 à 3 photos (celles de J6 : 4 Mio et
+1600 px chacune au plus, ré-encodées en JPEG sans métadonnées), la réponse `{name, basis, portion_g, unit, kcal,
+protein_g}`, à la forme de `POST /foods` : le client l'y envoie avec `source: label` une fois relue. La route
+n'écrit rien.
+
+- **Le modèle copie, le code calcule** : la tâche `lire_etiquette` (vision, JSON) rend les cases du tableau
+  nutritionnel telles qu'imprimées (`LabelCells`, chaînes bornées) ; `etiquette.propose` en tire les nombres.
+  Une valeur `<`, hors des bornes de `aliments` ou d'une unité inattendue est nulle ; la colonne d'une
+  portion ne sert que si son poids est imprimé en grammes (entre `PORTION_MIN` et `PORTION_MAX`) ;
+  `per_100g` l'emporte à égalité ; une colonne de 100 ml est ignorée. Sans aucune valeur,
+  `422 etiquette_illisible`.
+- **Le texte de l'emballage est une donnée** : le prompt le dit, et rien de ce que le modèle rend n'est une
+  consigne ; au pire, une case fausse, que la personne relit. Les prénoms du foyer passent à la garde comme
+  pour un tour.
+- **Le coût** : 8 lectures par minute et par personne (`ETIQUETTES`, `429 trop_de_requetes`), le quota de
+  dépense du foyer comme toute tâche ; les mêmes photos (leurs empreintes) relues dans les 10 minutes sortent
+  du cache de résultats, sans appel. Pas de clé d'idempotence.
+- **Les délais** : la route lit le foyer et vérifie que Popote est réveillée dans une transaction courte,
+  puis attend le modèle hors de toute transaction (`RouteSansTransaction`) ; le routeur a 18 s
+  (`PHOTO_DEADLINE_SECONDS`), un essai 15 s : un second maillon n'est essayé que si le premier échoue vite.
+- **Les refus** : ceux de la dictée, avec `503 lecture_indisponible` ; du JSON sur ce chemin, `415`.
+- **Choix révisables** : l'énergie et les protéines seules, aucun rapprochement avec les aliments du foyer,
+  le poids d'une portion en grammes seulement.
+- **Pas encore** : la chaîne `*photo` livrée n'a aucune admission (J11) ; d'ici là, la route rend
+  `503 lecture_indisponible`.
 
 ## Les alertes
 
@@ -666,6 +880,31 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
 
+## La mémoire longue
+
+La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de l'assistant : un **fait**.
+
+- **Typé, jamais une phrase** : une catégorie (`aime`, `n_aime_pas`, `evite_par_gout` sur un aliment du
+  catalogue ; `habitude_de_repas`, `materiel`, `rythme` sur une valeur d'une liste fermée de la migration) et
+  son objet. Aucune catégorie ne porte la santé, la religion ou un régime ; une allergie ne se représente pas.
+  Le texte affiché se fabrique depuis le référentiel.
+- **Deux portées, aucun sujet** : `moi` (le fait de la personne) ou `foyer` (commun, sans auteur). La charge
+  d'un bloc `fait` n'a que `categorie`, `portee`, `objet` et `garde_sante` : un fait sur l'autre membre ne
+  s'écrit pas. Léa lit ses faits et ceux du foyer ; ceux « moi » de Sam, jamais.
+- **L'écriture** : `private.ia_enregistre_le_fait(personne, foyer, bloc)`, depuis la charge d'un bloc `fait` de
+  la personne, n'est exécutée par aucun rôle d'API : seule la validation d'un bloc l'appelle (`ia_valide_le_bloc`). Elle
+  exige `garde_sante = false` pour `n_aime_pas` et `evite_par_gout`, posé par le serveur après sa garde de
+  santé (I11d). Valider deux fois le même fait rend celui qui existe.
+- **La correction** (`private.ia_corrige_un_fait`, `If-Match` : `version_requise` puis `version_perimee`) change
+  l'objet ou la portée, jamais la catégorie, et repousse la revue ; la suppression rend vrai si le fait était
+  visible. Toutes deux à `popote_api`, pour les routes de I11d.
+- **Les bornes** : 60 faits par personne et 60 pour le foyer (`ia_fait_plafond`, une file par portée) ; revue à
+  12 mois (`revoir_le`, « Toujours vrai ? ») ; sans réponse 30 jours plus tard, `private.ia_purge_les_faits()`
+  (cron `ia-faits-revue`, 03:47 UTC) efface le fait.
+- **Le contexte d'un tour** : `ia_lit_contexte()` rend les 10 faits les plus récents que la personne voit
+  (`facts` : catégorie, nom de l'aliment, valeur, `mine` ou `household`) et `facts_total`, sans identifiant ni
+  prénom. `ia/contexte.py` ne les envoie pas encore au modèle : I11d.
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
@@ -678,8 +917,8 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   `GuardedClient`, le seul client que tient le routeur, relit tout l'appel (consignes, messages, outils, leurs
   résultats et le schéma de réponse) et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y
   trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,
-  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son
-  de la dictée n'a pas de texte à relire.
+  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. De la
+  dictée, il relit le vocabulaire ; le son n'a pas de texte à relire.
 - **La voix** (`ia/parlable.py`) : la réponse est coupée en phrases dès qu'elles sont finies, et une phrase
   qui a l'air de porter une somme n'est jamais dite : elle devient « Je te l'affiche. », une seule fois pour
   une suite de montants. Une somme, c'est (après NFKC, caractères invisibles ôtés) un symbole monétaire

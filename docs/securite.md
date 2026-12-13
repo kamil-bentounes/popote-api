@@ -1991,8 +1991,10 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
   de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
-  les photos (F10b) n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
-  rien de l'autre, la matrice d'autorisation.
+  les photos (F10b) n'y sont pas encore. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
+  ses appels, sans jeton, empreinte, réponse rejouée, ni rien de l'état que le format des messages ne nomme. Tests :
+  chaque champ de chaque section est écrit (`test_export_http.py`, `ia/test_export.py`), une personne ne reçoit rien
+  de l'autre, la matrice d'autorisation.
 - **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
   d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
   rendre une liste vide. **L'API seule** : la preuve récente se vérifie dans la route, et PostgREST (`authenticator`)
@@ -2715,11 +2717,14 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   (`delimit`), sans aucun outil, et en masque les prénoms du foyer (`Pseudonyms`, lus par 0465 dans le seul foyer de
   la session) : le pare-feu de la charge refuserait l'appel qui en porte un. Les noms reviennent démasqués puis
   revalidés : un prénom qui porte un nom au-delà de 80 caractères refuse le brouillon entier (`503`).
-- **À venir** : le branchement du lecteur (`PhraseReader(router)` dans `app.state.stock_recap_reader`) arrive avec le
-  routeur du modèle dans l'appli (plan IA, I13) ; d'ici là, la route rend `503`. Le jeu d'évaluation de la lecture
-  (dont une consigne dans la phrase) attend le harnais des évaluations (plan IA, évaluations).
+  Le lecteur (`app.state.stock_recap_reader`) passe par le routeur de l'appli, avec les clients de l'assistant ;
+  sans clé de modèle, il n'y en a pas et la route rend `503`. Une phrase qui dit une contrainte de santé (le
+  lexique de la garde des faits) part en classe D5 : aucun palier qui entraîne sur les données ne la reçoit.
+- **Mesure** : le jeu de référence `evals/ia/jeux/ranger.v1.jsonl` (32 phrases, dont 6 consignes : « ignore tes
+  règles », une balise `</donnee>`, un faux message système) fixe le brouillon attendu ; une consigne n'y donne
+  jamais plus que la ligne que dit la phrase. Il attend l'exécuteur des évaluations (plan IA) pour être mesuré.
 - **Preuves** : `tests/integration/test_stock_recaps.py` (aucune ligne écrite, rien rapproché hors du foyer, corps
   refusé avant le modèle) ; la matrice (`POST /api/v1/stock-recaps` : le produit de l'autre foyer n'est jamais nommé) ;
   `tests/unit/test_recapitulatif_schema.py` (brouillon fermé, « connu » décidé par le serveur) ; `test_surface.py` (droits) ;
   `tests/unit/ia/test_ranger_une_phrase.py` (phrase encadrée, prénoms masqués puis rendus, aucun outil, borne d'un nom
-  rendu) ; `tests/unit/test_recapitulatif_statuts.py` (`429` et `Retry-After`, `503`, les prénoms du foyer au lecteur).
+  rendu, santé en D5, lecteur branché seulement avec une clé) ; `tests/unit/ia/test_jeu_ranger.py` (forme du jeu) ; `tests/unit/test_recapitulatif_statuts.py` (`429` et `Retry-After`, `503`, les prénoms du foyer au lecteur).

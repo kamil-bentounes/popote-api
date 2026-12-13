@@ -3,6 +3,7 @@ miroir des chaînes, d'où se lit la disponibilité de Popote."""
 
 import json
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 from uuid import uuid4
 
@@ -20,13 +21,22 @@ SETTINGS = (
     "ia_solde_prepaye_microusd",
     "llm_global_monthly_cap_eur",
     "ia_paliers_coupes",
+    "ia_seuil_jaune_pct",
 )
 MIRROR_TABLES = ("ia_config_miroir", "ia_chaine_maillon", "ia_maillon_limite")
-# Réglages et miroir sont communs à toute la base : les tests qui les posent passent un à un, les autres
-# processus attendent ce verrou. Une seule clé, réentrante dans la session d'un test, pour que poser l'un puis
-# l'autre (`popote_available`) ne s'interbloque pas avec un test qui ne pose que l'un des deux.
-LOCK = "select pg_advisory_lock(hashtext('popote-tests-reglages-et-miroir'))"
-UNLOCK = "select pg_advisory_unlock(hashtext('popote-tests-reglages-et-miroir'))"
+
+
+@contextmanager
+def instance_locked(admin: psycopg.Connection[tuple[Any, ...]]) -> Iterator[None]:
+    """Les réglages de l'instance et le miroir sont communs à toute la base : les tests qui les posent ou les
+    lisent passent un à un, les autres processus attendent. Un seul verrou pour les deux, pris sur la
+    connexion d'administration du test, où il se reprend sans attendre : deux verrous pris dans des ordres
+    différents s'interbloqueraient."""
+    admin.execute("select pg_advisory_lock(hashtext('popote-tests-instance'))")
+    try:
+        yield
+    finally:
+        admin.execute("select pg_advisory_unlock(hashtext('popote-tests-instance'))")
 
 
 class Settings:
@@ -53,8 +63,7 @@ class Settings:
 @pytest.fixture
 def settings(fabrique: Fabrique) -> Iterator[Settings]:
     admin = fabrique.admin
-    admin.execute(LOCK)
-    try:
+    with instance_locked(admin):
         saved = admin.execute(
             "select key, value from public.instance_setting where key = any(%s)", (list(SETTINGS),)
         ).fetchall()
@@ -68,23 +77,24 @@ def settings(fabrique: Fabrique) -> Iterator[Settings]:
         try:
             yield reglages
         finally:
-            admin.execute("delete from public.instance_setting where key = any(%s)", (list(SETTINGS),))
-            restore = "insert into public.instance_setting (key, value) values (%s, %s)"
-            for key, value in saved:
-                admin.execute(restore, (key, json.dumps(value)))
-    finally:
-        admin.execute(UNLOCK)
+            # D'un bloc : un test qui lit sans le verrou ne voit jamais l'instance sans ses réglages.
+            with admin.transaction():
+                admin.execute("delete from public.instance_setting where key = any(%s)", (list(SETTINGS),))
+                for key, value in saved:
+                    admin.execute(
+                        "insert into public.instance_setting (key, value) values (%s, %s)",
+                        (key, json.dumps(value)),
+                    )
 
 
 @pytest.fixture
 def mirror(fabrique: Fabrique) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
     """Le miroir vidé pour le test, puis remis tel qu'il était : la pile locale sert à d'autres bancs.
 
-    Popote s'y juge disponible."""
+    Popote s'y juge disponible : il passe sous le verrou de l'instance."""
     admin = fabrique.admin
     tables = {table: sql.Identifier("public", table) for table in MIRROR_TABLES}
-    admin.execute(LOCK)
-    try:
+    with instance_locked(admin):
         saved = {
             table: admin.execute(sql.SQL("select to_jsonb(t) from {} t").format(name)).fetchall()
             for table, name in tables.items()
@@ -94,17 +104,16 @@ def mirror(fabrique: Fabrique) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
         try:
             yield admin
         finally:
-            for table, name in tables.items():
-                admin.execute(sql.SQL("delete from {}").format(name))
-                for (row,) in saved[table]:
-                    admin.execute(
-                        sql.SQL(
-                            "insert into {name} select * from jsonb_populate_record(null::{name}, %s)"
-                        ).format(name=name),
-                        (Jsonb(row),),
-                    )
-    finally:
-        admin.execute(UNLOCK)
+            with admin.transaction():
+                for table, name in tables.items():
+                    admin.execute(sql.SQL("delete from {}").format(name))
+                    for (row,) in saved[table]:
+                        admin.execute(
+                            sql.SQL(
+                                "insert into {name} select * from jsonb_populate_record(null::{name}, %s)"
+                            ).format(name=name),
+                            (Jsonb(row),),
+                        )
 
 
 @pytest.fixture

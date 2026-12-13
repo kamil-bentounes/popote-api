@@ -11,7 +11,7 @@ en JSON ; le texte arrive d'un bloc.
 import asyncio
 import base64
 import os
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Annotated, Any
 
@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, NonNegativeInt, SecretStr, ValidationErro
 from popote_api.ia.adaptateurs import chat_completions
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
+    AudioChunk,
     Call,
     DailyQuotaError,
     ModelError,
@@ -156,6 +157,10 @@ class CloudflareClient:
         }
         result = await self._chat(call, {"response_format": response_format})
         return Structured(parse_output(schema, result.text), result)
+
+    def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        # La configuration ne donne la capacité `voice` à aucun de ses modèles : un appel ici est un défaut.
+        raise ValueError(f"{call.link} ne parle pas : Cloudflare n'a aucune voix")
 
     async def transcribe(self, call: TranscriptionCall) -> Result:
         model_id, _ = self._model(call.link)
