@@ -146,7 +146,12 @@ class TestIdentifiantWebauthn:
         autre = fabrique.personne(fabrique.foyer())
         assert identifiant_de(moi.id) != identifiant_de(autre.id)
 
-    @pytest.mark.parametrize("candidat", [None, b"", token_bytes(63), token_bytes(65)])
+    # Des noms fixes : pytest-xdist refuse une collecte qui diffère d'un processus à l'autre.
+    @pytest.mark.parametrize(
+        "candidat",
+        [None, b"", token_bytes(63), token_bytes(65)],
+        ids=["absent", "vide", "63-octets", "65-octets"],
+    )
     def test_un_candidat_qui_n_a_pas_64_octets_est_refuse(
         self, moi: Personne, candidat: bytes | None
     ) -> None:
@@ -247,7 +252,9 @@ class TestDefi:
             assert cle_a(admin, moi.id, session, maintenant)[0] == "creee"
         assert a_l_etat(admin, moi.id, session, token_bytes(32), maintenant) == "trop_de_cles"
 
-    @pytest.mark.parametrize("defi", [None, token_bytes(31), token_bytes(33)])
+    @pytest.mark.parametrize(
+        "defi", [None, token_bytes(31), token_bytes(33)], ids=["absent", "31-octets", "33-octets"]
+    )
     def test_un_defi_qui_n_a_pas_32_octets_est_refuse(
         self, fabrique: Fabrique, moi: Personne, admin: psycopg.Connection[Ligne], defi: bytes | None
     ) -> None:
@@ -471,7 +478,7 @@ class TestEnregistrementEnBase:
         ("colonne", "valeur"),
         [
             ("transports", ["bluetooth"]),
-            ("credential_id", token_bytes(15)),
+            pytest.param("credential_id", token_bytes(15), id="credential_id-15-octets"),
             ("credential_id", token_bytes(1024)),
             ("public_key", b""),
             ("sign_count", -1),
@@ -668,6 +675,7 @@ class TestAutour:
                 nombre(admin, f"select count(*) from public.{table} where person_id = %s", personne.id) == 0  # noqa: S608
             )
 
+    @pytest.mark.serie("lance une purge globale")
     def test_la_purge_efface_les_defis_echus_depuis_plus_d_un_jour_et_se_fait_par_lots(
         self, fabrique: Fabrique, moi: Personne, admin: psycopg.Connection[Ligne]
     ) -> None:

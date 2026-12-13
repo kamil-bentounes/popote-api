@@ -15,7 +15,7 @@ from _fabrique import Fabrique
 
 from popote_api.infra.db import Base, Curseur
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("vide idempotency_key et lance sa purge globale")]
 
 EMPREINTE = hashlib.sha256(b"POST/essai{}").hexdigest()
 

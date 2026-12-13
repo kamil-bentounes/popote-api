@@ -97,7 +97,7 @@ class Monde:
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
     aliment_du_foyer: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
-    a_jeter: UUID  # une part décongelée échue du foyer de `moi`
+    a_jeter: UUID  # une part décongelée du foyer de `moi`, due aujourd'hui
     plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
@@ -2211,7 +2211,7 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/chore-resolutions",
         _jete_chez_moi,
         _rien_a_jeter_chez_un_autre_foyer,
-        lambda monde: {"kind": "discard_thawed", "portion_ids": [str(monde.a_jeter)]},
+        lambda monde: {"kind": "discard", "portion_ids": [str(monde.a_jeter)]},
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/me/chore-resolutions/{resolution_id}/cancellations"): Cas(
@@ -3324,22 +3324,24 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
     a_jeter, jetee = (
         fabrique.admin.execute(
             "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
-            " location, state, expires_at) values (%s, 'Lasagnes', 340, 480, 31, 5, 40, 15, 'frigo', %s,"
-            " now() - interval '1 hour') returning id, dish_id",
+            " location, state, due_on) values (%s, 'Lasagnes', 340, 480, 31, 5, 40, 15, 'frigo', %s,"
+            " private.jour_de_paris(now())) returning id, dish_id",
             (moi.foyer_id, etat),
         ).fetchone()
         for etat in ("decongelee", "jetee")
     )
     assert a_jeter is not None and jetee is not None
     jete = fabrique.admin.execute(
-        "insert into public.chore_resolution (household_id, created_at, undo_until)"
-        " values (%s, now(), now() + interval '1 hour') returning id",
-        (moi.foyer_id,),
+        "insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)"
+        " values (gen_random_uuid(), %s, %s, 'discard', %s, now()) returning id",
+        (moi.foyer_id, moi.id, bytes(32)),
     ).fetchone()
     assert jete is not None
     fabrique.admin.execute(
-        "insert into public.chore_resolution_portion (portion_id, resolution_id) values (%s, %s)",
-        (jetee[0], jete[0]),
+        "insert into public.portion_gesture_item (gesture_id, portion_id, before, version_after)"
+        " select %s, p.id, jsonb_set(private.avant_des_parts(array[p.id]) -> p.id::text, '{state}',"
+        " '\"decongelee\"'), p.version from public.portion p where p.id = %s",
+        (jete[0], jetee[0]),
     )
     habitude = uuid4()
     fabrique.admin.execute(

@@ -23,7 +23,10 @@ from test_quitter_le_foyer_sql import evenements, pose_un_depart
 
 from popote_api.security import signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("relève les départs et lit les passes de toute la base"),
+]
 
 Ligne = tuple[object, ...]
 TRENTE_JOURS = timedelta(hours=720)

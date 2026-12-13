@@ -124,26 +124,36 @@ def tables_sous_rls(admin: psycopg.Connection[Ligne]) -> list[str]:
     ]
 
 
-def ce_que_lit(admin: psycopg.Connection[Ligne], personne: UUID, tables: list[str]) -> dict[str, Lecture]:
-    """Par table : le nombre de lignes visibles et leur empreinte, ou le code du refus."""
-    lu: dict[str, Lecture] = {}
+def ce_que_lisent(
+    admin: psycopg.Connection[Ligne], personnes: list[UUID], tables: list[str]
+) -> list[dict[str, Lecture]]:
+    """Par personne et par table : le nombre de lignes visibles et leur empreinte, ou le code du refus.
+
+    Toutes lisent dans le même instantané : les tables communes (le catalogue), que d'autres tests écrivent
+    en même temps, sont lues au même instant pour chacune.
+    """
+    lectures: list[dict[str, Lecture]] = []
     with admin.transaction(force_rollback=True):
-        en_tant_que(admin, personne)
-        for table in tables:
-            try:
-                with admin.transaction():
-                    ligne = admin.execute(
-                        sql.SQL(
-                            "select count(*), coalesce(md5(string_agg(h, '' order by h)), '')"
-                            " from (select md5(t::text) as h from public.{} t) q"
-                        ).format(sql.Identifier(table))
-                    ).fetchone()
-            except psycopg.errors.InsufficientPrivilege:
-                lu[table] = "42501"
-                continue
-            assert ligne is not None
-            lu[table] = (int(str(ligne[0])), str(ligne[1]))
-    return lu
+        admin.execute("set transaction isolation level repeatable read")
+        for personne in personnes:
+            en_tant_que(admin, personne)
+            lu: dict[str, Lecture] = {}
+            for table in tables:
+                try:
+                    with admin.transaction():
+                        ligne = admin.execute(
+                            sql.SQL(
+                                "select count(*), coalesce(md5(string_agg(h, '' order by h)), '')"
+                                " from (select md5(t::text) as h from public.{} t) q"
+                            ).format(sql.Identifier(table))
+                        ).fetchone()
+                except psycopg.errors.InsufficientPrivilege:
+                    lu[table] = "42501"
+                    continue
+                assert ligne is not None
+                lu[table] = (int(str(ligne[0])), str(ligne[1]))
+            lectures.append(lu)
+    return lectures
 
 
 def colonnes_vers(admin: psycopg.Connection[Ligne], table: str, cibles: tuple[str, ...]) -> list[str]:
@@ -256,7 +266,8 @@ class TestUnePersonnePartieNAtteintPlusRien:
         admin = fabrique.admin
         _, partie = depart
         tables = [table for table in tables_sous_rls(admin) if table not in A_LA_PERSONNE]
-        assert ce_que_lit(admin, partie, tables) == ce_que_lit(admin, fabrique.compte(), tables)
+        lu_par_la_partie, lu_sans_foyer = ce_que_lisent(admin, [partie, fabrique.compte()], tables)
+        assert lu_par_la_partie == lu_sans_foyer
         with admin.transaction(force_rollback=True):
             en_tant_que(admin, partie)
             for table in A_LA_PERSONNE:

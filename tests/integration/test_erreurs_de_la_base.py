@@ -185,6 +185,7 @@ async def test_les_erreurs_transitoires_portent_retry_after(fabrique: Fabrique) 
     assert reponse.headers["retry-after"] == "1"
 
 
+@pytest.mark.serie("verrouille instance_setting, que toutes les routes lisent")
 async def test_un_verrou_trop_long_est_55p03_rendu_en_503_reessayer(fabrique: Fabrique) -> None:
     # Le client (et la personne que la fabrique crée) existent AVANT le verrou : créer un foyer écrit
     # dans `instance_setting`, que le verrou bloquerait.

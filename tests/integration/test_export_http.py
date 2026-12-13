@@ -558,6 +558,7 @@ async def test_sans_preuve_recente_rien_ne_sort_puis_la_preuve_refaite_reprend_a
 # ── Trois ans de données ──────────────────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.serie("mesure une durée")
 async def test_chaque_page_de_trois_ans_de_donnees_sort_en_moins_de_cinq_secondes(
     client: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:
