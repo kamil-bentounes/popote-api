@@ -18,6 +18,7 @@ class PersonalContent(StrEnum):
     PROFILE = "profile"
     EMAIL_ADDRESS = "email_address"
     SETTINGS = "settings"
+    FOOD_PREFERENCES = "food_preferences"
     NOTED_MEALS = "noted_meals"
     HABITS = "habits"
     GOAL_CHANGES = "goal_changes"
@@ -73,6 +74,11 @@ _COOKING_NOT_YET_REGISTERED: Final = NotExported(
 _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
     "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
+# Celles que les migrations 0398 à 0412 ont ajoutées : aucune section `foyer.<table>` ne les sert encore.
+_COOKING_TO_REGISTER: Final = NotExported(
+    "table de la cuisine du foyer, pas encore inscrite à l'export du foyer (`private.inscrit_a_export`) : "
+    "son inscription revient à une migration du plan Cuisiner"
+)
 _ASSISTANT_SETTING: Final = NotExported(
     "modèle choisi par tâche pour le foyer, et son journal : un réglage technique, sans contenu"
 )
@@ -90,6 +96,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.push_setting": PersonalContent.SETTINGS,
     "public.rappel_reglage": PersonalContent.SETTINGS,
     "public.meal_fill_setting": PersonalContent.SETTINGS,
+    "public.person_food_preference": PersonalContent.FOOD_PREFERENCES,
+    "public.person_allergy": PersonalContent.FOOD_PREFERENCES,
     "public.meal_entry": PersonalContent.NOTED_MEALS,
     "public.meal_entry_line": PersonalContent.NOTED_MEALS,
     "public.day_not_noted": PersonalContent.NOTED_MEALS,
@@ -240,6 +248,14 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
+    "public.product_finish": NotExported(
+        "« Fini » d'un produit, annulable 30 s et purgé à 24 h : `export_my_data` le sert à qui l'a dit,"
+        " avec le produit retiré"
+    ),
+    "public.meal_line_stock": NotExported(
+        "stock qu'une ligne de repas a pris, rendu si la saisie est annulée et purgé à 8 jours :"
+        " `export_my_data` le sert à qui a mangé"
+    ),
     "public.week_operation": NotExported(
         "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
     ),
@@ -255,6 +271,15 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.cook_plan": _COOKING_NOT_YET_REGISTERED,
     "public.cook_need_override": _COOKING_NOT_YET_REGISTERED,
     "public.cook_substitution": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_duration_sample": _COOKING_TO_REGISTER,
+    "public.household_step_duration": _COOKING_TO_REGISTER,
+    "public.cook_menu_proposal": _COOKING_TO_REGISTER,
+    "public.recipe_step_ingredient": _COOKING_TO_REGISTER,
+    "public.cook_extension": _COOKING_TO_REGISTER,
+    "public.cook_extension_decision": _COOKING_TO_REGISTER,
+    "public.cook_dressing_recipe": _COOKING_TO_REGISTER,
+    "public.cook_storage": _COOKING_TO_REGISTER,
+    "public.cook_pantry_debit": _COOKING_TO_REGISTER,
     "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
@@ -311,7 +336,8 @@ HOUSEHOLD_TABLES: Final = tuple(
 )
 
 # Ce que l'autre membre lit déjà dans l'appli : à la personne dans l'export, mais pas un secret pour l'autre.
-_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE})
+# Les goûts et les allergies de chacun se lisent dans « Ce que je mange » (arbitrage Foyer).
+_SEEN_BY_THE_OTHER_MEMBER: Final = frozenset({PersonalContent.PROFILE, PersonalContent.FOOD_PREFERENCES})
 
 # Ce qui, de l'autre membre, ne sort jamais du téléchargement de la personne, ni ne se lit dans l'appli.
 NEVER_FROM_THE_OTHER_MEMBER: Final = tuple(

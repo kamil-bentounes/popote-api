@@ -108,6 +108,10 @@ class Foyer:
     async def annule(self, geste: object, *, par: UUID | None = None) -> httpx.Response:
         return await self._ecrit(f"/api/v1/gestures/{geste}/cancellations", {}, par or self.sam, None)
 
+    async def annule_la_saisie(self, saisie: dict[str, Any]) -> httpx.Response:
+        route = f"/api/v1/me/meal-entries/{saisie['id']}/cancellations"
+        return await self._ecrit(route, {"entry_version": saisie["version"]}, self.sam, None)
+
     async def _ecrit(self, route: str, corps: Any, personne: UUID, cle: UUID | None) -> httpx.Response:
         entetes = (
             cookie(self.fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{cle or uuid4()}"'}
@@ -628,3 +632,167 @@ async def test_corriger_ou_retirer_des_parts_hors_contrat_est_refuse(
     reponse = await foyer.geste(route, foyer.plat(part), corps_sans_annuler(route, parts, foyer))
 
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+
+
+# « En manger une » (W15c, § 9) : les parts choisies deviennent le repas montré, à la place du plat prévu.
+
+
+def repas_d_hier(foyer: Foyer, parts: list[dict[str, Any]], **autres: object) -> dict[str, Any]:
+    hier = foyer.aujourdhui() - timedelta(days=1)
+    return {"id": str(uuid4()), "parts": parts, "day": hier.isoformat(), "meal": "dinner", **autres}
+
+
+def saisie_du_soir(foyer: Foyer, jour: date) -> tuple[Any, ...]:
+    ligne = foyer.fabrique.admin.execute(
+        "select state, portion_id from public.meal_slot"
+        " where user_profile_id = %s and day = %s and meal = 'diner'",
+        (foyer.sam, jour),
+    ).fetchone()
+    assert ligne is not None
+    return tuple(ligne)
+
+
+async def test_en_manger_une_remplace_le_plat_prevu_et_rend_la_saisie_la_fiche_et_le_morceau(
+    foyer: Foyer,
+) -> None:
+    prevue = foyer.part()
+    mangee, restee = foyer.part(label="Curry"), foyer.part(label="Curry")
+    hier = foyer.aujourdhui() - timedelta(days=1)
+    foyer.prevoit(foyer.sam, hier, prevue)
+    corps = repas_d_hier(foyer, foyer.choisies(mangee))
+
+    reponse = await foyer.geste("eatings", foyer.plat(mangee), corps)
+
+    assert reponse.status_code == 201, reponse.text
+    assert reponse.headers["location"] == f"/api/v1/me/meal-entries/{corps['id']}"
+    sortie = reponse.json()
+    assert sortie.keys() == {"entry", "release_offer", "lost_meals", "replacement_offers", "dish", "patch"}
+    assert sortie["entry"] == {
+        "id": corps["id"],
+        "version": 1,
+        "kind": "meal",
+        "day": hier.isoformat(),
+        "meal": "dinner",
+    }
+    assert (sortie["release_offer"], sortie["lost_meals"], sortie["replacement_offers"]) == (None, [], [])
+    assert [part["portion_id"] for part in sortie["dish"]["portions"]] == [str(restee)]
+    assert sortie["patch"]["outcome"] == "done"
+    assert foyer.etat(mangee) == ("frigo", "mangee")
+    # La part prévue n'est pas mangée : elle reste au frigo, son devenir à décider.
+    assert foyer.etat(prevue) == ("frigo", "au_frais")
+    assert saisie_du_soir(foyer, hier) == ("mange", None)
+
+
+async def test_en_manger_une_puis_annuler_rend_les_parts_et_le_plat_prevu(foyer: Foyer) -> None:
+    prevue, mangee = foyer.part(), foyer.part(label="Curry")
+    hier = foyer.aujourdhui() - timedelta(days=1)
+    foyer.prevoit(foyer.sam, hier, prevue)
+    corps = repas_d_hier(foyer, foyer.choisies(mangee))
+    saisie = (await foyer.geste("eatings", foyer.plat(mangee), corps)).json()["entry"]
+
+    reponse = await foyer.annule_la_saisie(saisie)
+
+    assert (reponse.status_code, reponse.json()["restored_planned"]) == (200, True), reponse.text
+    assert foyer.etat(mangee) == ("frigo", "au_frais")
+    assert saisie_du_soir(foyer, hier) == ("prevu", prevue)
+
+
+async def test_en_manger_une_renvoyee_ne_mange_rien_de_plus(foyer: Foyer) -> None:
+    premiere, seconde = foyer.part(label="Curry"), foyer.part(label="Curry")
+    corps, cle = repas_d_hier(foyer, foyer.choisies(premiere)), uuid4()
+    envoi = await foyer.geste("eatings", foyer.plat(premiere), corps, cle=cle)
+
+    meme_cle = await foyer.geste("eatings", foyer.plat(premiere), corps, cle=cle)
+    autre_cle = await foyer.geste("eatings", foyer.plat(premiere), corps)
+    autres_parts = await foyer.geste(
+        "eatings", foyer.plat(seconde), corps | {"parts": foyer.choisies(seconde)}
+    )
+
+    assert envoi.status_code == 201, envoi.text
+    assert (meme_cle.status_code, meme_cle.json()) == (201, envoi.json())
+    assert autre_cle.status_code == 200, autre_cle.text
+    assert "location" not in autre_cle.headers
+    assert autre_cle.json()["entry"] == envoi.json()["entry"]
+    assert autre_cle.json()["patch"]["outcome"] == "already_done"
+    assert (autres_parts.status_code, autres_parts.json()["code"]) == (409, "identifiant_deja_utilise")
+    assert foyer.etat(seconde) == ("frigo", "au_frais")
+
+
+async def test_en_manger_une_qui_a_change_rend_409_et_la_fiche_relue(foyer: Foyer) -> None:
+    mangee, restee = foyer.part(label="Curry"), foyer.part(label="Curry")
+    lues = foyer.choisies(mangee, restee)
+    foyer.fabrique.admin.execute("update public.portion set state = 'mangee' where id = %s", (mangee,))
+
+    reponse = await foyer.geste("eatings", foyer.plat(restee), repas_d_hier(foyer, lues))
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert [part["portion_id"] for part in reponse.json()["dish"]["portions"]] == [str(restee)]
+    assert foyer.etat(restee) == ("frigo", "au_frais")
+
+
+async def test_en_manger_une_quand_la_part_prevue_ne_prend_pas_son_devenir_dit_pourquoi(foyer: Foyer) -> None:
+    sortie, mangee = foyer.part(lieu="congelateur"), foyer.part(label="Curry")
+    foyer.fabrique.admin.execute("update public.portion set location = 'frigo' where id = %s", (sortie,))
+    foyer.prevoit(foyer.sam, foyer.aujourdhui() - timedelta(days=1), sortie)
+    corps = repas_d_hier(foyer, foyer.choisies(mangee), part_fate="freezer")
+
+    reponse = await foyer.geste("eatings", foyer.plat(mangee), corps)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_non_eligible")
+    assert reponse.json()["parts"] == [{"portion_id": str(sortie), "reason": "taken_out"}]
+    assert [part["portion_id"] for part in reponse.json()["dish"]["portions"]] == [str(mangee)]
+    assert foyer.etat(mangee) == ("frigo", "au_frais")
+
+
+async def test_en_manger_une_chez_un_autre_foyer_se_lit_comme_un_plat_inconnu(foyer: Foyer) -> None:
+    chez_eve = foyer.part(foyer=foyer.autre, label="Gratin d'Eve")
+    corps = repas_d_hier(foyer, foyer.choisies(chez_eve))
+
+    etranger = await foyer.geste("eatings", foyer.plat(chez_eve), corps)
+    inconnu = await foyer.geste("eatings", uuid4(), corps)
+    sans_foyer = await foyer.geste("eatings", foyer.plat(chez_eve), corps, par=foyer.fabrique.compte())
+
+    for reponse in (etranger, inconnu):
+        assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+        assert "Gratin" not in reponse.text
+    assert (sans_foyer.status_code, sans_foyer.json()["code"]) == (403, "aucun_foyer")
+    assert foyer.etat(chez_eve) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize("decalage", [1, -8])
+async def test_en_manger_une_a_venir_ou_trop_ancienne_est_impossible(foyer: Foyer, decalage: int) -> None:
+    part = foyer.part(label="Curry")
+    jour = foyer.aujourdhui() + timedelta(days=decalage)
+
+    reponse = await foyer.geste(
+        "eatings", foyer.plat(part), repas_d_hier(foyer, foyer.choisies(part), day=jour.isoformat())
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "cible_impossible")
+    assert foyer.etat(part) == ("frigo", "au_frais")
+
+
+@pytest.mark.parametrize(
+    "changement",
+    [
+        {"parts": []},
+        {"parts": _parts(1) * 2},
+        {"meal": "breakfast"},
+        {"day": ABSENT},
+        {"expired_ok": None},
+        {"part_fate": "garbage"},
+        {"release_planned": True},
+    ],
+)
+async def test_en_manger_une_hors_contrat_est_refuse_sans_rien_ecrire(
+    foyer: Foyer, changement: dict[str, Any]
+) -> None:
+    part = foyer.part(label="Curry")
+    corps = repas_d_hier(foyer, foyer.choisies(part)) | changement
+
+    reponse = await foyer.geste(
+        "eatings", foyer.plat(part), {cle: valeur for cle, valeur in corps.items() if valeur is not ABSENT}
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert foyer.etat(part) == ("frigo", "au_frais")

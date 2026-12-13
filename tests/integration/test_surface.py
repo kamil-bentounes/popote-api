@@ -48,6 +48,9 @@ TABLES = [
     # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
     "public.ia_alerte",
     "public.person_setting",
+    # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
+    "public.person_food_preference",
+    "public.person_allergy",
     "private.retenu_genre",
     "private.retenu_oubli",
     "private.export_tables",
@@ -62,6 +65,12 @@ TABLES = [
     # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
     "public.meal_entry_portion",
     "public.goal_change",
+    # 0453 (W16b) : les « Fini » d'un produit, gardés 24 h pour « Annuler », lus et écrits par leurs
+    # fonctions.
+    "public.product_finish",
+    # 0454 (W16c) : ce que les lignes de repas ont pris au stock, rendu à l'annulation, lu et écrit par
+    # leurs fonctions.
+    "public.meal_line_stock",
     "public.bug_report_image",
     "private.proprietaire",
 ]
@@ -727,6 +736,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
+    "private.allergenes()": set(),
+    "private.ce_que_mange(uuid)": set(),
+    "private.verrouille_ma_session(uuid, uuid)": set(),
+    "public.ce_que_mange_le_foyer()": {"authenticated"},
+    "public.ce_que_je_mange()": {"authenticated"},
+    "public.regle_mon_gout(uuid, text, boolean)": {"authenticated"},
+    "public.enregistre_mes_allergies(uuid, text[], boolean)": {"authenticated"},
+    "public.retire_mes_allergies(uuid)": {"authenticated"},
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),
@@ -758,6 +775,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0455 (Semaine et Frigo, MS9) : le bilan, de soi ou de l'autre membre.
+    "public.bilan_jours(uuid, text)": {"authenticated"},
     # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
@@ -849,7 +868,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
     "private.cuisiner_rang_du_cuisinier(uuid, uuid, uuid)": set(),
     "private.cuisiner_annule_le_fait(uuid, text, timestamp with time zone)": set(),
-    "private.cuisiner_fait(uuid, integer, text, uuid, timestamp with time zone)": set(),
+    "private.cuisiner_fait(uuid, integer, text, uuid, timestamp with time zone, boolean)": set(),
     "private.cuisiner_libere_les_besoins(uuid)": set(),
     "private.cuisiner_besoins_couverts(uuid)": set(),
     "private.cuisiner_recalcule_l_etat(uuid)": set(),
@@ -867,11 +886,21 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_equipage_lu(jsonb, jsonb)": set(),
     "private.cuisiner_equipage_de(uuid)": set(),
     "public.cuisiner_entrees_de_la_session(uuid)": {"authenticated"},
+    "public.cuisiner_menu_a_planifier(uuid, jsonb)": {"authenticated"},
     "public.cuisiner_lance_la_session(uuid, text, text)": {"authenticated"},
     "public.cuisiner_cuisine(uuid, uuid)": {"authenticated"},
     "public.cuisiner_annule_un_fait(uuid, uuid)": {"authenticated"},
     "public.cuisiner_fait(uuid, uuid, uuid, text)": {"authenticated"},
     "public.cuisiner_prend_une_etape(uuid, text, uuid, uuid)": {"authenticated"},
+    "private.cuisiner_prepare_le_dressage(uuid)": set(),
+    "public.cuisiner_cibles_du_dressage(uuid, uuid)": {"popote_api"},
+    "public.cuisiner_dresse(uuid, integer, jsonb)": {"authenticated"},
+    "public.cuisiner_pese(uuid, uuid, integer)": {"authenticated"},
+    "public.cuisiner_range_la_session(uuid, uuid, uuid, integer, date, jsonb, jsonb)": {"popote_api"},
+    "private.cuisiner_debite_le_placard(uuid, uuid, jsonb)": set(),
+    "private.cuisiner_bilan(uuid)": set(),
+    "private.cuisiner_finit_la_cuisson(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_finit_les_cuissons(timestamp with time zone)": set(),
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
@@ -885,6 +914,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
+    "private.serie_calculee(uuid, uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
     # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
     "private.repas_de_l_api(text)": set(),
@@ -931,7 +961,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.objectifs_de_l_autre(uuid)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
-    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)": set(),
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
@@ -951,6 +980,45 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.lit_les_parts_prises(uuid[])": {"authenticated"},
     # Les parts mangées en plus et les repas qui les perdent (0450, D23).
     "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
+    # « En manger une » depuis la fiche (0451) : le cœur d'écriture gagne le drapeau qui remplace le prévu.
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)": set(),
+    "public.mange_des_parts(uuid, uuid, date, text, jsonb, boolean, text, date, text)": {"authenticated"},
+    # 0452 (Semaine et Frigo, W16a) : la version et l'aliment d'un produit, les trois lieux, le lot.
+    "private.tg_stock_item_zz_version()": set(),
+    "private.aliment_du_produit(uuid, text)": set(),
+    "private.tg_stock_item_aliment()": set(),
+    "private.tg_aliment_lie_les_produits()": set(),
+    "private.lieux_du_frigo(uuid, timestamptz)": set(),
+    "private.article_de_rangement(jsonb)": set(),
+    "public.range_des_produits(uuid, jsonb)": {"authenticated"},
+    # 0453 (W16b) : la feuille d'un produit, le changer, « Fini » et son « Annuler », la purge à 24 h.
+    "private.fiche_du_produit(uuid, uuid, date)": set(),
+    "public.produit_detail(uuid)": {"authenticated"},
+    "private.changement_de_produit(jsonb)": set(),
+    "public.change_un_produit(uuid, integer, jsonb)": {"authenticated"},
+    "private.fini_deja_la(uuid, uuid, uuid, uuid, timestamptz)": set(),
+    "public.fini_un_produit(uuid, uuid)": {"authenticated"},
+    "public.annule_un_fini(uuid)": {"authenticated"},
+    "private.purge_des_fins(timestamptz)": set(),
+    # 0454 (W16c) : le stock suit la saisie, l'annulation le rend, la purge à 8 jours.
+    "private.convertit(numeric, text, text)": set(),
+    "private.suit_le_stock(uuid, numeric, text)": set(),
+    "private.rend_le_stock(uuid)": set(),
+    "private.purge_des_prises_de_stock(timestamptz)": set(),
+    # 0456 (W10) : le détail d'un jour.
+    "public.jour_detail(uuid, date)": {"authenticated"},
+    # 0457 (W14) : changer ou retirer une ligne du jour.
+    "private.quantite_dite(numeric, text)": set(),
+    "private.ligne_hors_saisie(uuid, uuid)": set(),
+    "public.change_une_ligne(uuid, integer, numeric, text, date, text)": {"authenticated"},
+    "public.retire_une_ligne(uuid, integer, date, text)": {"authenticated"},
+    # 0462 (W19) : Popote dans la Semaine et le Frigo, ses lectures et ses écritures de bloc.
+    "private.semaine_pour_popote(jsonb)": set(),
+    "public.ia_lit_semaine()": {"authenticated"},
+    "public.ia_lit_frigo(text)": {"authenticated"},
+    "public.ia_lit_jour(date)": {"authenticated"},
+    "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
+    "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
@@ -1022,6 +1090,52 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_devine_l_article(text)": set(),
     "private.cuisiner_cle_d_un_libelle(text)": set(),
     "private.cuisiner_remet_les_habituelles(timestamp with time zone)": set(),
+    "private.cuisiner_reste_a_finir(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_clot_la_cuisine"
+    "(uuid, timestamp with time zone, timestamp with time zone, jsonb)": set(),
+    "public.cuisiner_termine_quand_meme(uuid, jsonb)": {"authenticated"},
+    "private.cuisiner_recettes_a_demander(uuid, timestamp with time zone)": set(),
+    "public.cuisiner_avant_l_arret(uuid)": {"authenticated"},
+    "public.cuisiner_arrete_la_session(uuid, uuid, jsonb, uuid[], jsonb)": {"popote_api"},
+    "private.cuisiner_geste_de_minuteur(uuid, text, uuid, uuid, timestamp with time zone)": set(),
+    "public.cuisiner_geste_de_minuteur(uuid, uuid, text, uuid)": {"authenticated"},
+    "public.cuisiner_lance_un_minuteur(uuid, uuid, integer, text)": {"authenticated"},
+    "private.cuisiner_geste_rejoue(uuid, uuid, uuid, text, text)": set(),
+    "private.cuisiner_passe(uuid, integer, text, timestamp with time zone)": set(),
+    "private.cuisiner_met_en_pause(uuid, timestamp with time zone)": set(),
+    "public.cuisiner_passe(uuid, uuid, uuid, text)": {"authenticated"},
+    "public.cuisiner_met_en_pause(uuid, uuid)": {"authenticated"},
+    "public.cuisiner_reprend(uuid)": {"authenticated"},
+    "public.cuisiner_change_de_presence(uuid, uuid, boolean)": {"authenticated"},
+    "public.cuisiner_signale_une_panne(uuid, text)": {"authenticated"},
+    "private.cuisiner_rate(uuid, text, text, uuid, timestamp with time zone)": set(),
+    "public.cuisiner_signale_un_rate(uuid, uuid, text, text)": {"authenticated"},
+    "public.cuisiner_geste_hors_ligne(uuid, uuid, uuid, text, text, uuid, timestamp with time zone)": {
+        "popote_api"
+    },
+    "private.cuisiner_rappelle(uuid, text, text, timestamp with time zone, integer, uuid)": set(),
+    "private.cuisiner_retire_de_la_file(text[], text[])": set(),
+    "private.tg_cuisiner_rappels_du_minuteur()": set(),
+    "private.tg_cuisiner_rappels_de_la_session()": set(),
+    "private.cuisiner_multiplicateur(text, numeric)": set(),
+    "private.cuisiner_duree_apprise(uuid, uuid)": set(),
+    "private.cuisiner_apprend(uuid, uuid)": set(),
+    "private.cuisiner_mesure(uuid, text, timestamp with time zone, timestamp with time zone, boolean)": set(),
+    "private.cuisiner_oublie_la_mesure()": set(),
+    "private.cuisiner_entrees_du_recalcul(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_pose_le_recalcul(cook_session, cook_job, jsonb)": set(),
+    "private.cuisiner_met_en_file_un_recalcul(uuid, text)": set(),
+    "private.cuisiner_ecart_au_plan(uuid, text, timestamp with time zone)": set(),
+    "private.tg_cuisiner_met_en_file_un_recalcul()": set(),
+    "private.cuisiner_laisse_tomber(uuid, uuid[], timestamp with time zone)": set(),
+    "private.cuisiner_cibles_du_menu(uuid)": set(),
+    "private.cuisiner_entrees_d_un_apercu(uuid, text)": set(),
+    "private.cuisiner_lien_meme_recette()": set(),
+    "private.cuisiner_rallonge(uuid, text)": set(),
+    "private.cuisiner_propositions_de_duree(uuid)": set(),
+    "private.cuisiner_duree_du_foyer(uuid, uuid)": set(),
+    "public.cuisiner_decide_d_une_duree(uuid, uuid, integer, boolean)": {"authenticated"},
+    "public.cuisiner_donne_un_pouce(uuid, uuid, text, text)": {"authenticated"},
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
