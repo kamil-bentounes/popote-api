@@ -1077,8 +1077,17 @@ inscrites à `private.efface_registre` (l'effacement du compte les emporte, mêm
 | `public.mes_signalements(p_limit, p_after_created, p_after_id)` | La liste du plus récent au plus ancien, par pages (1 à 101 lignes) : début du texte (80 caractères), état, dates, point vert (`fixed` pas encore vu). |
 | `public.un_signalement(p_id)` | L'envoi et ses mots dans l'ordre (`o_messages`, `[]` sans mot) ; rien pour un identifiant inconnu ou d'un autre. |
 
-Le déclencheur qui garde les passages d'état, les mots de la personne, la marque « vu » et la purge à 90 jours viennent avec
-G14b. Retour arrière : en tête de la migration.
+Retour arrière : en tête de la migration.
+
+### La garde, les mots, le point vert et la purge (migration 0300, G14b)
+
+| Objet | Ce qu'il fait |
+|---|---|
+| `bug_report_garde` (`private.tg_signalement_garde`) | Avant toute mise à jour : l'envoi est gelé (identifiant, personne, écran, version, références, appareil, date), le texte ne peut que passer à `null`, l'état suit `received → seen → fixed \| closed` ou `received → fixed \| closed` (`fixed` et `closed` définitifs, sinon `check_violation`) ; chaque passage incrémente `version` et date `state_at` (horloge de Popote), qui ne bougent jamais seuls ; `fixed_seen_at` se pose une fois, sur un signalement réparé. Un gel violé lève `insufficient_privilege`. |
+| `bug_report_message_garde` (`private.tg_mot_garde`) | Un mot ne change pas, sauf `body` qui passe à `null` (la purge) ; `body` est nullable depuis 0300. |
+| `public.ajoute_un_mot(p_report_id, p_id, p_body)` | Sous la ligne du signalement `for no key update` : rejeu (`already_done`, même après la clôture ; `identifiant_deja_utilise` sinon), `signalement_introuvable` (inconnu ou d'un autre, le même), `signalement_clos`, vingt mots **de la personne** au plus (`trop_de_mots`), sinon `done`. Corps nettoyé comme le texte, 1 à 1 000 caractères. |
+| `public.marque_les_signalements_vus()` | Pose `fixed_seen_at` sur les signalements réparés de la personne pas encore vus ; rend leur nombre. |
+| `private.purge_signalements()` | 90 jours après `fixed` ou `closed` (`state_at`), `text` et les `body` passent à `null` ; l'état et les dates restent. Job `pg_cron` `signalements-purge`, 03 h 23 UTC (tolérant). |
 
 ## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
 
