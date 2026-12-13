@@ -429,6 +429,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `public.selection_de_parts`, 0276), à l'heure de la base. `door` est la tuile « Frigo » d'« Aujourd'hui » (un seul calcul),
   `bubble` une union par `kind`, l'urgence d'une part une union par `code`, `places` le frigo, le congélateur et le placard. Un plat
   d'un autre foyer, inconnu ou sans part vivante : le même `404 introuvable`. Aucun texte rédigé.
+- **Le bilan** (plan « Semaine et Frigo » W9, `api/bilan.py`) : `GET /api/v1/me/review?period=&person_id=` (`last_7_days` par
+  défaut, ou `last_28_days` ; moi par défaut, ou l'autre membre ; `ETag` fort calculé sans `server_now`, `304`, `no-store`,
+  `403 aucun_foyer`, `422` sur une autre période ou un `person_id` qui n'est pas un UUID). Une requête (`public.bilan_jours`,
+  0455) découpe les jours jusqu'à hier, à l'heure de la base ; `domain/review.py` en tire `complete_days`, `averages` (celles
+  des jours complets, et l'objectif des jours jugés, nul s'il a changé : `variable_goal`), `in_goals` (`days` sur `out_of`,
+  les jours complets qui avaient un objectif), le `in_goals` de chaque jour et `phrase` (un code). Une personne d'un autre
+  foyer ou inconnue : le même `404 introuvable`. Aucun texte rédigé.
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit

@@ -1136,6 +1136,34 @@
         "title": "ApplianceOutage",
         "type": "object"
       },
+      "AskAction": {
+        "properties": {
+          "choices": {
+            "description": "Deux écrans au plus, le plus probable d'abord.",
+            "items": {
+              "$ref": "#/components/schemas/GoAction"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "type": {
+            "const": "ask",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "question",
+          "choices"
+        ],
+        "title": "AskAction",
+        "type": "object"
+      },
       "AskEaten": {
         "properties": {
           "dish_id": {
@@ -1288,6 +1316,141 @@
           "freeze_refusal"
         ],
         "title": "AskFate",
+        "type": "object"
+      },
+      "AssistantLimit": {
+        "description": "La limite de l'assistant du foyer (P9) : la même pour ses deux membres, lue de `public.ia_limite()`.",
+        "properties": {
+          "available": {
+            "description": "Popote peut répondre : `mode` n'est pas `rest`.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "back_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le plus proche retour : au niveau de la tâche en `reduced`, à une réponse en `rest`. `null` si aucune heure n'est connue (coupé, retiré).",
+            "title": "Back At"
+          },
+          "cause": {
+            "anyOf": [
+              {
+                "enum": [
+                  "day",
+                  "month",
+                  "global",
+                  "balance",
+                  "removed",
+                  "off",
+                  "outage"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce qui écarte le premier maillon fermé ; `null` en mode `normal`.",
+            "title": "Cause"
+          },
+          "day_back_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fin du jour payant : le prochain 6 h de Paris.",
+            "title": "Day Back At"
+          },
+          "mode": {
+            "description": "`reduced` : seuls des maillons sous le niveau de la tâche peuvent répondre.",
+            "enum": [
+              "normal",
+              "reduced",
+              "rest"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "month_back_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fin du mois payant : le 1er du mois suivant à 6 h.",
+            "title": "Month Back At"
+          },
+          "remaining_day_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le reste du plafond payant du jour, arrondi bas.",
+            "title": "Remaining Day Pct"
+          },
+          "remaining_month_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le reste du plafond du foyer du mois, arrondi bas.",
+            "title": "Remaining Month Pct"
+          },
+          "warn_below_pct": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sous ce reste, l'écran prévient ; `null` : jamais.",
+            "title": "Warn Below Pct"
+          }
+        },
+        "required": [
+          "available",
+          "mode",
+          "cause",
+          "back_at",
+          "remaining_day_pct",
+          "remaining_month_pct",
+          "day_back_at",
+          "month_back_at",
+          "warn_below_pct"
+        ],
+        "title": "AssistantLimit",
         "type": "object"
       },
       "AtHomeLine": {
@@ -9208,6 +9371,46 @@
           "released_meals"
         ],
         "title": "GestureReleasingMeals",
+        "type": "object"
+      },
+      "GoAction": {
+        "properties": {
+          "params": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Params",
+            "type": "object"
+          },
+          "screen": {
+            "description": "Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.",
+            "title": "Screen",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "go",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "screen",
+          "title",
+          "params"
+        ],
+        "title": "GoAction",
         "type": "object"
       },
       "GoalBound": {
@@ -21771,6 +21974,237 @@
         "title": "RevenuPose",
         "type": "object"
       },
+      "Review": {
+        "properties": {
+          "averages": {
+            "$ref": "#/components/schemas/ReviewAverages"
+          },
+          "complete_days": {
+            "minimum": 0.0,
+            "title": "Complete Days",
+            "type": "integer"
+          },
+          "days": {
+            "description": "Les jours de la période, du plus ancien à hier.",
+            "items": {
+              "$ref": "#/components/schemas/ReviewedDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "discarded": {
+            "description": "Les parts du foyer jetées dans la période.",
+            "minimum": 0.0,
+            "title": "Discarded",
+            "type": "integer"
+          },
+          "in_goals": {
+            "$ref": "#/components/schemas/ReviewInGoals"
+          },
+          "period": {
+            "enum": [
+              "last_7_days",
+              "last_28_days"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": "string"
+          },
+          "phrase": {
+            "description": "La phrase de Popote, la première qui convient (spec § 7).",
+            "enum": [
+              "no_complete_day",
+              "few_complete_days",
+              "energy_above",
+              "protein_below",
+              "great_week"
+            ],
+            "title": "Phrase",
+            "type": "string"
+          },
+          "server_now": {
+            "format": "date-time",
+            "title": "Server Now",
+            "type": "string"
+          },
+          "streak": {
+            "$ref": "#/components/schemas/Streak"
+          }
+        },
+        "required": [
+          "person_id",
+          "period",
+          "days",
+          "complete_days",
+          "averages",
+          "in_goals",
+          "streak",
+          "discarded",
+          "phrase",
+          "server_now"
+        ],
+        "title": "Review",
+        "type": "object"
+      },
+      "ReviewAverages": {
+        "properties": {
+          "energy_kcal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La moyenne des jours complets, à 10 kcal ; nulle sans eux.",
+            "title": "Energy Kcal"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewGoal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'objectif des jours jugés ; nul s'il a changé dans la période ou sans jour jugé."
+          },
+          "protein_g": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La moyenne des jours complets, au gramme ; nulle sans eux.",
+            "title": "Protein G"
+          },
+          "variable_goal": {
+            "description": "L'objectif a changé dans la période : « objectif variable ».",
+            "title": "Variable Goal",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "energy_kcal",
+          "protein_g",
+          "goal",
+          "variable_goal"
+        ],
+        "title": "ReviewAverages",
+        "type": "object"
+      },
+      "ReviewGoal": {
+        "properties": {
+          "energy_kcal": {
+            "title": "Energy Kcal",
+            "type": "integer"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "energy_kcal",
+          "protein_g"
+        ],
+        "title": "ReviewGoal",
+        "type": "object"
+      },
+      "ReviewInGoals": {
+        "properties": {
+          "days": {
+            "description": "Les jours dans leurs objectifs.",
+            "minimum": 0.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "out_of": {
+            "description": "Les jours complets qui avaient un objectif.",
+            "minimum": 0.0,
+            "title": "Out Of",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "out_of"
+        ],
+        "title": "ReviewInGoals",
+        "type": "object"
+      },
+      "ReviewedDay": {
+        "properties": {
+          "complete": {
+            "description": "Le midi et le soir notés (mangé ou « rien »), et le jour pas marqué : il compte.",
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "energy_kcal": {
+            "minimum": 0.0,
+            "title": "Energy Kcal",
+            "type": "integer"
+          },
+          "goal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewGoal"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'objectif valable ce jour-là ; nul si aucun n'était réglé."
+          },
+          "in_goals": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'énergie sous l'objectif et les protéines au moins à l'objectif ; nul si le jour n'est pas jugé (incomplet, ou sans objectif).",
+            "title": "In Goals"
+          },
+          "marked": {
+            "description": "« Je ne note pas ce jour » : le jour reste incomplet.",
+            "title": "Marked",
+            "type": "boolean"
+          },
+          "protein_g": {
+            "minimum": 0.0,
+            "title": "Protein G",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "complete",
+          "marked",
+          "energy_kcal",
+          "protein_g",
+          "goal",
+          "in_goals"
+        ],
+        "title": "ReviewedDay",
+        "type": "object"
+      },
       "RingingBubble": {
         "description": "« Dring ! » : un minuteur sonne (priorité 1).",
         "properties": {
@@ -25910,6 +26344,159 @@
         "title": "TuileVirement",
         "type": "object"
       },
+      "TurnReply": {
+        "description": "La réponse d'un tour : l'événement `fin` du flux, et le corps d'un rejeu du même `turn_id`.",
+        "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ask": "#/components/schemas/AskAction",
+                    "go": "#/components/schemas/GoAction"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskAction"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien.",
+            "title": "Action"
+          },
+          "back_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Quand l'assistant revient, en mode `rest` ; sinon `null`.",
+            "title": "Back At"
+          },
+          "mode": {
+            "description": "`reduced` : servi par un modèle plus léger ; `rest` : l'assistant se repose jusqu'à `back_at`. Jamais une erreur.",
+            "enum": [
+              "normal",
+              "reduced",
+              "rest"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/Segment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "turn_id": {
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn_id",
+          "segments",
+          "action",
+          "mode",
+          "back_at"
+        ],
+        "title": "TurnReply",
+        "type": "object"
+      },
+      "TurnRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "screen": {
+            "$ref": "#/components/schemas/ScreenId",
+            "description": "L'écran d'où la personne parle."
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TurnTarget"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absente hors de l'écran d'accueil."
+          },
+          "text": {
+            "description": "2000 caractères au plus : `422 message_trop_long`.",
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "turn_id": {
+            "description": "Créé par l'écran pour ce tour. Le renvoyer avec le même corps reprend le même tour : fini, sa réponse gardée revient en JSON ; coupé, il reprend sans doubler le message.",
+            "format": "uuid",
+            "title": "Turn Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn_id",
+          "text",
+          "screen"
+        ],
+        "title": "TurnRequest",
+        "type": "object"
+      },
+      "TurnTarget": {
+        "additionalProperties": false,
+        "description": "Le moment que l'écran d'accueil affiche quand la personne parle.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "portion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` quand aucun plat n'est prévu.",
+            "title": "Portion Id"
+          }
+        },
+        "required": [
+          "day",
+          "meal",
+          "portion_id"
+        ],
+        "title": "TurnTarget",
+        "type": "object"
+      },
       "UncaughtMeals": {
         "properties": {
           "count": {
@@ -27725,6 +28312,300 @@
           }
         ],
         "summary": "Les écrans que la personne peut ouvrir",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/limite": {
+      "get": {
+        "description": "La même pour les deux membres du foyer. `normal` : Popote répond à son niveau ; `reduced` : un plafond payant atteint ou un maillon fermé, un maillon plus léger répond ; `rest` : plus aucun ne peut, un tour rend `429 limite_assistant` jusqu'à `back_at`, ou `503` sans heure connue. Les restes du jour et du mois sont ceux du plafond payant. Non mis en cache ; `ETag` pour les lectures conditionnelles. `403 aucun_foyer` sans foyer.",
+        "operationId": "get_assistant_limit",
+        "parameters": [
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantLimit"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "La limite de l'assistant du foyer",
         "tags": [
           "assistant"
         ]
@@ -82801,6 +83682,335 @@
         ]
       }
     },
+    "/api/v1/me/review": {
+      "get": {
+        "description": "Les 7 ou 28 jours qui finissent hier (Paris), pour moi ou, avec `person_id`, pour l'autre membre du foyer : chaque jour, complet ou non, ses valeurs et l'objectif valable ce jour-là ; les moyennes des jours complets ; les jours dans leurs objectifs sur les jours jugés ; la série ; les parts du foyer jetées ; la phrase (un code). Une personne d'un autre foyer ou inconnue : `404 introuvable`.",
+        "operationId": "get_review",
+        "parameters": [
+          {
+            "description": "La période : les 7 ou les 28 derniers jours.",
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "last_7_days",
+              "description": "La période : les 7 ou les 28 derniers jours.",
+              "enum": [
+                "last_7_days",
+                "last_28_days"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Un membre du foyer ; moi par défaut.",
+            "in": "query",
+            "name": "person_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Un membre du foyer ; moi par défaut.",
+              "title": "Person Id"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Review"
+                }
+              }
+            },
+            "description": "Successful Response",
+            "headers": {
+              "ETag": {
+                "description": "Empreinte du contenu (fort).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Non modifiée : `If-None-Match` correspond à l'`ETag` actuel.",
+            "headers": {
+              "Cache-Control": {
+                "description": "Celui du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Empreinte du contenu, celle du `200`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Le bilan des derniers jours : moyennes, jours dans les objectifs, série, parts jetées",
+        "tags": [
+          "semaine"
+        ]
+      }
+    },
     "/api/v1/me/sessions": {
       "delete": {
         "description": "Ferme toutes les sessions de la personne sauf celle qui fait la requête. `scope=others` est obligatoire.",
@@ -92809,6 +94019,278 @@
           }
         ],
         "summary": "Un fil : ses messages, son bloc en attente, son dernier tour",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/threads/{id}/messages": {
+      "post": {
+        "description": "Rend `text/event-stream` : `fil` (`turn_id`), `etat` (`pense`, puis `outil` avec les noms des outils lus), `texte` (les segments de la réponse), `limite` (`back_at`) quand l'assistant se repose, puis `fin`, le `TurnReply`. `erreur` (`issue` : `panne`, `delai`, `fil_perdu`) clôt un tour sans réponse ; le tour suivant reprend son message. Un commentaire `: battement` passe toutes les 15 s. Le même `turn_id` avec le même corps rend la réponse gardée en JSON (`200`), sans rappeler de modèle ; avec un autre corps : `422 cle_idempotence_reutilisee`. Un tour en cours sur le fil : `409 fil_occupe`. Un message de plus de 2000 caractères : `422 message_trop_long`. 8 tours par minute et par personne : au-delà, `429 trop_de_requetes`. Toute la chaîne de réponse au repos (`GET /assistant/limite` en `rest`) : `429 limite_assistant`, avec `Retry-After`, `cause` et `back_at`. L'assistant en pause, sans modèle ou sans heure de retour connue : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou échu : `404 fil_introuvable`.",
+        "operationId": "send_thread_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TurnReply"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Le flux du tour, ou la réponse gardée d'un tour déjà fini.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Un tour de l'assistant, en flux",
         "tags": [
           "assistant"
         ]

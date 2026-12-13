@@ -1,12 +1,17 @@
-"""Les clés des modèles (plan 0.5 IA, I1) : une par fournisseur-palier, facultatives, jamais écrites."""
+"""Les clés des modèles (plan 0.5 IA, I1) : une par fournisseur-palier, facultatives, jamais écrites ; et
+l'assistant que le démarrage en construit, avec la publication du miroir des chaînes (I9b)."""
 
+import asyncio
 import logging
 
 import pytest
 from _commun import CLE_DE_MODELE, CLE_PAYANTE, CLES_DES_MODELES, reglages
 from pydantic import ValidationError
 
+from popote_api.ia import maillons
 from popote_api.ia.config import AiSettings, ProviderTier
+from popote_api.ia.llm_config import LlmConfig, load_llm_config
+from popote_api.infra.db import Base
 from popote_api.main import create_app
 
 CLE = CLE_DE_MODELE
@@ -130,3 +135,66 @@ async def test_avec_toutes_les_cles_le_demarrage_ne_dit_rien_des_paliers(
     assert "palier" not in caplog.text
     assert "clé de modèle" not in caplog.text
     assert CLE not in caplog.text
+
+
+def test_sans_aucune_cle_l_application_n_a_pas_d_assistant() -> None:
+    assert create_app(reglages("local", ai=AiSettings())).state.assistant is None
+
+
+def test_l_assistant_a_un_client_par_palier_que_l_api_sait_appeler() -> None:
+    app = create_app(reglages("local", ai=AiSettings.model_validate(CLES_DES_MODELES)))
+
+    assert set(app.state.assistant.clients) == {
+        ProviderTier.GEMINI_FREE,
+        ProviderTier.GEMINI_PAID,
+        ProviderTier.GROQ,
+        ProviderTier.CLOUDFLARE,
+    }
+
+
+async def test_le_demarrage_publie_le_miroir_des_chaines(monkeypatch: pytest.MonkeyPatch) -> None:
+    published = asyncio.Event()
+    configs: list[LlmConfig] = []
+
+    async def publish(_base: Base, config: LlmConfig) -> maillons.PublishOutcome:
+        configs.append(config)
+        published.set()
+        return maillons.PublishOutcome.PUBLISHED
+
+    monkeypatch.setattr(maillons, "publish", publish)
+    app = create_app(reglages("essai", ai=AiSettings.model_validate(CLES_DES_MODELES)))
+
+    async with app.router.lifespan_context(app):
+        await asyncio.wait_for(published.wait(), 1)
+
+    assert configs == [app.state.llm_config]
+
+
+@pytest.mark.parametrize(
+    ("cles", "env"), [(CLES_DES_MODELES, "local"), ({}, "essai")], ids=["sans base", "sans cle"]
+)
+async def test_sans_base_ou_sans_assistant_rien_n_est_publie(
+    monkeypatch: pytest.MonkeyPatch, cles: dict[str, str], env: str
+) -> None:
+    async def publish(_base: Base, _config: LlmConfig) -> maillons.PublishOutcome:
+        raise AssertionError("rien à publier")
+
+    monkeypatch.setattr(maillons, "publish", publish)
+    app = create_app(reglages(env, ai=AiSettings.model_validate(cles)))
+
+    async with app.router.lifespan_context(app):
+        await asyncio.sleep(0.05)
+
+
+async def test_une_publication_en_echec_se_dit_sans_arreter_l_api(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def publish(_base: Base, _config: LlmConfig) -> maillons.PublishOutcome:
+        raise OSError("base injoignable")
+
+    monkeypatch.setattr(maillons, "publish", publish)
+
+    with caplog.at_level(logging.WARNING, logger="popote_api.ia.maillons"):
+        await maillons.publish_at_startup(Base.depuis_dsn(None, None), load_llm_config())
+
+    assert "Le miroir des chaînes de l'assistant n'est pas publié." in caplog.text

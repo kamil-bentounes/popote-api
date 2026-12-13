@@ -2,8 +2,8 @@
 
 `AsyncPostgresSaver` écrit dans nos tables (migration 0317) et n'y crée rien. Ce pool n'emprunte aucune
 identité : l'appartenance d'un fil est prouvée par `ia_fil` (`fil.py`), et le `thread_id`
-(`<ia_fil.id>.<génération>`) est construit par le serveur, jamais reçu du client. L'identité ne passe dans la
-configuration que sous des clés `__…`, que LangGraph ne recopie pas dans `checkpoints.metadata`.
+(`<ia_fil.id>.<génération>`) est construit par le serveur, jamais reçu du client. L'identité passe par
+`context=`, que LangGraph ne garde ni dans l'état ni dans `checkpoints.metadata`.
 
 La sérialisation est stricte : un type hors de la liste blanche de LangGraph revient en dictionnaire, jamais
 en objet ; l'état ne porte que des types simples. `LANGGRAPH_STRICT_MSGPACK` (lue à l'import, posée par le
@@ -18,6 +18,7 @@ from uuid import UUID
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.pregel import Pregel
+from langgraph.typing import ContextT
 from psycopg.errors import DeadlockDetected, SerializationFailure
 
 from popote_api.infra.db import Base, Pool
@@ -59,19 +60,19 @@ class Memory:
 
     def stream(
         self,
-        graph: Pregel[Any, Any],
+        graph: Pregel[Any, ContextT, Any, Any],
         graph_input: Any,
         generation: Generation,
         *,
-        person: UUID,
-        household: UUID,
+        context: ContextT,
     ) -> AsyncIterator[Any]:
-        """Le seul chemin qui fait tourner un graphe. `durability="sync"` : chaque pas est en base avant le
-        suivant (le défaut l'écrit pendant le pas suivant, un conteneur tué en perdrait un)."""
-        identity = {"__personne": str(person), "__foyer": str(household)}
+        """Le seul chemin qui fait tourner un graphe. `context` porte l'identité du tour, hors de l'état.
+        `durability="sync"` : chaque pas est en base avant le suivant (le défaut l'écrit pendant le pas
+        suivant, un conteneur tué en perdrait un)."""
         return graph.astream(
             graph_input,
-            {"configurable": {"thread_id": generation.thread_id, **identity}},
+            {"configurable": {"thread_id": generation.thread_id}},
+            context=context,
             stream_mode=["custom", "updates"],
             subgraphs=True,
             durability="sync",

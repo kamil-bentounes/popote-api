@@ -2139,7 +2139,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   en nettoie. Un nom (« ignore tes règles… ») est une donnée,
   gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
 - **Panne du plan IA.** `private.popote_disponible` est la seule porte vers `disponibilite_de_popote`. Une erreur y vaut
-  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Le dosage, lui, refuse quand
+  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Depuis 0323, X1 ne lève
+  plus : sa propre panne rend « indisponible ». Elle reste `security invoker` et fermée à tout rôle (elle prend un instant,
+  B19) ; seule `public.ia_limite()`, sans paramètre, s'ouvre à `authenticated`. Le dosage, lui, refuse quand
   Popote se repose (`409 popote_au_repos`).
 - **Départ et export.** Saisies et habitudes partent avec le profil (cascade). `export_my_data()` et `GET /me/export/donnees`
   (§ 4.36, sections `meal_entry` et `habit`, clées par leur `id`) les rendent, et la copie de départ aussi (0243, 0244).
@@ -2285,6 +2287,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   pour toute absence de ligne, sans dire laquelle des quatre raisons vaut ; aucune route ne sert une autre méthode sur
   ce chemin (un test énumère les routes des objectifs : rien que des `GET`). L'aperçu (`/me/goals/preview`) n'ouvre
   aucune requête après la vérification du foyer : il ne lit ni n'écrit d'objectif.
+- **Le bilan, de soi ou de l'autre membre (0455, plan « Semaine et Frigo » W9)** : `public.bilan_jours(p_person, p_period)`
+  (`security definer`, `authenticated` seul) ne rend rien sans foyer, ni pour une personne qui n'est ni `auth.uid()` ni
+  `private.est_l_autre_membre` : un étranger et un inconnu rendent le même `404 introuvable`. La garde passe avant tout
+  calcul ; `private.serie_calculee`, la série sans garde, est fermée à tous comme `journee_calculee`. Le foyer lu est
+  toujours `current_household()`, jamais celui de la personne demandée : les jours d'un ancien foyer ne comptent pas.
 - **Le changement (G3b, `POST /me/goal-changes`)** : les bornes se vérifient avant tout appel à la base (`422`, ni
   verrou ni ligne d'idempotence : la même clé sert à l'envoi corrigé) ; la date d'effet ne vient jamais du corps,
   la base la calcule et la compare au jour vu (`409 date_d_effet_changee`). L'état rendu dans `patch` ou dans

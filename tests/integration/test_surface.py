@@ -671,6 +671,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_purge()": set(),
     # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
     "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
+    # La limite de l'assistant (0323, I4b) : les membres lisent la leur (P9) ; l'état du foyer et le reste en
+    # pourcentage, à personne (X1, plus bas, non plus : ses appelants sont `security definer`).
+    "public.ia_limite()": {"authenticated"},
+    "private.ia_etat_de_popote(uuid, timestamptz)": set(),
+    "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
@@ -745,6 +750,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0455 (Semaine et Frigo, MS9) : le bilan, de soi ou de l'autre membre.
+    "public.bilan_jours(uuid, text)": {"authenticated"},
     # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
@@ -896,6 +903,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
+    "private.serie_calculee(uuid, uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
     # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
     "private.repas_de_l_api(text)": set(),

@@ -4,7 +4,7 @@ import random
 
 import pytest
 
-from popote_api.domain.review import Goal, ReviewDay, ReviewPhrase, review
+from popote_api.domain.review import Goal, ReviewDay, ReviewPhrase, in_goals, review
 
 SAM_GOAL = Goal(energy_kcal=2000, protein_g=120)
 
@@ -84,6 +84,26 @@ def test_un_objectif_constant_n_est_pas_variable() -> None:
     assert not review(good(3), period_days=7).variable_goal
 
 
+def test_chaque_jour_se_juge_seul_contre_son_objectif() -> None:
+    assert in_goals(day(2000, 120)) is True
+    assert in_goals(day(2001, 120)) is False
+    assert in_goals(day(1900, 119)) is False
+
+
+def test_un_jour_incomplet_ou_sans_objectif_n_est_pas_juge() -> None:
+    assert in_goals(day(1900, 130, complete=False)) is None
+    assert in_goals(day(1900, 130, goal=None)) is None
+
+
+def test_l_objectif_affiche_est_celui_des_jours_juges_tant_qu_il_ne_change_pas() -> None:
+    assert review([*good(2), day(3000, 130, goal=None)], period_days=7).goal == SAM_GOAL
+    raised = Goal(energy_kcal=2600, protein_g=120)
+    assert review([*good(2), day(2500, 130, goal=raised)], period_days=7).goal is None
+    # L'objectif d'un jour incomplet ne s'affiche pas : il ne juge rien.
+    assert review([*good(2), day(2500, 130, goal=raised, complete=False)], period_days=7).goal == SAM_GOAL
+    assert review(incomplete(7), period_days=7).goal is None
+
+
 def test_sans_aucun_objectif_seules_trois_phrases_sortent() -> None:
     without_goal = day(4000, 10, goal=None)
     assert review([without_goal] * 2, period_days=7).phrase == "few_complete_days"
@@ -118,6 +138,9 @@ def test_proprietes() -> None:
         ]
         result = review(days, period_days=period_days)
         assert result.days_in_goals <= result.judged_days <= result.complete_days
+        assert result.days_in_goals == sum(in_goals(d) is True for d in days)
+        assert result.judged_days == sum(in_goals(d) is not None for d in days)
+        assert (result.goal is None) == (result.variable_goal or result.judged_days == 0)
         energies = [d.energy_kcal for d in days if d.complete]
         if energies:
             assert result.average_energy_kcal is not None
