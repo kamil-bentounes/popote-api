@@ -99,6 +99,7 @@ class Monde:
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
+    ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
 
 
@@ -1159,6 +1160,80 @@ def _etat_cuisiner_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     # L'autre foyer lit son propre état : aucune session, jamais celle du foyer de `moi`.
     assert reponse.status_code == 200
     assert reponse.json() == {"sessions": [], "bubble": {"situation": "nothing"}, "ringing": []}
+
+
+def _liste_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [ligne["line_key"] for rayon in reponse.json()["aisles"] for ligne in rayon["lines"]] == [
+        monde.ligne
+    ]
+
+
+def _liste_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # « Du foyer » : l'autre foyer lit sa propre liste, vide, et rien de la mienne.
+    assert reponse.status_code == 200
+    assert reponse.json()["aisles"] == []
+    assert monde.ligne not in reponse.text
+
+
+def _article_deja_sur_ma_liste(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_on_list", "line_key": monde.ligne, "version": 1}
+
+
+def _article_ajoute_a_la_liste_de_l_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Le même nom donne la même clé, mais l'autre foyer ne voit pas ma ligne : il ajoute la sienne.
+    assert reponse.status_code == 201
+    assert reponse.json() == {"outcome": "added", "line_key": monde.ligne, "version": 1}
+
+
+def _ligne_deplacee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "moved"
+
+
+def _ligne_cochee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "checked"
+
+
+def _ligne_deja_decochee(monde: Monde, reponse: httpx.Response) -> None:
+    # La ligne du monde n'est pas cochée : le geste l'atteint et la trouve déjà décochée.
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "already_done"
+
+
+def _ligne_retiree(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "removed"
+    assert reponse.json()["shopping_list"]["aisles"] == []
+
+
+def _ligne_absente_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma ligne n'existe pas pour l'autre foyer : il n'a rien à retirer, et lit sa propre liste, vide.
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "already_done"
+    assert reponse.json()["shopping_list"]["aisles"] == []
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _ligne_remise_a_chaque_fois(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "set"
+
+
+def _ligne_deja_sortie_du_placard(monde: Monde, reponse: httpx.Response) -> None:
+    # Le placard du monde n'a rien de la ligne : le geste l'atteint et n'a rien à en sortir.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done", "line_key": monde.ligne, "version": 1}
+
+
+def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # La ligne de mon foyer n'existe pas pour l'autre : `409` avec sa propre liste, vide.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "ligne_changee"
+    assert reponse.json()["shopping_list"]["aisles"] == []
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -2546,6 +2621,59 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _etat_cuisiner_chez_moi,
         _etat_cuisiner_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/shopping-list"): Cas(
+        lambda _: "/api/v1/shopping-list", _liste_chez_moi, _liste_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/taken"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/taken",
+        _ligne_cochee,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"taken": [{"amount": 1, "unit": "piece"}]},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines"): Cas(
+        lambda _: "/api/v1/shopping-lines",
+        _article_deja_sur_ma_liste,
+        _article_ajoute_a_la_liste_de_l_autre_foyer,
+        lambda _: {"id": str(uuid4()), "name": "Matrice"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/aisle"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/aisle",
+        _ligne_deplacee,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"aisle": "drinks"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/shopping-lines/{line_key}/taken"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/taken",
+        _ligne_deja_decochee,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/shopping-lines/{line_key}"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}",
+        _ligne_retiree,
+        _ligne_absente_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/recurring"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/recurring",
+        _ligne_remise_a_chaque_fois,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"recurring": True},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/at-home-outs"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home-outs",
+        _ligne_deja_sortie_du_placard,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
 }
 
 
@@ -2885,6 +3013,12 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         (f"matrice-{uuid4().hex}",),
     ).fetchone()
     assert aliment is not None
+    ligne = "label:matrice"
+    fabrique.admin.execute(
+        "insert into public.shopping_line (household_id, line_key, label, detached)"
+        " values (%s, %s, 'Matrice', true)",
+        (moi.foyer_id, ligne),
+    )
     fabrique.admin.execute(
         "insert into public.nutrition_target (user_profile_id, household_id, kcal, protein_g, fiber_g,"
         " carb_g, fat_g) values (%s, %s, %s, 160, 30, 250, 70)",
@@ -2925,6 +3059,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         plat_a_jeter=a_jeter[1],
         jete=jete[0],
         habitude=habitude,
+        ligne=ligne,
         signalement=signalement,
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
