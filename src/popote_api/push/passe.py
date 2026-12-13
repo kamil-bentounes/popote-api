@@ -9,7 +9,7 @@ import logging
 from collections.abc import Callable, Collection, Coroutine, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Final, Protocol
+from typing import Any, Final, Protocol, assert_never
 from uuid import UUID
 
 import httpx
@@ -19,6 +19,7 @@ from popote_api.infra.push_file import EtatVoulu, LigneDue
 from popote_api.push.calme import reprise_apres_les_heures_calmes
 from popote_api.push.charge import charge_utile
 from popote_api.push.envoi import Issue, Resultat, envoie
+from popote_api.push.garde_texte import TexteRefuseError, forme_le_texte, parametres_du_gabarit
 from popote_api.push.types import DEFINITIONS, MONDE_ACTIF_PAR_DEFAUT, DefinitionDePush, TypeDePush
 
 journal = logging.getLogger(__name__)
@@ -48,6 +49,10 @@ class File(Protocol):
 
     async def differe(self, ligne: LigneDue, jusqua: datetime) -> bool: ...
 
+    async def condition_vraie(self, ligne: LigneDue) -> bool: ...
+
+    async def parametres(self, ligne: LigneDue) -> Mapping[str, object]: ...
+
     async def efface_l_abonnement(self, abonnement: UUID) -> bool: ...
 
 
@@ -70,6 +75,8 @@ class Bilan:
     dropped: int = 0
     deferred: int = 0
     abandoned: int = 0
+    abandoned_night: int = 0
+    refused_text: int = 0
 
 
 @dataclass(slots=True)
@@ -194,13 +201,38 @@ async def _traite(
         if await file.classe(ligne, "dropped") == "dropped":
             bilan.dropped += 1
         return
-    reprise = reprise_apres_les_heures_calmes(maintenant) if definition.heures_calmes else None
+    reprise = reprise_apres_les_heures_calmes(maintenant)
     if reprise is not None:
-        if await file.differe(ligne, max(reprise, maintenant + REPORT_MIN)):
-            bilan.deferred += 1
-        elif await file.classe(ligne, "abandoned") == "abandoned":
-            bilan.abandoned += 1
+        match definition.aux_heures_calmes:
+            case "differer":
+                if await file.differe(ligne, max(reprise, maintenant + REPORT_MIN)):
+                    bilan.deferred += 1
+                elif await file.classe(ligne, "abandoned") == "abandoned":
+                    bilan.abandoned += 1
+                return
+            case "abandonner":
+                if await file.classe(ligne, "abandoned") == "abandoned":
+                    bilan.abandoned_night += 1
+                return
+            case "passer":
+                pass
+            case autre:
+                assert_never(autre)
+    # Relue à chaque prise, y compris au sortir d'un report : ce qui était vrai la veille a pu cesser.
+    if definition.condition is not None and not await file.condition_vraie(ligne):
+        if await file.classe(ligne, "dropped") == "dropped":
+            bilan.dropped += 1
         return
+    texte = definition.texte
+    # Un gabarit par forme : la forme est un paramètre, à lire comme les autres.
+    if not isinstance(texte, str) or parametres_du_gabarit(texte):
+        try:
+            texte = forme_le_texte(texte, await file.parametres(ligne))
+        except TexteRefuseError as refus:
+            journal.warning("Texte push refusé (%s) : %s", definition.type.value, refus)
+            if await file.classe(ligne, "abandoned") == "abandoned":
+                bilan.refused_text += 1
+            return
     en_cours.envoi_commence = True
     en_cours.resultat = await envoie(
         client,
@@ -208,7 +240,7 @@ async def _traite(
         p256dh=ligne.p256dh,
         auth=ligne.auth,
         ttl_s=ligne.ttl_restant_s,
-        charge=charge_utile(definition, expediteur.origine),
+        charge=charge_utile(texte, definition.chemin, expediteur.origine),
         definition=definition,
         vapid=expediteur.vapid,
         sujet=expediteur.sujet,

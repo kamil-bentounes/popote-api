@@ -28,7 +28,10 @@ from test_suppression_route import TOUS_LES_JETONS_VIDES, AuthEnPanne, AuthEnreg
 from popote_api.infra.mails import BoiteDeTest, MessageRappelDEffacement
 from popote_api.security import departs, signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("lance la tâche des départs, qui prend tous les mails dus"),
+]
 
 ROUTE = "/internal/departures/processing"
 SECRET_INTERNE = "i" * 32

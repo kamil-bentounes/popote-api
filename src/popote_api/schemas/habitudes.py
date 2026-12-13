@@ -1,9 +1,10 @@
 """Les modèles de `/me/habits` : les habitudes de la personne, en enregistrer une, la doser (plan
-« Aujourd'hui », P6).
+« Aujourd'hui », P6), la corriger et la supprimer (plan « Foyer et réglages », G10b).
 
 L'unité d'une ligne vient de l'aliment, jamais du client : la route ne borne la quantité qu'à ce que toutes
-les unités permettent (un entier de 1 à 200), et `public.enregistre_une_habitude` (0241) la juge selon
-l'aliment (un multiple de 5 de 5 à 200 g, ou de 1 à 20 pièces).
+les unités permettent (un entier de 1 à 200), et la base la juge selon l'aliment (un multiple de 5 de 5 à
+200 g, ou de 1 à 20 pièces) : `public.enregistre_une_habitude` (0241) comme `public.corrige_une_habitude`
+(0304).
 """
 
 from collections.abc import Mapping
@@ -11,10 +12,10 @@ from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal
 from uuid import UUID
 
-from pydantic import BeforeValidator, Field
+from pydantic import BeforeValidator, Field, field_validator
 
 from popote_api.domain.dosage import ModeDeDosage, ModeDeLigne
-from popote_api.errors import ProblemDetails
+from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Gauge
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.valeurs import sans_controle
@@ -37,22 +38,41 @@ class NewHabitItem(Entree):
     )
 
 
+NomDHabitude = Annotated[str, BeforeValidator(sans_controle), Field(min_length=1, max_length=80)]
+DESCRIPTION_DU_NOM: Final = (
+    "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel, "
+    "comme une donnée. Unique pour la personne, sans compter la casse, les accents ni les espaces."
+)
+LignesDHabitude = Annotated[list[NewHabitItem], Field(min_length=1, max_length=LIGNES_MAX)]
+DESCRIPTION_DES_LIGNES: Final = f"De 1 à {LIGNES_MAX} lignes, dans l'ordre ; 10 000 kcal au plus en tout."
+
+
 class NewHabit(Entree):
     id: UUID = Field(description="Créé par le client : le même `id` renvoyé n'enregistre rien de plus.")
-    name: Annotated[str, BeforeValidator(sans_controle)] = Field(
-        min_length=1,
-        max_length=80,
+    name: NomDHabitude = Field(description=DESCRIPTION_DU_NOM)
+    items: LignesDHabitude = Field(description=DESCRIPTION_DES_LIGNES)
+
+
+class HabitChange(Entree):
+    """Le corps d'un `PATCH /me/habits/{habit_id}` (RFC 7396) : une clé absente ne change rien ; rien ne
+    s'efface."""
+
+    name: NomDHabitude | None = Field(None, description=DESCRIPTION_DU_NOM)
+    items: LignesDHabitude | None = Field(
+        None,
         description=(
-            "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé "
-            "tel quel, comme une donnée. Unique pour la personne, sans compter la casse, les accents ni les "
-            "espaces."
+            f"{DESCRIPTION_DES_LIGNES} Remplacent toutes celles d'avant, recopiées de l'aliment tel "
+            "qu'il est."
         ),
     )
-    items: list[NewHabitItem] = Field(
-        min_length=1,
-        max_length=LIGNES_MAX,
-        description=f"De 1 à {LIGNES_MAX} lignes, dans l'ordre ; 10 000 kcal au plus en tout.",
-    )
+
+    @field_validator("name", "items")
+    @classmethod
+    def _ne_s_efface_pas(cls, valeur: object) -> object:
+        # Appelé seulement pour un champ envoyé : `null` y est explicite.
+        if valeur is None:
+            raise ValeurRefusee("Cette valeur ne s'efface pas.")
+        return valeur
 
 
 class HabitItem(Sortie):
@@ -73,6 +93,12 @@ class Habit(Sortie):
     name: str
     items: list[HabitItem]
     last_used_at: datetime | None = Field(description="La dernière fois qu'un repas l'a reprise.")
+    version: int = Field(
+        description=(
+            'À renvoyer dans `If-Match: "v<version>"` pour la corriger ou la supprimer ; un repas qui la '
+            "reprend ne la change pas."
+        )
+    )
 
 
 def unite_de_la_ligne(mode: ModeDeLigne, unit_label: str) -> str:
@@ -98,6 +124,7 @@ def habitude_de_la_ligne(ligne: Mapping[str, Any]) -> Habit:
                 for item in ligne["items"]
             ],
             "last_used_at": ligne["last_used_at"],
+            "version": ligne["version"],
         }
     )
 
@@ -106,6 +133,12 @@ class HabitTaken(ProblemDetails, Sortie):
     """`habitude_existe` rend l'habitude qui porte déjà ce nom : la reprendre, ou changer de nom."""
 
     habit: Habit | None = Field(None, description="Présent pour `habitude_existe` seulement.")
+
+
+class HabitOutdated(ProblemDetails, Sortie):
+    """Le `412` d'une habitude : la version courante est dans `current`."""
+
+    current: Habit | None = Field(None, description="L'habitude à jour.")
 
 
 class DosedItem(Sortie):
