@@ -70,6 +70,7 @@ markers = [
   "integration: demande la base Supabase locale",
   "oasdiff: demande le binaire oasdiff (variable OASDIFF) ; tourne dans le job contrat de la CI",
   "perf: mesure une durée ; `-m perf` la joue seule. Avec `integration` (un gros volume en base), la CI la joue ; sans (le pire cas du calcul d'un plan, une demi-minute), elle ne tourne pas en CI",
+  "serie(raison): touche ou lit un état commun à toute la base (purge, file, verrou, déclencheur, compte global) ou mesure une durée ; la CI le joue seul, après la phase parallèle",
 ]
 
 [tool.ruff]

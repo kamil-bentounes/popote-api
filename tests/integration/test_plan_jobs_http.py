@@ -114,7 +114,7 @@ def jobs_of(fabrique: Fabrique, session: UUID) -> list[UUID]:
 
 
 def queued(job: UUID) -> dict[str, Any]:
-    return {"id": str(job), "state": "queued", "error_code": None, "plan_version": None}
+    return {"id": str(job), "state": "queued", "error_code": None, "plan_version": None, "minutes_two": None}
 
 
 class TestRequest:
@@ -181,6 +181,7 @@ class TestRequest:
             "state": "running",
             "error_code": None,
             "plan_version": None,
+            "minutes_two": None,
         }
         assert started.jobs == []
 
@@ -603,6 +604,7 @@ class TestRead:
             "state": "failed",
             "error_code": "trop_gros",
             "plan_version": None,
+            "minutes_two": None,
         }
         assert started.jobs == []
 
@@ -646,6 +648,7 @@ class TestComputation:
             "state": "done",
             "error_code": None,
             "plan_version": version,
+            "minutes_two": None,
         }
 
     async def test_a_request_once_the_plan_is_current_answers_its_version_without_a_job(

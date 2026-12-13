@@ -79,21 +79,15 @@ def read_sync_token(token: str, keys: Sequence[bytes], *, session_id: UUID, pers
     return _EPOCH + payload["t"] * _MILLISECOND
 
 
-def bound_gesture_time(
-    issued_at: datetime, elapsed_ms: int, *, now: datetime, previous_step_end: datetime | None
-) -> datetime:
+def bound_gesture_time(issued_at: datetime, elapsed_ms: int, *, now: datetime) -> datetime:
     """L'heure du geste, `issued_at + elapsed_ms` ; lève `GestureOutOfBounds` si elle n'est pas plausible.
 
-    Ni dans le futur, ni plus de 12 h après le jeton, ni plus vieille que 12 h, ni avant la fin de l'étape
-    précédente du cuisinier : la fonction SQL hors ligne revérifie les mêmes bornes.
+    Ni dans le futur, ni plus de 12 h après le jeton, ni plus vieille que 12 h. La fonction SQL hors ligne
+    revérifie ces bornes à l'heure de la base, et y ajoute celles que seule la base connaît : pas avant le
+    départ de la cuisine, ni avant la fin de l'étape précédente du cuisinier.
     """
     elapsed = elapsed_ms * _MILLISECOND
     at = issued_at + elapsed
-    if (
-        not timedelta(0) <= elapsed <= MAX_OFFLINE
-        or at > now + FUTURE_TOLERANCE
-        or at < now - MAX_OFFLINE
-        or (previous_step_end is not None and at < previous_step_end)
-    ):
+    if not timedelta(0) <= elapsed <= MAX_OFFLINE or at > now + FUTURE_TOLERANCE or at < now - MAX_OFFLINE:
         raise GestureOutOfBounds
     return at

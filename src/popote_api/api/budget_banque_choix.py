@@ -64,6 +64,10 @@ LIT_LES_CONNEXIONS: Final[LiteralString] = """
       from public.budget_bank_connection c
       left join public.user_profile p on p.id = c.granted_by
      where c.state <> 'revoked'
+       -- Un accès échu dont le remplaçant a pris les comptes n'a plus rien à montrer ni à renouveler.
+       and not (c.state = 'expired'
+                and exists (select 1 from public.budget_bank_connection n where n.supersedes_id = c.id)
+                and not exists (select 1 from public.budget_bank_account a where a.connection_id = c.id))
 """
 # Sous RLS : les comptes choisis du foyer, et les comptes proposés des candidates de la personne seule.
 LIT_LES_COMPTES: Final[LiteralString] = (
@@ -284,7 +288,7 @@ async def _issue_du_choix(
         "Les consentements du foyer : le joint d'abord, puis les perso de la personne, puis ceux de l'autre "
         "membre. Tout le foyer lit la liste ; `can_manage` n'est vrai que pour le donneur. Les comptes "
         "proposés d'une candidate (`choosing_account`) ne se montrent qu'à son donneur. Un consentement "
-        "débranché n'y est plus."
+        "débranché n'y est plus, ni un consentement échu dont le remplaçant a repris les comptes."
     ),
     response_model=Page[ConnexionBancaire],
     responses=reponses_erreur(400, 422),

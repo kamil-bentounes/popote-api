@@ -52,6 +52,8 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("budget_charge", "owner_seat_id"): "budget_charge",
     ("budget_transfer", "seat_id"): "budget_transfer",
     ("budget_transfer_deduction", "seat_id"): "budget_transfer_deduction",
+    ("budget_leftover_share", "seat_id"): "budget_leftover_share",
+    ("budget_advance", "payer_seat_id"): "budget_advance",
     ("compte", "titulaire_id"): "compte",
     ("charge_participant", "user_profile_id"): "charge",
     ("depense_part", "user_profile_id"): "depense_part",
@@ -140,6 +142,9 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("cook_step_state", "done_by"): TRACE_DU_FOYER,
     ("cook_timer", "created_by"): TRACE_DU_FOYER,
     ("cook_gesture", "person_id"): TRACE_DU_FOYER,
+    ("shopping_line", "checked_by"): TRACE_DU_FOYER,
+    ("cook_extension_decision", "decided_by"): TRACE_DU_FOYER,
+    ("cook_storage", "stored_by"): TRACE_DU_FOYER,
     (
         "invitation",
         "created_by",
@@ -185,11 +190,6 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "owner_person_id",
     ): "suggestion de charge sur une opération de son perso : effacée au départ avec elle (D44), jamais"
     " copiée",
-    (
-        "budget_advance",
-        "payer_seat_id",
-    ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"
-    " retire du virement est dans `budget_transfer`",
     ("budget_advance", "created_by"): TRACE_DU_FOYER,
     (
         "budget_transfer_claim",
@@ -215,22 +215,22 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "ia_quota",
         "person_id",
     ): "dépense du jour de l'assistant : un compteur sans contenu, effacé au départ et avec le compte ; la"
-    " section `assistant_usage` (I11b) l'exportera",
+    " somme des appels que la section `assistant_usage` de `GET /me/export` rend un par un",
     (
         "ia_reservation",
         "person_id",
     ): "réservation d'un appel de l'assistant : un montant sans contenu, détachée de la personne au départ et"
-    " avec le compte",
+    " avec le compte ; l'appel qu'elle réserve est dans la section `assistant_usage` de `GET /me/export`",
     (
         "ia_appel",
         "person_id",
     ): "trace d'un appel de l'assistant : des identifiants et des nombres sans contenu, détachée au départ et"
-    " avec le compte ; la section `assistant_usage` (I11b) l'exportera",
+    " avec le compte ; lue par `GET /me/export` (section `assistant_usage`)",
     (
         "ia_cache_resultat",
         "person_id",
     ): "lecture de l'assistant gardée 10 minutes ou 30 jours (une copie de ce que la personne a déjà dans ses"
-    " recettes), effacée au départ et avec le compte ; sa place dans l'export se décide en I11b",
+    " recettes), effacée au départ et avec le compte : hors de l'export",
     (
         "ia_reglage_modele",
         "modifie_par",
@@ -240,17 +240,22 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "ia_reglage_journal",
         "person_id",
     ): "qui a changé le réglage de modèle du foyer, et quand : le journal du foyer, mis à null avec le"
-    " compte ; sa place dans l'export se décide en I11b",
+    " compte ; une donnée du foyer, hors de l'export de la personne",
     (
         "ia_fil",
         "person_id",
-    ): "fil de conversation avec l'assistant, effacé avec le profil ; la section `assistant_fils` (I11b)"
-    " l'exportera",
-    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui (I11b)",
+    ): "fil de conversation avec l'assistant, effacé avec le profil ; lu par `GET /me/export` (section"
+    " `assistant_fils`, ses messages lus dans les points de contrôle)",
+    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui",
+    (
+        "ia_fait",
+        "person_id",
+    ): "fait que l'assistant garde de la personne, effacé avec le profil ; lu par `GET /me/export` (section"
+    " `assistant_faits`)",
     (
         "ia_bloc",
         "person_id",
-    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui (I11b)",
+    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui",
     (
         "push_setting",
         "person_id",
@@ -261,6 +266,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): "préférence de la voix, liée au compte Auth et non au profil : elle survit au départ, effacée avec le"
     " compte",
+    (
+        "person_food_preference",
+        "person_id",
+    ): "goûts de « Ce que je mange », liés au compte Auth : ils survivent au départ, effacés avec le compte,"
+    " lus par l'export du foyer (section `reglages`)",
+    (
+        "person_allergy",
+        "person_id",
+    ): "allergies et leur accord, liés au compte Auth : ils survivent au départ, effacés avec le compte ou au"
+    " retrait de l'accord, lus par l'export du foyer (section `reglages`)",
     ("push_subscription", "person_id"): ACCES,
     (
         "security_event",
@@ -528,8 +543,8 @@ def seme_un_signalement(admin: psycopg.Connection[Ligne], personne: Personne, ma
 
 
 def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID, cents: int) -> None:
-    """Un virement et une retenue d'octobre, posés sans les gardes du Budget (plan posé, mois suivi) :
-    seules leurs lignes comptent ici."""
+    """Un virement, une retenue, une part du reste et une avance d'octobre, posés sans les gardes du Budget
+    (plan posé, mois suivi) : seules leurs lignes comptent ici."""
     with admin.transaction():
         admin.execute("set local session_replication_role = replica")
         admin.execute(
@@ -552,6 +567,23 @@ def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID,
             " (household_id, seat_id, leftover_id, amount_cents, sign)"
             " values (%s, %s, gen_random_uuid(), %s, 'deduct')",
             (foyer, siege, cents + 1),
+        )
+        admin.execute(
+            "with reste as (insert into public.budget_leftover"
+            " (household_id, months, amount_cents, status, choice)"
+            " values (%s, array['2026-10-01'::date], %s, 'decided', 'take') returning id)"
+            " insert into public.budget_leftover_share (leftover_id, household_id, seat_id, share_cents)"
+            " select id, %s, %s, %s from reste",
+            (foyer, cents + 2, foyer, siege, cents + 2),
+        )
+        admin.execute(
+            "with avance as (insert into public.budget_advance"
+            " (id, household_id, payer_seat_id, incurred_on, counted_month, mode, state, total_cents)"
+            " values (gen_random_uuid(), %s, %s, '2026-10-12', '2026-10-01', 'reimburse', 'confirmed', %s)"
+            " returning id)"
+            " insert into public.budget_advance_line (advance_id, position, kind, label, amount_cents)"
+            " select id, 1, 'post', 'Courses', %s from avance",
+            (foyer, siege, cents + 3, cents + 3),
         )
 
 
@@ -622,6 +654,14 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["amount_cents"] for r in sections["budget_transfer"]] == [MARQUES_A.virement_cents]
     assert [r["amount_cents"] for r in sections["budget_transfer_deduction"]] == [
         MARQUES_A.virement_cents + 1
+    ]
+    assert [r["share_cents"] for r in sections["budget_leftover_share"]] == [MARQUES_A.virement_cents + 2]
+    assert [(r["counted_month"], r["total_cents"], r["lines"]) for r in sections["budget_advance"]] == [
+        (
+            "2026-10-01",
+            MARQUES_A.virement_cents + 3,
+            [{"label": "Courses", "amount_cents": MARQUES_A.virement_cents + 3}],
+        )
     ]
     assert [(r["lunch"], r["dinner"]) for r in sections["meal_fill_setting"]] == [(True, False)]
     assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
@@ -761,6 +801,7 @@ def seme_trois_ans(fabrique: Fabrique) -> tuple[UUID, Personne, Personne]:
     return foyer, a, b
 
 
+@pytest.mark.serie("mesure une durée")
 def test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes(fabrique: Fabrique) -> None:
     """La copie se fait dans la transaction du départ : sa durée est bornée. Seule la lecture est mesurée."""
     admin = fabrique.admin

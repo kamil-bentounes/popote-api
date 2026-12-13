@@ -106,6 +106,11 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
                 "POPOTE_PUBLIC_BASE_URL n'est pas l'une des origines du front de l'environnement : "
                 "les liens d'invitation seront refusés à l'envoi."
             )
+        if not settings.sync_token_keys:
+            avertissements.warning(
+                "POPOTE_SYNC_TOKEN_KEY absente : la cuisine ne signe aucun jeton de synchro, et tout geste "
+                "hors ligne est refusé (422)."
+            )
         if not settings.secrets_internes:
             avertissements.warning(
                 "POPOTE_INTERNAL_SECRET absente : toute route /internal/* répond 404 (fermée par défaut)."
@@ -164,9 +169,15 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
+    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
+    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
+    # lecteur simulé.
+    app.state.menu_filter_reader = None
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
+    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
+    app.state.classeur_des_libelles = None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()
@@ -197,7 +208,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(connexion.router)
     app.include_router(invitations_publiques.router)
     app.include_router(budget_banque_retour.router)
-    app.include_router(v1.cree_routeur())
+    app.include_router(v1.cree_routeur(), prefix=v1.PREFIXE)
     errors.installe(app)
     erreurs_base.installe(app)
     contrat.installe(app)

@@ -61,6 +61,7 @@ DOIVENT_AVOIR_UN_TEMOIN = {
     "recipe_step",
     "recipe_nutrition",
     "recipe_step_dependency",
+    "recipe_step_ingredient",
 }
 # Les tables de la personne, pas du foyer : elles la suivent quand elle part, et elle n'y lit que ses lignes.
 A_LA_PERSONNE = {
@@ -72,8 +73,8 @@ REFUS_D_ECRITURE = (psycopg.errors.InsufficientPrivilege, psycopg.errors.Foreign
 
 @pytest.fixture
 def catalogue(fabrique: Fabrique) -> Iterator[UUID]:
-    """Une recette du catalogue partagé (sans foyer propriétaire), ses étapes liées, un ingrédient, sa
-    nutrition. Le catalogue ne part pas avec un foyer : elle est effacée à la main."""
+    """Une recette du catalogue partagé (sans foyer propriétaire), ses étapes liées, un ingrédient lié à la
+    première, sa nutrition. Le catalogue ne part pas avec un foyer : elle est effacée à la main."""
     admin = fabrique.admin
     recette = uuid4()
     admin.execute(
@@ -93,9 +94,15 @@ def catalogue(fabrique: Fabrique) -> Iterator[UUID]:
         "insert into public.recipe_step_dependency (before_id, after_id) values (%s, %s)",
         (etapes[0][0], etapes[1][0]),
     )
-    admin.execute(
-        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values (%s, 1, '200 g de riz')",
+    ingredient = admin.execute(
+        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values (%s, 1, '200 g de riz')"
+        " returning id",
         (recette,),
+    ).fetchone()
+    assert ingredient is not None
+    admin.execute(
+        "insert into public.recipe_step_ingredient (step_id, ingredient_id) values (%s, %s)",
+        (etapes[0][0], ingredient[0]),
     )
     admin.execute(
         "insert into public.recipe_nutrition"
@@ -117,26 +124,36 @@ def tables_sous_rls(admin: psycopg.Connection[Ligne]) -> list[str]:
     ]
 
 
-def ce_que_lit(admin: psycopg.Connection[Ligne], personne: UUID, tables: list[str]) -> dict[str, Lecture]:
-    """Par table : le nombre de lignes visibles et leur empreinte, ou le code du refus."""
-    lu: dict[str, Lecture] = {}
+def ce_que_lisent(
+    admin: psycopg.Connection[Ligne], personnes: list[UUID], tables: list[str]
+) -> list[dict[str, Lecture]]:
+    """Par personne et par table : le nombre de lignes visibles et leur empreinte, ou le code du refus.
+
+    Toutes lisent dans le même instantané : les tables communes (le catalogue), que d'autres tests écrivent
+    en même temps, sont lues au même instant pour chacune.
+    """
+    lectures: list[dict[str, Lecture]] = []
     with admin.transaction(force_rollback=True):
-        en_tant_que(admin, personne)
-        for table in tables:
-            try:
-                with admin.transaction():
-                    ligne = admin.execute(
-                        sql.SQL(
-                            "select count(*), coalesce(md5(string_agg(h, '' order by h)), '')"
-                            " from (select md5(t::text) as h from public.{} t) q"
-                        ).format(sql.Identifier(table))
-                    ).fetchone()
-            except psycopg.errors.InsufficientPrivilege:
-                lu[table] = "42501"
-                continue
-            assert ligne is not None
-            lu[table] = (int(str(ligne[0])), str(ligne[1]))
-    return lu
+        admin.execute("set transaction isolation level repeatable read")
+        for personne in personnes:
+            en_tant_que(admin, personne)
+            lu: dict[str, Lecture] = {}
+            for table in tables:
+                try:
+                    with admin.transaction():
+                        ligne = admin.execute(
+                            sql.SQL(
+                                "select count(*), coalesce(md5(string_agg(h, '' order by h)), '')"
+                                " from (select md5(t::text) as h from public.{} t) q"
+                            ).format(sql.Identifier(table))
+                        ).fetchone()
+                except psycopg.errors.InsufficientPrivilege:
+                    lu[table] = "42501"
+                    continue
+                assert ligne is not None
+                lu[table] = (int(str(ligne[0])), str(ligne[1]))
+            lectures.append(lu)
+    return lectures
 
 
 def colonnes_vers(admin: psycopg.Connection[Ligne], table: str, cibles: tuple[str, ...]) -> list[str]:
@@ -249,7 +266,8 @@ class TestUnePersonnePartieNAtteintPlusRien:
         admin = fabrique.admin
         _, partie = depart
         tables = [table for table in tables_sous_rls(admin) if table not in A_LA_PERSONNE]
-        assert ce_que_lit(admin, partie, tables) == ce_que_lit(admin, fabrique.compte(), tables)
+        lu_par_la_partie, lu_sans_foyer = ce_que_lisent(admin, [partie, fabrique.compte()], tables)
+        assert lu_par_la_partie == lu_sans_foyer
         with admin.transaction(force_rollback=True):
             en_tant_que(admin, partie)
             for table in A_LA_PERSONNE:

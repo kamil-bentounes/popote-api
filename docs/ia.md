@@ -38,6 +38,9 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
 - un maillon du palier gratuit de Gemini pour une tâche (ou une variante) qui requiert `vision`, `audio` ou
   `voice` : ni image ni son n'y part, même d'une tâche classée texte (`parler`, D1, en est une) ;
 - un maillon dont le modèle prend une réflexion sans niveau écrit (jamais le défaut du fournisseur) ;
+- une voix (`voice`) hors des 30 voix préconstruites de Gemini : aucune voix dessinée ni répliquée
+  (`voice_…`, `voicekey_…`) ; une voix sur un maillon qui ne parle pas ; un maillon admis qui parle sans
+  voix écrite (la même voix sur tous les téléphones, jamais celle que le fournisseur choisirait) ;
 - un maillon `reduit` dans la chaîne d'une tâche d'exactitude (`exactness`, obligatoire) ;
 - une tête de chaîne en aperçu sans maillon admis hors aperçu juste après ; un groupe d'équivalence coupé
   ou qui mêle deux niveaux ;
@@ -356,7 +359,19 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **Les blocs** : `ia_cree_le_bloc` remplace le bloc en attente (l'ancien est `abandonne`) ;
   `ia_modifie_le_bloc` en fait la version suivante, la version servant de contrôle de concurrence
   (`bloc_version_perimee`) ; un bloc échoit à minuit de son jour (`bloc_expire`, `ia_expire_les_blocs` par
-  lots de 200 fils, en sautant les fils tenus). Aucune fonction d'ici ne valide un bloc.
+  lots de 200 fils, en sautant les fils tenus).
+- **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
+  session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
+  `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
+  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
+  changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
+  rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
+  recomposé (l'abandon reste possible). Refus rendus avec le bloc : `bloc_version_perimee`, `bloc_expire`,
+  `bloc_deja_traite` (aussi quand une autre saisie a pris son identifiant), `bloc_incomplet` ; `bloc_introuvable`
+  sans lui. Un fil libre ou en attente de validation
+  passe `conclusion_due` (30 secondes) : l'API prend la conclusion et reprend le graphe ; un tour en cours
+  conclut lui-même.
 - **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
   bloc. Un fil d'une autre personne, d'un autre foyer ou échu est introuvable.
 
@@ -414,20 +429,86 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   l'aiguillage est tombé.
 - **Les messages** : `conclure_tour` ajoute le texte repris d'un tour mort, la demande et la réponse, datés du
   début du tour, au format que relit `GET /threads/{id}` ; l'état n'en garde que les 12 derniers.
-- **Les sous-graphes** (`naviguer`, `repondre`) sont compilés avec `checkpointer=False` : ils
+- **Le résumé du fil** (I11c, `prompts/resume/fil.v1.md`) : les messages sortis de la fenêtre passent dans
+  `earlier`, que le modèle lit encore, avant la fenêtre ; le début de la conversation ne bouge pas d'un tour
+  à l'autre, et le cache des fournisseurs le garde. Quand le résumé, `earlier` et la fenêtre passent 6 000
+  jetons (3 octets par jeton), le tour suivant replie les plus anciens de `earlier`, 2 000 jetons au plus,
+  dans `summary` (tâche `resumer`), en parallèle du contexte et de l'aiguillage, sous le délai de
+  l'aiguillage : le tour n'en dure pas plus. Ce qui part est délimité (`moi`, `systeme`, l'ancien résumé en
+  `resume`), masqué et passé au pare-feu. Le résumé est une donnée non fiable : ses marqueurs deviennent « un
+  membre du foyer », et un résumé qui porte un identifiant, une adresse ou un prénom est écarté (le journal
+  n'en dit que le genre). Une panne, un refus ou un délai dépassé laissent `earlier` tel quel, essayé au tour
+  suivant ; `earlier` garde 24 messages au plus. Le résumé vit dans l'état du fil et expire avec lui.
+- **L'attente d'une validation** (I13c) : une branche qui propose un bloc le pose dans `pending_block` ;
+  `conclure_tour` met sa référence au message de l'assistant, puis `valider` s'arrête (`interrupt`). Le tour
+  est fini pour la base (`ia_ferme_le_tour` passe le fil `attente_validation`) : l'arrêt est dans le graphe
+  parent, pas dans la branche. La reprise (`Command(resume={"action", "block_id"})`, après que
+  `ia_valide_le_bloc` a écrit) relit `ia_bloc.resultat` (`enregistrer_effet`) et le dit par un gabarit
+  (`conclure_effet`, sans modèle) ; une reprise qui parle d'un autre bloc, ou un bloc validé sans résultat,
+  est une panne. Un nouveau message pendant l'attente joue un tour neuf ; le bloc reste à valider en base.
+- **Les sous-graphes** (`naviguer`, `repondre`, `noter_repas`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
   filtré.
 - **Les segments** (`ia/segments.py`) : un texte en flux devient des segments `txt` et `gras` ; `**` ouvre et
   ferme le gras, même coupé entre deux morceaux.
 
+## Le graphe `noter_repas`
+
+`ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
+repas avant la validation.
+
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v1.md`) : le repas que la phrase
+  nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
+  en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
+  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc.
+- **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
+  celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
+  prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
+  (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
+  son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
+  `a_preciser` et pose sa question.
+- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
+  Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
+  la ligne `a_preciser`.
+- **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
+  serveur ; `private.ia_cree_le_bloc` (par `base.connexion()`, avec le jeton du tour) remplace le bloc qui
+  attendait. Un jeton périmé n'écrit rien et le tour tombe en panne. Le client lit le bloc par
+  `GET /threads/{id}` (`pending_block`, et `last_block` une fois traité).
+
+## Valider et corriger un bloc
+
+`api/thread_blocks.py` (I13b2) ; aucun modèle n'y est appelé, ni de quota pris.
+
+- **`POST /threads/{id}/blocks/{block_id}/validations`** (`{version, action}`) appelle
+  `ia_valide_le_bloc` sous la session de la personne, au moment de l'horloge, et rend le bloc, avec la saisie
+  notée pour un récapitulatif validé (`meal_entry`, comme `POST /me/meal-entries`). Les refus d'un bloc
+  (`409`, `410`, `422 bloc_incomplet`) sont **rendus** avec le bloc, pas levés : la transaction se valide et
+  garde ce que la base a constaté. Un bloc `a_recomposer` rend `409 moment_change` et se recompose après la
+  réponse. Hors de `RouteIdempotente` par exemption écrite : la version rend la route idempotente.
+- **La conclusion** (`ia/conclusion.py`) tourne après la réponse, sous 15 secondes : `fil.take_conclusion`
+  prend le fil `conclusion_due` (sans point complet, il le rend), reprend `valider` si le graphe y attend ce
+  bloc, puis ferme le fil `fini`. Une panne, un délai ou une coupure le ferment `interrompu` ; un tour qui a
+  repris le fil entre-temps le garde. Sans assistant, le fil se ferme sans rien dire : le bloc validé se lit.
+- **`POST /threads/{id}/blocks/{block_id}/modifications`** (`{version, meal?, lines}`) : la personne corrige
+  une ligne (quantité, valeurs, `remove`) ou donne le repas ; `recompose` (`ia/rapprochement.py`) refait le
+  récapitulatif sans modèle, ce qu'elle a dit faisant foi, le plat prévu relu du planning (jamais du client),
+  puis `ia_modifie_le_bloc` écrit la version suivante. Une ligne inconnue ou un bloc qui n'est pas un
+  récapitulatif : `422 action_hors_liste` ; plus aucune ligne : `422 bloc_vide`.
+- **La recomposition d'un bloc `a_recomposer`** (`ia/recomposition.py`) : après une validation refusée, ou à
+  la lecture du fil s'il attend encore. Toutes les lignes sont rapprochées de nouveau ; un moment sorti de la
+  semaine perd sa cible et le bloc redemande le repas. Deux recompositions du même bloc n'écrivent qu'une
+  version.
+
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un fait
+proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation` ou `proposer_fait`, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -446,15 +527,15 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v2.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v3.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
   délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
-- **Les outils** : ceux que le registre donne à `repondre`, des lectures et `proposer_navigation`, aucun
-  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+- **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
+  `proposer_fait`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -476,7 +557,7 @@ fait son temps.
 
 - **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
   le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
-  le quota, les traces, le cache, puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  le quota, les traces, le cache, les faits « moi » (0324), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
   toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
   sa ligne à `efface_l_ia_de`.
 - **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
@@ -486,6 +567,24 @@ fait son temps.
   contrôle, les points de contrôle orphelins, les blocs 7 jours après leur échéance, le message d'un tour à 2
   jours (sa réponse reste avec le fil) et le journal à 35 jours. 200 lignes au plus par objet et par nuit, en
   sautant ce qu'un tour tient. Une échéance n'est pas journalisée : rien à effacer de nouveau.
+
+## L'export
+
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, cadrées comme les
+autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+
+- **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
+  gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
+  point complet ; l'API y lit le résumé et les messages (`earlier` puis la fenêtre), rendus au format de
+  `ThreadMessage` : rien d'autre de l'état ne sort. Un point élagué par un tour qui finit pendant la lecture fait
+  relire le fil une fois ; un fil effacé entre-temps ne sort pas.
+- **`assistant_faits`** : ses faits « moi », l'aliment par son nom. Les faits du foyer sont des données du foyer,
+  comme le reste du foyer hors de cet export.
+- **`assistant_usage`** : ses appels (`ia_appel`, 90 jours), sans identifiant ni contenu. Le quota et les
+  réservations ne font que sommer ces mêmes appels.
+
+Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
+journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).
 
 ## Les routes des fils
 
@@ -642,10 +741,54 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   les paramètres qui tiennent (`settle_params`). Un écran `sensitive` (supprimer son compte, partir, retirer
   l'autre membre, la banque) n'est pas dans son schéma : l'assistant ne le propose jamais, on y va en le
   demandant (graphe `naviguer`).
+- **`proposer_fait`** propose de retenir un fait (catégorie, portée, et l'aliment par son nom ou une valeur
+  fermée) : l'outil cherche l'aliment dans la table de référence (`public.ia_lit_aliment`) et refuse un nom
+  inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
+  qui en tient 60. Le fait l'emporte sur un
+  écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
+
+## La mémoire longue
+
+La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de l'assistant : un **fait**.
+
+- **Typé, jamais une phrase** : une catégorie (`aime`, `n_aime_pas`, `evite_par_gout` sur un aliment du
+  catalogue ; `habitude_de_repas`, `materiel`, `rythme` sur une valeur d'une liste fermée de la migration) et
+  son objet. Aucune catégorie ne porte la santé, la religion ou un régime ; une allergie ne se représente pas.
+  Le texte affiché se fabrique depuis le référentiel.
+- **Deux portées, aucun sujet** : `moi` (le fait de la personne) ou `foyer` (commun, sans auteur). La charge
+  d'un bloc `fait` n'a que `categorie`, `portee`, `objet` et `garde_sante` : un fait sur l'autre membre ne
+  s'écrit pas. Léa lit ses faits et ceux du foyer ; ceux « moi » de Sam, jamais.
+- **L'écriture** : `private.ia_enregistre_le_fait(personne, foyer, bloc)`, depuis la charge d'un bloc `fait` de
+  la personne, n'est exécutée par aucun rôle d'API : seule la validation d'un bloc l'appelle (`ia_valide_le_bloc`). Elle
+  exige `garde_sante = false` pour `n_aime_pas` et `evite_par_gout`, posé par le serveur après sa garde de
+  santé. Valider deux fois le même fait rend celui qui existe.
+- **La correction** (`private.ia_corrige_un_fait`, `If-Match` : `version_requise` puis `version_perimee`) change
+  l'objet ou la portée, jamais la catégorie, et repousse la revue ; la suppression rend vrai si le fait était
+  visible. Toutes deux à `popote_api`, pour les routes ci-dessous.
+- **Les bornes** : 60 faits par personne et 60 pour le foyer (`ia_fait_plafond`, une file par portée) ; revue à
+  12 mois (`revoir_le`, « Toujours vrai ? ») ; sans réponse 30 jours plus tard, `private.ia_purge_les_faits()`
+  (cron `ia-faits-revue`, 03:47 UTC) efface le fait.
+- **Le contexte d'un tour** : `ia_lit_contexte()` rend les 10 faits les plus récents que la personne voit
+  (`facts` : catégorie, nom de l'aliment, valeur, `mine` ou `household`) et `facts_total`, sans identifiant ni
+  prénom. `ia/contexte.py` les envoie au modèle sous la provenance `foyer`, le libellé fait par le serveur
+  (« N'aime pas : champignons », portée `moi` ou `foyer`), dans les 700 jetons du contexte.
+- **La garde de santé** (I11d) : avant de proposer `n_aime_pas` ou `evite_par_gout`, le serveur cherche les
+  racines du lexique fermé `ia/outils/sante.yaml` (allergie, intolérance, soin, régime, croyance ; sans
+  accents, casse ni tirets) dans la demande, les trois messages précédents de la personne, le message repris,
+  le résumé du fil et le nom de l'aliment. Une seule occurrence : aucun bloc, la réponse gabarit « Je ne
+  retiens rien de médical… », sans rappeler le modèle ; sinon le serveur pose `garde_sante: false` dans la
+  charge. Le lexique coûte des faux positifs (« sans lactose par goût ») : on échoue vers le refus. `aime` et
+  la correction par la personne (son choix direct, à l'écran) ne passent pas par la garde.
+- **Les routes** (`api/assistant.py`) : `GET /assistant/faits` lit, sous la RLS, les faits de la personne et
+  ceux du foyer avec leur libellé et `revoir_le` ; `PATCH /assistant/faits/{id}` (`If-Match`) change l'objet
+  ou la portée, et un corps vide confirme le fait (« Toujours vrai ? ») ; `DELETE` le supprime (`204`). Un
+  fait `moi` de l'autre membre ou d'un autre foyer rend `404`. Avant d'écrire, le `PATCH` qui change de portée
+  ou d'objet refuse `409 fait_deja_retenu` et `409 faits_au_plafond` ; deux corrections concurrentes vers
+  le même objet finissent en `409 conflit`.
 
 ## Les évaluations
 
@@ -709,6 +852,15 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,
   tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son
   de la dictée n'a pas de texte à relire.
+- **La voix** (`ia/parlable.py`) : la réponse est coupée en phrases dès qu'elles sont finies, et une phrase
+  qui a l'air de porter une somme n'est jamais dite : elle devient « Je te l'affiche. », une seule fois pour
+  une suite de montants. Une somme, c'est (après NFKC, caractères invisibles ôtés) un symbole monétaire
+  Unicode, un nom ou un code de monnaie (`euro`, `EUR`, `USD`, `CHF`, `franc`, `balles`…, même collé au
+  nombre), `cents`, `boules` ou `k` derrière un chiffre, un nombre à deux décimales, ou un chiffre à côté
+  d'un mot de dépense (`payé`, `dépensé`, `coût`, `loyer`, `budget`…). Après un premier montant, toute
+  phrase chiffrée de la réponse se tait (une liste ou un tableau ne répète pas sa monnaie). Le repérage est
+  large exprès ; une somme en lettres sans monnaie ni mot de dépense lui échappe, et c'est le drapeau
+  `parlable` des segments qui la couvre.
 - **Télémétrie** : `ia/telemetrie.py` pose `LANGSMITH_TRACING`, `LANGCHAIN_TRACING` et leurs variantes `_V2` à
   `false` au démarrage, et vide le cache où LangSmith les garde ; un test refuse toute connexion sortante
   pendant qu'un graphe tourne.

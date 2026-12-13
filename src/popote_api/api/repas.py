@@ -2,13 +2,15 @@
 (`/api/v1/me/meal-entries`) ou pour un membre du foyer (`/api/v1/members/{person_id}/meal-entries`, plan
 « Semaine et Frigo », A-2).
 
-`public.note_un_repas`, `public.note_un_repas_pour` (0286) et `public.annule_une_saisie` décident tout et
-rendent un statut. Une personne d'un autre foyer se note comme une inconnue : `404`, sans rien révéler.
+`public.note_un_repas_pour` (0288, pour soi comme pour un membre) et `public.annule_une_saisie` décident tout
+et rendent un statut. La part prévue qu'on ne mange pas prend le devenir donné (`part_fate`, D20), ou attend
+sa réponse. Une personne d'un autre foyer se note comme une inconnue : `404`, sans rien révéler.
 La route lit l'horloge une fois : le moment courant dit à la base quel morceau d'« Aujourd'hui » rendre, et
 `server_now` le date. Un refus lève `Probleme` avant que `RouteIdempotente` garde la réponse : il n'est donc
 jamais rejoué comme un succès.
 """
 
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Final, LiteralString
 from uuid import UUID
@@ -25,6 +27,7 @@ from popote_api.errors import (
     refus_de_la_base,
     reponses_erreur,
 )
+from popote_api.schemas.plats import IneligiblePortion
 from popote_api.schemas.repas import (
     EntryCancellation,
     MealEntryCancelled,
@@ -39,9 +42,8 @@ from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 router = APIRouter(prefix="/me", tags=["aujourdhui"], route_class=RouteIdempotente)
 routeur_des_membres = APIRouter(prefix="/members", tags=["aujourdhui"], route_class=RouteIdempotente)
 
-NOTE_UN_REPAS: Final[LiteralString] = "select public.note_un_repas(%s, %s, %s, %s, %s, %s, %s) as resultat"
 NOTE_UN_REPAS_POUR: Final[LiteralString] = (
-    "select public.note_un_repas_pour(%s, %s, %s, %s, %s, %s, %s, %s) as resultat"
+    "select public.note_un_repas_pour(%s, %s, %s, %s, %s, %s, %s, %s, %s) as resultat"
 )
 ANNULE_UNE_SAISIE: Final[LiteralString] = "select public.annule_une_saisie(%s, %s, %s, %s) as resultat"
 
@@ -58,8 +60,14 @@ REFUS: Final[Refus] = {
     "identifiant_deja_utilise": (409, "identifiant_deja_utilise", "Cet identifiant est déjà pris."),
     "repas_change": (409, "repas_change", "Le plat de ce repas a changé entre-temps."),
     "repas_deja_note": (409, "repas_deja_note", "Ce repas est déjà noté."),
-    "part_plus_disponible": (409, "part_plus_disponible", "Il ne reste plus de part de ce plat."),
-    "part_non_eligible": (409, "part_non_eligible", "Cette part est à jeter : elle ne se mange plus."),
+    "part_plus_disponible": (409, "part_plus_disponible", "Cette part n'est plus disponible."),
+    "part_non_eligible": (409, "part_non_eligible", "Cette part ne se mange plus."),
+    "parts_changees": (409, "parts_changees", "Une part a changé depuis la lecture."),
+    "devenir_non_eligible": (
+        409,
+        "part_non_eligible",
+        "La part prévue ne prend pas ce devenir : `parts` dit pourquoi.",
+    ),
 }
 REFUS_POUR_UN_MEMBRE: Final[Refus] = {
     **REFUS,
@@ -78,7 +86,7 @@ REFUS_D_ANNULATION: Final[Refus] = {
     "part_plus_disponible": (
         409,
         "part_plus_disponible",
-        "La part de ce plat a été reprise : elle ne peut plus être rendue.",
+        "Une part de cette saisie a été reprise : elle ne peut plus être rendue.",
     ),
 }
 
@@ -92,8 +100,11 @@ REFUS_D_ANNULATION: Final[Refus] = {
         "libres s'y ajoutent, 20 lignes au plus et un plat au plus. Le repas visé est d'aujourd'hui ou des "
         "7 jours passés ; `patch` est le morceau d'« Aujourd'hui » du repas courant. Les valeurs d'un "
         "aliment sont calculées par le serveur. Le même `id` renvoyé ne note rien de plus (`200`, "
-        "`already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. Un `409` "
-        "porte l'état à jour dans `today`."
+        "`already_done`) ; le plat prévu déjà noté rend sa ligne `already_noted`, sans erreur. La part "
+        "prévue qu'on ne mange pas prend `part_fate` ; sans lui, elle attend sa réponse "
+        "(`POST /parts/{portion_id}/fates`). Des lignes `chosen_portion` mangent des parts en plus : le "
+        "repas prévu reste prévu, et les repas qui portaient ces parts les perdent (`lost_meals`, avec "
+        "`replacement_offers`). Un `409` porte l'état à jour dans `today`."
     ),
     status_code=201,
     response_model=MealEntryNoted,
@@ -112,8 +123,11 @@ REFUS_D_ANNULATION: Final[Refus] = {
             "model": ProblemeDuRepas,
             "description": (
                 "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de "
-                "part (`part_plus_disponible`), une part à jeter (`part_non_eligible`), identifiant pris "
-                "(`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`)."
+                "part (`part_plus_disponible`), une part choisie a changé depuis la lecture "
+                "(`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part "
+                "prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux "
+                "derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours "
+                "(`requete_en_cours`)."
             ),
         },
         **reponses_erreur(403, 422),
@@ -169,19 +183,17 @@ async def _note(
     membre: MembreDuFoyer, corps: NewMealEntry, request: Request, response: Response, *, pour: UUID | None
 ) -> MealEntryNoted:
     """Note le repas de qui est connecté, ou du membre `pour` ; rend la saisie, ou lève le refus."""
-    visee: tuple[UUID, ...]
     if pour is None:
-        requete, visee, refus, ressource = NOTE_UN_REPAS, (), REFUS, "/api/v1/me/meal-entries"
+        visee, refus, ressource = membre.personne.id, REFUS, "/api/v1/me/meal-entries"
     else:
-        requete, visee, refus = NOTE_UN_REPAS_POUR, (pour,), REFUS_POUR_UN_MEMBRE
-        ressource = f"/api/v1/members/{pour}/meal-entries"
+        visee, refus, ressource = pour, REFUS_POUR_UN_MEMBRE, f"/api/v1/members/{pour}/meal-entries"
     instant: datetime = request.app.state.horloge()
     moment = moment_de(instant)
     curseur = membre.personne.curseur
     await curseur.execute(
-        requete,
+        NOTE_UN_REPAS_POUR,
         (
-            *visee,
+            visee,
             corps.id,
             corps.day,
             REPAS_BASE[corps.meal],
@@ -189,6 +201,7 @@ async def _note(
             REPAS_BASE[moment.meal],
             corps.habit_id,
             Jsonb([item.model_dump(mode="json") for item in corps.items]),
+            corps.part_fate,
         ),
     )
     ligne = await curseur.fetchone()
@@ -196,19 +209,21 @@ async def _note(
     resultat: dict[str, Any] = ligne["resultat"]
     server_now = instant.astimezone(UTC)
     if resultat["status"] != "ok":
-        raise refus_de_la_base(refus, resultat, MealPatch, server_now)
-    noted = MealEntryNoted.model_validate(
-        {
-            "entry": resultat["entry"],
-            "lines": resultat["lines"],
-            "patch": resultat["today"] | {"server_now": server_now, "outcome": resultat["outcome"]},
-        }
-    )
+        raise refus_de_la_base(refus, resultat, MealPatch, server_now, _parts_refusees(resultat))
+    noted = MealEntryNoted.from_result(resultat, server_now)
     if resultat["replay"] or noted.entry is None:
         response.status_code = 200
     else:
         response.headers["Location"] = f"{ressource}/{noted.entry.id}"
     return noted
+
+
+def _parts_refusees(resultat: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Pourquoi des parts ne se mangent pas, ou la part prévue ne prend pas le devenir donné."""
+    if "parts" not in resultat:
+        return None
+    parts = [IneligiblePortion.model_validate(part).model_dump(mode="json") for part in resultat["parts"]]
+    return {"parts": parts}
 
 
 @router.post(
@@ -230,8 +245,8 @@ async def _note(
             "model": ProblemeDuRepas,
             "description": (
                 "Une autre version (`saisie_perimee`), une saisie plus récente du repas à annuler d'abord "
-                "(`saisie_non_derniere`), la part reprise entre-temps (`part_plus_disponible`), ou un envoi "
-                "en cours (`requete_en_cours`)."
+                "(`saisie_non_derniere`), une part reprise ou changée entre-temps "
+                "(`part_plus_disponible`), ou un envoi en cours (`requete_en_cours`)."
             ),
         },
         **reponses_erreur(403, 422),

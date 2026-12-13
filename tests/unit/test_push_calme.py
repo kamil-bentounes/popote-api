@@ -1,9 +1,14 @@
 """Les heures calmes (22 h à 8 h, heure de Paris) : instants UTC injectés, jamais l'horloge."""
 
+import json
+import re
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
+from _commun import reglages
 
+from popote_api.main import create_app
 from popote_api.push.calme import reprise_apres_les_heures_calmes
 
 
@@ -65,3 +70,31 @@ def test_la_reprise_est_en_utc() -> None:
     assert (
         reprise is not None and reprise.utcoffset() is not None and reprise.utcoffset().total_seconds() == 0
     )
+
+
+def _schemas_lus(contrat: dict[str, Any], racine: object) -> list[object]:
+    """`racine` et tous les schémas qu'elle référence, de proche en proche."""
+    composants, vus, a_lire, lus = contrat["components"]["schemas"], set(), [racine], []
+    while a_lire:
+        schema = a_lire.pop()
+        lus.append(schema)
+        for nom in re.findall(r'"#/components/schemas/([^"]+)"', json.dumps(schema)):
+            if nom not in vus:
+                vus.add(nom)
+                a_lire.append(composants[nom])
+    return lus
+
+
+def test_aucune_route_n_ecrit_les_heures_calmes() -> None:
+    # Elles sont fixes (spec Foyer et réglages § 6) : l'écran les montre, personne ne les règle.
+    contrat = create_app(reglages("local")).openapi()
+    lecture = contrat["paths"]["/api/v1/me/notification-settings"]["get"]["responses"]
+    assert any("quiet_hours" in json.dumps(schema) for schema in _schemas_lus(contrat, lecture))
+    for chemin, operations in contrat["paths"].items():
+        for methode, operation in operations.items():
+            if methode in {"get", "head"}:
+                continue
+            assert "quiet" not in chemin
+            entrees = [operation.get("requestBody", {}), operation.get("parameters", [])]
+            for entree in entrees:
+                assert all("quiet" not in json.dumps(schema) for schema in _schemas_lus(contrat, entree))

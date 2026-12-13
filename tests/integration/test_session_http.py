@@ -16,7 +16,7 @@ from fastapi.responses import StreamingResponse
 
 from popote_api.infra.db import Base, Pool, cree_pool
 from popote_api.schemas.base import Entree
-from popote_api.security.session import DEFI_D_AUTHENTIFICATION, PersonneDeLaSession
+from popote_api.security.session import DEFI_D_AUTHENTIFICATION, PersonneDeLaSession, RouteSansTransaction
 
 pytestmark = pytest.mark.integration
 
@@ -101,6 +101,29 @@ async def test_une_requete_n_emprunte_qu_une_connexion_au_pool(
         await client.get(URL, headers=cookie(session))
         apres = api.get_stats().get("requests_num", 0)
     assert apres - avant == 1
+
+
+async def test_une_route_sans_transaction_ne_tient_aucune_connexion_pendant_son_travail(
+    base: Base, pools: tuple[Pool, Pool], monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique
+) -> None:
+    api, _ = pools
+    en_usage_pendant_la_route: list[int] = []
+    exterieur = APIRouter(route_class=RouteSansTransaction)
+
+    @exterieur.get("/essai/exterieur")
+    async def appelle(personne: PersonneDeLaSession) -> dict[str, str]:
+        # Le temps d'un appel à un service extérieur : aucun des emplacements du pool n'est tenu.
+        statistiques = api.get_stats()
+        en_usage_pendant_la_route.append(statistiques["pool_size"] - statistiques["pool_available"])
+        return {"personne": str(personne.id)}
+
+    personne = fabrique.personne(fabrique.foyer())
+    async with client_de(application_de_test(base, monkeypatch, exterieur)) as client:
+        reponse = await client.get("/api/v1/essai/exterieur", headers=cookie(fabrique.session(personne.id)))
+        sans_session = await client.get("/api/v1/essai/exterieur")
+    assert (reponse.status_code, reponse.json()) == (200, {"personne": str(personne.id)})
+    assert en_usage_pendant_la_route == [0]
+    assert sans_session.status_code == 401
 
 
 def _vue_il_y_a_une_heure() -> dict[str, Any]:

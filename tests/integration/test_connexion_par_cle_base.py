@@ -168,6 +168,7 @@ class TestDefisAnonymes:
         with pytest.raises(errors.InvalidParameterValue):
             admin.execute(CREE, (token_bytes(31), 5000, T0))
 
+    @pytest.mark.serie("compte les défis vivants de toute la base")
     def test_le_plafond_des_defis_vivants_refuse_le_suivant_et_les_echus_ne_comptent_pas(
         self, admin: psycopg.Connection[Ligne], defis: list[bytes]
     ) -> None:
@@ -203,6 +204,7 @@ class TestDefisAnonymes:
                 (defi_neuf(defis),),
             )
 
+    @pytest.mark.serie("lance une purge globale")
     def test_la_purge_n_efface_que_les_defis_de_connexion_echus(
         self, admin: psycopg.Connection[Ligne], defis: list[bytes]
     ) -> None:
