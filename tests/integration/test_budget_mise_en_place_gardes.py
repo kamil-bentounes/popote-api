@@ -179,7 +179,10 @@ def test_un_ecrit_sans_changement_n_avance_pas_la_version(foyers: Foyers) -> Non
         "update public.budget_seat set income_cents = income_cents, display_name = 'Léa' where id = %s",
         (foyers.place_lea,),
     )
-    foyers.admin.execute("update public.budget_seat set income_cents = income_cents")
+    foyers.admin.execute(
+        "update public.budget_seat set income_cents = income_cents where household_id in (%s, %s)",
+        (foyers.a, foyers.b),
+    )
     assert version_du_plan(foyers) == avant
 
 

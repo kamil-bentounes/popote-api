@@ -269,15 +269,16 @@ def test_aucune_ecriture_directe_pour_un_membre_ni_pour_le_service(monde: Monde,
     ],
 )
 def test_ce_qui_ne_change_jamais_dans_une_connexion(monde: Monde, colonne: str, valeur: str) -> None:
-    connexion(monde, monde.sam)
+    c = connexion(monde, monde.sam)
     with (
         pytest.raises(errors.CheckViolation, match="connexion_figee"),
         comme(monde.admin, None) as curseur,
     ):
         curseur.execute(
-            sql.SQL("update public.budget_bank_connection set {} = " + valeur).format(  # noqa: S608
+            sql.SQL("update public.budget_bank_connection set {} = " + valeur + " where id = %s").format(  # noqa: S608
                 sql.Identifier(colonne)
-            )
+            ),
+            (c,),
         )
 
 
