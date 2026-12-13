@@ -190,6 +190,26 @@ Supabase neuve dans le runner, fichiers des seaux redéposés, **chaque** compte
 manifeste. La sauvegarde de la prod part chaque nuit à 02:30 UTC ; sa restauration se fait à la main, chaque
 trimestre, avec la clé de Kamil (`docs/exploitation.md`).
 
+## Les rendements de cuisson (Cuisiner C6)
+
+Date : 13/12/2026. Le poids cuit estimé du dressage multiplie chaque ingrédient cru par son rendement de
+cuisson, le poids cuit rapporté au poids cru (`food_yield_factor`, graine `cooking_yield` de
+`seed/conversions.json`). Ce sont des valeurs de départ, à relire ; la balance du foyer les corrige plat par
+plat (« Peser le plat »). Un aliment sans rendement garde son poids cru.
+
+| Aliment (codes CIQUAL) | Rendement | Source |
+|---|---|---|
+| Riz cru, cuit à l'eau (9100, 9101, 9102, 9108, 9109, 9119, 9121) | 2,5 | Bognár, *Tables on weight yield of food and retention factors of food constituents*, BFE-R--02-03, 2002 |
+| Pâtes crues, cuites à l'eau (9810, 9815, 9821, 9863, 9870, 9874) | 2,2 | Bognár 2002 |
+| Lentilles sèches, cuites à l'eau (20504, 20535, 20585, 20586) | 2,3 | Bognár 2002 |
+| Poulet cru, cuit (16 codes de 36002 à 36040) | 0,75 | USDA, *Table of Cooking Yields for Meat and Poultry*, release 2, 2014 |
+| Bœuf haché cru, cuit (6250, 6252, 6254, 6256, 6260) | 0,72 | USDA 2014 |
+| Légumes crus (sous-groupe « légumes », état « cru », 182 aliments) | 0,9 | Bognár 2002 (ordre de grandeur des légumes cuits à l'eau ou sautés) |
+
+Le poulet et le bœuf haché prennent les valeurs moyennes de leur famille, toutes cuissons confondues ; la
+salade cuite est rare, mais un légume cru d'une recette passe presque toujours par une casserole. Rejouer :
+`npm run seed`, puis `select count(*) from public.food_yield_factor` (220 lignes).
+
 ## Preuve 0.4ter F3a : la copie des données d'une personne
 
 Date : 11/12/2026, sur une pile Supabase locale. `private.export_de_la_personne` sur un foyer semé sur trois ans
@@ -281,3 +301,157 @@ la base.
   `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+## L'écran des réglages en 100 ms (plan « Foyer et réglages », G23b)
+
+Ce qu'il faut prouver : sur l'essai, `public.etat_des_reglages` (la lecture de `GET /api/v1/me/settings`) répond
+en 100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a trois ans de vie.
+
+Volume de `ops/mesure_reglages.py` :
+- ce que l'écran ne lit pas, mais qu'une lecture mal bornée paierait : 2 200 cases mangées, 6 000 extras,
+  400 observations de durée, 300 habitudes ;
+- ce qu'il lit : 37 objectifs datés (le dernier en attente), une cuisine de quatre appareils et un complément,
+  40 signalements (35 fermés, 3 reçus, 1 vu, 1 réparé pas encore vu), six sessions dont cinq abonnées.
+
+La mesure fait 200 appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction
+annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré** (geste du propriétaire). `public.etat_des_reglages` n'y sera qu'après la fusion
+  de 0307. Ensuite : `MESURE_REGLAGES_DSN=… uv run python ops/mesure_reglages.py`. Sortie non nulle si le p95
+  dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.6, machine chargée) : p50 9,8 ms, p95 15,1 ms, p99 18,7 ms. Le plan de
+  l'appel le plus lent montre 202 pages lues dans le cache. `tests/integration/test_reglages_perf.py` rejoue
+  cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+### L'index de la couleur (0303), en répétition sur une copie de la prod
+
+0303 ajoute `user_profile.color_slot`, la remplit par ancienneté dans chaque foyer, puis crée l'index unique
+`user_profile_couleur_unique (household_id, color_slot)`, le tout sous le verrou de `user_profile` et sous
+`lock_timeout = 5s`, `statement_timeout = 30s`. Ce qu'il faut prouver, sur une copie de la prod : le remplissage et
+l'index tiennent dans ces délais.
+
+- **Pas encore fait** (geste du propriétaire, qui seul a la copie). `user_profile` compte une ligne par personne :
+  quelques millisecondes attendues.
+
+## Le bilan en 100 ms (plan « Semaine et Frigo », W9)
+
+Ce qu'il faut prouver : sur l'essai, `public.bilan_jours` (la lecture de `GET /api/v1/me/review`) répond en 100 ms au
+plus au p95, côté base, sur 28 jours d'un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_bilan.py` : celui de `ops/mesure_semaine.py`, plus deux objectifs par personne (2 000 kcal depuis
+400 jours, 2 200 kcal depuis 14 jours). Le pire cas : Sam lit le bilan de Léa sur 28 jours, tous complets, et chaque jour
+lit l'objectif valable ce jour-là. La mesure fait 300 appels sous `authenticated`, chacun dans
+`explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré.** `public.bilan_jours` n'y sera qu'après la fusion de sa migration (0455). Ensuite :
+  `MESURE_BILAN_DSN=… uv run python ops/mesure_bilan.py`. Sortie non nulle si le p95 dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.11) : p50 7,2 ms, p95 12,3 ms, p99 15,6 ms. Le plan de l'appel le plus lent
+  montre 3 493 pages lues dans le cache. `tests/integration/test_bilan_perf.py` (marqueurs `integration` et `perf`)
+  rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+## Le Budget de bout en bout (Budget cœur C14)
+
+Ce qu'il faut prouver : le Budget neuf tient d'octobre à janvier pour un foyer de deux personnes, l'API entière
+contre la pile locale et le faux prestataire, et chaque critère d'acceptation de la spec v4 (§ 19) qui regarde
+l'API a sa preuve.
+
+`tests/e2e_api/test_budget_coeur.py` (pile locale, `uv run pytest tests/e2e_api/test_budget_coeur.py`) joue,
+à dates fixes : Sam pose les revenus (2 600 et 1 400 €), huit charges à deux (1 062,40 € par mois, une trimestrielle comprise) et une « à moi », la
+règle « selon les revenus », et valide ; Léa lit sa part (372 €) et dit « D'accord » ; le joint est branché ;
+novembre se prépare le 29 (691 et 372 €), Sam dit « C'est fait », la lecture du soir le voit reçu, il rappelle
+Léa ; quatre opérations restent à ranger, une correction est retenue, un libellé-consigne ne change rien,
+« Tout valider » ; une avance de 102,40 € fait décembre à 588,60 € ; un compte perso de Sam (deux comptes cochés)
+est rangé et validé par lui seul, lu par Léa sans rien pouvoir y faire, sans changer le tableau de bord du
+foyer ; son virement payé depuis le perso est « Annoncé » puis « Reçu » ; le point du 1er décembre laisse 60 €
+(39 et 21 €), « Le déduire » est accepté par Léa et janvier se prépare à 652 et 351 € ; Sam débranche son perso
+(ses opérations partent, son avance reste) ; Léa lit la charge « à moi » de Sam avec son auteur ; un autre foyer
+ne lit rien d'eux ; Sam quitte le foyer : pause, accès au joint coupé, sa charge « à moi », son revenu et son
+avance à venir effacés, l'historique validé lisible de Léa. La tuile passe par ses dix états ; les neuf
+notifications partent chacune à qui elle revient, aucune ligne de `push_outbox` ni du journal ne porte un
+montant ou un libellé.
+
+| Critère (§ 19) | Ce que l'API prouve | Tâches | Tests (`tests/integration/` sauf mention) |
+|---|---|---|---|
+| 1 | le brouillon s'ouvre à « Revenus », un revenu par place | C3a | `test_budget_mise_en_place_http.py`, `test_budget_mise_en_place_places.py` |
+| 2 | une charge à deux, à soi, à l'autre place ; rien sans portée | C3a | `test_budget_mise_en_place_charges.py`, `test_budget_mise_en_place_http.py` |
+| 3 | 240 € par trimestre comptent 80 € par mois | C1, C3a | `test_budget_calculs.py` (oracle), `test_budget_mise_en_place_charges.py` |
+| 4 | « Crédit du logement » déjà là, le total « À toi » inchangé | C2, C3a | `test_budget_mise_en_place_charges.py`, `tests/unit/test_catalogue_budget.py` |
+| 5 | les oublis sans aucune charge déjà posée | C3a | `test_budget_mise_en_place_http.py` |
+| 6 | poser ; le brouillon se reprend au même thème | C3b, C4a | `test_budget_brouillon_accord_http.py`, `test_budget_partage_http.py` |
+| 7 | les montants de chaque règle viennent de l'API (532 € chacun) | C4a | `test_budget_partage.py`, `test_budget_partage_http.py` |
+| 8 | aucun compte coché d'avance, aucun perso proposé ; un refus ou un retour rejoué ne branche rien | K4 | `test_budget_banque_retour_http.py`, `test_budget_banque_choix_http.py`, `tests/e2e_api/test_budget_banque.py` |
+| 9 | le 29, 691 € et un rappel ; « Annoncé » ; « Reçu » ; « Lui rappeler » sans montant | C4, C7, C11 | `test_budget_mois.py`, `test_budget_annonces.py`, `test_budget_virements_recus.py`, `test_budget_notifications_virements.py`, e2e |
+| 10 | une correction retenue ; « Tout valider » attend « À toi de dire » ; les postes montent | C6 | `test_budget_rangement.py`, `test_budget_operations_http.py`, `test_budget_regles.py`, e2e |
+| 11 | une avance : rien avant « Valider », le virement suivant baisse du total | C8 | `test_budget_avances.py`, `test_budget_avances_http.py`, e2e |
+| 12 | le point : postes, reste, trois réponses calculées ; rien avant le « D'accord » | C9, C16 | `test_budget_point.py`, `test_budget_point_decisions.py`, `test_budget_reste.py`, `test_budget_reste_decision.py` |
+| 13 | Léa lit le même état et change les charges « à moi » de Sam | C5, C12 | `test_budget_etat_lecture.py`, `test_budget_mise_en_place_http.py`, `test_budget_ia.py`, e2e |
+| 14 | la banque muette : chiffres de la dernière lecture, datés | K5, K6, C5 | `test_budget_banque_lecture.py`, `test_budget_lectures_planifiees.py`, `test_budget_etat_banque.py` |
+| 15 | un libellé-consigne rangé « À toi de dire », rien d'autre ne change ; Popote ne paie ni ne branche | C6, C12, K5 | `test_budget_rangement.py`, `test_budget_perso.py`, `test_budget_ia.py`, e2e |
+| 16 | aucune notification ne porte un montant, un libellé ni un solde | C11 | `test_budget_notifications_virements.py`, `test_budget_notifications_accords_et_banque.py`, e2e |
+| 17 | « À confirmer », aucun rappel avant l'accord ; une avance pour Léa attend sa confirmation | C3b, C8, C11 | `test_budget_brouillon_accord_http.py`, `test_budget_notifications_virements.py`, `test_budget_avances.py` |
+| 18 | annuler une dépense rend le poste et le virement d'avant | C8 | `test_budget_avances.py`, `test_budget_avances_http.py` |
+| 19 | sans banque, « C'est fait » vaut reçu, « Pour finir » se calcule | C5, C7 | `test_budget_etat_bloc.py`, `test_budget_annonces.py`, `test_budget_calculs_mois.py` |
+| 20 | les écrans | front | `popote-web` |
+| 21 | le départ : pause, demande d'accord sans effet, perso débranchés | K7, C10 | `test_budget_banque_depart.py`, `test_budget_reglages.py`, e2e |
+| 22 | une proposition : rien avant le « D'accord », puis 694 et 374 € ; « Non » la retire | C4d | `test_budget_propositions.py`, `test_budget_propositions_http.py` |
+| 23 | un débit n'est jamais un virement ; chaque montant porte son signe | C6 | `test_budget_rangement.py`, `test_budget_classement_sql.py` |
+| 24 | deux « Internet » au même moment n'en font qu'une ; l'écran périmé recharge | C3a | `test_budget_mise_en_place_http.py`, `test_budget_mise_en_place_charges.py` |
+| 25 | « Payée deux fois ? » | C8 | `test_budget_avances.py`, `test_budget_avances_http.py` |
+| 26 | débrancher le joint garde les opérations rangées et les totaux | K3 | `test_budget_banque_debranchement.py`, e2e |
+| 27 | un perso suit le parcours du joint, Léa le lit en lecture seule ; sans perso tout marche | K4, C15a | `test_budget_perso.py`, `test_budget_operations_http.py`, e2e |
+| 28 | Léa ne renouvelle ni ne débranche le perso de Sam ; débranché, ses opérations partent, ses avances restent | K3, K4c | `test_budget_banque_choix_http.py`, `test_budget_banque_debranchement.py`, e2e |
+| 29 | le virement depuis le perso : « Annoncé, vu sur ton compte perso », « Reçu » ; la question si ce n'est pas sûr | C15c | `test_budget_rapprochement.py`, e2e |
+| 30 | « C'était pour le foyer ? » : « Oui » ouvre une avance, « Non » range pour soi | C15b | `test_budget_suggestions.py`, `test_budget_operations_http.py` |
+| 31 | un perso ne change ni un poste, ni « Pour finir », ni un virement | C5, C15a | `test_budget_perso.py`, e2e |
+| 32 | le reste : la question aux deux, hors de « Pour finir », sans relance | C16a, C11 | `test_budget_reste.py`, `test_budget_notifications_accords_et_banque.py` |
+| 33 | « Le déduire » : 39 et 21 € sur le prochain virement pas encore préparé | C16b | `test_budget_reste_decision.py`, e2e |
+| 34 | « Toujours pareil » s'applique au point suivant ; la règle change par une proposition | C16c, C10 | `test_budget_reste_reprise.py`, `test_budget_reglages_http.py` |
+| 35 | un an d'opérations, les totaux des mois restent | K8 | `test_budget_purge.py` |
+| 36 | le 29 sans le reste ni les dépenses ; le reçu du 30 ne fait pas monter « Pour finir » | C4, C5 | `test_budget_mois.py`, `test_budget_calculs_mois.py` |
+| 37 | une correction du perso ne vaut que pour ses comptes perso | C15a | `test_budget_perso.py` |
+| 38 | « Je l'ajoute à tes charges ? » : rien sans « Valider » | C15b | `test_budget_suggestions.py` |
+| 39 | « Mon compte » de Sam lu par Léa sans geste ; ses opérations à ranger ne comptent jamais le perso de Sam | C15a, C15b | `test_budget_mon_compte.py`, `test_budget_perso.py` |
+| 40 | le rappel du soir par personne, rien pour Léa quand seul le perso de Sam attend | C11 | `test_budget_notifications_accords_et_banque.py` |
+
+Reste ouvert : le classement par modèle du critère 15 (C6b) attend le quota de l'assistant (plan IA, I4) ; le
+p95 de B1 et ce qui ne se prouve que sur l'essai sont dans la section suivante.
+
+## L'état du Budget (B1) en 100 ms (Budget cœur C5, C14)
+
+Ce qu'il faut prouver : sur l'essai, `public.budget_etat` (la lecture de `GET /api/v1/me/budget`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an de budget avec la banque.
+
+Volume de `ops/mesure_budget.py`, posé par les fonctions du Budget elles-mêmes (démarrage, partage selon les
+revenus, validation, accord de Léa) :
+- dix charges : les huit fixes de l'exemple de la spec (dont la copropriété trimestrielle) et deux postes,
+  Courses et Sorties ;
+- douze mois préparés et ouverts, les virements des mois passés reçus, les points des mois passés validés
+  sauf celui du mois dernier (B1 le calcule : le pire cas) ;
+- la banque jointe branchée, une lecture toutes les 12 heures depuis un an (694 lectures), un solde ;
+- environ 900 opérations (prélèvements, virements, 55 dépenses par mois sur les postes et 10 à ne pas
+  partager), dont les quatre dernières dépenses, à ranger ; puis la même chose avec cinq fois plus de dépenses
+  (environ 3 800 opérations).
+
+La mesure fait 300 appels par volume sous `authenticated`, à l'heure jouée de la mesure, chacun dans
+`explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré** (geste du propriétaire). Les migrations du Budget y passent avant le code (job
+  `migre-essai`). Ensuite : `MESURE_BUDGET_DSN=… uv run python ops/mesure_budget.py`. Sortie non nulle si un
+  des deux p95 dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.12, machine chargée) : un an, p50 14,1 ms, p95 20,5 ms, p99
+  23,5 ms ; cinq fois plus de dépenses, p50 25,3 ms, p95 39,6 ms, p99 46,6 ms. L'appel le plus lent (48,2 ms)
+  lit 2 331 pages, toutes dans le cache. `tests/integration/test_budget_etat_perf.py` rejoue les deux mesures
+  à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+Deux preuves du plan n'ont pas encore d'outil dans ce dépôt, et restent des gestes du propriétaire :
+- **la charge** : 50 utilisateurs sur `GET /me/budget`, lecture p95 sous 300 ms. Aucun script k6 n'existe
+  encore (les preuves de charge viennent en 0.8) ;
+- **les neuf notifications reçues sur un téléphone** : le contenu de chacune est prouvé sans montant dans
+  `push_outbox` (critère 16) ; leur réception demande un téléphone abonné à l'essai et un déclencheur qui
+  n'existe pas encore (jamais en prod).

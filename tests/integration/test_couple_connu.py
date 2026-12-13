@@ -80,6 +80,7 @@ def test_un_succes_date_le_couple_et_ne_rend_rien_au_compte_quand_le_couple_etai
     assert ligne_de(admin, "compte_entier", compte)["attempts"] == 1  # et le succès suivant ne rend rien
 
 
+@pytest.mark.serie("lance une purge globale")
 def test_la_purge_garde_un_couple_connu_trente_jours(
     admin: psycopg.Connection[Ligne], cles: list[bytes]
 ) -> None:

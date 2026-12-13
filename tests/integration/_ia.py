@@ -10,6 +10,7 @@ import psycopg
 import pytest
 from _fabrique import Fabrique
 from psycopg import sql
+from psycopg.types.json import Jsonb
 
 DAY_CAP = 1_000_000
 SETTINGS = (
@@ -70,23 +71,34 @@ def settings(fabrique: Fabrique) -> Iterator[Settings]:
 
 @pytest.fixture
 def mirror(fabrique: Fabrique) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
-    """Le miroir vidé pour le test, puis remis tel qu'il était : la pile locale sert à d'autres bancs."""
+    """Le miroir vidé pour le test, puis remis tel qu'il était : la pile locale sert à d'autres bancs.
+
+    Le miroir est commun à toute la base, et Popote s'y juge disponible : les tests qui le posent passent un à
+    un, les autres processus attendent le verrou."""
     admin = fabrique.admin
     tables = {table: sql.Identifier("public", table) for table in MIRROR_TABLES}
-    saved = {
-        table: admin.execute(sql.SQL("select * from {}").format(name)).fetchall()
-        for table, name in tables.items()
-    }
-    for name in tables.values():
-        admin.execute(sql.SQL("delete from {}").format(name))
+    admin.execute("select pg_advisory_lock(hashtext('popote-tests-miroir'))")
     try:
-        yield admin
-    finally:
-        for table, name in tables.items():
+        saved = {
+            table: admin.execute(sql.SQL("select to_jsonb(t) from {} t").format(name)).fetchall()
+            for table, name in tables.items()
+        }
+        for name in tables.values():
             admin.execute(sql.SQL("delete from {}").format(name))
-            for row in saved[table]:
-                placeholders = sql.SQL(", ").join([sql.Placeholder()] * len(row))
-                admin.execute(sql.SQL("insert into {} values ({})").format(name, placeholders), row)
+        try:
+            yield admin
+        finally:
+            for table, name in tables.items():
+                admin.execute(sql.SQL("delete from {}").format(name))
+                for (row,) in saved[table]:
+                    admin.execute(
+                        sql.SQL(
+                            "insert into {name} select * from jsonb_populate_record(null::{name}, %s)"
+                        ).format(name=name),
+                        (Jsonb(row),),
+                    )
+    finally:
+        admin.execute("select pg_advisory_unlock(hashtext('popote-tests-miroir'))")
 
 
 @pytest.fixture

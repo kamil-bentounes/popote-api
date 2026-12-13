@@ -156,7 +156,10 @@ RETENTIONS: tuple[Retention, ...] = (
         Duration(RetentionUnit.UNTIL_CLOSED_PLUS_DAYS, 90),
         OnAccountDeletion.ERASED_NOW,
         BACKUP_DAYS,
-        announced_by="plan Foyer et réglages, G14b et G16",
+        proof=Proof(
+            "tests/integration/test_signalements.py",
+            "test_le_texte_et_les_mots_s_effacent_90_jours_apres_repare_ou_ferme",
+        ),
     ),
     Retention(
         RetainedThing.HOUSEHOLD_DATA,

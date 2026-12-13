@@ -129,7 +129,7 @@ flowchart LR
 | **ASI07** communication entre agents | un seul agent, aucun message entre agents dans ce plan | — |
 | **ASI08** défaillance en cascade | une panne du modèle n'arrête ni la lecture ni le classement par règles | `test_classement_modele_panne_continue` |
 | **ASI09** confiance excessive | tout est un bloc à valider ; aucun montant dit à voix haute | C12, spec § 16 |
-| **ASI10** agent hors de contrôle | l'interrupteur `BUDGET_CLASSEMENT_PAR_MODELE` et la limite du plan IA | C6b |
+| **ASI10** agent hors de contrôle | l'interrupteur `POPOTE_BUDGET_CLASSEMENT_PAR_MODELE` et la limite du plan IA | C6b |
 
 **Abus** : brancher la banque d'un tiers (D9) ; faire croire qu'un virement est reçu ; garder l'accès après son départ (K7) ; faire lire 4 fois pour bloquer le soir
 (D7) ; injecter une consigne par un libellé (D10) ; rejouer ou forger une avance pour baisser un virement ; lire le budget d'un autre foyer ;

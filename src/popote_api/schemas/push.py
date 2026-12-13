@@ -1,4 +1,4 @@
-"""Les abonnements push : ce que le navigateur remet (secrets) et ce que l'API en rend (rien de secret)."""
+"""Les notifications push : ce que le navigateur remet (secrets) et ce que l'API en rend (rien de secret)."""
 
 from datetime import datetime
 from typing import Annotated, Final, Literal
@@ -8,9 +8,10 @@ from pydantic import ConfigDict, Field, StrictBool, field_validator
 
 from popote_api.errors import ValeurRefusee
 from popote_api.push.cles import CleInvalide, decode_auth, decode_p256dh
-from popote_api.push.types import Monde
+from popote_api.push.types import Monde, SujetDesEnvois
 from popote_api.schemas.appareils import Navigateur, Systeme
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.reglages import SettingsPatch
 
 LONGUEUR_MAX_DE_L_ADRESSE: Final = 2048
 
@@ -105,7 +106,7 @@ class ReglagePush(Sortie):
 
 
 class ReglagesPush(Sortie):
-    """Un interrupteur par monde qui gouverne au moins une notification ; une liste courte, sans page."""
+    """Un interrupteur par monde, les quatre toujours, dans l'ordre de l'écran ; une liste courte."""
 
     items: list[ReglagePush]
 
@@ -115,3 +116,57 @@ class ReglageDemande(Entree):
     enabled: StrictBool = Field(
         description="Faux : aucune notification de ce monde ne part vers la personne."
     )
+
+
+class ReglagePushPose(ReglagePush):
+    """Le réglage posé ; aucune carte de « Réglages » ne montre un sujet, `patch.cards` est vide."""
+
+    patch: SettingsPatch
+
+
+class SujetDeNotification(Sortie):
+    subject: Monde = Field(description="`household` s'affiche « Popote et le foyer ».")
+    enabled: bool
+
+
+class CetAppareil(Sortie):
+    """Des faits seulement : l'état affiché se compose dans le navigateur avec `Notification.permission`."""
+
+    subscribed: bool = Field(description="Vrai : la session de cette requête a un abonnement.")
+    subscription_id: UUID | None
+
+
+class AppareilsNotifies(Sortie):
+    activated: int = Field(ge=0, description="Les appareils de la personne qui reçoivent, celui-ci compris.")
+    this_device: CetAppareil
+
+
+class HeuresCalmes(Sortie):
+    """Fixes : aucune route ne les règle."""
+
+    start: str = Field(serialization_alias="from", examples=["22:00"])
+    end: str = Field(serialization_alias="to", examples=["08:00"])
+    tz: Literal["Europe/Paris"]
+    fixed: Literal[True]
+
+
+class ReglagesDeNotification(Sortie):
+    subjects: list[SujetDeNotification] = Field(
+        description="Les quatre sujets, toujours, dans l'ordre de l'écran."
+    )
+    devices: AppareilsNotifies
+    quiet_hours: HeuresCalmes
+    kitchen_always: Literal[True] = Field(
+        description="La cuisine en session prévient toujours, sans interrupteur."
+    )
+
+
+class EnvoiPush(Sortie):
+    sent_at: datetime
+    subject: SujetDesEnvois
+
+
+class EnvoisPush(Sortie):
+    """Les envois réussis des trois derniers jours, le plus récent d'abord ; cinquante au plus, sans page."""
+
+    items: list[EnvoiPush]

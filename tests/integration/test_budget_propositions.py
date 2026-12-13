@@ -223,7 +223,7 @@ def test_refuser_remet_une_charge_corrigee_ajoutee_ou_retiree_comme_dans_la_base
         charge, version = une_charge(duo, "Charge 2")
         assert geste(charge, version)["status"] == "ok"
         identifiant = duo.admin.execute(
-            "select id from public.budget_proposal where state = 'open'"
+            "select id from public.budget_proposal where state = 'open' and household_id = %s", (duo.a,)
         ).fetchone()
         assert identifiant is not None
         assert appelle(duo.lea, REPOND, identifiant[0], "refuse")["state"] == "refused"
@@ -422,18 +422,6 @@ def test_le_contenu_d_une_proposition_et_sa_reponse_ne_se_reecrivent_pas(duo: Fo
     appelle(duo.sam, REPOND, proposition, "refuse")
     with pytest.raises(errors.CheckViolation, match="proposition_figee"), comme(duo.admin, None) as curseur:
         curseur.execute("update public.budget_proposal set state = 'accepted' where id = %s", (proposition,))
-
-
-def test_les_genres_du_reste_sont_pour_les_taches_suivantes(duo: Foyers) -> None:
-    pose_et_accepte(duo)
-    with comme(duo.admin, None, garde=True) as curseur:
-        ligne = curseur.execute(
-            "insert into public.budget_proposal (household_id, kind, author_seat_id, base_version, changes)"
-            " values (%s, 'leftover', %s, 1, '[]') returning id",
-            (duo.a, duo.place_lea),
-        ).fetchone()
-    assert ligne is not None
-    assert appelle(duo.sam, REPOND, ligne[0], "accept") == {"status": "genre_non_pris_en_charge"}
 
 
 def test_l_export_de_la_personne_rend_les_propositions_de_son_foyer(duo: Foyers) -> None:

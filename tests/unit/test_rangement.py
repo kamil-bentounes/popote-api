@@ -1,0 +1,242 @@
+"""Où ranger et ce que la session a pris au placard (spec Cuisiner § 12.2 à § 12.4 ; plan C7a ; T5)."""
+
+from datetime import date
+from decimal import Decimal
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+import pytest
+
+from popote_api.domain.rangement import (
+    Batch,
+    Consume,
+    Need,
+    NotFreezable,
+    PantryCard,
+    PantryLine,
+    Placement,
+    SetTo,
+    Stock,
+    cooked_on_allowed,
+    debits,
+    freezer_until,
+    fridge_until,
+    meal_days,
+    pantry_card,
+    propose,
+)
+
+
+def _id(name: str) -> UUID:
+    return uuid5(NAMESPACE_URL, f"popote:{name}")
+
+
+SAM, LEA = _id("sam"), _id("lea")
+CHILI, CURRY, GRATIN = _id("chili"), _id("curry"), _id("gratin")
+ONION, RICE, SALT = _id("oignon"), _id("riz"), _id("sel")
+SUNDAY = date(2026, 12, 13)
+
+
+class TestTheDates:
+    @pytest.mark.parametrize(
+        ("cooked_on", "allowed"),
+        [
+            (SUNDAY, True),
+            (date(2026, 12, 10), True),
+            (date(2026, 12, 9), False),
+            (date(2026, 12, 14), False),
+        ],
+    )
+    def test_cooked_on_is_today_or_up_to_three_days_back(self, cooked_on: date, allowed: bool) -> None:
+        assert cooked_on_allowed(cooked_on, today=SUNDAY) is allowed
+
+    def test_cooked_on_sunday_is_eaten_before_thursday_or_frozen_three_months(self) -> None:
+        assert fridge_until(SUNDAY) == date(2026, 12, 17)
+        assert freezer_until(SUNDAY) == date(2027, 3, 13)
+
+    def test_the_fridge_covers_the_meals_from_today_to_the_eve_of_the_limit(self) -> None:
+        assert meal_days(SUNDAY, today=SUNDAY) == (SUNDAY, date(2026, 12, 16))
+        # Cuit il y a trois jours : le frigo reste offert, pour aujourd'hui seulement (T6).
+        assert meal_days(date(2026, 12, 10), today=SUNDAY) == (SUNDAY, SUNDAY)
+
+
+class TestTheProposal:
+    def test_each_person_keeps_in_the_fridge_the_meals_planned_and_freezes_the_rest(self) -> None:
+        batches = [Batch(CHILI, SAM, 3, True), Batch(CHILI, LEA, 2, True)]
+
+        proposal = propose(batches, planned={SAM: 1, LEA: 2})
+
+        assert proposal.placements == (
+            Placement(CHILI, SAM, fridge=1, freezer=2),
+            Placement(CHILI, LEA, fridge=2, freezer=0),
+        )
+        assert proposal.warnings == ()
+
+    def test_without_anything_planned_each_person_keeps_two_alternating_the_recipes(self) -> None:
+        batches = [
+            Batch(CHILI, SAM, 3, True),
+            Batch(CURRY, SAM, 2, True),
+            Batch(CHILI, LEA, 2, True),
+            Batch(CURRY, LEA, 3, True),
+        ]
+
+        proposal = propose(batches, planned={})
+
+        assert proposal.placements == (
+            Placement(CHILI, SAM, fridge=1, freezer=2),
+            Placement(CURRY, SAM, fridge=1, freezer=1),
+            Placement(CHILI, LEA, fridge=1, freezer=1),
+            Placement(CURRY, LEA, fridge=1, freezer=2),
+        )
+
+    def test_alternating_goes_round_the_recipes_until_the_meals_are_covered(self) -> None:
+        batches = [Batch(CHILI, SAM, 1, True), Batch(CURRY, SAM, 4, True)]
+
+        assert propose(batches, planned={SAM: 4}).placements == (
+            Placement(CHILI, SAM, fridge=1, freezer=0),
+            Placement(CURRY, SAM, fridge=3, freezer=1),
+        )
+
+    def test_more_meals_planned_than_containers_keeps_everything_in_the_fridge(self) -> None:
+        assert propose([Batch(CHILI, SAM, 2, True)], planned={SAM: 6}).placements == (
+            Placement(CHILI, SAM, fridge=2, freezer=0),
+        )
+
+    @pytest.mark.parametrize("freezable", [False, None])
+    def test_a_recipe_that_does_not_freeze_stays_in_the_fridge_with_a_warning(
+        self, freezable: bool | None
+    ) -> None:
+        batches = [
+            Batch(GRATIN, SAM, 2, freezable),
+            Batch(CHILI, SAM, 2, True),
+            Batch(GRATIN, LEA, 1, freezable),
+        ]
+
+        proposal = propose(batches, planned={SAM: 1, LEA: 1})
+
+        assert proposal.placements == (
+            Placement(GRATIN, SAM, fridge=2, freezer=0),
+            Placement(CHILI, SAM, fridge=0, freezer=2),
+            Placement(GRATIN, LEA, fridge=1, freezer=0),
+        )
+        assert proposal.warnings == (NotFreezable(GRATIN, count=3),)
+
+    def test_a_recipe_that_does_not_freeze_but_is_eaten_in_time_needs_no_warning(self) -> None:
+        proposal = propose([Batch(GRATIN, SAM, 2, False), Batch(CHILI, SAM, 2, True)], planned={SAM: 3})
+
+        assert proposal.placements == (
+            Placement(GRATIN, SAM, fridge=2, freezer=0),
+            Placement(CHILI, SAM, fridge=1, freezer=1),
+        )
+        assert proposal.warnings == ()
+
+    def test_nothing_to_store_proposes_nothing(self) -> None:
+        assert propose([], planned={SAM: 2}).placements == ()
+
+
+class TestThePantryCard:
+    def test_pieces_are_rounded_down_on_the_sum_of_the_session(self) -> None:
+        needs = [
+            Need(ONION, grams=None, pieces=Decimal("1.5")),
+            Need(ONION, grams=None, pieces=Decimal("1.5")),
+        ]
+
+        card = pantry_card(needs, [Stock(ONION, "Oignons", Decimal(5), None)])
+
+        assert card == PantryCard(
+            (PantryLine(ONION, "Oignons", "count", Decimal(5), Decimal(2)),), uncountable=0
+        )
+
+    def test_half_a_piece_removes_nothing(self) -> None:
+        card = pantry_card([Need(ONION, None, Decimal("0.5"))], [Stock(ONION, "Oignons", Decimal(5), "u")])
+
+        assert card.lines == (PantryLine(ONION, "Oignons", "count", Decimal(5), Decimal(5)),)
+
+    def test_grams_add_up_over_every_line_of_the_food_and_never_go_below_zero(self) -> None:
+        needs = [Need(RICE, Decimal(300), None), Need(RICE, Decimal(250), None)]
+        stock = [Stock(RICE, "Riz", Decimal(400), "g"), Stock(RICE, "Riz entamé", Decimal(100), "g")]
+
+        assert pantry_card(needs, stock).lines == (PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(0)),)
+
+    def test_millilitres_count_as_grams(self) -> None:
+        card = pantry_card([Need(RICE, Decimal(200), None)], [Stock(RICE, "Lait", Decimal(1000), "ml")])
+
+        assert card.lines == (PantryLine(RICE, "Lait", "mass", Decimal(1000), Decimal(800)),)
+
+    @pytest.mark.parametrize(
+        ("needs", "stock"),
+        [
+            pytest.param(
+                [Need(SALT, None, None)], [Stock(SALT, "Sel", Decimal(500), "g")], id="sans quantité"
+            ),
+            pytest.param(
+                [Need(SALT, Decimal(5), None)], [Stock(SALT, "Sel", None, None)], id="placard sans quantité"
+            ),
+            pytest.param(
+                [Need(SALT, Decimal(5), None)], [Stock(SALT, "Sel", Decimal(1), "pot")], id="un pot"
+            ),
+            pytest.param(
+                [Need(SALT, Decimal(5), None)],
+                [Stock(SALT, "Sel", Decimal(500), "g"), Stock(SALT, "Sel", Decimal(2), None)],
+                id="deux mesures",
+            ),
+            pytest.param(
+                [Need(SALT, Decimal(5), None)], [Stock(SALT, "Sel", Decimal(2), "u")], id="pièces et grammes"
+            ),
+            pytest.param(
+                [Need(SALT, Decimal(5), None), Need(SALT, None, Decimal(1))],
+                [Stock(SALT, "Sel", Decimal(500), "g")],
+                id="une ligne qui ne se pèse pas",
+            ),
+        ],
+    )
+    def test_what_cannot_be_counted_is_left_and_counted_as_such(
+        self, needs: list[Need], stock: list[Stock]
+    ) -> None:
+        assert pantry_card(needs, stock) == PantryCard((), uncountable=1)
+
+    def test_a_food_the_pantry_does_not_hold_is_not_on_the_card(self) -> None:
+        assert pantry_card([Need(RICE, Decimal(300), None)], []) == PantryCard((), uncountable=0)
+
+    def test_a_line_without_quantity_beside_a_counted_one_is_ignored(self) -> None:
+        stock = [Stock(RICE, "Riz", Decimal(500), "g"), Stock(RICE, "Riz", None, None)]
+
+        assert pantry_card([Need(RICE, Decimal(300), None)], stock).lines == (
+            PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(200)),
+        )
+
+
+class TestTheDebits:
+    CARD = PantryCard(
+        (
+            PantryLine(ONION, "Oignons", "count", Decimal(5), Decimal(2)),
+            PantryLine(RICE, "Riz", "mass", Decimal(500), Decimal(500)),
+        ),
+        uncountable=0,
+    )
+
+    def test_what_the_session_took_is_consumed(self) -> None:
+        assert debits(self.CARD, {}) == [Consume(ONION, "count", Decimal(3))]
+
+    def test_a_correction_sets_what_remains(self) -> None:
+        assert debits(self.CARD, {ONION: Decimal(4), RICE: Decimal(200)}) == [
+            SetTo(ONION, "count", Decimal(4)),
+            SetTo(RICE, "mass", Decimal(200)),
+        ]
+
+    def test_a_correction_for_a_food_off_the_card_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="carte"):
+            debits(self.CARD, {SALT: Decimal(1)})
+
+    def test_a_debit_is_written_for_the_base(self) -> None:
+        assert Consume(ONION, "count", Decimal(3)).as_json() == {
+            "kind": "consume",
+            "food_id": str(ONION),
+            "measure": "count",
+            "remove": "3",
+        }
+        assert SetTo(RICE, "mass", Decimal("12.5")).as_json() == {
+            "kind": "set_to",
+            "food_id": str(RICE),
+            "measure": "mass",
+            "remaining": "12.5",
+        }
