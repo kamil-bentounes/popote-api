@@ -1,12 +1,15 @@
 """L'état des réglages en une lecture (0307, G23a ; R1) : la ligne d'état de chaque carte et ses points."""
 
+from collections.abc import Callable
 from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+import psycopg
 import pytest
 from _connexions import DSN_ADMIN, DSN_API, connecte
 from _fabrique import Fabrique
+from _ia import DAY_CAP, Settings
 from _objectifs import JOUR, LENDEMAIN, Foyer, a_paris, comme, deux_membres, identite, quitte_le_foyer, regle
 from psycopg import errors
 
@@ -17,6 +20,62 @@ CLE_PUSH = "Z" * 87
 SECRET_PUSH = "A" * 22
 AUCUN_SIGNALEMENT = {"open_reports": 0, "fixed_unseen": 0}
 COUPEES = {"state": "off", "devices_activated": 0}
+INTACTE = {"state": "ok", "remaining_pct": 100, "blocking": None}
+PIRE_CAS_MICROUSD = 1_000
+
+
+class Chaine:
+    """La chaîne de `repondre_directe` que le test pose, les réglages de l'instance, et ce que le foyer a
+    dépensé dans les fenêtres d'`INSTANT`, le jour et le mois où l'état se lit."""
+
+    def __init__(self, admin: psycopg.Connection[tuple[Any, ...]], settings: Settings) -> None:
+        self.admin = admin
+        self.settings = settings
+
+    def maillon(self, *, payant: bool) -> None:
+        """Un maillon payant à son niveau, ou gratuit et plus léger : celui qui répond encore en `reduced`."""
+        self.admin.execute(
+            "insert into public.ia_chaine_maillon (tache, rang, maillon, niveau, pire_cas_microusd,"
+            " selectionnable, reduit, pire_cas_unites, lignes_requises, lignes_sante)"
+            " values ('repondre_directe', %s, %s, 'equivalent', %s, true, %s,"
+            " '{\"requests\": 1}', '{}', '{}')",
+            (
+                1 if payant else 2,
+                f"groq/essai-{uuid4().hex[:12]}",
+                PIRE_CAS_MICROUSD if payant else 0,
+                not payant,
+            ),
+        )
+
+    def depense(self, foyer_id: UUID, portee: str, microusd: int) -> None:
+        self.admin.execute(
+            "insert into public.ia_quota (portee, household_id, debut, consomme_microusd)"
+            " select %(portee)s, %(foyer)s,"
+            " case %(portee)s when 'foyer_jour' then f.debut_jour else f.debut_mois end, %(microusd)s"
+            " from private.ia_fenetres(%(instant)s) f"
+            " on conflict (portee, household_id, person_id, debut)"
+            " do update set consomme_microusd = excluded.consomme_microusd",
+            {"portee": portee, "foyer": foyer_id, "microusd": microusd, "instant": INSTANT},
+        )
+
+    def plafond_du_mois(self, foyer_id: UUID) -> int:
+        """Le plafond du mois du foyer, en micro-dollars, lu comme `ia_reserve` le lit."""
+        ligne = self.admin.execute(
+            "select floor(least(h.llm_monthly_cap_eur, %s) * t.usd_par_eur * 1000000)::bigint"
+            " from public.household h cross join private.ia_taux_courant(%s) t where h.id = %s",
+            (self.settings.amount("ia_plafond_foyer_max_eur"), INSTANT, foyer_id),
+        ).fetchone()
+        assert ligne is not None
+        return int(ligne[0])
+
+
+@pytest.fixture
+def chaine(mirror: psycopg.Connection[tuple[Any, ...]], settings: Settings) -> Chaine:
+    """Popote payante seule dans la chaîne, l'assistant allumé, des plafonds connus et aucun seuil jaune."""
+    settings.set("ia_seuil_jaune_pct", {"percent": None})
+    resultat = Chaine(mirror, settings)
+    resultat.maillon(payant=True)
+    return resultat
 
 
 def etat(personne: UUID, session: UUID, instant: datetime = INSTANT) -> dict[str, Any]:
@@ -83,7 +142,7 @@ def session(fabrique: Fabrique, foyer: Foyer) -> UUID:
 
 
 def test_un_foyer_neuf_a_ses_objectifs_et_sa_cuisine_a_regler(
-    fabrique: Fabrique, foyer: Foyer, session: UUID
+    fabrique: Fabrique, foyer: Foyer, session: UUID, chaine: Chaine
 ) -> None:
     foyer_id = foyer_de(fabrique, foyer.sam)
     les_membres = membres(fabrique, foyer_id, foyer.sam)
@@ -97,7 +156,7 @@ def test_un_foyer_neuf_a_ses_objectifs_et_sa_cuisine_a_regler(
             "notifications": COUPEES,
             "kitchen": {"state": "to_set", "appliances": [], "supplement": None},
             "household": {"state": "two"},
-            "popote": None,
+            "popote": INTACTE,
             "help": AUCUN_SIGNALEMENT,
         },
         "dots": {"to_set": ["goals", "kitchen"], "green": []},
@@ -275,6 +334,137 @@ def test_un_signalement_ouvert_et_un_bug_repare_non_vu_coexistent(
     apres = etat(foyer.sam, session)
     assert apres["cards"]["help"] == {"open_reports": 1, "fixed_unseen": 0}
     assert apres["dots"]["green"] == []
+
+
+# ── Popote et moi ───────────────────────────────────────────────────────────────────────────────────────────
+
+
+def test_la_carte_popote_dit_ce_qui_reste_au_foyer_le_meme_pour_ses_deux_membres(
+    fabrique: Fabrique, foyer: Foyer, session: UUID, chaine: Chaine
+) -> None:
+    chaine.depense(foyer_de(fabrique, foyer.sam), "foyer_jour", DAY_CAP * 3 // 10)
+
+    de_sam = cartes(foyer.sam, session)["popote"]
+    de_lea = cartes(foyer.lea, fabrique.session(foyer.lea).id)["popote"]
+
+    assert de_sam == de_lea == {"state": "ok", "remaining_pct": 70, "blocking": None}
+
+
+def test_le_reste_de_la_carte_est_le_plus_bas_des_deux_fenetres(
+    fabrique: Fabrique, foyer: Foyer, session: UUID, chaine: Chaine
+) -> None:
+    foyer_id = foyer_de(fabrique, foyer.sam)
+    chaine.depense(foyer_id, "foyer_jour", DAY_CAP // 10)
+    chaine.depense(foyer_id, "foyer_mois", chaine.plafond_du_mois(foyer_id) * 6 // 10)
+
+    assert cartes(foyer.sam, session)["popote"] == {"state": "ok", "remaining_pct": 40, "blocking": None}
+
+
+def test_sans_seuil_pose_la_carte_n_est_jamais_jaune(
+    fabrique: Fabrique, foyer: Foyer, session: UUID, chaine: Chaine
+) -> None:
+    chaine.depense(foyer_de(fabrique, foyer.sam), "foyer_jour", DAY_CAP * 99 // 100)
+
+    assert cartes(foyer.sam, session)["popote"] == {"state": "ok", "remaining_pct": 1, "blocking": None}
+
+
+def test_la_carte_passe_au_jaune_sous_le_seuil_et_pas_a_sa_borne(
+    fabrique: Fabrique, foyer: Foyer, session: UUID, chaine: Chaine
+) -> None:
+    foyer_id = foyer_de(fabrique, foyer.sam)
+    chaine.settings.set("ia_seuil_jaune_pct", {"percent": 20})
+
+    chaine.depense(foyer_id, "foyer_jour", DAY_CAP * 80 // 100)
+    a_la_borne = cartes(foyer.sam, session)["popote"]
+    chaine.depense(foyer_id, "foyer_jour", DAY_CAP * 81 // 100)
+    dessous = cartes(foyer.sam, session)["popote"]
+
+    assert a_la_borne == {"state": "ok", "remaining_pct": 20, "blocking": None}
+    assert dessous == {"state": "warn", "remaining_pct": 19, "blocking": None}
+
+
+def _jour_atteint(chaine: Chaine, foyer_id: UUID) -> None:
+    chaine.depense(foyer_id, "foyer_jour", DAY_CAP)
+
+
+def _mois_atteint(chaine: Chaine, foyer_id: UUID) -> None:
+    chaine.depense(foyer_id, "foyer_mois", chaine.plafond_du_mois(foyer_id))
+
+
+def _global_atteint(chaine: Chaine, foyer_id: UUID) -> None:
+    del foyer_id  # le plafond de l'instance, que le foyer n'a pas entamé
+    chaine.settings.set("llm_global_monthly_cap_eur", {"amount": 0})
+
+
+def _assistant_coupe(chaine: Chaine, foyer_id: UUID) -> None:
+    del foyer_id
+    chaine.settings.set("assistant_actif", {"enabled": False})
+
+
+def _solde_epuise(chaine: Chaine, foyer_id: UUID) -> None:
+    del foyer_id
+    chaine.settings.set("ia_solde_prepaye_microusd", {"amount": 0})
+
+
+@pytest.mark.parametrize(
+    ("atteint", "carte"),
+    [
+        (_jour_atteint, {"state": "full", "remaining_pct": 0, "blocking": "day"}),
+        (_mois_atteint, {"state": "full", "remaining_pct": 0, "blocking": "month"}),
+        (_global_atteint, {"state": "full", "remaining_pct": 100, "blocking": "global"}),
+        (_assistant_coupe, {"state": "full", "remaining_pct": 100, "blocking": "off"}),
+        # Le solde prépayé n'est pas une limite du foyer : la carte ne nomme rien.
+        (_solde_epuise, {"state": "full", "remaining_pct": 100, "blocking": None}),
+    ],
+    ids=["jour", "mois", "global", "coupe", "solde"],
+)
+def test_quand_popote_se_tait_la_carte_est_pleine_et_dit_ce_qui_bloque(
+    fabrique: Fabrique,
+    foyer: Foyer,
+    session: UUID,
+    chaine: Chaine,
+    atteint: Callable[[Chaine, UUID], None],
+    carte: dict[str, Any],
+) -> None:
+    atteint(chaine, foyer_de(fabrique, foyer.sam))
+
+    assert cartes(foyer.sam, session)["popote"] == carte
+
+
+def test_un_maillon_plus_leger_qui_repond_encore_ne_remplit_pas_la_carte(
+    fabrique: Fabrique, foyer: Foyer, session: UUID, chaine: Chaine
+) -> None:
+    chaine.maillon(payant=False)
+    chaine.depense(foyer_de(fabrique, foyer.sam), "foyer_jour", DAY_CAP)
+
+    assert cartes(foyer.sam, session)["popote"] == {"state": "ok", "remaining_pct": 0, "blocking": None}
+
+
+def test_un_compte_impossible_laisse_la_carte_vide_et_le_reste_de_l_etat(
+    foyer: Foyer, session: UUID, chaine: Chaine
+) -> None:
+    chaine.admin.execute("delete from public.instance_setting where key = 'ia_plafond_jour_microusd'")
+
+    reponse = cartes(foyer.sam, session)
+
+    assert reponse["popote"] is None
+    assert reponse["goals"]["state"] == "to_set"
+
+
+def test_la_carte_popote_se_cadre_elle_meme_sur_le_foyer_de_la_session(
+    fabrique: Fabrique, foyer: Foyer, chaine: Chaine
+) -> None:
+    del chaine
+    orpheline = fabrique.compte()
+    with connecte(DSN_ADMIN) as cx:
+        identite(cx, orpheline, INSTANT)
+        ligne = cx.execute("select private.carte_popote(%s)", (INSTANT,)).fetchone()
+        identite(cx, foyer.sam, INSTANT)
+        de_sam = cx.execute("select private.carte_popote(%s)", (INSTANT,)).fetchone()
+        cx.rollback()
+
+    assert ligne == (None,)
+    assert de_sam == (INTACTE,)
 
 
 # ── Sans foyer ──────────────────────────────────────────────────────────────────────────────────────────────

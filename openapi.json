@@ -19557,7 +19557,7 @@
                 "type": "null"
               }
             ],
-            "description": "La limite qui bloque.",
+            "description": "Ce qui fait taire Popote : une limite (`day`, `month`, `global`) ou l'assistant coupé (`off`) ; nul quand rien ne bloque ou que la cause ne se nomme pas (solde, panne).",
             "title": "Blocking"
           },
           "remaining_pct": {
@@ -19568,7 +19568,7 @@
             "type": "integer"
           },
           "state": {
-            "description": "`full` quand une limite de Popote est atteinte.",
+            "description": "`full` quand Popote ne répond plus ; sinon `warn` sous le seuil jaune de l'instance (`warn_threshold` de `GET /me/popote-usage` ; jamais sans seuil), `ok`.",
             "enum": [
               "ok",
               "warn",
@@ -26746,7 +26746,7 @@
                 "type": "null"
               }
             ],
-            "description": "Nulle sans foyer, et tant que la limite de Popote n'existe pas."
+            "description": "Nulle sans foyer, ou quand le compte de Popote ne se lit pas (un plafond manquant)."
           }
         },
         "required": [
@@ -91018,7 +91018,7 @@
     },
     "/api/v1/me/settings": {
       "get": {
-        "description": "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La carte `popote` reste nulle tant que la limite de Popote n'existe pas. Aucune heure dans le corps : l'`ETag` ne change qu'avec l'écran.",
+        "description": "La personne, son foyer (membres, nom choisi, places libres), la ligne d'état des six cartes et leurs points. Sans foyer : `household` nul, et seules les cartes `notifications` et `help`. La carte `popote` lit le même compte que `GET /me/popote-usage`. Aucune heure dans le corps : l'`ETag` ne change qu'avec l'écran.",
         "operationId": "get_my_settings",
         "parameters": [
           {
