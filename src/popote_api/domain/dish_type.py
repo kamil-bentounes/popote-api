@@ -59,18 +59,18 @@ _INGREDIENT_RULES = (  # sur le début du nom
 )
 
 
-def _words(text: str) -> str:
+def words(text: str) -> str:
     """Le texte en minuscules sans accents, ses mots séparés d'une espace."""
     letters = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     return " ".join(re.findall(r"[a-z0-9]+", letters.casefold()))
 
 
 def dish_type(title: str, food_names: Iterable[str]) -> DishType:
-    title_words = _words(title)
+    title_words = words(title)
     for kind, rule in _TITLE_RULES:
         if rule.search(title_words):
             return kind
-    names = [_words(name) for name in food_names]
+    names = [words(name) for name in food_names]
     for kind, rule in _INGREDIENT_RULES:
         if any(rule.match(name) for name in names):
             return kind
