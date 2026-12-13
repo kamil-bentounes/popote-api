@@ -919,8 +919,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   invitation qui attendait derrière la suppression, `create_household`, Edge Function de l'appli en ligne. Le `503` de l'acceptation s'ensuit.
   `efface_mes_donnees` relit le foyer après avoir pris les verrous (`40001` s'il a changé). Le prénom que l'hôte avait saisi pour la personne
   part aussi du lien qu'elle a accepté.
-- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) restent attachées à la place vide
-  après le départ, et passent à l'arrivant ; c'est le choix du Budget (`test_un_depart_garde_la_place_et_les_charges`) à trancher avec lui ;
+- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) partent avec le départ depuis
+  C10 (0225, `budget_apres_un_depart`) ; la place reste, vide, pour l'arrivant ;
   (2) la table `public.invitation` de l'appli en ligne (0032) garde l'adresse invitée, dans le foyer qui reste : contraction de 0.8 ;
   (3) la suppression du dernier membre efface le foyer sans supprimer d'abord `budget_transfer_deduction` : latent tant qu'aucun code n'en écrit
   (C16 le prouve par un test) ; (4) `public.mon_identifiant_webauthn` peut créer un identifiant pseudonyme pour une personne qui vient d'être inscrite
@@ -1424,7 +1424,12 @@ connexion est révoquée et le joint perd son donneur. Le libellé bancaire d'un
 virement) : il reste, comme au débranchement, mais plus rien ne relie l'opération à la personne partie. Un seul événement
 `banque_debranchee`, sans donnée, s'il y avait quelque chose à couper.
 `private.budget_apres_un_depart` (I10) efface sa part (D44) : ses consentements perso (lectures en cascade) et toutes ses opérations perso ;
-C10 y ajoute la part du foyer. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
+C10 (0225) y ajoute la part du foyer, si elle avait une place : les propositions ouvertes se ferment (retirées si elle en était l'autrice,
+refusées sinon ; le plan revient au dernier budget accepté, une décision de point non validé est levée, un reste repasse « à décider ») ;
+ses virements à venir qui n'ont rien reçu partent avec leurs retenues ; ses avances partent, sauf celles confirmées dont la retenue reste
+dans un virement gardé ou dont le point du mois est validé, et plus aucune ne se répète ; ses charges « à moi » et les règles de son perso
+partent ; la place se vide (revenu, accord et prénom effacés, revenu nul dans le dernier budget accepté) et un plan posé passe en pause.
+Restent, pour l'histoire du foyer : les virements passés ou déjà en partie reçus, les parts de reste et les attributions de virement. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
 jamais empêcher un départ ; une erreur ailleurs dans le départ annule aussi la coupure (une seule transaction). Une lecture qui croise le
 départ attend le verrou du foyer, puis est refusée (`banque_non_branchee`) ; la banque qui répond après le départ n'ouvre rien (la demande a
 expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre
@@ -1899,8 +1904,8 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   **Jamais un secret ni la donnée d'une autre** : ni l'empreinte d'un jeton, ni la date de la preuve, ni les empreintes
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
-  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les données du foyer (GM8) et les photos (F10b)
-  n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
+  de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
+  les photos (F10b) n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
   rien de l'autre, la matrice d'autorisation.
 - **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
   d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
@@ -2019,7 +2024,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (`POST /members/{person_id}/meal-entries`, `annule_une_saisie`) : la saisie est à la personne visée, `noted_by` dit qui l'a
   écrite, et la RLS reste par personne (qui note ne relit pas les saisies de l'autre). Un membre d'un autre foyer ou inconnu rend
   le même `404 introuvable`, avant tout effet et sans l'écran. L'habitude reprise est celle de qui note : celles de l'autre lui
-  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ».
+  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ». Le rattrapage (0287) suit la même
+  portée : les cartes et les réponses d'un membre du foyer, le même `404 introuvable` pour toute autre personne, sans la
+  semaine.
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
@@ -2087,6 +2094,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
 - **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
   avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
+- **La condition relue avant chaque envoi** (G13a, `push/passe.py`) : la passe la lit pour toute ligne d'un type qui en déclare une,
+  à chaque prise (reprise et sortie de report comprises), après les heures calmes : fausse ou ligne disparue, la ligne est écartée
+  (`dropped`), jamais décalée. Les conditions déclarées en Python et celles inscrites en base sont comparées par un test d'intégration :
+  une condition déclarée mais non inscrite laisserait tout partir.
+- **Le garde-fou du texte formé** (G13b, `push/garde_texte.py`) : la passe ne lit les paramètres que pour un gabarit qui en
+  nomme, ne garde que `prenom`, `plat` et `jours`, forme le texte en mémoire (une valeur n'est jamais relue comme un gabarit) et
+  le refuse s'il porte un montant (un chiffre et une monnaie, dans un sens ou dans l'autre, chiffres pleine chasse et espaces
+  insécables compris), s'il lui manque un paramètre ou s'il dépasse 200 signes (la charge utile reste sous 1 024 octets) : la
+  ligne est abandonnée, jamais envoyée avec un trou, et le journal ne dit que le type et la raison. Un test d'introspection
+  échoue si une fonction de paramètres inscrite cite une table du Budget : aucun libellé de banque n'y entre par construction.
+
 ### 4.45 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
 
 - **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
@@ -2147,6 +2165,26 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
   sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
   `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+- **Les routes (G15, `api/signalements.py`)** : elles passent la session de la requête et jamais l'identifiant de la personne ; aucune
+  ne change l'état d'un signalement. Le corps refuse tout champ que le serveur possède (`device_os`, `person_id`, `state`...) ; une autre
+  personne, même du foyer, reçoit pour le signalement de Sam le même `404 signalement_introuvable` que pour un inconnu, et une liste
+  vide. Le texte ressort tel quel en `application/json`, n'est ni journalisé ni envoyé ailleurs (un test vérifie qu'aucun appel réseau
+  ne part). Le refus du onzième du jour est levé avant l'idempotence : rien n'est gardé, la même clé repasse une fois la place libre.
+
+### 4.48 La relance des journées (Foyer et réglages G12b, migration 0298)
+
+- **Ce qui sort de la base** : le prénom (premier mot, 40 signes), un nombre de 1 à 7 et une forme parmi trois valeurs fermées ; ni repas,
+  ni aliment, ni quantité. La borne de 0297 retire toute autre valeur de `forme` : elle choisit un gabarit, jamais un texte.
+- **La personne est un paramètre** : `private.jours_vides` lit les repas de quiconque ; elle n'est exécutable par aucun rôle applicatif
+  (comme la planification, la condition et les paramètres) et n'est appelée que par `pg_cron` et par `push_condition_vraie` et
+  `push_parametres` (0297), qui ne reçoivent qu'un identifiant de ligne de la file.
+- **Le jour vient de la clé de la ligne, validée** : une clé qui n'est pas `jour:` suivi d'une date réelle rend la condition fausse ; elle ne
+  lève pas (une date impossible est refusée par `pg_input_is_valid`, sans exception dans la passe).
+- **La forme choisit un gabarit, jamais un texte** (G13c, `push/types.py`) : la passe lit `forme` comme les autres paramètres et
+  prend le gabarit du registre qui porte ce nom ; une forme absente ou inconnue abandonne la ligne (`forme_inconnue`). Le nombre de
+  jours en lettres (`jours_mot`, de « Deux » à « Sept ») est tiré de `jours` en Python : une valeur `jours_mot` venue de la base est
+  ignorée. Une définition à laquelle manque une forme ne se construit pas : l'appli refuse de démarrer plutôt que d'abandonner
+  chaque relance en silence.
 
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
@@ -2235,6 +2273,109 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
 
+### 4.53 Corriger et supprimer une habitude (Foyer et réglages G10b, migration 0304 ; code : `api/habitudes.py`)
+
+- **À la personne** : `corrige_une_habitude` et `supprime_une_habitude` sont `security definer` et ne cherchent l'habitude que
+  parmi celles de `auth.uid()`. Celle de l'autre membre du foyer, ou d'un autre foyer, rend `habitude_introuvable`, le même `404`
+  qu'une inconnue : son existence ne se devine pas. Les lignes corrigées ne prennent que des aliments du foyer courant
+  (`aliment_inconnu` sinon), jugés par la même fonction qu'à l'enregistrement.
+- **Ordre des réponses** : la ressource, puis la précondition (`412` avec l'habitude à jour), puis le contenu ; rien n'est écrit
+  avant le dernier contrôle. Une version périmée n'apprend rien de plus que la lecture de ses propres habitudes.
+- **Version** : `habit.version` ne monte que par le nom (déclencheur générique de 0293, qui ne suit jamais la valeur écrite) ou par
+  la correction ; un repas noté (`times_used`, `last_used_at`) ne la change pas, sinon chaque repas périmerait l'écran ouvert.
+- **Verrous** : la personne (`private.verrouille_la_personne`), puis l'habitude `for update`, puis les aliments `for key share`,
+  puis les lignes. `retire_un_produit` prend le foyer, puis l'aliment `for update`, puis écrit `habit_item.food_id` sans tenir
+  l'habitude : il attend au plus la fin de la correction, sans cycle.
+- **Course sur le nom** : un enregistrement du même nom, pas encore validé, fait attendre la correction sur l'index unique ; elle
+  relit alors, dans un instantané neuf, l'habitude qui a pris le nom et rend `409 habitude_existe` avec elle, la version restée
+  intacte (sous-transaction annulée).
+- **Suppression** : les lignes partent avec l'habitude ; `meal_entry.habit_id`, sans clé étrangère (0241), garde l'identifiant.
+  Une saisie rejouée après la suppression sous son identifiant avec une autre `Idempotency-Key` est refusée
+  (`donnees_invalides`) au lieu d'être rejouée ; avec la même clé, la réponse gardée revient.
+
+### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
+
+- **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,
+  sans paramètre ; `415` sinon). Le middleware borne le corps à 2 Mio et 64 Kio sur ce seul chemin (`limites.IMAGE_PATH`), la route à
+  2 Mio (`413 image_trop_lourde`). Le type est lu dans le contenu (Pillow limité à JPEG et PNG), la taille annoncée (16 Mpx) et les
+  passes d'un JPEG progressif sont contrôlées avant tout décodage, puis l'image est redressée, réduite à 2048 px, reconstruite à partir
+  des seuls pixels et réencodée : EXIF (position, appareil), ICC, XMP, commentaires, morceaux de texte et images suivantes (APNG, MPO)
+  ne survivent pas. Tout ce qui ne se lit pas rend `422 image_invalide`.
+- **Le décodage est borné** : il passe par le réservoir des photos (deux à la fois, § 6.1) sous un délai de 5 s (`503 delai_depasse`,
+  `Retry-After: 10`) ; un décodage pas encore commencé est annulé avec la requête. Un signalement inconnu, d'un autre ou clos est
+  refusé avant tout décodage.
+- **Une image par signalement ouvert** : `joint_une_image` (`authenticated` seul) prend la ligne du signalement `for no key update`
+  comme `ajoute_un_mot` ; deux envois simultanés ne joignent pas deux images, et une clôture ne croise pas un envoi. L'empreinte
+  SHA-256 des octets reçus fait l'idempotence (les mêmes : `200 already_done` ; d'autres : `409 image_deja_jointe`) : la route est
+  hors `RouteIdempotente`, pour ne pas garder 2 Mio de réponse de plus.
+- **Lue par son auteur seul** : `bug_report_image` n'a aucun droit ni politique ; `l_image_d_un_signalement` (`authenticated` seul) ne
+  rend que l'image d'un signalement de la personne. Une autre personne, même du foyer, reçoit le même `404 image_introuvable` que pour
+  un signalement sans image. L'image ressort avec le type gardé en base (l'un des deux, `check`),
+  `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff` et `Cache-Control: no-store`. Elle n'est ni
+  journalisée ni envoyée à un modèle (I-A8, comme le texte).
+- **Effacement** : le passage à Réparé ou Fermé l'efface dans la même transaction (`private.tg_signalement_efface_l_image`, quel que
+  soit l'auteur du passage) ; l'effacement du compte l'emporte avec le signalement (cascade).
+
+### 4.55 L'outil du propriétaire (Foyer et réglages G17a, migration 0306 ; script : `ops/signalements.py`)
+
+- **Aucune route** : seul un script local lit les signalements des autres. Il se connecte en `popote_internal`, seul rôle qui exécute
+  `private.owner_liste`, `owner_lit`, `owner_passe` et `owner_repond` ; ni l'API (`popote_api`), ni une personne (`authenticated`), ni
+  `anon`, ni `service_role`. `tests/unit/test_aucune_route_proprietaire.py` vérifie que l'application et `openapi.json` n'ont aucun
+  chemin `owner` ni de `bug-report` hors de `/api/v1/me/`.
+- **Un compte désigné par son UUID** dans `private.proprietaire` (une ligne au plus, aucun droit, RLS forcée), jamais par une adresse
+  (elle se reprend) ni dans `instance_setting` (lisible par tout `authenticated`). Chaque fonction refuse
+  (`insufficient_privilege`) un autre compte que celui-là, et tout compte quand personne n'est désigné. Le compte effacé, la
+  désignation part avec lui. Le mot de passe de `popote_internal` reste la vraie clé : l'UUID n'est qu'une seconde serrure, qui empêche
+  un autre script interne de lire par erreur.
+- **Lire laisse une trace** : la liste ne rend ni le texte ni les mots (l'état, l'écran, la version, les dates, l'image oui ou non,
+  les mots comptés). `owner_lit` rend l'envoi, ses mots et son image, jamais la personne, et écrit `signalement_lu_par_proprietaire`
+  dans la même transaction : `person_id` = le propriétaire, `target_id` = le signalement, aucun texte. Un signalement inconnu ne rend
+  rien et n'écrit rien.
+- **Deux gestes bornés** : passer l'état (Vu, Réparé, Fermé ; la version lue est obligatoire, sinon `transition_refusee` ; Réparé et
+  Fermé sont définitifs, la garde de 0300 le tient aussi) et répondre par un mot (`author = 'owner'`, nettoyé comme celui d'une
+  personne, 1 à 1 000 caractères, vingt au plus, comptés à part des vingt de la personne). Les deux prennent la ligne du signalement
+  `for no key update`, comme `ajoute_un_mot` : un mot n'arrive jamais après la clôture. Réparé ou Fermé efface l'image (0305) et met
+  en file `report_fixed` ou `report_answered` pour l'auteur (clé `signalement:<id>`, un rejeu n'en met pas une seconde).
+- **Rien d'autre** : les fonctions du propriétaire ne nomment que les tables des signalements, `private.proprietaire`, et les aides
+  du journal, de la file push et du nettoyage ; un test relit leurs corps (`pg_get_functiondef`) et échoue sur tout autre objet.
+- **Le script (G17b) traite le texte comme une donnée hostile** : encadré, chaque ligne préfixée (un faux cadre reste dedans),
+  tronqué à 400 caractères, contrôles, bidi, largeur nulle et séquences ANSI rendus visibles, `--json` en ASCII échappé ; l'image
+  écrite en `0600` sous un nom fixe, jamais ouverte ni écrite par-dessus un lien (`O_EXCL`). Les secrets ne viennent que de
+  l'environnement, et aucune erreur de psycopg n'est affichée (elle peut citer la chaîne de connexion) : le code SQL seul.
+  Désigner le propriétaire (`ops/designe_le_proprietaire.py`) demande la chaîne `postgres` : ce n'est pas journalisé, celui qui la
+  détient peut déjà tout faire.
+
+### 4.56 L'écran Notifications (Foyer et réglages G11, migration 0296 ; code : `api/push_reglages.py`, `api/push_abonnements.py`)
+
+- **Lire sans droit de table** : `push_subscription`, `push_outbox` et `login_session` restent fermées à `authenticated` ; les deux
+  fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête ou l'identifiant d'un
+  abonnement. Elles ne rendent ni adresse, ni clé, ni texte : la date d'un envoi et son type, que la route traduit en sujet du registre
+  (`sujet_des_envois`) ; un type retiré du registre n'est pas montré.
+- **L'abonnement d'un autre** : `mes_derniers_envois` filtre sur la personne avant toute lecture de la file et rend `null` pour un
+  abonnement inconnu ou d'une autre personne : `404 abonnement_push_introuvable`, la même réponse dans les deux cas. La file est lue
+  par `subscription_id` ET `person_id` (la clé étrangère composite de 0190 les lie déjà).
+- **Cet appareil** : seul l'abonnement de la session de la requête est désigné ; le nombre d'appareils ne compte que les sessions
+  actives (une session échue ne reçoit plus rien, `prend_les_pushs` l'écarte).
+- **Les heures calmes** sont des constantes du code (`push/calme.py`) : aucune route ne les écrit, un test parcourt le contrat
+  (`tests/unit/test_push_calme.py`).
+- **Les quatre interrupteurs se règlent toujours** (P-A5), même un monde qui ne gouverne encore aucun type : la valeur est gardée et
+  appliquée par la passe dès qu'un type de ce monde existe. `kitchen` et `test` ne sont pas des interrupteurs (`404`).
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession` ; une personne partie lit et règle encore les siennes.
+
+### 4.57 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
+
+- **Foyer exigé** : les trois routes prennent `PersonneDuFoyer` (`403 aucun_foyer`) ; un départ pendant l'écriture, que la fonction
+  voit sous le verrou du foyer, rend aussi `403 aucun_foyer` et n'écrit rien. Le foyer n'est jamais un paramètre : l'autre foyer lit
+  et règle sa propre cuisine, et un produit de mon foyer lui est `404 produit_introuvable` (matrice d'autorisation).
+- **Version** : l'`ETag` du `GET` et de chaque `200` est `"v<version>"` ; une écriture exige `If-Match` sous cette forme (`428`
+  absent, `400` sous une autre forme, `*` compris). La base juge la version sous le verrou du foyer : de deux écritures sur la même
+  version, une seule passe ; l'autre reçoit `412` avec la cuisine à jour (`current`) et sa version (`ETag`).
+- **Idempotence** : les écritures passent par `RouteIdempotente` ; chaque refus est levé en `Probleme` avant que la réponse soit
+  gardée, et un rejeu rend la même réponse, `ETag` compris, sans refaire l'effet.
+- **Entrées** : le code d'appareil du chemin suit `[a-z0-9_-]{1,64}` (`422` sinon : un octet nul ferait échouer psycopg en
+  `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
+  `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
+
 ### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
@@ -2261,3 +2402,109 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   seconde attend et rend `element_introuvable`.
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
+
+### 4.59 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
+
+- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings` et
+  `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y compris pour qui vient de le quitter) et
+  n'appellent que les fonctions de 0294 (§ 4.58) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
+  un champ de plus est un `422`. La matrice d'autorisation couvre les quatre routes : l'autre foyer lit un résumé vide, `404` pour
+  ma chose et pour mon oubli.
+- **Le genre est une liste fermée côté API** : un genre que l'API ne décrit pas est `404 genre_inconnu` avant la base, et n'apparaît
+  pas dans le résumé même si une migration l'a déclaré : il n'est montré qu'avec le code qui sait le décrire. Le motif
+  `[a-z][a-z_]{0,39}` refuse en `422` tout autre texte.
+- **Le curseur** est celui des autres listes (`pagination.py`) : lié à son genre (un curseur d'un autre genre rend
+  `400 curseur_invalide`), sa clé bornée à 200 caractères par la base ; la base ne fait que comparer la clé, jamais l'exécuter.
+- **Oublier** exige `Idempotency-Key` (`RouteIdempotente`) : le double appui n'oublie qu'une fois, et le rejeu tardif est reconnu
+  au-delà des 15 s de l'instantané (§ 4.58). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
+- **Annuler** n'a pas de clé : l'effet est idempotent (un oubli déjà annulé rend encore `204` tant que son instantané vit).
+  L'oubli d'une autre personne, même du foyer, est `404 oubli_introuvable`, comme un oubli inconnu.
+- **Ce qui est rendu tel quel** : les noms de produits et de magasins sont du texte du foyer, jamais interprété ; le front les
+  affiche en texte.
+
+### 4.60 Ce que contient le téléchargement : le registre de l'export (Foyer et réglages G20a, E-A2 ; code : `domain/export_registry.py`, `api/data_contents.py`)
+
+- **Une liste fermée, table par table** : `EXPORT_REGISTRY` range chaque table de `public` (et `auth.users`, d'où sort
+  l'adresse) à la personne, au foyer, ou en exception avec sa raison (référentiel commun, secret ou trace d'accès, file du
+  service, invitation qui porte le jeton et l'adresse de l'invité).
+  `test_export_registry_tables.py` compare le registre aux tables de la base dans les deux sens : une table neuve fait
+  échouer le test tant que sa migration ne l'a pas classée, et un classement survivant à sa table aussi.
+- **`GET /me/data-contents`** rend trois listes tirées du registre, jamais écrites à la main : `personal`, `household`, et
+  `never_other`, ce qui, de l'autre membre, ne sort jamais (les contenus à la personne, moins le profil, qu'on lit déjà
+  à l'écran). Le corps ne porte rien de la personne : le même pour tous, avec ou sans foyer, sans preuve récente (il
+  décrit l'export sans en donner une ligne), `ETag` et `304`.
+- **Au foyer, ce que la personne lit dans l'appli** : un test exige de chaque table rangée au foyer sa RLS et au moins une
+  colonne lisible par `authenticated` (un secret rangé là par erreur le fait échouer).
+- **Ce que le registre annonce, l'export le sert** : les sections du foyer, une par table rangée au foyer (§ 4.61) ; les
+  photos (F10b) viennent ensuite. Le registre range des tables, pas des colonnes : la section d'une table ne sert que les
+  colonnes et les lignes que `authenticated` y lit.
+
+### 4.61 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migrations 0295 et 0308 ; code : `api/export.py`)
+
+- **Ce qui sort** : après les sections de § 4.36, `reglages` (`person_setting`, `push_setting` de la personne, qu'aucune
+  section ne servait ; ils survivent au départ) puis une section `foyer.<table>` par table rangée au foyer dans le
+  registre de § 4.60 : tout ce que la personne lit du foyer dans l'appli, l'autre membre compris (ses repas, ses
+  objectifs et leur date d'effet `effective_on`, jour à Paris, ses questions d'aide, ses revenus, sa place au Budget et
+  la banque qu'il a branchée : le foyer les lit dans l'appli, l'amendement E-A2 les range au foyer). Rien de ce qui
+  n'est qu'à l'autre : son adresse, ses réglages, ses sessions et ses clés restent dans ses sections « de soi ». Sans
+  foyer, aucune section du foyer : ni dans l'index, ni en lecture (`404 section_introuvable`).
+- **Sous la RLS de la personne** : `public.mon_export_table` est `security invoker`. Une section sort exactement les
+  lignes et les colonnes que `authenticated` lit, moins ce que la condition de la table écarte : les recettes publiques
+  ou des amis, que la RLS laisse lire, ne sortent pas ; ni les comptes proposés par l'autre et non choisis, ni
+  l'historique bancaire d'avant la mise en place (`history`), que la RLS cache ; ni `foyer_ami.jeton`, masqué par la
+  liste. Test, pour chacun des deux membres et chaque table : les clés exportées égalent celles que la personne lit
+  elle-même, moins celles que lit aussi un foyer étranger ou ami (sauf les liens entre les deux), et les champs égalent
+  ses colonnes lisibles. Le monde sème, sous chaque condition qui passe par un parent, des lignes qu'un autre foyer lit
+  (enfants d'une recette publique ou partagée, tâches d'une session rejointe) : le test échoue si l'une de ces
+  conditions devient `true`, ou si la fonction passe en `definer`.
+- **Liste blanche, aucun texte de la route dans le SQL** : `private.export_tables` (aucun rôle) porte chaque table, sa
+  condition, ses colonnes masquées et ses champs ajoutés ; une table n'y entre que par `private.inscrit_a_export`
+  (migrations seules), qui exige une table avec clé primaire, RLS, et une clé lisible par `authenticated` faite d'uuid,
+  de texte ou d'entiers (le texte d'un instant suit le fuseau de la session et déplacerait le curseur), et compile la
+  condition. `private.requete_d_export` (definer, pour lire la liste) écrit la requête à partir du catalogue et de la
+  liste seuls : le nom de section se compare à la liste (`22023` sinon), le curseur passe en paramètre. Un test compare
+  la liste au registre de l'API dans les deux sens. Les deux fonctions qui écrivent la requête passent par
+  `qui_exporte()` : l'API seule, comme § 4.36.
+- **Curseur** : l'empreinte SHA-256 de la clé primaire (64 caractères quelle que soit la clé), comparée en texte
+  (`collate "C"`). Validé, pas signé (écart au plan, qui prévoyait un HMAC) : le périmètre vient de `auth.uid()` et de la
+  condition, pas du curseur ; un curseur forgé ne déplace la lecture que parmi les lignes du foyer (test). Une ligne
+  écrite entre deux pages ne décale pas les suivantes ; le tri par empreinte ne suit pas l'ordre d'écriture.
+- **Les tables des plans fusionnés avant 0295** : 0308 inscrit celles que le registre range au foyer (le point du mois et
+  les virements réclamés, les totaux du mois, le réglage et le partage du reste du Budget, les préférences et substitutions de recettes, les poids et les mots du foyer, les parts
+  en attente). Les saisies, les habitudes, les signalements et l'historique des objectifs sont à la personne, servis par
+  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0308 (0330 à
+  0349, la liste de courses de 0370) ne peuvent pas s'inscrire depuis une migration plus ancienne : le registre les écarte en le disant, l'ancienne
+  `export_my_data` les sert encore, et leur inscription revient à une migration du plan Cuisiner.
+- **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
+  sections de § 4.36. Les sentinelles du plan sur ses faits « moi » et le fil attendent le plan IA (leurs tables
+  n'existent pas encore) ; `aide_signalement` sort comme la RLS le lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
+  nulle part : question posée.
+- **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
+  mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.
+
+### 4.62 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
+
+- **`security definer` pour l'assemblage seul** : `push_subscription`, `login_session` et `bug_report` ne se lisent pas par
+  `authenticated`. Les six fournisseurs `private.carte_*` sont `invoker`, sans aucun droit : ils ne s'exécutent que sous le
+  propriétaire, depuis l'assemblage (`test_surface`).
+- **Aucun identifiant reçu** : chaque fournisseur lit `auth.uid()` et `public.current_household()` lui-même ; le seul
+  paramètre venu de la requête est la session, qui ne sert qu'à dire « cet appareil » parmi les abonnements **de la personne**
+  (la session d'un autre ne rend jamais `this_device`). Léa ne lit ni les objectifs ni les signalements de Sam.
+- **Pas d'horloge choisie** (B19) : l'assemblage lit `public.maintenant()` ; les sessions actives se jugent à l'horloge
+  réelle, comme partout ailleurs.
+- **Sans foyer**, la réponse ne dit que la personne (deux champs nuls), les notifications et l'aide.
+
+### 4.63 Les preuves de Foyer et réglages (G24 ; tests : `test_interblocages_foyer.py`, `test_effacement_foyer.py`, `sorties-prefixees.test.ts`)
+
+- **Aucun interblocage** : chaque couple parmi {renommer, couleur, appareil, retirer un produit, oublier}, dans les deux ordres,
+  entre deux sessions de Sam puis entre Sam et Léa. La seconde écriture attend si et seulement si les deux prennent un même
+  verrou (le foyer, ou la personne quand c'est la même), et elle attend avant d'avoir écrit une ligne : `pg_stat_activity` et
+  `pg_locks` le prouvent (`_course.py`), sans `sleep`. Elle aboutit ensuite, jamais en `40P01`.
+- **L'effacement avec Auth en panne (E-A6)** : `DELETE /me` rend `503 suppression_incomplete`, `auth.users` reste, et pourtant
+  `person_setting`, `goal_change`, `bug_report`, `bug_report_message` (l'image suit son signalement) et `retenu_oubli` de la
+  personne sont vides : seul le crochet du registre (§ 4.41) a pu les effacer. Les lignes de Léa et le foyer restent.
+- **Les sorties des fonctions** : une sortie d'une fonction PL/pgSQL `returns table` est une variable du corps ; si elle porte
+  le nom d'une colonne qu'une requête du corps nomme sans la qualifier, l'appel échoue en `42702`, et seulement à l'exécution.
+  Aucune fonction PL/pgSQL de 0290 à 0309 n'a une sortie du nom d'une colonne, sauf une liste fermée de collisions relues à la
+  main (la colonne n'apparaît dans le corps que comme cible d'un `set` ou dans un texte), gardées pour ne pas changer le contrat
+  de l'API qui tourne. Une collision nouvelle, ou une exception qui n'en est plus une, fait échouer le test.
