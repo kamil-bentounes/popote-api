@@ -2260,3 +2260,18 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   seconde attend et rend `element_introuvable`.
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
+
+### 4.63 Les preuves de Foyer et réglages (G24 ; tests : `test_interblocages_foyer.py`, `test_effacement_foyer.py`, `sorties-prefixees.test.ts`)
+
+- **Aucun interblocage** : chaque couple parmi {renommer, couleur, appareil, retirer un produit, oublier}, dans les deux ordres,
+  entre deux sessions de Sam puis entre Sam et Léa. La seconde écriture attend si et seulement si les deux prennent un même
+  verrou (le foyer, ou la personne quand c'est la même), et elle attend avant d'avoir écrit une ligne : `pg_stat_activity` et
+  `pg_locks` le prouvent (`_course.py`), sans `sleep`. Elle aboutit ensuite, jamais en `40P01`.
+- **L'effacement avec Auth en panne (E-A6)** : `DELETE /me` rend `503 suppression_incomplete`, `auth.users` reste, et pourtant
+  `person_setting`, `goal_change`, `bug_report`, `bug_report_message` (l'image suit son signalement) et `retenu_oubli` de la
+  personne sont vides : seul le crochet du registre (§ 4.41) a pu les effacer. Les lignes de Léa et le foyer restent.
+- **Les sorties des fonctions** : une sortie d'une fonction PL/pgSQL `returns table` est une variable du corps ; si elle porte
+  le nom d'une colonne qu'une requête du corps nomme sans la qualifier, l'appel échoue en `42702`, et seulement à l'exécution.
+  Aucune fonction PL/pgSQL de 0290 à 0309 n'a une sortie du nom d'une colonne, sauf une liste fermée de collisions relues à la
+  main (la colonne n'apparaît dans le corps que comme cible d'un `set` ou dans un texte), gardées pour ne pas changer le contrat
+  de l'API qui tourne. Une collision nouvelle, ou une exception qui n'en est plus une, fait échouer le test.
