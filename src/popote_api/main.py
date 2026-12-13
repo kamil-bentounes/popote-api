@@ -39,6 +39,7 @@ from popote_api.infra.banque_fabrique import construit_la_banque
 from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.fuites import fuites_pour
+from popote_api.infra.link_reading import read_page
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
 from popote_api.push.envoi import nouveau_client
@@ -178,6 +179,9 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     router = Router(llm_config, assistant.clients, DatabaseStore(base)) if assistant is not None else None
     app.state.menu_filter_reader = PhraseFilterReader(router) if router is not None else None
     app.state.stock_recap_reader = PhraseReader(router) if router is not None else None
+    # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
+    app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
+    app.state.page_reader = read_page
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()

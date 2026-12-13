@@ -1,9 +1,11 @@
 -- ═══════════════════════════════════════════════════════════════════════════
 -- 0470 · DÉCLARER SES CHARGES À L'ASSISTANT : LE BROUILLON LU, LE BLOC `charges` VALIDÉ (plan socle 0.5 IA, I20)
 --
--- 1. `public.ia_lit_le_brouillon()` : ce que le graphe `declarer_charges` relit à chaque tour, sous la session de la
+-- 1. `public.budget_lit_brouillon()` : ce que le graphe `declarer_charges` relit à chaque tour, sous la session de la
 --    personne (RLS du Budget) : l'état du plan, son thème courant et les charges déjà posées, celles à deux et les
 --    siennes, sans identifiant ni place nommée. La base fait foi, jamais l'historique du fil. Sans plan : `etat` nul.
+--    Une lecture du Budget (`budget_lit_*`), pas de l'assistant (`ia_lit_*`, qui ne porte aucun montant) : ses
+--    montants ne servent qu'à reconnaître une charge déjà posée et ne partent jamais chez le modèle.
 -- 2. Le genre de bloc `charges` : les lignes que la personne a dites, une par charge, chacune dans son thème.
 -- 3. `public.ia_valide_le_bloc` (0326) écrit un bloc `charges` par `public.budget_pose_une_charge`, une fois par
 --    ligne, dans une seule transaction : toutes les lignes ou aucune.
@@ -27,7 +29,7 @@
 --   delete from public.ia_bloc where genre = 'charges';
 --   alter table public.ia_bloc drop constraint ia_bloc_genre_check, add constraint ia_bloc_genre_check
 --     check (genre in ('recapitulatif', 'navigation', 'fait', 'dosage'));
---   drop function public.ia_lit_le_brouillon(), private.ia_pose_les_charges(uuid, jsonb),
+--   drop function public.budget_lit_brouillon(), private.ia_pose_les_charges(uuid, jsonb),
 --     private.ia_charge_de_la_ligne(uuid, bigint);
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '5s';
@@ -37,7 +39,7 @@ alter table public.ia_bloc drop constraint ia_bloc_genre_check;
 alter table public.ia_bloc add constraint ia_bloc_genre_check
   check (genre in ('recapitulatif', 'navigation', 'fait', 'dosage', 'charges'));
 
-create function public.ia_lit_le_brouillon()
+create function public.budget_lit_brouillon()
 returns jsonb
 language sql stable security invoker set search_path = '' as $$
   select pg_catalog.jsonb_build_object(
@@ -250,8 +252,8 @@ begin
                                        'bloc', pg_catalog.to_jsonb(bloc));
 end $$;
 
-revoke all on function public.ia_lit_le_brouillon(), private.ia_charge_de_la_ligne(uuid, bigint),
+revoke all on function public.budget_lit_brouillon(), private.ia_charge_de_la_ligne(uuid, bigint),
   private.ia_pose_les_charges(uuid, jsonb), public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)
   from public, anon, authenticated, service_role, popote_api, popote_internal;
-grant execute on function public.ia_lit_le_brouillon(),
+grant execute on function public.budget_lit_brouillon(),
   public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text) to authenticated;

@@ -15,12 +15,14 @@ from popote_api.ia.adaptateurs.base import SimulatedModel, Step, TranscriptionCa
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
+from popote_api.ia.manuel import load_manual
 from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.outils.registre import load_registry
 
 DICTATION = "/api/v1/assistant/transcriptions"
 CATALOGUE = load_catalogue()
 REGISTRY = load_registry(CATALOGUE)
+MANUAL = load_manual(CATALOGUE)
 LINK_TABLES = ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat")
 ADMITTED = {"report": "0" * 64, "level": "equivalent", "date": "2026-11-20"}
 
@@ -43,7 +45,7 @@ def dictation_config(link: str) -> LlmConfig:
 def dictation_assistant(link: str, *steps: Step) -> tuple[Assistant, SimulatedModel]:
     """L'assistant dont seul `link` transcrit, en jouant `steps`."""
     model = SimulatedModel({link: list(steps)})
-    return Assistant(dictation_config(link), {ProviderTier.GROQ: model}, CATALOGUE, REGISTRY), model
+    return Assistant(dictation_config(link), {ProviderTier.GROQ: model}, CATALOGUE, REGISTRY, MANUAL), model
 
 
 @pytest.fixture
