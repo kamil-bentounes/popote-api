@@ -14,7 +14,10 @@ from popote_api.infra.db import Base
 from popote_api.infra.file_d_envoi import BilanDeLaFile, vide_la_file
 from popote_api.infra.mails import BoiteDeTest, MessageRetrait
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("une passe de la file prend les mails de tous les tests"),
+]
 
 PRENOM = "Prénom-Secret"
 

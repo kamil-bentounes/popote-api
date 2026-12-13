@@ -10,7 +10,7 @@ from _fabrique import Fabrique, Personne
 from _suppression import en_tant_que, nombre
 from psycopg import errors
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("crée des tables et lit tout leur contenu")]
 
 Admin = psycopg.Connection[tuple[object, ...]]
 

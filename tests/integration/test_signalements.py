@@ -1,4 +1,6 @@
-"""Les signalements de bug, en base (0299, GM6a ; R9, I-A8) : privés à leur auteur, bornés, nettoyés."""
+"""Les signalements de bug, en base (0299 GM6a, 0300 GM6d ; R9, I-A8).
+
+Privés à leur auteur, bornés, nettoyés, gardés par un déclencheur, purgés à 90 jours."""
 
 import asyncio
 from collections.abc import Iterator
@@ -9,11 +11,11 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from _connexions import DSN_API, connecte
+from _connexions import DSN_ADMIN, DSN_API, connecte
 from _course import course
 from _fabrique import Fabrique, Personne
 from _suppression import en_tant_que, nombre, seme_foyer
-from psycopg import errors
+from psycopg import errors, sql
 
 pytestmark = pytest.mark.integration
 
@@ -76,7 +78,7 @@ def clot_tout(admin: Admin, personne: UUID) -> None:
 def ecrit_un_mot(
     admin: Admin, rapport: UUID, personne: UUID, auteur: str, corps: str, il_y_a: timedelta = timedelta(0)
 ) -> None:
-    """Un mot posé en direct : les fonctions qui en écrivent viennent avec G14b et G17."""
+    """Un mot posé en direct, comme la réponse du propriétaire (G17) ou un mot daté dans le passé."""
     admin.execute(
         "insert into public.bug_report_message (id, report_id, person_id, author, body, created_at)"
         " values (%s, %s, %s, %s, %s, now() - %s)",
@@ -659,3 +661,405 @@ def test_le_controle_attrape_une_fonction_ia_qui_cite_les_signalements(fabrique:
             " as $$ select count(*) from public.bug_report_message $$"
         )
         assert fonctions_ia_qui_citent_les_signalements(admin) == ["private.ia_essai_lit_les_bugs()"]
+
+
+# ── La garde des passages (0300, GM6d) ──────────────────────────────────────
+
+
+def passe(admin: Admin, rapport: UUID, etat: str, maintenant: datetime | None = None) -> None:
+    """Le passage que fera le propriétaire (G17), en direct : seul le déclencheur le garde."""
+    with admin.transaction():
+        if maintenant is not None:
+            admin.execute("select set_config('popote.maintenant', %s, true)", (maintenant.isoformat(),))
+        admin.execute("update public.bug_report set state = %s where id = %s", (etat, rapport))
+
+
+def etat_de(admin: Admin, rapport: UUID) -> tuple[Any, ...]:
+    ligne = admin.execute(
+        "select state, version, state_at from public.bug_report where id = %s", (rapport,)
+    ).fetchone()
+    assert ligne is not None
+    return ligne
+
+
+def detail_brut(admin: Admin, rapport: UUID, colonne: str) -> Any:
+    requete = sql.SQL("select {} from public.bug_report where id = %s").format(sql.Identifier(colonne))
+    ligne = admin.execute(requete, (rapport,)).fetchone()
+    assert ligne is not None
+    return ligne[0]
+
+
+@pytest.fixture
+def rapport(sam: Personne, session: UUID) -> UUID:
+    identifiant = uuid4()
+    signale(sam.id, session, identifiant=identifiant)
+    return identifiant
+
+
+@pytest.mark.parametrize(
+    "chemin",
+    [["seen"], ["fixed"], ["closed"], ["seen", "fixed"], ["seen", "closed"]],
+)
+def test_les_passages_permis_comptent_une_version_et_datent_l_etat(
+    fabrique: Fabrique, rapport: UUID, chemin: list[str]
+) -> None:
+    for rang, etat in enumerate(chemin, start=1):
+        instant = paris(f"2026-12-1{rang}T09:00+01:00")
+        passe(fabrique.admin, rapport, etat, instant)
+        assert etat_de(fabrique.admin, rapport) == (etat, 1 + rang, instant)
+
+
+@pytest.mark.parametrize(
+    ("chemin", "refuse"),
+    [
+        (["fixed"], "seen"),
+        (["fixed"], "received"),
+        (["fixed"], "closed"),
+        (["closed"], "received"),
+        (["closed"], "fixed"),
+        (["seen"], "received"),
+    ],
+)
+def test_repare_et_ferme_sont_definitifs_et_on_ne_revient_pas_en_arriere(
+    fabrique: Fabrique, rapport: UUID, chemin: list[str], refuse: str
+) -> None:
+    for etat in chemin:
+        passe(fabrique.admin, rapport, etat)
+    avant = etat_de(fabrique.admin, rapport)
+
+    with pytest.raises(errors.CheckViolation):
+        passe(fabrique.admin, rapport, refuse)
+    assert etat_de(fabrique.admin, rapport) == avant
+
+
+@pytest.mark.parametrize(
+    "changement",
+    [
+        "id = gen_random_uuid()",
+        "person_id = (select id from auth.users where id <> person_id limit 1)",
+        "screen = 'ailleurs'",
+        "app_version = '9.9.9'",
+        "error_refs = array[repeat('a', 32)]",
+        "device_os = 'autre-os'",
+        "device_browser = 'autre-navigateur'",
+        "created_at = created_at - interval '1 day'",
+        "text = 'Un autre texte.'",
+        "version = version + 1",
+        "state_at = state_at - interval '1 day'",
+        "fixed_seen_at = now()",
+    ],
+)
+@pytest.mark.usefixtures("lea")  # une autre personne existe : changer `person_id` a une cible
+def test_ce_qui_est_envoye_ne_change_pas(fabrique: Fabrique, rapport: UUID, changement: str) -> None:
+    with pytest.raises(errors.InsufficientPrivilege):
+        fabrique.admin.execute(
+            sql.SQL("update public.bug_report set {} where id = %s").format(sql.SQL(changement)), (rapport,)
+        )
+
+
+def test_le_texte_ne_peut_que_s_effacer(fabrique: Fabrique, rapport: UUID) -> None:
+    fabrique.admin.execute("update public.bug_report set text = null where id = %s", (rapport,))
+    assert detail_brut(fabrique.admin, rapport, "text") is None
+
+
+def test_un_repare_n_est_vu_qu_une_fois(fabrique: Fabrique, rapport: UUID) -> None:
+    passe(fabrique.admin, rapport, "fixed")
+    fabrique.admin.execute("update public.bug_report set fixed_seen_at = now() where id = %s", (rapport,))
+    with pytest.raises(errors.InsufficientPrivilege):
+        fabrique.admin.execute(
+            "update public.bug_report set fixed_seen_at = now() + interval '1 day' where id = %s", (rapport,)
+        )
+    with pytest.raises(errors.InsufficientPrivilege):
+        fabrique.admin.execute("update public.bug_report set fixed_seen_at = null where id = %s", (rapport,))
+
+
+@pytest.mark.parametrize(
+    "changement",
+    [
+        "body = 'Autre chose.'",
+        "author = 'owner'",
+        "created_at = now() - interval '1 day'",
+        "id = gen_random_uuid()",
+    ],
+)
+def test_un_mot_ne_change_pas_sauf_pour_s_effacer(
+    fabrique: Fabrique, sam: Personne, rapport: UUID, changement: str
+) -> None:
+    ecrit_un_mot(fabrique.admin, rapport, sam.id, "person", "Ça recommence.")
+    with pytest.raises(errors.InsufficientPrivilege):
+        fabrique.admin.execute(
+            sql.SQL("update public.bug_report_message set {} where report_id = %s").format(
+                sql.SQL(changement)
+            ),
+            (rapport,),
+        )
+
+    fabrique.admin.execute(
+        "update public.bug_report_message set body = null where report_id = %s", (rapport,)
+    )
+    assert detail(sam.id, rapport)[0][10][0]["body"] is None
+
+
+# ── Ajouter un mot (0300) ───────────────────────────────────────────────────
+
+
+def ajoute(
+    personne: UUID, rapport: UUID, corps: str = "Ça recommence.", identifiant: UUID | None = None
+) -> str:
+    (ligne,) = comme(
+        personne,
+        "select o_status from public.ajoute_un_mot(%s, %s, %s)",
+        rapport,
+        identifiant or uuid4(),
+        corps,
+    )
+    return str(ligne[0])
+
+
+def nombre_de_mots(admin: Admin, rapport: UUID, auteur: str = "person") -> int:
+    return nombre(
+        admin,
+        "select count(*) from public.bug_report_message where report_id = %s and author = %s",
+        rapport,
+        auteur,
+    )
+
+
+def test_un_mot_s_ajoute_nettoye_et_se_lit_dans_le_detail(sam: Personne, rapport: UUID) -> None:
+    identifiant = uuid4()
+    instant = paris("2026-12-14T10:00+01:00")
+
+    (statut,) = comme(
+        sam.id,
+        "select o_status from public.ajoute_un_mot(%s, %s, %s)",
+        rapport,
+        identifiant,
+        "\x1b[31mÇa recommence\u202e.",
+        maintenant=instant,
+    )[0]
+
+    assert statut == "done"
+    ((mot,),) = (envoi[10] for envoi in detail(sam.id, rapport))
+    assert (mot["id"], mot["author"], mot["body"]) == (str(identifiant), "person", "Ça recommence.")
+    assert datetime.fromisoformat(mot["created_at"]) == instant
+
+
+def test_le_rejeu_d_un_mot_n_ecrit_rien_de_plus(fabrique: Fabrique, sam: Personne, rapport: UUID) -> None:
+    identifiant = uuid4()
+    assert ajoute(sam.id, rapport, "Encore.", identifiant) == "done"
+
+    assert ajoute(sam.id, rapport, "\x1b[1mEncore.", identifiant) == "already_done"
+    assert ajoute(sam.id, rapport, "Autre chose.", identifiant) == "identifiant_deja_utilise"
+    assert nombre_de_mots(fabrique.admin, rapport) == 1
+
+
+def test_l_identifiant_d_un_mot_d_une_autre_personne_est_refuse(
+    fabrique: Fabrique, sam: Personne, lea: Personne, rapport: UUID
+) -> None:
+    identifiant = uuid4()
+    ajoute(sam.id, rapport, "Encore.", identifiant)
+    sien = uuid4()
+    signale(lea.id, fabrique.session(lea.id).id, identifiant=sien)
+
+    assert ajoute(lea.id, sien, "Encore.", identifiant) == "identifiant_deja_utilise"
+    assert nombre_de_mots(fabrique.admin, sien) == 0
+
+
+def test_un_mot_sur_le_signalement_d_un_autre_ou_inconnu_ne_trouve_rien(
+    fabrique: Fabrique, lea: Personne, rapport: UUID
+) -> None:
+    assert ajoute(lea.id, rapport) == "signalement_introuvable"
+    assert ajoute(lea.id, uuid4()) == "signalement_introuvable"
+    assert nombre_de_mots(fabrique.admin, rapport) == 0
+
+
+@pytest.mark.parametrize(
+    ("etat", "statut"), [("seen", "done"), ("fixed", "signalement_clos"), ("closed", "signalement_clos")]
+)
+def test_un_mot_s_ajoute_tant_que_le_signalement_n_est_ni_repare_ni_ferme(
+    fabrique: Fabrique, sam: Personne, rapport: UUID, etat: str, statut: str
+) -> None:
+    passe(fabrique.admin, rapport, etat)
+    assert ajoute(sam.id, rapport) == statut
+
+
+def test_le_rejeu_d_un_mot_passe_apres_la_cloture(fabrique: Fabrique, sam: Personne, rapport: UUID) -> None:
+    identifiant = uuid4()
+    ajoute(sam.id, rapport, "Encore.", identifiant)
+    passe(fabrique.admin, rapport, "closed")
+    assert ajoute(sam.id, rapport, "Encore.", identifiant) == "already_done"
+
+
+def test_vingt_mots_au_plus_sans_compter_ceux_du_proprietaire(
+    fabrique: Fabrique, sam: Personne, rapport: UUID
+) -> None:
+    for _ in range(3):
+        ecrit_un_mot(fabrique.admin, rapport, sam.id, "owner", "Merci, je regarde.")
+    for _ in range(20):
+        assert ajoute(sam.id, rapport) == "done"
+
+    assert ajoute(sam.id, rapport) == "trop_de_mots"
+    assert nombre_de_mots(fabrique.admin, rapport) == 20
+
+
+@pytest.mark.parametrize(
+    ("corps", "garde"), [("\x1b[31m \u200b", False), ("a", True), ("é" * 1000, True), ("é" * 1001, False)]
+)
+def test_un_mot_garde_de_1_a_1000_caracteres_apres_nettoyage(
+    sam: Personne, rapport: UUID, corps: str, garde: bool
+) -> None:
+    if garde:
+        assert ajoute(sam.id, rapport, corps) == "done"
+    else:
+        with pytest.raises(errors.CheckViolation):
+            ajoute(sam.id, rapport, corps)
+
+
+async def test_deux_mots_simultanes_ne_passent_pas_le_vingtieme(
+    fabrique: Fabrique, sam: Personne, rapport: UUID
+) -> None:
+    for _ in range(19):
+        ajoute(sam.id, rapport)
+
+    def vingtieme(a: Admin) -> None:
+        en_tant_que(a, sam.id)
+        a.execute("select public.ajoute_un_mot(%s, %s, 'Le vingtième.')", (rapport, uuid4()))
+
+    async def vingt_et_unieme() -> str:
+        return await asyncio.to_thread(ajoute, sam.id, rapport)
+
+    assert await course(fabrique.admin, vingtieme, vingt_et_unieme, "ajoute_un_mot") == "trop_de_mots"
+    assert nombre_de_mots(fabrique.admin, rapport) == 20
+
+
+async def test_un_mot_attend_le_passage_qui_clot_le_signalement(
+    fabrique: Fabrique, sam: Personne, rapport: UUID
+) -> None:
+    def clot(a: Admin) -> None:
+        a.execute("update public.bug_report set state = 'closed' where id = %s", (rapport,))
+
+    async def mot() -> str:
+        return await asyncio.to_thread(ajoute, sam.id, rapport)
+
+    statut = await course(fabrique.admin, clot, mot, "ajoute_un_mot", dsn_de_a=DSN_ADMIN)
+    assert statut == "signalement_clos"
+    assert nombre_de_mots(fabrique.admin, rapport) == 0
+
+
+@pytest.mark.parametrize(
+    "appel",
+    [
+        "select public.ajoute_un_mot(null, gen_random_uuid(), 'Mot.')",
+        "select public.ajoute_un_mot(gen_random_uuid(), null, 'Mot.')",
+        "select public.ajoute_un_mot(gen_random_uuid(), gen_random_uuid(), null)",
+    ],
+)
+def test_un_mot_sans_signalement_identifiant_ou_corps_est_refuse(sam: Personne, appel: str) -> None:
+    with pytest.raises(errors.InvalidParameterValue):
+        comme(sam.id, appel)
+
+
+@pytest.mark.parametrize(
+    "appel",
+    [
+        "select public.ajoute_un_mot(gen_random_uuid(), gen_random_uuid(), 'Mot.')",
+        "select public.marque_les_signalements_vus()",
+    ],
+)
+def test_sans_personne_aucun_mot_ni_aucune_marque(appel: str) -> None:
+    with pytest.raises(errors.InvalidAuthorizationSpecification), connecte(DSN_API) as cx:
+        cx.execute("set local role authenticated")
+        cx.execute(appel)
+
+
+# ── Le point vert s'éteint (0300) ───────────────────────────────────────────
+
+
+def test_marquer_vus_eteint_le_point_vert_des_repares_de_la_personne_seule(
+    fabrique: Fabrique, sam: Personne, lea: Personne, session: UUID
+) -> None:
+    repare, recu, sien = uuid4(), uuid4(), uuid4()
+    signale(sam.id, session, identifiant=repare)
+    signale(sam.id, session, identifiant=recu)
+    signale(lea.id, fabrique.session(lea.id).id, identifiant=sien)
+    passe(fabrique.admin, repare, "fixed")
+    passe(fabrique.admin, sien, "fixed")
+    instant = paris("2026-12-14T10:00+01:00")
+
+    assert comme(sam.id, "select public.marque_les_signalements_vus()", maintenant=instant) == [(1,)]
+
+    assert detail_brut(fabrique.admin, repare, "fixed_seen_at") == instant
+    assert detail_brut(fabrique.admin, recu, "fixed_seen_at") is None
+    assert detail_brut(fabrique.admin, sien, "fixed_seen_at") is None
+    assert {ligne[0]: ligne[5] for ligne in liste(sam.id)} == {repare: False, recu: False}
+    assert comme(sam.id, "select public.marque_les_signalements_vus()") == [(0,)]
+    assert detail_brut(fabrique.admin, repare, "fixed_seen_at") == instant
+
+
+# ── La purge à 90 jours (0300) ──────────────────────────────────────────────
+
+
+# Une date passée : la purge, qui balaie toute la table, ne touche jamais les signalements d'aujourd'hui.
+ANCIEN = "2019-06-03T10:00+02:00"
+
+
+def purge(admin: Admin, maintenant: datetime) -> int:
+    with admin.transaction():
+        admin.execute("select set_config('popote.maintenant', %s, true)", (maintenant.isoformat(),))
+        ligne = admin.execute("select private.purge_signalements()").fetchone()
+    assert ligne is not None
+    return int(ligne[0])  # type: ignore[call-overload]
+
+
+@pytest.mark.serie("lance une purge globale")
+@pytest.mark.parametrize("etat", ["fixed", "closed"])
+@pytest.mark.parametrize(("jours", "efface"), [(89, False), (91, True)])
+def test_le_texte_et_les_mots_s_effacent_90_jours_apres_repare_ou_ferme(
+    fabrique: Fabrique, sam: Personne, rapport: UUID, etat: str, jours: int, efface: bool
+) -> None:
+    admin = fabrique.admin
+    ecrit_un_mot(admin, rapport, sam.id, "person", "Ça recommence.")
+    ecrit_un_mot(admin, rapport, sam.id, "owner", "Réparé, merci.")
+    clos_le = paris(ANCIEN)
+    passe(admin, rapport, etat, clos_le)
+    avant = etat_de(admin, rapport)
+
+    assert purge(admin, clos_le + timedelta(days=jours)) == (1 if efface else 0)
+
+    (envoi,) = detail(sam.id, rapport)
+    assert (envoi[1] is None) is efface
+    assert [mot["body"] is None for mot in envoi[10]] == [efface, efface]
+    assert etat_de(admin, rapport) == avant
+    assert envoi[2:8] == ("cuisine/minuteur", "1.4.2", [], "autre", "autre", etat)
+
+
+@pytest.mark.serie("lance une purge globale")
+@pytest.mark.parametrize("etat", ["received", "seen"])
+def test_un_signalement_ouvert_ne_s_efface_jamais(
+    fabrique: Fabrique, sam: Personne, session: UUID, etat: str
+) -> None:
+    rapport, envoye_le = uuid4(), paris(ANCIEN)
+    signale(sam.id, session, identifiant=rapport, maintenant=envoye_le)
+    if etat == "seen":
+        passe(fabrique.admin, rapport, etat, envoye_le)
+
+    assert purge(fabrique.admin, envoye_le + timedelta(days=400)) == 0
+    assert detail(sam.id, rapport)[0][1] is not None
+
+
+@pytest.mark.serie("lance une purge globale")
+def test_la_purge_repassee_n_efface_rien_de_plus(fabrique: Fabrique, rapport: UUID) -> None:
+    clos_le = paris(ANCIEN)
+    passe(fabrique.admin, rapport, "closed", clos_le)
+    assert purge(fabrique.admin, clos_le + timedelta(days=91)) == 1
+    assert purge(fabrique.admin, clos_le + timedelta(days=92)) == 0
+
+
+def test_la_purge_est_planifiee_quand_pg_cron_est_la(fabrique: Fabrique) -> None:
+    admin = fabrique.admin
+    if admin.execute("select 1 from pg_extension where extname = 'pg_cron'").fetchone() is None:
+        pytest.skip("pg_cron absent : la migration passe sans planifier, et le dit en avertissement")
+    job = admin.execute(
+        "select schedule, command, active from cron.job where jobname = 'signalements-purge'"
+    ).fetchone()
+    assert job == ("23 3 * * *", "select private.purge_signalements()", True)

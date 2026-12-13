@@ -16,6 +16,13 @@ from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Chore, Fridge, Journey, MealRow, Streak, Week
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.plats import (
+    FATE_DESCRIPTION,
+    IneligiblePortion,
+    MealOffer,
+    PortionFate,
+    ReleasedMeal,
+)
 from popote_api.schemas.valeurs import SANS_CONTROLE, au_dixieme, sans_controle
 
 LIGNES_MAX: Final = 20
@@ -95,7 +102,26 @@ class Free(Entree):
     estimated: bool = Field(description="Des valeurs estimées par la personne, et non lues.")
 
 
-Item = Annotated[PlannedDish | StockDish | Food | Free, Field(discriminator="type")]
+class ExtraPortion(Entree):
+    """« + Manger autre chose en plus » : une part du foyer, mangée en plus du repas prévu (D23)."""
+
+    type: Literal["chosen_portion"]
+    portion_id: UUID = Field(
+        description="Une part bonne du foyer : d'un autre plat, prévue pour l'autre ou un autre jour, ou du "
+        "congélateur (sortie puis mangée) ; jamais celle que porte ce repas."
+    )
+    # `portion_version` est un `integer` de la base, comparé tel quel.
+    portion_version: Annotated[StrictInt, Field(ge=1, le=2**31 - 1)] = Field(
+        description="La version lue : une part qui a changé depuis est refusée (`parts_changees`)."
+    )
+    expired_ok: bool = Field(
+        False,
+        description="« Je l'ai mangée » : une part à jeter, reconnue mangée sur un repas passé seulement "
+        "(A-1).",
+    )
+
+
+Item = Annotated[PlannedDish | StockDish | Food | Free | ExtraPortion, Field(discriminator="type")]
 
 
 class NewMealEntry(Entree):
@@ -106,21 +132,32 @@ class NewMealEntry(Entree):
     items: list[Item] = Field(
         min_length=1,
         max_length=LIGNES_MAX,
-        description="Au plus une ligne `planned_dish` ou `stock_dish`.",
+        description="Au plus une ligne `planned_dish` ou `stock_dish` ; des lignes `chosen_portion`, chacune "
+        "pour une part différente.",
+    )
+    part_fate: PortionFate | None = Field(
+        None,
+        description=f"{FATE_DESCRIPTION} Pris seulement quand la saisie note le repas sans manger sa part "
+        "prévue, ignoré sinon ; nul : la part attend sa réponse (`POST /parts/{portion_id}/fates`).",
     )
 
     @model_validator(mode="after")
     def _un_plat_au_plus(self) -> Self:
         if sum(isinstance(item, PlannedDish | StockDish) for item in self.items) > 1:
             raise ValeurRefusee("Une saisie porte au plus un plat, prévu ou du stock.")
+        parts = [item.portion_id for item in self.items if isinstance(item, PlannedDish | ExtraPortion)]
+        if len(set(parts)) != len(parts):
+            raise ValeurRefusee("Une part se mange une fois par saisie.")
         return self
 
 
 class MealEntry(Sortie):
     id: UUID
     version: int = Field(ge=1, description="La version qu'« Annuler » envoie.")
-    kind: Literal["meal", "addition"] = Field(
-        description="`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà noté."
+    kind: Literal["meal", "addition", "nothing"] = Field(
+        description="`meal` si la saisie a noté le repas, `addition` si elle s'ajoute à un repas déjà "
+        "noté ou mange des parts en plus d'un repas prévu (qui reste prévu), `nothing` si elle l'a noté "
+        "« rien » (au rattrapage)."
     )
     day: date
     meal: Repas
@@ -167,6 +204,18 @@ class MealEntryNoted(Sortie):
         description="Nulle quand toutes les lignes sont `already_noted` : aucune saisie, rien à annuler."
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
+    release_offer: MealOffer | None = Field(
+        description="Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa "
+        "date ; nulle sinon, et au rejeu."
+    )
+    lost_meals: list[ReleasedMeal] = Field(
+        description="Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part "
+        "mangée : ils n'ont plus rien de prévu (D21). Vide au rejeu."
+    )
+    replacement_offers: list[MealOffer] = Field(
+        description="Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en "
+        "reste. Vide au rejeu."
+    )
     patch: MealPatchWithOutcome
 
     @classmethod
@@ -176,6 +225,9 @@ class MealEntryNoted(Sortie):
             {
                 "entry": result["entry"],
                 "lines": result["lines"],
+                "release_offer": result["release_offer"],
+                "lost_meals": result["lost_meals"],
+                "replacement_offers": result["replacement_offers"],
                 "patch": result["today"] | {"server_now": server_now, "outcome": result["outcome"]},
             }
         )
@@ -208,3 +260,8 @@ class ProblemeDuRepas(ProblemDetails, Sortie):
     """Un `409` du repas rend l'état à jour : le front le fusionne et propose de nouveau, sans relecture."""
 
     today: MealPatch | None = Field(None, description="Absent pour `requete_en_cours`.")
+    parts: list[IneligiblePortion] | None = Field(
+        None,
+        description="Pour `part_non_eligible` : les parts choisies refusées, ou la part prévue que "
+        "`part_fate` ne prend pas, et pourquoi.",
+    )

@@ -15,7 +15,7 @@ from psycopg import errors
 from popote_api.infra.mails import TypeDeMail
 from popote_api.security.journal_securite import Evenement
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("prend et purge les mails de toute la base")]
 
 # Après les `now()` des lignes écrites par le test ; recalculé avant chaque test (`_maintenant`) : la suite
 # d'intégration dure plusieurs minutes, une valeur prise à l'import laisserait les lignes neuves pas encore dues.

@@ -10,8 +10,15 @@ from typing import Any
 
 import pytest
 
-from popote_api.domain.recipes.web_page import WebPage, WebRecipe, decode_entities, read_web_page
-from popote_api.infra.link_reading import Page
+from popote_api.domain.recipes import web_page
+from popote_api.domain.recipes.web_page import (
+    MAX_IMAGE_CANDIDATES,
+    WebPage,
+    WebRecipe,
+    decode_entities,
+    read_web_page,
+)
+from popote_api.infra.link_reading import CheckedAddress, Page, check_address
 
 PAGE_URL = "https://www.cuisine-de-lea.example/recettes/poulet-42"
 
@@ -587,12 +594,21 @@ def test_la_photo_de_la_page_sans_recette() -> None:
     assert read(html(head=meta)).image_url == "https://www.cuisine-de-lea.example/og.jpg"
 
 
-def test_une_longue_liste_de_photos_refusees_se_lit_vite_et_laisse_la_photo_de_la_page() -> None:
-    started = time.perf_counter()
+def test_une_longue_liste_de_photos_refusees_n_est_verifiee_qu_en_tete_et_laisse_la_photo_de_la_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Compter plutôt que chronométrer : sur la CI chargée, lire une page de 2 Mo dépasse parfois la seconde.
+    checked: list[str] = []
 
-    assert image(["//@"] * 300_000, head=OG_IMAGE) == "https://a.example/og.jpg?w=1&h=2"
+    def counted(url: str) -> CheckedAddress:
+        checked.append(url)
+        return check_address(url)
 
-    assert time.perf_counter() - started < 1
+    monkeypatch.setattr(web_page, "check_address", counted)
+
+    assert image(["https://10.0.0.5/r.jpg"] * 300_000, head=OG_IMAGE) == "https://a.example/og.jpg?w=1&h=2"
+
+    assert len(checked) == MAX_IMAGE_CANDIDATES + 1
 
 
 def test_la_photo_de_la_page_vers_une_adresse_interne_n_est_pas_gardee() -> None:
