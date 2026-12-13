@@ -48,6 +48,9 @@ TABLES = [
     # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
     "public.ia_alerte",
     "public.person_setting",
+    # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
+    "public.person_food_preference",
+    "public.person_allergy",
     "private.retenu_genre",
     "private.retenu_oubli",
     "private.export_tables",
@@ -703,6 +706,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.retenu_annule_l_oubli(uuid)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
+    "private.allergenes()": set(),
+    "private.ce_que_mange(uuid)": set(),
+    "private.verrouille_ma_session(uuid, uuid)": set(),
+    "public.ce_que_mange_le_foyer()": {"authenticated"},
+    "public.ce_que_je_mange()": {"authenticated"},
+    "public.regle_mon_gout(uuid, text, boolean)": {"authenticated"},
+    "public.enregistre_mes_allergies(uuid, text[], boolean)": {"authenticated"},
+    "public.retire_mes_allergies(uuid)": {"authenticated"},
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
     "private.jour_de_paris(timestamptz)": set(),
     "private.durees_de_garde()": set(),

@@ -1615,6 +1615,27 @@ def _preferences_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> N
     assert reponse.json() == {"person": {"speak_replies": False}, "device": {"hands_free": False}}
 
 
+def _ce_que_mange_mon_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [m["member_id"] for m in reponse.json()["members"]] == [str(monde.moi.id)]
+
+
+def _ce_que_mange_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer ne lit que ses membres : ni `moi`, ni ce que `moi` mange.
+    assert reponse.status_code == 200
+    assert [m["member_id"] for m in reponse.json()["members"]] == [str(monde.autre.id)]
+
+
+def _ma_ligne_de_ce_que_je_mange(qui: str) -> Callable[[Monde, httpx.Response], None]:
+    # Route « de soi » : chacun écrit la sienne et la réponse est sa propre ligne.
+    def verifie(monde: Monde, reponse: httpx.Response) -> None:
+        assert reponse.status_code == 200
+        assert reponse.json()["member_id"] == str(getattr(monde, qui).id)
+        assert reponse.json()["is_me"] is True
+
+    return verifie
+
+
 def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
     # Route « de soi » : chacun règle la sienne ; la réponse ne nomme personne.
     def verifie(monde: Monde, reponse: httpx.Response) -> None:
@@ -2659,6 +2680,28 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _preference_reglee("hands_free"),
         lambda _: {"enabled": False},
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/household/food-preferences"): Cas(
+        lambda _: "/api/v1/household/food-preferences", _ce_que_mange_mon_foyer, _ce_que_mange_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/me/food-preferences/{key}"): Cas(
+        lambda _: "/api/v1/me/food-preferences/vegetarian",
+        _ma_ligne_de_ce_que_je_mange("moi"),
+        _ma_ligne_de_ce_que_je_mange("autre"),
+        lambda _: {"enabled": True},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/allergies"): Cas(
+        lambda _: "/api/v1/me/allergies",
+        _ma_ligne_de_ce_que_je_mange("moi"),
+        _ma_ligne_de_ce_que_je_mange("autre"),
+        lambda _: {"allergens": ["egg"], "consent": True},
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/me/allergies"): Cas(
+        lambda _: "/api/v1/me/allergies",
+        _ma_ligne_de_ce_que_je_mange("moi"),
+        _ma_ligne_de_ce_que_je_mange("autre"),
     ),
     ("GET", "/api/v1/household/kitchen"): Cas(
         lambda _: "/api/v1/household/kitchen", _cuisine_chez_moi, _cuisine_chez_un_autre_foyer

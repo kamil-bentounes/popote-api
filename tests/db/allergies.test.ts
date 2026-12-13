@@ -1,8 +1,8 @@
 /**
  * Ce que la migration 0265 doit tenir : `food_allergen` est un référentiel, une ligne par aliment lu par les règles,
  * que tout authentifié lit et que seul le rôle de service écrit ; les deux fonctions que le filtre lit gardent leur
- * signature et ne rendent rien tant que le propriétaire n'a pas tranché (qu'aucun rôle ne les appelle en direct,
- * `test_surface.py` le tient).
+ * signature et ne rendent rien tant que personne du foyer n'a répondu (leur corps est celui de 0350, prouvé par
+ * `test_ce_que_je_mange.py` ; qu'aucun rôle ne les appelle en direct, `test_surface.py` le tient).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -82,7 +82,7 @@ describe('food_allergen', () => {
   })
 })
 
-describe('les allergies du foyer, en attendant le propriétaire', () => {
+describe('les allergies du foyer', () => {
   it('gardent la signature que le filtre lit', async () => {
     const { rows } = await owner.query(
       `select p.proname as name, pg_get_function_identity_arguments(p.oid) as arguments,
@@ -96,7 +96,7 @@ describe('les allergies du foyer, en attendant le propriétaire', () => {
     ])
   })
 
-  it('ne connaissent aucune allergie', async () => {
+  it("ne connaissent aucune allergie tant que personne n'a répondu", async () => {
     const allergies = await owner.query('select * from private.allergies_du_foyer($1)', [sam.householdId])
     expect(allergies.rows).toEqual([])
     const known = await owner.query('select private.allergies_connues($1) as known', [sam.householdId])
