@@ -501,10 +501,11 @@ repas avant la validation.
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un fait
+proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation` ou `proposer_fait`, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -523,15 +524,15 @@ repas avant la validation.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v2.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v3.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
   délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
-- **Les outils** : ceux que le registre donne à `repondre`, des lectures et `proposer_navigation`, aucun
-  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+- **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
+  `proposer_fait`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -737,6 +738,11 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   les paramètres qui tiennent (`settle_params`). Un écran `sensitive` (supprimer son compte, partir, retirer
   l'autre membre, la banque) n'est pas dans son schéma : l'assistant ne le propose jamais, on y va en le
   demandant (graphe `naviguer`).
+- **`proposer_fait`** propose de retenir un fait (catégorie, portée, et l'aliment par son nom ou une valeur
+  fermée) : l'outil cherche l'aliment dans la table de référence (`public.ia_lit_aliment`) et refuse un nom
+  inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
+  qui en tient 60. Le fait l'emporte sur un
+  écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
@@ -756,16 +762,24 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
 - **L'écriture** : `private.ia_enregistre_le_fait(personne, foyer, bloc)`, depuis la charge d'un bloc `fait` de
   la personne, n'est exécutée par aucun rôle d'API : seule la validation d'un bloc l'appelle (`ia_valide_le_bloc`). Elle
   exige `garde_sante = false` pour `n_aime_pas` et `evite_par_gout`, posé par le serveur après sa garde de
-  santé (I11d). Valider deux fois le même fait rend celui qui existe.
+  santé. Valider deux fois le même fait rend celui qui existe.
 - **La correction** (`private.ia_corrige_un_fait`, `If-Match` : `version_requise` puis `version_perimee`) change
   l'objet ou la portée, jamais la catégorie, et repousse la revue ; la suppression rend vrai si le fait était
-  visible. Toutes deux à `popote_api`, pour les routes de I11d.
+  visible. Toutes deux à `popote_api`, pour les routes `/assistant/faits`.
 - **Les bornes** : 60 faits par personne et 60 pour le foyer (`ia_fait_plafond`, une file par portée) ; revue à
   12 mois (`revoir_le`, « Toujours vrai ? ») ; sans réponse 30 jours plus tard, `private.ia_purge_les_faits()`
   (cron `ia-faits-revue`, 03:47 UTC) efface le fait.
 - **Le contexte d'un tour** : `ia_lit_contexte()` rend les 10 faits les plus récents que la personne voit
   (`facts` : catégorie, nom de l'aliment, valeur, `mine` ou `household`) et `facts_total`, sans identifiant ni
-  prénom. `ia/contexte.py` ne les envoie pas encore au modèle : I11d.
+  prénom. `ia/contexte.py` les envoie au modèle sous la provenance `foyer`, le libellé fait par le serveur
+  (« N'aime pas : champignons », portée `moi` ou `foyer`), dans les 700 jetons du contexte.
+- **La garde de santé** (I11d) : avant de proposer `n_aime_pas` ou `evite_par_gout`, le serveur cherche les
+  racines du lexique fermé `ia/outils/sante.yaml` (allergie, intolérance, soin, régime, croyance ; sans
+  accents, casse ni tirets) dans la demande, les trois messages précédents de la personne, le message repris,
+  le résumé du fil et le nom de l'aliment. Une seule occurrence : aucun bloc, la réponse gabarit « Je ne
+  retiens rien de médical… », sans rappeler le modèle ; sinon le serveur pose `garde_sante: false` dans la
+  charge. Le lexique coûte des faux positifs (« sans lactose par goût ») : on échoue vers le refus. `aime` et
+  la correction par la personne (son choix direct, à l'écran) ne passent pas par la garde.
 
 ## Ce qui ne sort pas
 

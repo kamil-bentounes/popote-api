@@ -31,8 +31,10 @@ from popote_api.ia.adaptateurs.base import (
     reply,
 )
 from popote_api.ia.charge import GuardedClient, Provenance, delimit
+from popote_api.ia.faits import FactContent
 from popote_api.ia.graphes.etat import (
     Answer,
+    BlockRef,
     Difficulty,
     NeededData,
     ThreadMessage,
@@ -41,7 +43,7 @@ from popote_api.ia.graphes.etat import (
 )
 from popote_api.ia.graphes.repondre import CORRECTION, PROMPT_PATH, build_answer_branch
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
-from popote_api.ia.outils.outil import Arguments, Limits, Outcome, ToolContext
+from popote_api.ia.outils.outil import Arguments, Implementation, Limits, Outcome, ToolContext
 from popote_api.ia.outils.registre import Registry, load_registry
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Unavailable, UnavailableReason
 from popote_api.ia.trace import Mode
@@ -120,6 +122,17 @@ class Reading:
 
 
 @dataclass
+class Blocks:
+    """L'écriture des blocs, simulée : elle garde les charges des faits proposés."""
+
+    facts: list[FactContent] = field(default_factory=list)
+
+    async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
+        self.facts.append(fact)
+        return BlockRef(id=str(uuid4()), version=1)
+
+
+@dataclass
 class Turn:
     """Un tour d'essai de la branche `repondre` : le registre réel, ses lectures simulées."""
 
@@ -135,6 +148,12 @@ class Turn:
     difficulty: Difficulty = "outils"
     data_needed: list[NeededData] = field(default_factory=list)
     peak: list[int] = field(default_factory=lambda: [0])
+    # Les lectures simulées n'ouvrent pas la base ; un outil qui l'ouvre reçoit celle-ci.
+    base: object = None
+    pending_block: BlockRef | None = None
+    # Les outils simulés qui remplacent ceux du registre, au-delà des lectures.
+    tools: Mapping[str, Implementation[Any]] = field(default_factory=dict)
+    blocks: Blocks = field(default_factory=Blocks)
 
     @property
     def registry(self) -> Registry:
@@ -148,14 +167,14 @@ class Turn:
             )
             for name in READINGS
         }
-        return Registry(REGISTRY.file, {**REGISTRY.implementations, **readings})
+        return Registry(REGISTRY.file, {**REGISTRY.implementations, **readings, **self.tools})
 
     async def play(self, demand: str, *, resumed: str | None = None) -> Answer:
         branch = build_answer_branch(
             router=self.router,
             registry=self.registry,
-            # Les lectures sont simulées : aucune n'ouvre la base.
-            base=cast(Base, None),
+            base=cast(Base, self.base),
+            blocks=self.blocks,
             time_limit=self.time_limit,
             **({"clock": self.clock} if self.clock is not None else {}),
         )
@@ -183,6 +202,7 @@ class Turn:
             target=None,
         )
         update = await branch(state, runtime=Runtime(context=context))
+        self.pending_block = update.get("pending_block")
         answer = update["answer"]
         assert answer is not None
         return answer

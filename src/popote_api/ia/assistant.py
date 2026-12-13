@@ -48,7 +48,9 @@ class Assistant:
             read_context=partial(read_household_context, base),
             read_effect=blocks.result,
             branches={
-                "repondre": build_answer_branch(router=router, registry=self.registry, base=base),
+                "repondre": build_answer_branch(
+                    router=router, registry=self.registry, base=base, blocks=blocks
+                ),
                 "naviguer": navigation_branch(build_navigate_graph(router, self.catalogue)),
                 "noter_repas": meal_branch(build_meal_graph(router, DatabaseFoodFinder(base), blocks)),
             },

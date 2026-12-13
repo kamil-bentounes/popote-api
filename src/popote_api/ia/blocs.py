@@ -16,6 +16,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from popote_api.ia.faits import FactContent
 from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
 from popote_api.infra.db import Base
 
@@ -127,10 +128,18 @@ class DatabaseBlocks:
 
     async def create(self, turn: TurnContext, recap: MealRecap) -> BlockRef:
         """Un bloc `recapitulatif` en attente, à la version 1 ; celui qui attendait est abandonné."""
-        content = recap.model_dump(mode="json")
-        parameters = (turn.household, turn.person, turn.thread, turn.token, "recapitulatif", Jsonb(content))
+        return await self._create(turn, "recapitulatif", recap.model_dump(mode="json"), recap.can_validate)
+
+    async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
+        """Un bloc `fait` en attente : sa charge n'a que les clés que `private.ia_enregistre_le_fait` lit."""
+        return await self._create(turn, "fait", fact.model_dump(mode="json", exclude_none=True), True)
+
+    async def _create(
+        self, turn: TurnContext, kind: str, content: Mapping[str, Any], can_validate: bool
+    ) -> BlockRef:
+        parameters = (turn.household, turn.person, turn.thread, turn.token, kind, Jsonb(content))
         async with self.base.connexion() as cursor:
-            await cursor.execute(CREATE, (*parameters, recap.can_validate))
+            await cursor.execute(CREATE, (*parameters, can_validate))
             row = await cursor.fetchone()
         block: Mapping[str, Any] | None = None if row is None else row["bloc"]
         if block is None:

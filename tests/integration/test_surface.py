@@ -596,6 +596,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_corrige_un_fait(uuid, uuid, uuid, integer, jsonb, text)": {"popote_api"},
     "private.ia_supprime_un_fait(uuid, uuid, uuid)": {"popote_api"},
     "private.ia_purge_les_faits()": set(),
+    # 0327 (I11d) : ce que la portée tient déjà, lu sous la session de la personne (`security invoker`).
+    "public.ia_lit_le_fait(text, text, uuid, text)": {"authenticated"},
     # La validation d'un bloc (0326, I13b1) : sous la session de la personne ; la traduction des lignes, à
     # personne (la validation, `security definer`, l'appelle en propriétaire).
     "public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)": {"authenticated"},
