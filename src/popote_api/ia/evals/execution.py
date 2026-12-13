@@ -2,8 +2,8 @@
 passe arrêtée reste appariée.
 
 Le plafond se tient par une réserve : avant chaque cas, le pire coût de ses appels (l'entrée et la sortie
-maximales de la tâche, comme le routeur réserve) doit tenir dans ce qui reste ; après, l'usage rendu est
-compté, ou la réserve entière quand le fournisseur ne le rend pas.
+maximales de la tâche, comme le routeur réserve, pour chacun des appels qu'un cas peut faire) doit tenir dans
+ce qui reste ; après, l'usage rendu est compté, ou la réserve entière quand le fournisseur ne le rend pas.
 """
 
 import time
@@ -75,14 +75,16 @@ async def run(
 ) -> tuple[Run, ...]:
     """`budget` en micro-dollars ; `None` seulement en simulé."""
     planned = [calls(dataset, subject, config=config, link=link, thinking=thinking) for subject in subjects]
-    reserve = worst_case_microusd(config, subjects[0].task, ChainEntry(link=link, thinking=thinking))
+    per_call = worst_case_microusd(config, subjects[0].task, ChainEntry(link=link, thinking=thinking))
+    reserves = [per_call * subject.max_calls for subject in subjects]
     prices = config.links[link]
     results: list[list[CaseResult]] = [[] for _ in subjects]
     spent = [0 for _ in subjects]
     stopped = None
     for index, case in enumerate(dataset.cases):
         calling = [subject.calls_model(case) for subject in subjects]
-        if budget is not None and sum(spent) + reserve * sum(calling) > budget:
+        needed = sum(reserve for reserve, calls_model in zip(reserves, calling, strict=True) if calls_model)
+        if budget is not None and sum(spent) + needed > budget:
             stopped = BUDGET_STOP
             break
         paired = []
@@ -92,13 +94,13 @@ async def run(
                 judged = await subject.judge(client, planned[position][index], case)
             except ModelError as error:
                 # L'appel en échec a pu coûter : il compte pour sa réserve.
-                spent[position] += reserve
+                spent[position] += reserves[position]
                 stopped = error.code
                 break
             if not calling[position]:
                 cost = 0
             elif judged.usage is None:
-                cost = reserve
+                cost = reserves[position]
             else:
                 cost = call_cost_microusd(prices, judged.usage)
             spent[position] += cost

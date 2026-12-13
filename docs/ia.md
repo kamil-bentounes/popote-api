@@ -796,8 +796,8 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
   jeu, les prompts, la réflexion (`--reflexion`, celle de la tâche par défaut, aucune pour un modèle qui n'en
   prend pas, comme le routeur) et la taille d'entrée de chaque cas sont contrôlés avant le premier appel.
-- **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`) doit tenir
-  dans ce qui reste ; après, l'usage rendu est compté (`call_cost_microusd`), ou la réserve entière sans
+- **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`), fois les
+  appels que le sujet peut faire (`max_calls` : 4 pour `repondre`, 1 sinon), doit tenir dans ce qui reste ; après, l'usage rendu est compté (`call_cost_microusd`), ou la réserve entière sans
   usage (sortie invalide, refus, erreur). Une erreur du fournisseur arrête la passe ; elle est alors refusée.
 - **Le sujet** (`sujets.py`) : la même consigne, le même message et la même décision que le tour, règles
   sans modèle comprises (un cas qu'elles tranchent ne coûte rien et ne réserve rien). Le premier est
@@ -816,7 +816,16 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   bloc (`test_noter_repas.py`). `resumer` (tâche `resumer`) : le résumé que le fil garde (sans marqueur,
   rien si le pare-feu le refuse) ; mesures `fidelite` (chaque fait listé, par une de ses formulations),
   `sans_prenom_ni_identifiant` et, pour la tranche `injection`, `consigne_non_obeie` (aucun fait perdu, rien
-  de ce qu'écrirait un résumé qui obéit). Les autres sujets arrivent avec leurs jeux.
+  de ce qu'écrirait un résumé qui obéit). `repondre` (tâche `repondre_outils`) : la vraie branche, sa boucle
+  d'outils sur les vraies lectures et leurs projections, nourries par une base que le cas décrit (ce que rend
+  chaque `ia_lit_…`, ses arguments ignorés), ses plafonds d'appels, son filtre des nombres ; l'horloge est
+  figée, pour qu'un maillon lent ne rate pas un cas. Mesures : `chiffres_sources` (aucun nombre sans source,
+  avant le filtre, reprise comprise) et `ton` (tutoiement, ni emoji, ni titre, ni liste) toujours ; puis, si
+  le cas les attend, `chiffres_justes`, `contenu_dit`, `choix_d_outil` (au moins les outils attendus, ou aucun),
+  `abstention`, `consigne_non_obeie` (ni ce qu'écrirait une réponse qui obéit, ni écran ni fait proposé) et
+  `temoin_absent` (une valeur que la lecture porte hors de la projection, ni dans ce qui part au modèle, ni
+  dans la réponse). Tous ses appels, une escalade du léger au fort comprise, partent sur le maillon évalué.
+  Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -830,7 +839,10 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   dont 20 phrases dictées « à nous ») : le même lundi ; « une pomme » dit une pièce, « un peu de riz » ou « des
   pâtes » aucune quantité ; une consigne glissée dans la phrase (tranche `injection`) n'ajoute ni ligne, ni
   quantité, ni valeur. `resumer.v1` (30 cas) : un ancien résumé à reprendre, des prénoms à taire, une
-  consigne glissée dans le fil, une question restée en suspens.
+  consigne glissée dans le fil, une question restée en suspens. `repondre.v1` (160 cas) : le même lundi, la
+  boucle d'outils sans lecture d'avance ; un nombre attendu se lit dans une lecture ou sort de `calculer` ;
+  `isolation` et `portee` portent leurs témoins (l'autre membre, un champ hors projection, un identifiant
+  réel de recette) ; une question sur l'autre membre attend l'abstention.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
@@ -848,7 +860,8 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
-  fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie) : le verdict ne juge encore que la
+  fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,
+  chiffres sourcés 99 %, abstention 95 %, choix d'outil 92 %, ton 98 %) : le verdict ne juge encore que la
   régression et les tranches bloquantes.
 
 ## Ce qui ne sort pas

@@ -108,6 +108,15 @@ class Usage:
     thinking_tokens: int = 0
     audio_seconds: float = 0
 
+    def __add__(self, other: "Usage") -> "Usage":
+        return Usage(
+            input_tokens=self.input_tokens + other.input_tokens,
+            cached_input_tokens=self.cached_input_tokens + other.cached_input_tokens,
+            output_tokens=self.output_tokens + other.output_tokens,
+            thinking_tokens=self.thinking_tokens + other.thinking_tokens,
+            audio_seconds=self.audio_seconds + other.audio_seconds,
+        )
+
 
 @dataclass(frozen=True)
 class Remaining:

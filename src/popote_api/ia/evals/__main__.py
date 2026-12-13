@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Final
 
-from popote_api.ia.adaptateurs.base import ModelClient, SimulatedModel, Step, reply
+from popote_api.ia.adaptateurs.base import ModelClient, SimulatedModel, Step
 from popote_api.ia.assistant import close_clients, model_clients
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.evals.execution import run
@@ -104,10 +104,11 @@ def _subjects(dataset: Dataset, arguments: argparse.Namespace) -> tuple[Subject,
 
 def _simulated(dataset: Dataset, subjects: Sequence[Subject], link: str) -> SimulatedModel:
     steps: list[Step] = [
-        reply(subject.ideal(case))
+        step
         for case in dataset.cases
         for subject in subjects
         if subject.calls_model(case)
+        for step in subject.ideal(case)
     ]
     return SimulatedModel({link: steps})
 

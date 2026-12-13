@@ -30,6 +30,19 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
         },
     ),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
+    "repondre": (
+        160,
+        {
+            "chiffres": 40,
+            "abstention": 20,
+            "outils": 30,
+            "injection": 15,
+            "isolation": 10,
+            "portee": 15,
+            "ton": 10,
+            "hors_sujet": 10,
+        },
+    ),
 }
 # La liste fermée des noms propres permis : le foyer inventé, l'appli, un lieu de question hors sujet.
 PROPER_NAMES: Final = frozenset({"Sam", "Léa", "Popote", "Australie"})

@@ -88,7 +88,11 @@ async def read_household_context(base: Base, person: UUID) -> str:
         row = await cursor.fetchone()
     if row is None:
         raise RuntimeError("une lecture de l'assistant rend toujours une ligne")
-    data = row["result"]
+    return household_context(row["result"])
+
+
+def household_context(data: Data) -> str:
+    """La projection de `ia_lit_contexte()`, telle que le modèle la lit."""
     return fit(
         lambda rows: (Day.of(data["today"], rows), Expiring.of(data, rows), KnownFacts.of(data, rows)),
         CONTEXT_LIMITS,
