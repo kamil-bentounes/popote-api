@@ -151,7 +151,13 @@ afterAll(async () => {
 
 // Les lectures de l'assistant (0320) sont `security invoker` : leurs gardes d'argument s'exécutent sous la session de la
 // personne. Elles ne lisent aucune donnée (un libellé fermé, un jour borné) ; toute autre fonction ouverte est une fuite.
-const GARDES_DES_LECTURES = ['private.ia_jour_lisible(date)', 'private.ia_nom_du_repas(text)']
+// Les gardes des lectures de l'assistant (0320, 0321), exécutées sous la session de la personne.
+const GARDES_DES_LECTURES = [
+  'private.ia_jour_lisible(date)',
+  'private.ia_lieu_lisible(text)',
+  'private.ia_nom_du_repas(text)',
+  'private.ia_recherche_lisible(text)',
+]
 
 describe('les droits', () => {
   it('les points de contrôle ne sont qu’à `popote_api`, sous une RLS forcée', async () => {
