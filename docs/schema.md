@@ -1108,6 +1108,29 @@ passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni
 I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
 de la migration.
 
+## Les signalements de bug (migration 0299, Foyer et réglages G14a)
+
+Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle
+du foyer ; l'autre membre n'en lit rien, même après un départ. Ce n'est pas `aide_signalement` (0118), lisible par le foyer
+et sans état. `authenticated` lit sous RLS et n'écrit rien : tout passe par les fonctions ci-dessous. Les deux tables sont
+inscrites à `private.efface_registre` (l'effacement du compte les emporte, même si `auth.users` reste) ; `export_my_data`
+(`bug_reports`, `bug_report_messages`) et la copie du départ les rendent à leur auteur.
+
+| Table | Ce qu'elle porte |
+|---|---|
+| `bug_report` | `person_id` (→ `auth.users`, cascade), `text` (5 à 1 000 caractères **après nettoyage**, `null` une fois effacé), `screen` (`^[a-z0-9_/-]{1,60}$`), `app_version` (`^[0-9A-Za-z._+-]{1,30}$`), `error_refs` (au plus trois références de 32 caractères hexadécimaux), `device_os` et `device_browser` (copiés de la session, jamais du corps), `state` (`received`, `seen`, `fixed`, `closed`), `version`, `state_at`, `fixed_seen_at`, `created_at` (horloge de Popote). |
+| `bug_report_message` | Les mots d'un échange : `author` (`person` ou `owner`), `body` (1 à 1 000 caractères), `created_at`. La clé étrangère `(report_id, person_id)` interdit un mot rangé sous une autre personne que celle du signalement. |
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `private.nettoie_le_texte(text)` | Retire séquences ANSI (CSI, OSC, autres échappements), caractères de contrôle sauf la fin de ligne (`\r\n` et `\r` deviennent `\n`), C1, marques de sens d'écriture et espaces de largeur nulle ; garde ZWJ et ZWNJ (écritures et émojis) ; NFC, puis rogne. Le HTML et les phrases d'injection restent tels quels. |
+| `public.cree_un_signalement(p_id, p_text, p_screen, p_app_version, p_error_refs, p_session)` | Sous le verrou de la personne, puis la session vivante : rejeu (`already_done`, ou `identifiant_deja_utilise` si le contenu nettoyé diffère ou si l'identifiant est à un autre), dix par jour de Paris (`quota_signalements`, `o_retry_at` = minuit de Paris), cinq ouverts au plus (`trop_de_signalements_ouverts`), sinon `done`. Rend `(o_status, o_retry_at)`. |
+| `public.mes_signalements(p_limit, p_after_created, p_after_id)` | La liste du plus récent au plus ancien, par pages (1 à 101 lignes) : début du texte (80 caractères), état, dates, point vert (`fixed` pas encore vu). |
+| `public.un_signalement(p_id)` | L'envoi et ses mots dans l'ordre (`o_messages`, `[]` sans mot) ; rien pour un identifiant inconnu ou d'un autre. |
+
+Le déclencheur qui garde les passages d'état, les mots de la personne, la marque « vu » et la purge à 90 jours viennent avec
+G14b. Retour arrière : en tête de la migration.
+
 ## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
 
 Un objectif changé vaut le **lendemain** (jour de Paris) ; le tout premier vaut dès aujourd'hui ; un second changement le
@@ -1126,3 +1149,11 @@ même jour remplace le premier ; un jour d'avant le premier objectif n'est jugé
 Les deux fonctions publiques sont `security definer`, exécutables par `authenticated` seul, et se bornent à `auth.uid()` et
 à son foyer ; l'instant est `public.maintenant()`, jamais un paramètre. Voir `docs/securite.md` § 4.49. Retour arrière : en
 tête de la migration.
+
+**L'autre membre (0302, critère 41)** : `public.objectifs_de_l_autre(p_member)` rend l'objectif courant et celui en attente
+de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour (`day`, `today_energy`,
+`today_protein`) ; une ligne, même vide, pour l'autre membre, aucune ligne sinon. Ses lecteurs (`private.objectif_de_membre`,
+`private.journee_du_membre`) exigent `private.est_l_autre_membre` ; ceux de la personne gardent leur interdit de lire
+l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
+`private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).
+Retour arrière : en tête de la migration.

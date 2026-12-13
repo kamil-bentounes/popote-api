@@ -2066,12 +2066,40 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
+### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
+
+- **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
+  la personne qui l'a quitté n'y lisent ce qui n'est pas à eux. `authenticated` n'a que `select` ; toute écriture passe par
+  `cree_un_signalement` (`security definer`, exécutable par `authenticated` seul). La clé étrangère composée `(report_id, person_id)`
+  empêche un mot de vivre sous une autre personne que celle de son signalement.
+- **Le texte d'un tiers est une donnée** : `private.nettoie_le_texte` retire à l'entrée ce qui trompe un terminal ou un lecteur
+  (séquences ANSI, caractères de contrôle autres que la fin de ligne, C1, marques bidi, espaces de largeur nulle) et range en NFC ;
+  le HTML et les phrases d'injection restent tels quels, le rendu ne les interprète jamais. Les bornes de longueur se lisent après
+  nettoyage. Écran, version et références d'erreur sont bornés par des `check` stricts (422 à la frontière).
+- **Abus** : dix signalements par jour de Paris (horloge de Popote, changement d'heure compris) et cinq ouverts au plus, comptés sous
+  `private.verrouille_la_personne` : deux appareils ne passent pas le dixième ensemble. Le rejeu (même identifiant, même contenu
+  nettoyé) rend `already_done` sans rien créer, même au-delà des bornes ; un identifiant déjà pris, par la personne ou par une
+  autre, rend `identifiant_deja_utilise` sans rien révéler de l'autre signalement.
+- **L'appareil vient de la session** (`login_session.os` et `browser`, verrouillée `for no key update`) : le corps ne le fixe pas, et
+  une session close ou d'une autre personne ne signale rien (`session_inconnue`).
+- **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
+  `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
+- **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+- **Export** : ses signalements et leurs mots, réponses du propriétaire comprises, sont dans `export_my_data` (`bug_reports`,
+  `bug_report_messages`) et dans la copie du départ : ce qu'elle a écrit relève de son droit d'accès. Seul le compteur `version` n'y est pas.
+
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
 - **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
   seul) ne prennent aucune personne en paramètre ; elles lisent `auth.uid()` et `current_household()`. `private.objectif_de`
   reçoit une personne mais ne rend rien si ce n'est pas `auth.uid()` : appelé en propriétaire (la journée, l'écran), il ne
-  lit jamais l'objectif de l'autre membre. La lecture de l'autre (`objectifs_de_l_autre`) viendra par sa propre fonction.
+  lit jamais l'objectif de l'autre membre.
+- **L'autre membre, en lecture seule, par ses propres fonctions (0302)** : `public.objectifs_de_l_autre(p_member)`,
+  `private.objectif_de_membre` et `private.journee_du_membre` exigent `private.est_l_autre_membre` (du foyer courant, et pas
+  `auth.uid()`) ; un étranger, soi-même, un inconnu ou une personne partie ne rendent rien, sans erreur qui les distingue.
+  Les calculs communs (`objectif_en_vigueur`, `objectif_en_attente`, `journee_calculee`) n'ont **aucune garde** : fermés
+  à tous les rôles, ils ne sont appelés que par une fonction gardée, qui borne la personne et le foyer avant eux. Aucune
+  fonction d'écriture ne prend un membre en paramètre.
 - **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
   `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
   minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
