@@ -114,6 +114,7 @@ class FridgeDish(Sortie):
 
 class Product(Sortie):
     product_id: UUID
+    version: int = Field(description="Monte à chaque changement ; un changement de stock la renvoie.")
     label: str
     quantity: float | None
     unit: str | None

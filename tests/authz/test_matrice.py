@@ -97,6 +97,7 @@ class Monde:
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
     prise: UUID  # un avis non lu à `moi` : on a mangé sa part du chili
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
+    produit: UUID  # un produit du placard du foyer de `moi` (version 1)
 
 
 @dataclass(frozen=True)
@@ -512,6 +513,32 @@ def _part_sans_question_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
     assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
+
+
+def _mon_produit_fini(monde: Monde) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "items": [
+            {
+                "type": "stock_change",
+                "product_id": str(monde.produit),
+                "product_version": 1,
+                "change": "finish",
+            }
+        ],
+    }
+
+
+def _produit_fini_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert [offre["product_id"] for offre in reponse.json()["shopping_offers"]] == [str(monde.produit)]
+
+
+def _produit_d_un_autre_foyer_change(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit d'un autre foyer se lit comme un produit changé : rien de lui, ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "produit_change")
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
 
 
 def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1589,6 +1616,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _parts_choisies_chez_moi,
         _plat_introuvable,
     ),
+    ("POST", "/api/v1/stock-batches"): Cas(
+        lambda _: "/api/v1/stock-batches",
+        _produit_fini_chez_moi,
+        _produit_d_un_autre_foyer_change,
+        corps=_mon_produit_fini,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/dishes/{dish_id}/discards"): Cas(
         lambda monde: f"/api/v1/dishes/{monde.plat}/discards",
         _part_jetee_chez_moi,
@@ -2505,6 +2539,12 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         (f"matrice-{uuid4().hex}",),
     ).fetchone()
     assert aliment is not None
+    produit = fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, quantity, unit, location)"
+        " values (%s, 'Riz', 1, 'paquet', 'placard') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert produit is not None
     yield Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -2539,6 +2579,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         jete=jete[0],
         habitude=habitude,
         prise=prise,
+        produit=produit[0],
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 
