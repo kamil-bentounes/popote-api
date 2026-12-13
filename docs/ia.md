@@ -356,7 +356,18 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **Les blocs** : `ia_cree_le_bloc` remplace le bloc en attente (l'ancien est `abandonne`) ;
   `ia_modifie_le_bloc` en fait la version suivante, la version servant de contrôle de concurrence
   (`bloc_version_perimee`) ; un bloc échoit à minuit de son jour (`bloc_expire`, `ia_expire_les_blocs` par
-  lots de 200 fils, en sautant les fils tenus). Aucune fonction d'ici ne valide un bloc.
+  lots de 200 fils, en sautant les fils tenus).
+- **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
+  session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
+  `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
+  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
+  changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
+  rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
+  recomposé (l'abandon reste possible). Refus rendus avec le bloc : `bloc_version_perimee`, `bloc_expire`,
+  `bloc_deja_traite`, `bloc_incomplet` ; `bloc_introuvable` sans lui. Un fil libre ou en attente de validation
+  passe `conclusion_due` (30 secondes) : l'API prend la conclusion et reprend le graphe ; un tour en cours
+  conclut lui-même.
 - **Ordre des verrous** : le foyer puis la personne (`for key share`), puis le fil (`for update`), puis le
   bloc. Un fil d'une autre personne, d'un autre foyer ou échu est introuvable.
 
@@ -718,7 +729,7 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   d'un bloc `fait` n'a que `categorie`, `portee`, `objet` et `garde_sante` : un fait sur l'autre membre ne
   s'écrit pas. Léa lit ses faits et ceux du foyer ; ceux « moi » de Sam, jamais.
 - **L'écriture** : `private.ia_enregistre_le_fait(personne, foyer, bloc)`, depuis la charge d'un bloc `fait` de
-  la personne, n'est exécutée par aucun rôle d'API : seule la validation d'un bloc l'appellera (I13b). Elle
+  la personne, n'est exécutée par aucun rôle d'API : seule la validation d'un bloc l'appelle (`ia_valide_le_bloc`). Elle
   exige `garde_sante = false` pour `n_aime_pas` et `evite_par_gout`, posé par le serveur après sa garde de
   santé (I11d). Valider deux fois le même fait rend celui qui existe.
 - **La correction** (`private.ia_corrige_un_fait`, `If-Match` : `version_requise` puis `version_perimee`) change

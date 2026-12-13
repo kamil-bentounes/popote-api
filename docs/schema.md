@@ -786,6 +786,17 @@ dernier point complet et sa génération, d'où l'API lit les messages et le ré
 aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
 la migration. Le détail : [ia.md](ia.md#lexport).
 
+## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
+
+`public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à
+`authenticated` seul) : la personne valide ou abandonne le bloc en attente de son fil, à la version qu'elle a vue.
+Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`), puis ceux de l'écriture. Un
+`recapitulatif` s'écrit par `note_un_repas` sous l'identifiant du bloc, ses lignes traduites par
+`private.ia_lignes_du_recapitulatif` (à personne) ; un `fait` par `private.ia_enregistre_le_fait`. Le bloc passe
+`valide` avec `resultat` après l'écriture ; un repas qui a changé le fait passer à la version suivante avec
+`a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
+ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |
