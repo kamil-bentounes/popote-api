@@ -25,8 +25,11 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _commun import reglages
+from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne
+from _retenu import magasin
 from _routes import routes_de_l_api
+from _suppression import en_tant_que
 from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -81,6 +84,8 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
+    magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
+    oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
     plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
     part: UUID  # cette part, version 1
     dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
@@ -96,6 +101,7 @@ class Monde:
     plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
+    prise: UUID  # un avis non lu à `moi` : on a mangé sa part du chili
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
@@ -570,6 +576,16 @@ def _part_pas_sortie_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
 
 
+def _ma_part_a_la_poubelle(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "version": 1, "fate": "trash"}
+
+
+def _part_sans_question_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma part n'attend aucune réponse : la route l'a lue, et rend la fiche de mon plat.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
+
+
 def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
     assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
@@ -730,10 +746,70 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _rien_pour_hier_soir(monde: Monde) -> dict[str, Any]:
+    hier = datetime.now(PARIS).date() - timedelta(days=1)
+    return {
+        "id": str(uuid4()),
+        "person_id": str(monde.moi.id),
+        "day": hier.isoformat(),
+        "meal": "dinner",
+        "slot_version": 0,
+        "answer": "nothing",
+    }
+
+
+def _hier() -> date:
+    return datetime.now(PARIS).date() - timedelta(days=1)
+
+
+def _jour_marque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["outcome"], reponse.json()["day"]) == ("done", _hier().isoformat())
+
+
+def _jour_marque_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer marque SON jour ; rien de `moi` ni de son foyer dans la semaine rendue.
+    assert reponse.status_code == 200
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jour_demarque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Rien n'était marqué : « Je le note finalement » ne change rien.
+    assert reponse.status_code == 200
+    assert (reponse.json()["outcome"], reponse.json()["marked"]) == ("already_done", False)
+
+
+def _ma_prise(monde: Monde) -> dict[str, Any]:
+    return {"ids": [str(monde.prise)]}
+
+
+def _prise_lue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+
+
+def _prise_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # L'avis d'une personne d'un autre foyer se lit comme un inconnu : rien de lui ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "week_patch" not in reponse.json()
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _cartes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert isinstance(reponse.json()["meals"], list)
+
+
+def _rattrapage_repondu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+
+
 def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
-    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    # Une personne d'un autre foyer se lit et s'écrit comme une inconnue : rien d'elle ni de son foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
     assert "today" not in reponse.json()
+    assert "week_patch" not in reponse.json()
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -862,6 +938,19 @@ def _habitude_dosee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _habitude_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["code"]) == (404, "habitude_introuvable")
     assert "yaourt" not in reponse.text.casefold()
+
+
+def _habitude_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["name"]) == (str(monde.habitude), "Mon goûter")
+
+
+def _habitude_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _version_de_l_habitude(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
 
 
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1368,6 +1457,11 @@ def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
     }
 
 
+def _reglages_de_mon_budget(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.place) in [place["seat_id"] for place in reponse.json()["seats"]]
+
+
 def _reste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "reste_introuvable"
@@ -1491,6 +1585,12 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _contenus_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"personal", "household", "never_other"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
 def _push_essai_en_file(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 202
     assert reponse.json() == {"state": "queued"}
@@ -1521,6 +1621,51 @@ def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
         assert str(monde.moi.id) not in reponse.text
 
     return verifie
+
+
+def _retenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {
+        "total": 1,
+        "genres": [{"genre": "aisle_order", "scope": "household", "count": 1, "can_forget_all": True}],
+    }
+
+
+def _retenu_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre lit ce que Popote a retenu de son foyer, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"total": 0, "genres": []}
+
+
+def _rayons_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [item["id"] for item in reponse.json()["items"]] == [str(monde.magasin)]
+
+
+def _rayons_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [], "next_cursor": None}
+    assert str(monde.magasin) not in reponse.text
+
+
+def _oubli_fait(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["count"] == 1
+
+
+def _rayons_introuvables(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "element_introuvable"
+
+
+def _oubli_annule(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _oubli_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "oubli_introuvable"
+    assert str(monde.oubli) not in reponse.text
 
 
 def _budget_coupe(reglages: list[dict[str, Any]], cle: str) -> bool:
@@ -1835,6 +1980,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _sessions_exportees_chez_moi,
         _sessions_exportees_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/me/data-contents"): Cas(
+        lambda _: "/api/v1/me/data-contents", _contenus_le_meme_pour_tous, _contenus_le_meme_pour_tous
+    ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
         _cle_renommee_chez_moi,
@@ -1968,6 +2116,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_ma_part_en_moins,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/parts/{portion_id}/fates"): Cas(
+        lambda monde: f"/api/v1/parts/{monde.part}/fates",
+        _part_sans_question_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_a_la_poubelle,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/gestures/{gesture_id}/cancellations"): Cas(
         lambda monde: f"/api/v1/gestures/{monde.geste}/cancellations",
         _geste_annule_chez_moi,
@@ -1994,6 +2149,36 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _repas_note_chez_moi,
         _personne_introuvable,
         corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/catch-up"): Cas(
+        lambda monde: f"/api/v1/me/catch-up?for_person_id={monde.moi.id}",
+        _cartes_chez_moi,
+        _personne_introuvable,
+    ),
+    ("POST", "/api/v1/catch-up-answers"): Cas(
+        lambda _: "/api/v1/catch-up-answers",
+        _rattrapage_repondu_chez_moi,
+        _personne_introuvable,
+        _rien_pour_hier_soir,
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/day-marks/{day}"): Cas(
+        lambda _: f"/api/v1/me/day-marks/{_hier().isoformat()}",
+        _jour_marque_chez_moi,
+        _jour_marque_chez_un_autre_foyer,
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/me/day-marks/{day}"): Cas(
+        lambda _: f"/api/v1/me/day-marks/{_hier().isoformat()}",
+        _jour_demarque_chez_moi,
+        _jour_marque_chez_un_autre_foyer,
+    ),
+    ("POST", "/api/v1/me/taken-notices/reads"): Cas(
+        lambda _: "/api/v1/me/taken-notices/reads",
+        _prise_lue_chez_moi,
+        _prise_introuvable,
+        corps=_ma_prise,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(
@@ -2042,6 +2227,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _aliment_inconnu_chez_un_autre_foyer,
         _mon_yaourt_rejoue,
         avec_cle_d_idempotence=True,
+    ),
+    # Mon habitude est introuvable ailleurs, comme une inconnue, et reste intacte (`test_habitudes.py`).
+    ("PATCH", "/api/v1/me/habits/{habit_id}"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}",
+        _habitude_corrigee_chez_moi,
+        _habitude_introuvable,
+        lambda _: {"name": "Mon goûter"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_l_habitude,
+    ),
+    ("DELETE", "/api/v1/me/habits/{habit_id}"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}",
+        _habitude_supprimee_chez_moi,
+        _habitude_introuvable,
+        entetes=_version_de_l_habitude,
     ),
     ("GET", "/api/v1/me/habits/{habit_id}/dosage"): Cas(
         lambda monde: f"/api/v1/me/habits/{monde.habitude}/dosage",
@@ -2295,6 +2495,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("GET", "/api/v1/budget/settings"): Cas(
+        lambda _: "/api/v1/budget/settings", _reglages_de_mon_budget, _point_sans_place
+    ),
     ("POST", "/api/v1/budget/settings/leftover-rule-proposals"): Cas(
         lambda _: "/api/v1/budget/settings/leftover-rule-proposals",
         _budget_rien_a_accepter,
@@ -2486,6 +2689,22 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("DELETE", "/api/v1/threads/{id}"): Cas(
         lambda monde: f"/api/v1/threads/{monde.fil}", _fil_efface_chez_moi, _fil_introuvable
+    ),
+    ("GET", "/api/v1/me/remembered"): Cas(
+        lambda _: "/api/v1/me/remembered", _retenu_chez_moi, _retenu_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/remembered/{genre}"): Cas(
+        lambda _: "/api/v1/me/remembered/aisle_order", _rayons_chez_moi, _rayons_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/forgettings"): Cas(
+        lambda _: "/api/v1/me/forgettings",
+        _oubli_fait,
+        _rayons_introuvables,
+        lambda monde: {"id": str(uuid4()), "genre": "aisle_order", "item_id": str(monde.magasin)},
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/me/forgettings/{forgetting_id}"): Cas(
+        lambda monde: f"/api/v1/me/forgettings/{monde.oubli}", _oubli_annule, _oubli_introuvable
     ),
     ("GET", "/api/v1/recipes"): Cas(
         lambda _: "/api/v1/recipes?filters=mine", _recettes_chez_moi, _recettes_chez_un_autre_foyer
@@ -2862,6 +3081,17 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _oubli_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un oubli que `moi` vient de faire : les rayons d'un second magasin de son foyer."""
+    oubli = uuid4()
+    halle = magasin(fabrique.admin, moi.foyer_id, "La halle", "Frais")
+    with connecte(DSN_API) as connexion:
+        en_tant_que(connexion, moi.id)
+        connexion.execute("select public.retenu_oublie(%s, 'aisle_order', %s, false)", (oubli, halle))
+        connexion.commit()
+    return oubli
+
+
 def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
     """Une session de cuisine du foyer de `moi`, au menu, sans équipage."""
     session = uuid4()
@@ -2989,6 +3219,12 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         "select version from public.meal_slot where id = %s", (case[0],)
     ).fetchone()
     assert version_du_dejeuner is not None
+    prise = uuid4()
+    fabrique.admin.execute(
+        "insert into public.portion_taken_notice (id, household_id, owner_id, dish_id, day, meal, created_at)"
+        " values (%s, %s, %s, %s, %s, 'diner', public.maintenant())",
+        (prise, moi.foyer_id, moi.id, part[0], datetime.now(PARIS).date()),
+    )
     geste = uuid4()
     fabrique.admin.execute(
         "insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)"
@@ -3049,6 +3285,8 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         version_du_plan=version,
         abonnement=abonnement[0],
         fil=fil[0],
+        magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
+        oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),
         cuisine=cuisine,
         au_menu=_recette_au_menu(fabrique, moi, cuisine),
@@ -3065,6 +3303,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         plat_a_jeter=a_jeter[1],
         jete=jete[0],
         habitude=habitude,
+        prise=prise,
         ligne=ligne,
         signalement=signalement,
     )

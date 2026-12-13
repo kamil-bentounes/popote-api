@@ -102,7 +102,10 @@ class WeekDay(Sortie):
     day: date
     editable: bool
     marked: bool = Field(
-        description="J'ai dit « je ne note pas ce jour » ; jamais rendu pour l'autre membre."
+        description=(
+            "J'ai dit « je ne note pas ce jour » (`PUT /me/day-marks/{day}`) ; jamais rendu pour l'autre"
+            " membre."
+        )
     )
     meals: list[WeekMeal] = Field(min_length=2, max_length=2, description="Le midi, puis le soir.")
 
@@ -125,7 +128,10 @@ class PartTaken(Sortie):
     taker_first_name: str | None = Field(description="Nul si ce membre a quitté le foyer depuis.")
     dish_short_name: str | None = Field(description="Nul si le plat n'a plus aucune part.")
     lost_meals: list[MealMoment] = Field(min_length=1)
-    ids: list[UUID] = Field(min_length=1, description="Les avis à marquer lus par « Je regarde ».")
+    ids: list[UUID] = Field(
+        min_length=1,
+        description="Les avis à marquer lus par « Je regarde » : `POST /me/taken-notices/reads`.",
+    )
     replacement: Replacement | None = Field(description="Une part libre et bonne à proposer ; nulle sinon.")
 
 

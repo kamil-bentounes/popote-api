@@ -59,6 +59,8 @@ def config_routing_to(link: str, price: int, task: str = TASK) -> LlmConfig:
     data["chains"] = {
         task: [{**entry, "admission": admission} for entry in chain] for task, chain in data["chains"].items()
     }
+    for entry in data["chains"]["parler"]:
+        entry["voice"] = "Kore"  # admis, un maillon qui parle exige sa voix écrite
     tier = link.split("/", 1)[0]
     others = [entry for entry in data["chains"][task] if not entry["link"].startswith(f"{tier}/")]
     data["chains"][task] = [{"link": link, "admission": admission}, *others]
