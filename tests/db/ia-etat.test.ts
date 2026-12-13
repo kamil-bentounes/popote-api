@@ -149,6 +149,10 @@ afterAll(async () => {
   await admin.end()
 })
 
+// Les lectures de l'assistant (0320) sont `security invoker` : leurs gardes d'argument s'exécutent sous la session de la
+// personne. Elles ne lisent aucune donnée (un libellé fermé, un jour borné) ; toute autre fonction ouverte est une fuite.
+const GARDES_DES_LECTURES = ['private.ia_jour_lisible(date)', 'private.ia_nom_du_repas(text)']
+
 describe('les droits', () => {
   it('les points de contrôle ne sont qu’à `popote_api`, sous une RLS forcée', async () => {
     for (const table of ['checkpoint_migrations', ...POINTS]) {
@@ -228,7 +232,7 @@ describe('les droits', () => {
     }
   })
 
-  it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`', async () => {
+  it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`, hors gardes des lectures', async () => {
     const { rows } = await admin.query(
       `select p.oid::regprocedure::text as fonction, r.role
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -236,8 +240,9 @@ describe('les droits', () => {
         where n.nspname = 'private' and p.proname like 'ia\\_%'
           and (has_function_privilege(r.role, p.oid, 'execute')
                or exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-                           where a.grantee = 0))`)
-    expect(rows).toEqual([])
+                           where a.grantee = 0))
+        order by 1, 2`)
+    expect(rows).toEqual(GARDES_DES_LECTURES.map(fonction => ({ fonction, role: 'authenticated' })))
   })
 
   it('`checkpoint_migrations` porte les versions 0 à 9 de LangGraph', async () => {
