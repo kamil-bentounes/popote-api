@@ -25,6 +25,7 @@ DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit
 LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
+SANS_TRANSACTION = "lit le modèle hors transaction : ses fonctions SQL disent `aucun_foyer` elles-mêmes"
 
 # Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
 # Chaque entrée dit pourquoi elle s'en passe.
@@ -126,6 +127,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/budget/bank-connections"): DU_BUDGET_OU_DES_INVITATIONS,
     ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/stock-recaps"): SANS_TRANSACTION,
     ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
     ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
 }
