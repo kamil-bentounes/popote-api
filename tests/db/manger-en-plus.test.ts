@@ -260,7 +260,7 @@ describe('manger en plus : les repas qui perdent leur part (critère 68)', () =>
       expect(r).toMatchObject({ status: 'ok',
         lost_meals: [{ day: '2026-11-23', meal: 'dinner', person_id: lea }],
         replacement_offers: [{ portion_id: libre.id, day: '2026-11-23', meal: 'dinner', person_id: lea,
-          slot_version: version }] })
+          slot_version: version, dish_id: libre.dish_id, short_name: 'Gratin dauphinois' }] })
       expect(await laCase(lea, '2026-11-23', 'diner')).toEqual({ state: 'prevu', portion_id: null })
       expect(await avis()).toEqual([{ owner_id: lea, taken_by: sam.userId, day: '2026-11-23', meal: 'diner' }])
     }))

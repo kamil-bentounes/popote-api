@@ -58,7 +58,13 @@ class Recorder:
         self.contexts.append(state["household_context"])
         return {
             "answer": Answer(
-                segments=[{"t": "txt", "v": "c'est noté"}], action=None, mode="normal", back_at=None
+                segments=[{"t": "txt", "v": "c'est noté"}],
+                action=None,
+                mode="normal",
+                back_at=None,
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
             )
         }
 

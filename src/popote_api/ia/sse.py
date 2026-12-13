@@ -181,6 +181,9 @@ async def _finish(run: TurnRun, outbox: _Outbox, answer: Answer) -> None:
         "action": answer["action"],
         "mode": answer["mode"],
         "back_at": answer["back_at"],
+        "served_by": answer["served_by"],
+        "reduced_reason": answer["reduced_reason"],
+        "remaining_today": answer["remaining_today"],
     }
     await fil.finish_turn(run.base, run.memory, run.turn, issue="repondu", response=reply)
     if answer["mode"] == "rest":
