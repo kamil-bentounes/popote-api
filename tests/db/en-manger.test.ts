@@ -240,16 +240,17 @@ describe('en manger : le repas montré est noté', () => {
       expect(await laPart(curry.id)).toMatchObject({ location: 'frigo', state: 'mangee' })
     }))
 
-  it('D21 : la part prévue lundi soir pour Léa, mangée par Sam : Léa est avertie, un remplacement est offert',
-    () => dans(async () => {
+  it('D21 : la part prévue lundi soir pour Léa, mangée par Sam : Léa est avertie, un remplacement est offert, '
+    + 'avec son plat à lui', () => dans(async () => {
       const deLea = await unePart({ due_on: '2026-11-24' })
       await uneCase(lea, '2026-11-23', 'diner', deLea)
-      const libre = await unePart({ label: 'Lasagnes', due_on: '2026-11-25' })
+      const libre = await unePart({ label: 'Lasagnes à la bolognaise', due_on: '2026-11-25' })
 
       const r = await mange(deLea.dish_id, '2026-11-20', 'dejeuner', [deLea])
 
       expect(r).toMatchObject({ status: 'ok', lost_meals: [{ day: '2026-11-23', meal: 'dinner', person_id: lea }],
-        replacement_offers: [{ portion_id: libre.id, day: '2026-11-23', meal: 'dinner', person_id: lea }] })
+        replacement_offers: [{ portion_id: libre.id, day: '2026-11-23', meal: 'dinner', person_id: lea,
+          dish_id: libre.dish_id, short_name: 'Lasagnes bolognaise' }] })
       expect(await laCase(lea, '2026-11-23', 'diner')).toEqual({ state: 'prevu', portion_id: null })
       const { rows } = await c.query(`select owner_id, taken_by from public.portion_taken_notice
         where household_id = $1`, [sam.householdId])

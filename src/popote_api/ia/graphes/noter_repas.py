@@ -317,10 +317,28 @@ def meal_branch(graph: CompiledStateGraph[MealState, TurnContext, MealState, Mea
         mode, back_at = result.get("mode", "normal"), result.get("back_at")
         if "reply" in result:
             segments = [Segment(t="txt", v=result["reply"])]
-            return {"answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at)}
+            return {
+                "answer": Answer(
+                    segments=segments,
+                    action=None,
+                    mode=mode,
+                    back_at=back_at,
+                    served_by=None,
+                    reduced_reason=None,
+                    remaining_today=None,
+                )
+            }
         segments = _recap_segments(result["recap"], runtime.context.today)
         return {
-            "answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at),
+            "answer": Answer(
+                segments=segments,
+                action=None,
+                mode=mode,
+                back_at=back_at,
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
+            ),
             "pending_block": result["block"],
         }
 

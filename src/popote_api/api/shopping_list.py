@@ -25,11 +25,12 @@ READ: Final[LiteralString] = "select public.cuisiner_lit_la_liste() as list"
     operation_id="get_shopping_list",
     summary="La liste de courses du foyer",
     description=(
-        "Les articles à acheter, par rayon dans l'ordre du magasin (une ligne cochée en bas de son rayon), "
-        "puis « déjà chez toi ». Chaque ligne dit pour quelles recettes elle est là et ce que chaque session "
-        "en demande. Les compteurs, l'estimation (`estimate_cents`, nulle dès qu'un article alimentaire n'a "
-        "pas de prix connu), qui a coché, et le rayon où une autre personne a coché en dernier. Tout le "
-        "foyer lit la même liste."
+        "Les articles à acheter, par rayon dans l'ordre où le foyer parcourt son magasin, appris de ses "
+        "cochages (une ligne cochée en bas de son rayon), puis « déjà chez toi ». Chaque ligne dit pour "
+        "quelles recettes elle est là, ce que chaque session en demande, et l'âge du dernier prix connu. Les "
+        "compteurs, l'estimation (`estimate_cents`, nulle dès qu'un article alimentaire n'a pas de prix "
+        "connu), qui a coché, et le rayon où une autre personne a coché en dernier. Tout le foyer lit la "
+        "même liste."
     ),
     response_model=ShoppingList,
     dependencies=[EN_TETES_CONDITIONNELS],

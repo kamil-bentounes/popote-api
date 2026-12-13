@@ -18,7 +18,7 @@ from popote_api.domain.moment import Repas
 from popote_api.ia.graphes.naviguer import Ask, Go
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
-from popote_api.ia.trace import Mode
+from popote_api.ia.trace import LimitCause, Mode
 
 Route = Literal["repondre", "naviguer", "noter_repas", "aider", "declarer_charges"]
 # `directe` : un modèle léger suffit ; `outils` : la chaîne du fort, pour croiser des données ou calculer.
@@ -65,12 +65,17 @@ ANSWER_MODES: Final[Mapping[Mode, AnswerMode]] = {
 
 
 class Answer(TypedDict):
-    """`mode` : celui du dernier appel au modèle ; `back_at` (ISO 8601) : le retour d'un maillon, au repos."""
+    """`mode` : celui du dernier appel au modèle ; `back_at` (ISO 8601) : le retour d'un maillon au repos, ou
+    le retour à la normale en mode réduit. `served_by`, `reduced_reason`, `remaining_today` : nuls hors du
+    mode réduit (`mode_reduit.Reduced`)."""
 
     segments: list[Segment]
     action: Go | Ask | None
     mode: AnswerMode
     back_at: str | None
+    served_by: str | None
+    reduced_reason: LimitCause | None
+    remaining_today: int | None
 
 
 def keep_latest(current: list[ThreadMessage], new: list[ThreadMessage]) -> list[ThreadMessage]:

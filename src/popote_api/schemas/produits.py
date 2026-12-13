@@ -183,6 +183,7 @@ class ProductDetail(Product):
 class ProductChange(Entree):
     """Un changement partiel : seuls les champs donnés changent, et il en faut au moins un."""
 
+    label: Label | None = Field(None, description="Renommer le produit ; jamais `null`.")
     quantity: Quantity | None = Field(
         None, description="`null` : un produit qu'on ne compte plus, sans unité (`unit: null`)."
     )
@@ -203,7 +204,9 @@ class ProductChange(Entree):
     @model_validator(mode="after")
     def _changes_something(self) -> Self:
         if not self.model_fields_set:
-            raise ValeurRefusee("Un changement donne la quantité, l'unité, le lieu ou la date.")
+            raise ValeurRefusee("Un changement donne le nom, la quantité, l'unité, le lieu ou la date.")
+        if "label" in self.model_fields_set and self.label is None:
+            raise ValeurRefusee("Un produit a toujours un nom.")
         if "place" in self.model_fields_set and self.place is None:
             raise ValeurRefusee("Un produit est toujours quelque part.")
         return self

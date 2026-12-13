@@ -455,3 +455,60 @@ Deux preuves du plan n'ont pas encore d'outil dans ce dépôt, et restent des ge
 - **les neuf notifications reçues sur un téléphone** : le contenu de chacune est prouvé sans montant dans
   `push_outbox` (critère 16) ; leur réception demande un téléphone abonné à l'essai et un déclencheur qui
   n'existe pas encore (jamais en prod).
+
+## La liste de courses et « Tout ranger » en 100 ms (Cuisiner C10)
+
+Ce qu'il faut prouver : sur l'essai, `public.cuisiner_lit_la_liste` (la lecture de
+`GET /api/v1/shopping-list`) et `public.cuisiner_range_la_session` (l'écriture de « Tout ranger »,
+`POST /api/v1/cooking-sessions/{id}/storages`) répondent chacune en 100 ms au plus au p95, côté base,
+pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/preuve_courses.py` :
+- 40 recettes de 10 ingrédients, 52 sessions rangées (une par semaine, 3 recettes chacune) ;
+- 3 sessions ouvertes : une en courses, une au menu, une à ranger (« C'est cuit ! » dit, 12 barquettes) ;
+- 90 produits au placard, 60 prix vus il y a un à dix mois ;
+- 95 lignes de liste : 60 cochées par les listes d'avant, 30 cochées par Léa, 5 articles ajoutés à la main.
+
+La liste rend 65 lignes (rayons et « à la maison »), dont 15 couvertes par le placard, et une estimation.
+Chaque mesure fait 300 appels dans `explain (analyze, buffers)`, chacun dans un point de sauvegarde annulé ;
+le tout dans une transaction annulée : rien ne reste sur la base. Le rangement est appelé avec une clé neuve à
+chaque fois, sous le rôle propriétaire (la fonction n'est ouverte qu'à `popote_api` ; c'est le même code).
+
+- **Essai : pas encore mesuré.** Les fonctions n'y seront qu'après la fusion de leurs migrations (0370 à
+  0385). Ensuite : `PREUVE_COURSES_DSN=… uv run python ops/preuve_courses.py`. Sortie non nulle si l'un des
+  deux p95 dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.6, machine chargée, charge moyenne 11 à 23) : liste p50 33 à 42 ms,
+  p95 44 à 59 ms ; rangement p50 6 à 18 ms, p95 15 à 25 ms. `tests/integration/test_courses_perf.py`
+  (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+- Charge k6 sur l'essai (les routes, pas seulement la base) : pas encore faite.
+
+À surveiller :
+- La liste passe environ 14 ms dans `private.cuisiner_repartit` (le partage du menu et du placard). Les noms
+  de qui a coché et de qui a ajouté passent par une jointure sur `user_profile` entière ; la restreindre au
+  foyer gagne environ 5 ms en local (31 000 profils de test). Pas fait : sous la borne.
+- JIT : indisponible en local. Le coût estimé du plan de la liste (environ 284 000) dépasse `jit_above_cost`
+  (100 000) : si l'essai a le JIT, chaque appel peut payer sa compilation. À vérifier au premier passage sur
+  l'essai ; le remède serait `set jit = off` sur la fonction.
+
+## La voie Session de bout en bout (Cuisiner S14)
+
+Ce qu'il faut prouver : la voie, de la session neuve à l'arrêt, par HTTP, dans le monde où le menu, les
+courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se mesure pas sur un banc.
+
+- **Banc (à chaque CI)** : `tests/integration/test_cooking_end_to_end.py`, deux scénarios.
+  - Du menu au départ : une session neuve de 10 parts, « Propose-moi », « Autre menu », « Pas de soupe » (le
+    modèle simulé), « Ça me va » ; la liste ne demande que ce qui manque au placard, avec son estimation ; la
+    dernière ligne cochée rend la session prête ; le plan du menu validé, puis « C'est parti ! ».
+  - De l'équipage à l'arrêt : le plan calculé par le vrai travailleur, deux téléphones, un cuisinier sans
+    compte, le minuteur, les gestes hors ligne, un départ, la pause et l'arrêt avant la fin.
+  - Chacun à part : le processus de calcul tué (`test_plan_worker`), l'ingrédient qui manque (S11c).
+- **Essai : pas encore fait.**
+  - Le pire cas du plan : `uv run python ops/measure_plan.py` sur le conteneur d'essai, le tableau et la
+    règle des 30 s dans `docs/plan-de-cuisine.md` § « Le pire cas ».
+  - Les migrations de la voie avant le code, et `tests/db` de l'appli d'avant après elles.
+  - La latence du push du minuteur : de `ends_at` à la réception, 20 minuteurs, un vrai abonnement de test ;
+    attendu au plus 70 s environ (`pg_cron` chaque minute, puis l'envoi).
+  - k6 :
+    - 25 « Fait » concurrents sur 12 étapes, dont exactement 12 acceptés ;
+    - 50 utilisateurs sur `GET …/kitchen` : p95 sous 300 ms, réponses 304 en majorité ;
+    - 10 plans de taille maximale en même temps : `GET /healthz` garde un p95 sous 300 ms pendant le calcul.

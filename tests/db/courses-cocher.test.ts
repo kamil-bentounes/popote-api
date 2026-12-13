@@ -1,6 +1,7 @@
 /**
- * Ce que la migration 0374 doit tenir : `public.cuisiner_coche`, cocher une ligne de la liste (spec § 9.2,
- * critères 9 et 46). Cocher pose un état : la quantité prise, qui l'a prise, et l'article au placard, une fois.
+ * Ce que les migrations 0374 et 0381 doivent tenir : `public.cuisiner_coche`, cocher une ligne de la liste (spec
+ * § 9.2, critères 9 et 46). Cocher pose un état : la quantité prise, qui l'a prise, et l'article au placard, une fois.
+ * Une ligne prise en partie se complète de ce qui manque ; une ligne sans quantité se coche sans quantité (0381).
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux téléphones, sur un foyer à eux, validés.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -256,7 +257,7 @@ describe('cocher une ligne (§ 9.2)', () => {
       [{ amount: 10_001, unit: 'cl' }], [{ amount: 1_001, unit: 'piece' }], [{ amount: 1, unit: 'kg' }],
       [{ amount: '300', unit: 'g' }], [{ amount: 300 }], [{ amount: 300, unit: 'g', note: 'x' }],
       [{ amount: 300, unit: 'g' }, { amount: 1, unit: 'g' }],
-      [{ amount: 1, unit: 'g' }, { amount: 1, unit: 'cl' }, { amount: 1, unit: 'piece' }], [], {}, '"riz"', null])
+      [{ amount: 1, unit: 'g' }, { amount: 1, unit: 'cl' }, { amount: 1, unit: 'piece' }], {}, '"riz"', null])
       expect(await checkAs(sam.userId, foodKey(rice), taken, 0), JSON.stringify(taken))
         .toEqual({ status: 'parametre_invalide' })
     for (const [line, version] of [[foodKey(rice), -1], [foodKey(rice), null], [null, 0]] as const)
@@ -287,6 +288,105 @@ describe('cocher une ligne (§ 9.2)', () => {
           and r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')`)
     expect(rows.map(row => row.rolname)).toEqual(['authenticated'])
   })
+})
+
+describe('compléter une ligne prise en partie (0381)', () => {
+  /** Léa a pris 300 g de riz pour une session ; une autre, en courses, en demande ensuite davantage. */
+  async function partly(more: { qty: number; unit?: string }[], food?: string) {
+    const rice = food ?? await addFood(owner, 'Riz', null, CEREALS)
+    await menu([{ food: rice, qty: 300, unit: 'g' }])
+    await checkAs(lea, foodKey(rice), [{ amount: 300, unit: 'g' }], 0)
+    const { session } = await menu(more.map(need => ({ food: rice, ...need })), 'shopping')
+    return { rice, session }
+  }
+
+  it('ce qui manque s’ajoute à la prise : la ligne est cochée, seul le reste entre au placard', rolledBack(async () => {
+    const { rice, session } = await partly([{ qty: 200, unit: 'g' }])
+    expect(await lineOf(foodKey(rice))).toMatchObject({ state: 'partly', to_buy: { g: 200 }, version: 1 })
+    expect(await checkAs(sam.userId, foodKey(rice), [{ amount: 200, unit: 'g' }], 1))
+      .toEqual({ status: 'ok', version: 2, ready: [session] })
+    expect(await lineOf(foodKey(rice))).toEqual({ state: 'checked', to_buy: {},
+      taken: [{ amount: 500, unit: 'g' }], checked_by: sam.userId, version: 2 })
+    expect((await stockOf(foodKey(rice))).map(({ quantity }) => quantity).sort()).toEqual([200, 300])
+    expect(await sessionState(session)).toBe('ready')
+  }))
+
+  it('le reste vaut ce qui était déjà pris : il s’ajoute quand même', rolledBack(async () => {
+    const { rice } = await partly([{ qty: 300, unit: 'g' }])
+    expect(await checkAs(sam.userId, foodKey(rice), [{ amount: 300, unit: 'g' }], 1))
+      .toMatchObject({ status: 'ok', version: 2 })
+    expect((await lineOf(foodKey(rice))).taken).toEqual([{ amount: 600, unit: 'g' }])
+    expect((await stockOf(foodKey(rice))).map(({ quantity }) => quantity)).toEqual([300, 300])
+  }))
+
+  it('un reste d’une autre unité se range à côté de la prise', rolledBack(async () => {
+    const zucchini = await addFood(owner, 'Courgette', 'légumes')
+    await partly([{ qty: 2 }], zucchini)
+    expect(await lineOf(foodKey(zucchini))).toMatchObject({ state: 'partly', to_buy: { piece: 2 } })
+    expect(await checkAs(sam.userId, foodKey(zucchini), [{ amount: 2, unit: 'piece' }], 1))
+      .toMatchObject({ status: 'ok' })
+    expect((await lineOf(foodKey(zucchini))).taken).toEqual([{ amount: 300, unit: 'g' }, { amount: 2, unit: 'piece' }])
+    expect((await stockOf(foodKey(zucchini))).map(({ quantity, unit }) => ({ quantity, unit })))
+      .toEqual([{ quantity: 300, unit: 'g' }, { quantity: 2, unit: 'u' }])
+  }))
+
+  it('une version périmée, ou le même complément rejoué : la ligne a changé, rien de plus au placard',
+    rolledBack(async () => {
+      const { rice } = await partly([{ qty: 200, unit: 'g' }])
+      expect(await checkAs(sam.userId, foodKey(rice), [{ amount: 200, unit: 'g' }], 0))
+        .toEqual({ status: 'ligne_changee' })
+      await checkAs(sam.userId, foodKey(rice), [{ amount: 200, unit: 'g' }], 1)
+      expect(await checkAs(lea, foodKey(rice), [{ amount: 200, unit: 'g' }], 1)).toEqual({ status: 'ligne_changee' })
+      expect((await lineOf(foodKey(rice))).taken).toEqual([{ amount: 500, unit: 'g' }])
+      expect(await stockOf(foodKey(rice))).toHaveLength(2)
+    }))
+
+  it('décochée, la ligne rend tout ce qu’elle avait mis au placard', rolledBack(async () => {
+    const { rice } = await partly([{ qty: 200, unit: 'g' }])
+    await checkAs(sam.userId, foodKey(rice), [{ amount: 200, unit: 'g' }], 1)
+    await owner.query(`select set_config('request.jwt.claims', $1, true)`,
+      [JSON.stringify({ sub: sam.userId, role: 'authenticated' })])
+    await owner.query('set local role authenticated')
+    const { rows } = await owner.query(`select public.cuisiner_decoche($1, 2) as result`, [foodKey(rice)])
+    await owner.query('reset role')
+    expect(rows[0].result).toMatchObject({ status: 'ok' })
+    expect(await stockOf(foodKey(rice))).toEqual([])
+    expect(await lineOf(foodKey(rice))).toMatchObject({ state: 'to_buy', to_buy: { g: 500 }, taken: null })
+  }))
+})
+
+describe('cocher une ligne sans quantité (0381)', () => {
+  /** Une ligne ajoutée à la main sans quantité dite. */
+  async function withoutQuantity(name: string) {
+    const key = `label:${name.toLowerCase()}`
+    await owner.query(
+      `insert into public.shopping_line (household_id, line_key, label, aisle, detached)
+       values ($1, $2, $3, 'other', true)`, [sam.householdId, key, name])
+    return key
+  }
+
+  it('elle se coche sans quantité, et rien n’entre au placard : on ne sait pas combien', rolledBack(async () => {
+    const batteries = await withoutQuantity('Piles')
+    expect(await lineOf(batteries)).toMatchObject({ state: 'to_buy', to_buy: {}, version: 1 })
+    expect(await checkAs(sam.userId, batteries, [], 1)).toEqual({ status: 'ok', version: 2, ready: [] })
+    expect(await lineOf(batteries)).toEqual({ state: 'checked', to_buy: {}, taken: [], checked_by: sam.userId,
+      version: 2 })
+    expect(await stockOf(batteries)).toEqual([])
+    expect(await checkAs(lea, batteries, [], 1)).toEqual({ status: 'already_done', version: 2 })
+  }))
+
+  it('une quantité dite se coche toujours, et entre au placard', rolledBack(async () => {
+    const batteries = await withoutQuantity('Piles')
+    expect(await checkAs(sam.userId, batteries, [{ amount: 4, unit: 'piece' }], 1)).toMatchObject({ status: 'ok' })
+    expect(await stockOf(batteries)).toHaveLength(1)
+  }))
+
+  it('sans quantité sur une ligne qui en demande une : la ligne a changé, rien n’est écrit', rolledBack(async () => {
+    const rice = await addFood(owner, 'Riz', null, CEREALS)
+    await menu([{ food: rice, qty: 300, unit: 'g' }])
+    expect(await checkAs(sam.userId, foodKey(rice), [], 0)).toEqual({ status: 'ligne_changee' })
+    expect(await lineOf(foodKey(rice))).toMatchObject({ state: 'to_buy', taken: null, version: 0 })
+  }))
 })
 
 describe('deux téléphones (critère 9)', () => {
