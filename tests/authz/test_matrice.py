@@ -17,6 +17,7 @@ import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from io import BytesIO
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -30,6 +31,7 @@ from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
+from PIL import Image
 
 from popote_api.api import push_reglages, v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
@@ -99,6 +101,7 @@ class Monde:
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
+    signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
 
 
 @dataclass(frozen=True)
@@ -109,6 +112,7 @@ class Cas:
     corps: Callable[[Monde], dict[str, Any]] | None = None  # le corps JSON d'une écriture, le même pour tous
     avec_cle_d_idempotence: bool = False  # un `POST` ou un `PUT` à effet exige `Idempotency-Key`
     entetes: Callable[[Monde], dict[str, str]] | None = None  # en-têtes de plus (`If-Match`)
+    octets: bytes | None = None  # le corps brut d'une écriture qui n'est pas du JSON (une image)
 
 
 def _me_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1541,6 +1545,88 @@ def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.id) not in reponse.text
 
 
+def _signalement_envoye(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : chacun signale pour lui ; rien de `moi` ni de son signalement n'est rendu à l'autre.
+    assert reponse.status_code == 201
+    assert reponse.json()["report"]["state"] == "received"
+    assert str(monde.signalement) not in reponse.text
+
+
+def _signalements_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [s["id"] for s in reponse.json()["items"]] == [str(monde.signalement)]
+
+
+def _signalements_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Liste « de soi » : l'autre personne n'a aucun signalement, et le mien n'apparaît pas.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"] == []
+    assert str(monde.signalement) not in reponse.text
+
+
+def _signalement_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.signalement)
+
+
+def _mot_ajoute(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["message"]["author"] == "person"
+
+
+def _png() -> bytes:
+    sortie = BytesIO()
+    Image.new("RGB", (4, 4), "red").save(sortie, format="PNG")
+    return sortie.getvalue()
+
+
+IMAGE = _png()
+
+
+def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
+    # Les octets mêmes de l'image du monde : le rejeu, sans rien changer.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done"}
+
+
+def _image_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["content-type"] == "image/png"
+    assert reponse.content == IMAGE
+
+
+def _image_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "image_introuvable"
+    assert IMAGE not in reponse.content
+
+
+def _signalement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un signalement désigné par son identifiant : introuvable, sans dire qu'il existe.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "signalement_introuvable"
+    assert str(monde.moi.id) not in reponse.text
+
+
+def _signalements_vus(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : chacun éteint son point vert ; la carte rendue est la sienne.
+    assert reponse.status_code == 200
+    assert set(reponse.json()["patch"]["cards"]) == {"help"}
+
+
+def _un_signalement(_: Monde) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "text": "Le minuteur n'a pas sonné.",
+        "screen": "cuisine",
+        "app_version": "1.4.2",
+    }
+
+
+def _un_mot(_: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "text": "Il a sonné le lendemain."}
+
+
 def _un_abonnement_push(_: Monde) -> dict[str, Any]:
     point = (
         ec.generate_private_key(ec.SECP256R1())
@@ -2242,6 +2328,41 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _push_reglage_pose,
         lambda _: {"enabled": True},
     ),
+    ("POST", "/api/v1/me/bug-reports"): Cas(
+        lambda _: "/api/v1/me/bug-reports",
+        _signalement_envoye,
+        _signalement_envoye,
+        _un_signalement,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/bug-reports"): Cas(
+        lambda _: "/api/v1/me/bug-reports", _signalements_chez_moi, _signalements_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/bug-reports/{id}"): Cas(
+        lambda monde: f"/api/v1/me/bug-reports/{monde.signalement}",
+        _signalement_chez_moi,
+        _signalement_introuvable,
+    ),
+    ("POST", "/api/v1/me/bug-reports/{id}/words"): Cas(
+        lambda monde: f"/api/v1/me/bug-reports/{monde.signalement}/words",
+        _mot_ajoute,
+        _signalement_introuvable,
+        _un_mot,
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/bug-reports/{id}/image"): Cas(
+        lambda monde: f"/api/v1/me/bug-reports/{monde.signalement}/image",
+        _image_deja_jointe,
+        _signalement_introuvable,
+        entetes=lambda _: {"Content-Type": "image/png"},
+        octets=IMAGE,
+    ),
+    ("GET", "/api/v1/me/bug-reports/{id}/image"): Cas(
+        lambda monde: f"/api/v1/me/bug-reports/{monde.signalement}/image", _image_chez_moi, _image_introuvable
+    ),
+    ("POST", "/api/v1/me/bug-report-views"): Cas(
+        lambda _: "/api/v1/me/bug-report-views", _signalements_vus, _signalements_vus
+    ),
     ("DELETE", "/api/v1/me/invitations/{id}"): Cas(
         lambda monde: f"/api/v1/me/invitations/{monde.invitation}",
         _revoque_chez_moi,
@@ -2759,6 +2880,18 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
     fabrique.admin.execute(
         "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
     )
+    signalement = uuid4()
+    fabrique.admin.execute(
+        "insert into public.bug_report (id, person_id, text, screen, app_version, device_os, device_browser,"
+        " state_at, created_at) values (%s, %s, 'Un souci.', 'reglages/aide', '1.4.2', 'autre', 'autre',"
+        " now(), now())",
+        (signalement, moi.id),
+    )
+    fabrique.admin.execute(
+        "insert into public.bug_report_image (report_id, content_type, received_sha256, data)"
+        " values (%s, 'image/png', %s, %s)",
+        (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
+    )
     aliment = fabrique.admin.execute(
         "insert into public.food (source, source_code, name) values ('ciqual', %s, 'Aliment de la matrice')"
         " returning id",
@@ -2811,6 +2944,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         jete=jete[0],
         habitude=habitude,
         ligne=ligne,
+        signalement=signalement,
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 
@@ -2856,6 +2990,7 @@ class TestMatriceParRoute:
             cas.chemin(monde),
             headers=cookie(fabrique.session(monde.moi.id)) | _entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
         )
         cas.chez_moi(monde, reponse)
 
@@ -2868,6 +3003,7 @@ class TestMatriceParRoute:
             cas.chemin(monde),
             headers=cookie(fabrique.session(monde.autre.id)) | _entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
         )
         cas.chez_un_autre_foyer(monde, reponse)
 
@@ -2880,6 +3016,7 @@ class TestMatriceParRoute:
             cas.chemin(monde),
             headers=_entetes(methode, cas, monde),
             json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
         )
         assert reponse.status_code == 401
         assert reponse.headers["www-authenticate"] == DEFI_D_AUTHENTIFICATION
