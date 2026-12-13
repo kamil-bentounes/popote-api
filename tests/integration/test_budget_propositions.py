@@ -424,12 +424,12 @@ def test_le_contenu_d_une_proposition_et_sa_reponse_ne_se_reecrivent_pas(duo: Fo
         curseur.execute("update public.budget_proposal set state = 'accepted' where id = %s", (proposition,))
 
 
-def test_les_genres_du_point_et_du_reste_sont_pour_les_taches_suivantes(duo: Foyers) -> None:
+def test_les_genres_du_reste_sont_pour_les_taches_suivantes(duo: Foyers) -> None:
     pose_et_accepte(duo)
     with comme(duo.admin, None, garde=True) as curseur:
         ligne = curseur.execute(
             "insert into public.budget_proposal (household_id, kind, author_seat_id, base_version, changes)"
-            " values (%s, 'review', %s, 1, '[]') returning id",
+            " values (%s, 'leftover', %s, 1, '[]') returning id",
             (duo.a, duo.place_lea),
         ).fetchone()
     assert ligne is not None

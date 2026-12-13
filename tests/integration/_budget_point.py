@@ -39,6 +39,15 @@ def commence_avec_les_courses(duo: Foyers) -> UUID:
     return courses
 
 
+def novembre_a_48_euros_de_plus(duo: Foyers) -> UUID:
+    """Les charges fixes passées et 448 € de courses sur 400 : un manque de 48 € ; rend « Courses »."""
+    courses = commence_avec_les_courses(duo)
+    passe_les_charges_fixes(duo)
+    operation(duo, -30000, "2026-11-07", genre="post", charge_id=courses)
+    operation(duo, -14800, "2026-11-21", genre="post", charge_id=courses)
+    return courses
+
+
 def charge(duo: Foyers, cle: str) -> UUID:
     ligne = duo.admin.execute(
         "select id from public.budget_charge where household_id = %s and natural_key = %s", (duo.a, cle)
