@@ -1,10 +1,12 @@
 """La fusion de gestes identiques de recettes différentes (spec Cuisiner § 10.3 « la fusion », critère 28)."""
 
+from dataclasses import replace
+
 import pytest
 from _plan_recipes import ALONE, HANDS, WATCH, curry, lasagna, step
 
 from popote_api.domain.plan.fusion import merge, merge_candidates, merged_duration, merged_from, merged_id
-from popote_api.domain.plan.model import Dependency, Link, LinkKind
+from popote_api.domain.plan.model import Dependency, Link, LinkKind, Pin
 from popote_api.domain.plan.scaling import Recipe, RecipeStep, retain
 
 KITCHEN = {"four": 2, "plaques": 4}
@@ -84,6 +86,12 @@ def test_three_recipes_merge_in_one_group() -> None:
     merged = merge(instance, ("a:1", "b:1", "c:1"))
     assert merged is not None
     assert [(s.id, s.duration) for s in merged.steps] == [("fusion:a:1+b:1+c:1", 12)]
+
+
+def test_a_step_under_way_never_merges() -> None:
+    recipes = [(Recipe(name, 2, (onion(1, minutes),)), 2) for name, minutes in (("a", 8), ("b", 4), ("c", 4))]
+    instance = replace(retain(recipes, cooks=(0,), appliances=KITCHEN), pins=(Pin("a:1", 0),))
+    assert merge_candidates(instance) == [("b:1", "c:1")]
 
 
 def test_a_merge_that_creates_a_loop_is_refused() -> None:

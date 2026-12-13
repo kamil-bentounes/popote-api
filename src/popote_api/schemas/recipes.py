@@ -57,6 +57,9 @@ class RecipeStep(Sortie):
     appliance_type: Literal["four", "plaques"] | None
     temperature_c: int | None
     needs_check: bool = Field(description="Une valeur de l'étape est à vérifier.")
+    learned_from: int | None = Field(
+        description="Durée apprise par le foyer (`time_origin = learned`) : le nombre de mesures retenues."
+    )
 
 
 class RecipeTimes(Sortie):
