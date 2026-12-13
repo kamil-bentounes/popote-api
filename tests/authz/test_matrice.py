@@ -685,6 +685,18 @@ def _hier() -> date:
     return datetime.now(PARIS).date() - timedelta(days=1)
 
 
+def _jour_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert (reponse.json()["person_id"], reponse.json()["day"]) == (str(monde.moi.id), _hier().isoformat())
+
+
+def _jour_introuvable_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon jour, demandé par l'autre foyer : le même `404` qu'une personne inconnue.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _jour_marque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["outcome"], reponse.json()["day"]) == ("done", _hier().isoformat())
@@ -1533,6 +1545,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/week"): Cas(
         lambda _: "/api/v1/me/week", _semaine_chez_moi, _semaine_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/days/{day}"): Cas(
+        lambda monde: f"/api/v1/days/{_hier().isoformat()}?person_id={monde.moi.id}",
+        _jour_chez_moi,
+        _jour_introuvable_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/me/placement-settings"): Cas(
         lambda _: "/api/v1/me/placement-settings", _reglage_chez_moi, _reglage_chez_moi

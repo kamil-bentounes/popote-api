@@ -1962,8 +1962,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 
 - **Portée de la personne.** Ce qu'une personne mange est une donnée de santé au sens large : les saisies (`meal_entry`,
   `meal_entry_line`) et les habitudes (`habit`, `habit_item`) ont une RLS **par personne**, pas au foyer ; l'autre membre n'en lit
-  rien, ni par l'API ni par la RLS directe. `authenticated` n'a que `select` ; seules les fonctions `security definer` écrivent
-  (`search_path = public, pg_temp`, `execute` révoqué à tous les rôles puis donné à `authenticated` seul). Les lectures
+  rien par la RLS directe, et par l'API seulement le détail d'un jour, en lecture (ci-dessous). `authenticated` n'a que
+  `select` ; seules les fonctions `security definer` écrivent (`search_path = public, pg_temp`, `execute` révoqué à tous les
+  rôles puis donné à `authenticated` seul). Les lectures
   `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
   appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
   seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
@@ -1974,6 +1975,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ». Le rattrapage (0287) suit la même
   portée : les cartes et les réponses d'un membre du foyer, le même `404 introuvable` pour toute autre personne, sans la
   semaine.
+- **Lire le jour de l'autre (plan Semaine et Frigo W10, 0456).** `GET /days/{day}?person_id=` rend à un membre du foyer les
+  repas, les lignes (leur saisie et sa version comprises), les jauges et l'objectif de l'autre ce jour-là, en lecture : la spec
+  (§ 6) les montre. La RLS ne change pas : seule `public.jour_detail` (`security definer`, `authenticated` seul) les lit, après
+  `current_household()` et `private.peut_voir_les_valeurs_de` ; un membre d'un autre foyer ou inconnu rend le même
+  `404 introuvable`. L'export, la notification et la lecture de Popote ne passent jamais par elle.
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un

@@ -382,6 +382,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `public.selection_de_parts`, 0276), à l'heure de la base. `door` est la tuile « Frigo » d'« Aujourd'hui » (un seul calcul),
   `bubble` une union par `kind`, l'urgence d'une part une union par `code`, `places` le frigo, le congélateur et le placard. Un plat
   d'un autre foyer, inconnu ou sans part vivante : le même `404 introuvable`. Aucun texte rédigé.
+- **Le détail d'un jour** (plan « Semaine et Frigo » W10, `api/jour.py`) : `GET /api/v1/days/{day}?person_id=` (moi par défaut, ou
+  l'autre membre en lecture ; `ETag` fort calculé sans `server_now`, `304`, `no-store`, `403 aucun_foyer`, `422` sur un jour ou un
+  `person_id` mal formés). Une requête (`public.jour_detail`, 0456), à l'heure de la base : `blocks` (`lunch` et `dinner`, le repas
+  dans la forme d'une case de la semaine et ses lignes ; `rest`, le petit-déjeuner puis la collation), chaque ligne avec `kind`,
+  `provenance`, `quantity`, ses valeurs, `entry_id` et `line_version` quand elle vient d'une saisie, et `editable` ; `gauges` contre
+  l'objectif valable ce jour-là (nulles pour un jour à venir), `complete`, `marked` (de l'autre aussi, comme au bilan), `editable`
+  (jusqu'à 7 jours en arrière), `future`. Une personne d'un autre foyer ou inconnue : le même `404 introuvable`. Aucun texte rédigé.
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
