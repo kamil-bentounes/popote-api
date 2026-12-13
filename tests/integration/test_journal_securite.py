@@ -167,6 +167,7 @@ def test_la_table_ne_garde_rien_d_autre_que_des_cles_et_des_identifiants(
         "account_key": "bytea",
         "ip_hash": "bytea",
         "request_id": "text",
+        "target_id": "uuid",
     }
 
 
