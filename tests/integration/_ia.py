@@ -22,6 +22,11 @@ SETTINGS = (
     "ia_paliers_coupes",
 )
 MIRROR_TABLES = ("ia_config_miroir", "ia_chaine_maillon", "ia_maillon_limite")
+# Réglages et miroir sont communs à toute la base : les tests qui les posent passent un à un, les autres
+# processus attendent ce verrou. Une seule clé, réentrante dans la session d'un test, pour que poser l'un puis
+# l'autre (`popote_available`) ne s'interbloque pas avec un test qui ne pose que l'un des deux.
+LOCK = "select pg_advisory_lock(hashtext('popote-tests-reglages-et-miroir'))"
+UNLOCK = "select pg_advisory_unlock(hashtext('popote-tests-reglages-et-miroir'))"
 
 
 class Settings:
@@ -48,35 +53,37 @@ class Settings:
 @pytest.fixture
 def settings(fabrique: Fabrique) -> Iterator[Settings]:
     admin = fabrique.admin
-    saved = admin.execute(
-        "select key, value from public.instance_setting where key = any(%s)", (list(SETTINGS),)
-    ).fetchall()
-    reglages = Settings(admin)
-    reglages.set("assistant_actif", {"enabled": True})
-    reglages.set("ia_plafond_jour_microusd", {"amount": DAY_CAP})
-    reglages.set("ia_plafond_foyer_max_eur", {"amount": 15})
-    reglages.set("ia_solde_prepaye_microusd", {"amount": 10**12})
-    reglages.set("llm_global_monthly_cap_eur", {"amount": 10**6})
-    reglages.set("ia_paliers_coupes", {"tiers": []})
+    admin.execute(LOCK)
     try:
-        yield reglages
+        saved = admin.execute(
+            "select key, value from public.instance_setting where key = any(%s)", (list(SETTINGS),)
+        ).fetchall()
+        reglages = Settings(admin)
+        reglages.set("assistant_actif", {"enabled": True})
+        reglages.set("ia_plafond_jour_microusd", {"amount": DAY_CAP})
+        reglages.set("ia_plafond_foyer_max_eur", {"amount": 15})
+        reglages.set("ia_solde_prepaye_microusd", {"amount": 10**12})
+        reglages.set("llm_global_monthly_cap_eur", {"amount": 10**6})
+        reglages.set("ia_paliers_coupes", {"tiers": []})
+        try:
+            yield reglages
+        finally:
+            admin.execute("delete from public.instance_setting where key = any(%s)", (list(SETTINGS),))
+            restore = "insert into public.instance_setting (key, value) values (%s, %s)"
+            for key, value in saved:
+                admin.execute(restore, (key, json.dumps(value)))
     finally:
-        admin.execute("delete from public.instance_setting where key = any(%s)", (list(SETTINGS),))
-        for key, value in saved:
-            admin.execute(
-                "insert into public.instance_setting (key, value) values (%s, %s)", (key, json.dumps(value))
-            )
+        admin.execute(UNLOCK)
 
 
 @pytest.fixture
 def mirror(fabrique: Fabrique) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
     """Le miroir vidé pour le test, puis remis tel qu'il était : la pile locale sert à d'autres bancs.
 
-    Le miroir est commun à toute la base, et Popote s'y juge disponible : les tests qui le posent passent un à
-    un, les autres processus attendent le verrou."""
+    Popote s'y juge disponible."""
     admin = fabrique.admin
     tables = {table: sql.Identifier("public", table) for table in MIRROR_TABLES}
-    admin.execute("select pg_advisory_lock(hashtext('popote-tests-miroir'))")
+    admin.execute(LOCK)
     try:
         saved = {
             table: admin.execute(sql.SQL("select to_jsonb(t) from {} t").format(name)).fetchall()
@@ -97,7 +104,7 @@ def mirror(fabrique: Fabrique) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
                         (Jsonb(row),),
                     )
     finally:
-        admin.execute("select pg_advisory_unlock(hashtext('popote-tests-miroir'))")
+        admin.execute(UNLOCK)
 
 
 @pytest.fixture
