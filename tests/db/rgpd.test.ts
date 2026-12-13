@@ -111,6 +111,10 @@ describe('RGPD', () => {
       meal_entry: 'meal_entries',
       // Les gestes de la fiche d'un plat (0283)
       portion_gesture: 'portion_gestures',
+      // Les « Fini » de la feuille d'un produit (0453)
+      product_finish: 'product_finishes',
+      // Ce que les lignes de repas ont pris au stock (0454)
+      meal_line_stock: 'meal_line_stocks',
       // Les habitudes (0241)
       habit: 'habits',
       // La liste du foyer (0370) ; remplacements et « Je les ai » suivent la session sous leurs propres clés.
@@ -205,7 +209,8 @@ describe('RGPD', () => {
       expect(error).toBeNull()
       expect(data.meal_entries).toEqual([expect.objectContaining({
         id: sienne, day: '2026-11-20', meal: 'dejeuner', kind: 'addition', version: 1, cancelled_at: null,
-        lines: [{ extra_id: extra!.id, estimated: true }],
+        lines: [{ extra_id: extra!.id, estimated: true, version: 1, amount: null, unit: null, unit_g: null,
+          portion_id: null }],
       })])
     } finally {
       await pg.query('delete from public.meal_entry where id in ($1, $2)', [sienne, autre])

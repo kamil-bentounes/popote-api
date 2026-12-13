@@ -28,8 +28,7 @@ from popote_api.domain.recipes.reading import (
 )
 from popote_api.ia.adaptateurs.base import InputTooLongError, Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit, redact_contacts
-from popote_api.ia.graphes.naviguer import Structurer
-from popote_api.ia.routeur import Declined, Request, Restart, Served, Unavailable
+from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
 
 GRAPH: Final = "lire_une_recette"
 NODE: Final = "cuisiner_lire"  # sa tâche, `lire_recette_texte`, vient de `nodes` dans llm-config.yaml
