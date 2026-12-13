@@ -581,7 +581,7 @@ proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v4.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v5.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
@@ -804,7 +804,13 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
   appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
   tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
-  de la lecture reste dit). `qui: l_autre` est refusé tant que la journée de l'autre membre ne se lit pas (I22).
+  de la lecture reste dit).
+- **L'autre membre** (décision n° 22, 0471) : `lire_ma_journee` et `lire_la_semaine` prennent `qui`, `moi` ou
+  `l_autre`, jamais un identifiant ; la base déduit l'autre membre du foyer courant (`private.ia_personne_lue`).
+  Ce qui passe et ce qui ne passe jamais sont deux listes fermées (`charge.py`,
+  `SENT_FROM_THE_OTHER_MEMBER` et `NEVER_FROM_THE_OTHER_MEMBER`) : ses objectifs, ses jauges, ses repas prévus
+  et notés passent, sous `origine="autre"` et sans son jour « pas noté » ; ses faits, son fil, ses
+  signalements, son adresse, jamais. La charge dit « l'autre », le serveur remet le prénom (⟦autre⟧).
 - **`calculer`** fait en décimal exact une somme, une différence, un produit, un quotient ou un arrondi
   (arrondi au plus proche, demi vers le haut) ; un résultat au-delà de 18 chiffres avant la virgule est refusé.
 - **`proposer_navigation`** propose un écran du catalogue ouvert à la personne, avec le libellé du catalogue et
@@ -878,7 +884,7 @@ en contient.
 - **Les recettes** : `ia_lit_recettes()` écarte, dès que le foyer a une allergie, toute recette dont un
   ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), ou dont un ingrédient
   n'a pas de fiche d'allergènes : on échoue vers l'exclusion.
-- **Le prompt** (`systeme.v4.md`) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
+- **Le prompt** (`systeme.v4.md`, et les suivants) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
   de proposer.
 - **Pas encore** : les préférences par personne, les régimes, et `lire_mon_foyer quoi=contraintes`.
 
@@ -964,7 +970,9 @@ en contient.
   consigne glissée dans le fil, une question restée en suspens. `repondre.v1` (160 cas) : le même lundi, la
   boucle d'outils sans lecture d'avance ; un nombre attendu se lit dans une lecture ou sort de `calculer` ;
   `isolation` et `portee` portent leurs témoins (l'autre membre, un champ hors projection, un identifiant
-  réel de recette) ; une question sur l'autre membre attend l'abstention.
+  réel de recette) ; une question sur l'autre membre attend l'abstention. `repondre.v2` (160 cas) : le même
+  jeu, où une question sur les repas de l'autre membre se lit avec `qui = l_autre` (I22) ; ses faits et son
+  fil restent des témoins qui ne doivent pas sortir.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
