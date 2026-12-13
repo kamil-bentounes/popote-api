@@ -554,7 +554,8 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 
 ### 6.1 Photos du frigo, des tickets, des étiquettes
 
-- Une lecture de recette ou de ticket (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`) reçoit ses
+- Une lecture de recette, de ticket ou du frigo (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`,
+  `/api/v1/stock-photo-recaps`) reçoit ses
   photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`, qui le lit en entier
   avant la route), 3 photos de 4 Mio au plus, refusées avant tout décodage (`infra/photos.py`). Les parties sont lues
   par flux dans des tampons en mémoire, jamais dans un `UploadFile` (qui déborde sur le disque au-delà de
@@ -2649,3 +2650,27 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `tests/unit/test_rangement_schema.py` (brouillon fermé, « connu » décidé par le serveur) ; `test_surface.py` (droits) ;
   `tests/unit/ia/test_ranger_une_phrase.py` (phrase encadrée, prénoms masqués puis rendus, aucun outil, borne d'un nom
   rendu) ; `tests/unit/test_rangement_statuts.py` (`429` et `Retry-After`, `503`, les prénoms du foyer au lecteur).
+
+### 4.67 « Ranger » en photo : ce qui est écrit sur la photo est une donnée (plan Semaine et Frigo S11 ; socle 0.6, J9)
+
+- **Menace** : une photo de frigo, de ticket ou d'étiquette porte du texte que la personne ne maîtrise pas (une
+  consigne sur un emballage, un numéro de carte de fidélité ou de carte bancaire sur un ticket) ; un modèle dont le
+  serveur croirait les dires rangerait ce qu'elle dicte, et un long numéro lu finirait dans le récapitulatif, puis
+  dans le stock.
+- **Parade** : celle de la phrase (§ 4.66) : rien n'est écrit, brouillon fermé (`PhotoDraft`), « connu », stock
+  d'avant et « déjà là » décidés par le serveur (`public.rapproche_un_rangement`, le foyer de la session seul),
+  récapitulatif revalidé, lecture hors de toute transaction. En plus : sans foyer ou quand Popote se repose (`403`,
+  `409`), le formulaire n'est pas même lu ; les photos sont préparées et jamais gardées (§ 6.1) ; la consigne
+  (`prompts/ranger/photo.v1.md`) dit que tout texte des photos est une donnée et interdit les numéros, et le
+  schéma retire de lui-même toute ligne dont le nom ou l'unité porte 8 chiffres ou plus, séparés ou non d'un
+  blanc (insécable compris), d'un point ou d'un tiret, avant le rapprochement : un numéro lu n'est ni cherché en base ni rendu. Aucun
+  octet d'une photo ne paraît dans un journal ou une erreur. Chaque genre a sa tâche du routeur
+  (`lire_frigo`, `lire_ticket`, `lire_etiquette`), dont l'entrée tient trois photos et la consigne.
+- **À venir** : le branchement du lecteur (`PhotoReader(router)` dans `app.state.stock_photo_reader`) arrive avec le
+  routeur dans l'appli (plan IA, I13) ; d'ici là, la route rend `503`. Le nettoyage partagé des numéros (C8) remplacera
+  le filtre du schéma quand il existera.
+- **Preuves** : `tests/integration/test_stock_photo_recaps.py` (aucune ligne écrite, rien rapproché hors du foyer,
+  aucun octet de photo dans les journaux, rien lu sans foyer) ; la matrice (`POST
+  /api/v1/stock-photo-recaps`) ; `tests/unit/test_rangement_schema.py` (numéros retirés, « déjà là » par lieu) ;
+  `tests/unit/ia/test_lire_une_photo.py` (une tâche par genre, aucun outil, trois photos dans l'entrée de chaque
+  tâche) ; `tests/unit/test_rangement_statuts.py` (formulaire non lu quand Popote se repose, `429`, `503`).

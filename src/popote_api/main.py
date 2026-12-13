@@ -153,6 +153,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     # « Ranger » en une phrase répond `503 lecture_indisponible` tant que Popote n'a pas de lecteur : le
     # graphe qui lit la phrase (`PhraseReader`) se branche avec le routeur du modèle (plan IA, I13).
     app.state.stock_recap_reader = None
+    app.state.stock_photo_reader = None  # de même pour une photo (`PhotoReader`)
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()

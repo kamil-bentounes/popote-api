@@ -11,9 +11,12 @@ from popote_api.schemas.rangement import (
     RECAP_ITEMS_MAX,
     KnownProduct,
     Matches,
+    PhotoDraft,
     RecapDraft,
     StockLine,
+    StockPhotoRecap,
     StockRecap,
+    photo_recap_of,
     recap_of,
 )
 
@@ -248,3 +251,130 @@ def test_le_recapitulatif_refuse_compris_sans_ligne_et_l_inverse() -> None:
     for understood, items in ((True, []), (False, [line])):
         with pytest.raises(ValidationError):
             StockRecap.model_validate({"understood": understood, "items": items, "warnings": []})
+
+
+# La photo (S11, W18c) : des produits seuls, vus ou devinés, jamais cochés, « déjà là » dit par le serveur.
+
+
+def seen(**fields: Any) -> dict[str, Any]:
+    return {
+        "name": "Skyr",
+        "quantity": 4,
+        "unit": "pot",
+        "place": "fridge",
+        "confidence": "sure",
+    } | fields
+
+
+def photo_recap(*items: dict[str, Any], matches: Matches = NOTHING) -> dict[str, Any]:
+    return photo_recap_of(PhotoDraft.model_validate({"items": list(items)}), matches).model_dump(mode="json")
+
+
+def test_une_ligne_vue_sur_une_photo_est_un_produit_jamais_coche_d_avance() -> None:
+    (line,) = photo_recap(seen())["items"]
+
+    assert line == {
+        "type": "product",
+        "name": "Skyr",
+        "quantity": 4.0,
+        "unit": "pot",
+        "place": "fridge",
+        "values": "none",
+        "confidence": "sure",
+        "already_there": False,
+    }
+
+
+def test_une_ligne_devinee_le_reste() -> None:
+    (line,) = photo_recap(seen(name="Sauce tomate", confidence="guess"))["items"]
+
+    assert line["confidence"] == "guess"
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        seen(type="dish"),
+        seen(parts=4),
+        seen(checked=True),
+        seen(confidence="certain"),
+        seen(name="S" * 81),
+        seen(place="garage"),
+    ],
+)
+def test_le_brouillon_d_une_photo_est_ferme_et_n_a_ni_plat_ni_case_cochee(item: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        PhotoDraft.model_validate({"items": [item]})
+
+
+def test_deja_la_et_connu_sont_dits_par_le_serveur_dans_le_lieu_de_la_ligne() -> None:
+    matches = Matches(
+        products={"Skyr": KnownProduct(kcal=90, protein=15.0)},
+        stock={("Skyr", "fridge"): StockLine(product_id=uuid4(), version=1, quantity=2, unit="pot")},
+    )
+
+    lines = photo_recap(seen(), seen(place="freezer"), matches=matches)["items"]
+
+    assert [(line["values"], line["already_there"]) for line in lines] == [("known", True), ("known", False)]
+
+
+def test_une_photo_de_31_choses_en_garde_30_et_le_dit() -> None:
+    result = photo_recap(*[seen(name=f"Produit {n}") for n in range(RECAP_ITEMS_MAX + 1)])
+
+    assert [line["name"] for line in result["items"]] == [f"Produit {n}" for n in range(RECAP_ITEMS_MAX)]
+    assert result["warnings"] == ["truncated"]
+
+
+def test_le_recapitulatif_d_une_photo_refuse_31_lignes() -> None:
+    line = photo_recap(seen())["items"][0]
+
+    with pytest.raises(ValidationError):
+        StockPhotoRecap.model_validate({"understood": True, "items": [line] * 31, "warnings": ["truncated"]})
+
+
+def test_une_photo_ou_rien_n_est_lisible_n_est_pas_une_erreur() -> None:
+    assert photo_recap() == {"understood": False, "items": [], "warnings": []}
+
+
+@pytest.mark.parametrize("quantity", [0, -2, 1001])
+def test_une_quantite_invraisemblable_sur_une_photo_demande_combien(quantity: float) -> None:
+    (line,) = photo_recap(seen(quantity=quantity))["items"]
+
+    assert line["quantity"] is None
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        seen(name="Carte 4970 1012 3456 7890"),
+        seen(name="Carte 4970\u202f1012\u202f3456\u202f7890"),
+        seen(name="Client 1234\u00a05678"),
+        seen(name="Fidélité 12345678"),
+        seen(name="3017620422003"),
+        seen(name="Lait", unit="1234-5678"),
+        seen(name="Pâtes 13.12.2026"),
+    ],
+)
+def test_une_ligne_qui_porte_un_long_numero_n_est_jamais_rendue(item: dict[str, Any]) -> None:
+    result = photo_recap(seen(name="Beurre"), item)
+
+    assert [line["name"] for line in result["items"]] == ["Beurre"]
+
+
+def test_un_numero_court_reste_dans_le_nom() -> None:
+    (line,) = photo_recap(seen(name="Riz 1000 g, lot 1234567"))["items"]
+
+    assert line["name"] == "Riz 1000 g, lot 1234567"
+
+
+def test_des_lignes_toutes_retirees_ne_sont_pas_comprises() -> None:
+    assert photo_recap(seen(name="Carte 4970101234567890"))["understood"] is False
+
+
+def test_au_dela_de_30_lignes_les_numeros_sont_retires_avant_la_coupe() -> None:
+    items = [seen(name="Fidélité 12345678")] + [seen(name=f"Produit {n}") for n in range(RECAP_ITEMS_MAX)]
+
+    result = photo_recap(*items)
+
+    assert len(result["items"]) == RECAP_ITEMS_MAX
+    assert result["warnings"] == []

@@ -139,8 +139,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     Sans transaction de la session, la réponse ne se garde pas : l'idempotence vient de l'effet.
     `POST /budget/bank-readings` (« Actualiser ») en est : l'`id` tiré par le client rejoue sa lecture, une
     `Idempotency-Key` envoyée est ignorée ; il est dans la liste blanche du garde.
-    `POST /stock-recaps` (« Ranger » en une phrase) aussi : il n'écrit rien, et la lecture du modèle, de quelques
-    secondes, tient sous l'échéance de la requête.
+    `POST /stock-recaps` (« Ranger » en une phrase) et `POST /stock-photo-recaps` (en photo) aussi : ils n'écrivent
+    rien, et la lecture du modèle, de quelques secondes, tient sous l'échéance de la requête.
   - **Hors champ** : les `POST` sans session (connexion, acceptation d'invitation) n'ont pas de personne à qui
     rattacher une clé ; leur jeton à usage unique les protège du double envoi. Les effets longs (appel au modèle)
     sont des travaux asynchrones (§ 3.7) dont le `POST` de création est court, donc idempotent comme ci-dessus.
@@ -218,7 +218,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   jamais lever) : corps 1 Mio au plus (`413 corps_trop_gros`), que `Content-Length` l'annonce ou non, les octets
   reçus en flux étant comptés ; une écriture (`POST`, `PUT`, `PATCH`) qui porte un corps est en
   `application/json` (`charset=utf-8` toléré ; `application/merge-patch+json` aussi, pour `PATCH`), sinon
-  `415 type_non_supporte` ; photos à part : `…/recipe-readings` et `…/receipt-readings` acceptent aussi
+  `415 type_non_supporte` ; photos à part : `…/recipe-readings`, `…/receipt-readings` et `…/stock-photo-recaps` acceptent aussi
   `multipart/form-data` et 8 Mio (`securite.md` § 6.1), et `PUT …/me/bug-reports/{id}/image` une image nue
   (`image/jpeg` ou `image/png`) de 2 Mio et 64 Kio au plus (`securite.md` § 4.54) ; délai serveur 25 s (le relais coupe à 30 s : l'API
   répond avant lui), 75 s pour les lectures longues, qui attendent le modèle en une seule requête (`…/recipe-readings`,
@@ -562,6 +562,14 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `409 popote_au_repos` (avec `back_at`), `429 limite_assistant` (avec `back_at` et `Retry-After`, arrondi à la
   seconde au-dessus) quand le routeur dit sa limite atteinte, `503 lecture_indisponible` sans lecteur, en panne, ou
   quand il n'a pas pu lire. Sans `Idempotency-Key` (liste blanche du garde) : rien n'est écrit, et rejouer relit la phrase.
+- **« Ranger » en photo** (plan Semaine et Frigo, S11 ; socle 0.6, J9 ; `api/rangement.py`) : `POST
+  /api/v1/stock-photo-recaps` en `multipart/form-data`, un champ `kind` (`fridge`, `receipt` ou `label`) et 1 à 3
+  parties `photo` (les bornes de `infra/photos.py`, `securite.md` § 6.1), rend `200` et le récapitulatif de la phrase,
+  chaque ligne portant en plus `confidence` (`sure` ou `guess`) et `already_there` (le même nom déjà rangé au même
+  lieu, décidé par le serveur), sans rien écrire. Le modèle (`app.state.stock_photo_reader`, le graphe
+  `ia/graphes/lire_une_photo.py`) ne rend qu'un brouillon fermé, rapproché comme la phrase. Statuts de la phrase,
+  dans cet ordre : `503` sans lecteur ; `403`, `409` avant de lire le formulaire ; puis les refus des photos (`400`,
+  `413`, `415`, `422`), `422 donnees_invalides` (`/kind`) pour un genre absent ou inconnu, `429`, `503`.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,

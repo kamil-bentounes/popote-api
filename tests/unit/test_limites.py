@@ -265,7 +265,7 @@ async def test_une_ecriture_sans_corps_ni_type_passe(methode: str) -> None:
     assert r.status_code == 200
 
 
-PHOTO_PATHS = ["/api/v1/recipe-readings", "/api/v1/receipt-readings"]
+PHOTO_PATHS = ["/api/v1/recipe-readings", "/api/v1/receipt-readings", "/api/v1/stock-photo-recaps"]
 NEAR_MISSES = [
     "/api/v1/recipe-readings/",
     "/api/v1/recipe-readings/abc",
@@ -273,6 +273,8 @@ NEAR_MISSES = [
     "/api/v2/recipe-readings",
     "/recipe-readings",
     "/api/v1/recipe-drafts",
+    "/api/v1/stock-photo-recaps/abc",
+    "/api/v1/stock-recaps",
 ]
 FORM = {"Content-Type": "multipart/form-data; boundary=x"}
 
