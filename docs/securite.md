@@ -2291,6 +2291,26 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
 
+### 4.53 Corriger et supprimer une habitude (Foyer et réglages G10b, migration 0304 ; code : `api/habitudes.py`)
+
+- **À la personne** : `corrige_une_habitude` et `supprime_une_habitude` sont `security definer` et ne cherchent l'habitude que
+  parmi celles de `auth.uid()`. Celle de l'autre membre du foyer, ou d'un autre foyer, rend `habitude_introuvable`, le même `404`
+  qu'une inconnue : son existence ne se devine pas. Les lignes corrigées ne prennent que des aliments du foyer courant
+  (`aliment_inconnu` sinon), jugés par la même fonction qu'à l'enregistrement.
+- **Ordre des réponses** : la ressource, puis la précondition (`412` avec l'habitude à jour), puis le contenu ; rien n'est écrit
+  avant le dernier contrôle. Une version périmée n'apprend rien de plus que la lecture de ses propres habitudes.
+- **Version** : `habit.version` ne monte que par le nom (déclencheur générique de 0293, qui ne suit jamais la valeur écrite) ou par
+  la correction ; un repas noté (`times_used`, `last_used_at`) ne la change pas, sinon chaque repas périmerait l'écran ouvert.
+- **Verrous** : la personne (`private.verrouille_la_personne`), puis l'habitude `for update`, puis les aliments `for key share`,
+  puis les lignes. `retire_un_produit` prend le foyer, puis l'aliment `for update`, puis écrit `habit_item.food_id` sans tenir
+  l'habitude : il attend au plus la fin de la correction, sans cycle.
+- **Course sur le nom** : un enregistrement du même nom, pas encore validé, fait attendre la correction sur l'index unique ; elle
+  relit alors, dans un instantané neuf, l'habitude qui a pris le nom et rend `409 habitude_existe` avec elle, la version restée
+  intacte (sous-transaction annulée).
+- **Suppression** : les lignes partent avec l'habitude ; `meal_entry.habit_id`, sans clé étrangère (0241), garde l'identifiant.
+  Une saisie rejouée après la suppression sous son identifiant avec une autre `Idempotency-Key` est refusée
+  (`donnees_invalides`) au lieu d'être rejouée ; avec la même clé, la réponse gardée revient.
+
 ### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
 
 - **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,
@@ -2359,6 +2379,20 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Les quatre interrupteurs se règlent toujours** (P-A5), même un monde qui ne gouverne encore aucun type : la valeur est gardée et
   appliquée par la passe dès qu'un type de ce monde existe. `kitchen` et `test` ne sont pas des interrupteurs (`404`).
 - **Sans foyer** : les trois routes prennent `PersonneDeLaSession` ; une personne partie lit et règle encore les siennes.
+
+### 4.57 La cuisine du foyer, les routes (Foyer et réglages G8a ; code : `api/cuisine.py`)
+
+- **Foyer exigé** : les trois routes prennent `PersonneDuFoyer` (`403 aucun_foyer`) ; un départ pendant l'écriture, que la fonction
+  voit sous le verrou du foyer, rend aussi `403 aucun_foyer` et n'écrit rien. Le foyer n'est jamais un paramètre : l'autre foyer lit
+  et règle sa propre cuisine, et un produit de mon foyer lui est `404 produit_introuvable` (matrice d'autorisation).
+- **Version** : l'`ETag` du `GET` et de chaque `200` est `"v<version>"` ; une écriture exige `If-Match` sous cette forme (`428`
+  absent, `400` sous une autre forme, `*` compris). La base juge la version sous le verrou du foyer : de deux écritures sur la même
+  version, une seule passe ; l'autre reçoit `412` avec la cuisine à jour (`current`) et sa version (`ETag`).
+- **Idempotence** : les écritures passent par `RouteIdempotente` ; chaque refus est levé en `Probleme` avant que la réponse soit
+  gardée, et un rejeu rend la même réponse, `ETag` compris, sans refaire l'effet.
+- **Entrées** : le code d'appareil du chemin suit `[a-z0-9_-]{1,64}` (`422` sinon : un octet nul ferait échouer psycopg en
+  `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
+  `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
 
 ### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
 
@@ -2465,3 +2499,30 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   nulle part : question posée.
 - **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
   mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.
+
+### 4.62 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
+
+- **`security definer` pour l'assemblage seul** : `push_subscription`, `login_session` et `bug_report` ne se lisent pas par
+  `authenticated`. Les six fournisseurs `private.carte_*` sont `invoker`, sans aucun droit : ils ne s'exécutent que sous le
+  propriétaire, depuis l'assemblage (`test_surface`).
+- **Aucun identifiant reçu** : chaque fournisseur lit `auth.uid()` et `public.current_household()` lui-même ; le seul
+  paramètre venu de la requête est la session, qui ne sert qu'à dire « cet appareil » parmi les abonnements **de la personne**
+  (la session d'un autre ne rend jamais `this_device`). Léa ne lit ni les objectifs ni les signalements de Sam.
+- **Pas d'horloge choisie** (B19) : l'assemblage lit `public.maintenant()` ; les sessions actives se jugent à l'horloge
+  réelle, comme partout ailleurs.
+- **Sans foyer**, la réponse ne dit que la personne (deux champs nuls), les notifications et l'aide.
+
+### 4.63 Les preuves de Foyer et réglages (G24 ; tests : `test_interblocages_foyer.py`, `test_effacement_foyer.py`, `sorties-prefixees.test.ts`)
+
+- **Aucun interblocage** : chaque couple parmi {renommer, couleur, appareil, retirer un produit, oublier}, dans les deux ordres,
+  entre deux sessions de Sam puis entre Sam et Léa. La seconde écriture attend si et seulement si les deux prennent un même
+  verrou (le foyer, ou la personne quand c'est la même), et elle attend avant d'avoir écrit une ligne : `pg_stat_activity` et
+  `pg_locks` le prouvent (`_course.py`), sans `sleep`. Elle aboutit ensuite, jamais en `40P01`.
+- **L'effacement avec Auth en panne (E-A6)** : `DELETE /me` rend `503 suppression_incomplete`, `auth.users` reste, et pourtant
+  `person_setting`, `goal_change`, `bug_report`, `bug_report_message` (l'image suit son signalement) et `retenu_oubli` de la
+  personne sont vides : seul le crochet du registre (§ 4.41) a pu les effacer. Les lignes de Léa et le foyer restent.
+- **Les sorties des fonctions** : une sortie d'une fonction PL/pgSQL `returns table` est une variable du corps ; si elle porte
+  le nom d'une colonne qu'une requête du corps nomme sans la qualifier, l'appel échoue en `42702`, et seulement à l'exécution.
+  Aucune fonction PL/pgSQL de 0290 à 0309 n'a une sortie du nom d'une colonne, sauf une liste fermée de collisions relues à la
+  main (la colonne n'apparaît dans le corps que comme cible d'un `set` ou dans un texte), gardées pour ne pas changer le contrat
+  de l'API qui tourne. Une collision nouvelle, ou une exception qui n'en est plus une, fait échouer le test.

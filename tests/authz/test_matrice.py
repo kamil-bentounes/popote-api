@@ -83,6 +83,7 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
     magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
     oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
     plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
@@ -838,13 +839,14 @@ def _jete_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 def _aliments_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [a["id"] for a in reponse.json()["items"]] == [str(monde.aliment_du_foyer)]
+    assert {a["id"] for a in reponse.json()["items"]} == {str(monde.aliment_du_foyer), str(monde.complement)}
 
 
 def _aliments_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.aliment_du_foyer) not in reponse.text
+    assert str(monde.complement) not in reponse.text
 
 
 def _le_yaourt_rejoue(monde: Monde) -> dict[str, Any]:
@@ -937,6 +939,19 @@ def _habitude_dosee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _habitude_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["code"]) == (404, "habitude_introuvable")
     assert "yaourt" not in reponse.text.casefold()
+
+
+def _habitude_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["name"]) == (str(monde.habitude), "Mon goûter")
+
+
+def _habitude_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _version_de_l_habitude(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
 
 
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1609,6 +1624,47 @@ def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
     return verifie
 
 
+def _cuisine_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["supplement"]["food_id"]) == (1, str(monde.complement))
+
+
+def _cuisine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « du foyer » : l'autre lit la cuisine du sien, jamais la mienne.
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["supplement"]) == (0, None)
+    assert str(monde.complement) not in reponse.text
+
+
+def _appareil_regle(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    four = next(a for a in reponse.json()["appliances"] if a["code"] == "four")
+    assert (reponse.json()["version"], four["owned"]) == (2, False)
+
+
+def _appareil_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Sa version est jugée sur la cuisine de son foyer (0), pas sur la mienne (1) : `412` avec la sienne.
+    assert reponse.status_code == 412
+    assert reponse.json()["current"]["version"] == 0
+    assert str(monde.complement) not in reponse.text
+
+
+def _complement_choisi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["supplement"]["food_id"] == str(monde.complement)
+
+
+def _complement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit de mon foyer n'existe pas pour l'autre, avant même sa version.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "produit_introuvable"
+    assert str(monde.complement) not in reponse.text
+
+
+def _version_de_la_cuisine(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
+
+
 def _retenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {
@@ -1668,6 +1724,23 @@ def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     # Réglages « de soi » : l'autre lit la valeur par défaut, jamais le choix de `moi`.
     assert reponse.status_code == 200
     assert not _budget_coupe(reponse.json()["items"], "world")
+
+
+def _reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` est abonné sur sa session `a_viser`, pas sur celle de la requête.
+    assert reponse.status_code == 200
+    etat = reponse.json()
+    assert etat["cards"]["notifications"] == {"state": "other_device", "devices_activated": 1}
+    assert [m["is_me"] for m in etat["household"]["members"]].count(True) == 1
+
+
+def _reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Écran « de soi » : l'autre voit ses notifications coupées, jamais l'appareil de `moi`.
+    assert reponse.status_code == 200
+    etat = reponse.json()
+    assert etat["cards"]["notifications"] == {"state": "off", "devices_activated": 0}
+    assert [m["is_me"] for m in etat["household"]["members"]].count(True) == 1
+    assert str(monde.moi.id) not in reponse.text and str(monde.abonnement) not in reponse.text
 
 
 def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
@@ -2160,6 +2233,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _mon_yaourt_rejoue,
         avec_cle_d_idempotence=True,
     ),
+    # Mon habitude est introuvable ailleurs, comme une inconnue, et reste intacte (`test_habitudes.py`).
+    ("PATCH", "/api/v1/me/habits/{habit_id}"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}",
+        _habitude_corrigee_chez_moi,
+        _habitude_introuvable,
+        lambda _: {"name": "Mon goûter"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_l_habitude,
+    ),
+    ("DELETE", "/api/v1/me/habits/{habit_id}"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}",
+        _habitude_supprimee_chez_moi,
+        _habitude_introuvable,
+        entetes=_version_de_l_habitude,
+    ),
     ("GET", "/api/v1/me/habits/{habit_id}/dosage"): Cas(
         lambda monde: f"/api/v1/me/habits/{monde.habitude}/dosage",
         _habitude_dosee_chez_moi,
@@ -2517,8 +2605,30 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"enabled": False},
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/household/kitchen"): Cas(
+        lambda _: "/api/v1/household/kitchen", _cuisine_chez_moi, _cuisine_chez_un_autre_foyer
+    ),
+    ("PUT", "/api/v1/household/kitchen/appliances/{code}"): Cas(
+        lambda _: "/api/v1/household/kitchen/appliances/four",
+        _appareil_regle,
+        _appareil_chez_un_autre_foyer,
+        lambda _: {"owned": False},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_la_cuisine,
+    ),
+    ("PUT", "/api/v1/household/kitchen/supplement"): Cas(
+        lambda _: "/api/v1/household/kitchen/supplement",
+        _complement_choisi,
+        _complement_introuvable,
+        lambda monde: {"food_id": str(monde.complement)},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_la_cuisine,
+    ),
     ("GET", "/api/v1/me/push-settings"): Cas(
         lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/settings"): Cas(
+        lambda _: "/api/v1/me/settings", _reglages_chez_moi, _reglages_chez_un_autre_foyer
     ),
     ("PUT", "/api/v1/me/push-settings/{world}"): Cas(
         lambda _: "/api/v1/me/push-settings/budget",
@@ -2967,6 +3077,23 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _cuisine_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """La cuisine du foyer de `moi`, réglée par `moi` (version 1) avec un complément : rend le complément."""
+    ligne = fabrique.admin.execute(
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite, unite_g)"
+        " values (%s, 'Skyr', 95, 12, 'pot', 125) returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert ligne is not None
+    with connecte(DSN_API) as cx:
+        en_tant_que(cx, moi.id)
+        assert cx.execute("select etat from public.regle_le_complement(%s, 0)", (ligne[0],)).fetchone() == (
+            "ok",
+        )
+        cx.commit()
+    return UUID(str(ligne[0]))
+
+
 def _oubli_de(fabrique: Fabrique, moi: Personne) -> UUID:
     """Un oubli que `moi` vient de faire : les rayons d'un second magasin de son foyer."""
     oubli = uuid4()
@@ -3118,6 +3245,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
     fabrique.admin.execute(
         "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (moi.id,)
     )
+    complement = _cuisine_de(fabrique, moi)
     fabrique.admin.execute(
         "insert into public.push_setting (person_id, world, enabled) values (%s, 'budget', false)", (moi.id,)
     )
@@ -3168,6 +3296,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        complement=complement,
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),

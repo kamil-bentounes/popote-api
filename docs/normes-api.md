@@ -530,6 +530,14 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `/items` au-delà de 10 000 kcal). `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris aux mêmes lignes (l'existante) ;
   `409 habitude_existe` qui porte l'existante (`habit`) ; `409 identifiant_deja_utilise`, le même pour l'`id` d'une autre
   personne. **Écart écrit** : pas de `Location`, une habitude se relit dans la liste.
+- **Corriger et supprimer une habitude** (Foyer et réglages G10b, `api/habitudes.py`) : chaque habitude porte sa `version`.
+  `PATCH /api/v1/me/habits/{habit_id}` (JSON Merge Patch, `Idempotency-Key` et `If-Match: "v<version>"` obligatoires), corps
+  `{name?, items?}` : une clé absente ne change rien, `null` est refusé (rien ne s'efface) ; `items` remplace toutes les lignes,
+  jugées et pointées comme au `POST`, recopiées de l'aliment tel qu'il est. `200` avec l'habitude et son `ETag` ; ce qui ne
+  change rien garde la version ; `409 habitude_existe` avec l'autre habitude de ce nom (`habit`).
+  `DELETE /api/v1/me/habits/{habit_id}` (`If-Match`, sans `Idempotency-Key`) : `204`. Pour les deux : `404
+  habitude_introuvable`, le même pour l'habitude d'une autre personne ; `412 precondition_echouee` avec l'habitude à jour
+  (`current`) ; `428` sans `If-Match`. Un repas qui reprend l'habitude ne change pas sa version.
 - **Le dosage d'une habitude** (parcours « Aujourd'hui » A10d, `api/habitudes.py`) : `GET /api/v1/me/habits/{habit_id}/dosage`
   calcule sans IA ni écriture (`domain/dosage.py`) sur le jour du serveur, rendu dans `day`, ce que
   `public.dosage_d_une_habitude` (0242) lit : les lignes avec les valeurs de l'aliment maintenant, la journée et les objectifs.
@@ -593,6 +601,15 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   seulement les cartes que la route change ; `cards.goals` : `{state: set|to_set, energy_kcal, protein_g, pending:
   {effective_from}|null}`, les dernières valeurs, celles en attente comprises) ; un `409` le porte dans
   `extensions.settings`. Les quatre : `403 aucun_foyer` sans foyer. Détail : `docs/securite.md` § 4.49.
+- **L'écran des réglages** (R1, `api/reglages.py`, session, ouvert sans foyer) : `GET /api/v1/me/settings` (`ETag`
+  fort, `304`) : `{person: {first_name, color_slot}, household: {members: [{first_name, color_slot, is_me}],
+  custom_name, seats_free} | null, cards: {goals, notifications, kitchen, household, popote, help}, dots: {to_set,
+  green}}`, en une lecture (`public.etat_des_reglages`, 0307). Les six clés de `cards` sont toujours là ; une carte
+  sans objet est `null` (sans foyer, seules `notifications` et `help` ; `popote` reste `null` jusqu'à la limite de
+  Popote). `notifications.state` vaut `this_device` quand l'appareil de la requête reçoit, `other_device` quand un
+  autre seulement, sinon `off`. `dots.to_set` liste `goals` puis `kitchen` « À régler » ; `dots.green`, `help` quand
+  un bug réparé n'a pas été vu. Aucune heure dans le corps (l'en-tête `Date` la donne) : l'`ETag` ne change qu'avec
+  l'écran. p95 mesuré sous 100 ms (`ops/mesure_reglages.py`). Détail : `docs/securite.md` § 4.62.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon
