@@ -21,9 +21,9 @@ def test_un_rappel_ne_nomme_aucun_plat_ni_aucun_chiffre_ni_montant(definition: D
 @pytest.mark.parametrize("definition", RAPPELS_DE_LA_CUISINE, ids=lambda d: d.type.value)
 def test_un_rappel_mene_a_la_cuisine_a_toute_heure_sans_interrupteur(definition: DefinitionDePush) -> None:
     # Un minuteur sonne la nuit aussi, et ranger un plat cuit ne peut pas attendre 8 h.
-    assert (definition.chemin, definition.monde, definition.heures_calmes, definition.une_par_jour) == (
+    assert (definition.chemin, definition.monde, definition.aux_heures_calmes, definition.une_par_jour) == (
         "/cuisiner",
         None,
-        False,
+        "passer",
         False,
     )
