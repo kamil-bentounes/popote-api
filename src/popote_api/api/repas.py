@@ -211,17 +211,7 @@ async def _note(
     server_now = instant.astimezone(UTC)
     if resultat["status"] != "ok":
         raise refus_de_la_base(refus, resultat, MealPatch, server_now, _parts_refusees(resultat))
-    noted = MealEntryNoted.model_validate(
-        {
-            "entry": resultat["entry"],
-            "lines": resultat["lines"],
-            "release_offer": resultat["release_offer"],
-            "lost_meals": resultat["lost_meals"],
-            "replacement_offers": resultat["replacement_offers"],
-            "pantry": resultat["pantry"],
-            "patch": resultat["today"] | {"server_now": server_now, "outcome": resultat["outcome"]},
-        }
-    )
+    noted = MealEntryNoted.from_result(resultat, server_now)
     if resultat["replay"] or noted.entry is None:
         response.status_code = 200
     else:

@@ -50,8 +50,11 @@ def letters() -> str:
 
 
 @pytest.fixture
-def balance_alerts(fabrique: Fabrique) -> Iterator[None]:
-    """Les alertes du solde sont uniques pour l'instance : le test part sans, et les efface."""
+def balance_alerts(fabrique: Fabrique, settings: Settings) -> Iterator[None]:
+    """Les alertes du solde sont uniques pour l'instance : le test part sans, et les efface. Il les efface
+    sous le verrou des réglages, qu'il tient jusqu'après le ménage : sinon le test suivant poserait son solde
+    pendant que les alertes du précédent sont encore ouvertes."""
+    del settings
     fabrique.admin.execute("delete from public.ia_alerte where type = any(%s)", (list(BALANCE),))
     yield
     fabrique.admin.execute("delete from public.ia_alerte where type = any(%s)", (list(BALANCE),))
@@ -230,6 +233,7 @@ async def calls(base: Base, task: str, count: int, cost: int, target: int = 100)
         )
 
 
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
 async def test_vingt_appels_au_dela_de_1_3_fois_le_vise_ouvrent_l_alerte_de_cout(
     base: Base, fabrique: Fabrique, task: str
 ) -> None:
@@ -243,6 +247,7 @@ async def test_vingt_appels_au_dela_de_1_3_fois_le_vise_ouvrent_l_alerte_de_cout
     assert ("cout_hors_cible", None, task) in open_alerts(fabrique)
 
 
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
 async def test_un_cout_moyen_de_1_3_fois_le_vise_n_ouvre_rien(
     base: Base, fabrique: Fabrique, task: str
 ) -> None:
@@ -253,6 +258,7 @@ async def test_un_cout_moyen_de_1_3_fois_le_vise_n_ouvre_rien(
     assert ("cout_hors_cible", None, task) not in open_alerts(fabrique)
 
 
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
 async def test_le_cout_revenu_sous_le_seuil_resout_l_alerte(
     base: Base, fabrique: Fabrique, task: str
 ) -> None:

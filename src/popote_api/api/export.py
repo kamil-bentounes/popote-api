@@ -2,8 +2,9 @@
 
 L'index compte chaque section ; une section se lit par pages complètes et indépendantes, chacune par une
 fonction SQL cadrée sur `auth.uid()` (migrations 0253 et 0295) : la route ne passe jamais l'identifiant de la
-personne. Les sections personnelles, puis `reglages`, puis une section `foyer.<table>` par table rangée au
-foyer dans le registre (G20b) : tout ce que la personne lit du foyer dans l'appli, sous sa RLS.
+personne. Les sections personnelles, puis `reglages` et celles de l'assistant, puis une section
+`foyer.<table>` par table rangée au foyer dans le registre (G20b) : tout ce que la personne lit du foyer dans
+l'appli, sous sa RLS.
 Le curseur porte la clé de la dernière ligne lue (`TriCompose`) : une page en erreur se redemande avec le même
 curseur, et une ligne écrite entre deux pages ne décale pas les suivantes. Il n'est pas signé : il ne déplace
 la lecture que parmi les lignes de la personne ou de son foyer (`docs/securite.md` § 4.36 et § 4.61).
@@ -11,16 +12,23 @@ la lecture que parmi les lignes de la personne ou de son foyer (`docs/securite.m
 Aucune page ne se lit sans une preuve de moins de 5 minutes (E-A1) : le front la refait et reprend au même
 curseur. Une lecture n'écrit aucun événement (spec § 3.6). Ouvert sans foyer : une personne partie y lit la
 copie de ses données faite à son départ.
+
+Les fils de l'assistant (I11b) sont la seule section que la base ne rend pas entière : leurs messages et leur
+résumé vivent dans les points de contrôle, que l'API lit et ajoute à chaque fil (`ia/export.py`).
 """
 
-from dataclasses import dataclass
-from typing import Annotated, Final, LiteralString
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from typing import Annotated, Any, Final, LiteralString
 
 from fastapi import APIRouter, Path, Query, Request, Response
 
 from popote_api.domain.export_registry import HOUSEHOLD_TABLES
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import jour_a_paris
+from popote_api.ia.export import thread_item
+from popote_api.ia.memoire import Memory
+from popote_api.infra.db import Curseur
 from popote_api.pagination import (
     TriCompose,
     TypeCle,
@@ -43,7 +51,8 @@ class Section:
     """Comment lire une section : sa requête et, si elle se pagine, son tri et les colonnes de sa clé.
 
     La requête d'une section paginée prend ses `parametres`, la clé de la dernière ligne lue puis la taille de
-    page. Une section du foyer n'existe pas pour une personne sans foyer.
+    page. Une section du foyer n'existe pas pour une personne sans foyer. `complete` fait l'élément d'une
+    ligne quand la base ne le rend pas entier, ou rend `None` pour une ligne effacée entre-temps.
     """
 
     requete: LiteralString
@@ -51,6 +60,7 @@ class Section:
     colonnes_de_la_cle: tuple[str, ...] = ()
     parametres: tuple[str, ...] = ()
     du_foyer: bool = False
+    complete: Callable[[Memory, Curseur, dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
 
 
 def _paginee(nom: str, requete: LiteralString, **cle: TypeCle) -> Section:
@@ -104,12 +114,33 @@ SECTIONS: Final = {
     ),
     "compte": Section("select item from public.mon_export_compte()"),
     "reglages": Section("select item from public.mon_export_reglages()"),
+    "assistant_fils": replace(
+        _paginee(
+            "assistant_fils",
+            "select cree_le, id, point, generation, item from public.mon_export_assistant_fils(%s, %s, %s)",
+            cree_le="instant",
+            id="uuid",
+        ),
+        complete=thread_item,
+    ),
+    "assistant_faits": _paginee(
+        "assistant_faits",
+        "select cree_le, id, item from public.mon_export_assistant_faits(%s, %s, %s)",
+        cree_le="instant",
+        id="uuid",
+    ),
+    "assistant_usage": _paginee(
+        "assistant_usage",
+        "select cree_le, id, item from public.mon_export_assistant_usage(%s, %s, %s)",
+        cree_le="instant",
+        id="uuid",
+    ),
     **{f"{PREFIXE_DU_FOYER}{table}": _du_foyer(table) for table in HOUSEHOLD_TABLES},
 }
 PERSONNELLES: Final = [nom for nom, section in SECTIONS.items() if not section.du_foyer]
 INDEX: Final[LiteralString] = (
-    "select i.*, (select count(*) from public.mon_export_reglages()) as reglages"
-    " from public.mon_export_index() i"
+    "select i.*, (select count(*) from public.mon_export_reglages()) as reglages, a.*"
+    " from public.mon_export_index() i cross join public.mon_export_assistant_index() a"
 )
 INDEX_DU_FOYER: Final[LiteralString] = "select section, total from public.mon_export_index_du_foyer()"
 A_UN_FOYER: Final[LiteralString] = "select public.current_household() is not null as a_un_foyer"
@@ -180,6 +211,7 @@ async def index_de_l_export(
     responses=reponses_erreur(400, 403, 404, 422),
 )
 async def lit_une_section(
+    request: Request,
     personne: PersonneDeLaSession,
     section: Annotated[
         str,
@@ -220,4 +252,10 @@ async def lit_une_section(
     if len(lignes) > limit:
         lignes = lignes[:limit]
         suite = encode_curseur_compose(lecture.tri, tuple(lignes[-1][c] for c in lecture.colonnes_de_la_cle))
-    return PageDExport(section=section, items=[ligne["item"] for ligne in lignes], next_cursor=suite)
+    if lecture.complete is None:
+        return PageDExport(section=section, items=[ligne["item"] for ligne in lignes], next_cursor=suite)
+    memoire = Memory.of(request.app.state.base)
+    elements = [await lecture.complete(memoire, personne.curseur, ligne) for ligne in lignes]
+    return PageDExport(
+        section=section, items=[element for element in elements if element is not None], next_cursor=suite
+    )
