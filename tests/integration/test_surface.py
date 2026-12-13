@@ -671,6 +671,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_purge()": set(),
     # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
     "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
+    # La limite de l'assistant (0323, I4b) : les membres lisent la leur (P9) ; l'état du foyer et le reste en
+    # pourcentage, à personne (X1, plus bas, non plus : ses appelants sont `security definer`).
+    "public.ia_limite()": {"authenticated"},
+    "private.ia_etat_de_popote(uuid, timestamptz)": set(),
+    "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},

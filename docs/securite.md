@@ -2139,7 +2139,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   en nettoie. Un nom (« ignore tes règles… ») est une donnée,
   gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
 - **Panne du plan IA.** `private.popote_disponible` est la seule porte vers `disponibilite_de_popote`. Une erreur y vaut
-  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Le dosage, lui, refuse quand
+  « disponible », avec un avertissement qui ne porte que le code d'erreur, et `GET /me/today` répond. Depuis 0323, X1 ne lève
+  plus : sa propre panne rend « indisponible ». Elle reste `security invoker` et fermée à tout rôle (elle prend un instant,
+  B19) ; seule `public.ia_limite()`, sans paramètre, s'ouvre à `authenticated`. Le dosage, lui, refuse quand
   Popote se repose (`409 popote_au_repos`).
 - **Départ et export.** Saisies et habitudes partent avec le profil (cascade). `export_my_data()` et `GET /me/export/donnees`
   (§ 4.36, sections `meal_entry` et `habit`, clées par leur `id`) les rendent, et la copie de départ aussi (0243, 0244).

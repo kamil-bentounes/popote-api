@@ -76,10 +76,11 @@ _LIGATURES: Final = str.maketrans({"œ": "oe", "Œ": "OE", "æ": "ae", "Æ": "AE
 def fold(text: str) -> str:
     """Minuscules, sans accent ni ponctuation, un espace entre deux mots : « Emmène-moi ! » donne
     « emmene moi »."""
-    plain = (
-        unicodedata.normalize("NFKD", text.translate(_LIGATURES)).encode("ascii", "ignore").decode("ascii")
-    )
-    return " ".join("".join(char if char.isalnum() else " " for char in plain.lower()).split())
+    decomposed = unicodedata.normalize("NFKD", text.translate(_LIGATURES)).lower()
+    # La ponctuation devient un espace avant que l'ASCII ne retire ce qu'il ignore : avec l'apostrophe
+    # typographique (U+2019), « j'ai » donne « j ai » comme avec l'apostrophe droite.
+    spaced = "".join(char if char.isalnum() or unicodedata.combining(char) else " " for char in decomposed)
+    return " ".join(spaced.encode("ascii", "ignore").decode("ascii").split())
 
 
 def _core(text: str) -> str:
@@ -179,6 +180,7 @@ class Screen(_Closed):
     open_without_household: bool = False
     owner_only: bool = False
     available: bool = True
+    sensitive: bool = False
 
     @model_validator(mode="after")
     def _segments_are_params(self) -> Self:

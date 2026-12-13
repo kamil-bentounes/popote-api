@@ -64,6 +64,8 @@ asyncio_default_fixture_loop_scope = "function"
 strict_markers = true
 strict_xfail = true
 strict_config = true
+# Le filtre que pose `ia/graphes/parent.py` à l'import : pytest repose les siens avant chaque test.
+filterwarnings = ["ignore:`durability` has no effect when no checkpointer is present:UserWarning"]
 markers = [
   "integration: demande la base Supabase locale",
   "oasdiff: demande le binaire oasdiff (variable OASDIFF) ; tourne dans le job contrat de la CI",

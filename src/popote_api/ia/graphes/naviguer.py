@@ -31,7 +31,7 @@ from popote_api.ia.routeur import Request, Served, Structurer
 CONFIDENCE_FLOOR: Final = 0.6
 QUESTION: Final = "Tu veux aller où ?"
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "naviguer" / "choisir.v1.md"
-_WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
+WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -113,7 +113,7 @@ def _system(prompt: Template, catalogue: Catalogue, viewer: Viewer, today: date)
             line += " Paramètres : " + ", ".join(map(_describe, screen.model_params)) + "."
         lines.append(line)
     return prompt.substitute(
-        today=f"{_WEEKDAYS[today.weekday()]} {today.isoformat()}", screens="\n".join(lines)
+        today=f"{WEEKDAYS[today.weekday()]} {today.isoformat()}", screens="\n".join(lines)
     )
 
 
@@ -195,4 +195,5 @@ def build_navigate_graph(
     graph.add_conditional_edges("resolve", after_resolve)
     graph.add_edge("choose", "validate")
     graph.add_edge("validate", END)
-    return graph.compile(name="naviguer")
+    # Sans interruption, rien à reprendre : appelé depuis le graphe parent, il hériterait sinon de son saver.
+    return graph.compile(checkpointer=False, name="naviguer")

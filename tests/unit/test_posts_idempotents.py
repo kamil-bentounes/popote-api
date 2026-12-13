@@ -30,6 +30,8 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/me/bug-reports/{id}/image": "image d'un signalement : 2 Mio qu'on ne garde pas deux fois ;"
     " l'empreinte des octets reçus fait l'idempotence",
     "/api/v1/budget/bank-authorizations/returns": "retour de banque : public ; la demande rejoue son issue",
+    "/api/v1/threads/{id}/messages": "tour de l'assistant : un flux, sans corps connu d'avance ; le `turn_id`"
+    " le rend idempotent en base (`ia_tour`)",
     "/api/v1/budget/bank-readings": "« Actualiser » : l'`id` du client rejoue sa lecture ; garder la réponse"
     " tiendrait la transaction de la session pendant l'appel à la banque",
 }
