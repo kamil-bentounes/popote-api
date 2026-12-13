@@ -476,7 +476,16 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   une fois ramenées à 100 g comme la base les ramène (au dixième, la moitié vers le haut), pour que chaque refus soit un `422`
   qui pointe son champ. `public.apprend_un_aliment` (0240) : `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris au
   même contenu (l'existant) ; `409 aliment_existe` qui porte l'existant (`food`) ; `409 identifiant_deja_utilise`, le même
-  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui.
+  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui. La liste rend aussi
+  `version` et `eligible_as_supplement` (protéines au-dessus de 0).
+- **« Nos produits » : corriger et retirer** (Foyer et réglages G8b, `api/aliments.py`) : `PATCH /api/v1/foods/{id}` (merge-patch,
+  `Idempotency-Key` et `If-Match: "v<version>"`), corps `{name?, kcal?, protein_g?, unit?, unit_g?}` pour 100 g : rien ne
+  s'efface (`null` : `422`), `unit` et `unit_g` vont ensemble, le gramme pèse 1 g ; `200` et le produit à jour, `ETag` de sa
+  version. `DELETE /api/v1/foods/{id}` (`If-Match`, sans clé : un rejeu trouve `404`) : `204`. Refus : `404 produit_introuvable`
+  (inconnu ou d'un autre foyer : le même corps) ; `409 aliment_existe` (nom pris) ; `409 produit_complement` (« C'est ton
+  complément. Choisis-en un autre d'abord. ») ; `422 complement_sans_proteines` ; `412` avec `current` et l'`ETag` courant ;
+  `428`. Les glucides, lipides et fibres ne se corrigent pas : « Nos produits » ne les montre pas ; leur somme avec les protéines
+  reste gardée par la contrainte de 0124 (`422 donnees_invalides`, sans pointeur).
 - **Les habitudes de la personne** (parcours « Aujourd'hui » A10, `api/habitudes.py`) : `GET /api/v1/me/habits?limit&cursor`,
   liste paginée (§ 3.4), la plus récemment reprise (ou enregistrée) d'abord ; l'autre membre du foyer n'en lit aucune. Une ligne
   `{food_id, name, unit, step, usual_quantity, available}` est l'instantané de l'enregistrement (`unit` `g` au pas de 5, ou
