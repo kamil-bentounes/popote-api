@@ -12,6 +12,7 @@ from hypothesis import strategies as st
 
 from popote_api.domain import menu as menu_module
 from popote_api.domain.allergens import Allergen, AllergenContent, Ingredient
+from popote_api.domain.dish_type import DishType
 from popote_api.domain.menu import (
     SERVING_SIZES,
     Candidate,
@@ -36,6 +37,8 @@ CONTEXT = MenuContext(
     energy_target=None,
     allergies=None,
     appliances=None,
+    excluded_dish_types=frozenset(),
+    excluded_foods=frozenset(),
 )
 LONG_AGO = date(2026, 1, 1)
 SPINACH = UUID(int=1001)
@@ -47,6 +50,7 @@ def recipe(number: int, **changes: object) -> Candidate:
     """Une recette quelconque, déjà cuisinée il y a longtemps : seul ce que le cas change la distingue."""
     base = Candidate(
         recipe_id=UUID(int=number),
+        dish_type=DishType.OTHER,
         servings=4,
         never_again=False,
         plannable=True,
@@ -98,6 +102,17 @@ class TestExcluded:
     def test_a_recipe_that_cannot_be_offered_never_is(self, changes: dict[str, object]) -> None:
         context = replace(CONTEXT, allergies=frozenset({Allergen.PEANUT}), appliances=frozenset({"oven"}))
         assert first_choices([recipe(1, **changes), recipe(2)], context) == [2]
+
+    def test_a_recipe_of_an_excluded_dish_type_never_is_offered(self) -> None:
+        context = replace(CONTEXT, excluded_dish_types=frozenset({DishType.SOUP, DishType.PIE}))
+        candidates = [recipe(1, dish_type=DishType.SOUP), recipe(2, dish_type=DishType.SALAD), recipe(3)]
+        assert first_choices(candidates, context) == [2, 3]
+
+    def test_a_recipe_with_an_excluded_food_never_is_offered(self) -> None:
+        context = replace(CONTEXT, excluded_foods=frozenset({SPINACH}))
+        with_spinach = (Ingredient(RICE, None), Ingredient(SPINACH, None))
+        candidates = [recipe(1, ingredients=with_spinach), recipe(2, ingredients=(Ingredient(RICE, None),))]
+        assert first_choices(candidates, context) == [2]
 
     def test_without_known_allergies_nothing_is_filtered(self) -> None:
         unknown = recipe(1, ingredients=(Ingredient(None, None), allergic_to(Allergen.PEANUT)))

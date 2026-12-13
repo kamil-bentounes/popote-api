@@ -16,7 +16,8 @@
 --  - la vue `nutrition_target_courante` (ancienne appli) ne rend plus une ligne qui n'a pas encore pris effet.
 -- Les deux fonctions publiques sont `security definer`, comme `aujourdhui_etat` (0233) : `private` reste fermé aux
 -- clients ; elles se bornent à `auth.uid()` et à son foyer. `goal_change` n'a aucun droit : seule
--- `regle_mes_objectifs` l'écrit et le lit. Elle part avec le compte, même quand Auth est en panne (0290).
+-- `regle_mes_objectifs` l'écrit ; les deux exports de la personne la rendent. Elle part avec le compte, même quand
+-- Auth est en panne (0290).
 --
 -- COMPATIBLE avec l'appli en ligne : l'ancienne appli n'écrit que des lignes datées de `now()`, qui valent tout de
 -- suite pour la vue comme pour `objectif_de` ; la journée garde sa forme.
@@ -27,6 +28,8 @@
 --   redéfinir `private.journee_de(uuid, date)` avec le corps de 0231 ;
 --   drop function public.mes_objectifs(), public.regle_mes_objectifs(uuid, integer, integer, date),
 --     private.objectif_de(uuid, date), private.jour_d_effet(timestamptz, boolean), private.bornes_des_objectifs();
+--   retirer la clé 'goal_changes' de `export_my_data`, la section 'goal_change' de `private.export_de_la_personne`
+--     et son cas de `private.cle_d_export` (redéfinir les trois sans) ;
 --   delete from private.efface_registre where tab = 'public.goal_change'::regclass; drop table public.goal_change;
 --   (les lignes de `nutrition_target` datées de minuit restent : elles sont lisibles par l'ancienne appli).
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -119,11 +122,69 @@ create table public.goal_change (
 create index goal_change_person on public.goal_change (person_id, effective_on);
 create index goal_change_replaced_by on public.goal_change (replaced_by);
 comment on table public.goal_change is
-  'Les changements d''objectif acceptés, par identifiant d''appui. Écrite et lue par regle_mes_objectifs seule.';
+  'Les changements d''objectif acceptés, par identifiant d''appui. Écrite par regle_mes_objectifs seule, rendue par'
+  ' les exports de la personne.';
 alter table public.goal_change enable row level security;
 alter table public.goal_change force row level security;
 revoke all on table public.goal_change from public, anon, authenticated, service_role, popote_api, popote_internal;
 select private.inscrit_a_efface('public.goal_change', 'person_id');
+
+-- Ses changements d'objectif sont ce qu'elle a écrit : ils sont dans ses deux exports (`export_my_data`, `security
+-- definer`, et la copie du départ), clés par l'identifiant de l'appui.
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('public.export_my_data()'::regprocedure);
+  v_fin constant text := E'  )\n$function$';
+  v_ajout constant text := $ajout$    ,
+    'goal_changes', (select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'effective_on', g.effective_on,
+                              'energy_kcal', g.energy_kcal, 'protein_g', g.protein_g, 'replaced_by', g.replaced_by,
+                              'created_at', g.created_at) order by g.created_at, g.id), '[]'::jsonb)
+                            from public.goal_change g where g.person_id = auth.uid())
+$ajout$;
+begin
+  if v_corps not like '%goal_changes%' then
+    v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
+    if v_corps not like '%goal_changes%' then
+      raise exception 'export_my_data : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
+
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('private.export_de_la_personne(uuid)'::regprocedure);
+  v_fin constant text := E'\n  )\n  select l.section, l.seq, l.payload from lignes l order by l.section, l.seq;';
+  v_ajout constant text := $ajout$
+    union all
+    select 'goal_change', row_number() over (order by g.created_at, g.id),
+           jsonb_build_object('id', g.id, 'effective_on', g.effective_on, 'energy_kcal', g.energy_kcal,
+                              'protein_g', g.protein_g, 'replaced_by', g.replaced_by, 'created_at', g.created_at)
+      from public.goal_change g where g.person_id = p_person$ajout$;
+begin
+  if v_corps not like '%''goal_change''%' then
+    v_corps := replace(v_corps, v_fin, v_ajout || v_fin);
+    if v_corps not like '%''goal_change''%' then
+      raise exception 'export_de_la_personne : la fin de la définition n''a pas été reconnue';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
+
+do $migration$
+declare
+  v_corps text := pg_get_functiondef('private.cle_d_export(text, jsonb)'::regprocedure);
+  v_avant constant text := E'    when ''rappel_reglage'' then';
+  v_ajout constant text := E'    when ''goal_change'' then p_payload ->> ''id''\n';
+begin
+  if v_corps not like '%''goal_change''%' then
+    v_corps := replace(v_corps, v_avant, v_ajout || v_avant);
+    if v_corps not like '%''goal_change''%' then
+      raise exception 'cle_d_export : le cas des rappels n''a pas été reconnu';
+    end if;
+    execute v_corps;
+  end if;
+end $migration$;
 
 -- ── 6. Régler ses objectifs ─────────────────────────────────────────────────────────────────────────────────
 create function public.regle_mes_objectifs(p_id uuid, p_energy int, p_protein int, p_effective_on date)
