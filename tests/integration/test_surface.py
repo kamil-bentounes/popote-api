@@ -918,6 +918,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
     "private.cuisiner_purge_la_cuisine()": set(),
+    # Le ticket lu (0352, C8c) : la purge nocturne des brouillons échus, à personne.
+    "private.cuisiner_purge_les_tickets_lus()": set(),
     "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
     "private.cuisiner_rend_un_quota(uuid, text, date)": {"popote_api"},
     "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
