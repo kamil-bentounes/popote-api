@@ -248,6 +248,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     " l'exportera",
     ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui (I11b)",
     (
+        "ia_fait",
+        "person_id",
+    ): "fait que l'assistant garde de la personne, effacé avec le profil ; la section `assistant_faits`"
+    " (I11b) l'exportera",
+    (
         "ia_bloc",
         "person_id",
     ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui (I11b)",
