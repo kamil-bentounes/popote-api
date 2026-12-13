@@ -2287,6 +2287,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   pour toute absence de ligne, sans dire laquelle des quatre raisons vaut ; aucune route ne sert une autre méthode sur
   ce chemin (un test énumère les routes des objectifs : rien que des `GET`). L'aperçu (`/me/goals/preview`) n'ouvre
   aucune requête après la vérification du foyer : il ne lit ni n'écrit d'objectif.
+- **Le bilan, de soi ou de l'autre membre (0455, plan « Semaine et Frigo » W9)** : `public.bilan_jours(p_person, p_period)`
+  (`security definer`, `authenticated` seul) ne rend rien sans foyer, ni pour une personne qui n'est ni `auth.uid()` ni
+  `private.est_l_autre_membre` : un étranger et un inconnu rendent le même `404 introuvable`. La garde passe avant tout
+  calcul ; `private.serie_calculee`, la série sans garde, est fermée à tous comme `journee_calculee`. Le foyer lu est
+  toujours `current_household()`, jamais celui de la personne demandée : les jours d'un ancien foyer ne comptent pas.
 - **Le changement (G3b, `POST /me/goal-changes`)** : les bornes se vérifient avant tout appel à la base (`422`, ni
   verrou ni ligne d'idempotence : la même clé sert à l'envoi corrigé) ; la date d'effet ne vient jamais du corps,
   la base la calcule et la compare au jour vu (`409 date_d_effet_changee`). L'état rendu dans `patch` ou dans

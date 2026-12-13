@@ -801,6 +801,8 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **Popote dans le Budget** (0226, voie Cœur C12) : les outils de Popote n'appellent que des fonctions `security definer` à `authenticated` seul, sans identifiant de personne ni de foyer en paramètre (`auth.uid()` et `current_household()` bornent tout). Sept lectures `stable` qui n'écrivent rien : `budget_lit_etat()` (B1 sans ouvrir le mois), `budget_lit_postes(mois)`, `budget_lit_operations(mois, poste, limite)`, `budget_lit_virements()`, `budget_lit_avances()`, `budget_lit_charges()`, `budget_lit_perso(place, mois, limite)` (50 lignes au plus ; le libellé passe par `private.budget_libelle_pour_popote`). Trois surcharges à `p_bloc` (`budget_etiquette_une_operation`, `budget_corrige_une_operation_perso`, `budget_propose_un_reste`) retiennent le bloc dans `last_block_id` (`budget_operation`, `budget_leftover`) : un bloc validé deux fois n'agit qu'une fois.
 
+**Le classement par un modèle** (0444, voie Cœur C6b) : `budget_operation.model_asked_at` marque un motif déjà demandé (il ne repart jamais). `public.budget_a_classer_par_le_modele(limite)` rend, par foyer dont le joint est branché, la personne qui l'a branché, les prénoms du foyer, la liste fermée des postes et charges fixes communs et un libellé par motif « À toi de dire » sans règle ni question (débits du joint seulement). `public.budget_range_les_reponses_du_modele(foyer, réponses, now)` prend le verrou du foyer, marque les motifs, pose une règle `source = 'model'` par charge retenue encore commune et sans règle du motif, puis range ; une opération rangée par une règle `model` est `estimated`. Les deux sont `security definer`, à `service_role` seul (`security/classement_modele.py`).
+
 ## Les notifications push (migrations 0179 et suivantes)
 
 **Les abonnements** (0179, plan push N1a) : `push_subscription` range un appareil par session : l'adresse du service de push, ses deux clés (`p256dh`, `auth`) et l'empreinte de l'adresse (`endpoint_sha256`, unique). Ce sont des secrets de la personne : aucun droit de table pour aucun rôle, RLS forcée, seules les fonctions les lisent. `unique (session_id)` : une session n'a qu'un abonnement, l'écran sait donc ce qu'est « cet appareil ». Le déclencheur `login_session_ferme` les retire dès qu'une session reçoit `revoked_at` (tous les chemins de fermeture le posent) ; la suppression du compte ou de la session les emporte en cascade. `public.enregistre_mon_abonnement_push(p_endpoint, p_p256dh, p_auth, p_session)` rend `cree`, `conflit` (l'adresse est celle d'une autre personne avec d'autres clés : rien n'est supprimé), `limite` (cinq abonnements par personne) ou `session_inconnue` ; la même adresse du même appareil se remet à jour (même identifiant), l'adresse d'une autre personne avec le même triplet change de main. Les verrous (adresse, puis personnes dans l'ordre des UUID) évitent doublons et interblocages. `public.mes_abonnements_push(p_limit, p_after_created, p_after_id)` liste les miens en pages à curseur ; `public.retire_mon_abonnement_push(p_id)` rend vrai pour le mien seulement. Les trois fonctions sont à `authenticated` seul. Deux règles pour la suite : l'adresse est validée contre la liste des services de push avant d'arriver ici (N2a) et l'envoi (N4b) ne suit aucune redirection ni adresse privée ; une session échue n'a pas de `revoked_at`, donc l'envoi (N3b) ne retient que les abonnements de sessions non révoquées et non échues.
@@ -1041,7 +1043,7 @@ Trois lectures dans `private`, que seul leur propriétaire exécute (la composit
 | Fonction | Ce qu'elle rend |
 |---|---|
 | `journee_de(p_person, p_day)` | La règle R10 de l'ancienne appli à l'identique : sur les cases de la personne, la barquette si la case est `mange`, plus les extras notés (`planifie` faux) ou ceux d'une case `mange`. `energy` et `protein` arrondis une seule fois (demi vers le haut), les sommes exactes, et l'objectif courant de la personne (`goals_set` faux et objectifs nuls sans objectif). Une journée vide vaut 0. |
-| `serie_de(p_person, p_day)` | `days` : les jours d'affilée où la personne a au moins une case `mange`, jusqu'à aujourd'hui, ou jusqu'à hier si aujourd'hui n'en a pas encore ; lecture bornée à 366 jours. `counts_today` : aujourd'hui en fait partie. |
+| `serie_de(p_person, p_day)` | `days` : les jours d'affilée où la personne a au moins une case notée, jusqu'à aujourd'hui, ou jusqu'à hier si aujourd'hui n'en a pas encore ; lecture bornée à 366 jours. `counts_today` : aujourd'hui en fait partie. Une case notée est `mange`, ou `saute` (« rien ») depuis 0455 (A-9) ; une case prévue ne compte jamais. |
 | `moment_du_repas(p_day, p_meal)` | L'heure du repas à Paris (déjeuner 12 h, dîner 19 h), heure d'été comprise ; nul pour un autre repas. |
 
 `journee_de` et `serie_de` ne rendent **aucune ligne** pour une autre personne que `auth.uid()` ni sans personne connectée, et
@@ -1536,6 +1538,15 @@ de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour
 l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
 `private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).
 Retour arrière : en tête de la migration.
+
+**Le bilan (0455, plan « Semaine et Frigo » W9)** : `public.bilan_jours(p_person, p_period)` rend, pour moi ou pour
+l'autre membre, les jours de `last_7_days` ou `last_28_days` jusqu'à hier (Paris), du plus ancien au plus récent : `day`,
+`complete` (le déjeuner et le dîner `mange` ou `saute`, et le jour pas marqué), `marked`, `energy_kcal`, `protein_g` et
+`goal` (l'objectif valable ce jour-là, nul sans objectif) par `private.journee_calculee` ; puis `streak`, `discarded` (les
+parts du foyer passées à `jetee` dans la période : « Il y en a moins » et « Je l'ai mangée » suppriment la part et ne
+comptent pas) et `server_now`. Nul sans foyer ou pour une personne hors du foyer ; une autre période lève `22023`. La
+série se calcule dans `private.serie_calculee(p_person, p_household, p_day)`, sans garde, que `serie_de` appelle désormais
+avec sa garde. Retour arrière : en tête de la migration.
 
 ## Le nom du foyer et la couleur de chacun (migration 0303, Foyer et réglages G5)
 
