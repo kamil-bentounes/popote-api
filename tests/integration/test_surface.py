@@ -623,6 +623,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),
+    # 0458 : la purge horaire de la semaine, que seul le job appelle.
+    "private.purge_de_la_semaine(timestamptz, integer)": set(),
     "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
     "public.annule_un_geste(uuid)": {"authenticated"},
     # 0284 (Semaine et Frigo, W15b) : sortir et congeler des parts choisies.
@@ -651,6 +653,14 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_retient_une_recette(uuid, uuid, uuid, integer)": {"authenticated"},
     "public.cuisiner_regle_les_parts(uuid, integer, uuid, integer)": {"authenticated"},
     "public.cuisiner_retire_une_recette(uuid, integer, uuid)": {"authenticated"},
+    "public.cuisiner_lit_la_liste()": {"authenticated"},
+    "public.cuisiner_coche(text, jsonb, integer)": {"authenticated"},
+    "public.cuisiner_decoche(text, integer)": {"authenticated"},
+    "public.cuisiner_ajoute_un_article(uuid, text, jsonb)": {"authenticated"},
+    "public.cuisiner_change_le_rayon(text, text, integer)": {"authenticated"},
+    "public.cuisiner_retire_une_ligne(text, integer)": {"authenticated"},
+    "public.cuisiner_remet_a_chaque_fois(text, boolean, integer)": {"authenticated"},
+    "public.cuisiner_sort_du_placard(text, integer)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
@@ -801,6 +811,18 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_articles_a_prendre(uuid)": set(),
     "private.cuisiner_barquettes_a_ranger(uuid)": set(),
     "private.cuisiner_pause_les_oubliees(timestamp with time zone)": set(),
+    "private.cuisiner_garde_une_ligne()": set(),
+    "private.cuisiner_garde_la_session_d_une_barquette()": set(),
+    "private.cuisiner_besoins(uuid, jsonb)": set(),
+    "private.cuisiner_en_unite_de_liste(numeric, text)": set(),
+    "private.cuisiner_rayon(text, text, text)": set(),
+    "private.cuisiner_repartit(jsonb, jsonb, jsonb, jsonb, jsonb, jsonb)": set(),
+    "private.cuisiner_liste(uuid)": set(),
+    "private.cuisiner_estimation(uuid, jsonb)": set(),
+    "private.cuisiner_quantite_prise(jsonb)": set(),
+    "private.cuisiner_devine_l_article(text)": set(),
+    "private.cuisiner_cle_d_un_libelle(text)": set(),
+    "private.cuisiner_remet_les_habituelles(timestamp with time zone)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

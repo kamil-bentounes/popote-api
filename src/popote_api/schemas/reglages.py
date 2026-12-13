@@ -27,6 +27,18 @@ class GoalsCard(Sortie):
     pending: PendingGoals | None = Field(description="Le changement encore à venir ; nul sinon.")
 
 
+class SupplementCard(Sortie):
+    name: str = Field(description="Le nom du produit choisi comme complément.")
+
+
+class KitchenCard(Sortie):
+    """La carte « Cuisine »."""
+
+    state: Literal["set", "to_set"] = Field(description="`to_set` tant que la cuisine n'a jamais été réglée.")
+    appliances: list[str] = Field(description="Les codes des appareils du foyer, dans l'ordre du code.")
+    supplement: SupplementCard | None = Field(description="Le complément du foyer ; nul sans complément.")
+
+
 class HouseholdCard(Sortie):
     state: Literal["two", "alone"] = Field(description="`alone` tant qu'une place du foyer est libre.")
 
@@ -36,16 +48,6 @@ class NotificationsCard(Sortie):
         description="`this_device` si l'appareil de la session reçoit, `other_device` si un autre seulement."
     )
     devices_activated: int = Field(ge=0, description="Les appareils de la personne qui reçoivent.")
-
-
-class Supplement(Sortie):
-    name: str = Field(description="Le nom du produit choisi comme complément.")
-
-
-class KitchenCard(Sortie):
-    state: Literal["set", "to_set"] = Field(description="`to_set` tant que la cuisine n'a jamais été réglée.")
-    appliances: list[str] = Field(description="Les codes des appareils du foyer, dans l'ordre du code.")
-    supplement: Supplement | None = Field(description="Le complément du foyer ; nul sans complément.")
 
 
 class PopoteCard(Sortie):
@@ -77,6 +79,7 @@ class SettingsCards(Sortie):
 
     # Une carte que l'écriture ne change pas est absente du JSON, jamais `null`.
     goals: GoalsCard | SkipJsonSchema[None] = Field(default=None, exclude_if=_unchanged)
+    kitchen: KitchenCard | SkipJsonSchema[None] = Field(default=None, exclude_if=_unchanged)
     household: HouseholdCard | SkipJsonSchema[None] = Field(default=None, exclude_if=_unchanged)
 
 
