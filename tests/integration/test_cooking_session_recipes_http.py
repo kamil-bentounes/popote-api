@@ -39,9 +39,14 @@ def _session(fabrique: Fabrique, household: UUID, *, state: str = "menu") -> UUI
         (session, household),
     )
     path = {"menu": [], "cooking": ["ready", "cooking"]}[state]
-    for step in path:
-        fabrique.admin.execute("update public.cook_session set state = %s where id = %s", (step, session))
+    _move(fabrique, session, *path)
     return session
+
+
+def _move(fabrique: Fabrique, session: UUID, *states: str) -> None:
+    """Fait suivre à la session ces états, un à un : la machine à états refuse les sauts."""
+    for state in states:
+        fabrique.admin.execute("update public.cook_session set state = %s where id = %s", (state, session))
 
 
 def _recipe(fabrique: Fabrique, household: UUID, *, servings: int | None = 4) -> UUID:
@@ -65,6 +70,16 @@ def _version(fabrique: Fabrique, session: UUID) -> int:
 def _epoch(fabrique: Fabrique, session: UUID) -> int:
     """Avance à chaque changement d'une entrée du plan : le plan d'avant est oublié."""
     return int(_row(fabrique, "select inputs_epoch from public.cook_session where id = %s", session)[0])
+
+
+def _step(fabrique: Fabrique, session: UUID, recipe: UUID, *, state: str) -> None:
+    """Une étape du plan lancé, `done` ou `todo`, pour une seule recette."""
+    fabrique.admin.execute(
+        "insert into public.cook_step_state (session_id, step_id, recipe_ids, origin_step_ids, rank, text,"
+        " nature, duration_min, state, done_at)"
+        " values (%s, %s, %s, '{o1}', 1, 'Couper', 'hands', 5, %s, case when %s = 'done' then now() end)",
+        (session, f"step-{recipe}", [recipe], state, state),
+    )
 
 
 def _key() -> dict[str, str]:
@@ -481,21 +496,57 @@ class TestDrop:
         assert stale.status_code == 412
         assert stale.headers["ETag"] == f'"v{version}"'
 
-    async def test_refuses_once_cooking_has_started(
+    async def test_drops_a_recipe_whose_steps_are_not_started_while_cooking(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        household = fabrique.foyer()
+        me = fabrique.personne(household).id
+        session, dropped, kept = (
+            _session(fabrique, household),
+            _recipe(fabrique, household),
+            _recipe(fabrique, household),
+        )
+        _retain(fabrique, session, dropped, position=1)
+        _retain(fabrique, session, kept, position=2)
+        _move(fabrique, session, "ready", "cooking")
+        _step(fabrique, session, dropped, state="todo")
+        _step(fabrique, session, kept, state="todo")
+        response = await self._delete(
+            application, fabrique, me, session, dropped, version=_version(fabrique, session)
+        )
+        assert response.status_code == 200
+        assert response.json()["state"] == "cooking"
+        assert list(_servings(response)) == [str(kept)]
+
+    async def test_refuses_a_recipe_whose_step_is_done(
         self, application: httpx.AsyncClient, fabrique: Fabrique
     ) -> None:
         household = fabrique.foyer()
         me = fabrique.personne(household).id
         session, recipe = _session(fabrique, household), _recipe(fabrique, household)
         _retain(fabrique, session, recipe)
-        fabrique.admin.execute("update public.cook_session set state = 'ready' where id = %s", (session,))
-        fabrique.admin.execute("update public.cook_session set state = 'cooking' where id = %s", (session,))
+        _move(fabrique, session, "ready", "cooking")
+        _step(fabrique, session, recipe, state="done")
+        version = _version(fabrique, session)
+        response = await self._delete(application, fabrique, me, session, recipe, version=version)
+        assert response.status_code == 409
+        assert response.json()["code"] == "recette_commencee"
+        assert _version(fabrique, session) == version
+
+    async def test_refuses_while_the_cooking_is_paused(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        household = fabrique.foyer()
+        me = fabrique.personne(household).id
+        session, recipe = _session(fabrique, household), _recipe(fabrique, household)
+        _retain(fabrique, session, recipe)
+        _move(fabrique, session, "ready", "cooking", "paused")
         response = await self._delete(
             application, fabrique, me, session, recipe, version=_version(fabrique, session)
         )
         assert response.status_code == 409
         assert response.json()["code"] == "session_etat_incompatible"
-        assert response.json()["state"] == "cooking"
+        assert response.json()["state"] == "paused"
 
     async def test_a_session_of_another_household_is_not_found(
         self, application: httpx.AsyncClient, fabrique: Fabrique

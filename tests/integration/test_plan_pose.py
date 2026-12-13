@@ -77,7 +77,7 @@ def read_step(rank: int, **fields: object) -> dict[str, object]:
     """Une étape telle que la lecture la rend ; les champs non nommés sont vides."""
     empty: dict[str, object] = {"load_type": None, "minutes": None, "scale_rule": None, "appliance": None,
                                 "temperature": None, "chained": False, "depends_on": [], "food": None,
-                                "gesture": None, "cut": None}  # fmt: skip
+                                "gesture": None, "cut": None, "household_minutes": None}  # fmt: skip
     return {"rank": rank} | empty | fields
 
 

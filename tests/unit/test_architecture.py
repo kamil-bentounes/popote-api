@@ -97,6 +97,18 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",
+    # Un geste hors ligne prend l'heure de l'appui, qu'aucun rôle de personne ne peut donner : la fonction
+    # est réservée à `popote_api`, et la personne qu'on lui passe est celle de la session (S10b).
+    "api/kitchen.py",
+    # Les objectifs des membres ne vont qu'au calcul du dressage : leur lecture est réservée à `popote_api`
+    # (A22), dans une connexion courte ouverte pendant la transaction de la personne, qui ne l'attend pas.
+    "api/dressing.py",
+    # Ranger est réservé à `popote_api` (C7) : la personne vient de la session, les barquettes et les retraits
+    # du placard sont recalculés ici ; l'écriture, toute ou rien, a sa propre transaction et sa clé de rejeu.
+    "api/rangement.py",
+    # Arrêter la session débite le placard comme ranger (S12a2) : réservé à `popote_api`, la personne vient de
+    # la session, les recettes à débiter et leurs retraits sont recalculés ici et revérifiés sous verrou.
+    "api/kitchen_stop.py",
 }
 
 # Le pool des points de contrôle n'emprunte aucune identité : seule la mémoire de l'assistant le prend.

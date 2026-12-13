@@ -164,8 +164,10 @@ describe('une saisie', () => {
     const t = suivie(s2.query('insert into ticket_essai values (1500)'))
     await attends(800)
     expect(t.fini, 'la saisie du ticket n’a pas attendu la clôture').toBe(false)
+    // Le refus peut arriver avant la réponse du commit : l'attente est posée avant, sinon il est « non géré ».
+    const refus = expect(t.p).rejects.toThrow(/Octobre est clôturé/)
     await s1.query('commit')
-    await expect(t.p).rejects.toThrow(/Octobre est clôturé/)
+    await refus
     await s2.query('rollback')
   })
 })
