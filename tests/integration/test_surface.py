@@ -1104,6 +1104,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_signale_une_panne(uuid, text)": {"authenticated"},
     "private.cuisiner_rate(uuid, text, text, uuid, timestamp with time zone)": set(),
     "public.cuisiner_signale_un_rate(uuid, uuid, text, text)": {"authenticated"},
+    "public.cuisiner_signale_un_manque(uuid, uuid, text, uuid, text, uuid)": {"authenticated"},
     "public.cuisiner_geste_hors_ligne(uuid, uuid, uuid, text, text, uuid, timestamp with time zone)": {
         "popote_api"
     },
