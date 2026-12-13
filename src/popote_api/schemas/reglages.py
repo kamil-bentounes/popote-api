@@ -52,10 +52,18 @@ class NotificationsCard(Sortie):
 
 class PopoteCard(Sortie):
     state: Literal["ok", "warn", "full"] = Field(
-        description="`full` quand une limite de Popote est atteinte."
+        description=(
+            "`full` quand Popote ne répond plus ; sinon `warn` sous le seuil jaune de l'instance "
+            "(`warn_threshold` de `GET /me/popote-usage` ; jamais sans seuil), `ok`."
+        )
     )
     remaining_pct: int = Field(ge=0, le=100, description="Ce qui reste, le plus bas des deux fenêtres.")
-    blocking: Literal["day", "month", "global", "off"] | None = Field(description="La limite qui bloque.")
+    blocking: Literal["day", "month", "global", "off"] | None = Field(
+        description=(
+            "Ce qui fait taire Popote : une limite (`day`, `month`, `global`) ou l'assistant coupé (`off`) ; "
+            "nul quand rien ne bloque ou que la cause ne se nomme pas (solde, panne)."
+        )
+    )
 
 
 class HelpCard(Sortie):
@@ -115,7 +123,7 @@ class SettingsStateCards(Sortie):
     kitchen: KitchenCard | None = Field(description="Nulle sans foyer.")
     household: HouseholdCard | None = Field(description="Nulle sans foyer.")
     popote: PopoteCard | None = Field(
-        description="Nulle sans foyer, et tant que la limite de Popote n'existe pas."
+        description="Nulle sans foyer, ou quand le compte de Popote ne se lit pas (un plafond manquant)."
     )
     help: HelpCard = Field(description="Avec ou sans foyer.")
 
