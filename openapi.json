@@ -6286,6 +6286,46 @@
         "title": "HouseholdFood",
         "type": "object"
       },
+      "HouseholdKitchen": {
+        "properties": {
+          "appliances": {
+            "description": "Tout le catalogue, éteints compris, dans l'ordre du code.",
+            "items": {
+              "$ref": "#/components/schemas/Appliance"
+            },
+            "title": "Appliances",
+            "type": "array"
+          },
+          "configured": {
+            "description": "Le foyer a réglé sa cuisine au moins une fois.",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "supplement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Supplement"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "description": "Celle de `If-Match: \"v<version>\"` ; 0 tant que la cuisine n'est pas réglée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "configured",
+          "appliances",
+          "supplement"
+        ],
+        "title": "HouseholdKitchen",
+        "type": "object"
+      },
       "IndexDExport": {
         "description": "L'index de l'export : ce que le client va lire, section après section.",
         "properties": {
@@ -6671,6 +6711,37 @@
           "protein"
         ],
         "title": "Journey",
+        "type": "object"
+      },
+      "Kitchen": {
+        "properties": {
+          "highlight": {
+            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "new_session",
+              "suggest",
+              "in_progress"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_day": {
+            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
+            "format": "date",
+            "title": "Suggested Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "highlight",
+          "suggested_day"
+        ],
+        "title": "Kitchen",
         "type": "object"
       },
       "KitchenCard": {
@@ -14419,7 +14490,7 @@
             "type": "string"
           },
           "current": {
-            "$ref": "#/components/schemas/popote_api__schemas__cuisine__Kitchen"
+            "$ref": "#/components/schemas/HouseholdKitchen"
           },
           "detail": {
             "title": "Detail",
@@ -16312,7 +16383,7 @@
             "$ref": "#/components/schemas/Fridge"
           },
           "kitchen": {
-            "$ref": "#/components/schemas/popote_api__schemas__aujourdhui__Kitchen"
+            "$ref": "#/components/schemas/Kitchen"
           },
           "week": {
             "discriminator": {
@@ -16340,77 +16411,6 @@
           "kitchen"
         ],
         "title": "Worlds",
-        "type": "object"
-      },
-      "popote_api__schemas__aujourdhui__Kitchen": {
-        "properties": {
-          "highlight": {
-            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
-            "title": "Highlight",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "new_session",
-              "suggest",
-              "in_progress"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "suggested_day": {
-            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
-            "format": "date",
-            "title": "Suggested Day",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "highlight",
-          "suggested_day"
-        ],
-        "title": "Kitchen",
-        "type": "object"
-      },
-      "popote_api__schemas__cuisine__Kitchen": {
-        "properties": {
-          "appliances": {
-            "description": "Tout le catalogue, éteints compris, dans l'ordre du code.",
-            "items": {
-              "$ref": "#/components/schemas/Appliance"
-            },
-            "title": "Appliances",
-            "type": "array"
-          },
-          "configured": {
-            "description": "Le foyer a réglé sa cuisine au moins une fois.",
-            "title": "Configured",
-            "type": "boolean"
-          },
-          "supplement": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Supplement"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "version": {
-            "description": "Celle de `If-Match: \"v<version>\"` ; 0 tant que la cuisine n'est pas réglée.",
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "version",
-          "configured",
-          "appliances",
-          "supplement"
-        ],
-        "title": "Kitchen",
         "type": "object"
       },
       "popote_api__schemas__preferences__PreferenceChange": {
@@ -35568,7 +35568,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/popote_api__schemas__cuisine__Kitchen"
+                  "$ref": "#/components/schemas/HouseholdKitchen"
                 }
               }
             },

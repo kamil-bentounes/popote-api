@@ -21,7 +21,7 @@ from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_
 from popote_api.infra.db import Curseur
 from popote_api.schemas.cuisine import (
     ApplianceChange,
-    Kitchen,
+    HouseholdKitchen,
     StaleKitchen,
     SupplementChange,
     UpdatedKitchen,
@@ -57,17 +57,17 @@ WRITE_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
 Code = Annotated[str, Path(pattern=r"^[a-z0-9_-]{1,64}$", description="L'appareil, un code du catalogue.")]
 
 
-async def _kitchen(cursor: Curseur) -> Kitchen:
+async def _kitchen(cursor: Curseur) -> HouseholdKitchen:
     await cursor.execute(READ)
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     if row["kitchen"] is None:
         # Parti du foyer entre la garde de la route et cette lecture.
         raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
-    return Kitchen.model_validate(row["kitchen"])
+    return HouseholdKitchen.model_validate(row["kitchen"])
 
 
-def _card(kitchen: Kitchen) -> KitchenCard:
+def _card(kitchen: HouseholdKitchen) -> KitchenCard:
     return KitchenCard(
         state="set" if kitchen.configured else "to_set",
         appliances=[appliance.code for appliance in kitchen.appliances if appliance.owned],
@@ -118,7 +118,7 @@ async def _write(
         "(`configured: false`, version 0), le foyer a tout, à la capacité par défaut. "
         "L'`ETag` est la version."
     ),
-    response_model=Kitchen,
+    response_model=HouseholdKitchen,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={200: {"headers": ETAG}, 304: REPONSE_304, **reponses_erreur(400, 403, 412)},
 )

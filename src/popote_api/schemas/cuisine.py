@@ -25,7 +25,7 @@ class Supplement(Sortie):
     protein_100g: float
 
 
-class Kitchen(Sortie):
+class HouseholdKitchen(Sortie):
     version: int = Field(
         description='Celle de `If-Match: "v<version>"` ; 0 tant que la cuisine n\'est pas réglée.'
     )
@@ -36,14 +36,14 @@ class Kitchen(Sortie):
     supplement: Supplement | None
 
 
-class UpdatedKitchen(Kitchen):
+class UpdatedKitchen(HouseholdKitchen):
     patch: SettingsPatch
 
 
 class StaleKitchen(ProblemDetails, Sortie):
     """Le `412` d'une écriture : la cuisine à jour est dans `current`, sa version dans l'`ETag`."""
 
-    current: Kitchen
+    current: HouseholdKitchen
 
 
 class ApplianceChange(Entree):
