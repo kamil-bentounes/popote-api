@@ -232,6 +232,7 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.chore_resolution_portion": _UNDO,
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
+    "public.meal_entry_portion": _UNDO,
     "public.week_operation": NotExported(
         "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
     ),
