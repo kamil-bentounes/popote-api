@@ -1731,6 +1731,20 @@ avec sa garde. Retour arrière : en tête de la migration.
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
 
+## Appliquer un réglage validé (migration 0541, Foyer et réglages G21 ; I-A1, I-A2)
+
+Un bloc de l'assistant propose un réglage ; il ne s'écrit qu'à sa validation, par les fonctions des écrans. Tout est
+dans `private`, sans aucun droit : seule la validation du bloc (`security definer`, G22) les appelle.
+
+| Objet | Rôle |
+|---|---|
+| `private.reglage_applique` | `(op uuid pk, person_id → auth.users on delete cascade, action jsonb, applied_at)` : l'action appliquée, par identifiant de bloc. RLS forcée, aucun droit, inscrite au registre de l'effacement. |
+| `private.reglage_bien_forme(p_action)` | La liste fermée : `set_goals {energy_kcal, protein_g, effective_from}`, `set_notification_subject {subject ∈ fridge, week, budget, household ; enabled}`, `set_meals_to_fill {lunch, dinner}`, `set_color {color_slot}`, avec leurs clés exactes et leurs types. Aucune n'a de champ de personne. |
+| `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
+| `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
+
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.70.
+
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 
 Une fonction assemble l'écran des réglages ; chaque carte vient d'un fournisseur `private.carte_*`, remplaçable seul, qui

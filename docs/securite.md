@@ -2726,3 +2726,24 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   `tests/unit/test_recapitulatif_schema.py` (brouillon fermé, « connu » décidé par le serveur) ; `test_surface.py` (droits) ;
   `tests/unit/ia/test_ranger_une_phrase.py` (phrase encadrée, prénoms masqués puis rendus, aucun outil, borne d'un nom
   rendu, santé en D5, lecteur branché seulement avec une clé) ; `tests/unit/ia/test_jeu_ranger.py` (forme du jeu) ; `tests/unit/test_recapitulatif_statuts.py` (`429` et `Retry-After`, `503`, les prénoms du foyer au lecteur).
+
+### 4.70 Appliquer un réglage validé : la liste fermée (plan Foyer et réglages G21, migration 0541)
+
+- **Menace** : un bloc de réglage porte une action écrite d'après la parole de la personne, que le modèle a lue. Une
+  consigne glissée dans une recette ou un libellé, ou un modèle qui se trompe, pourrait viser l'autre membre, le
+  foyer (nom, appareils, départ) ou un réglage que la personne n'a pas vu ; un double appui écrirait deux fois.
+- **Parade** : `private.applique_un_reglage` n'écrit que quatre actions, chacune avec ses clés exactes et leurs types
+  (`private.reglage_bien_forme`) ; aucune n'a de champ de personne, et l'écriture passe par les fonctions des écrans,
+  qui lisent `auth.uid()` et gardent leurs bornes. Le reste rend `action_hors_liste`. `de`, ce que la personne a vu,
+  est la précondition : un réglage changé depuis (ou un jour d'effet déplacé par minuit) rend `reglage_change` sans
+  rien écrire. L'identifiant du bloc est pris dans `private.reglage_applique` sous le verrou de la personne : un
+  rejeu rend `already_done`, l'identifiant d'un autre `identifiant_deja_utilise`, la même réponse quel que soit son
+  propriétaire. Les fonctions sont dans `private`, sans aucun droit : une route ne peut les appeler qu'à travers la
+  validation d'un bloc.
+- **Limite connue** : `de` se relit sans verrou de ligne. Un `PUT` des repas ou des notifications par un autre
+  appareil de la même personne, dans la même milliseconde, peut passer entre la relecture et l'écriture ; le
+  dernier écrit l'emporte, comme entre deux écrans.
+- **Preuves** : `tests/integration/test_reglage_applique.py` (les quatre actions, le rejeu et le double appui
+  simultané, la précondition par action et à minuit, 21 actions hors liste, les bornes, la couleur prise, sans
+  foyer, rien chez l'autre, aucun droit pour `authenticated`, l'effacement) ;
+  `tests/integration/test_effacement_foyer.py` (le journal part même Auth en panne).
