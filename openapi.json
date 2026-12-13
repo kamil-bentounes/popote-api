@@ -1908,6 +1908,7 @@
           "block": {
             "discriminator": {
               "mapping": {
+                "charges": "#/components/schemas/ChargesBlock",
                 "fait": "#/components/schemas/FactBlock",
                 "recapitulatif": "#/components/schemas/RecapBlock"
               },
@@ -1919,6 +1920,9 @@
               },
               {
                 "$ref": "#/components/schemas/FactBlock"
+              },
+              {
+                "$ref": "#/components/schemas/ChargesBlock"
               }
             ],
             "title": "Block"
@@ -3728,6 +3732,88 @@
           "outcome"
         ],
         "title": "ChargePosee",
+        "type": "object"
+      },
+      "ChargesBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/DeclaredCharges"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "charges",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "ChargesBlock",
         "type": "object"
       },
       "ChargesComptees": {
@@ -6177,6 +6263,112 @@
           "proposal_state"
         ],
         "title": "DecisionDuManque",
+        "type": "object"
+      },
+      "DeclaredCharge": {
+        "additionalProperties": false,
+        "description": "Une charge dite, telle que `budget_pose_une_charge` la pose : `shared`, à deux ; `mine`, à la place\nde la personne, jamais à celle de l'autre. Les contrôles du Budget, ici aussi : une ligne qui ne les\npasse pas ne se compose pas.",
+        "properties": {
+          "amount_cents": {
+            "maximum": 9999900.0,
+            "minimum": 1.0,
+            "title": "Amount Cents",
+            "type": "integer"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "due_month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Month"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]*\\S[^\\x00-\\x1f\\x7f-\\x9f]*$",
+            "title": "Label",
+            "type": "string"
+          },
+          "nature": {
+            "enum": [
+              "fixed",
+              "post"
+            ],
+            "title": "Nature",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "month",
+              "quarter",
+              "year"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "shared",
+              "mine"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "theme": {
+            "maximum": 7.0,
+            "minimum": 1.0,
+            "title": "Theme",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "code",
+          "theme",
+          "amount_cents",
+          "period",
+          "due_month",
+          "nature",
+          "scope"
+        ],
+        "title": "DeclaredCharge",
+        "type": "object"
+      },
+      "DeclaredCharges": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `charges` : les lignes posées ensemble à la validation, toutes ou aucune.",
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DeclaredCharge"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines"
+        ],
+        "title": "DeclaredCharges",
         "type": "object"
       },
       "DefaultMember": {
@@ -17344,6 +17536,125 @@
         "title": "ProblemeDeValidation",
         "type": "object"
       },
+      "ProblemeDesCharges": {
+        "description": "`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée.",
+        "properties": {
+          "block": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Absent pour `bloc_introuvable`.",
+            "title": "Block"
+          },
+          "code": {
+            "description": "Code machine stable, par exemple `base_indisponible`.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "errors": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ErreurDeChamp"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seulement pour `422`.",
+            "title": "Errors"
+          },
+          "instance": {
+            "description": "Identifiant de la requête, repris dans le journal.",
+            "title": "Instance",
+            "type": "string"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La ligne refusée, à partir de 1 ; pour `charges_refusees`.",
+            "title": "Line"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "charge_existe",
+                  "budget_deja_pose",
+                  "plan_non_modifiable",
+                  "sans_place",
+                  "sans_plan"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Présent pour `charges_refusees`.",
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "detail",
+          "instance",
+          "code"
+        ],
+        "title": "ProblemeDesCharges",
+        "type": "object"
+      },
       "ProblemeDesChoses": {
         "description": "Un `409` rend l'état à jour : le front le fusionne, sans relecture.",
         "properties": {
@@ -17420,6 +17731,7 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock"
                   },
@@ -17431,6 +17743,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
                   }
                 ]
               },
@@ -23611,6 +23926,7 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock"
                   },
@@ -23622,6 +23938,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
                   }
                 ]
               },
@@ -23656,6 +23975,7 @@
               {
                 "discriminator": {
                   "mapping": {
+                    "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
                     "recapitulatif": "#/components/schemas/RecapBlock"
                   },
@@ -23667,6 +23987,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/FactBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ChargesBlock"
                   }
                 ]
               },
@@ -83518,6 +83841,7 @@
                 "schema": {
                   "discriminator": {
                     "mapping": {
+                      "charges": "#/components/schemas/ChargesBlock",
                       "fait": "#/components/schemas/FactBlock",
                       "recapitulatif": "#/components/schemas/RecapBlock"
                     },
@@ -83529,6 +83853,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/FactBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChargesBlock"
                     }
                   ],
                   "title": "Response Modify Thread Block"
@@ -83787,7 +84114,7 @@
     },
     "/api/v1/threads/{id}/blocks/{block_id}/validations": {
       "post": {
-        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau.",
+        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire.",
         "operationId": "validate_thread_block",
         "parameters": [
           {
@@ -83904,11 +84231,11 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemeDuBloc"
+                  "$ref": "#/components/schemas/ProblemeDesCharges"
                 }
               }
             },
-            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`) ou le repas a changé (`moment_change`) : avec le bloc.",
+            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas a changé (`moment_change`) ou le Budget refuse une charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

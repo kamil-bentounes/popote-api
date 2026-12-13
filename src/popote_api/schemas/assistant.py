@@ -13,7 +13,15 @@ from pydantic import Field, TypeAdapter, model_validator
 from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Montant
-from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, MealRecap, Unit
+from popote_api.ia.blocs import (
+    MAX_KCAL,
+    MAX_LINES,
+    MAX_PROTEIN_G,
+    MAX_QUANTITY,
+    DeclaredCharges,
+    MealRecap,
+    Unit,
+)
 from popote_api.ia.faits import Category, FactContent, Scope, Value
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
@@ -203,13 +211,18 @@ class FactBlock(_Block):
     content: FactContent
 
 
+class ChargesBlock(_Block):
+    kind: Literal["charges"]
+    content: DeclaredCharges
+
+
 # Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
 # ajoutera `dosage` avec ce qui le produit.
-Block = Annotated[RecapBlock | FactBlock, Field(discriminator="kind")]
-_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock](Block)
+Block = Annotated[RecapBlock | FactBlock | ChargesBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock](Block)
 
 
-def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock:
+def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock:
     """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
     est une erreur du serveur."""
     return _BLOCK.validate_python(
@@ -292,6 +305,19 @@ class ProblemeDuBloc(ProblemDetails, Sortie):
     """Un conflit sur un bloc rend le bloc tel qu'il est : l'écran le réaffiche sans relire le fil."""
 
     block: Block | None = Field(None, description="Absent pour `bloc_introuvable`.")
+
+
+# `budget_deja_pose` : un budget posé change ses charges dans le Budget ; `plan_non_modifiable` : en pause.
+ChargeRefusal = Literal["charge_existe", "budget_deja_pose", "plan_non_modifiable", "sans_place", "sans_plan"]
+
+
+class ProblemeDesCharges(ProblemeDuBloc):
+    """`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée."""
+
+    reason: ChargeRefusal | None = Field(None, description="Présent pour `charges_refusees`.")
+    line: int | None = Field(
+        None, ge=1, description="La ligne refusée, à partir de 1 ; pour `charges_refusees`."
+    )
 
 
 MAX_MESSAGE_LENGTH: Final = 2000

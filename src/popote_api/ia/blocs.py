@@ -14,8 +14,9 @@ from typing import Annotated, Any, Final, Literal, LiteralString
 from uuid import UUID
 
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from popote_api.domain.budget.catalogue import CODES, Nature, Periode
 from popote_api.domain.moment import Repas
 from popote_api.ia.faits import FactContent
 from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
@@ -32,6 +33,8 @@ MAX_QUANTITY: Final = 5000
 MAX_KCAL: Final = 5000
 MAX_PROTEIN_G: Final = 500
 MAX_ANSWERS: Final = 4
+# Les bornes de `private.budget_refus_de_charge` (0159).
+MAX_CHARGE_CENTS: Final = 9_999_900
 MEAL_QUESTION: Final = "C'était à quel repas ?"
 
 CREATE: Final[LiteralString] = "select private.ia_cree_le_bloc(%s, %s, %s, %s, %s, %s, %s) as bloc"
@@ -101,6 +104,43 @@ class MealRecap(_Closed):
     question: Question | None
 
 
+# Au moins un caractère visible, aucun caractère de contrôle (`[[:cntrl:]]` du Budget).
+_LABEL: Final = r"^[^\x00-\x1f\x7f-\x9f]*\S[^\x00-\x1f\x7f-\x9f]*$"
+
+
+def _from_the_catalogue(code: str | None) -> str | None:
+    if code is not None and code not in CODES:
+        raise ValueError("une pastille ou un oubli du catalogue")
+    return code
+
+
+class DeclaredCharge(_Closed):
+    """Une charge dite, telle que `budget_pose_une_charge` la pose : `shared`, à deux ; `mine`, à la place
+    de la personne, jamais à celle de l'autre. Les contrôles du Budget, ici aussi : une ligne qui ne les
+    passe pas ne se compose pas."""
+
+    label: Annotated[str, Field(min_length=1, max_length=80, pattern=_LABEL)]
+    code: Annotated[str | None, AfterValidator(_from_the_catalogue)]
+    theme: Annotated[int, Field(ge=1, le=7)]
+    amount_cents: Annotated[int, Field(ge=1, le=MAX_CHARGE_CENTS)]
+    period: Periode
+    due_month: Annotated[int, Field(ge=1, le=12)] | None
+    nature: Nature
+    scope: Literal["shared", "mine"]
+
+    @model_validator(mode="after")
+    def _due_month_unless_monthly(self) -> "DeclaredCharge":
+        if (self.period == "month") != (self.due_month is None):
+            raise ValueError("une échéance pour une charge trimestrielle ou annuelle, et pour elle seule")
+        return self
+
+
+class DeclaredCharges(_Closed):
+    """La charge d'un bloc `charges` : les lignes posées ensemble à la validation, toutes ou aucune."""
+
+    lines: Annotated[list[DeclaredCharge], Field(min_length=1, max_length=MAX_LINES)]
+
+
 MEAL_CHOICES: Final = [
     Choice(label="Déjeuner", quantity=None, meal="lunch"),
     Choice(label="Dîner", quantity=None, meal="dinner"),
@@ -149,6 +189,10 @@ class DatabaseBlocks:
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
         """Un bloc `fait` en attente : sa charge n'a que les clés que `private.ia_enregistre_le_fait` lit."""
         return await self._create(turn, "fait", fact.model_dump(mode="json", exclude_none=True), True)
+
+    async def create_charges(self, turn: TurnContext, charges: DeclaredCharges) -> BlockRef:
+        """Un bloc `charges` en attente : ses lignes sont posées par la validation."""
+        return await self._create(turn, "charges", charges.model_dump(mode="json"), True)
 
     async def _create(
         self, turn: TurnContext, kind: str, content: Mapping[str, Any], can_validate: bool

@@ -35,7 +35,9 @@ from popote_api.schemas.assistant import (
     BlockModification,
     BlockValidated,
     BlockValidation,
+    ChargeRefusal,
     LineCorrection,
+    ProblemeDesCharges,
     ProblemeDuBloc,
     block_from_row,
 )
@@ -55,6 +57,13 @@ _REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "moment_change": (409, "Le repas a changé depuis : le récapitulatif se recompose."),
 }
 _REFUSALS_409: Final = "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`)"
+_CHARGE_REFUSALS: Final[Mapping[ChargeRefusal, str]] = {
+    "charge_existe": "Ligne {line} : une charge de ce nom existe déjà, à un autre montant. Rien n'est posé.",
+    "sans_place": "Ligne {line} : le budget n'a pas de place pour toi. Rien n'est posé.",
+    "budget_deja_pose": "Le budget est déjà posé : ses charges se changent dans le Budget. Rien n'est posé.",
+    "plan_non_modifiable": "Le budget est en pause. Rien n'est posé.",
+    "sans_plan": "Le budget n'est pas encore commencé. Rien n'est posé.",
+}
 _BLOCK_OF_THE_PERSON: Final = sql.SQL(
     "select {columns} from public.ia_bloc b"
     " where b.id = %s and b.fil_id = %s and exists (select from public.ia_fil f where f.id = b.fil_id"
@@ -83,14 +92,17 @@ def _refused(request: Request, code: str, block: Block) -> JSONResponse:
         "validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») "
         "vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas "
         "a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le "
-        "serveur le recompose aussitôt, à relire avant de valider de nouveau."
+        "serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `charges` pose toutes "
+        "ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi "
+        "(`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire."
     ),
     response_model=BlockValidated,
     responses={
         404: {"model": ProblemeDuBloc, "description": "Bloc introuvable (`bloc_introuvable`)."},
         409: {
-            "model": ProblemeDuBloc,
-            "description": f"{_REFUSALS_409} ou le repas a changé (`moment_change`) : avec le bloc.",
+            "model": ProblemeDesCharges,
+            "description": f"{_REFUSALS_409}, le repas a changé (`moment_change`) ou le Budget refuse une "
+            "charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
         },
         410: {"model": ProblemeDuBloc, "description": "Le bloc est échu (`bloc_expire`), avec lui."},
         422: {
@@ -127,6 +139,15 @@ async def validate_block(
         return _refused(request, "moment_change", block)
     if issue in _REFUSALS:
         return _refused(request, issue, block)
+    if issue == "charges_refusees":
+        reason, line = outcome["motif"], outcome["ligne"]
+        return reponse(
+            request,
+            409,
+            issue,
+            _CHARGE_REFUSALS[reason].format(line=line),
+            extensions={"block": block.model_dump(mode="json"), "reason": reason, "line": line},
+        )
     if outcome["conclusion"]:
         facts = await session_facts(member)
         tasks.add_task(
