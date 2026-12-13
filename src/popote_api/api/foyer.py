@@ -1,5 +1,6 @@
-"""Le foyer de la personne connectée : `GET /api/v1/household` (ses membres),
-`DELETE /api/v1/household/members/{member_id}` (le responsable retire l'autre) et
+"""Le foyer de la personne connectée : `GET /api/v1/household` (son nom, ses membres et leurs couleurs),
+`PATCH /api/v1/household` (le renommer), `PUT /api/v1/household/members/{member_id}/color` (la couleur d'un
+membre), `DELETE /api/v1/household/members/{member_id}` (le responsable retire l'autre) et
 `POST /api/v1/me/household-departure` (le quitter).
 
 Le départ n'a pas d'`Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py`) : il
@@ -12,7 +13,14 @@ from uuid import UUID
 from fastapi import APIRouter, BackgroundTasks, Depends, Path, Request, Response
 from fastapi.responses import JSONResponse
 
-from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.conditionnel import (
+    EN_TETES_CONDITIONNELS,
+    REPONSE_304,
+    etag_de_contenu,
+    exige_une_version,
+    repond_ou_304,
+)
+from popote_api.domain.household_name import household_name
 from popote_api.errors import (
     AUCUN_FOYER,
     CODE_AUCUN_FOYER,
@@ -22,19 +30,35 @@ from popote_api.errors import (
     Probleme,
     reponses_erreur,
 )
+from popote_api.infra.db import Curseur
 from popote_api.infra.file_d_envoi import vide_la_file_apres_la_reponse
-from popote_api.schemas.foyer import DepartDuFoyer, Foyer
+from popote_api.schemas.foyer import (
+    ColorChange,
+    ColorsSet,
+    ColorTaken,
+    DepartDuFoyer,
+    Foyer,
+    HouseholdName,
+    HouseholdNameChange,
+    HouseholdRenamed,
+    MemberColor,
+    StaleHouseholdName,
+)
+from popote_api.schemas.reglages import HouseholdCard, SettingsCards, SettingsPatch
+from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/household", tags=["foyer"])
+routeur_des_reglages = APIRouter(prefix="/household", tags=["foyer"], route_class=RouteIdempotente)
 routeur_du_depart = APIRouter(prefix="/me/household-departure", tags=["foyer"])
 
 # Sous la RLS de la personne : `household` et `user_profile` ne rendent que son foyer. Le responsable d'abord,
 # puis l'ancienneté : l'ordre ne dépend pas de la base.
 LIT_LE_FOYER: Final[LiteralString] = """
-    select h.id as household_id, h.name as household_name, public.places_du_foyer() as seats,
-           p.id, nullif(btrim(p.display_name), '') as first_name, p.role, p.id = auth.uid() as is_me
+    select h.id as household_id, h.name as household_name, h.custom_name, h.name_version,
+           public.places_du_foyer() as seats, p.id, nullif(btrim(p.display_name), '') as first_name, p.role,
+           p.id = auth.uid() as is_me, p.color_slot
       from public.household h
       join public.user_profile p on p.household_id = h.id
      order by (p.role = 'owner') desc, p.created_at, p.id
@@ -47,6 +71,8 @@ def _corps(lignes: list[dict[str, Any]]) -> dict[str, Any]:
         {
             "id": tete["household_id"],
             "name": tete["household_name"],
+            "custom_name": tete["custom_name"],
+            "name_version": tete["name_version"],
             "seats": tete["seats"],
             "members": [
                 {
@@ -54,6 +80,7 @@ def _corps(lignes: list[dict[str, Any]]) -> dict[str, Any]:
                     "first_name": ligne["first_name"],
                     "role": ligne["role"],
                     "is_me": ligne["is_me"],
+                    "color_slot": ligne["color_slot"],
                 }
                 for ligne in lignes
             ],
@@ -67,7 +94,8 @@ def _corps(lignes: list[dict[str, Any]]) -> dict[str, Any]:
     operation_id="get_household",
     summary="Le foyer de la personne connectée",
     description=(
-        "Le foyer, ses places et ses membres, le responsable (`owner`) d'abord. "
+        "Le foyer, son nom et sa version, ses places et ses membres avec leur couleur, le responsable "
+        "(`owner`) d'abord. L'`ETag` suit le contenu : il change avec le nom et les couleurs. "
         "`403 aucun_foyer` sans profil."
     ),
     response_description="Le foyer et ses membres.",
@@ -91,6 +119,135 @@ async def lire_le_foyer(request: Request, membre: PersonneDuFoyer) -> Response:
     corps = _corps(lignes)
     etag = etag_de_contenu(bytes(JSONResponse(corps).body))
     return repond_ou_304(request, etag, corps)
+
+
+# Les deux fonctions jugent sous le verrou du foyer (0303) : la version du nom, la couleur déjà prise.
+RENOMME: Final[LiteralString] = (
+    "select o_status as status, o_name as custom_name, o_version as name_version"
+    " from public.renomme_le_foyer(%s, %s)"
+)
+REGLE_LA_COULEUR: Final[LiteralString] = (
+    "select o_status as status, o_colors as colors from public.regle_la_couleur(%s, %s)"
+)
+# Sous la RLS de la personne : `user_profile` ne rend que son foyer.
+LIT_LA_CARTE_DU_FOYER: Final[LiteralString] = (
+    "select count(*) < public.places_du_foyer() as alone, public.maintenant() as server_now"
+    " from public.user_profile"
+)
+NOM_DE_FOYER_INVALIDE: Final = "Un nom de 1 à 40 caractères, sans lien ni caractère invisible."
+MEMBRE_INTROUVABLE: Final = Probleme(404, "membre_introuvable", "Cette personne n'est pas dans ton foyer.")
+
+
+async def _settings_patch(curseur: Curseur) -> SettingsPatch:
+    await curseur.execute(LIT_LA_CARTE_DU_FOYER)
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # un agrégat rend toujours une ligne
+    carte = HouseholdCard(state="alone" if ligne["alone"] else "two")
+    return SettingsPatch(cards=SettingsCards(household=carte), server_now=ligne["server_now"])
+
+
+@routeur_des_reglages.patch(
+    "",
+    operation_id="rename_household",
+    summary="Renommer le foyer, ou effacer son nom",
+    description=(
+        "`application/merge-patch+json` : `custom_name` est le seul champ, obligatoire ; `null` efface le "
+        'nom. `If-Match: "v<name_version>"` (la version lue dans `GET /household`, pas son `ETag` : la '
+        "couleur de l'autre ne doit pas faire échouer un renommage) : absent `428`, mal formé `400`, "
+        "périmé `412` avec le nom courant dans `current`, rien n'est écrit. Le nom est rendu en NFC et "
+        "sans blancs autour, gardé tel qu'écrit (le HTML n'est pas interprété) : "
+        "`422 nom_de_foyer_invalide` (pointeur `/custom_name`) avant toute écriture. Rend le nom, sa "
+        "nouvelle version et le correctif des réglages."
+    ),
+    response_model=HouseholdRenamed,
+    responses={
+        412: {"model": StaleHouseholdName, "description": "Le nom a changé depuis sa lecture (`current`)."},
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def renomme_le_foyer(
+    corps: HouseholdNameChange, request: Request, membre: PersonneDuFoyer
+) -> HouseholdRenamed:
+    version = exige_une_version(request)
+    nom = None
+    if corps.custom_name is not None:
+        nom = household_name(corps.custom_name)
+        if nom is None:
+            raise Probleme(
+                422,
+                "nom_de_foyer_invalide",
+                NOM_DE_FOYER_INVALIDE,
+                errors=[{"pointer": "/custom_name", "message": NOM_DE_FOYER_INVALIDE}],
+            )
+    curseur = membre.personne.curseur
+    await curseur.execute(RENOMME, (nom, version))
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # la fonction rend toujours une ligne
+    match ligne["status"]:
+        case "ok":
+            return HouseholdRenamed(
+                custom_name=ligne["custom_name"],
+                name_version=ligne["name_version"],
+                patch=await _settings_patch(curseur),
+            )
+        case "version_perimee":
+            raise Probleme(
+                412,
+                "precondition_echouee",
+                "Le nom du foyer a changé depuis que tu l'as lu.",
+                extensions={"current": HouseholdName.model_validate(ligne).model_dump(mode="json")},
+            )
+        case "aucun_foyer":
+            # La personne est partie sur un autre appareil entre la lecture de son profil et l'appel.
+            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+    # `nom_invalide` compris : `household_name` applique la règle du domaine, un test les aligne.
+    msg = f"Issue inattendue de renomme_le_foyer : {ligne['status']}."
+    raise RuntimeError(msg)
+
+
+@routeur_des_reglages.put(
+    "/members/{member_id}/color",
+    operation_id="set_household_member_color",
+    summary="Choisir la couleur d'un membre du foyer",
+    description=(
+        "Chaque membre choisit la sienne ou celle de l'autre, de 1 à 6, sans `If-Match`. Une couleur déjà "
+        "à l'autre : `409 couleur_prise` avec la grille du foyer dans `colors`, rien n'est écrit (pas "
+        "d'échange). Reprendre la même couleur ne change rien. Un identifiant inconnu et celui d'un autre "
+        "foyer rendent le même `404 membre_introuvable`. Rend la grille et le correctif des réglages."
+    ),
+    response_model=ColorsSet,
+    responses={
+        409: {"model": ColorTaken, "description": "La couleur est à l'autre membre (`colors`)."},
+        **reponses_erreur(403, 404, 422),
+    },
+)
+async def choisit_la_couleur(
+    member_id: Annotated[UUID, Path(description="UUID du membre dont la couleur change.")],
+    corps: ColorChange,
+    membre: PersonneDuFoyer,
+) -> ColorsSet:
+    curseur = membre.personne.curseur
+    await curseur.execute(REGLE_LA_COULEUR, (member_id, corps.color_slot))
+    ligne = await curseur.fetchone()
+    assert ligne is not None  # noqa: S101  # la fonction rend toujours une ligne
+    match ligne["status"]:
+        case "ok" | "already_done":
+            couleurs = [MemberColor.model_validate(couleur) for couleur in ligne["colors"]]
+            return ColorsSet(colors=couleurs, patch=await _settings_patch(curseur))
+        case "couleur_prise":
+            raise Probleme(
+                409,
+                "couleur_prise",
+                "Cette couleur est déjà prise dans le foyer.",
+                extensions={"colors": ligne["colors"]},
+            )
+        case "membre_introuvable":
+            raise MEMBRE_INTROUVABLE
+        case "aucun_foyer":
+            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+    # `couleur_invalide` compris : le corps est borné de 1 à 6 avant l'appel.
+    msg = f"Issue inattendue de regle_la_couleur : {ligne['status']}."
+    raise RuntimeError(msg)
 
 
 # Le départ copie toutes les données de la personne : plus que les 8 s d'une transaction de personne
@@ -166,7 +323,7 @@ async def retire_un_membre(
                 "Tu ne peux pas te retirer toi-même : quitte le foyer ou supprime ton compte.",
             )
         case "membre_introuvable":
-            raise Probleme(404, "membre_introuvable", "Cette personne n'est pas dans ton foyer.")
+            raise MEMBRE_INTROUVABLE
     taches.add_task(vide_la_file_apres_la_reponse, request.app.state.base, request.app.state.mails)
 
 

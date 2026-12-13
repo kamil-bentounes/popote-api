@@ -2163,6 +2163,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   pour toute absence de ligne, sans dire laquelle des quatre raisons vaut ; aucune route ne sert une autre méthode sur
   ce chemin (un test énumère les routes des objectifs : rien que des `GET`). L'aperçu (`/me/goals/preview`) n'ouvre
   aucune requête après la vérification du foyer : il ne lit ni n'écrit d'objectif.
+- **Le changement (G3b, `POST /me/goal-changes`)** : les bornes se vérifient avant tout appel à la base (`422`, ni
+  verrou ni ligne d'idempotence : la même clé sert à l'envoi corrigé) ; la date d'effet ne vient jamais du corps,
+  la base la calcule et la compare au jour vu (`409 date_d_effet_changee`). L'état rendu dans `patch` ou dans
+  `extensions.settings` est lu par `mes_objectifs()`, celui de la personne seulement : un `id` pris par une autre
+  personne rend le même `409 identifiant_deja_utilise` qu'un `id` à soi, avec son propre état.
 - **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
   `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
   minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
@@ -2178,6 +2183,41 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
+
+### 4.50 Le nom du foyer et la couleur de chacun (Foyer et réglages G5, migration 0303)
+
+- **Un nom qui ne trompe pas** : le domaine `public.nom_de_foyer` refuse les contrôles, les caractères qui retournent le
+  sens de lecture (U+202A–U+202E, U+2066–U+2069, U+061C) ou qui ne se voient pas (U+00AD, U+200B–U+200F, U+2060,
+  U+FEFF), et les liens : le nom s'affiche chez l'autre membre et dans ses notifications. La règle est en base, sur la
+  colonne : l'ancienne appli, qui écrit `household` directement, ne la contourne pas ; un `name` hors de la forme écrit
+  par elle efface le nom choisi au lieu de le devenir. Le balisage n'est pas refusé : il s'échappe à l'affichage.
+- **La version ne se force pas** : `name_version` est recalculée par le déclencheur à chaque écriture ; un client qui la
+  pose pour faire passer un renommage périmé n'y gagne rien.
+- **La couleur ne s'écrit que par la fonction** : `authenticated` a `update` sur son profil (l'ancienne appli) ; la garde
+  `user_profile_couleur_garde` est `security invoker` (en `definer`, `current_user` serait le propriétaire et elle ne
+  refuserait jamais) et refuse `42501` sous `authenticated` et `anon`. `regle_la_couleur` cadre le membre par
+  `current_household()` : un membre d'un autre foyer rend `membre_introuvable`, sans rien écrire ni lire de lui.
+- **Verrous** : `regle_la_couleur` et `renomme_le_foyer` prennent le verrou du foyer avant toute ligne (puis les profils
+  par `id`, ou la ligne du foyer) ; l'arrivée et le changement de foyer posent la couleur sous le même verrou, déjà tenu
+  par le seul `before insert` de `user_profile`. Deux poses de la même couleur passent l'une après l'autre : l'une `ok`,
+  l'autre `couleur_prise`, jamais `23505` ni `40P01`.
+
+### 4.51 Renommer le foyer et choisir les couleurs, les routes (Foyer et réglages G6, `api/foyer.py`)
+
+- **Le nom est jugé avant la base** (`domain/household_name.py`) : la règle du domaine `nom_de_foyer` (§ 4.50), après NFC et
+  sans blancs autour, rend un `422` qui désigne `/custom_name` ; un test d'intégration la compare au domaine sur chaque
+  caractère du plan multilingue de base. Elle refuse aussi le NUL et les substituts isolés, qu'un `text` ne peut pas
+  porter : arrivés jusqu'à la base, ils finiraient en `500`. Le HTML est gardé tel quel : il s'échappe à l'affichage.
+- **Une seule comparaison de version** : `renomme_le_foyer` compare `name_version` sous le verrou du foyer ; la route ne
+  relit rien avant. Deux renommages partis de la même version : l'un `200`, l'autre `412` avec le nom courant. La
+  version est celle du nom seul : une couleur changée par l'autre ne fait pas échouer un renommage.
+- **Le foyer est celui de la session** : les deux fonctions cadrent par `current_household()` ; un `member_id` d'un autre
+  foyer rend le même `404 membre_introuvable` qu'un identifiant inconnu (matrice d'autorisation). Une personne partie
+  entre la lecture de son profil et l'appel rend `403 aucun_foyer`.
+- **Le nom ne sort pas du foyer** (E-A4) : il ne figure dans aucun mail. Un test d'architecture refuse un champ qui le
+  nomme dans les messages de `infra/mails.py`, toute mention du nom (`custom_name`, `household.name`…) dans les modules des
+  mails, et toute variable des gabarits d'Auth hors de `.ConfirmationURL`, `.Email`, `.NewEmail` et `.Token` ; un test
+  d'intégration vérifie qu'une invitation partie d'un foyer renommé ne porte pas son nom.
 
 ### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
 
