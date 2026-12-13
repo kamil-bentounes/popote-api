@@ -476,7 +476,7 @@ fait son temps.
 
 - **Au départ** : un déclencheur `before delete` sur `user_profile` appelle `private.efface_l_ia_de`. Quitter
   le foyer, en être retirée, supprimer son compte et la suppression du compte Auth effacent donc la même chose :
-  le quota, les traces, le cache, puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
+  le quota, les traces, le cache, les faits « moi » (0324), puis les fils avec leurs tours, leurs blocs et leurs points de contrôle de
   toutes les générations (que rien ne relie au profil). Une table de l'assistant qui nomme une personne ajoute
   sa ligne à `efface_l_ia_de`.
 - **Le journal** : `ia_effacement` garde l'identifiant de chaque fil effacé, rien d'autre, 35 jours (plus que
@@ -646,6 +646,31 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
+
+## La mémoire longue
+
+La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de l'assistant : un **fait**.
+
+- **Typé, jamais une phrase** : une catégorie (`aime`, `n_aime_pas`, `evite_par_gout` sur un aliment du
+  catalogue ; `habitude_de_repas`, `materiel`, `rythme` sur une valeur d'une liste fermée de la migration) et
+  son objet. Aucune catégorie ne porte la santé, la religion ou un régime ; une allergie ne se représente pas.
+  Le texte affiché se fabrique depuis le référentiel.
+- **Deux portées, aucun sujet** : `moi` (le fait de la personne) ou `foyer` (commun, sans auteur). La charge
+  d'un bloc `fait` n'a que `categorie`, `portee`, `objet` et `garde_sante` : un fait sur l'autre membre ne
+  s'écrit pas. Léa lit ses faits et ceux du foyer ; ceux « moi » de Sam, jamais.
+- **L'écriture** : `private.ia_enregistre_le_fait(personne, foyer, bloc)`, depuis la charge d'un bloc `fait` de
+  la personne, n'est exécutée par aucun rôle d'API : seule la validation d'un bloc l'appellera (I13b). Elle
+  exige `garde_sante = false` pour `n_aime_pas` et `evite_par_gout`, posé par le serveur après sa garde de
+  santé (I11d). Valider deux fois le même fait rend celui qui existe.
+- **La correction** (`private.ia_corrige_un_fait`, `If-Match` : `version_requise` puis `version_perimee`) change
+  l'objet ou la portée, jamais la catégorie, et repousse la revue ; la suppression rend vrai si le fait était
+  visible. Toutes deux à `popote_api`, pour les routes de I11d.
+- **Les bornes** : 60 faits par personne et 60 pour le foyer (`ia_fait_plafond`, une file par portée) ; revue à
+  12 mois (`revoir_le`, « Toujours vrai ? ») ; sans réponse 30 jours plus tard, `private.ia_purge_les_faits()`
+  (cron `ia-faits-revue`, 03:47 UTC) efface le fait.
+- **Le contexte d'un tour** : `ia_lit_contexte()` rend les 10 faits les plus récents que la personne voit
+  (`facts` : catégorie, nom de l'aliment, valeur, `mine` ou `household`) et `facts_total`, sans identifiant ni
+  prénom. `ia/contexte.py` ne les envoie pas encore au modèle : I11d.
 
 ## Ce qui ne sort pas
 

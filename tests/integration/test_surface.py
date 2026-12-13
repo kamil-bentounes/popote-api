@@ -581,6 +581,17 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_limite()": {"authenticated"},
     "private.ia_etat_de_popote(uuid, timestamptz)": set(),
     "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
+    # La mémoire longue (0324, I11a) : un fait ne s'écrit que par la validation d'un bloc (`security definer`,
+    # I13b) ; l'API le corrige et le supprime avec la personne et le foyer de la session ; la revue, à
+    # personne.
+    "private.ia_fait_admis(text, uuid, text)": set(),
+    "private.ia_fait_plafond()": set(),
+    "private.ia_tient_le_membre(uuid, uuid)": set(),
+    "private.ia_objet_du_fait(text, jsonb)": set(),
+    "private.ia_enregistre_le_fait(uuid, uuid, uuid)": set(),
+    "private.ia_corrige_un_fait(uuid, uuid, uuid, integer, jsonb, text)": {"popote_api"},
+    "private.ia_supprime_un_fait(uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_purge_les_faits()": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
