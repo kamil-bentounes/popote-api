@@ -437,7 +437,10 @@ class TestTheRoutes:
         response = await preview(application, table, cooking, cooking.gratin, cooking.soup)
 
         assert response.status_code == 200, response.text
-        assert response.json() == {
+        read = response.json()
+        # Les lignes suivent l'ordre du placard, et ces deux-là y sont entrées au même instant.
+        read["pantry"]["items"].sort(key=lambda line: line["food_id"])
+        assert read == {
             "recipes": [ask(cooking.gratin, started=True), ask(cooking.soup, started=True)],
             "pantry": {
                 "items": sorted(
