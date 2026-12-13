@@ -89,6 +89,7 @@ class Monde:
     geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
     recette: UUID  # une recette privée du foyer de `moi`
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
+    au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
     aliment_du_foyer: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
@@ -970,7 +971,9 @@ def _budget_regle_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 def _recettes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [r["id"] for r in reponse.json()["items"]] == [str(monde.recette)]
+    assert sorted(r["id"] for r in reponse.json()["items"]) == sorted(
+        [str(monde.recette), str(monde.au_menu)]
+    )
 
 
 def _recettes_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -1037,6 +1040,22 @@ def _session_de_cuisine_reglee(monde: Monde, reponse: httpx.Response) -> None:
 def _session_de_cuisine_annulee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["state"] == "cancelled"
+
+
+def _recette_deja_au_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 409
+    assert (reponse.json()["code"], reponse.json()["servings"]) == ("recette_deja_retenue", 4)
+
+
+def _parts_de_la_recette_reglees(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["version"] == 2
+    assert [(r["recipe_id"], r["servings"]) for r in reponse.json()["recipes"]] == [(str(monde.au_menu), 2)]
+
+
+def _recette_retiree_du_menu(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["version"], reponse.json()["recipes"]) == (2, [])
 
 
 def _session_de_cuisine_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -2178,6 +2197,27 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda monde: {"food_id": str(monde.aliment)},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/cooking-sessions/{id}/recipes"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes",
+        _recette_deja_au_menu,
+        _session_de_cuisine_introuvable,
+        lambda monde: {"recipe_id": str(monde.au_menu), "servings": 2},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes/{monde.au_menu}",
+        _parts_de_la_recette_reglees,
+        _session_de_cuisine_introuvable,
+        lambda _: {"servings": 2},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/recipes/{monde.au_menu}",
+        _recette_retiree_du_menu,
+        _session_de_cuisine_introuvable,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
     ("GET", "/api/v1/cooking/state"): Cas(
         lambda _: "/api/v1/cooking/state",
         _etat_cuisiner_chez_moi,
@@ -2360,6 +2400,18 @@ def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
     return session
 
 
+def _recette_au_menu(fabrique: Fabrique, moi: Personne, session: UUID) -> UUID:
+    """Une recette du foyer de `moi`, pour 4 parts, retenue pour 4 parts dans la session."""
+    recette = fabrique.recette(moi.foyer_id)
+    fabrique.admin.execute("update public.recipe set yield_servings = 4 where id = %s", (recette,))
+    fabrique.admin.execute(
+        "insert into public.cook_session_recipe (session_id, recipe_id, title_copy, servings, position)"
+        " values (%s, %s, 'Au menu', 4, 1)",
+        (session, recette),
+    )
+    return recette
+
+
 def _calcul_echoue_de(fabrique: Fabrique, session: UUID) -> UUID:
     """Un calcul de plan échoué : la lecture ne le relance pas."""
     job = uuid4()
@@ -2505,6 +2557,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         abonnement=abonnement[0],
         recette=fabrique.recette(moi.foyer_id),
         cuisine=cuisine,
+        au_menu=_recette_au_menu(fabrique, moi, cuisine),
         calcul=_calcul_echoue_de(fabrique, cuisine),
         aliment_du_foyer=aliment_du_foyer[0],
         aliment=aliment[0],

@@ -107,7 +107,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     budget_regles.router,
     recipes.router,
     cooking_sessions.router,
-    cooking_sessions.reading_router,
+    cooking_sessions.unkeyed_router,
     plans.router,
     plans.requests_router,
     kitchen.router,

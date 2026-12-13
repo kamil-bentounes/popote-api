@@ -1,22 +1,31 @@
-"""`/api/v1/cooking-sessions` : créer, lire, régler et annuler une session (spec Cuisiner § 4.2, K2).
+"""`/api/v1/cooking-sessions` : créer, lire, régler et annuler une session, retenir, régler et retirer ses
+recettes (spec Cuisiner § 4.2, K2).
 
 Chaque écriture appelle une fonction `security definer` de la base, qui valide l'état et la version et rend un
 statut ; la route traduit le statut en réponse. Les `POST` et `PATCH` exigent `Idempotency-Key`.
 """
 
 from typing import Annotated, Any, Final, LiteralString
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Path, Request, Response
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.schemas.cooking_sessions import CookingSession, SessionChange, SessionCreation, SessionRecipe
+from popote_api.schemas.cooking_sessions import (
+    CookingSession,
+    RecipeRetention,
+    RecipeServingsChange,
+    SessionChange,
+    SessionCreation,
+    SessionRecipe,
+)
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
-reading_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
+# `RouteIdempotente` ne prend que `POST` et `PATCH` : la lecture et le `DELETE`, idempotent, vont ici.
+unkeyed_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 
 SESSION: Final[LiteralString] = """
 select s.id, s.version, s.state, s.target_servings, s.day, s.created_on
@@ -35,8 +44,13 @@ select r.recipe_id, r.title_copy as title, recipe.image_url is not null as pictu
 CREATE: Final[LiteralString] = "select public.cuisiner_cree_une_session(%s, %s, %s, %s) as result"
 CHANGE: Final[LiteralString] = "select public.cuisiner_regle_la_session(%s, %s, %s, %s) as result"
 CANCEL: Final[LiteralString] = "select public.cuisiner_annule_la_session(%s) as result"
+RETAIN: Final[LiteralString] = "select public.cuisiner_retient_une_recette(%s, %s, %s, %s) as result"
+SET_SERVINGS: Final[LiteralString] = "select public.cuisiner_regle_les_parts(%s, %s, %s, %s) as result"
+DROP: Final[LiteralString] = "select public.cuisiner_retire_une_recette(%s, %s, %s) as result"
 
 NOT_FOUND: Final = Probleme(404, "session_introuvable", "Cette session n'existe pas.")
+RECIPE_NOT_FOUND: Final = Probleme(404, "recette_introuvable", "Cette recette n'est pas au menu.")
+MENU_CLOSED: Final = "La cuisine est lancée ou la session est close : son menu ne change plus."
 PAST_DAY: Final = Probleme(422, "jour_passe", "Ce jour est passé : choisis aujourd'hui ou un jour qui vient.")
 ETAG: Final = {"ETag": {"description": "La version de la session.", "schema": {"type": "string"}}}
 
@@ -78,6 +92,35 @@ def _unexpected(result: dict[str, Any]) -> RuntimeError:
 
 def _state_refused(result: dict[str, Any], detail: str) -> Probleme:
     return Probleme(409, "session_etat_incompatible", detail, extensions={"state": result["state"]})
+
+
+def _stale(result: dict[str, Any]) -> Probleme:
+    return Probleme(
+        412,
+        "precondition_echouee",
+        "La session a changé depuis que tu l'as lue : relis-la avant de réessayer.",
+        headers={"ETag": etag_de_version(result["version"])},
+    )
+
+
+def _menu_refused(result: dict[str, Any]) -> Probleme | RuntimeError:
+    """Traduit un refus commun au réglage et au retrait d'une recette."""
+    match result["status"]:
+        case "session_introuvable":
+            return NOT_FOUND
+        case "version_perimee":
+            return _stale(result)
+        case "session_etat_incompatible":
+            return _state_refused(result, MENU_CLOSED)
+        case "recette_introuvable":
+            return RECIPE_NOT_FOUND
+    return _unexpected(result)
+
+
+async def _answer(member: MembreDuFoyer, session_id: UUID, response: Response) -> CookingSession:
+    session = await _read(member, session_id)
+    response.headers["ETag"] = etag_de_version(session.version)
+    return session
 
 
 @router.post(
@@ -129,12 +172,10 @@ async def create_cooking_session(
         response.status_code = 200
     else:
         raise _unexpected(result)
-    session = await _read(member, creation.id)
-    response.headers["ETag"] = etag_de_version(session.version)
-    return session
+    return await _answer(member, creation.id, response)
 
 
-@reading_router.get(
+@unkeyed_router.get(
     "/{id}",
     operation_id="get_cooking_session",
     summary="Lire une session de cuisine",
@@ -149,9 +190,7 @@ async def create_cooking_session(
 async def get_cooking_session(
     response: Response, member: PersonneDuFoyer, session_id: Annotated[UUID, Path(alias="id")]
 ) -> CookingSession:
-    session = await _read(member, session_id)
-    response.headers["ETag"] = etag_de_version(session.version)
-    return session
+    return await _answer(member, session_id, response)
 
 
 @router.patch(
@@ -188,21 +227,14 @@ async def change_cooking_session(
     result = await _call(member, CHANGE, (session_id, version, target, day))
     status = result["status"]
     if status == "version_perimee":
-        raise Probleme(
-            412,
-            "precondition_echouee",
-            "La session a changé depuis que tu l'as lue : relis-la avant de réessayer.",
-            headers={"ETag": etag_de_version(result["version"])},
-        )
+        raise _stale(result)
     if status == "session_etat_incompatible":
         raise _state_refused(result, "La cuisine est lancée ou la session est close : elle ne se règle plus.")
     if status == "parametre_invalide":
         raise PAST_DAY
     if status != "ok":
         raise _unexpected(result)
-    session = await _read(member, session_id)
-    response.headers["ETag"] = etag_de_version(session.version)
-    return session
+    return await _answer(member, session_id, response)
 
 
 @router.post(
@@ -227,6 +259,127 @@ async def cancel_cooking_session(
         raise _state_refused(result, "La cuisine est lancée ou la session est close : elle ne s'annule plus.")
     if status not in {"ok", "replay"}:
         raise _unexpected(result)
+    return await _answer(member, session_id, response)
+
+
+@router.post(
+    "/{id}/recipes",
+    operation_id="retain_cooking_session_recipe",
+    summary="Retenir une recette au menu",
+    description=(
+        "Ajoute une recette du foyer ou du catalogue au menu, avec ses parts (1 à 20), au bout de la liste. "
+        "Le menu change : le plan est oublié et la version avance ; la réponse rend la session et son "
+        "`ETag`. Avant la cuisine seulement (`409 session_etat_incompatible` avec `state`). Refus en `409` : "
+        "`recette_deja_retenue` (avec ses `servings`), `recette_sans_parts` (la recette ne dit pas pour "
+        "combien elle est), `recette_ecartee` (marquée « jamais »), `trop_de_recettes` (avec `max`). Une "
+        "recette inconnue ou d'un autre foyer est un `404 recette_introuvable`."
+    ),
+    response_model=CookingSession,
+    responses={200: {"headers": ETAG}, **reponses_erreur(400, 403, 404, 409, 422)},
+)
+async def retain_cooking_session_recipe(
+    retention: RecipeRetention,
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+) -> CookingSession:
+    # Le rejeu d'une requête passe par `Idempotency-Key` : l'opération de la base est neuve à chaque appel.
+    result = await _call(member, RETAIN, (uuid4(), session_id, retention.recipe_id, retention.servings))
+    match result["status"]:
+        case "ok":
+            return await _answer(member, session_id, response)
+        case "session_introuvable":
+            raise NOT_FOUND
+        case "session_etat_incompatible":
+            raise _state_refused(result, MENU_CLOSED)
+        case "recette_deja_retenue":
+            raise Probleme(
+                409,
+                "recette_deja_retenue",
+                "Cette recette est déjà au menu : règle plutôt ses parts.",
+                extensions={"servings": result["servings"]},
+            )
+        case "recette_introuvable":
+            raise Probleme(404, "recette_introuvable", "Cette recette n'existe pas.")
+        case "recette_sans_parts":
+            raise Probleme(
+                409,
+                "recette_sans_parts",
+                "Cette recette ne dit pas pour combien de parts elle est : complète-la avant de la retenir.",
+            )
+        case "recette_ecartee":
+            raise Probleme(409, "recette_ecartee", "Le foyer a écarté cette recette.")
+        case "trop_de_recettes":
+            raise Probleme(
+                409,
+                "trop_de_recettes",
+                "Le menu est plein : retires-en une recette avant d'en ajouter une autre.",
+                extensions={"max": result["max"]},
+            )
+    raise _unexpected(result)
+
+
+@router.patch(
+    "/{id}/recipes/{recipe_id}",
+    operation_id="change_cooking_session_recipe",
+    summary="Régler les parts d'une recette du menu",
+    description=(
+        "`application/merge-patch+json` : `servings` (1 à 20), seul champ, requis. Avant la cuisine "
+        "seulement (`409 session_etat_incompatible` avec `state`). Un changement oublie le plan ; les mêmes "
+        "parts n'écrivent rien et rendent la session telle quelle. "
+        '`If-Match: "v<version>"` porte la version de la session : `428` sans lui, `412` si elle est '
+        "périmée. Une recette absente du menu est un `404 recette_introuvable`."
+    ),
+    response_model=CookingSession,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={200: {"headers": ETAG}, **reponses_erreur(400, 403, 404, 409, 412, 422, 428)},
+)
+async def change_cooking_session_recipe(
+    request: Request,
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    recipe_id: UUID,
+    change: RecipeServingsChange,
+) -> CookingSession:
+    version = exige_une_version(request)
     session = await _read(member, session_id)
-    response.headers["ETag"] = etag_de_version(session.version)
-    return session
+    unchanged = any(
+        recipe.recipe_id == recipe_id and recipe.servings == change.servings for recipe in session.recipes
+    )
+    # Rien ne change : pas d'écriture, qui avancerait la version et oublierait le plan.
+    if unchanged and version == session.version:
+        response.headers["ETag"] = etag_de_version(session.version)
+        return session
+    result = await _call(member, SET_SERVINGS, (session_id, version, recipe_id, change.servings))
+    if result["status"] != "ok":
+        raise _menu_refused(result)
+    return await _answer(member, session_id, response)
+
+
+@unkeyed_router.delete(
+    "/{id}/recipes/{recipe_id}",
+    operation_id="drop_cooking_session_recipe",
+    summary="Retirer une recette du menu",
+    description=(
+        "Le menu change : le plan est oublié et la version avance ; la réponse rend la session et son "
+        "`ETag`. Avant la cuisine seulement (`409 session_etat_incompatible` avec `state`). "
+        '`If-Match: "v<version>"` porte la version de la session : `428` sans lui, `412` si elle est '
+        "périmée. Une recette absente du menu, ou déjà retirée, est un `404 recette_introuvable`."
+    ),
+    response_model=CookingSession,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={200: {"headers": ETAG}, **reponses_erreur(403, 404, 409, 412, 422, 428)},
+)
+async def drop_cooking_session_recipe(
+    request: Request,
+    response: Response,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    recipe_id: UUID,
+) -> CookingSession:
+    version = exige_une_version(request)
+    result = await _call(member, DROP, (session_id, version, recipe_id))
+    if result["status"] != "ok":
+        raise _menu_refused(result)
+    return await _answer(member, session_id, response)
