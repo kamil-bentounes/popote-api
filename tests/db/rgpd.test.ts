@@ -105,6 +105,8 @@ describe('RGPD', () => {
       meal_entry: 'meal_entries',
       // Les gestes de la fiche d'un plat (0283)
       portion_gesture: 'portion_gestures',
+      // Les « Fini » de la feuille d'un produit (0453)
+      product_finish: 'product_finishes',
       // Les habitudes (0241)
       habit: 'habits',
     }

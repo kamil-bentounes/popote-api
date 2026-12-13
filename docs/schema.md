@@ -781,6 +781,25 @@ identifiant de plat ou de produit déjà pris, dans quelque foyer que ce soit, l
 `public.frigo_etat` rend la version de chaque produit ; ses trois lieux (`private.lieux_du_frigo`) sont aussi la réponse
 du lot. Retour arrière : en tête de la migration.
 
+## La feuille d'un produit (migration 0453, plan Semaine et Frigo W16b)
+
+`public.produit_detail(p_product)` rend la feuille d'un produit du foyer (`private.fiche_du_produit` : lieu, quantité,
+unité, date, `to_check` quand elle est passée, `freezable` tant qu'il n'a jamais été décongelé), nulle sinon.
+`public.change_un_produit(p_product, p_version, p_changes)` change, sous verrou et à la version lue, la quantité,
+l'unité, le lieu ou la date (`private.changement_de_produit` lit les clés données, une au moins) : au congélateur,
+bon 90 jours ; hors du congélateur, `thawed_on` du jour et à manger le lendemain au plus tard ; un produit décongelé ne
+retourne pas au congélateur (`recongelation_interdite`) ; une date donnée prime. Une version périmée rend la feuille à
+jour (`version_perimee`).
+
+« Fini » (`public.fini_un_produit(p_finish, p_product)`) supprime le produit et en garde la ligne entière dans
+`product_finish` (aucun droit aux rôles applicatifs, RLS forcée) ; le même identifiant rejoue la réponse, pris pour un
+autre produit ou par une autre personne il est refusé (`identifiant_deja_utilise`). `public.annule_un_fini` remet la
+ligne dans les 30 s (`private.fenetre_annuler_un_geste`), avec son identifiant et une version de plus : le déclencheur
+de version garde celle qu'on donne quand `popote.produit` vaut `rendu`, le temps de cette seule insertion. Une course ou
+un aliment de référence supprimé entre-temps ne revient pas avec lui. `private.purge_des_fins` efface les « Fini » de
+plus de 24 h (tâche `pg_cron` `fins-purge`) ; l'export de la personne les rend sous `product_finishes`. Retour
+arrière : en tête de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
