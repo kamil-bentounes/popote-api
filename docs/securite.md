@@ -1661,7 +1661,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   pose donc sa ligne avant d'y ranger la copie (écart à l'ordre du plan, sans effet visible : une seule transaction). Les deux tables : RLS
   activée et forcée, aucune politique, **aucun droit** pour aucun rôle ; on n'y accède que par des fonctions du propriétaire.
 - **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
-  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
+  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8), ses changements d'objectif (`goal_change`, 0301), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
   avec leurs lignes (0243), ses habitudes avec leurs lignes (0244), ses rappels, ses
@@ -2066,3 +2066,24 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
 
+### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
+
+- **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
+  seul) ne prennent aucune personne en paramètre ; elles lisent `auth.uid()` et `current_household()`. `private.objectif_de`
+  reçoit une personne mais ne rend rien si ce n'est pas `auth.uid()` : appelé en propriétaire (la journée, l'écran), il ne
+  lit jamais l'objectif de l'autre membre. La lecture de l'autre (`objectifs_de_l_autre`) viendra par sa propre fonction.
+- **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
+  `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
+  minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
+- **Un identifiant ne sert qu'une fois** : l'appui est inscrit dans `goal_change` (`on conflict do nothing`) avant toute
+  écriture d'objectif ; deux personnes qui envoient le même identifiant en même temps n'écrivent pas deux fois. Un
+  identifiant déjà pris par l'autre membre rend la même réponse qu'un identifiant à soi avec un autre corps
+  (`identifiant_deja_utilise`) : rien de l'autre ne fuit.
+- **Bornes en base aussi** : les bornes et le pas sont vérifiés dans la fonction, pas seulement par la route ; un entier
+  extrême rend `hors_bornes`, pas une erreur.
+- **`goal_change` fermée** : aucun droit pour aucun rôle applicatif, RLS forcée sans policy ; elle n'est ni lisible ni
+  modifiable hors de la fonction et des deux exports de la personne (`export_my_data`, la copie du départ), qui la rendent
+  comme une donnée qu'elle a écrite. Elle grossit d'une ligne par appui accepté : le débit par personne est celui de la route.
+- **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
+  (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
+  PostgREST ne laissent un client poser un réglage.
