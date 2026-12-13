@@ -1,12 +1,17 @@
-"""`/api/v1/threads` : les fils de l'assistant de la personne (plan socle 0.5 IA, I9a).
+"""`/api/v1/threads` : les fils de l'assistant de la personne (plan socle 0.5 IA, I9a), et leurs tours (I9b).
 
 Un fil est à une personne et à son foyer : un autre membre, un autre foyer ou un fil échu le voient
 introuvable (`404`), jamais interdit. La création et l'effacement passent par les fonctions de la base
 (`ia/fil.py`), qui tiennent le foyer puis la personne ; les lectures se font sous la RLS de la personne. Les
 messages viennent du dernier tour complet : un tour en cours ou coupé n'y laisse rien, et seuls les champs du
 contrat sortent de l'état du graphe.
+
+Un tour (`POST /threads/{id}/messages`) répond en flux SSE (`ia/sse.py`) ; son `turn_id` le rend idempotent
+par la base (`ia_tour`), d'où un routeur sans `RouteIdempotente`.
 """
 
+import hashlib
+import json
 from typing import Annotated, Any, Final
 from uuid import UUID
 
@@ -16,8 +21,11 @@ from psycopg import sql
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.ia import fil
+from popote_api.ia import fil, limite, sse
+from popote_api.ia.assistant import Assistant
+from popote_api.ia.graphes.etat import TurnContext
 from popote_api.ia.memoire import Generation, Memory
+from popote_api.ia.outils.ecrans import Viewer
 from popote_api.infra.db import Curseur
 from popote_api.pagination import (
     Page,
@@ -31,18 +39,23 @@ from popote_api.pagination import (
     parametres_de_page,
 )
 from popote_api.schemas.assistant import (
+    MAX_MESSAGE_LENGTH,
     CreatedThread,
     LastTurn,
     PendingBlock,
     Thread,
     ThreadMessage,
     ThreadSummary,
+    TurnReply,
+    TurnRequest,
     TurnState,
 )
+from popote_api.security.debit import limite_des_tours
 from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/threads", tags=["assistant"], route_class=RouteIdempotente)
+turn_router = APIRouter(prefix="/threads", tags=["assistant"])
 
 THREAD_ORDER: Final = Tri(nom="fils", cle="derniere_activite", type_cle="instant", descendant=True)
 
@@ -71,17 +84,41 @@ _ETAG_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
     responses=reponses_erreur(403, 409, 503),
 )
 async def create_thread(request: Request, member: PersonneDuFoyer) -> CreatedThread:
-    await member.personne.curseur.execute(
-        "select coalesce((select (value->>'enabled')::boolean from public.instance_setting"
-        " where key = 'assistant_actif'), false) as enabled"
-    )
-    setting = await member.personne.curseur.fetchone()
-    if setting is None or not setting["enabled"]:
-        raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
+    await _require_the_assistant_on(member.personne.curseur)
     thread = await fil.create_thread(
         request.app.state.base, household=member.foyer, person=member.personne.id
     )
     return CreatedThread(id=thread)
+
+
+async def _require_the_assistant_on(cursor: Curseur) -> None:
+    await cursor.execute(
+        "select coalesce((select (value->>'enabled')::boolean from public.instance_setting"
+        " where key = 'assistant_actif'), false) as enabled"
+    )
+    setting = await cursor.fetchone()
+    if setting is None or not setting["enabled"]:
+        raise _assistant_unavailable()
+
+
+async def _require_popote_available(cursor: Curseur) -> None:
+    """Le verdict de P9 avant tout tour : la chaîne de réponse entière fermée, le kill switch compris."""
+    reading = await limite.read(cursor)
+    if reading.limit.available:
+        return
+    if reading.seconds_to_back is None:
+        raise _assistant_unavailable()
+    raise Probleme(
+        429,
+        "limite_assistant",
+        "Popote se repose ; elle revient à l'heure dite.",
+        headers={"Retry-After": str(reading.seconds_to_back)},
+        extensions=reading.limit.model_dump(mode="json", include={"cause", "back_at"}),
+    )
+
+
+def _assistant_unavailable() -> Probleme:
+    return Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
 
 
 @router.get(
@@ -215,3 +252,111 @@ async def delete_thread(request: Request, member: PersonneDuFoyer, id: UUID) -> 
         request.app.state.base, household=member.foyer, person=member.personne.id, thread=id
     )
     return Response(status_code=204)
+
+
+async def _turn_limit(request: Request, member: PersonneDuFoyer) -> MembreDuFoyer:
+    await limite_des_tours(request, str(member.personne.id))
+    return member
+
+
+async def _turn_context(request: Request, member: MembreDuFoyer, thread: UUID, turn: UUID) -> TurnContext:
+    """Ce que la session sait du tour, lu sous la RLS de la personne. Un prénom vide n'est pas un prénom."""
+    await member.personne.curseur.execute(
+        "select nullif(btrim(p.display_name), '') as name, o.id as other_member,"
+        " nullif(btrim(o.display_name), '') as other_name, public.aujourdhui() as today"
+        " from public.user_profile p"
+        " left join public.user_profile o on o.household_id = p.household_id and o.id <> p.id"
+        " where p.id = auth.uid() and p.household_id = %s",
+        (member.foyer,),
+    )
+    row = await member.personne.curseur.fetchone()
+    if row is None:
+        raise RuntimeError("la personne d'une session du foyer a toujours son profil")
+    return TurnContext(
+        thread=thread,
+        turn=turn,
+        person=member.personne.id,
+        household=member.foyer,
+        viewer=Viewer(
+            household=member.foyer, is_owner=member.role == "owner", other_member=row["other_member"]
+        ),
+        member_names=tuple(name for name in (row["name"], row["other_name"]) if name is not None),
+        other_member_name=row["other_name"],
+        today=row["today"],
+        started_at=request.app.state.horloge(),
+    )
+
+
+def _fingerprint(body: TurnRequest) -> str:
+    """Le corps sans `turn_id`, en JSON canonique : le même tour renvoyé autrement est refusé."""
+    content = body.model_dump(mode="json", exclude={"turn_id"})
+    return hashlib.sha256(json.dumps(content, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+@turn_router.post(
+    "/{id}/messages",
+    operation_id="send_thread_message",
+    summary="Un tour de l'assistant, en flux",
+    description=(
+        "Rend `text/event-stream` : `fil` (`turn_id`), `etat` (`pense`, puis `outil` avec les noms des "
+        "outils lus), `texte` (les segments de la réponse), `limite` (`back_at`) quand l'assistant se "
+        "repose, puis `fin`, le `TurnReply`. `erreur` (`issue` : `panne`, `delai`, `fil_perdu`) clôt un "
+        "tour sans réponse ; le tour suivant reprend son message. Un commentaire `: battement` passe "
+        "toutes les 15 s. Le même `turn_id` avec le même corps rend la réponse gardée en JSON (`200`), "
+        "sans rappeler de modèle ; avec un autre corps : `422 cle_idempotence_reutilisee`. Un tour en "
+        f"cours sur le fil : `409 fil_occupe`. Un message de plus de {MAX_MESSAGE_LENGTH} caractères : "
+        "`422 message_trop_long`. 8 tours par minute et par personne : au-delà, `429 trop_de_requetes`. "
+        "Toute la chaîne de réponse au repos (`GET /assistant/limite` en `rest`) : `429 limite_assistant`, "
+        "avec `Retry-After`, `cause` et `back_at`. L'assistant en pause, sans modèle ou sans heure de retour "
+        "connue : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou échu : "
+        "`404 fil_introuvable`."
+    ),
+    response_model=None,
+    responses={
+        200: {
+            "model": TurnReply,
+            "description": "Le flux du tour, ou la réponse gardée d'un tour déjà fini.",
+            "content": {"text/event-stream": {"schema": {"type": "string"}}},
+        },
+        **reponses_erreur(403, 404, 409, 413, 422, 429, 503),
+    },
+)
+async def send_message(
+    request: Request,
+    member: Annotated[MembreDuFoyer, Depends(_turn_limit, scope="function")],
+    id: UUID,
+    body: TurnRequest,
+) -> Response:
+    if len(body.text) > MAX_MESSAGE_LENGTH:
+        raise Probleme(
+            422, "message_trop_long", f"Un message tient en {MAX_MESSAGE_LENGTH} caractères au plus."
+        )
+    await _require_popote_available(member.personne.curseur)
+    assistant: Assistant | None = request.app.state.assistant
+    if assistant is None:
+        raise _assistant_unavailable()
+    context = await _turn_context(request, member, id, body.turn_id)
+    base = request.app.state.base
+    memory = Memory.of(base)
+    opened = await fil.open_turn(
+        base,
+        memory,
+        household=member.foyer,
+        person=member.personne.id,
+        thread=id,
+        turn=body.turn_id,
+        fingerprint=_fingerprint(body),
+        text=body.text,
+    )
+    if isinstance(opened, fil.Replay):
+        return JSONResponse(opened.response)
+    return sse.TurnStream(
+        sse.TurnRun(
+            base=base,
+            memory=memory,
+            turn=opened,
+            graph=assistant.thread_graph(base, memory),
+            graph_input={"demand": body.text, "resumed": opened.resumed_text},
+            context=context,
+        )
+    )

@@ -206,16 +206,23 @@ describe('la tuile Semaine : les deux prochains repas prévus du foyer, après c
 type Ecran = Record<string, any>
 type Moment = { now?: string; jour?: string | null; meal?: string | null; avant?: string }
 
+/** X1 remplacée le temps d'une transaction : son verdict réel (0323) a ses propres tests, `ia-disponibilite`. */
+const remplaceLaDisponibilite = (corps: string, langage = 'sql') => `
+  create or replace function private.disponibilite_de_popote(p_household uuid, p_now timestamptz)
+  returns table (available boolean, back_at timestamptz)
+  language ${langage} stable set search_path = public, pg_temp as $$ ${corps} $$`
+const POPOTE_DISPONIBLE = remplaceLaDisponibilite('select true, null::timestamptz')
+
 /**
  * L'écran tel que la route le lit : rôle `authenticated`, `auth.uid()` = l'appelant, l'horloge de la base
  * (`popote.maintenant`) à `now`. `avant` s'exécute d'abord, en propriétaire et dans la même transaction (annulée
- * ensuite) : c'est ainsi qu'un cas remplace une fonction.
+ * ensuite) : c'est ainsi qu'un cas remplace une fonction ; par défaut, Popote est disponible.
  */
 async function ecran(appelant: { userId: string }, options: Moment = {}) {
   const valeur = <T>(v: T | undefined, defaut: T) => (v === undefined ? defaut : v)
   await proprietaire.query('begin')
   try {
-    if (options.avant) await proprietaire.query(options.avant)
+    await proprietaire.query(options.avant ?? POPOTE_DISPONIBLE)
     await proprietaire.query(`select set_config('request.jwt.claims', $1, true), set_config('popote.maintenant', $2, true)`,
       [JSON.stringify({ sub: appelant.userId, role: 'authenticated' }), options.now ?? SOIR])
     await proprietaire.query('set local role authenticated')
@@ -475,15 +482,11 @@ describe('l’écran entier : une lecture, les faits de la personne seule', () =
   })
 })
 
-describe('Popote : disponible tant que le plan IA n’a rien branché, et jamais une panne de l’écran', () => {
-  const remplace = (corps: string, langage = 'sql') => `
-    create or replace function private.disponibilite_de_popote(p_household uuid, p_now timestamptz)
-    returns table (available boolean, back_at timestamptz)
-    language ${langage} stable set search_path = public, pg_temp as $$ ${corps} $$`
+describe('Popote : ce que dit sa disponibilité, et jamais une panne de l’écran', () => {
 
   it('rend ce que la disponibilité dit, une ligne au plus', async () => {
     const { sam } = await foyer('popote-limite')
-    const avant = remplace(`select false, '2027-03-11T05:00:00Z'::timestamptz union all select true, null`)
+    const avant = remplaceLaDisponibilite(`select false, '2027-03-11T05:00:00Z'::timestamptz union all select true, null`)
     expect((await ecran(sam, { avant }))!.popote).toEqual({ available: false, back_at: '2027-03-11T05:00:00+00:00' })
   })
 
@@ -496,7 +499,7 @@ describe('Popote : disponible tant que le plan IA n’a rien branché, et jamais
       // `when others` n'attrape pas un assert : il faut le nommer.
       for (const panne of [`raise exception 'quota du foyer %', p_household`, `assert false, 'quota du foyer ' || p_household`]) {
         avertissements.length = 0
-        const lu = (await ecran(sam, { avant: remplace(`begin ${panne}; end`, 'plpgsql') }))!
+        const lu = (await ecran(sam, { avant: remplaceLaDisponibilite(`begin ${panne}; end`, 'plpgsql') }))!
         expect(lu.popote).toEqual({ available: true, back_at: null })
         expect(lu.person.first_name).toBe('popote-panne-sam')
         expect(avertissements).toHaveLength(1)
@@ -506,7 +509,7 @@ describe('Popote : disponible tant que le plan IA n’a rien branché, et jamais
     } finally {
       proprietaire.off('notice', ecoute)
     }
-    expect((await ecran(sam, { avant: remplace('select true, null::timestamptz where false') }))!.popote)
+    expect((await ecran(sam, { avant: remplaceLaDisponibilite('select true, null::timestamptz where false') }))!.popote)
       .toEqual({ available: true, back_at: null })
   })
 })

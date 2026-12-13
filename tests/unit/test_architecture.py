@@ -27,6 +27,9 @@
 13. Le pool des points de contrôle (`Base.graphe()`, sans identité) n'est pris que par `ia/memoire.py` ;
     l'élagage (`aprune`) ne part que de l'ouverture d'un tour qui suit un tour complet, jamais d'un
     `finally` ni d'un `except`.
+13. Les outils de l'assistant (`ia/outils/`) n'agissent que sous la session de la personne : ils ne nomment ni
+    `service`, ni `connexion`, ni `graphe`, et leur seul SQL est l'appel d'une lecture `public.ia_lit_…`,
+    dont la projection est imposée par la base (plan 0.5 IA, X3).
 """
 
 import ast
@@ -1094,6 +1097,84 @@ def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
         "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
     )
     assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
+
+
+# ── Les outils de l'assistant (plan 0.5 IA, I6 et X3) ───────────────────────
+
+OUTILS = SRC / "ia" / "outils"
+ACCES_INTERDITS_AUX_OUTILS = frozenset({"service", "connexion", "graphe"})
+DEBUT_DE_SQL = re.compile(r"(?is)^\s*(select|insert|update|delete|with|merge|call|do)\b")
+LECTURE_DE_L_ASSISTANT = re.compile(r"^select public\.ia_lit_[a-z_]+\((?:%s(?:, %s)*)?\) as result$")
+
+
+def acces_interdits_a_un_outil(source: str) -> list[str]:
+    """Nommer la méthode suffit : la passer à un autre code contournerait la session de la personne."""
+    return [
+        noeud.attr
+        for noeud in ast.walk(ast.parse(source))
+        if isinstance(noeud, ast.Attribute) and noeud.attr in ACCES_INTERDITS_AUX_OUTILS
+    ]
+
+
+def sql_hors_des_lectures(source: str) -> list[str]:
+    return [
+        texte
+        for texte in chaines(ast.parse(source))
+        if DEBUT_DE_SQL.match(texte) and not LECTURE_DE_L_ASSISTANT.match(texte)
+    ]
+
+
+def sources_des_outils() -> dict[str, str]:
+    return {chemin.name: chemin.read_text() for chemin in sorted(OUTILS.glob("*.py"))}
+
+
+def test_un_outil_n_agit_que_sous_la_session_de_la_personne() -> None:
+    sources = sources_des_outils()
+
+    assert {"lecture.py", "registre.py"} <= sources.keys()  # le contrôle ne passe pas à vide
+    assert {
+        nom: fautes for nom, source in sources.items() if (fautes := acces_interdits_a_un_outil(source))
+    } == {}
+
+
+def test_le_controle_attrape_un_outil_qui_contourne_la_session() -> None:
+    assert acces_interdits_a_un_outil("async def f(base):\n    async with base.service() as c:\n        pass")
+    assert acces_interdits_a_un_outil("def f(base):\n    return base.connexion")
+    assert acces_interdits_a_un_outil("def f(base):\n    return g(base.graphe)")
+    assert not acces_interdits_a_un_outil(
+        "async def f(base, p):\n    async with base.personne(p) as c:\n        pass"
+    )
+
+
+def test_le_seul_sql_d_un_outil_est_une_lecture_de_l_assistant() -> None:
+    sources = sources_des_outils()
+
+    assert any(LECTURE_DE_L_ASSISTANT.match(texte) for texte in chaines(ast.parse(sources["lecture.py"])))
+    assert {nom: fautes for nom, source in sources.items() if (fautes := sql_hors_des_lectures(source))} == {}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * from public.meal_slot where user_profile_id = %s",
+        "select public.ia_lit_ma_journee(%s) as result; delete from public.portion",
+        "select private.ia_jour_lisible(%s) as result",
+        "  with x as (select 1) select * from x",
+        "update public.portion set state = 'mange'",
+        "SELECT public.ia_lit_le_frigo(%s) as result",
+    ],
+)
+def test_le_controle_attrape_un_sql_libre_dans_un_outil(sql: str) -> None:
+    assert sql_hors_des_lectures(f"QUERY = {sql!r}") == [sql]
+
+
+def test_le_controle_laisse_passer_une_lecture_et_le_texte_courant() -> None:
+    source = (
+        'A = "select public.ia_lit_les_courses() as result"\n'
+        'B = "select public.ia_lit_la_semaine(%s, %s) as result"\n'
+        'C = "Sélectionne un écran parmi ceux du catalogue."\n'
+    )
+    assert sql_hors_des_lectures(source) == []
 
 
 # ── 11. Les signalements ne vont jamais au modèle (plan Foyer et réglages, I-A8) ──

@@ -912,6 +912,19 @@ l'effacement de l'assistant. `private.ia_purge()` (cron `ia-purge`, 03:41 UTC) p
 de contrôle orphelins, les blocs à 7 jours, le message des tours à 2 jours et le journal. Toutes ces fonctions,
 à personne. Le détail : [ia.md](ia.md#leffacement-et-la-purge).
 
+## Le jugement des maillons de l'assistant (migration 0322, plan 0.5 IA I4b)
+
+`ia_chaine_maillon` gagne `selectionnable`, `reduit`, `pire_cas_unites`, `lignes_requises` et `lignes_sante`
+(nullables : la publication d'avant reste acceptée, sans jugement), publiés par `private.ia_publie_les_chaines`.
+Le détail : [ia.md](ia.md#les-compteurs-de-maillon).
+
+## La limite de l'assistant (migration 0323, plan 0.5 IA I4b)
+
+Aucune table. `private.ia_etat_de_popote(foyer, instant)` juge la chaîne de `repondre_directe` (mode, cause,
+retour, restes du jour et du mois) ; `private.disponibilite_de_popote` (X1) et `public.ia_limite()` (P9) la lisent
+et ne lèvent jamais. Seule `ia_limite()` s'ouvre, à `authenticated`. Le détail :
+[ia.md](ia.md#la-limite-de-lassistant).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |
@@ -1057,7 +1070,7 @@ l'instant est `public.maintenant()`, jamais un paramètre (B19).
 | `etats_de_session_en_cours()` | Les états de cycle **provisoires** qui font une session en cours (de `selection` à `dressage`). |
 | `case_du_repas(p_person, p_household, p_day, p_meal)` | Toujours une ligne : `planned` (case `prevu` avec barquette), `eaten` (`mange` avec barquette), `other_noted` (`mange` sans barquette), sinon `nothing_planned` (aucune case, une case `prevu` sans barquette, une case `saute`) ; la case et sa barquette. |
 | `etat_monde_cuisine(…)` | `in_progress` si un cycle du foyer est en cours ; sinon `suggest` (`highlight` vrai) quand ma case est `nothing_planned` et la semaine aussi ; sinon `new_session`. `suggested_day` : le prochain jour, aujourd'hui compris, du jour de semaine (Paris) de la dernière session, dimanche par défaut. |
-| `disponibilite_de_popote(p_household, p_now)` | L'interface avec le plan IA, signature figée par un test : `(available, back_at)`. Bouchon : toujours disponible. |
+| `disponibilite_de_popote(p_household, p_now)` | L'interface avec le plan IA, signature figée par un test : `(available, back_at)`. Depuis 0323, le verdict de `ia_etat_de_popote` pour le foyer de la personne connectée (`back_at` seulement au repos) ; un autre foyer ou une panne : indisponible. |
 | `popote_disponible(p_household, p_now)` | La seule porte vers la précédente : sa première ligne ; `(true, null)` si elle n'en rend aucune ou lève (avertissement avec le seul code d'erreur). |
 
 `meal_row` se lit sur la case de la personne, jamais sur celle de l'autre : `dish` (`name`, `short_name`, `image_id` =
