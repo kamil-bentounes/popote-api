@@ -28,6 +28,7 @@ class PersonalContent(StrEnum):
     PASSKEYS = "passkeys"
     SECURITY_EVENTS = "security_events"
     DEPARTURE = "departure"
+    ASSISTANT = "assistant"
 
 
 class HouseholdContent(StrEnum):
@@ -72,13 +73,8 @@ _COOKING_NOT_YET_REGISTERED: Final = NotExported(
 _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
     "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
-# L'export de l'assistant est servi par Python (plan 0.5 IA, I11b) : ses fils vivent en partie dans les points
-# de contrôle de LangGraph, que les fonctions SQL de l'export ne lisent pas.
-_ASSISTANT_NOT_YET_EXPORTED: Final = NotExported(
-    "fil, fait ou usage de l'assistant, servi par les sections `assistant_*` de l'export (plan 0.5 IA, I11b)"
-)
 _ASSISTANT_SETTING: Final = NotExported(
-    "modèle choisi par tâche pour le foyer, et son journal : à joindre aux sections `assistant_*` (I11b)"
+    "modèle choisi par tâche pour le foyer, et son journal : un réglage technique, sans contenu"
 )
 _ASSISTANT_LINK: Final = NotExported(
     "compteur, limite ou état d'un maillon de l'assistant : le même pour toute l'instance"
@@ -262,19 +258,19 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
-    "public.checkpoints": _ASSISTANT_NOT_YET_EXPORTED,
-    "public.checkpoint_blobs": _ASSISTANT_NOT_YET_EXPORTED,
-    "public.checkpoint_writes": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.checkpoints": PersonalContent.ASSISTANT,
+    "public.checkpoint_blobs": PersonalContent.ASSISTANT,
+    "public.checkpoint_writes": PersonalContent.ASSISTANT,
     "public.checkpoint_migrations": NotExported("versions du schéma des points de contrôle de LangGraph"),
-    "public.ia_fil": _ASSISTANT_NOT_YET_EXPORTED,
-    "public.ia_tour": _ASSISTANT_NOT_YET_EXPORTED,
-    "public.ia_bloc": _ASSISTANT_NOT_YET_EXPORTED,
-    "public.ia_fait": _ASSISTANT_NOT_YET_EXPORTED,
-    "public.ia_appel": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_fil": PersonalContent.ASSISTANT,
+    "public.ia_tour": PersonalContent.ASSISTANT,
+    "public.ia_bloc": PersonalContent.ASSISTANT,
+    "public.ia_fait": PersonalContent.ASSISTANT,
+    "public.ia_appel": PersonalContent.ASSISTANT,
     "public.ia_reglage_modele": _ASSISTANT_SETTING,
     "public.ia_reglage_journal": _ASSISTANT_SETTING,
     "public.ia_quota": NotExported(
-        "agrégat de dépense de l'assistant : le détail par appel sort avec la section `assistant_usage`"
+        "agrégat de dépense de l'assistant : le détail par appel sort avec ses appels (`ia_appel`)"
     ),
     "public.ia_reservation": NotExported(
         "réservation du pire coût d'un appel en cours, réglée ou imputée en quelques minutes"

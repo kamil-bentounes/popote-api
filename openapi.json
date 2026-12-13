@@ -14471,7 +14471,8 @@
           "sign_in_sessions",
           "passkeys",
           "security_events",
-          "departure"
+          "departure",
+          "assistant"
         ],
         "title": "PersonalContent",
         "type": "string"

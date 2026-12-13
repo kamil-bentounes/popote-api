@@ -95,3 +95,21 @@ def test_de_l_autre_jamais_ses_repas_notes_ses_habitudes_ni_ses_signalements() -
             "public.goal_change",
         )
     } <= set(NEVER_FROM_THE_OTHER_MEMBER)
+
+
+def test_ce_que_l_assistant_garde_de_la_personne_sort_avec_elle_et_jamais_chez_l_autre() -> None:
+    """I11b : ses fils (et leurs points de contrôle), ses faits et ses appels, servis par `assistant_*`."""
+    assistant = {
+        "public.ia_fil",
+        "public.ia_tour",
+        "public.ia_bloc",
+        "public.checkpoints",
+        "public.checkpoint_blobs",
+        "public.checkpoint_writes",
+        "public.ia_fait",
+        "public.ia_appel",
+    }
+    assert {table for table, source in EXPORT_REGISTRY.items() if source == PersonalContent.ASSISTANT} == (
+        assistant
+    )
+    assert PersonalContent.ASSISTANT in NEVER_FROM_THE_OTHER_MEMBER
