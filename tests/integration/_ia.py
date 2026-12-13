@@ -19,6 +19,7 @@ SETTINGS = (
     "ia_solde_prepaye_microusd",
     "llm_global_monthly_cap_eur",
     "ia_paliers_coupes",
+    "ia_seuil_jaune_pct",
 )
 MIRROR_TABLES = ("ia_config_miroir", "ia_chaine_maillon", "ia_maillon_limite")
 

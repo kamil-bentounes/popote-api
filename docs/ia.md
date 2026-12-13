@@ -327,6 +327,11 @@ un appel, sans réserver ni rien écrire.
   le foyer de la personne connectée. Aucune ne lève : une panne rend « indisponible » (`rest`), jamais
   « disponible », avec un avertissement qui ne porte que le code d'erreur.
 - **La route** : la même réponse pour les deux membres du foyer, `ETag` et `304`, `403 aucun_foyer` sans foyer.
+- **Le compteur de « Popote et moi »** (`GET /me/popote-usage`, R7) : la même lecture, à la forme de l'écran.
+  `today` et `month` portent le reste en pourcentages et leur retour (l'instant du prochain 6 h ; le 1er, en jour
+  de Paris), nuls si la base n'a pas pu compter. `blocking` dit la limite atteinte qui fait taire Popote, en
+  `rest` seulement : `day` se lit `today`, `month` et `global` se lisent `month` (le plafond global repart avec
+  le mois) ; nul sinon, y compris en `reduced` (un maillon plus léger répond) ou pour une autre cause.
 - **Le pré-contrôle** : avant un tour (`POST /threads/{id}/messages`), P9 en `rest` rend `429 limite_assistant`
   avec `Retry-After` (les secondes jusqu'à `back_at`, à l'horloge de la base), `cause` et `back_at`, ou
   `503 assistant_indisponible` sans heure connue ; aucun tour n'est ouvert. Rejouer un tour gardé pendant un

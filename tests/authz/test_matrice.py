@@ -1450,6 +1450,13 @@ def _limite_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _compteur_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Chaque foyer lit le compteur de son assistant, en pourcentages : rien de l'autre n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json().keys() == {"today", "month", "blocking", "warn_threshold"}
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _assistant_indisponible(monde: Monde, reponse: httpx.Response) -> None:
     # Sans modèle, aucun tour ne s'ouvre, chez moi ni ailleurs ; l'isolation d'un vrai tour est dans
     # `tests/integration/ia/test_sse_base.py`.
@@ -2119,6 +2126,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/assistant/limite"): Cas(
         lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
+    ),
+    ("GET", "/api/v1/me/popote-usage"): Cas(
+        lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
     ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
     ("POST", "/api/v1/threads"): Cas(

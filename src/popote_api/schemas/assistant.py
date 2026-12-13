@@ -134,6 +134,33 @@ class AssistantLimit(Sortie):
     warn_below_pct: Percent | None = Field(description="Sous ce reste, l'écran prévient ; `null` : jamais.")
 
 
+class UsageToday(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du jour payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_at: datetime = Field(description="Le prochain 6 h de Paris.")
+
+
+class UsageMonth(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du mois payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_on: date = Field(description="Le 1er du mois suivant, en jour de Paris.")
+
+
+class PopoteUsage(Sortie):
+    """Le compteur de « Popote et moi » (R7) : la limite du foyer (P9) telle que l'écran la montre."""
+
+    today: UsageToday | None = Field(description="`null` : la base n'a pas pu compter.")
+    month: UsageMonth | None = Field(description="`null` : la base n'a pas pu compter.")
+    blocking: Literal["today", "month"] | None = Field(
+        description="La limite atteinte qui fait taire Popote ; `null` tant qu'un maillon répond encore, "
+        "ou quand elle se tait pour une autre raison (coupée, panne). Le plafond de toute l'instance repart "
+        "avec le mois : il se lit `month`."
+    )
+    warn_threshold: Percent | None = Field(
+        description="Sous ce reste, la jauge passe au jaune ; `null` : jamais."
+    )
+
+
 class CreatedThread(Sortie):
     id: UUID
 
