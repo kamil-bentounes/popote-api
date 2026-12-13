@@ -19,9 +19,7 @@ from popote_api.schemas.budget_etat import Tuile
 
 class Person(Sortie):
     first_name: str
-    color_slot: int = Field(
-        ge=1, description="Le rang d'ancienneté dans le foyer : 1 pour le premier membre."
-    )
+    color_slot: int = Field(ge=1, le=6, description="La couleur choisie, unique entre les membres du foyer.")
 
 
 class Streak(Sortie):
