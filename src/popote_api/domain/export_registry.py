@@ -233,6 +233,14 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
+    "public.product_finish": NotExported(
+        "« Fini » d'un produit, annulable 30 s et purgé à 24 h : `export_my_data` le sert à qui l'a dit,"
+        " avec le produit retiré"
+    ),
+    "public.meal_line_stock": NotExported(
+        "stock qu'une ligne de repas a pris, rendu si la saisie est annulée et purgé à 8 jours :"
+        " `export_my_data` le sert à qui a mangé"
+    ),
     "public.week_operation": NotExported(
         "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
     ),
