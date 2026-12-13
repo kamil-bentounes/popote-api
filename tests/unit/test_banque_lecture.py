@@ -216,12 +216,13 @@ async def test_le_depart_envoye_a_la_banque_est_celui_de_la_relecture() -> None:
 
 
 @pytest.mark.asyncio
-async def test_sans_la_personne_la_lecture_s_arrete_a_son_budget_de_requetes() -> None:
+async def test_sans_la_personne_la_lecture_s_arrete_a_son_budget_de_requetes_et_garde_sa_page() -> None:
     suite = [page([operation(rang)], str(rang + 1)) for rang in range(7)] + [page([operation(7)])]
     banque = BanqueEnMemoire(suite)
     resultat = await lit(banque, demande(JOINT, requetes_max=2))  # type: ignore[arg-type]
     assert resultat.issue == "partial" and resultat.requetes == 2 and banque.nombre("operations") == 1
-    assert resultat.comptes == []
+    assert [len(compte["operations"]) for compte in resultat.comptes] == [1]
+    assert resultat.comptes[0]["balance"] is not None and resultat.chargements == 1
 
 
 @pytest.mark.asyncio
