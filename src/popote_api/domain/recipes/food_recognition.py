@@ -1,0 +1,320 @@
+"""Reconnaître l'aliment CIQUAL d'un nom d'ingrédient (plan R8a) : pur, port de `worker/src/aliment.ts`.
+
+Une recette écrit « farine », CIQUAL écrit « Farine de blé tendre ou froment T55 (pour pains) » : il n'y a pas
+de correspondance exacte, seulement une meilleure, et il faut savoir dire « je ne sais pas » plutôt que de
+rattacher au hasard, sinon les valeurs sont fausses sans prévenir. Les scores et les choix sont ceux de
+l'original, aliment pour aliment (`tests/fixtures/generees/reconnaissance.json`).
+"""
+
+import re
+import unicodedata
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Final
+from uuid import UUID
+
+THRESHOLD: Final = Decimal("0.34")  # sous ce score, on ne rattache pas ; réglé sur le corpus
+MAX_CANDIDATES: Final = 3
+_CONFIDENCE_STEP: Final = Decimal("0.001")
+# À score égal, le vainqueur ne dépend pas de l'ordre de lecture de la base : le nom le plus court (le plus
+# générique), puis l'alphabet. Sinon la même page lue deux fois donnait deux aliments.
+_TIE_DIGITS: Final = 9
+
+# NFD ne décompose pas les ligatures : « Œuf » restait « uf », l'ingrédient le plus courant ne trouvait rien.
+_LIGATURES: Final = str.maketrans({"œ": "oe", "Œ": "oe", "æ": "ae", "Æ": "ae", "ß": "ss"})
+_NOT_FOLDED: Final = re.compile("[^a-z0-9 ]")
+_SPACES: Final = re.compile(" +")
+
+# Ne discriminent rien. Compter ce qu'une recette écrit pour dire « pas beaucoup » faisait perdre le sel
+# d'« un peu de sel » contre un beurre demi-sel.
+_STOP_WORDS: Final = frozenset(
+    {
+        "de", "du", "des", "la", "le", "les", "un", "une", "a", "au", "aux", "en", "et", "ou", "pour",
+        "avec", "sans", "bio", "frais", "fraiche", "nature", "environ", "peu", "quelques", "quelque",
+        "petit", "petite", "gros", "grosse", "grand",
+    }
+)  # fmt: skip
+
+# Les préparations industrielles, pénalisées quand la recette ne les demande pas : « poulet » tombait sur
+# « Poulet au curry, préemballé ».
+_PENALTIES: Final = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"pr[ée]emball", r"appertis", r"surgel", r"d[ée]shydrat", r"reconstitu", r"enrichi",
+        r"pour nourrisson", r"all[ée]g[ée]", r"sp[ée]cialit",
+    )
+)  # fmt: skip
+# L'aliment transformé, pénalisé fort : « tomate » rendait « Tomate, séchée », cinq fois les calories de la
+# fraîche. Franchissable : « tomates séchées » retrouve le mot.
+_TRANSFORMATIONS: Final = tuple(
+    re.compile(pattern, re.IGNORECASE)
+    for pattern in (
+        r"s[ée]ch[ée]", r"en poudre", r"fum[ée]", r"pur[ée]e", r"germ[ée]", r"confit", r"marin[ée]",
+        r"pan[ée]", r"farci", r"au sirop", r"en conserve", r"lyophilis", r"concentr[ée]", r"r[ée]hydrat",
+        r"pr[ée]par[ée]", r"assaisonn", r"en croûte", r"sauc[ée]", r"aromatis", r"sucr[ée]", r"confiture",
+    )
+)  # fmt: skip
+_PENALTY_FACTOR: Final = 0.6
+_TRANSFORMATION_FACTOR: Final = 0.45
+# « Tomate, crue » ne parle que de tomate : ces mots ne comptent pas comme des mots en trop.
+_BASE_STATE: Final = frozenset({"cru", "crue", "entier", "entiere", "demi", "standard"})
+# Chiffres, taux et unités : une spécification (« Beurre à 82% MG, doux »), jamais un autre aliment.
+_SPECIFICATION: Final = re.compile(r"[0-9]+|mg|g|kg|ml|cl|l|uht|t[0-9]+|[a-z][0-9]+")
+# « Sel au céleri » n'est pas du sel. Vu sur la tête seule : un « ou » ouvre une alternative, pas un mélange.
+_COMPOSITE: Final = re.compile(r"\b(?:au|aux|a la|a l|fourre|fourree|sauce)\b")
+_COMPOSITE_FACTOR: Final = (
+    0.7  # à 0,5, « mozzarella », dont le composite est la seule entrée, n'avait plus rien
+)
+# `re.ASCII` : l'original découpe sur le nom non plié avec le `\b` de JavaScript, qui ne voit pas les accents.
+_HEAD_END: Final = re.compile(r"[,(]|\bou\b", re.ASCII)
+_GENERIC: Final = re.compile("aliment moyen", re.IGNORECASE)
+_GENERIC_FACTOR: Final = 1.08
+_COOKED: Final = "cuit"
+_COOKED_FACTOR: Final = 0.75  # une recette qui ne précise rien pèse l'aliment cru
+# « carotte » choisissait « Bœuf aux carottes » : le premier mot du nom est la chose, pas un complément.
+_LEADING_WORD_FACTOR: Final = 1.35
+_TAIL_WORD_BONUS: Final = 0.12  # « lait demi-écrémé » contre « Lait demi-écrémé, UHT »
+
+# Les noms usuels que CIQUAL nomme autrement : courte, écrite à la main, étendue d'après la mesure. Elle
+# précède le rattachement sans le remplacer ; chaque ligne est une décision qu'on peut relire.
+SYNONYMS: Final[Mapping[str, str]] = {
+    "maizena": "amidon de mais",
+    "fecule de mais": "amidon de mais",
+    "cassonade": "sucre roux",
+    "vergeoise": "sucre roux",
+    "butternut": "courge butternut",
+    "potimarron": "courge potimarron",
+    "creme fraiche": "creme fraiche epaisse",
+    "gruyere": "emmental",
+    "blanc de poulet": "poulet filet sans peau cru",
+    "filet de poulet": "poulet filet sans peau cru",
+    "escalope de poulet": "poulet filet sans peau cru",
+    "poulet": "poulet filet sans peau cru",
+    "lardons": "lard fume",
+    "pomme de terre": "pomme de terre chair ferme",
+    # Mesure du 18/09/2026 sur trente ingrédients courants : « beurre » rendait « Haricot beurre », « pâtes »
+    # « Pâté breton », « crème fraîche » « Crème de cassis ».
+    "beurre": "beurre 82 mg doux",
+    "farine": "farine de ble tendre froment t55",
+    "riz": "riz blanc cuit non sale",
+    "pates": "pates seches standard crues",
+    "pate": "pates seches standard crues",
+    "spaghetti": "pates seches standard crues",
+    "tagliatelles": "pates seches standard crues",
+    "penne": "pates seches standard crues",
+    "macaroni": "pates seches standard crues",
+    "sucre": "sucre blanc",
+    "sucre en poudre": "sucre blanc",
+    "creme": "creme de lait 30 mg epaisse",
+    "creme liquide": "creme de lait 30 mg liquide",
+    "fromage frais": "fromage blanc aliment moyen",
+    "fromage blanc": "fromage blanc aliment moyen",
+    "yaourt": "yaourt lait fermente ou specialite laitiere nature",
+    "yaourt nature": "yaourt lait fermente ou specialite laitiere nature",
+    "jambon": "jambon cuit superieur",
+    "lentilles": "lentille bouillie cuite eau",
+    "lentille": "lentille bouillie cuite eau",
+    "chocolat": "chocolat noir croquer tablette",
+    "chocolat noir": "chocolat noir croquer tablette",
+    "coulis de tomates": "tomate coulis appertise puree",
+    "coulis de tomate": "tomate coulis appertise puree",
+    "concentre de tomates": "tomate concentre",
+    "huile": "huile olive vierge extra",
+    # Les deux aliments les plus rattachés tombaient à côté : « sel » rendait « Sel au céleri » (658 lignes),
+    # « eau » « Eau de vie » (171 lignes).
+    "sel": "sel blanc alimentaire iode non fluore",
+    "sel fin": "sel blanc alimentaire iode non fluore",
+    "gros sel": "sel marin gris non iode non fluore",
+    "fleur de sel": "sel marin gris non iode non fluore",
+    "eau": "eau du robinet",
+    "eau froide": "eau du robinet",
+    "eau chaude": "eau du robinet",
+    "eau tiede": "eau du robinet",
+    "sauce soja": "sauce soja preemballee",
+    "soja sauce": "sauce soja preemballee",
+    # Le français courant et CIQUAL ne nomment pas la même chose : « jambon » est cuit dans une recette, et
+    # « 200 g de lentilles » est un poids de lentilles sèches.
+    "des de jambon": "jambon cuit superieur",
+    "lait": "lait entier uht",
+    "sauce tomate": "tomate coulis appertise puree",
+    "eau de fleur d oranger": "eau de fleur d oranger",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class IndexedFood:
+    id: UUID
+    name: str
+    state: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate:
+    food_id: UUID
+    name: str
+    confidence: Decimal  # de `THRESHOLD` à 1, au millième
+
+
+@dataclass(frozen=True, slots=True)
+class Recognition:
+    candidates: tuple[Candidate, ...]  # le meilleur d'abord, un à `MAX_CANDIDATES`
+
+    @property
+    def food_id(self) -> UUID:
+        return self.candidates[0].food_id
+
+    @property
+    def confidence(self) -> Decimal:
+        return self.candidates[0].confidence
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class _Entry:
+    food: IndexedFood
+    # CIQUAL nomme « Tête, qualificatifs » : la tête est l'aliment, la queue le précise et ne peut qu'ajouter.
+    head: tuple[str, ...]
+    head_set: frozenset[str]
+    words: frozenset[str]
+    # Les mots de la tête « en trop » s'ils ne sont pas cherchés : ni état de base, ni spécification.
+    countable_head: tuple[str, ...]
+    penalties: frozenset[int]
+    transformations: frozenset[int]
+    composite: bool
+    generic: bool
+    cooked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Query:
+    words: tuple[str, ...]
+    word_set: frozenset[str]
+    penalties: frozenset[int]
+    transformations: frozenset[int]
+    composite: bool
+
+
+class FoodIndex:
+    """Plié une fois pour tout le référentiel ; une recherche ne score que les aliments qui partagent un mot
+    avec elle, les autres valant zéro."""
+
+    def __init__(self, foods: Iterable[IndexedFood]) -> None:
+        by_word: dict[str, list[_Entry]] = {}
+        for entry in map(_entry, foods):
+            for word in entry.head_set:
+                by_word.setdefault(word, []).append(entry)
+        self._by_word: Mapping[str, tuple[_Entry, ...]] = {
+            word: tuple(found) for word, found in by_word.items()
+        }
+
+    def sharing_a_word(self, words: Iterable[str]) -> set[_Entry]:
+        return {entry for word in words for entry in self._by_word.get(word, ())}
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text.translate(_LIGATURES))
+    bare = "".join(char for char in decomposed if not 0x300 <= ord(char) <= 0x36F).lower()
+    return _SPACES.sub(" ", _NOT_FOLDED.sub(" ", bare)).strip()
+
+
+def recognize(written: str, index: FoodIndex) -> Recognition | None:
+    # Le synonyme se cherche aussi sur la forme nettoyée : « de la farine » est « farine ».
+    canonical = SYNONYMS.get(_fold(written)) or SYNONYMS.get(" ".join(_words(written))) or written
+    searched = _words(canonical)
+    if not searched:
+        return None
+    demand = _fold(canonical)
+    query = _Query(
+        words=tuple(searched),
+        word_set=frozenset(searched),
+        penalties=frozenset(i for i, pattern in enumerate(_PENALTIES) if pattern.search(demand)),
+        transformations=frozenset(i for i, pattern in enumerate(_TRANSFORMATIONS) if pattern.search(demand)),
+        composite=_COMPOSITE.search(demand) is not None,
+    )
+    scored = [
+        (score, entry.food)
+        for entry in index.sharing_a_word(query.word_set)
+        if (score := _score(query, entry)) >= float(THRESHOLD)
+    ]
+    scored.sort(
+        key=lambda found: (-round(found[0], _TIE_DIGITS), len(found[1].name), found[1].name, found[1].id)
+    )
+    if not scored:
+        return None
+    return Recognition(
+        tuple(Candidate(food.id, food.name, _confidence(score)) for score, food in scored[:MAX_CANDIDATES])
+    )
+
+
+def _score(query: _Query, entry: _Entry) -> float:
+    """Moyenne harmonique du rappel (ai-je retrouvé ce que je cherche ?) et de la précision (la cible
+    parle-t-elle d'autre chose ?) ; seul ce que la recette n'a pas demandé est pénalisé. Le calcul suit
+    l'original opération par opération : les flottants, donc les départages, sont les mêmes."""
+    common = sum(1 for word in query.words if word in entry.head_set)
+    if not common:
+        return 0.0
+    extra = sum(1 for word in entry.countable_head if word not in query.word_set)
+    recall = common / len(query.words)
+    precision = common / max(1, common + extra)
+    score = (2 * recall * precision) / (recall + precision)
+
+    if entry.penalties - query.penalties:
+        score *= _PENALTY_FACTOR
+    if entry.transformations - query.transformations:
+        score *= _TRANSFORMATION_FACTOR
+    if entry.composite and not query.composite:
+        score *= _COMPOSITE_FACTOR
+    # Les facteurs un à un, dans l'ordre de l'original : le même flottant au dernier bit.
+    if entry.generic:
+        score *= _GENERIC_FACTOR
+    if entry.cooked:
+        score *= _COOKED_FACTOR
+    if entry.head[0] == query.words[0]:
+        score *= _LEADING_WORD_FACTOR
+    in_tail = sum(1 for word in query.words if word not in entry.head_set and word in entry.words)
+    if in_tail:
+        score *= 1 + _TAIL_WORD_BONUS * in_tail
+    return score
+
+
+def _entry(food: IndexedFood) -> _Entry:
+    words = _words(food.name)
+    head = tuple(dict.fromkeys(_words(re.split("[,(]", food.name, maxsplit=1)[0]) or words))
+    return _Entry(
+        food=food,
+        head=head,
+        head_set=frozenset(head),
+        words=frozenset(words),
+        countable_head=tuple(
+            word for word in head if word not in _BASE_STATE and not _SPECIFICATION.fullmatch(word)
+        ),
+        penalties=frozenset(i for i, pattern in enumerate(_PENALTIES) if pattern.search(food.name)),
+        transformations=frozenset(
+            i for i, pattern in enumerate(_TRANSFORMATIONS) if pattern.search(food.name)
+        ),
+        composite=_COMPOSITE.search(_fold(_HEAD_END.split(food.name, maxsplit=1)[0])) is not None,
+        generic=_GENERIC.search(food.name) is not None,
+        cooked=food.state == _COOKED,
+    )
+
+
+def _words(text: str) -> list[str]:
+    return [_stem(word) for word in _fold(text).split(" ") if len(word) > 1 and word not in _STOP_WORDS]
+
+
+def _stem(word: str) -> str:
+    """Le pluriel en -s/-x et rien de plus : mesuré sur le corpus, une lemmatisation n'apportait rien."""
+    if len(word) <= 3:
+        return word
+    if word.endswith("eaux"):  # avant « aux » : « poireaux » n'est pas « poireal »
+        return word[:-1]
+    if word.endswith("aux"):
+        return word[:-3] + "al"
+    if word.endswith(("x", "s")):
+        return word[:-1]
+    return word
+
+
+def _confidence(score: float) -> Decimal:
+    """Les bonus multiplient et dépassent 1 ; une confiance se lit entre 0 et 1, et la base le vérifie."""
+    return Decimal(min(1.0, score)).quantize(_CONFIDENCE_STEP, rounding=ROUND_HALF_UP)

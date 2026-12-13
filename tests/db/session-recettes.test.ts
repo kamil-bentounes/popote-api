@@ -327,7 +327,8 @@ describe('0335 · régler les parts et retirer une recette', () => {
       .toEqual({ status: 'version_perimee', version: before.version + 1 })
   })
 
-  it('ne règle ni ne retire en cuisine, ni dans la session d\'un autre foyer', async () => {
+  // Retirer une recette en cuisine est permis depuis 0400 (le recalcul suit) ; en pause, non.
+  it('ne règle pas en cuisine, ne retire pas en pause, ni rien dans la session d\'un autre foyer', async () => {
     const session = await newSession()
     const recipe = await addRecipe(cook.householdId)
     await retain(cook, session, recipe)
@@ -336,7 +337,8 @@ describe('0335 · régler les parts et retirer une recette', () => {
 
     expect(await setServings(cook, session, recipe, 4))
       .toEqual({ status: 'session_etat_incompatible', state: 'cooking' })
-    expect(await drop(cook, session, recipe)).toEqual({ status: 'session_etat_incompatible', state: 'cooking' })
+    await moveTo(session, 'paused')
+    expect(await drop(cook, session, recipe)).toEqual({ status: 'session_etat_incompatible', state: 'paused' })
     expect(await setServings(cook, theirs, recipe, 4, 1)).toEqual({ status: 'session_introuvable' })
     expect(await drop(cook, theirs, recipe, 1)).toEqual({ status: 'session_introuvable' })
   })
