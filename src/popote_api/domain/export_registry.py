@@ -18,6 +18,10 @@ class PersonalContent(StrEnum):
     PROFILE = "profile"
     EMAIL_ADDRESS = "email_address"
     SETTINGS = "settings"
+    NOTED_MEALS = "noted_meals"
+    HABITS = "habits"
+    GOAL_CHANGES = "goal_changes"
+    BUG_REPORTS = "bug_reports"
     SENT_REMINDERS = "sent_reminders"
     EMAILS = "emails"
     SIGN_IN_SESSIONS = "sign_in_sessions"
@@ -57,6 +61,14 @@ Source = PersonalContent | HouseholdContent | NotExported
 _REFERENCE: Final = NotExported("référentiel commun, le même pour tous : rien d'une personne ni d'un foyer")
 _ACCESS: Final = NotExported("secret ou trace d'accès : rien de lisible pour la personne")
 _SERVICE: Final = NotExported("file ou journal du service : rien que la personne lise dans l'appli")
+_UNDO: Final = NotExported(
+    "trace d'un geste annulable, rien de lisible : ce qu'il a changé sort avec sa table"
+)
+# Les tables du plan Cuisiner nées après 0295 (0330 à 0338) : l'ancienne `export_my_data` les sert encore ;
+# leur inscription à l'export du foyer (`private.inscrit_a_export`) revient à une migration du plan Cuisiner.
+_COOKING_NOT_YET_REGISTERED: Final = NotExported(
+    "session de cuisine du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
+)
 _INVITATION: Final = NotExported(
     "invitation du foyer : porte le jeton et l'adresse de l'invité, un secret et la donnée d'un autre"
 )
@@ -67,6 +79,16 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.person_setting": PersonalContent.SETTINGS,
     "public.push_setting": PersonalContent.SETTINGS,
     "public.rappel_reglage": PersonalContent.SETTINGS,
+    "public.meal_fill_setting": PersonalContent.SETTINGS,
+    "public.meal_entry": PersonalContent.NOTED_MEALS,
+    "public.meal_entry_line": PersonalContent.NOTED_MEALS,
+    "public.day_not_noted": PersonalContent.NOTED_MEALS,
+    "public.portion_taken_notice": PersonalContent.NOTED_MEALS,
+    "public.habit": PersonalContent.HABITS,
+    "public.habit_item": PersonalContent.HABITS,
+    "public.goal_change": PersonalContent.GOAL_CHANGES,
+    "public.bug_report": PersonalContent.BUG_REPORTS,
+    "public.bug_report_message": PersonalContent.BUG_REPORTS,
     "public.rappel_envoye": PersonalContent.SENT_REMINDERS,
     "public.mail_outbox": PersonalContent.EMAILS,
     "public.login_session": PersonalContent.SIGN_IN_SESSIONS,
@@ -85,13 +107,20 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.recipe_step": HouseholdContent.RECIPES,
     "public.recipe_step_dependency": HouseholdContent.RECIPES,
     "public.recipe_nutrition": HouseholdContent.RECIPES,
+    "public.recipe_preference": HouseholdContent.RECIPES,
+    "public.household_recipe_override": HouseholdContent.RECIPES,
     "public.stock_item": HouseholdContent.FRIDGE,
     "public.portion": HouseholdContent.FRIDGE,
     "public.portion_event": HouseholdContent.FRIDGE,
+    "public.part_fate_pending": HouseholdContent.FRIDGE,
+    "public.placement_state": HouseholdContent.FRIDGE,
     "public.aliment": HouseholdContent.FOODS,
     "public.frequent_food": HouseholdContent.FOODS,
     "public.household_unit_weight": HouseholdContent.FOODS,
     "public.household_ingredient_resolution": HouseholdContent.FOODS,
+    "public.household_container_weight": HouseholdContent.FOODS,
+    "public.household_declared_weight": HouseholdContent.FOODS,
+    "public.household_term_food": HouseholdContent.FOODS,
     "public.household_kitchen": HouseholdContent.KITCHEN,
     "public.household_appliance": HouseholdContent.KITCHEN,
     "public.cycle": HouseholdContent.COOKING,
@@ -129,9 +158,11 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.budget_plan": HouseholdContent.BUDGET,
     "public.budget_plan_baseline": HouseholdContent.BUDGET,
     "public.budget_proposal": HouseholdContent.BUDGET,
+    "public.budget_review": HouseholdContent.BUDGET,
     "public.budget_seat": HouseholdContent.BUDGET,
     "public.budget_transfer": HouseholdContent.BUDGET,
     "public.budget_transfer_deduction": HouseholdContent.BUDGET,
+    "public.budget_transfer_claim": HouseholdContent.BUDGET,
     "public.charge": HouseholdContent.BUDGET,
     "public.charge_participant": HouseholdContent.BUDGET,
     "public.cloture": HouseholdContent.BUDGET,
@@ -151,10 +182,12 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.appliance_catalog": _REFERENCE,
     "public.catalogue_charge": _REFERENCE,
     "public.cycle_transition": _REFERENCE,
+    "public.cook_session_transition": _REFERENCE,
     "public.default_duration": _REFERENCE,
     "public.default_temperature": _REFERENCE,
     "public.density": _REFERENCE,
     "public.food": _REFERENCE,
+    "public.food_allergen": _REFERENCE,
     "public.food_yield_factor": _REFERENCE,
     "public.non_action_pattern": _REFERENCE,
     "public.suggested_item": _REFERENCE,
@@ -176,6 +209,32 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.idempotency_key": NotExported(
         "réponse gardée 24 h pour un rejeu : la copie de ce que la personne a déjà reçu"
     ),
+    "public.budget_personal_charge_suggestion": NotExported(
+        "suggestion de charge sur une opération de son compte perso : effacée au départ (D44), jamais copiée"
+    ),
+    "public.cook_quota": NotExported(
+        "compteur du mois des lectures de recettes : un plafond du service, rien que le foyer écrive"
+    ),
+    "public.recipe_draft": NotExported(
+        "brouillon d'une lecture, purgé au bout de sept jours ; la recette gardée sort dans `recipe`"
+    ),
+    "public.chore_resolution": _UNDO,
+    "public.chore_resolution_portion": _UNDO,
+    "public.portion_gesture": _UNDO,
+    "public.portion_gesture_item": _UNDO,
+    "public.week_operation": NotExported(
+        "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
+    ),
+    "public.cook_session": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_session_appliance": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_session_cook": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_session_recipe": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_gesture": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_pause": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_step_state": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_timer": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_job": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_plan": _COOKING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
     "public.compte_a_supprimer": _SERVICE,

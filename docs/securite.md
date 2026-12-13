@@ -2192,7 +2192,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   photos (F10b) viennent ensuite. Le registre range des tables, pas des colonnes : la section d'une table ne sert que les
   colonnes et les lignes que `authenticated` y lit.
 
-### 4.61 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migration 0295 ; code : `api/export.py`)
+### 4.61 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migrations 0295 et 0308 ; code : `api/export.py`)
 
 - **Ce qui sort** : après les sections de § 4.36, `reglages` (`person_setting`, `push_setting` de la personne, qu'aucune
   section ne servait ; ils survivent au départ) puis une section `foyer.<table>` par table rangée au foyer dans le
@@ -2222,10 +2222,15 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (`collate "C"`). Validé, pas signé (écart au plan, qui prévoyait un HMAC) : le périmètre vient de `auth.uid()` et de la
   condition, pas du curseur ; un curseur forgé ne déplace la lecture que parmi les lignes du foyer (test). Une ligne
   écrite entre deux pages ne décale pas les suivantes ; le tri par empreinte ne suit pas l'ordre d'écriture.
+- **Les tables des plans fusionnés avant 0295** : 0308 inscrit celles que le registre range au foyer (le point du mois et
+  les virements réclamés du Budget, les préférences et substitutions de recettes, les poids et les mots du foyer, les parts
+  en attente). Les saisies, les habitudes, les signalements et l'historique des objectifs sont à la personne, servis par
+  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0295 (0330 à
+  0338) ne peuvent pas s'inscrire depuis une migration plus ancienne : le registre les écarte en le disant, l'ancienne
+  `export_my_data` les sert encore, et leur inscription revient à une migration du plan Cuisiner.
 - **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
-  sections de § 4.36. Les sentinelles du plan sur les signalements d'aide de l'autre, ses faits « moi », ses habitudes
-  et le fil attendent les plans Aide et IA (leurs tables n'existent pas encore) ; `aide_signalement` sort comme la RLS le
-  lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
+  sections de § 4.36. Les sentinelles du plan sur ses faits « moi » et le fil attendent le plan IA (leurs tables
+  n'existent pas encore) ; `aide_signalement` sort comme la RLS le lit aujourd'hui. Les opérations bancaires `history` (d'avant la mise en place), que la RLS cache à tous, ne sortent
   nulle part : question posée.
 - **Coût** : sans index sur l'empreinte, chaque page relit et trie les lignes de la table pour le foyer ; c'est à la
   mesure des tables d'un foyer (des milliers de lignes au plus, `budget_operation` en tête), à revoir si l'une grossit.

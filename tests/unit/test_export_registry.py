@@ -58,7 +58,7 @@ def test_les_tables_nommees_par_le_plan_sont_ou_il_les_range(table: str, content
     assert EXPORT_REGISTRY[table] == content
 
 
-def test_tout_le_budget_est_au_foyer_sauf_ses_secrets() -> None:
+def test_tout_le_budget_est_au_foyer_sauf_ses_secrets_et_le_perso() -> None:
     budget = {
         table: source for table, source in EXPORT_REGISTRY.items() if table.startswith("public.budget_")
     }
@@ -66,6 +66,7 @@ def test_tout_le_budget_est_au_foyer_sauf_ses_secrets() -> None:
         "public.budget_bank_authorization",
         "public.budget_bank_closure",
         "public.budget_bank_secret",
+        "public.budget_personal_charge_suggestion",
     }
 
 
@@ -77,3 +78,20 @@ def test_de_l_autre_jamais_ce_qui_n_est_qu_a_elle() -> None:
     assert PersonalContent.PROFILE in PERSONAL_CONTENTS
     assert PersonalContent.PROFILE not in NEVER_FROM_THE_OTHER_MEMBER
     assert set(NEVER_FROM_THE_OTHER_MEMBER) <= set(PERSONAL_CONTENTS)
+
+
+def test_de_l_autre_jamais_ses_repas_notes_ses_habitudes_ni_ses_signalements() -> None:
+    """Critère 29 : ses saisies, ses habitudes, ses signalements, l'historique de ses objectifs."""
+    assert {
+        EXPORT_REGISTRY[table]
+        for table in (
+            "public.meal_entry",
+            "public.meal_entry_line",
+            "public.day_not_noted",
+            "public.habit",
+            "public.habit_item",
+            "public.bug_report",
+            "public.bug_report_message",
+            "public.goal_change",
+        )
+    } <= set(NEVER_FROM_THE_OTHER_MEMBER)
