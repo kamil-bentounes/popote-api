@@ -1011,6 +1011,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_jour(date)": {"authenticated"},
     "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
     "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
+    # 0464 (W18b) : « Ranger » en une phrase, avant et après la lecture du modèle.
+    "public.popote_disponible_pour_moi()": {"authenticated"},
+    "public.rapproche_un_rangement(text[])": {"authenticated"},
     # Régler une chose : le morceau d'écran rendu (0239), les règlements par les gestes du frigo (0459).
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
     "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},
@@ -1074,6 +1077,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_repartit(jsonb, jsonb, jsonb, jsonb, jsonb, jsonb)": set(),
     "private.cuisiner_liste(uuid)": set(),
     "private.cuisiner_estimation(uuid, jsonb)": set(),
+    "private.cuisiner_estimation_du_menu(uuid, uuid, jsonb)": set(),
+    "public.cuisiner_estime_un_menu(uuid, text)": {"authenticated"},
     "private.cuisiner_quantite_prise(jsonb)": set(),
     "private.cuisiner_devine_l_article(text)": set(),
     "private.cuisiner_cle_d_un_libelle(text)": set(),
