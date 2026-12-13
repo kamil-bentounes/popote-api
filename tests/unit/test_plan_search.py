@@ -3,7 +3,7 @@
 import os
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -14,7 +14,7 @@ from hypothesis import strategies as st
 from popote_api.domain.plan import exact
 from popote_api.domain.plan import search as search_module
 from popote_api.domain.plan.generator import Budget, generate
-from popote_api.domain.plan.model import Instance, Placement, Plan
+from popote_api.domain.plan.model import Instance, Pin, Placement, Plan
 from popote_api.domain.plan.scaling import PlanRefusal, Recipe, check_size, retain
 from popote_api.domain.plan.search import InvalidPlan, Score, score, search
 from popote_api.domain.plan.validation import validate
@@ -358,3 +358,18 @@ def test_the_plan_is_valid_and_never_longer_than_one_cook_alone(
     if result.sequential is not None:
         assert result.plan is not None
         assert score(result.plan).leave <= score(result.sequential).leave
+
+
+def test_the_search_keeps_the_pinned_steps_even_where_the_exact_search_would_run() -> None:
+    """Lancer la cuisson d'abord finirait dix minutes plus tôt ; le cuisinier a déjà l'autre geste en main."""
+    stew = Recipe("stew", 2, (step(1, HANDS, 2), step(2, ALONE, 30, appliance="plaques")))
+    chop = Recipe("chop", 2, (step(1, HANDS, 10),))
+    menu = retain([(stew, 2), (chop, 2)], cooks=(0,), appliances=KITCHEN)
+    instance = replace(menu, pins=(Pin("chop:1", 0),))
+    assert len(instance.steps) <= exact.MAX_EXACT_STEPS
+
+    result = search(instance, seed=1, check_every_plan=True)
+
+    assert result.plan is not None
+    placements = {p.step: (p.cook, p.start) for p in result.plan.placements}
+    assert (placements["chop:1"], placements["stew:1"]) == ((0, 0), (0, 10))
