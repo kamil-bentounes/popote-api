@@ -1,0 +1,240 @@
+"""Des recettes retenues à l'instance du plan (spec Cuisiner § 4.5 et § 10.3).
+
+Chaque recette est mise à l'échelle par un seul facteur, parts retenues sur parts écrites : les
+durées suivent la règle de leur étape, les places d'un appareil les fois et demie entamées. Les
+quantités ne sont pas réécrites ici : elles se montrent à part (§ 11.1). S'ajoutent les gestes que
+la recette ne dit pas : sortir ce qui cuit, allumer le four avant chaque groupe de températures.
+"""
+
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from fractions import Fraction
+from typing import Final
+
+from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Step, steps_in_cycles
+from popote_api.domain.recipes.durations import ScaleRule, StepNature, scaled_duration
+
+# Recettes et gestes ajoutés compris : le repli « 5 recettes » de la décision D1, que seule une mesure du pire
+# cas sur le conteneur d'essai peut relever (docs/plan-de-cuisine.md, « Le pire cas »).
+MAX_PLAN_STEPS: Final = 150
+OVEN: Final = "four"
+PREHEAT_MINUTES: Final = 5
+# Deux plats dont les températures s'écartent de 10 °C au plus partagent le four et son préchauffage.
+TEMPERATURE_GROUP_GAP: Final = 10
+_GESTURE_MINUTES: Final = 1
+_TAKEN_OUT_OF: Final = frozenset({OVEN, "air_fryer", "micro_ondes"})
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeStep:
+    rank: int
+    nature: StepNature
+    minutes: Decimal  # pour les parts écrites de la recette
+    scale_rule: ScaleRule
+    appliance: str | None
+    temperature: int | None
+    chained: bool
+    depends_on: tuple[int, ...]  # rangs ; vide : l'étape d'avant dans la recette
+    food: str | None
+    gesture: str | None
+    cut: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Recipe:
+    id: str
+    servings: int
+    steps: tuple[RecipeStep, ...]
+
+
+class PlanRefusal(Exception):
+    """Un menu qu'aucun calcul ne peut planifier : le refus se décide avant de chercher."""
+
+
+class PlanTooBig(PlanRefusal):
+    def __init__(self, max_steps: int) -> None:
+        super().__init__(max_steps)
+        self.max_steps = max_steps
+
+
+class MissingAppliance(PlanRefusal):
+    def __init__(self, appliance: str, recipes: tuple[str, ...]) -> None:
+        super().__init__(appliance, recipes)
+        self.appliance = appliance
+        self.recipes = recipes
+
+
+class ApplianceTooSmall(PlanRefusal):
+    """Un plat n'est jamais coupé en fournées : il entre dans l'appareil, ou le plan est refusé."""
+
+    def __init__(self, appliance: str, needed: int, places: int) -> None:
+        super().__init__(appliance, needed, places)
+        self.appliance = appliance
+        self.needed = needed
+        self.places = places
+
+
+class DependencyCycle(PlanRefusal):
+    def __init__(self, recipe: str, steps: tuple[str, ...]) -> None:
+        super().__init__(recipe, steps)
+        self.recipe = recipe
+        self.steps = steps
+
+
+def places_taken(factor: Fraction) -> int:
+    """Une place par fois et demie entamée : deux fois la recette, deux places ; trois fois, deux."""
+    return -(-2 * factor.numerator // (3 * factor.denominator))
+
+
+def group_temperatures(temperatures: Iterable[int]) -> list[list[int]]:
+    groups: list[list[int]] = []
+    for temperature in sorted(set(temperatures)):
+        if groups and temperature - groups[-1][0] <= TEMPERATURE_GROUP_GAP:
+            groups[-1].append(temperature)
+        else:
+            groups.append([temperature])
+    return groups
+
+
+def retain(
+    menu: Sequence[tuple[Recipe, int]],
+    *,
+    cooks: tuple[int, ...],
+    appliances: Mapping[str, int],
+    chain_gap: int = 2,
+    learned: Mapping[str, Decimal] | None = None,
+) -> Instance:
+    """`menu` : chaque recette et ses parts retenues. `learned` : durées apprises par le foyer,
+    ramenées aux parts écrites et rangées par identifiant d'étape ; elles priment sur la recette."""
+    steps: list[Step] = []
+    links: list[Link] = []
+    dependencies: list[Dependency] = []
+    for recipe, servings in menu:
+        factor = Fraction(servings, recipe.servings)
+        _add_recipe(recipe, factor, chain_gap, learned or {}, steps, links, dependencies)
+    _add_preheats(steps, links, dependencies)
+    return Instance(
+        steps=tuple(steps),
+        links=tuple(links),
+        dependencies=tuple(dependencies),
+        cooks=cooks,
+        appliances=dict(appliances),
+        chain_gap=chain_gap,
+    )
+
+
+def check_size(instance: Instance) -> None:
+    """Lève le refus d'un menu impossible à planifier, avant tout calcul."""
+    if len(instance.steps) > MAX_PLAN_STEPS:
+        raise PlanTooBig(MAX_PLAN_STEPS)
+    missing: dict[str, set[str]] = defaultdict(set)
+    for step in instance.steps:
+        if step.appliance is not None and step.appliance not in instance.appliances:
+            missing[step.appliance].update(step.recipes)
+    if missing:
+        appliance = min(missing)
+        raise MissingAppliance(appliance, tuple(sorted(missing[appliance])))
+    for step in instance.steps:
+        if step.appliance is not None and step.places > instance.appliances[step.appliance]:
+            raise ApplianceTooSmall(step.appliance, step.places, instance.appliances[step.appliance])
+    looping = steps_in_cycles(instance)
+    if looping:
+        recipe = looping[0].recipes[0]
+        raise DependencyCycle(recipe, tuple(step.id for step in looping if step.recipes[0] == recipe))
+
+
+def _add_recipe(
+    recipe: Recipe,
+    factor: Fraction,
+    chain_gap: int,
+    learned: Mapping[str, Decimal],
+    steps: list[Step],
+    links: list[Link],
+    dependencies: list[Dependency],
+) -> None:
+    def step_id(rank: int) -> str:
+        return f"{recipe.id}:{rank}"
+
+    decimal_factor = Decimal(factor.numerator) / Decimal(factor.denominator)
+    parents: dict[int, tuple[int, ...]] = {}
+    incoming: dict[int, Link] = {}
+    previous: int | None = None
+    for recipe_step in recipe.steps:
+        ranks = recipe_step.depends_on or (() if previous is None else (previous,))
+        parents[recipe_step.rank] = ranks
+        previous = recipe_step.rank
+        identifier = step_id(recipe_step.rank)
+        steps.append(
+            Step(
+                id=identifier,
+                recipes=(recipe.id,),
+                label_code=None,
+                nature=recipe_step.nature,
+                duration=scaled_duration(
+                    learned.get(identifier, recipe_step.minutes), recipe_step.scale_rule, decimal_factor
+                ),
+                appliance=recipe_step.appliance,
+                temperature=recipe_step.temperature,
+                places=0 if recipe_step.appliance is None else places_taken(factor),
+                food=recipe_step.food,
+                gesture=recipe_step.gesture,
+                cut=recipe_step.cut,
+            )
+        )
+        if not ranks:
+            continue
+        # Le lien part de la plus récente des étapes attendues ; les autres restent des dépendances.
+        latest = max(ranks)
+        if _is_cooking(recipe_step):
+            incoming[recipe_step.rank] = Link(step_id(latest), identifier, LinkKind.LAUNCH, 0)
+        elif recipe_step.chained:
+            incoming[recipe_step.rank] = Link(step_id(latest), identifier, LinkKind.CHAINED, chain_gap)
+
+    chained_after = {link.before for link in incoming.values() if link.kind is LinkKind.CHAINED}
+    exits: dict[str, str] = {}
+    for recipe_step in recipe.steps:
+        identifier = step_id(recipe_step.rank)
+        if not _is_cooking(recipe_step) or identifier in chained_after:
+            continue  # l'étape enchaînée qui suit la cuisson est son geste de sortie : « égoutte »
+        exits[identifier] = f"{identifier}:exit"
+        steps.append(
+            Step(
+                id=exits[identifier],
+                recipes=(recipe.id,),
+                label_code="exit_take_out" if recipe_step.appliance in _TAKEN_OUT_OF else "exit_turn_off",
+                nature=StepNature.HANDS,
+                duration=_GESTURE_MINUTES,
+                appliance=None,
+                temperature=None,
+                places=0,
+            )
+        )
+        links.append(Link(identifier, exits[identifier], LinkKind.EXIT, chain_gap))
+
+    links.extend(incoming.values())
+    for rank, ranks in parents.items():
+        linked = incoming[rank].before if rank in incoming else None
+        for parent in ranks:
+            before = step_id(parent)
+            if before != linked:
+                # Ce qui suit une cuisson attend qu'elle soit sortie.
+                dependencies.append(Dependency(exits.get(before, before), step_id(rank)))
+
+
+def _add_preheats(steps: list[Step], links: list[Link], dependencies: list[Dependency]) -> None:
+    dishes = [step for step in steps if step.appliance == OVEN and step.temperature is not None]
+    for group in group_temperatures(dish.temperature for dish in dishes if dish.temperature is not None):
+        served = [dish for dish in dishes if dish.temperature in group]
+        recipes = tuple(sorted({recipe for dish in served for recipe in dish.recipes}))
+        target = max(group)
+        light, heat = f"oven:{target}:light", f"oven:{target}:heat"
+        steps.append(Step(light, recipes, "light_oven", StepNature.HANDS, _GESTURE_MINUTES, None, None, 0))
+        steps.append(Step(heat, recipes, "preheat", StepNature.ALONE, PREHEAT_MINUTES, OVEN, target, 0))
+        links.append(Link(light, heat, LinkKind.LAUNCH, 0))
+        dependencies.extend(Dependency(heat, dish.id) for dish in served)
+
+
+def _is_cooking(recipe_step: RecipeStep) -> bool:
+    return recipe_step.nature is StepNature.ALONE and recipe_step.appliance is not None
