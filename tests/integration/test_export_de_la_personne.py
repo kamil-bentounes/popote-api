@@ -210,6 +210,46 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "notification en attente d'envoi : file technique, effacée avec le compte Auth",
     ("push_essai", "person_id"): "quota des essais de notification : un compteur, effacé avec le compte Auth",
     (
+        "ia_quota",
+        "person_id",
+    ): "dépense du jour de l'assistant : un compteur sans contenu, effacé au départ et avec le compte ; la"
+    " section `assistant_usage` (I11b) l'exportera",
+    (
+        "ia_reservation",
+        "person_id",
+    ): "réservation d'un appel de l'assistant : un montant sans contenu, détachée de la personne au départ et"
+    " avec le compte",
+    (
+        "ia_appel",
+        "person_id",
+    ): "trace d'un appel de l'assistant : des identifiants et des nombres sans contenu, détachée au départ et"
+    " avec le compte ; la section `assistant_usage` (I11b) l'exportera",
+    (
+        "ia_cache_resultat",
+        "person_id",
+    ): "lecture de l'assistant gardée 10 minutes ou 30 jours (une copie de ce que la personne a déjà dans ses"
+    " recettes), effacée au départ et avec le compte ; sa place dans l'export se décide en I11b",
+    (
+        "ia_reglage_modele",
+        "modifie_par",
+    ): "qui a changé en dernier le réglage de modèle du foyer : un réglage du foyer, pas de la personne ; mis"
+    " à null avec le compte",
+    (
+        "ia_reglage_journal",
+        "person_id",
+    ): "qui a changé le réglage de modèle du foyer, et quand : le journal du foyer, mis à null avec le"
+    " compte ; sa place dans l'export se décide en I11b",
+    (
+        "ia_fil",
+        "person_id",
+    ): "fil de conversation avec l'assistant, effacé avec le profil ; la section `assistant_fils` (I11b)"
+    " l'exportera",
+    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui (I11b)",
+    (
+        "ia_bloc",
+        "person_id",
+    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui (I11b)",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"

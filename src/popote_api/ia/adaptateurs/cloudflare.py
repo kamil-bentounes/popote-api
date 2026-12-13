@@ -25,6 +25,7 @@ from popote_api.ia.adaptateurs.base import (
     Call,
     DailyQuotaError,
     ModelError,
+    ModelRemovedError,
     RefusalError,
     RequestError,
     Result,
@@ -55,6 +56,8 @@ _TRUNCATED = "length"
 # 3036 est documenté ; 4006, qui dit la même chose, ne l'est pas, et arrive aussi en `400`.
 _DAILY_LIMIT_CODES = frozenset({3036, 4006})
 _DAILY_LIMIT_MESSAGES = ("daily free allocation", "further operations will fail")
+# Le modèle inconnu (5007, 3042) ou déprécié (5028).
+_MODEL_REMOVED_CODES = frozenset({3042, 5007, 5028})
 
 
 class _Function(BaseModel):
@@ -244,8 +247,11 @@ def _translated_errors() -> Iterator[None]:
 
 
 def _translate(error: cloudflare.APIStatusError) -> ModelError:
-    if _daily_limit_reached(_errors(error.body)):
+    entries = _errors(error.body)
+    if _daily_limit_reached(entries):
         return DailyQuotaError()
+    if any(entry.get("code") in _MODEL_REMOVED_CODES for entry in entries):
+        return ModelRemovedError()
     match error.status_code:
         # 3040 : la capacité du modèle est pleine.
         case 429:

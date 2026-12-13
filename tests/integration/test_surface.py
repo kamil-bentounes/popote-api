@@ -33,6 +33,20 @@ TABLES = [
     "public.account_departure",
     "public.account_departure_archive",
     "public.depart_passe",
+    # Les compteurs de maillon de l'assistant (0312, I4c) : lus et écrits par des fonctions seulement.
+    "public.ia_config_miroir",
+    "public.ia_chaine_maillon",
+    "public.ia_maillon_limite",
+    "public.ia_maillon_etat",
+    "public.ia_maillon_conso",
+    "public.ia_maillon_reservation",
+    # Le cache de résultats (0314, I17c) : lu et écrit par des fonctions qui vérifient le foyer.
+    "public.ia_cache_resultat",
+    # Le réglage de modèle et son journal (0315, I17d) : par des fonctions, sous la connexion de l'API.
+    "public.ia_reglage_modele",
+    "public.ia_reglage_journal",
+    # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
+    "public.ia_alerte",
     "public.person_setting",
     "private.retenu_genre",
     "private.retenu_oubli",
@@ -341,6 +355,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etat_du_point(uuid, date, timestamptz)": set(),
     "private.budget_etat_du_reste(uuid, uuid, timestamptz)": set(),
     "private.budget_etat_du_perso(uuid, uuid)": set(),
+    "private.budget_jours_d_acces(timestamptz, timestamptz)": set(),
+    "private.budget_etat_de_l_acces(text, timestamptz, timestamptz)": set(),
+    "private.budget_fraicheur(timestamptz, timestamptz)": set(),
     "private.budget_montant(bigint)": set(),
     "private.budget_prenom_de_place(uuid)": set(),
     "private.budget_uuids(jsonb)": set(),
@@ -585,6 +602,78 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.tg_efface_les_mails()": set(),
     "private.purge_mail_outbox(timestamptz, integer)": set(),
     "private.purge_mail_outbox()": set(),
+    # Le quota de l'assistant (0310, I4a) : réserver et régler à `popote_api` seul ; l'expiration à pg_cron.
+    "private.ia_taux_change_ajout_seulement()": set(),
+    "private.ia_taux_courant(timestamptz)": set(),
+    "private.ia_fenetres(timestamptz)": set(),
+    "private.ia_reserve(uuid, uuid, bigint)": {"popote_api"},
+    "private.ia_impute(ia_reservation, bigint, text)": set(),
+    "private.ia_regle(uuid, bigint)": {"popote_api"},
+    "private.ia_reserve_expirees()": set(),
+    "private.efface_ia_quota(uuid)": set(),
+    # La trace des appels (0311, I4d) : écrire à `popote_api` seul ; le départ et la purge, à personne.
+    "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
+    " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
+    "private.efface_ia_appel(uuid)": set(),
+    "private.ia_appel_purge()": set(),
+    # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
+    # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
+    "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},
+    "private.ia_maillon_reserve(text, jsonb)": {"popote_api"},
+    "private.ia_maillon_regle(text, uuid, jsonb)": {"popote_api"},
+    "private.ia_maillon_recale(text, text, text, bigint, timestamptz, text)": {"popote_api"},
+    "private.ia_maillon_marque(text, text, timestamptz, text)": {"popote_api"},
+    "private.ia_maillon_fenetre(text, text, timestamptz)": set(),
+    "private.ia_maillon_quantites(jsonb)": set(),
+    "private.ia_maillon_impute(uuid[], jsonb)": set(),
+    "private.ia_maillon_expire()": set(),
+    # Le routeur (0313, I17b) : lire l'état de la route, rétablir un maillon, solder à zéro (`popote_api`).
+    "private.ia_route_etat(text[], text[])": {"popote_api"},
+    "private.ia_maillon_retablit(text)": {"popote_api"},
+    "private.ia_solde_nul()": {"popote_api"},
+    # Le cache de résultats (0314, I17c) : lire, garder et valider à `popote_api` seul ; l'appartenance, le
+    # départ et la purge, à personne.
+    "private.ia_cache_lit(uuid, uuid, text)": {"popote_api"},
+    "private.ia_cache_garde(uuid, uuid, text, text, text, text, jsonb, text, text)": {"popote_api"},
+    "private.ia_cache_valide(uuid, uuid, text, text)": {"popote_api"},
+    "private.ia_cache_membre(uuid, uuid)": set(),
+    "private.efface_ia_cache(uuid)": set(),
+    "private.ia_cache_purge()": set(),
+    # Le réglage de modèle (0315, I17d) : les membres le lisent et le changent, sous la connexion de l'API
+    # seulement (la fonction refuse toute autre) ; le routeur le lit (`popote_api`).
+    "public.ia_reglage_du_foyer()": {"authenticated"},
+    "public.ia_choisis_le_prereglage(text)": {"authenticated"},
+    "public.ia_choisis_le_premier(text, text)": {"authenticated"},
+    "private.ia_reglage_lit(uuid, uuid)": {"popote_api"},
+    "private.ia_reglage_qui()": set(),
+    "private.ia_reglage_tient(uuid)": set(),
+    "private.ia_reglage_ecrit(uuid, uuid, text, jsonb)": set(),
+    # Les alertes (0316, I17g) : le routeur les lève et surveille ; le propriétaire seul recharge et remet.
+    "private.ia_alerte_leve(text, text, text)": {"popote_api"},
+    "private.ia_surveille(text)": {"popote_api"},
+    "private.ia_solde_evalue()": set(),
+    "private.ia_cout_evalue(text)": set(),
+    "private.ia_recharge(bigint)": set(),
+    "private.ia_remet_le_maillon(text)": set(),
+    # L'état de l'assistant (0317, I2a) : le fil, ses tours et ses blocs ne s'écrivent que par l'API, avec la
+    # personne et le foyer de la session ; l'aide qui tient le fil, à personne.
+    "private.ia_fil_du_membre(uuid, uuid, uuid)": set(),
+    "private.ia_cree_le_fil(uuid, uuid)": {"popote_api"},
+    "private.ia_ouvre_tour(uuid, uuid, uuid, uuid, text, text)": {"popote_api"},
+    "private.ia_renouvelle_le_bail(uuid, uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_cree_le_bloc(uuid, uuid, uuid, uuid, text, jsonb, boolean)": {"popote_api"},
+    "private.ia_modifie_le_bloc(uuid, uuid, uuid, uuid, integer, jsonb, boolean, text)": {"popote_api"},
+    "private.ia_prend_la_conclusion(uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_ferme_le_tour(uuid, uuid, uuid, uuid, uuid, text, text, jsonb, uuid)": {"popote_api"},
+    "private.ia_expire_les_blocs()": {"popote_api"},
+    # L'effacement et la purge de l'assistant (0318, I2b) : le départ, la nuit et la restauration, à personne.
+    "private.ia_efface_les_fils(uuid[])": set(),
+    "private.efface_l_ia_de(uuid)": set(),
+    "private.efface_l_ia_du_profil()": set(),
+    "private.ia_reefface()": set(),
+    "private.ia_purge()": set(),
+    # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
+    "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
@@ -958,8 +1047,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
-# `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
-USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_internal"}
+# `popote_internal`, et l'API y réserve le quota de l'assistant (0310). L'usage n'ouvre rien seul : chaque
+# fonction de `private` est listée ci-dessus.
+USAGE_DE_PRIVATE: set[str] = {"authenticated", "popote_api", "popote_internal"}
 
 
 @pytest.fixture
