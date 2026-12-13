@@ -133,6 +133,12 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     le front l'envoie sans clé, et sans `If-Match` poser deux fois la même valeur rend la même réponse. La liste
     `PUT_SANS_CLE` du garde est fermée.
   - **Un secret rendu une fois (`champs_secrets`, 0.4 T12a)** : `route_class=RouteIdempotente.avec(champs_secrets=("token",))`. Les champs nommés sont remis à `null` dans le corps AVANT l'écriture dans `idempotency_key` ; le client les reçoit à la première réponse, un rejeu rend le même statut et le même corps avec `null`. Une réponse qui n'est pas un objet JSON portant ces champs est une faute de programmation (`500`, effet annulé).
+  - **Un appel extérieur (`RouteSansTransaction`, `security/session.py`)** : la session est lue, puis sa connexion
+    revient au pool AVANT la route, qui ouvre ses transactions courtes par `base.personne(id)` et n'en tient aucune
+    pendant l'appel (cinq connexions par instance : en tenir une le temps d'une banque affame les autres, `503`).
+    Sans transaction de la session, la réponse ne se garde pas : l'idempotence vient de l'effet.
+    `POST /budget/bank-readings` (« Actualiser ») en est : l'`id` tiré par le client rejoue sa lecture, une
+    `Idempotency-Key` envoyée est ignorée ; il est dans la liste blanche du garde.
   - **Hors champ** : les `POST` sans session (connexion, acceptation d'invitation) n'ont pas de personne à qui
     rattacher une clé ; leur jeton à usage unique les protège du double envoi. Les effets longs (appel au modèle)
     sont des travaux asynchrones (§ 3.7) dont le `POST` de création est court, donc idempotent comme ci-dessus.

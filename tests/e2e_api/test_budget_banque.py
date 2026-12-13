@@ -475,8 +475,7 @@ async def test_vingt_cinq_actualiser_simultanes_font_une_seule_lecture(preuve: P
     statuts = [r.status_code for r in reponses]
     assert statuts.count(201) == 1, [r.text for r in reponses]
     refus = [(r.status_code, r.json()["code"]) for r in reponses if r.status_code != 201]
-    # La session tient sa transaction toute la requête et la route en ouvre d'autres : avec cinq connexions
-    # par instance, la plupart des autres attendent plus de deux secondes et reçoivent `503`. Aucune ne lit.
-    assert set(refus) <= {(429, "lecture_en_pause"), (409, "lecture_en_cours"), (503, "base_indisponible")}
+    # Aucune ne tient de connexion pendant l'appel à la banque : les cinq du pool suffisent, sans `503`.
+    assert set(refus) <= {(429, "lecture_en_pause"), (409, "lecture_en_cours")}, refus
     assert {(429, "lecture_en_pause"), (409, "lecture_en_cours")} & set(refus)
     assert len(preuve.lectures(connexion)) == 1

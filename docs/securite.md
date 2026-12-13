@@ -1458,7 +1458,9 @@ perdre l'accès arrête le consentement et supprime sa session.
 ### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
 
 La route enchaîne quatre temps sans en tenir aucun à la fois : réserver (la base juge la pause, le quota, le blocage et le périmètre),
-lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien.
+lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien. La
+transaction de la session elle-même est rendue avant la route (`RouteSansTransaction`) : vingt-cinq « Actualiser » simultanés ne
+prennent aucun `503`, et l'`id` tiré par le client tient lieu de clé d'idempotence.
 La session et les `uid` ne sont déchiffrés qu'en mémoire, pour la durée de la requête ; un secret illisible fait échouer la lecture ou
 passer le compte, jamais la route. Les en-têtes `Psu-*` ne partent que si la banque les liste tous et que l'application peut les fournir
 (`Psu-Geo-Location` jamais) ; un refus de la banque est repris une seule fois sans eux. Chaque appel envoyé compte une requête.

@@ -24653,22 +24653,8 @@
     },
     "/api/v1/budget/bank-readings": {
       "post": {
-        "description": "Réserve une lecture (pause de 10 minutes par compte, quota de 4 requêtes par jour sans la personne, blocage après une limite de la banque), lit la banque hors de toute transaction puis range les opérations d'un seul tenant. `id` est tiré par le client. Les en-têtes de la personne ne partent que si la banque les liste et que l'application peut tous les fournir. Rend l'issue : `ok`, `partial` (coupée à 8 pages), `unreachable`, `rate_limited`, `lost_access` ou `failed`.",
+        "description": "Réserve une lecture (pause de 10 minutes par compte, quota de 4 requêtes par jour sans la personne, blocage après une limite de la banque), lit la banque hors de toute transaction puis range les opérations d'un seul tenant. `id` est tiré par le client et fait l'idempotence : le même `id` rend la même lecture, sans `Idempotency-Key`. Les en-têtes de la personne ne partent que si la banque les liste et que l'application peut tous les fournir. Rend l'issue : `ok`, `partial` (coupée à 8 pages), `unreachable`, `rate_limited`, `lost_access` ou `failed`.",
         "operationId": "start_bank_reading",
-        "parameters": [
-          {
-            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
-            "example": "\"depense-2026-11-12-0001\"",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "maxLength": 512,
-              "minLength": 3,
-              "type": "string"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {

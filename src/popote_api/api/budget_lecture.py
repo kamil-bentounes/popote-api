@@ -3,8 +3,9 @@
 La route enchaîne quatre temps et n'en tient aucun à la fois : (1) la base réserve la lecture sous le
 verrou du foyer et refuse selon la pause, le quota et le blocage ; (2) la base rend la session et les
 `uid` chiffrés, que `infra.banque_lecture` déchiffre ; (3) la banque est appelée HORS de toute
-transaction ; (4) la base range tout ou rien. La route ne décide d'aucune règle de quota : elle lit des
-statuts.
+transaction, celle de la session comprise (`RouteSansTransaction`) ; (4) la base range tout ou rien. La
+route ne décide d'aucune règle de quota : elle lit des statuts. L'`id` tiré par le client fait son
+idempotence : la réservation d'un `id` déjà pris par la personne rend sa lecture.
 """
 
 import asyncio
@@ -20,10 +21,10 @@ from popote_api.infra.banque import EnTetesPsu
 from popote_api.infra.banque_lecture import en_tetes_fournissables, lit_la_reservation
 from popote_api.relais import ip_de
 from popote_api.schemas.budget_lecture import LectureDemandee, LectureRendue
-from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import PersonneDeLaSession
+from popote_api.security.session import PersonneDeLaSession, RouteSansTransaction
 
-router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
+router = APIRouter(prefix="/budget", tags=["budget"])
+routeur_de_l_actualisation = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteSansTransaction)
 
 RESERVE: Final[LiteralString] = "select public.budget_reserve_une_lecture(%s, %s, %s, %s) as resultat"
 LIT_LE_SECRET: Final[LiteralString] = "select * from public.budget_secret_pour_lire(%s, %s)"  # noqa: S105
@@ -102,17 +103,17 @@ def _rendue(ligne: dict[str, Any]) -> LectureRendue:
     )
 
 
-@router.post(
+@routeur_de_l_actualisation.post(
     "/bank-readings",
     operation_id="start_bank_reading",
     summary="Actualiser : lire la banque maintenant",
     description=(
         "Réserve une lecture (pause de 10 minutes par compte, quota de 4 requêtes par jour sans la personne, "
         "blocage après une limite de la banque), lit la banque hors de toute transaction puis range les "
-        "opérations d'un seul tenant. `id` est tiré par le client. Les en-têtes de la personne ne partent "
-        "que "
-        "si la banque les liste et que l'application peut tous les fournir. Rend l'issue : `ok`, `partial` "
-        "(coupée à 8 pages), `unreachable`, `rate_limited`, `lost_access` ou `failed`."
+        "opérations d'un seul tenant. `id` est tiré par le client et fait l'idempotence : le même `id` rend "
+        "la même lecture, sans `Idempotency-Key`. Les en-têtes de la personne ne partent que si la banque "
+        "les liste et que l'application peut tous les fournir. Rend l'issue : `ok`, `partial` (coupée à 8 "
+        "pages), `unreachable`, `rate_limited`, `lost_access` ou `failed`."
     ),
     status_code=201,
     response_model=LectureRendue,
@@ -127,29 +128,28 @@ async def lance_une_lecture(
     base = request.app.state.base
     psu_possible = _en_tetes_de_la_personne(request)
 
-    # La barrière du quota ne croit « avec la personne » que si les en-têtes que la banque exige partiront.
     async with base.personne(personne.id) as curseur:
+        # Le quota ne croit « avec la personne » que si les en-têtes que la banque exige partiront.
         await curseur.execute(LIT_LES_EN_TETES, (corps.connection_id,))
         exigees = await curseur.fetchone()
-    psu_prevu = (
-        en_tetes_fournissables(tuple(exigees["required_psu_headers"] or ()), psu_possible)
-        if exigees is not None
-        else None
-    )
-
-    async with base.personne(personne.id) as curseur:
+        psu_prevu = (
+            en_tetes_fournissables(tuple(exigees["required_psu_headers"] or ()), psu_possible)
+            if exigees is not None
+            else None
+        )
         await curseur.execute(
             RESERVE, (corps.id, corps.connection_id, corps.account_id, psu_prevu is not None)
         )
         ligne = await curseur.fetchone()
-    assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
-    reservation: dict[str, Any] = ligne["resultat"]
+        assert ligne is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+        reservation: dict[str, Any] = ligne["resultat"]
+        existante = None
+        if reservation["status"] == "ok" and reservation.get("replay"):
+            await curseur.execute(LIT_LA_LECTURE, (corps.id,))
+            existante = await curseur.fetchone()
     if reservation["status"] != "ok":
         raise _refuse(reservation)
     if reservation.get("replay"):
-        async with base.personne(personne.id) as curseur:
-            await curseur.execute(LIT_LA_LECTURE, (corps.id,))
-            existante = await curseur.fetchone()
         if existante is None:
             raise _refuse({"status": "introuvable"})
         return _rendue(existante)
