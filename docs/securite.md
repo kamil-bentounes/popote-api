@@ -2059,8 +2059,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 
 ### 4.41 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
 
-- **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
-  chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
+- **`usage` sur `private`** à `authenticated`, `popote_internal` et `popote_api` (le quota de l'assistant, 0310) seulement ; 0136
+  l'avait retiré à tous. L'usage n'ouvre aucune fonction : chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
   ses rôles ; aucune table, colonne ni séquence de `private` ne donne de droit effectif à un rôle applicatif). Une fonction créée sans
   `revoke` naîtrait exécutable par `public` (défaut de PostgreSQL, qu'un privilège par défaut propre au schéma ne peut pas retirer) : ce test
   la refuse.

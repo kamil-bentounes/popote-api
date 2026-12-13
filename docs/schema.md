@@ -710,6 +710,95 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **Les autres notifications du Budget** (0441, Budget cœur C11a, e, f, g, i) : cinq types de plus au registre, par le même garde. `budget_share_to_confirm` (déclencheur `budget_plan_part_a_confirmer` quand le plan passe à `posed`, pour chaque autre place occupée sans « D'accord », clé `<place>:<version>` ; la condition tombe dès la part acceptée) ; `budget_to_sort` (le crochet `private.budget_apres_classement`, après une lecture du soir réussie ou sa reprise jusqu'à 3 h : le joint prévient chaque membre, un perso son titulaire, s'il a des opérations à ranger selon les comptes de l'écran, `private.budget_a_ranger_de` ; clé `<personne>:<jour du soir>`, le jour commençant à 21 h de Paris ; l'heure calme l'abandonne) ; `budget_bank_access` (à 9 h de Paris, `private.budget_rappel_acces_banque`, sept jours avant la fin d'un accord vivant et le jour même, pour qui l'a donné, clé `<accord>:7j` ou `:0j` ; sans interrupteur, rangée sous `budget` ; la condition tombe dès l'accord renouvelé) ; `budget_month_review` (le 1er, `private.budget_rappel_point_du_mois`, dès que `private.budget_point_du` rend le mois d'avant et tant qu'il n'est pas validé, pour chaque membre, clé `<foyer>:<AAAA-MM>`) ; `budget_proposal` (déclencheur `budget_proposal_a_l_autre` à l'ouverture d'une proposition, pour l'autre place occupée, clé `<place>:<proposition>` ; la condition tombe dès la proposition close). Les déclencheurs et le crochet ne lèvent jamais : un échec de mise en file laisse un avertissement et ne défait pas l'écriture.
 
+## Le quota de l'assistant (migration 0310, plan 0.5 IA I4a)
+
+`ia_quota (portee, household_id, person_id, debut, consomme_microusd, reserve_microusd)` : une ligne d'agrégat par portée (`global_mois`, `foyer_mois`, `foyer_jour`, `personne_jour`) et par fenêtre (jour et mois de 6 h, Paris), unique `nulls not distinct`. `ia_reservation` : un pire cas réservé avant un appel payant, réglé (`reglee`) ou imputé en entier au bout de 5 minutes (`expiree`), avec la version du taux ; pas de clé étrangère vers le foyer (une réservation d'un foyer supprimé doit encore rendre la réserve globale), `person_id` mis à `null` au départ. `ia_taux_change (version, usd_par_eur, valable_depuis)` : ajout seulement. Aucun droit de table, RLS forcée ; la politique `instance_setting_read` cache désormais `ia_solde_prepaye_microusd` aux membres ; `private.ia_reserve` et `private.ia_regle` sont à `popote_api` seul, qui a `usage` sur `private` pour elles ; `private.ia_reserve_expirees` n'est qu'à pg_cron. Réglages : `assistant_actif`, `ia_paliers_coupes`, `ia_plafond_jour_microusd`, `ia_plafond_foyer_max_eur`, `ia_solde_prepaye_microusd`, `ia_seuil_jaune_pct`. Le détail : [ia.md](ia.md#le-quota-de-dépense).
+
+## La trace des appels de l'assistant (migration 0311, plan 0.5 IA I4d)
+
+`ia_appel` : une ligne par appel du routeur, des identifiants et des nombres seulement (liste de colonnes fermée, textes au motif d'un identifiant) ; `palier` est généré depuis `maillon_servi` ; `person_id` mis à `null` au départ (`private.efface_ia_appel`) et à la suppression du compte ; purgée après 90 jours (`private.ia_appel_purge`, pg_cron). Aucun droit de table, RLS forcée ; `private.ia_trace_appel` à `popote_api` seul. Vues `ia_cout_par_noeud` et `ia_repli_total` (`security_invoker`, aucun droit). Le détail : [ia.md](ia.md#la-trace-des-appels).
+
+## Les compteurs de maillon de l'assistant (migration 0312, plan 0.5 IA I4c)
+
+`ia_config_miroir` (une ligne : version et empreinte de la configuration publiée), `ia_chaine_maillon` (tâche,
+rang, maillon, niveau, variante, pire cas en µ$) et `ia_maillon_limite` (maillon ou palier, unité, fenêtre,
+plafond) : le miroir de `llm-config.yaml`, remplacé d'un coup par `private.ia_publie_les_chaines`.
+`ia_maillon_etat` (`ok`, `repos`, `epuise`, `retire`, jusqu'à quand, motif), `ia_maillon_conso` (réservé et
+consommé par maillon ou palier, unité, fenêtre et début, avec la source du dernier recalage) et
+`ia_maillon_reservation` (le pire cas réservé, imputé en entier après 3 minutes par `private.ia_maillon_expire`,
+pg_cron). Aucune colonne de personne ni de foyer. Aucun droit de table, RLS forcée ; `ia_publie_les_chaines`,
+`ia_maillon_reserve`, `ia_maillon_regle`, `ia_maillon_recale` et `ia_maillon_marque` à `popote_api` seul. Le
+détail : [ia.md](ia.md#les-compteurs-de-maillon).
+
+## Le routeur de l'assistant (migration 0313, plan 0.5 IA I17b)
+
+Aucune table. `private.ia_route_etat(maillons, lignes)` lit en une fois l'état et la marge de chaque maillon,
+la fin de son jour, l'heure de la base, les paliers et maillons coupés (`ia_paliers_coupes`, refusé s'il est
+illisible) et celles des lignes datées demandées qui sont posées à une date passée.
+`private.ia_maillon_retablit(maillon)` remet à `ok` un maillon dont le repos ou l'épuisement est échu ;
+`private.ia_solde_nul()` met le solde prépayé à zéro sur un `402`. Les trois à `popote_api` seul. Le détail :
+[ia.md](ia.md#le-routeur).
+
+## Le cache de résultats de l'assistant (migration 0314, plan 0.5 IA I17c)
+
+`ia_cache_resultat (household_id, cle, person_id, tache, maillon, mode, resultat, empreinte, cree_le,
+valide_le, expire_le)` : une lecture déterministe rendue par le modèle, par foyer et par clé SHA-256 (jamais
+l'entrée : ni page, ni image, ni texte) ; 10 minutes, 30 jours une fois validée (au nom de qui valide, et
+seulement si `empreinte` est celle de la lecture vue). Clés étrangères
+vers le foyer et la personne en cascade ; `private.efface_ia_cache(personne)` pour le départ ;
+`private.ia_cache_purge()` chaque heure (pg_cron). Aucun droit de table, RLS forcée ; `private.ia_cache_lit`,
+`ia_cache_garde` et `ia_cache_valide` à `popote_api` seul, qui vérifient l'appartenance au foyer. Le détail :
+[ia.md](ia.md#le-cache-de-résultats).
+
+## Le réglage de modèle de l'assistant (migration 0315, plan 0.5 IA I17d)
+
+`ia_reglage_modele (household_id, preset, premiers, modifie_par, modifie_le)` : le préréglage du foyer
+(`econome`, `equilibre`, `qualite`) et, tâche par tâche, le premier maillon choisi (`premiers`, un objet
+`{tâche: maillon}`, 64 tâches au plus). `ia_reglage_journal (household_id, person_id, avant, apres, cree_le)` :
+une ligne par changement. Clés étrangères vers le foyer en cascade, vers la personne à null. Aucun droit de
+table, RLS forcée. `public.ia_reglage_du_foyer()`, `ia_choisis_le_prereglage(preset)` et
+`ia_choisis_le_premier(tâche, maillon)` à `authenticated`, mais sous la connexion de l'API seulement ;
+`private.ia_reglage_lit(foyer, personne)` à `popote_api` (le routeur). Le détail :
+[ia.md](ia.md#le-réglage-de-modèle-par-tâche).
+
+## Les alertes de l'assistant (migration 0316, plan 0.5 IA I17g)
+
+`ia_alerte (id, type, maillon, tache, depuis, resolue_le)` : une alerte, ouverte tant que `resolue_le` est
+null ; une seule ouverte par type et par objet (`ia_alerte_ouverte`). Ni personne ni foyer. Aucun droit de
+table, RLS forcée. `private.ia_alerte_leve` et `private.ia_surveille` à `popote_api` (le routeur) ;
+`private.ia_recharge` et `private.ia_remet_le_maillon` au seul compte administrateur. Index
+`ia_appel_tache` sur `ia_appel (tache, cree_le desc)` pour les 20 derniers appels d'une tâche. Le détail :
+[ia.md](ia.md#les-alertes).
+
+## L'état de l'assistant (migration 0317, plan 0.5 IA I2a)
+
+Le checkpointer de LangGraph : `checkpoint_migrations`, `checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
+la forme exacte d'`AsyncPostgresSaver` (versions 0 à 9 inscrites, `setup()` jamais appelé ;
+`tests/integration/ia/test_ddl_checkpointer.py` détecte une dérive). Ni personne ni foyer : `thread_id` vaut
+`<fil>.<génération>`. RLS forcée, droits et politique à `popote_api` seul (`checkpoint_migrations` en lecture).
+
+`ia_fil (id, person_id, household_id, etat, jeton, bail_jusqu_a, generation, dernier_point_complet,
+dernier_point_generation, cree_le, derniere_activite, expire_a)` : un fil de conversation (`libre`, `en_cours`,
+`attente_validation`, `conclusion_due`), tenu par un bail de 90 secondes et un jeton ; il expire 30 jours après
+sa dernière activité. `ia_tour (fil_id, id, person_id, empreinte, etat, issue, reponse, texte, repris, cree_le,
+fini_le)` : un tour, clé d'idempotence `turn_id` ; un seul en cours par fil. `ia_bloc (id, fil_id, person_id,
+version, genre, etat, charge, valide_possible, a_recomposer, resultat, jour_bloc, expire_a, cree_le,
+modifie_le)` : une proposition à valider ; une seule en attente par fil, échue à minuit de Paris. Clés
+étrangères vers le profil et le foyer en cascade, tours et blocs suivent leur fil. RLS forcée ; `select` par
+colonnes à `authenticated` sur ses lignes (ni `jeton` ni `bail_jusqu_a`), aucune écriture directe. Les
+fonctions de `private` `ia_cree_le_fil`, `ia_ouvre_tour`, `ia_renouvelle_le_bail`, `ia_cree_le_bloc`,
+`ia_modifie_le_bloc`, `ia_prend_la_conclusion`, `ia_ferme_le_tour` et `ia_expire_les_blocs` à `popote_api`
+seul. Le détail : [ia.md](ia.md#létat-en-base).
+
+## L'effacement de l'assistant (migration 0318, plan 0.5 IA I2b)
+
+`ia_effacement (fil_id, efface_le)` : le journal des fils effacés au départ d'une personne, gardé 35 jours pour
+les effacer de nouveau après une restauration (`private.ia_reefface()`). RLS forcée, aucun droit. Le
+déclencheur `user_profile_efface_l_ia` (`before delete`) appelle `private.efface_l_ia_de`, le répartiteur de
+l'effacement de l'assistant. `private.ia_purge()` (cron `ia-purge`, 03:41 UTC) purge les fils échus, les points
+de contrôle orphelins, les blocs à 7 jours, le message des tours à 2 jours et le journal. Toutes ces fonctions,
+à personne. Le détail : [ia.md](ia.md#leffacement-et-la-purge).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |
