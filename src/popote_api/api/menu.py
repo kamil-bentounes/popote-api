@@ -1,11 +1,13 @@
 """`/api/v1/cooking-sessions/{id}/menu-proposals` et `…/menu-confirmations` : Popote propose un menu, « Autre
-menu », « Changer » une carte, « J'en propose », « Ça me va » (spec Cuisiner § 6.2 et § 6.3, K3).
+menu », « Changer » une carte ou ses parts (« moins » et « plus »), « J'en propose », « Ça me va » (spec
+Cuisiner § 6.2 et § 6.3, K3).
 
 La base rend les entrées du menu (`cuisiner_entrees_du_menu`) ; le classement, pur et déterministe, les range
 ici ; la base garde le menu proposé sous l'empreinte qu'elle calcule, sans toucher à la session.
-« Changer » relit le menu affiché par son empreinte, et « J'en propose » les recettes retenues, sous la
-sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte et le retient en une écriture
-(`cuisiner_valide_un_menu`). Un menu proposé sur des entrées que la session a dépassées depuis est refusé.
+« Changer » et les parts relisent le menu affiché par son empreinte, et « J'en propose » les recettes
+retenues, sous la sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte et le retient
+en une écriture (`cuisiner_valide_un_menu`). Un menu proposé sur des entrées que la session a dépassées
+depuis est refusé.
 
 `minutes_two` est le temps du vrai plan du menu : la base met en file son calcul (`preview`), lancé une fois
 la transaction validée (`BackgroundTasks`), comme un plan ; le client le suit par `minutes_job_id`. Le même
@@ -39,6 +41,7 @@ from popote_api.domain.menu import (
     FreezesWell,
     Liked,
     Menu,
+    MenuContext,
     MenuFilters,
     MenuLine,
     NeverTried,
@@ -48,6 +51,7 @@ from popote_api.domain.menu import (
     WithStock,
     change_recipe,
     rank_menus,
+    resize_recipe,
 )
 from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, FilterReading, combine, understand
 from popote_api.domain.menu_proposal import MenuInputs, read_inputs
@@ -108,6 +112,9 @@ NO_MORE_MENU: Final = Probleme(
 )
 STALE_MENU: Final = Probleme(409, "menu_perime", "Ce menu n'est plus à jour : demande-m'en un autre.")
 CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'est pas dans le menu affiché.")
+LAST_CARD: Final = Probleme(
+    422, "derniere_carte", "Un menu garde au moins une recette : change-la plutôt que de la retirer."
+)
 TOO_MANY_FILTERS: Final = Probleme(
     422, "trop_de_filtres", "Tu écartes déjà trop d'aliments : retire des filtres avant d'en ajouter."
 )
@@ -155,24 +162,27 @@ class PhraseRead:
         "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du "
         "classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` "
         "du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la "
-        "suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les "
-        "recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées "
-        "redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas "
-        "retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule "
-        "à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se "
-        "fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 "
-        "plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une "
-        "recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de "
-        "plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 "
-        "session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) "
-        "écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et "
-        "veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà "
-        "retenue ni le reste d'un menu à changer. Avec `propose`, `phrase` y ajoute ce qu'elle dit "
-        "(`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; "
-        "`422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. "
-        "`429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; "
-        "`503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : "
-        "`Idempotency-Key` n'est pas lue, la même demande redonne le même menu."
+        "suit dans le classement des recettes hors du reste du menu. « moins » et « plus » (`resize`, avec le"
+        " `menu_hash` du menu affiché, la recette `card` et ses nouvelles parts `servings`, de 0 à 20) : la "
+        "recette prend ces parts, ou s'en va à 0, et le reste ne bouge pas. « J'en propose » (`complete`) : "
+        "les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées "
+        "redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu"
+        " : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part :"
+        " `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; "
+        "`allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au"
+        " bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on"
+        " ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou "
+        "proposé avant un changement de la session, ou pour des parts à changer dans un menu dont une recette"
+        " n'est plus proposable ; `422 carte_hors_du_menu` ; `422 derniere_carte` pour retirer la seule "
+        "recette du menu ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les "
+        "filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que "
+        "`max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une"
+        " recette déjà retenue, ni le reste d'un menu à changer, ni un menu dont on change les parts. Avec "
+        "`propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est"
+        " nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés "
+        "au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand"
+        " la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la "
+        "phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu."
     ),
     response_model=MenuProposal,
     responses={
@@ -251,14 +261,14 @@ async def _propose(
         raise TOO_MANY_FILTERS
     context = replace(inputs.context, filters=filters)
     rank: int | None = None
-    if demand.menu_hash is not None and demand.card is not None:  # `change` : le modèle les lui réserve
+    if demand.menu_hash is not None and demand.card is not None:  # le modèle les réserve à une carte
         shown = await _shown(curseur, session_id, demand.menu_hash, inputs.epoch)
         if all(line.recipe_id != demand.card for line in shown):
             raise CARD_NOT_IN_MENU
-        changed = change_recipe(inputs.candidates, context, inputs.target, shown, demand.card)
-        if changed is None:
-            raise NO_MORE_MENU
-        menu = changed
+        if demand.servings is None:
+            menu = _changed(inputs, context, shown, demand.card)
+        else:
+            menu = _resized(inputs, context, shown, demand.card, demand.servings)
     else:
         kept = await _retained(curseur, session_id) if demand.mode == "complete" else ()
         rank = 0 if demand.rank is None else demand.rank + 1
@@ -282,6 +292,24 @@ async def _propose(
         filters=_filter_set(filters),
         understood=None if understood is None else _understood_set(understood, inputs.food_names),
     )
+
+
+def _changed(inputs: MenuInputs, context: MenuContext, shown: list[MenuLine], card: UUID) -> Menu:
+    changed = change_recipe(inputs.candidates, context, inputs.target, shown, card)
+    if changed is None:
+        raise NO_MORE_MENU
+    return changed
+
+
+def _resized(
+    inputs: MenuInputs, context: MenuContext, shown: list[MenuLine], card: UUID, servings: int
+) -> Menu:
+    if servings == 0 and len(shown) == 1:
+        raise LAST_CARD
+    resized = resize_recipe(inputs.candidates, context, shown, card, servings)
+    if resized is None:  # comme « Ça me va » : une recette qu'on ne peut plus proposer périme le menu
+        raise STALE_MENU
+    return resized
 
 
 @router.post(

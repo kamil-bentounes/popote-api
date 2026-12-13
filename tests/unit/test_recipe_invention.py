@@ -1,0 +1,219 @@
+"""Ce que le serveur vérifie d'une recette inventée avant de la montrer (spec Cuisiner § 8.5, § 4.7) : pur."""
+
+from collections.abc import Mapping
+from dataclasses import replace
+from decimal import Decimal
+from uuid import UUID, uuid4
+
+import pytest
+
+from popote_api.domain.allergens import Allergen, AllergenContent
+from popote_api.domain.recipes.durations import StepNature
+from popote_api.domain.recipes.invention import (
+    Held,
+    HouseholdLimits,
+    InventedLine,
+    InventedStep,
+    Invention,
+    NotHeld,
+    Scope,
+    Why,
+    judge,
+)
+from popote_api.domain.recipes.nutrition import Amount, ServingValues, UnknownValues
+from popote_api.domain.recipes.quantity import Food, LineState
+
+SPINACH = Food(UUID(int=1), "légumes")
+HAM = Food(UUID(int=2), "charcuteries")
+CREAM = Food(UUID(int=3), "crèmes")
+GRUYERE = Food(UUID(int=4), "fromages")
+PEANUT = Food(UUID(int=5), "fruits à coque")
+SALT = Food(UUID(int=6), "sels")
+PEPPER = Food(UUID(int=7), "épices")
+WATER = Food(UUID(int=8), "eaux")
+FLOUR = Food(UUID(int=9), "farines")
+
+NOTHING = AllergenContent(frozenset(), frozenset())
+ALLERGENS: Mapping[UUID, AllergenContent] = {
+    food.id: NOTHING for food in (SPINACH, HAM, CREAM, GRUYERE, SALT, PEPPER, WATER, FLOUR)
+} | {
+    PEANUT.id: AllergenContent(frozenset({Allergen.PEANUT}), frozenset()),
+    CREAM.id: AllergenContent(frozenset({Allergen.MILK}), frozenset()),
+    GRUYERE.id: AllergenContent(frozenset({Allergen.MILK}), frozenset()),
+}
+
+
+def _amount(value: str) -> Amount:
+    return Amount(Decimal(value), Decimal(value), Decimal(value))
+
+
+def _values(kcal: str = "460", grams: str = "350") -> ServingValues:
+    return ServingValues(
+        kcal=_amount(kcal),
+        protein_g=_amount("31"),
+        fiber_g=_amount("4"),
+        carb_g=_amount("12"),
+        fat_g=_amount("30"),
+        salt_g=_amount("1.8"),
+        grams=_amount(grams),
+    )
+
+
+def _line(food: Food | None, state: LineState = LineState.RECOGNIZED) -> InventedLine:
+    return InventedLine(food, state)
+
+
+STEP = InventedStep(StepNature.HANDS, 10)
+GRATIN = Invention(
+    lines=(_line(SPINACH), _line(HAM), _line(CREAM), _line(GRUYERE), _line(SALT, LineState.SEASONING)),
+    steps=(STEP, InventedStep(StepNature.ALONE, 25)),
+    values=_values(),
+)
+
+
+def _household(
+    pantry: tuple[Food, ...] = (SPINACH, HAM, CREAM, GRUYERE),
+    allergies: frozenset[Allergen] = frozenset(),
+    allergens: Mapping[UUID, AllergenContent] = ALLERGENS,
+) -> HouseholdLimits:
+    return HouseholdLimits(frozenset(food.id for food in pantry), allergies, allergens)
+
+
+def test_tout_au_frigo_tient_et_n_a_rien_a_acheter() -> None:
+    assert judge(GRATIN, Scope.FRIDGE, _household()) == Held(to_buy=())
+
+
+def test_avec_le_frigo_seul_un_ingredient_absent_ne_tient_pas_et_se_nomme() -> None:
+    household = _household(pantry=(SPINACH, HAM, CREAM))
+    assert judge(GRATIN, Scope.FRIDGE, household) == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id)
+
+
+def test_le_sel_les_epices_les_herbes_et_l_eau_sont_toujours_a_portee() -> None:
+    invention = replace(
+        GRATIN,
+        lines=(
+            _line(SPINACH),
+            _line(SALT, LineState.SEASONING),
+            _line(PEPPER, LineState.SEASONING),
+            _line(Food(uuid4(), "herbes"), LineState.SEASONING),
+            _line(WATER),
+        ),
+    )
+    assert judge(invention, Scope.FRIDGE, _household(pantry=(SPINACH,))) == Held(to_buy=())
+
+
+def test_une_pincee_d_un_aliment_du_marche_n_echappe_pas_au_frigo() -> None:
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(GRUYERE, LineState.SEASONING)))
+    household = _household(pantry=(SPINACH,))
+    assert judge(invention, Scope.FRIDGE, household) == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id)
+
+
+def test_plus_trois_accepte_trois_courses_et_les_rend_dans_l_ordre_sans_doublon() -> None:
+    invention = replace(GRATIN, lines=(*GRATIN.lines, _line(CREAM)))
+    household = _household(pantry=(SPINACH,))
+    assert judge(invention, Scope.PLUS3, household) == Held(to_buy=(HAM.id, CREAM.id, GRUYERE.id))
+
+
+def test_plus_trois_refuse_une_quatrieme_course_et_nomme_la_premiere() -> None:
+    invention = replace(GRATIN, lines=(*GRATIN.lines, _line(FLOUR)))
+    household = _household(pantry=(SPINACH,))
+    assert judge(invention, Scope.PLUS3, household) == NotHeld(Why.NEEDS_INGREDIENT, HAM.id)
+
+
+def test_libre_tient_sans_rien_au_frigo_et_dit_tout_ce_qu_il_faut_acheter() -> None:
+    verdict = judge(GRATIN, Scope.FREE, _household(pantry=()))
+    assert verdict == Held(to_buy=(SPINACH.id, HAM.id, CREAM.id, GRUYERE.id))
+
+
+def test_un_allergene_du_foyer_ne_tient_jamais_meme_en_libre() -> None:
+    invention = replace(GRATIN, lines=(*GRATIN.lines, _line(PEANUT)))
+    household = _household(pantry=(), allergies=frozenset({Allergen.PEANUT}))
+    assert judge(invention, Scope.FREE, household) == NotHeld(Why.ALLERGEN, PEANUT.id)
+
+
+def test_un_allergene_dans_un_assaisonnement_compte_aussi() -> None:
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(PEANUT, LineState.SEASONING)))
+    household = _household(allergies=frozenset({Allergen.PEANUT}))
+    assert judge(invention, Scope.FREE, household) == NotHeld(Why.ALLERGEN, PEANUT.id)
+
+
+def test_un_aliment_dont_on_ne_sait_pas_ce_qu_il_contient_ne_tient_pas_avec_une_allergie() -> None:
+    unknown = Food(uuid4(), "plats composés")
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(unknown)))
+    household = _household(allergies=frozenset({Allergen.MILK}))
+    assert judge(invention, Scope.FREE, household) == NotHeld(Why.ALLERGEN, unknown.id)
+
+
+def test_un_allergene_qu_on_ne_peut_pas_exclure_ne_tient_pas() -> None:
+    sauce = Food(uuid4(), "sauces")
+    allergens = {**ALLERGENS, sauce.id: AllergenContent(frozenset(), frozenset({Allergen.MUSTARD}))}
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(sauce)))
+    household = _household(allergies=frozenset({Allergen.MUSTARD}), allergens=allergens)
+    assert judge(invention, Scope.FREE, household) == NotHeld(Why.ALLERGEN, sauce.id)
+
+
+def test_sans_allergie_dite_le_lait_passe() -> None:
+    assert judge(GRATIN, Scope.FREE, _household()) == Held(to_buy=())
+
+
+def test_l_allergene_passe_avant_le_frigo() -> None:
+    household = _household(pantry=(), allergies=frozenset({Allergen.MILK}))
+    assert judge(GRATIN, Scope.FRIDGE, household) == NotHeld(Why.ALLERGEN, CREAM.id)
+
+
+@pytest.mark.parametrize(
+    "state", [LineState.TO_CONFIRM, LineState.HOW_MUCH, LineState.NO_QUANTITY, LineState.NOT_RECOGNIZED]
+)
+def test_une_ligne_que_le_serveur_ne_peut_pas_peser_ou_reconnaitre_est_incomplete(state: LineState) -> None:
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(PEANUT, state)))
+    household = _household(allergies=frozenset({Allergen.PEANUT}))
+    assert judge(invention, Scope.FREE, household) == NotHeld(Why.INCOMPLETE)
+
+
+def test_une_ligne_sans_aliment_est_incomplete() -> None:
+    invention = replace(GRATIN, lines=(_line(SPINACH), _line(None, LineState.SEASONING)))
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE)
+
+
+@pytest.mark.parametrize(
+    "step", [InventedStep(None, 10), InventedStep(StepNature.WATCH, None)], ids=["sans nature", "sans durée"]
+)
+def test_une_etape_sans_nature_ou_sans_duree_est_incomplete(step: InventedStep) -> None:
+    invention = replace(GRATIN, steps=(STEP, step))
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE)
+
+
+@pytest.mark.parametrize(
+    "invention",
+    [
+        replace(GRATIN, lines=()),
+        replace(GRATIN, steps=()),
+        replace(GRATIN, values=None),
+        replace(GRATIN, values=UnknownValues(LineState.NOT_RECOGNIZED, 1)),
+    ],
+    ids=["sans ingrédient", "sans étape", "sans parts sûres", "valeurs inconnues"],
+)
+def test_sans_ingredient_sans_etape_ou_sans_valeurs_calculees_est_incomplete(invention: Invention) -> None:
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.INCOMPLETE)
+
+
+@pytest.mark.parametrize(
+    ("kcal", "grams"),
+    [("99", "350"), ("1801", "350"), ("460", "79"), ("460", "1201")],
+    ids=["trop peu d'énergie", "trop d'énergie", "part trop légère", "part trop lourde"],
+)
+def test_une_part_hors_des_bornes_du_serveur_est_invraisemblable(kcal: str, grams: str) -> None:
+    invention = replace(GRATIN, values=_values(kcal=kcal, grams=grams))
+    assert judge(invention, Scope.FREE, _household()) == NotHeld(Why.IMPLAUSIBLE)
+
+
+@pytest.mark.parametrize(("kcal", "grams"), [("100", "80"), ("1800", "1200")])
+def test_les_bornes_elles_memes_tiennent(kcal: str, grams: str) -> None:
+    invention = replace(GRATIN, values=_values(kcal=kcal, grams=grams))
+    assert judge(invention, Scope.FREE, _household()) == Held(to_buy=())
+
+
+def test_le_frigo_passe_avant_l_invraisemblable() -> None:
+    invention = replace(GRATIN, values=_values(kcal="3000"))
+    household = _household(pantry=(SPINACH, HAM, CREAM))
+    assert judge(invention, Scope.FRIDGE, household) == NotHeld(Why.NEEDS_INGREDIENT, GRUYERE.id)
