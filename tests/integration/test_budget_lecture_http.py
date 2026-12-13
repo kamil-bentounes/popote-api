@@ -85,6 +85,21 @@ def corps(branchement: Branchement, **plus: object) -> dict[str, object]:
     return {"id": str(uuid4()), "connection_id": str(branchement.connexion)} | plus
 
 
+def commence_le_suivi(monde: Monde, acteur: Acteur, il_y_a: timedelta) -> None:
+    """Le budget posé, suivi depuis `il_y_a` : une opération plus ancienne est de l'historique, invisible."""
+    admin = monde.fabrique.admin
+    admin.execute(
+        "insert into public.budget_plan (household_id)"
+        " select household_id from public.user_profile where id = %s",
+        (acteur.id,),
+    )
+    admin.execute(
+        "update public.budget_plan set state = 'posed', posed_at = now(), tracking_from = current_date - %s"
+        " where household_id = (select household_id from public.user_profile where id = %s)",
+        (il_y_a, acteur.id),
+    )
+
+
 def recule_la_derniere_lecture(monde: Monde, minutes: int) -> None:
     monde.fabrique.admin.execute(
         "update public.budget_bank_read set finished_at = finished_at - make_interval(mins => %s),"
@@ -94,6 +109,7 @@ def recule_la_derniere_lecture(monde: Monde, minutes: int) -> None:
 
 
 async def test_une_lecture_du_joint_range_les_operations_et_le_solde(monde: Monde, banque: Banque) -> None:
+    commence_le_suivi(monde, monde.sam, timedelta(days=60))
     branchement = await branche(monde, banque, monde.sam)
     reponse = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
     assert reponse.status_code == 201, reponse.text
@@ -120,12 +136,33 @@ async def test_relire_ne_range_rien_de_plus_et_une_opération_neuve_est_seule_ra
     monde: Monde,
     banque: Banque,
 ) -> None:
+    commence_le_suivi(monde, monde.sam, timedelta(days=60))
     branchement = await branche(monde, banque, monde.sam)
     assert (await monde.sam.ecrit("POST", LECTURES, corps(branchement))).json()["new_operations"] == 20
     recule_la_derniere_lecture(monde, 11)
     seconde = await monde.sam.ecrit("POST", LECTURES, corps(branchement))
     assert seconde.status_code == 201 and seconde.json()["new_operations"] == 0
     assert monde.fabrique.admin.execute("select count(*) from public.budget_operation").fetchone() == (20,)
+
+
+@pytest.mark.parametrize("suivi", [timedelta(days=9), None], ids=["commence", "pas_commence"])
+async def test_les_nouvelles_operations_ne_comptent_que_celles_du_suivi(
+    monde: Monde, banque: Banque, suivi: timedelta | None
+) -> None:
+    """L'historique d'avant le suivi n'est jamais montré : « N nouvelles » ne le compte pas."""
+    if suivi is not None:
+        commence_le_suivi(monde, monde.sam, suivi)
+    branchement = await branche(monde, banque, monde.sam)
+    lue = (await monde.sam.ecrit("POST", LECTURES, corps(branchement))).json()
+    ligne = monde.fabrique.admin.execute(
+        "select count(*) from public.budget_operation where state <> 'history'"
+    ).fetchone()
+    assert ligne is not None
+    visibles = ligne[0]
+    assert (visibles == 0) if suivi is None else (0 < visibles < 20)
+    assert lue["new_operations"] == visibles
+    relue = await monde.sam.lit(f"{LECTURES}/{lue['id']}")
+    assert relue.json()["new_operations"] == visibles
 
 
 async def test_rejouer_le_meme_identifiant_rend_la_meme_lecture(monde: Monde, banque: Banque) -> None:

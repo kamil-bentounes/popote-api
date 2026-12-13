@@ -189,7 +189,7 @@ async def lance_une_lecture(
     assert ligne is not None  # noqa: S101
     rangement: dict[str, Any] = ligne["resultat"]
     if rangement["status"] == "parametre_invalide":
-        resultat_issue, pending, rangement = "failed", 0, {"new_operation_ids": []}
+        resultat_issue, pending, rangement = "failed", 0, {"new_count": 0}
     elif rangement["status"] != "ok":
         raise _refuse(rangement)
     return LectureRendue(
@@ -199,7 +199,7 @@ async def lance_une_lecture(
         outcome=resultat_issue,  # type: ignore[arg-type]
         started_at=maintenant,
         finished_at=maintenant,
-        new_operations=len(rangement["new_operation_ids"]),
+        new_operations=rangement["new_count"],
         pending=pending,
         pages=lue.pages,
         with_person=lue.avec_psu,

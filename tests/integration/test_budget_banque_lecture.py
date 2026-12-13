@@ -85,6 +85,15 @@ CREE_LE_CLASSEMENT = (
 )
 
 
+def suit_le_joint(scene: Scene, depuis: str = "2026-11-01") -> None:
+    """Le budget posé : une opération du joint d'avant `depuis` est de l'historique, jamais montré."""
+    scene.cx.execute(
+        "update public.budget_plan set state = 'posed', posed_at = now(), tracking_from = %s"
+        " where household_id = %s",
+        (depuis, scene.f.a),
+    )
+
+
 def etat(scene: Scene, lecture: UUID) -> tuple[Any, ...]:
     ligne = scene.un(
         "select outcome, request_count, fetch_count, new_count, pending_count"
@@ -361,6 +370,7 @@ def test_une_reservation_d_un_compte_ne_rend_que_ce_compte(scene: Scene) -> None
 
 # ── Ranger ────────────────────────────────────────────────────────────────────────────────────────────
 def test_ranger_ecrit_les_operations_le_solde_et_ferme_la_lecture(scene: Scene) -> None:
+    suit_le_joint(scene)
     connexion, comptes = scene.branche(scene.f.sam)
     lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
     resultat = range_(
@@ -394,13 +404,16 @@ def test_avant_le_suivi_c_est_de_l_historique_apres_c_est_a_dire(scene: Scene) -
     )
     assert debut is not None
     lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
-    range_(
+    resultat = range_(
         scene,
         lecture,
         [du_compte(comptes[0], [operation(debut[1]), operation(debut[0])])],
         personne=scene.f.sam,
     )
     scene.cx.execute("reset role")
+    # Le classement reçoit les deux ; « N nouvelles » ne compte que celle qui se montre.
+    assert (len(resultat["new_operation_ids"]), resultat["new_count"]) == (2, 1)
+    assert etat(scene, lecture)[3] == 1
     lignes = scene.cx.execute(
         "select op_date::text, state, scope, owner_person_id from public.budget_operation order by op_date"
     ).fetchall()
@@ -411,11 +424,13 @@ def test_avant_le_suivi_c_est_de_l_historique_apres_c_est_a_dire(scene: Scene) -
 def test_sans_suivi_pose_tout_est_de_l_historique(scene: Scene) -> None:
     connexion, comptes = scene.branche(scene.f.sam)
     lecture = UUID(service(scene, connexion, "morning")["read_id"])
-    range_(scene, lecture, [du_compte(comptes[0], [operation("2026-12-01")])], role="service_role")
+    resultat = range_(scene, lecture, [du_compte(comptes[0], [operation("2026-12-01")])], role="service_role")
     assert scene.un("select state from public.budget_operation") == ("history",)
+    assert resultat["new_count"] == 0 and etat(scene, lecture)[3] == 0
 
 
 def test_relire_ne_cree_aucun_doublon(scene: Scene) -> None:
+    suit_le_joint(scene)
     connexion, comptes = scene.branche(scene.f.sam)
     page = [operation("2026-12-01", cle="aa" * 32), operation("2026-12-01", cle="bb" * 32)]
     premiere = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])

@@ -318,20 +318,21 @@ async def test_le_joint_de_sam_puis_de_lea_de_bout_en_bout(preuve: Preuve) -> No
     assert [(c["last4"], c["chosen"]) for c in choisi.json()["accounts"]] == [(JOINT, True)]
 
     # La première lecture couvre 90 jours : 20 opérations posées du faux, la consigne et J-89 font 22, J-90
-    # n'est pas lue. Ce qui précède le suivi n'apprend que des règles et s'efface : rien d'antérieur ne reste.
+    # n'est pas lue. Ce qui précède le suivi (J-89) n'apprend que des règles et s'efface : rien d'antérieur ne
+    # reste, et « N nouvelles » ne compte que les 21 qui se montrent.
     premiere = await preuve.actualise(sam, joint)
     assert premiere.status_code == 201, premiere.text
     lue = premiere.json()
     assert (lue["outcome"], lue["new_operations"], lue["pending"], lue["pages"], lue["with_person"]) == (
-        "ok", 22, 3, 3, True,
+        "ok", 21, 3, 3, True,
     )  # fmt: skip
-    [(suivi, plus_ancienne, en_histoire)] = preuve.admin.execute(
-        "select p.tracking_from, min(o.op_date), count(*) filter (where o.state = 'history')"
+    [(suivi, plus_ancienne, en_histoire, restantes)] = preuve.admin.execute(
+        "select p.tracking_from, min(o.op_date), count(*) filter (where o.state = 'history'), count(*)"
         "  from public.budget_plan p join public.budget_operation o using (household_id)"
         " where p.household_id = %s group by p.tracking_from",
         (preuve.foyer.a,),
     ).fetchall()
-    assert plus_ancienne >= suivi and en_histoire == 0
+    assert plus_ancienne >= suivi and en_histoire == 0 and restantes == lue["new_operations"]
     vues_par_sam = await preuve.operations(sam, "&scope=household")
     assert vues_par_sam and await preuve.operations(lea, "&scope=household") == vues_par_sam
 

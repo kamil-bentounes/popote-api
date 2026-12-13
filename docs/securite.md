@@ -1453,7 +1453,8 @@ avec la personne ; ce que l'appelant dit des en-têtes ne vaut qu'une fois la le
 compte ; une banque qui limite le débit n'est plus lue sans la personne pendant 6 heures (blocage lui aussi par personne et par banque, joint et perso confondus) ; un tour du matin ou du soir ne se répète pas avant 5 heures ; le tour du matin et du soir n'est jamais refusé
 par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
 Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
-perdre l'accès arrête le consentement et supprime sa session.
+perdre l'accès arrête le consentement et supprime sa session. « N nouvelles » (`new_count`, migration 0442) ne compte que les opérations qui
+se montrent : l'historique d'avant le suivi, jamais montré, n'y entre pas.
 
 ### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
 
