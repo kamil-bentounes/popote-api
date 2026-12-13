@@ -11,6 +11,8 @@ from _connexions import DSN_ADMIN
 from popote_api.ia.evals.recherche.corpus import Recipe
 from popote_api.ia.evals.recherche.fts import ForeignRecipeError, FullTextSearch
 
+pytestmark = pytest.mark.integration
+
 
 def _recipe(title: str) -> Recipe:
     return Recipe(id=str(uuid4()), title=title, ingredients=())
