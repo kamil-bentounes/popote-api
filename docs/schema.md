@@ -737,6 +737,66 @@ d'« Aujourd'hui » rendu est celui de qui note. `public.annule_une_saisie` annu
 saisie d'un autre foyer reste `saisie_introuvable`. Le repas mangé se défait par `private.rend_le_repas_mange` (fermée à tout
 rôle), le cœur de `annule_mange` (0129), qui garde sa garde « ma case ».
 
+## Rattraper un repas (migration 0287, plan Semaine et Frigo W13, MS7b)
+
+`public.repas_a_rattraper_de(p_person)` rend les cartes de rattrapage d'un membre du foyer (soi par défaut ; une autre
+personne : `introuvable`) : les repas de `private.repas_a_rattraper` (0273), du plus ancien au plus récent, chacun avec ce
+qui était prévu (`kind` : `planned_portion`, `planned_other`, `away`, `empty`), le plat et la part d'origine (`to_discard`,
+`still_there`). `public.rattrape_un_repas(p_op, p_person, p_day, p_meal, p_slot_version, p_answer)` répond à une carte, pour
+soi ou un membre du foyer, à la version lue de la case : `eaten_planned` écrit par `private.ecrit_un_repas` (0286) la part
+d'origine si elle est encore là, même à jeter (B2), sinon une part libre et bonne du même plat posée sur la case, sinon
+`plus_de_part` ; `nothing` écrit une saisie `nothing` et saute la case, la part bonne du frigo attendant son devenir
+(`part_fate_pending`, D20) ; `skip` pose `catchup_skipped`. L'opération (`week_operation`, sorte `catch_up`) est la trace du
+rejeu. Verrous : le repas de la personne, les parts triées, la case (l'ordre de 0272). `private.jour_complet` (fermée) dit si
+les deux repas du jour sont notés. Les deux fonctions publiques sont `security definer`, `authenticated` **seul** ; statut
+rendu, les refus `semaine_changee`, `repas_note` et `plus_de_part` portent la semaine relue. Retour arrière : en tête de la
+migration.
+
+## Le devenir d'une part prévue qu'on ne mange pas (migration 0288, plan Semaine et Frigo W13c1, D20)
+
+Un repas noté « autre chose » ou « rien » qui portait une part bonne du frigo (ou sortie) ne décide jamais seul de son sort :
+`private.decide_du_devenir` (fermée à tout rôle) suit la réponse donnée. `fridge` la laisse libre, sa date inchangée, et rend
+l'offre du premier repas vide de la personne avant cette date ; `freezer` suit les règles de « Congeler » (0284 : refusé avec sa
+raison, `taken_out` pour une part déjà sortie) ; `trash` la jette. Sans réponse, la part attend dans `part_fate_pending`,
+réservée sans limite de jour ; une part congelée n'a pas de question, une part à jeter est déliée. `private.ecrit_un_repas`,
+`public.note_un_repas_pour` et `public.rattrape_un_repas` (« Rien » seulement) gagnent `p_part_fate` ; un congélateur refusé
+n'écrit rien (`devenir_non_eligible`, ou `part_non_eligible` au rattrapage, avec les parts relues). Les anciennes signatures
+en deviennent les enveloppes, sans devenir. `public.annule_une_saisie` efface aussi l'attente de la part rendue à sa case.
+`public.repond_a_une_part(p_op, p_portion, p_version, p_fate)` répond plus tard (`security definer`, `authenticated` seul) :
+rejeu par `week_operation` (sorte `part_fate`) ; verrous : le repas qui attendait, puis la part ; l'attente relue sous verrou
+(sinon `parts_changees`) ; une part d'un autre foyer ou inconnue : `introuvable`. Retour arrière : en tête de la migration.
+
+## Le jour qu'on ne note pas, les parts prises (migration 0289, plan Semaine et Frigo W13c2, W13c3, D21, D22)
+
+`public.marque_un_jour(p_day, p_marked)` (`security definer`, `authenticated` seul) écrit ou efface la ligne
+`day_not_noted` de la personne connectée, et d'elle seule, d'aujourd'hui à 7 jours en arrière (sinon `cible_impossible`) :
+le jour sort des cartes de rattrapage, de la bulle 4 et des relances, sans devenir complet (`private.jour_complet` l'ignore).
+Rejouer ne change rien (`already_done`). `private.jours_a_renseigner(p_person, p_now)` (fermée à tout rôle) rend les jours
+des 7 derniers, aujourd'hui exclu, où un repas reste à noter, pas avant l'arrivée au foyer ni la création du profil : la
+condition de la relance « Jour à renseigner » du plan Foyer. `private.prend_la_part_des_autres` (fermée), appelée par
+`private.ecrit_un_repas` sur la part qu'il mange, la retire des autres repas prévus qui la portaient encore, passés compris ;
+un repas perdu d'un autre membre reçoit une `portion_taken_notice` (bulle `part_taken`), sans notification. La part est déjà
+verrouillée quand les cases la lâchent : l'ordre de 0272. `public.lit_les_parts_prises(p_ids)` (`authenticated` seul, 1 à
+50 avis sans doublon) les marque lus ; un avis qui n'est pas à la personne : `introuvable`, et rien n'est lu. Retour
+arrière : en tête de la migration.
+
+## Manger une part en plus d'un repas (migration 0450, plan Semaine et Frigo W14b, D23)
+
+| Table | Rôle |
+|---|---|
+| `meal_entry_portion` | Les parts qu'une saisie a mangées en plus : `entry_id` (cascade avec la saisie), `portion_id` (cascade avec la part), `before` (lieu, état et dates d'avant, de quoi la rendre), `version_after` (la version de la part juste après la saisie : l'annulation ne rend qu'une part restée telle). Clé (`entry_id`, `portion_id`). RLS forcée, aucun droit : seules les fonctions l'écrivent et la lisent. |
+
+Une ligne `chosen_portion` (`{portion_id, portion_version, expired_ok}`, `private.ligne_de_repas`) mange une part du foyer
+en plus de ce que le repas prévoit : `private.ecrit_un_repas` la verrouille avec les autres, dans l'ordre des
+identifiants, puis refuse une part disparue (`part_plus_disponible`), d'une autre version (`parts_changees`) ou qui ne se
+mange pas (`part_non_eligible` avec `parts` : déjà mangée, jetée, ou à jeter sans `expired_ok` sur un repas passé). Sur un
+repas prévu, la case reste prévue (`kind = 'addition'`) ; sinon la saisie note le repas. Une part du congélateur sort au
+frigo, la part devient `mangee`, sa question de devenir tombe, et `private.prend_la_part_des_autres` la retire des repas
+qui la portaient : il rend ces repas perdus (`lost_meals`), et `private.offres_de_remplacement` (fermée) propose, pour
+chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, avant sa date. `public.annule_une_saisie`
+rend chaque part à son état d'avant (« sortie » si elle venait du congélateur), ou refuse `part_plus_disponible` si elle a
+changé depuis ; les repas perdus ne reviennent pas. Retour arrière : en tête de la migration.
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
