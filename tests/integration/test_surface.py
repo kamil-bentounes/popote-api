@@ -882,6 +882,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_jour(date)": {"authenticated"},
     "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
     "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
+    # 0464 (W18b) : « Ranger » en une phrase, avant et après la lecture du modèle.
+    "public.popote_disponible_pour_moi()": {"authenticated"},
+    "public.rapproche_un_rangement(text[])": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),

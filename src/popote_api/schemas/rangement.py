@@ -7,29 +7,49 @@ récapitulatif, validé de nouveau avant d'être rendu. Rien n'est écrit : la p
 puis envoie ses lignes à `POST /stock-batches`, qui recalcule et borne tout.
 """
 
+import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, Field, StrictInt, ValidationInfo, model_validator
+from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, ValidationInfo, model_validator
 
 from popote_api.errors import ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.produits import PARTS_MAX, Label, Place, StockAmount, Unit
 from popote_api.schemas.valeurs import au_dixieme
 
+RECAP_TEXT_MAX: Final = 500
 RECAP_ITEMS_MAX: Final = 30
 RECAP_QUANTITY_MIN: Final = 0.1
 RECAP_QUANTITY_MAX: Final = 1000
+DISH_KCAL_MAX: Final = 5000
+DISH_PROTEIN_MAX: Final = 500
 
 DishPlace = Literal["fridge", "freezer"]
 Parts = Annotated[StrictInt, Field(ge=1, le=PARTS_MAX)]
-Kcal = Annotated[StrictInt, Field(ge=0, le=5000)]
-Protein = Annotated[float, Field(ge=0, le=500, strict=True, allow_inf_nan=False)]
+Kcal = Annotated[StrictInt, Field(ge=0, le=DISH_KCAL_MAX)]
+Protein = Annotated[float, Field(ge=0, le=DISH_PROTEIN_MAX, strict=True, allow_inf_nan=False)]
 # Telle que le modèle l'a lue : `recap_of` écarte celle qui sort des bornes du récapitulatif.
 DraftQuantity = Annotated[float, Field(strict=True)]
 RecapQuantity = Annotated[float, Field(ge=RECAP_QUANTITY_MIN, le=RECAP_QUANTITY_MAX, strict=True)]
+
+
+def _one_line(value: object) -> object:
+    """Une phrase tapée sur plusieurs lignes reste une phrase : un caractère de contrôle (le retour à la ligne
+    compris) sépare deux mots comme un blanc, et les blancs se réduisent à un."""
+    if not isinstance(value, str):
+        return value
+    return " ".join("".join(" " if unicodedata.category(c) == "Cc" else c for c in value).split())
+
+
+class StockRecapRequest(Entree):
+    id: UUID = Field(description="Tiré par le client : il désigne la lecture dans la trace de Popote.")
+    text: Annotated[str, BeforeValidator(_one_line), Field(min_length=1, max_length=RECAP_TEXT_MAX)] = Field(
+        description=f"Ce que la personne a rangé, en 1 à {RECAP_TEXT_MAX} caractères une fois les blancs "
+        "réduits."
+    )
 
 
 class DraftDish(Entree):
@@ -188,7 +208,7 @@ def recap_of(draft: RecapDraft, matches: Matches) -> StockRecap:
 def _line(item: DraftDish | DraftProduct | DraftStockChange, matches: Matches) -> dict[str, object]:
     match item:
         case DraftDish():
-            known = matches.products.get(item.label)
+            known = _part_values(matches.products.get(item.label))
             values = known or KnownProduct(item.kcal_per_part, item.protein_per_part)
             return item.model_dump() | {
                 "kcal_per_part": values.kcal,
@@ -212,6 +232,14 @@ def _line(item: DraftDish | DraftProduct | DraftStockChange, matches: Matches) -
                 "before": {"quantity": found.quantity, "unit": found.unit} if found else None,
                 "after": {"quantity": _bounded(after.quantity), "unit": after.unit} if after else None,
             }
+
+
+def _part_values(known: KnownProduct | None) -> KnownProduct | None:
+    """Une unité de Nos produits (jusqu'à 5 kg) peut dépasser ce qu'une part admet : le plat garde alors les
+    valeurs du modèle, que la personne corrige."""
+    if known is None or known.kcal > DISH_KCAL_MAX or known.protein > DISH_PROTEIN_MAX:
+        return None
+    return known
 
 
 def _bounded(quantity: float | None) -> float | None:

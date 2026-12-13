@@ -1322,6 +1322,18 @@ quel, comme une donnée.
 Un bloc validé deux fois n'agit qu'une fois : l'identifiant du bloc est celui de l'opération (`week_operation`). Les deux
 écritures n'ont pas de route : la validation d'un bloc (plan IA, I13) les appelle. Retour arrière : en tête de la migration.
 
+## « Ranger » en une phrase (migration 0464, plan Semaine et Frigo W18b)
+
+`POST /stock-recaps` tient la base deux fois, brièvement, autour de la lecture du modèle ; ni l'une ni l'autre fonction
+n'écrit. Les deux sont `security definer`, à `authenticated` seul, et bornées à `auth.uid()` et son foyer.
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `popote_disponible_pour_moi()` | Avant le modèle : `aucun_foyer` ; `popote_au_repos` et `back_at` (`private.popote_disponible`, comme `dosage_d_une_habitude`) ; sinon `ok` et `household_id`. |
+| `rapproche_un_rangement(p_names)` | Après : 30 noms au plus (au-delà, ou nul, `22023`), rapprochés par `nom_comparable`. `products` : l'aliment du foyer au même nom, les valeurs d'une unité (`kcal` entières, `protein` au dixième) ; `stock` : pour chaque nom et lieu (`fridge`, `freezer`, `pantry`), le premier produit dans l'ordre de l'écran (`private.lieux_du_frigo`), avec `product_id`, `version`, `quantity` et `unit`. Chaque nom revient tel qu'il est venu. |
+
+Retour arrière : en tête de la migration.
+
 ## Les signalements de bug (migration 0299, Foyer et réglages G14a)
 
 Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle

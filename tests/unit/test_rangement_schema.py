@@ -172,6 +172,17 @@ def test_un_plat_connu_prend_les_valeurs_de_nos_produits_pas_celles_du_modele() 
     assert (line["values"], line["kcal_per_part"], line["protein_per_part"]) == ("known", 540, 27.5)
 
 
+@pytest.mark.parametrize(
+    "known", [KnownProduct(kcal=5001, protein=20), KnownProduct(kcal=900, protein=500.1)]
+)
+def test_un_plat_dont_l_unite_connue_depasse_une_part_garde_les_valeurs_du_modele(
+    known: KnownProduct,
+) -> None:
+    line = recap(dish(), matches=Matches(products={"Lasagnes": known}, stock={}))["items"][0]
+
+    assert (line["values"], line["kcal_per_part"], line["protein_per_part"]) == ("estimated", 650, 32.0)
+
+
 def test_le_recapitulatif_refuse_connu_sans_produit_de_nos_produits() -> None:
     line = recap(product())["items"][0] | {"values": "known"}
 
