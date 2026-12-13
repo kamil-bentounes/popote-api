@@ -364,10 +364,9 @@ async def test_le_joint_de_sam_puis_de_lea_de_bout_en_bout(preuve: Preuve) -> No
     renouvele = await preuve.branche(sam, "joint", JOINT, purpose="renew", aspsp=None, supersedes=joint)
     assert (await preuve.connexion(sam, renouvele))["accounts"] == [compte]
     assert (await preuve.lit(sam, renouvele))["outcome"] == "ok"
-    # L'accès remplacé reste listé, échu et vide : ses comptes sont passés au nouveau.
-    assert sorted((c["state"], c["id"], c["accounts"]) for c in await preuve.connexions(lea)) == [
+    # L'accès remplacé, échu et vide (ses comptes sont passés au nouveau), n'est plus listé.
+    assert [(c["state"], c["id"], c["accounts"]) for c in await preuve.connexions(lea)] == [
         ("connected", renouvele, [compte]),
-        ("expired", joint, []),
     ]
 
     # Léa reprend le joint : le même compte, rien de lu en double ; l'accès de Sam tombe, sa session se ferme.

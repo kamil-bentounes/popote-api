@@ -1515,7 +1515,8 @@ connexion déjà rangée n'est jamais mise en fermeture par ce repli (validation
 ### La banque : choisir les comptes et débrancher (voie Banque K4c, routes `/budget/bank-connections`, migration 0202)
 
 `GET /budget/bank-connections` se lit sous la RLS dans la transaction de la personne : tout le foyer voit les consentements non révoqués
-(le joint d'abord), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
+(le joint d'abord ; un échu dont le remplaçant a repris les comptes n'y est plus : ses comptes restants sont tous choisis, donc
+visibles de tout le foyer, et chacun en voit la même liste), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
 proposés d'une candidate ne se montrent qu'à son donneur (politique `budget_bank_account_lecture`, 0172). Aucune colonne secrète n'est lue :
 ni session, ni `uid`, ni identité de compte. Les écritures se jugent d'abord sur la connexion lue sous la RLS : hors du foyer `404
 connexion_introuvable`, l'autre membre `403 compte_d_un_autre` (il la voit déjà), puis `If-Match` (`428`, `400`, `412` avec `current`).

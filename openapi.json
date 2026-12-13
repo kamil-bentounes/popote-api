@@ -23779,7 +23779,7 @@
     },
     "/api/v1/budget/bank-connections": {
       "get": {
-        "description": "Les consentements du foyer : le joint d'abord, puis les perso de la personne, puis ceux de l'autre membre. Tout le foyer lit la liste ; `can_manage` n'est vrai que pour le donneur. Les comptes proposés d'une candidate (`choosing_account`) ne se montrent qu'à son donneur. Un consentement débranché n'y est plus.",
+        "description": "Les consentements du foyer : le joint d'abord, puis les perso de la personne, puis ceux de l'autre membre. Tout le foyer lit la liste ; `can_manage` n'est vrai que pour le donneur. Les comptes proposés d'une candidate (`choosing_account`) ne se montrent qu'à son donneur. Un consentement débranché n'y est plus, ni un consentement échu dont le remplaçant a repris les comptes.",
         "operationId": "list_bank_connections",
         "parameters": [
           {

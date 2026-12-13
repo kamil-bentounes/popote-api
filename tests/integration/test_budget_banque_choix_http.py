@@ -309,6 +309,35 @@ async def test_renouveler_rattache_le_compte_par_son_identite(monde: Monde, banq
     assert len(sessions_a_fermer(monde, banque)) == 1
 
 
+def arrete_a_la_banque(monde: Monde, connexion_id: UUID) -> None:
+    """Ce qu'une lecture qui perd l'accès écrit : l'accès échu, sa session effacée."""
+    admin = monde.fabrique.admin
+    admin.execute(
+        "update public.budget_bank_connection set state = 'expired', version = version + 1 where id = %s",
+        (connexion_id,),
+    )
+    admin.execute("delete from public.budget_bank_secret where connection_id = %s", (connexion_id,))
+
+
+async def test_un_acces_echu_reste_liste_jusqu_a_ce_que_son_remplacant_prenne_ses_comptes(
+    monde: Monde, banque: Banque
+) -> None:
+    ancienne = await branche(monde, banque, monde.sam)
+    arrete_a_la_banque(monde, ancienne)
+    # Échu et pas remplacé : il reste listé, c'est là qu'on le renouvelle.
+    assert [(c["id"], c["state"]) for c in await liste(monde.sam)] == [(str(ancienne), "expired")]
+    nouvelle = await propose(monde, banque, monde.sam, purpose="renew", aspsp=None, supersedes=str(ancienne))
+    # Remplacé, mais son compte pas encore repris : il reste listé.
+    assert {c["id"] for c in await liste(monde.sam)} == {str(ancienne), str(nouvelle)}
+    proposes = await comptes_proposes(monde.sam, nouvelle, JOINT)
+    assert (await choisit(monde.sam, nouvelle, proposes, "confirm_joint")).status_code == 200
+
+    # Échu, remplacé et vide : ni Sam ni Léa ne le voient plus ; la ligne reste.
+    for acteur in (monde.sam, monde.lea):
+        assert [c["id"] for c in await liste(acteur)] == [str(nouvelle)]
+    assert dict((ligne[0], ligne[1]) for ligne in connexions_de(monde, monde.sam))[ancienne] == "expired"
+
+
 async def test_l_ancien_acces_debranche_pendant_le_choix_rend_409_puis_le_choix_aboutit(
     monde: Monde, banque: Banque, espion: Espion
 ) -> None:
