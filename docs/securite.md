@@ -1733,3 +1733,15 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   par la revue adverse). Reste, par construction : qui détient ce cookie détient déjà la session. La session se lit sans le verrou de la
   personne (rien ne s'y écrit) : fermée juste après, elle l'est après le retrait qu'elle a autorisé.
 - Tests : `test_retirer_un_membre_sql.py`, `test_course_retrait.py`, `test_retrait_http.py`, `test_parite_des_departs.py`, la matrice.
+
+### 4.35 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349 et 0390 à 0405)
+
+Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), deux téléphones par HTTP.
+
+- **Tables** : les tables `cook_*` ont toutes la RLS activée et forcée, cadrée sur le foyer de la session ; `authenticated` n'y a que `select`, aucun autre rôle n'a de droit de table. Toute écriture passe par une fonction `security definer` à `search_path` fixé, qui revérifie le foyer et le cuisinier.
+- **L'heure d'un geste** : le client ne donne jamais d'instant (un corps avec `at` est refusé en `422`). En ligne, l'heure est celle de la base. Hors ligne, l'API tire l'heure du jeton de synchro (§ 7.4 : HMAC-SHA256, lié à la session et à la personne, vérifié avant tout décodage) plus le temps écoulé mesuré par l'appareil, dans les bornes de `domain/gestures.py` (pas plus de 2 s dans le futur, 12 h au plus après le jeton ni plus vieille que 12 h). La base revérifie ces bornes et y ajoute les siennes (0394). `public.cuisiner_geste_hors_ligne` est exécutable par `popote_api` seul : aucun rôle de personne ne peut donner une heure.
+- **Rejeu** : la clé d'un geste est gardée avec son auteur ; la même file renvoyée rend les mêmes réponses sans rien refaire, et la clé d'une autre personne rend `403 geste_d_un_autre_compte`.
+- **Le recalcul** : les travaux (`cook_job`) sont pris, lus et posés par des fonctions réservées à `popote_api` (0399), sous bail ; un travail d'une époque passée est remplacé, jamais posé. Le calcul est déterministe : les mêmes entrées redonnent la même version.
+- **L'arrêt** : `public.cuisiner_arrete_la_session` est réservée à `popote_api` (la route calcule la carte du placard) ; elle revérifie sous verrou les recettes à demander et à débiter, et arrête les minuteurs, dont les rappels encore en file passent à `dropped`. Ordre des verrous : foyer, personne, session, étapes, lignes du placard (`AGENTS.md`).
+- **Les rappels** : voir § 4.27. Un départ de la cuisine ne touche aucun minuteur (critère 16) : les rappels déjà en file sonnent encore chez celui qui est parti, textes constants sans nom de plat ni chiffre.
+- **Prénom d'un invité** : le `display_name` d'un cuisinier sans compte n'est rendu qu'à la personne qui l'a ajouté.
