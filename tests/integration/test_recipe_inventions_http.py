@@ -1,11 +1,12 @@
-"""`POST /api/v1/recipe-inventions` de bout en bout (spec Cuisiner § 8.5, § 8.6, § 4.7) : l'inventeur est
-simulé ; la base, la cuisine du foyer, ses allergies, la lecture, le quota et le brouillon sont réels.
+"""`POST /api/v1/recipe-inventions` et `POST /api/v1/recipe-drafts/{id}/adjustments` de bout en bout (spec
+Cuisiner § 8.5, § 8.6, § 4.7) : l'inventeur est simulé ; la base, la cuisine du foyer, ses allergies, la
+lecture, le quota et le brouillon sont réels.
 
 Recettes et aliments inventés.
 """
 
 import secrets
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -18,7 +19,7 @@ from _fabrique import Fabrique
 from fastapi import FastAPI
 
 from popote_api.domain.recipes.invention import Scope, Why
-from popote_api.domain.recipes.reading import Written
+from popote_api.domain.recipes.reading import Failure, Written
 from popote_api.ia.graphes.inventer_une_recette import Brief, Correction
 from popote_api.ia.routeur import Declined, Unavailable, UnavailableReason
 from popote_api.infra.db import Base
@@ -42,17 +43,21 @@ WITHOUT_GRUYERE = Written(
 
 @dataclass
 class FakeInventor:
-    """L'inventeur simulé : rend ses issues dans l'ordre et garde chaque demande."""
+    """L'inventeur simulé : rend ses issues dans l'ordre et garde chaque demande ; `meanwhile` se passe
+    pendant qu'il invente."""
 
-    outcomes: list[Written | Declined | Unavailable | Exception] = field(default_factory=list)
+    outcomes: list[Written | Declined | Unavailable | Failure | Exception] = field(default_factory=list)
     briefs: list[Brief] = field(default_factory=list)
     names: list[tuple[str, ...]] = field(default_factory=list)
+    meanwhile: Callable[[], object] | None = None
 
     async def invent(
         self, brief: Brief, *, household_id: UUID, person_id: UUID, member_names: tuple[str, ...]
-    ) -> Written | Declined | Unavailable:
+    ) -> Written | Declined | Unavailable | Failure:
         self.briefs.append(brief)
         self.names.append(member_names)
+        if self.meanwhile is not None:
+            self.meanwhile()
         outcome = self.outcomes.pop(0)
         if isinstance(outcome, Exception):
             raise outcome
@@ -330,6 +335,20 @@ async def test_the_same_invention_again_returns_the_draft_without_inventing_twic
     assert _used(fabrique, kitchen.member) == 1
 
 
+async def test_another_idea_sends_the_titles_already_shown_for_the_same_wish(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+
+    response = await _post(
+        invention, kitchen.member, _body(uuid4()) | {"exclude_titles": ["Gratin de courgette"]}
+    )
+
+    assert response.status_code == 201, response.text
+    assert invention.inventor.briefs[0].excluded_titles == ("Gratin de courgette",)
+
+
 async def test_a_model_that_declines_gives_the_invention_back(
     invention: Invention, fabrique: Fabrique, foods: Foods
 ) -> None:
@@ -411,8 +430,18 @@ async def test_without_a_model_nothing_is_opened(invention: Invention, fabrique:
         {"scope": "fridge", "wish": "   "},
         {"scope": "fridge", "wish": "Une soupe\x00"},
         {"scope": "everything", "wish": "Une soupe"},
+        {"scope": "free", "wish": "Une soupe", "exclude_titles": [f"Soupe {n}" for n in range(11)]},
+        {"scope": "free", "wish": "Une soupe", "exclude_titles": ["a" * 121]},
     ],
-    ids=["envie-trop-longue", "envie-vide", "envie-blanche", "caractere-de-controle", "perimetre-inconnu"],
+    ids=[
+        "envie-trop-longue",
+        "envie-vide",
+        "envie-blanche",
+        "caractere-de-controle",
+        "perimetre-inconnu",
+        "trop-de-titres-deja-proposes",
+        "titre-deja-propose-trop-long",
+    ],
 )
 async def test_a_request_out_of_bounds_is_refused_before_inventing(
     invention: Invention, fabrique: Fabrique, body: dict[str, Any]
@@ -449,3 +478,314 @@ async def test_a_person_without_a_household_cannot_invent(invention: Invention, 
     assert response.status_code == 403, response.text
     assert response.json()["code"] == "aucun_foyer"
     assert invention.inventor.briefs == []
+
+
+# ── Ajuster une recette inventée ─────────────────────────────────────────────
+
+
+def _adjustments(draft: UUID) -> str:
+    return f"/api/v1/recipe-drafts/{draft}/adjustments"
+
+
+async def _adjust(
+    invention: Invention,
+    member: Member,
+    draft: UUID,
+    version: int | None,
+    phrase: str = "Sans gruyère",
+    adjustment: UUID | None = None,
+) -> httpx.Response:
+    if_match = {} if version is None else {"If-Match": f'"v{version}"'}
+    return await invention.client.post(
+        _adjustments(draft),
+        json={"id": str(adjustment or uuid4()), "phrase": phrase},
+        headers=member.headers | WRITE | if_match,
+    )
+
+
+async def _invented(
+    invention: Invention, member: Member, written: Written = WITH_GRUYERE, scope: str = "plus3"
+) -> tuple[UUID, int]:
+    """Un brouillon inventé et sa version."""
+    draft = uuid4()
+    invention.inventor.outcomes = [written]
+    response = await _post(invention, member, _body(draft, scope))
+    assert response.status_code == 201, response.text
+    return draft, (await _draft(invention, member, draft))["version"]
+
+
+async def test_an_adjustment_rewrites_the_invented_recipe_and_counts_as_an_invention(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+
+    response = await _adjust(invention, kitchen.member, draft, version, "Sans gruyère")
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "draft_id": str(draft),
+        "version": version + 1,
+        "to_buy": [],
+        "allergy_notice": "unknown",
+    }
+    assert response.headers["ETag"] == f'"v{version + 1}"'
+    pantry = ("Jambon blanc du test", "Courgette du marché")
+    assert invention.inventor.briefs[1] == Brief(Scope.PLUS3, "Sans gruyère", pantry, adjusting=WITH_GRUYERE)
+    read = await _draft(invention, kitchen.member, draft)
+    assert (read["title"], read["version"], read["source"]) == (
+        "Poêlée de courgette au jambon",
+        version + 1,
+        "invented",
+    )
+    assert _used(fabrique, kitchen.member) == 2
+
+
+async def test_an_adjustment_is_judged_like_an_invention_and_what_does_not_hold_leaves_the_recipe(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member, WITHOUT_GRUYERE, "fridge")
+    invention.inventor.outcomes = [WITH_GRUYERE, WITH_GRUYERE]
+
+    response = await _adjust(invention, kitchen.member, draft, version, "Avec du gruyère")
+
+    assert response.status_code == 409, response.text
+    assert (response.json()["code"], response.json()["why"]) == ("invention_non_tenue", "needs_ingredient")
+    retried = invention.inventor.briefs[2]
+    assert (retried.adjusting, retried.correction) == (
+        WITHOUT_GRUYERE,
+        Correction(Why.NEEDS_INGREDIENT, "Gruyère du test"),
+    )
+    read = await _draft(invention, kitchen.member, draft)
+    assert (read["state"], read["title"], read["version"]) == ("ready", WITHOUT_GRUYERE.title, version)
+    assert _used(fabrique, kitchen.member) == 1
+
+
+async def test_the_same_adjustment_again_returns_its_version_without_inventing_again(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    adjustment = uuid4()
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+    first = await _adjust(invention, kitchen.member, draft, version, adjustment=adjustment)
+
+    again = await _adjust(invention, kitchen.member, draft, version, adjustment=adjustment)
+
+    assert (first.status_code, again.status_code) == (200, 200), again.text
+    assert again.json() == first.json()
+    assert again.headers["ETag"] == first.headers["ETag"]
+    assert len(invention.inventor.briefs) == 2
+    assert _used(fabrique, kitchen.member) == 2
+
+
+async def test_an_adjustment_of_a_version_already_changed_is_refused_before_inventing(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+
+    response = await _adjust(invention, kitchen.member, draft, version - 1)
+
+    assert response.status_code == 412, response.text
+    assert response.headers["ETag"] == f'"v{version}"'
+    assert len(invention.inventor.briefs) == 1
+
+
+async def test_an_adjustment_without_if_match_is_refused_before_inventing(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, _ = await _invented(invention, kitchen.member)
+
+    response = await _adjust(invention, kitchen.member, draft, None)
+
+    assert response.status_code == 428, response.text
+    assert len(invention.inventor.briefs) == 1
+
+
+async def test_a_change_of_the_draft_while_adjusting_refuses_it_and_gives_the_invention_back(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+    invention.inventor.meanwhile = lambda: fabrique.admin.execute(
+        "update public.recipe_draft set version = version + 1 where id = %s", (draft,)
+    )
+
+    response = await _adjust(invention, kitchen.member, draft, version)
+
+    assert response.status_code == 412, response.text
+    assert response.headers["ETag"] == f'"v{version + 1}"'
+    assert (await _draft(invention, kitchen.member, draft))["title"] == WITH_GRUYERE.title
+    assert _used(fabrique, kitchen.member) == 1
+
+
+async def test_a_twin_adjustment_written_meanwhile_is_replayed_and_gives_the_invention_back(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    adjustment = uuid4()
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+    invention.inventor.meanwhile = lambda: fabrique.admin.execute(
+        "update public.recipe_draft set version = version + 1, adjusted_by = %s where id = %s",
+        (adjustment, draft),
+    )
+
+    response = await _adjust(invention, kitchen.member, draft, version, adjustment=adjustment)
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "draft_id": str(draft),
+        "version": version + 1,
+        "to_buy": [{"id": str(kitchen.gruyere), "name": "Gruyère du test"}],
+        "allergy_notice": "unknown",
+    }
+    assert response.headers["ETag"] == f'"v{version + 1}"'
+    assert (await _draft(invention, kitchen.member, draft))["title"] == WITH_GRUYERE.title
+    assert _used(fabrique, kitchen.member) == 1
+
+
+@pytest.mark.parametrize(
+    ("state", "source", "code"),
+    [
+        ("ready", "manual", "pas_une_invention"),
+        ("ready", "text", "pas_une_invention"),
+        ("reading", "invented", "brouillon_non_lu"),
+        ("failed", "invented", "brouillon_non_lu"),
+        ("kept", "invented", "brouillon_garde"),
+    ],
+)
+async def test_only_a_ready_invented_draft_is_adjusted(
+    invention: Invention, fabrique: Fabrique, state: str, source: str, code: str
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    fabrique.admin.execute(
+        "insert into public.recipe_draft"
+        " (id, household_id, person_id, state, source_kind, invention_scope, lease_until)"
+        " values (%s, %s, %s, %s, %s, case when %s = 'invented' then 'free' end,"
+        " case when %s = 'reading' then now() + interval '1 minute' end)",
+        (draft, sam.household, sam.person, state, source, source, state),
+    )
+
+    response = await _adjust(invention, sam, draft, 1)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == code
+    assert invention.inventor.briefs == []
+
+
+async def test_the_draft_of_another_member_of_the_household_is_not_found(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    lea = _member(fabrique, kitchen.member.household)
+
+    response = await _adjust(invention, lea, draft, version)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["code"] == "brouillon_introuvable"
+    assert len(invention.inventor.briefs) == 1
+
+
+async def test_a_declined_adjustment_leaves_the_recipe_and_gives_the_invention_back(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    invention.inventor.outcomes = [Declined("inventer")]
+
+    response = await _adjust(invention, kitchen.member, draft, version)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "invention_refusee"
+    read = await _draft(invention, kitchen.member, draft)
+    assert (read["state"], read["version"]) == ("ready", version)
+    assert _used(fabrique, kitchen.member) == 1
+
+
+async def test_a_recipe_too_long_to_adjust_is_refused_as_too_large(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    invention.inventor.outcomes = [Failure.TOO_LARGE]
+
+    response = await _adjust(invention, kitchen.member, draft, version)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "recette_trop_grande"
+    assert _used(fabrique, kitchen.member) == 1
+
+
+async def test_an_exhausted_month_refuses_the_adjustment_before_inventing(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, foods: Foods
+) -> None:
+    invention = _invention(base, monkeypatch, cuisiner_inventions_par_mois=1)
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+
+    response = await _adjust(invention, kitchen.member, draft, version)
+
+    assert response.status_code == 429, response.text
+    assert response.json()["code"] == "quota_cuisiner_epuise"
+    assert len(invention.inventor.briefs) == 1
+    assert (await _draft(invention, kitchen.member, draft))["version"] == version
+
+
+async def test_without_a_model_the_adjustment_is_refused(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    invention.app.state.recipe_inventor = None
+
+    response = await _adjust(invention, kitchen.member, draft, version)
+
+    assert response.status_code == 503, response.text
+    assert (await _draft(invention, kitchen.member, draft))["version"] == version
+
+
+@pytest.mark.parametrize(
+    "phrase", ["a" * 301, "", "   ", "Sans crème\x00"], ids=["trop-longue", "vide", "blanche", "controle"]
+)
+async def test_an_adjustment_out_of_bounds_is_refused_before_inventing(
+    invention: Invention, fabrique: Fabrique, phrase: str
+) -> None:
+    sam = _member(fabrique)
+
+    response = await _adjust(invention, sam, uuid4(), 1, phrase)
+
+    assert response.status_code == 422, response.text
+    assert invention.inventor.briefs == []
+
+
+async def test_a_draft_invented_again_after_it_expired_does_not_replay_an_old_adjustment(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member)
+    adjustment = uuid4()
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+    assert (
+        await _adjust(invention, kitchen.member, draft, version, adjustment=adjustment)
+    ).status_code == 200
+    fabrique.admin.execute(
+        "update public.recipe_draft set expires_at = now() - interval '1 second' where id = %s", (draft,)
+    )
+    invention.inventor.outcomes = [WITH_GRUYERE]
+    assert (await _post(invention, kitchen.member, _body(draft, "plus3"))).status_code == 201
+    reopened = (await _draft(invention, kitchen.member, draft))["version"]
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+
+    response = await _adjust(invention, kitchen.member, draft, reopened, adjustment=adjustment)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == reopened + 1
+    assert len(invention.inventor.briefs) == 4

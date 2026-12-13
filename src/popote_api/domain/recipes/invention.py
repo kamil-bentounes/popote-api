@@ -34,7 +34,8 @@ AT_HAND_SUBGROUPS: Final = SEASONING_SUBGROUPS | {"eaux"}
 _READ_STATES: Final = frozenset({LineState.RECOGNIZED, LineState.SEASONING})
 
 
-WISH_MAX: Final = 300  # caractères d'une envie
+WISH_MAX: Final = 300  # caractères d'une envie, ou d'un ajustement
+EXCLUDED_TITLES_MAX: Final = 10  # « Autre idée » : les titres déjà proposés pour la même envie
 
 
 class Scope(StrEnum):

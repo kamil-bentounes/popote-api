@@ -1291,6 +1291,13 @@ def _invention_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> Non
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _ajustement_d_un_brouillon_lu(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : il ne s'ajuste pas en parlant, refusé avant d'inventer
+    # (`InventeurInterdit`) ; l'autre foyer ne le trouve pas. Le reste : `test_recipe_inventions_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "pas_une_invention"
+
+
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["cooks"] == [{"person_id": str(monde.moi.id), "name": None}]
@@ -3174,6 +3181,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _invention_d_un_brouillon_pris,
         _invention_d_un_brouillon_pris,
         lambda monde: {"id": str(monde.brouillon), "scope": "free", "wish": "Une soupe"},
+    ),
+    ("POST", "/api/v1/recipe-drafts/{id}/adjustments"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}/adjustments",
+        _ajustement_d_un_brouillon_lu,
+        _brouillon_introuvable,
+        lambda _: {"id": str(uuid4()), "phrase": "Sans crème"},
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",

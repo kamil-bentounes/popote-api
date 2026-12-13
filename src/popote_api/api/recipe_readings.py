@@ -215,10 +215,13 @@ async def _write(
         return _status(await cursor.fetchone())
 
 
-async def open_draft(base: Base, person: UUID, draft: UUID, kind: str) -> int | None:
-    """La version du brouillon ouvert, ou `None` s'il est déjà lu (`ready` ou `kept`)."""
+async def open_draft(
+    base: Base, person: UUID, opening: LiteralString, parameters: tuple[object, ...]
+) -> int | None:
+    """La version du brouillon ouvert par `opening` (`OPEN`, ou une ouverture qui l'appelle), ou `None`
+    s'il est déjà lu (`ready` ou `kept`)."""
     async with base.personne(person) as cursor:
-        await cursor.execute(OPEN, (draft, kind))
+        await cursor.execute(opening, parameters)
         opened = _status(await cursor.fetchone())
     if opened["status"] == "deja_lu":
         return None
@@ -391,7 +394,7 @@ async def read_a_recipe(
     if state.recipe_reader is None and not isinstance(body, LinkReading):
         raise UNAVAILABLE
     base: Base = state.base
-    version = await open_draft(base, person.id, body.id, body.kind)
+    version = await open_draft(base, person.id, OPEN, (body.id, body.kind))
     if version is None:
         response.status_code = 200
         return ReadingResult(draft_id=body.id)

@@ -419,7 +419,7 @@ async def _result(cursor: Curseur, query: LiteralString, parameters: tuple[Any, 
     return result
 
 
-def _stale(version: int) -> Probleme:
+def stale(version: int) -> Probleme:
     return Probleme(
         412,
         "precondition_echouee",
@@ -428,7 +428,7 @@ def _stale(version: int) -> Probleme:
     )
 
 
-def _refuse_unless_ready(state: str) -> None:
+def refuse_unless_ready(state: str) -> None:
     if state == "kept":
         raise GARDE
     if state != "ready":
@@ -453,9 +453,9 @@ async def _write(cursor: Curseur, draft: UUID, version: int, content: DraftConte
         case "ok":
             return int(result["version"])
         case "version_perimee":
-            raise _stale(result["version"])
+            raise stale(result["version"])
         case "transition_refusee":
-            _refuse_unless_ready(result["state"])
+            refuse_unless_ready(result["state"])
         case "brouillon_introuvable":
             raise INTROUVABLE
     msg = f"Statut inattendu de la base : {result['status']}."
@@ -512,9 +512,9 @@ async def put_recipe_draft(
         row = await _row(cursor, draft_id)
         if row is None:
             raise INTROUVABLE
-        _refuse_unless_ready(row["state"])
+        refuse_unless_ready(row["state"])
         if row["version"] != expected:
-            raise _stale(row["version"])
+            raise stale(row["version"])
         version, content = expected, apply_edit(DraftContent.model_validate(row["content"]), edit)
     else:
         version, content = await _open(cursor, draft_id), apply_edit(DraftContent(), edit)

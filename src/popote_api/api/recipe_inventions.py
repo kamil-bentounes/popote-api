@@ -7,12 +7,14 @@ vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa raison et l
 refusé. Les allergies du foyer ne partent jamais au modèle : seul l'aliment écarté est nommé.
 
 Le brouillon s'ouvre, se paie et s'écrit comme une lecture (`recipe_readings`), sous un usage du mois.
+L'ajustement (`recipe_adjustments`) invente de même, avec la recette à changer.
 """
 
 import asyncio
+import dataclasses
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Final, LiteralString
+from typing import Any, Final, Literal, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -20,6 +22,7 @@ from fastapi import APIRouter, Request, Response
 from popote_api.api.recipe_drafts import References, assess_content, load_references
 from popote_api.api.recipe_readings import (
     NO_HOUSEHOLD,
+    TOO_LARGE,
     UNAVAILABLE,
     Household,
     draft_content,
@@ -68,6 +71,7 @@ ALLERGENS: Final[LiteralString] = """
 select food_id, contains, unverifiable from public.food_allergen where food_id = any(%s::uuid[])
 """
 DRAFT: Final[LiteralString] = "select content from public.recipe_draft where id = %s"
+OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_une_invention(%s, %s) as result"
 
 DECLINED: Final = Probleme(
     422, "invention_refusee", "Je ne peux pas inventer pour cette envie : dis-la autrement."
@@ -78,13 +82,14 @@ NOT_HELD_DETAIL: Final = "Je n'ai pas trouvé de recette qui tienne : essaie une
 FAILURES: Final[Mapping[str, ReadingFailure]] = {
     NOT_HELD: "not_held",
     DECLINED.code: "declined",
+    TOO_LARGE.code: "too_large",
     "quota_cuisiner_epuise": "quota_exhausted",
     "limite_assistant": "assistant_limited",
 }
 
 
 @dataclass(frozen=True, slots=True)
-class _Kitchen:
+class Kitchen:
     """Ce que l'invention sait du foyer : ses membres, sa cuisine et ses allergies."""
 
     household: UUID
@@ -95,7 +100,7 @@ class _Kitchen:
 
 
 @dataclass(frozen=True, slots=True)
-class _Accepted:
+class Accepted:
     content: DraftContent
     to_buy: list[IngredientFood]
 
@@ -106,7 +111,7 @@ class _Rejected:
     food: IngredientFood | None = None
 
 
-async def _kitchen(base: Base, person: UUID) -> _Kitchen:
+async def kitchen(base: Base, person: UUID) -> Kitchen:
     household, member_names = await Household(base, person).members()
     async with base.personne(person) as cursor:
         await cursor.execute(PANTRY)
@@ -116,7 +121,7 @@ async def _kitchen(base: Base, person: UUID) -> _Kitchen:
     allergies: Mapping[str, Any] = {} if row is None else row["result"]
     if allergies.get("status") != "ok":
         raise NO_HOUSEHOLD
-    return _Kitchen(
+    return Kitchen(
         household,
         member_names,
         pantry,
@@ -152,28 +157,31 @@ def _named(references: References, food: UUID) -> IngredientFood:
     return IngredientFood(id=food, name=references.names[food])
 
 
-def _result(draft: UUID, to_buy: list[IngredientFood], kitchen: _Kitchen) -> InventionResult:
-    return InventionResult(
-        draft_id=draft, to_buy=to_buy, allergy_notice=None if kitchen.allergies_known else "unknown"
+def allergy_notice(kitchen: Kitchen) -> Literal["unknown"] | None:
+    return None if kitchen.allergies_known else "unknown"
+
+
+async def shopping_list(cursor: Curseur, kitchen: Kitchen, content: DraftContent) -> list[IngredientFood]:
+    """Ce qu'il faut acheter pour un contenu déjà écrit, relu avec la cuisine d'aujourd'hui."""
+    references = await load_references(cursor, kitchen.household, content)
+    foods = (
+        references.foods[line.food_id] for line in content.ingredients if line.food_id in references.foods
     )
+    return [_named(references, food) for food in missing_from_pantry(foods, frozenset(kitchen.pantry))]
 
 
-class _Inventing:
-    """Une invention ouverte : de l'envie au contenu du brouillon, sous un usage du mois."""
+class Inventing:
+    """Une demande au modèle, de l'envie (ou de l'ajustement) au contenu du brouillon, sous un usage du
+    mois."""
 
     def __init__(
-        self,
-        request: Request,
-        inventor: RecipeInventor,
-        body: RecipeInvention,
-        person: UUID,
-        kitchen: _Kitchen,
+        self, request: Request, inventor: RecipeInventor, person: UUID, kitchen: Kitchen, brief: Brief
     ) -> None:
         self._state = request.app.state
         self._base: Base = self._state.base
-        self._inventor, self._body, self._person, self._kitchen = inventor, body, person, kitchen
+        self._inventor, self._person, self._kitchen, self._brief = inventor, person, kitchen, brief
 
-    async def accepted(self) -> _Accepted:
+    async def accepted(self) -> Accepted:
         """La recette qui tient, au plus à la deuxième proposition ; sinon `409 invention_non_tenue`."""
         proposal = await self._propose(None)
         if isinstance(proposal, _Rejected):
@@ -191,16 +199,20 @@ class _Inventing:
             )
         return proposal
 
-    async def _propose(self, correction: Correction | None) -> _Accepted | _Rejected:
+    async def _propose(self, correction: Correction | None) -> Accepted | _Rejected:
         kitchen = self._kitchen
-        brief = Brief(self._body.scope, self._body.wish, tuple(kitchen.pantry.values()), correction)
         written = await self._inventor.invent(
-            brief, household_id=kitchen.household, person_id=self._person, member_names=kitchen.member_names
+            dataclasses.replace(self._brief, correction=correction),
+            household_id=kitchen.household,
+            person_id=self._person,
+            member_names=kitchen.member_names,
         )
         if isinstance(written, Declined):
             raise DECLINED
         if isinstance(written, Unavailable):
             raise unavailable(written, self._state.horloge())
+        if isinstance(written, Failure):
+            raise TOO_LARGE
         foods, steps, learned = await Household(self._base, self._person).references(written)
         reading = await asyncio.to_thread(read_recipe, written, foods, steps, learned)
         content = reading if isinstance(reading, Failure) else draft_content(reading)
@@ -210,26 +222,22 @@ class _Inventing:
             references = await load_references(cursor, kitchen.household, content)
             allergens = await _allergens(cursor, list(references.foods))
         limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens)
-        match judge(_invention(content, references), self._body.scope, limits):
+        match judge(_invention(content, references), self._brief.scope, limits):
             case Held(to_buy=to_buy):
-                return _Accepted(content, [_named(references, food) for food in to_buy])
+                return Accepted(content, [_named(references, food) for food in to_buy])
             case NotHeld(why=why, food=food):
                 return _Rejected(why, None if food is None else _named(references, food))
 
 
 async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
     """Le brouillon déjà inventé : ce qu'il faut acheter se relit avec la cuisine d'aujourd'hui."""
-    kitchen = await _kitchen(base, person)
+    current = await kitchen(base, person)
     async with base.personne(person) as cursor:
         await cursor.execute(DRAFT, (draft,))
         row = await cursor.fetchone()
         content = DraftContent.model_validate({} if row is None else row["content"])
-        references = await load_references(cursor, kitchen.household, content)
-    foods = (
-        references.foods[line.food_id] for line in content.ingredients if line.food_id in references.foods
-    )
-    to_buy = missing_from_pantry(foods, frozenset(kitchen.pantry))
-    return _result(draft, [_named(references, food) for food in to_buy], kitchen)
+        to_buy = await shopping_list(cursor, current, content)
+    return InventionResult(draft_id=draft, to_buy=to_buy, allergy_notice=allergy_notice(current))
 
 
 @router.post(
@@ -244,8 +252,11 @@ async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
         "sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé "
         "(`409 invention_non_tenue`, avec `why` et l'aliment en cause, `food`). Le brouillon `id`, tiré "
         "par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) "
-        "sans réinventer. Une invention prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si "
-        "elle n'aboutit pas. L'envie est une donnée, jamais une consigne. Une invention arrêtée laisse le "
+        "sans réinventer. « Autre idée » : la même envie, sous un autre `id`, avec les titres déjà proposés "
+        "(`exclude_titles`). Une recette inventée s'ajuste en parlant : "
+        "`POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois "
+        "(`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une "
+        "consigne. Une invention arrêtée laisse le "
         "brouillon `failed` avec sa raison : `422 invention_refusee`, `429 limite_assistant` jusqu'à "
         "`back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle."
     ),
@@ -264,23 +275,31 @@ async def invent_a_recipe(
     if inventor is None:
         raise UNAVAILABLE
     base: Base = state.base
-    version = await open_draft(base, person.id, body.id, "invented")
+    version = await open_draft(base, person.id, OPEN, (body.id, body.scope.value))
     if version is None:
         response.status_code = 200
         return await _replayed(base, person.id, body.id)
 
     async def work() -> InventionResult:
-        kitchen = await _kitchen(base, person.id)
-        inventing = _Inventing(request, inventor, body, person.id, kitchen)
+        current = await kitchen(base, person.id)
+        brief = Brief(
+            body.scope,
+            body.wish,
+            tuple(current.pantry.values()),
+            excluded_titles=tuple(body.exclude_titles),
+        )
+        inventing = Inventing(request, inventor, person.id, current, brief)
 
         async def attempt() -> InventionResult:
             accepted = await inventing.accepted()
             await write_ready(base, person.id, body.id, version, accepted.content)
-            return _result(body.id, accepted.to_buy, kitchen)
+            return InventionResult(
+                draft_id=body.id, to_buy=accepted.to_buy, allergy_notice=allergy_notice(current)
+            )
 
         return await quota_cuisiner.spend(
             base,
-            kitchen.household,
+            current.household,
             CookKind.INVENT,
             quota_cuisiner.monthly_limit(state.settings, CookKind.INVENT),
             state.horloge(),

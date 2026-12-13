@@ -129,7 +129,10 @@ ne le lit pas). Identifiant choisi par le client ; `state` `reading` (sous un ba
 `lease_until`) · `ready` · `failed` · `kept` ; `version` pour `If-Match`. Sept jours,
 puis la purge de la nuit (`recipe-draft-purge`, 03 h 23 UTC) ; il part avec le compte de
 la personne. `select` seul à `authenticated` : deux fonctions l'écrivent (ci-dessous).
-Dans l'export, les brouillons de la personne seule.
+Dans l'export, les brouillons de la personne seule. Une recette inventée (0501) garde
+son périmètre (`invention_scope`), pour que l'ajustement se juge comme elle, et
+l'identifiant du dernier ajustement écrit (`adjusted_by`), pour qu'il se rejoue sans
+réinventer : `cuisiner_ouvre_une_invention` et `cuisiner_ajuste_une_invention` l'écrivent.
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
