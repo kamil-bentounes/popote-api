@@ -93,6 +93,9 @@ class FakeBranch:
                 action=None,
                 mode="normal",
                 back_at=None,
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
             )
         }
 
