@@ -167,6 +167,7 @@ async def test_le_frigo_rend_la_porte_la_bulle_et_chaque_lieu(frigo: Frigo) -> N
             "products": [
                 {
                     "product_id": str(yaourts),
+                    "version": 1,
                     "label": "Yaourts",
                     "quantity": 4,
                     "unit": "pot",
