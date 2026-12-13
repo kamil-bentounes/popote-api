@@ -339,6 +339,7 @@ async def test_un_refus_valide_la_transaction_l_essai_reste_compte(banc: Banc) -
     ) == [(1, True)]
 
 
+@pytest.mark.serie("compare des durées")
 async def test_le_temps_d_une_adresse_inconnue_est_comparable_a_celui_d_un_faux_code(
     banc_avec: Callable[..., Banc],
 ) -> None:
