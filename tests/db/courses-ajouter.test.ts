@@ -2,6 +2,7 @@
  * Ce que la migration 0376 doit tenir : ajouter un article à la liste et changer le rayon d'une ligne (spec § 9.3).
  *  - `public.cuisiner_ajoute_un_article(p_op, p_label, p_quantity)` : la fonction du bloc `item` de Popote (K17) et
  *    de « Ajouter un article » ; la ligne détachée apparaît dans son rayon deviné, rejouée elle n'agit qu'une fois ;
+ *    elle retient qui l'a ajoutée (0382) ;
  *  - `public.cuisiner_change_le_rayon(p_line, p_aisle, p_version)` : le rayon deviné se change en touchant la ligne.
  * Les cas ordinaires jouent dans une transaction annulée ; ceux de deux téléphones, sur un foyer à eux, validés.
  */
@@ -18,6 +19,7 @@ const VEGETABLES = 'fruits, légumes, légumineuses et oléagineux'
 
 let sam: Actor
 let neighbour: Actor
+let lea: string
 let stranger: string
 let owner: pg.Client
 const opened: pg.Client[] = []
@@ -76,8 +78,11 @@ const rolledBack = (body: () => Promise<void>) => async () => {
 beforeAll(async () => {
   sam = await makeActor('sam-ajouter-0376')
   neighbour = await makeActor('voisin-ajouter-0376')
+  lea = (await makeOrphan()).userId
   stranger = (await makeOrphan()).userId
   owner = await connexion()
+  await owner.query(`insert into public.user_profile (id, household_id, display_name) values ($1, $2, 'Léa')`,
+    [lea, sam.householdId])
 })
 
 afterAll(async () => {
@@ -85,7 +90,7 @@ afterAll(async () => {
   const check = (what: string, error: { message: string } | null) => {
     if (error) throw new Error(`le banc n’a pas rendu ${what} : ${error.message}`)
   }
-  for (const user of [sam.userId, neighbour.userId, stranger])
+  for (const user of [sam.userId, neighbour.userId, lea, stranger])
     check(`le compte ${user}`, (await admin().auth.admin.deleteUser(user)).error)
   check('les foyers', (await admin().from('household').delete()
     .in('id', [sam.householdId, neighbour.householdId])).error)
@@ -220,6 +225,19 @@ describe('ajouter un article (§ 9.3)', () => {
     await checkAs(sam.userId, 'label:bidule-du-banc', [{ amount: 1, unit: 'piece' }], 2)
     await add('Bidule du banc')
     expect(await lineOf('label:bidule-du-banc')).toMatchObject({ aisle: 'drinks', to_buy: {}, state: 'to_buy' })
+  }))
+
+  it('retient qui l’a ajouté ; un article pris, redemandé, est à qui le redemande (0382)', rolledBack(async () => {
+    const addedBy = async () => (await owner.query(
+      `select added_by from public.shopping_line where household_id = $1`, [sam.householdId])).rows[0].added_by
+    await add('Bidule du banc', { amount: 1, unit: 'piece' })
+    expect(await addedBy()).toBe(sam.userId)
+    await addAs(lea, crypto.randomUUID(), 'Bidule du banc')
+    expect(await addedBy()).toBe(sam.userId)
+    await checkAs(sam.userId, 'label:bidule-du-banc', [{ amount: 1, unit: 'piece' }], 1)
+    expect(await addAs(lea, crypto.randomUUID(), 'Bidule du banc'))
+      .toEqual({ status: 'ok', line_key: 'label:bidule-du-banc', version: 3 })
+    expect(await addedBy()).toBe(lea)
   }))
 
   it('chaque foyer a sa ligne', rolledBack(async () => {
