@@ -9,15 +9,22 @@ déplace la lecture que parmi les lignes de la personne (`docs/securite.md` § 4
 Aucune page ne se lit sans une preuve de moins de 5 minutes (E-A1) : le front la refait et reprend au même
 curseur. Une lecture n'écrit aucun événement (spec § 3.6). Ouvert sans foyer : une personne partie y lit la
 copie de ses données faite à son départ.
+
+Les fils de l'assistant (I11b) sont la seule section que la base ne rend pas entière : leurs messages et leur
+résumé vivent dans les points de contrôle, que l'API lit et ajoute à chaque fil (`ia/export.py`).
 """
 
-from dataclasses import dataclass
-from typing import Annotated, Final, LiteralString
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
+from typing import Annotated, Any, Final, LiteralString
 
 from fastapi import APIRouter, Path, Query, Request, Response
 
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import jour_a_paris
+from popote_api.ia.export import thread_item
+from popote_api.ia.memoire import Memory
+from popote_api.infra.db import Curseur
 from popote_api.pagination import (
     TriCompose,
     TypeCle,
@@ -39,12 +46,15 @@ VERSION_DU_FORMAT: Final = 1
 class Section:
     """Comment lire une section : sa requête et, si elle se pagine, son tri et les colonnes de sa clé.
 
-    La requête d'une section paginée prend la clé de la dernière ligne lue puis la taille de page.
+    La requête d'une section paginée prend la clé de la dernière ligne lue puis la taille de page. `complete`
+    fait l'élément d'une ligne quand la base ne le rend pas entier, ou rend `None` pour une ligne effacée
+    entre-temps.
     """
 
     requete: LiteralString
     tri: TriCompose | None = None
     colonnes_de_la_cle: tuple[str, ...] = ()
+    complete: Callable[[Memory, Curseur, dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
 
 
 def _paginee(nom: str, requete: LiteralString, **cle: TypeCle) -> Section:
@@ -83,8 +93,31 @@ SECTIONS: Final = {
         id="uuid",
     ),
     "compte": Section("select item from public.mon_export_compte()"),
+    "assistant_fils": replace(
+        _paginee(
+            "assistant_fils",
+            "select cree_le, id, point, generation, item from public.mon_export_assistant_fils(%s, %s, %s)",
+            cree_le="instant",
+            id="uuid",
+        ),
+        complete=thread_item,
+    ),
+    "assistant_faits": _paginee(
+        "assistant_faits",
+        "select cree_le, id, item from public.mon_export_assistant_faits(%s, %s, %s)",
+        cree_le="instant",
+        id="uuid",
+    ),
+    "assistant_usage": _paginee(
+        "assistant_usage",
+        "select cree_le, id, item from public.mon_export_assistant_usage(%s, %s, %s)",
+        cree_le="instant",
+        id="uuid",
+    ),
 }
-INDEX: Final[LiteralString] = "select * from public.mon_export_index()"
+INDEX: Final[LiteralString] = (
+    "select * from public.mon_export_index() cross join public.mon_export_assistant_index()"
+)
 
 
 @router.get(
@@ -147,6 +180,7 @@ async def index_de_l_export(
     responses=reponses_erreur(400, 403, 404, 422),
 )
 async def lit_une_section(
+    request: Request,
     personne: PersonneDeLaSession,
     section: Annotated[str, Path(description=f"Une section de l'index : {', '.join(SECTIONS)}.")],
     limit: Annotated[
@@ -174,4 +208,10 @@ async def lit_une_section(
     if len(lignes) > limit:
         lignes = lignes[:limit]
         suite = encode_curseur_compose(lecture.tri, tuple(lignes[-1][c] for c in lecture.colonnes_de_la_cle))
-    return PageDExport(section=section, items=[ligne["item"] for ligne in lignes], next_cursor=suite)
+    if lecture.complete is None:
+        return PageDExport(section=section, items=[ligne["item"] for ligne in lignes], next_cursor=suite)
+    memoire = Memory.of(request.app.state.base)
+    elements = [await lecture.complete(memoire, personne.curseur, ligne) for ligne in lignes]
+    return PageDExport(
+        section=section, items=[element for element in elements if element is not None], next_cursor=suite
+    )

@@ -6,13 +6,29 @@ la branche répond, et `conclure_tour` ajoute le tour aux messages. Une exceptio
 dépasse son délai, devient `issue = "panne"` et un événement `erreur`, sans aucun texte du fournisseur : le
 tour s'arrête là, sans conclure, et le pilote l'interrompt (`fil.interrupt_turn`).
 
+Les messages qui sortent de la fenêtre des douze derniers passent dans `earlier`, que le modèle lit encore :
+le début du fil ne bouge pas d'un tour à l'autre, et le cache des fournisseurs le garde. Au-delà de 6 000
+jetons d'historique, `resumer` replie les plus anciens, une fois, dans `summary` (tâche `resumer`), pendant
+que le tour lit le contexte et aiguille : le tour n'attend pas plus que son aiguillage. Le résumé est une
+donnée non fiable, délimitée comme telle, sans marqueur ni prénom ni identifiant ; il vit dans l'état du fil
+et expire avec lui. Un résumé en panne ne coûte que son repli, essayé au tour suivant.
+
 Le contexte du foyer est un canal `UntrackedValue` : les branches le lisent, aucun point de contrôle ne le
 garde. Le flux `updates` le porte : le pilote ne relaie au client que les événements `custom`.
+
+Une branche qui propose un bloc (`noter_repas`) le pose dans `pending_block` : le tour conclut avec le bloc
+dans son message, puis `valider` s'arrête (`interrupt`) jusqu'à ce que la personne valide ou abandonne. La
+validation écrit en base (`public.ia_valide_le_bloc`) ; la reprise (`Command(resume=...)`) ne fait que relire
+ce qui s'est écrit (`enregistrer_effet`) et le dire (`conclure_effet`, un gabarit, sans modèle). L'arrêt est
+ici et non dans la branche : le récapitulatif est un tour fini, que `fil.finish_turn` ferme, et le fil passe
+`attente_validation`. Un nouveau message pendant l'attente lance un tour neuf, sans toucher au bloc.
 """
 
 import logging
+import math
 import warnings
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import date
 from pathlib import Path
 from string import Template
 from typing import Any, Final, Literal, Protocol, get_args
@@ -24,19 +40,22 @@ from langgraph.errors import NodeError
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
-from langgraph.types import Command, TimeoutPolicy
+from langgraph.types import Command, TimeoutPolicy, interrupt
 from pydantic import BaseModel, ConfigDict, create_model
 
 from popote_api.ia.adaptateurs.base import Message, Role, Text
-from popote_api.ia.charge import Provenance, Pseudonyms, delimit
+from popote_api.ia.charge import Provenance, Pseudonyms, delimit, forbidden_kinds, without_markers
 from popote_api.ia.graphes.etat import (
+    MAX_MESSAGES,
     Answer,
+    Decision,
     Difficulty,
     NeededData,
     Route,
     ThreadMessage,
     ThreadState,
     TurnContext,
+    plain_text,
 )
 from popote_api.ia.graphes.naviguer import (
     CONFIDENCE_FLOOR,
@@ -45,6 +64,7 @@ from popote_api.ia.graphes.naviguer import (
     Structurer,
 )
 from popote_api.ia.outils.ecrans import Catalogue, fold
+from popote_api.ia.prix import BYTES_PER_TOKEN
 from popote_api.ia.routeur import Request, Served
 from popote_api.ia.segments import Segment
 
@@ -58,28 +78,51 @@ class Branch(Protocol):
 
 
 type ContextReader = Callable[[UUID], Awaitable[str]]
+# Ce que la validation d'un bloc a écrit (`ia_bloc.resultat`), nul s'il n'est pas validé.
+type EffectReader = Callable[[TurnContext, UUID], Awaitable[Mapping[str, Any] | None]]
 
 OPEN_TURN: Final = "ouvrir_tour"
 READ_CONTEXT: Final = "contexte"
 ROUTE: Final = "aiguillage"
 DISPATCH: Final = "brancher"
 CONCLUDE: Final = "conclure_tour"
+SUMMARIZE: Final = "resumer"
+VALIDATE: Final = "valider"
+RECORD_EFFECT: Final = "enregistrer_effet"
+CONCLUDE_EFFECT: Final = "conclure_effet"
 # Le routeur borne déjà chaque appel (5 s par maillon) ; ces délais rattrapent ce qui lui échapperait, sous
 # la minuterie de 70 s du tour.
 ROUTING_TIMEOUT: Final = 20.0
 BRANCH_TIMEOUT: Final = 60.0
+# Le résumé se fait pendant l'aiguillage : sous le même délai, il n'allonge pas le pire tour.
+SUMMARY_TIMEOUT: Final = ROUTING_TIMEOUT
+# En jetons d'historique (résumé, messages à replier et fenêtre ; v3, réglé par nos jeux).
+SUMMARY_THRESHOLD: Final = 6_000
+# Ce qu'un résumé replie, en jetons : avec ses consignes et l'ancien résumé, il tient sous les 4 000 de la
+# tâche. Le plus ancien message part toujours, même seul au-delà.
+FOLD_TOKENS: Final = 2_000
+# Quand aucun résumé ne se fait (maillons en panne, refus), les plus anciens tombent : l'historique reste
+# borné.
+MAX_EARLIER_MESSAGES: Final = 24
+# Ce que devient un marqueur de prénom dans le résumé, qui survit au tour qui l'a posé.
+MEMBER: Final = "un membre du foyer"
 FALLBACK: Final[Route] = "repondre"
 ROUTE_SUMMARIES: Final[Mapping[Route, str]] = {
-    "repondre": "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes",
+    "repondre": (
+        "une question sur ses repas, sa journée, son frigo, ses courses ou ses recettes, ou ce qu'elle veut "
+        "que Popote retienne d'elle (un goût, une habitude de repas, son matériel, son rythme de cuisine)"
+    ),
     "naviguer": "aller sur un écran de l'appli",
     "noter_repas": "noter ce qu'elle a mangé ou bu",
 }
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "fil" / "aiguillage.v2.md"
+SUMMARY_PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "resume" / "fil.v1.md"
 # Des commandes qui ne disent qu'aller quelque part ; « montre-moi » ou « voir » peuvent aussi poser une
 # question (« montre-moi ce que j'ai mangé ») et passent par le modèle.
 _NAVIGATION_COMMANDS: Final = ("ouvre", "ouvrir", "emmene moi", "amene moi", "mene moi")
 _MEAL_STATEMENTS: Final = ("j ai mange", "j ai bu", "j ai pris")
 _NOT_FOUND: Final = "Je ne trouve pas cet écran. Tu peux le chercher dans le menu."
+_ABANDONED: Final = "D'accord, je ne note rien."
 
 # Un sous-graphe sans saver reçoit `durability` exprès (`navigation_branch`) : l'avertissement n'en dit rien.
 warnings.filterwarnings(
@@ -94,6 +137,19 @@ class ControlCopyMismatchError(Exception):
     """Le fil gardé n'est pas celui de la session : un tour ne s'y joue pas."""
 
 
+class UnexpectedBlockError(Exception):
+    """La reprise parle d'un autre bloc que celui qui attend, ou d'un bloc qui n'a rien écrit."""
+
+
+class BlockDecision(BaseModel):
+    """Ce que la reprise d'un fil en attente apporte : la validation est déjà écrite en base."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    action: Decision
+    block_id: UUID
+
+
 def _starts_with(demand: str, phrases: tuple[str, ...]) -> bool:
     words = f"{fold(demand)} "
     return any(words.startswith(f"{phrase} ") for phrase in phrases)
@@ -106,6 +162,31 @@ class RouteChoice(BaseModel):
     confidence: float
     difficulty: Difficulty
     data_needed: list[NeededData]
+
+
+class ThreadSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    summary: str
+
+
+def _tokens(message: ThreadMessage) -> int:
+    return math.ceil(len(plain_text(message["segments"]).encode()) / BYTES_PER_TOKEN)
+
+
+def _history_tokens(state: ThreadState) -> int:
+    summary = math.ceil(len((state.get("summary") or "").encode()) / BYTES_PER_TOKEN)
+    return summary + sum(map(_tokens, [*state.get("earlier", []), *state.get("messages", [])]))
+
+
+def _to_fold(earlier: list[ThreadMessage]) -> list[ThreadMessage]:
+    """Les plus anciens, jusqu'à `FOLD_TOKENS`."""
+    total = 0
+    for count, message in enumerate(earlier):
+        total += _tokens(message)
+        if count and total > FOLD_TOKENS:
+            return earlier[:count]
+    return earlier
 
 
 def route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
@@ -143,6 +224,32 @@ def model_routing(choice: RouteChoice | None) -> ThreadState:
 
 def _text(value: str) -> list[Segment]:
     return [Segment(t="txt", v=value)]
+
+
+def _appended(state: ThreadState, messages: list[ThreadMessage]) -> ThreadState:
+    """Les messages du tour, et ceux que la fenêtre laisse sortir : `keep_latest` garde les mêmes douze."""
+    left = [*state.get("messages", []), *messages][:-MAX_MESSAGES]
+    earlier = [*state.get("earlier", []), *left][-MAX_EARLIER_MESSAGES:]
+    return {"messages": messages, "earlier": earlier}
+
+
+def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
+    """Ce que la validation a écrit, dit par un gabarit : un fait, « C'est retenu. » ; un repas, « Tout est
+    noté. », combien de choses, et ce qui reste de la journée quand il est d'aujourd'hui et qu'un objectif est
+    posé."""
+    if "fait" in effect:
+        return [Segment(t="gras", v="C'est retenu.")]
+    segments = [Segment(t="gras", v="Tout est noté.")]
+    match effect.get("lines"):
+        case list(lines) if len(lines) > 1:
+            segments.append(Segment(t="txt", v=f" {len(lines)} choses d'un coup."))
+    match effect:
+        case {
+            "entry": {"day": str(day)},
+            "today": {"journey": {"goals_set": True, "energy": {"value": int(value), "goal": int(goal)}}},
+        } if day == today.isoformat() and goal > value:
+            segments.append(Segment(t="txt", v=f" Il te reste {goal - value} kcal aujourd'hui."))
+    return segments
 
 
 def navigation_branch(
@@ -184,10 +291,12 @@ def build_thread_graph(
     router: Structurer,
     catalogue: Catalogue,
     read_context: ContextReader,
+    read_effect: EffectReader,
     branches: Mapping[Route, Branch],
     checkpointer: BaseCheckpointSaver[Any] | None,
     routing_timeout: float = ROUTING_TIMEOUT,
     branch_timeout: float = BRANCH_TIMEOUT,
+    summary_timeout: float = SUMMARY_TIMEOUT,
 ) -> CompiledStateGraph[ThreadState, TurnContext, ThreadState, ThreadState]:
     """`branches` : celles qui sont prêtes ; le modèle ne choisit que parmi elles, et une route sans branche
     revient à `repondre`, qui doit donc y être."""
@@ -196,6 +305,7 @@ def build_thread_graph(
     routes = tuple(route for route in get_args(Route) if route in branches)
     schema = route_schema(routes)
     system = routing_prompt(routes)
+    summary_system = SUMMARY_PROMPT_PATH.read_text(encoding="utf-8")
 
     def open_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         turn = runtime.context
@@ -212,6 +322,9 @@ def build_thread_graph(
             "difficulty": None,
             "data_needed": [],
             "answer": None,
+            "pending_block": None,
+            "decision": None,
+            "effect": None,
             "issue": None,
         }
 
@@ -250,6 +363,48 @@ def build_thread_graph(
             return model_routing(await by_model(demand, runtime.context))
         return {"route": route if route in branches else FALLBACK, "difficulty": "directe", "data_needed": []}
 
+    def needs_summary(state: ThreadState) -> str:
+        if state.get("earlier") and _history_tokens(state) > SUMMARY_THRESHOLD:
+            return SUMMARIZE
+        return END
+
+    async def summarize(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        turn = runtime.context
+        earlier = state["earlier"]
+        folded = _to_fold(earlier)
+        pseudonyms = Pseudonyms(turn.member_names)
+        previous = state.get("summary")
+        blocks = [Text(delimit(Provenance.SUMMARY, previous))] if previous else []
+        for message in folded:
+            origin = Provenance.MINE if message["role"] == "person" else Provenance.SYSTEM
+            blocks.append(Text(delimit(origin, pseudonyms.mask(plain_text(message["segments"])))))
+        request = Request(
+            graph="fil",
+            node=SUMMARIZE,
+            task="resumer",
+            household_id=turn.household,
+            person_id=turn.person,
+            turn_id=turn.turn,
+            system=summary_system,
+            messages=(Message(Role.USER, tuple(blocks)),),
+            member_names=turn.member_names,
+        )
+        outcome = await router.structure(request, ThreadSummary)
+        if not isinstance(outcome, Served):
+            return {}
+        summary = without_markers(outcome.value.value.summary, MEMBER).strip()
+        # Le résumé repart vers un modèle à chaque tour : ce que le pare-feu refuserait n'est pas gardé.
+        refused = forbidden_kinds([summary], turn.member_names)
+        if refused or not summary:
+            logger.warning("Résumé du fil écarté : %s", ", ".join(sorted(refused)) or "vide")
+            return {}
+        return {"summary": summary, "earlier": earlier[len(folded) :]}
+
+    def summary_failed(state: ThreadState, error: NodeError) -> ThreadState:
+        # Le tour continue sans résumé ; le message d'une exception peut porter le texte d'un fournisseur.
+        logger.warning("Résumé du fil en panne : %s", type(error.error).__name__)
+        return {}
+
     def dispatch(state: ThreadState) -> ThreadState:
         return {}
 
@@ -264,14 +419,48 @@ def build_thread_graph(
         said = [resumed] if resumed else []
         answer = state["answer"]
         assert answer is not None  # noqa: S101  # la branche écrit la réponse avant `conclure_tour`
+        block = state.get("pending_block")
         messages = [
             *(
                 ThreadMessage(role="person", at=at, segments=_text(text), block_ref=None)
                 for text in [*said, state["demand"]]
             ),
-            ThreadMessage(role="assistant", at=at, segments=answer["segments"], block_ref=None),
+            ThreadMessage(role="assistant", at=at, segments=answer["segments"], block_ref=block),
         ]
-        return {"messages": messages, "issue": "repondu"}
+        return _appended(state, messages) | {"issue": "repondu"}
+
+    def awaits_validation(state: ThreadState) -> str:
+        return VALIDATE if state.get("pending_block") else END
+
+    def validate(state: ThreadState) -> ThreadState:
+        block = state["pending_block"]
+        assert block is not None  # noqa: S101  # `conclure_tour` ne vient ici qu'avec un bloc
+        # Rien avant l'arrêt : LangGraph rejoue ce nœud depuis son début à la reprise.
+        decision = BlockDecision.model_validate(interrupt(block))
+        if str(decision.block_id) != block["id"]:
+            raise UnexpectedBlockError
+        return {"decision": decision.action}
+
+    def after_validation(state: ThreadState) -> str:
+        return RECORD_EFFECT if state["decision"] == "valider" else CONCLUDE_EFFECT
+
+    async def record_effect(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        block = state["pending_block"]
+        assert block is not None  # noqa: S101  # `valider` ne vient ici qu'avec un bloc
+        effect = await read_effect(runtime.context, UUID(block["id"]))
+        if effect is None:
+            raise UnexpectedBlockError
+        return {"effect": dict(effect)}
+
+    def conclude_effect(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        turn = runtime.context
+        effect = state.get("effect")
+        segments = _text(_ABANDONED) if effect is None else _effect_segments(effect, turn.today)
+        message = ThreadMessage(
+            role="assistant", at=turn.started_at.isoformat(), segments=segments, block_ref=None
+        )
+        answer = Answer(segments=segments, action=None, mode="normal", back_at=None)
+        return _appended(state, [message]) | {"answer": answer, "pending_block": None, "issue": "repondu"}
 
     def fail(state: ThreadState, error: NodeError) -> Command[Any]:
         # Le message d'une exception peut porter le texte d'un fournisseur : seuls son type et le nœud
@@ -286,17 +475,32 @@ def build_thread_graph(
     graph.add_node(OPEN_TURN, open_turn)
     graph.add_node(READ_CONTEXT, household_context)
     graph.add_node(ROUTE, route_turn, timeout=TimeoutPolicy(run_timeout=routing_timeout))
+    graph.add_node(
+        SUMMARIZE,
+        summarize,
+        timeout=TimeoutPolicy(run_timeout=summary_timeout),
+        error_handler=summary_failed,
+    )
     graph.add_node(DISPATCH, dispatch)
     for route, branch in branches.items():
         graph.add_node(route, branch, timeout=TimeoutPolicy(run_timeout=branch_timeout))
         graph.add_edge(route, CONCLUDE)
     graph.add_node(CONCLUDE, conclude)
+    graph.add_node(VALIDATE, validate)
+    graph.add_node(RECORD_EFFECT, record_effect)
+    graph.add_node(CONCLUDE_EFFECT, conclude_effect)
     graph.add_edge(START, OPEN_TURN)
     graph.add_edge(OPEN_TURN, READ_CONTEXT)
     graph.add_edge(OPEN_TURN, ROUTE)
+    # Hors de la jointure, mais dans le même pas : LangGraph ne lance `brancher` qu'au pas suivant, résumé
+    # fait.
+    graph.add_conditional_edges(OPEN_TURN, needs_summary, [SUMMARIZE, END])
     # La branche lit le contexte : elle attend la lecture autant que l'aiguillage, et une panne de l'un des
     # deux ne la lance jamais.
     graph.add_edge([READ_CONTEXT, ROUTE], DISPATCH)
     graph.add_conditional_edges(DISPATCH, to_branch, list(branches))
-    graph.add_edge(CONCLUDE, END)
+    graph.add_conditional_edges(CONCLUDE, awaits_validation, [VALIDATE, END])
+    graph.add_conditional_edges(VALIDATE, after_validation, [RECORD_EFFECT, CONCLUDE_EFFECT])
+    graph.add_edge(RECORD_EFFECT, CONCLUDE_EFFECT)
+    graph.add_edge(CONCLUDE_EFFECT, END)
     return graph.compile(checkpointer=checkpointer, name="fil")

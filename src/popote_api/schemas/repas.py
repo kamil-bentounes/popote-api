@@ -5,8 +5,9 @@ d'abord, pour qu'un corps hors contrat soit un `422` lisible, et qu'un caractèr
 JSON (`\\u0000`) ne devienne jamais une erreur de la base.
 """
 
+from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Annotated, Final, Literal, Self
+from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, model_validator
@@ -167,6 +168,17 @@ class MealEntryNoted(Sortie):
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
     patch: MealPatchWithOutcome
+
+    @classmethod
+    def from_result(cls, result: Mapping[str, Any], server_now: datetime) -> Self:
+        """Ce que `public.note_un_repas` a rendu (`status` `ok`), à l'instant `server_now` de la réponse."""
+        return cls.model_validate(
+            {
+                "entry": result["entry"],
+                "lines": result["lines"],
+                "patch": result["today"] | {"server_now": server_now, "outcome": result["outcome"]},
+            }
+        )
 
 
 class EntryCancellation(Entree):

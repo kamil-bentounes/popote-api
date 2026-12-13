@@ -22,6 +22,7 @@ from pydantic import BaseModel
 
 from popote_api.errors import Probleme
 from popote_api.ia import fil
+from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.etat import Answer, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import build_navigate_graph
@@ -124,6 +125,7 @@ async def _play(
         router=router,
         catalogue=CATALOGUE,
         read_context=functools.partial(read_household_context, base),
+        read_effect=DatabaseBlocks(base).result,
         branches={
             "repondre": answer,
             "naviguer": navigation_branch(build_navigate_graph(router, CATALOGUE)),
@@ -140,6 +142,8 @@ async def _play(
         other_member_name="Léa",
         today=today,
         started_at=datetime.now(UTC),
+        token=opened.token,
+        target=None,
     )
     stream = memory.stream(
         graph, {"demand": demand, "resumed": opened.resumed_text}, opened.generation, context=context

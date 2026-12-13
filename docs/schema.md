@@ -761,6 +761,42 @@ retour, restes du jour et du mois) ; `private.disponibilite_de_popote` (X1) et `
 et ne lèvent jamais. Seule `ia_limite()` s'ouvre, à `authenticated`. Le détail :
 [ia.md](ia.md#la-limite-de-lassistant).
 
+## La mémoire longue de l'assistant (migration 0324, plan 0.5 IA I11a)
+
+`ia_fait (id, household_id, person_id, portee, categorie, food_id, valeur, version, revoir_le, cree_le,
+modifie_le)` : un fait validé par la personne. `portee` vaut `moi` (`person_id` posé) ou `foyer` (`person_id`
+nul : le fait reste quand l'un des deux part). `categorie` : `aime`, `n_aime_pas`, `evite_par_gout` (objet
+`food_id`, un aliment du catalogue), `habitude_de_repas`, `materiel`, `rythme` (objet `valeur`, d'une liste
+fermée) ; contrainte `ia_fait_objet`, aucun texte libre, aucun prénom. Unique par foyer, personne, catégorie et
+objet ; 60 faits au plus par personne et 60 pour le foyer (déclencheur `ia_fait_plafond`). RLS forcée ; `select`
+par colonnes à `authenticated` sur ses faits et ceux de son foyer, aucune écriture directe.
+`private.ia_enregistre_le_fait` (depuis la charge d'un bloc `fait`), à personne ; `private.ia_corrige_un_fait` et
+`private.ia_supprime_un_fait`, à `popote_api` seul ; `private.ia_purge_les_faits()` (cron `ia-faits-revue`, 03:47
+UTC), à personne. `ia_lit_contexte()` gagne `facts` et `facts_total`. Le détail :
+[ia.md](ia.md#la-mémoire-longue).
+
+## L'assistant dans l'export de la personne (migration 0325, plan 0.5 IA I11b)
+
+Quatre fonctions de plus pour `GET /me/export`, aux règles de 0253 (`security definer`, cadrées par
+`private.qui_exporte()`, `execute` à `authenticated` seul, sous la connexion de l'API seule, une page de 1 à 501
+lignes) : `mon_export_assistant_fils`, `mon_export_assistant_faits`, `mon_export_assistant_usage` (clé `(cree_le,
+id)`) et `mon_export_assistant_index()`. Elles prennent la personne avant toute lecture (`plpgsql`) : une table
+vide refuse elle aussi un contexte sans personne. Un fil sort avec ses tours et ses blocs, et à côté de l'élément son
+dernier point complet et sa génération, d'où l'API lit les messages et le résumé ; un fait « moi » avec le nom de son
+aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
+la migration. Le détail : [ia.md](ia.md#lexport).
+
+## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
+
+`public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à
+`authenticated` seul) : la personne valide ou abandonne le bloc en attente de son fil, à la version qu'elle a vue.
+Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`), puis ceux de l'écriture. Un
+`recapitulatif` s'écrit par `note_un_repas` sous l'identifiant du bloc, ses lignes traduites par
+`private.ia_lignes_du_recapitulatif` (à personne) ; un `fait` par `private.ia_enregistre_le_fait`. Le bloc passe
+`valide` avec `resultat` après l'écriture ; un repas qui a changé le fait passer à la version suivante avec
+`a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
+ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |
@@ -1147,7 +1183,7 @@ courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni mon
 |---|---|
 | `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
 | `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
-| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total`. |
+| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total` ; les 10 faits les plus récents que la personne voit, `facts` (`category`, `food` : le nom de l'aliment du catalogue, 80 caractères au plus, `value`, `scope` : `mine` ou `household`), plus `facts_total` (0324). |
 
 Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
 passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni son jour « pas noté ». Le filtre
