@@ -14522,7 +14522,7 @@
                 "type": "null"
               }
             ],
-            "description": "La recette à changer : avec `change` seulement.",
+            "description": "La recette à changer : avec `change` ou `resize`.",
             "title": "Card"
           },
           "filters": {
@@ -14539,15 +14539,16 @@
                 "type": "null"
               }
             ],
-            "description": "Le menu affiché : avec `change` seulement.",
+            "description": "Le menu affiché : avec `change` ou `resize`.",
             "title": "Menu Hash"
           },
           "mode": {
-            "description": "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : le menu `menu_hash` où la recette `card` cède sa place ; `complete` : les recettes retenues, complétées jusqu'à la cible (avec `rank`, la complétion qui suit).",
+            "description": "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : le menu `menu_hash` où la recette `card` cède sa place ; `resize` (« moins » et « plus ») : le menu `menu_hash` où la recette `card` fait `servings` parts, ou s'en va à 0 ; `complete` : les recettes retenues, complétées jusqu'à la cible (avec `rank`, la complétion qui suit).",
             "enum": [
               "propose",
               "another",
               "change",
+              "resize",
               "complete"
             ],
             "title": "Mode",
@@ -14580,6 +14581,20 @@
             ],
             "description": "Le rang du menu affiché : avec `another`, ou `complete` pour la complétion suivante.",
             "title": "Rank"
+          },
+          "servings": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les nouvelles parts de `card`, de 0 à 20 : avec `resize` seulement.",
+            "title": "Servings"
           }
         },
         "required": [
@@ -57223,7 +57238,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-proposals": {
       "post": {
-        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue ni le reste d'un menu à changer. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu.",
+        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « moins » et « plus » (`resize`, avec le `menu_hash` du menu affiché, la recette `card` et ses nouvelles parts `servings`, de 0 à 20) : la recette prend ces parts, ou s'en va à 0, et le reste ne bouge pas. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session, ou pour des parts à changer dans un menu dont une recette n'est plus proposable ; `422 carte_hors_du_menu` ; `422 derniere_carte` pour retirer la seule recette du menu ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue, ni le reste d'un menu à changer, ni un menu dont on change les parts. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu.",
         "operationId": "propose_cooking_menu",
         "parameters": [
           {
