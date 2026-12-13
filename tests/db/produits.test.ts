@@ -203,6 +203,9 @@ describe('ranger un lot : le rejeu et le tout ou rien', () => {
     expect(await range([produit({ id: lot[1].id })])).toEqual({ status: 'identifiant_deja_utilise' })
     const ailleurs = await unProduit('Thé', 1, 'boîte', 'placard', voisin.householdId)
     expect(await range([produit({ id: ailleurs.id })])).toEqual({ status: 'identifiant_deja_utilise' })
+    const platAilleurs = pizzas()
+    await range([platAilleurs], { qui: voisin.userId })
+    expect(await range([pizzas({ id: platAilleurs.id })])).toEqual({ status: 'identifiant_deja_utilise' })
     expect([await compte('portion'), await compte('stock_item')]).toEqual(avant)
   }))
 

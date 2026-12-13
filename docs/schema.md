@@ -776,7 +776,8 @@ sinon quatre jours au frigo ou 90 au congélateur), des produits (`product`), et
 normalise chaque article, clés exactes. Un produit absent, d'un autre foyer ou d'une autre version refuse tout le lot
 (`produit_change`, avec les trois lieux relus) ; un produit fini ou ramené à rien est supprimé et proposé aux courses
 (`shopping_offers`). Une date d'emballage est inclusive : `expires_at` est le lendemain à 0 h, Paris. Le lot se rejoue
-par son identifiant (`week_operation` de genre `stock_batch`, comparé à l'empreinte des articles normalisés).
+par son identifiant (`week_operation` de genre `stock_batch`, comparé à l'empreinte des articles normalisés) ; un
+identifiant de plat ou de produit déjà pris, dans quelque foyer que ce soit, le refuse (`identifiant_deja_utilise`).
 `public.frigo_etat` rend la version de chaque produit ; ses trois lieux (`private.lieux_du_frigo`) sont aussi la réponse
 du lot. Retour arrière : en tête de la migration.
 

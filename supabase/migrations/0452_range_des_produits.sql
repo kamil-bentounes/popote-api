@@ -31,6 +31,7 @@
 --   drop trigger stock_item_aliment on public.stock_item; drop trigger stock_item_zz_version on public.stock_item;
 --   drop function private.tg_aliment_lie_les_produits(), private.tg_stock_item_aliment(),
 --     private.tg_stock_item_zz_version(), private.aliment_du_produit(uuid, text);
+--   drop index public.portion_dish;
 --   alter table public.stock_item drop column aliment_id, drop column thawed_on, drop column version;
 -- ═══════════════════════════════════════════════════════════════════════════
 set local lock_timeout = '3s';
@@ -41,6 +42,8 @@ alter table public.stock_item
   add column thawed_on  date,
   add column aliment_id uuid references public.aliment (id) on delete set null;
 create index stock_item_aliment on public.stock_item (aliment_id) where aliment_id is not null;
+-- un plat neuf vérifie que son identifiant n'est pris dans aucun foyer
+create index portion_dish on public.portion (dish_id);
 comment on column public.stock_item.version is
   'Monte d''un à chaque changement de la ligne (stock_item_zz_version) ; jamais écrite par un client.';
 comment on column public.stock_item.thawed_on is
@@ -406,8 +409,9 @@ begin
         'after', case when v_after > 0 then jsonb_build_object('quantity', v_after, 'unit', v_product.unit) end);
     end loop;
 
+    -- comme pour un produit, un plat pris dans un autre foyer est pris : deux foyers ne partagent jamais un plat
     if exists (select 1 from jsonb_array_elements(v_items) a
-                 join public.portion p on p.household_id = v_household and p.dish_id = (a.value ->> 'id')::uuid
+                 join public.portion p on p.dish_id = (a.value ->> 'id')::uuid
                 where a.value ->> 'type' = 'dish') then
       raise exception 'identifiant_deja_utilise' using errcode = 'PR001';
     end if;
