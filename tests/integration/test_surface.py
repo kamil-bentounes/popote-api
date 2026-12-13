@@ -743,6 +743,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_ma_journee(date)": {"authenticated"},
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
+    # 0321 : la suite des lectures de l'assistant, au foyer.
+    "private.ia_lieu_lisible(text)": {"authenticated"},
+    "private.ia_recherche_lisible(text)": {"authenticated"},
+    "public.ia_lit_le_frigo(text)": {"authenticated"},
+    "public.ia_lit_les_courses()": {"authenticated"},
+    "public.ia_lit_recettes(text)": {"authenticated"},
+    "public.ia_lit_aliment(text)": {"authenticated"},
     # Le nom du foyer et la couleur de chacun (0303) : deux écritures gardées par le foyer, le reste fermé.
     "private.tg_household_version()": set(),
     "private.premiere_couleur_libre(uuid, uuid)": set(),
