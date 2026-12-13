@@ -335,6 +335,24 @@ l'index tiennent dans ces délais.
 - **Pas encore fait** (geste du propriétaire, qui seul a la copie). `user_profile` compte une ligne par personne :
   quelques millisecondes attendues.
 
+## Le bilan en 100 ms (plan « Semaine et Frigo », W9)
+
+Ce qu'il faut prouver : sur l'essai, `public.bilan_jours` (la lecture de `GET /api/v1/me/review`) répond en 100 ms au
+plus au p95, côté base, sur 28 jours d'un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_bilan.py` : celui de `ops/mesure_semaine.py`, plus deux objectifs par personne (2 000 kcal depuis
+400 jours, 2 200 kcal depuis 14 jours). Le pire cas : Sam lit le bilan de Léa sur 28 jours, tous complets, et chaque jour
+lit l'objectif valable ce jour-là. La mesure fait 300 appels sous `authenticated`, chacun dans
+`explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré.** `public.bilan_jours` n'y sera qu'après la fusion de sa migration (0455). Ensuite :
+  `MESURE_BILAN_DSN=… uv run python ops/mesure_bilan.py`. Sortie non nulle si le p95 dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.11) : p50 7,2 ms, p95 12,3 ms, p99 15,6 ms. Le plan de l'appel le plus lent
+  montre 3 493 pages lues dans le cache. `tests/integration/test_bilan_perf.py` (marqueurs `integration` et `perf`)
+  rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
 ## Le Budget de bout en bout (Budget cœur C14)
 
 Ce qu'il faut prouver : le Budget neuf tient d'octobre à janvier pour un foyer de deux personnes, l'API entière

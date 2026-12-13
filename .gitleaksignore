@@ -17,3 +17,5 @@ d6784627eb019c0896c335748b9ba329b1261cd3:docs/normes-api.md:generic-api-key:102
 7f9e8d746f57e83cbcebc77afd9949ab5e122fd1:tests/authz/test_matrice.py:generic-api-key:1065
 # Une adresse FCM factice d'un test de normalisation d'origine (`https://FCM.googleapis.com:443/x/…`), prise pour une clé d'API.
 cdb3fcc987d4a834e75e3727413defec767ff949:tests/unit/test_push_envoi.py:generic-api-key:387
+# Le mot de passe factice de la preuve Supavisor (« mot-de-passe-de-test-… »), vérifié que la sortie ne le contient pas.
+5da8349a21a76e485a6d013a615f137e7f87473d:tests/unit/test_preuve_supavisor_checkpointer.py:generic-api-key:18
