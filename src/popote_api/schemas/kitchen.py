@@ -14,6 +14,7 @@ from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
 from popote_api.schemas.rangement import PantryAnswer, PantryCard
 from popote_api.schemas.recipes import IngredientFood
+from popote_api.schemas.shopping_list import Quantity
 
 
 class CardIngredient(Sortie):
@@ -428,6 +429,80 @@ class StepFailed(Sortie):
         )
     )
     finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
+
+
+class MissingIngredient(Entree):
+    key: UUID = Field(
+        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    kind: Literal["missing_ingredient"] = Field(description="« Il me manque un ingrédient ».")
+    step_id: str = Field(min_length=1, max_length=200, description="L'étape qui demande l'ingrédient.")
+    food_id: UUID = Field(description="L'aliment qui manque : celui de la recette, ou son remplaçant noté.")
+    choice: Literal["replace", "without", "drop_recipe"] | None = Field(
+        default=None,
+        description=(
+            "Absent : ce qu'on peut faire. `replace` : prendre le remplaçant proposé ; `without` : continuer "
+            "sans ; `drop_recipe` : retirer les recettes qui le demandent."
+        ),
+    )
+    replacement_food_id: UUID | None = Field(
+        default=None, description="Pour `replace` seulement : le remplaçant que la question a proposé."
+    )
+
+    @model_validator(mode="after")
+    def _replace_names_its_food(self) -> Self:
+        if (self.choice == "replace") != (self.replacement_food_id is not None):
+            raise ValueError("replacement_food_id va avec choice replace, et seulement avec lui")
+        return self
+
+
+class Replacement(Sortie):
+    food_id: UUID = Field(description="À rendre en `replacement_food_id` avec `choice: replace`.")
+    name: str
+    quantities: list[Quantity] = Field(
+        description="Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment "
+        "manquant."
+    )
+
+
+class IngredientMissing(Sortie):
+    outcome: Literal["options", "noted", "replaced", "without", "recipe_dropped"] = Field(
+        description=(
+            "`options` : la réponse à la question, rien n'a changé ; `noted` : rien n'est possible, le "
+            "manque est noté et la cuisine continue ; `replaced`, `without`, `recipe_dropped` : le choix "
+            "est fait."
+        )
+    )
+    step_id: str
+    food_id: UUID
+    replacement: Replacement | None = Field(
+        description="Le voisin sûr de l'aliment, qui respecte les allergies dites du foyer ; nul s'il n'y en "
+        "a pas."
+    )
+    allergies_known: bool = Field(
+        description="Faux : le foyer n'a pas dit ses allergies, le remplaçant ne les a pas vérifiées."
+    )
+    can_continue_without: bool = Field(
+        description="L'aliment est mineur (moins de 5 % du poids) dans chaque recette qui le compte."
+    )
+    can_drop_recipe: bool = Field(
+        description="Aucune étape de ses recettes n'est finie, au minuteur, ou en main ailleurs que sur "
+        "cette étape."
+    )
+    recipe_ids: list[UUID] = Field(
+        description="Les recettes gardées qui demandent l'aliment, dans l'ordre du menu ; retirées pour "
+        "`recipe_dropped`."
+    )
+    state: Literal["cooking", "to_store", "stopped"] = Field(
+        description=(
+            "Après `recipe_dropped` : `to_store` si plus rien ne reste à faire pour les recettes gardées, "
+            "`stopped` si aucune ne reste."
+        )
+    )
+    finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
+
+
+CookingProblem = Annotated[FailedStep | MissingIngredient, Field(discriminator="kind")]
 
 
 class DurationDecisionRequest(Entree):
