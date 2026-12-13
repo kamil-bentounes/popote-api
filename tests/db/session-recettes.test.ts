@@ -18,6 +18,7 @@ let partner: Actor
 let neighbour: Actor
 let owner: pg.Client
 const recipes: string[] = []
+let rice: string
 
 async function rpc(actor: Actor, name: string, args: Record<string, unknown>) {
   const { data, error } = await actor.client.rpc(name, args)
@@ -34,6 +35,13 @@ async function addRecipe(household: string | null, options: { servings?: number 
       options.servings === undefined ? 4 : options.servings])
   recipes.push(rows[0].id)
   return rows[0].id as string
+}
+
+/** Un ingrédient que le placard, vide, ne couvre pas : la recette laisse quelque chose à acheter. */
+async function needRice(recipe: string) {
+  await owner.query(
+    `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit)
+     values ($1, 1, '300 g de riz', $2, 300, 'g')`, [recipe, rice])
 }
 
 async function newSession(actor: Actor = cook) {
@@ -85,6 +93,10 @@ beforeAll(async () => {
     .update({ household_id: cook.householdId }).eq('id', partner.userId)
   expect(error, 'le conjoint doit rejoindre le foyer').toBeNull()
   owner = await connexion()
+  const { rows } = await owner.query(
+    `insert into public.food (source, source_code, name) values ('ciqual', $1, 'Riz') returning id`,
+    [`banc-0335-${crypto.randomUUID()}`])
+  rice = rows[0].id
 })
 
 afterEach(async () => {
@@ -94,6 +106,7 @@ afterEach(async () => {
 
 afterAll(async () => {
   await owner.query('delete from public.recipe where id = any($1)', [recipes])
+  await owner.query('delete from public.food where id = $1', [rice])
   await owner.end()
 })
 
@@ -341,8 +354,10 @@ describe('0335 · l\'état suit le menu', () => {
   it('fait redevenir « Courses » une session prête dont le menu change', async () => {
     const session = await newSession()
     await moveTo(session, 'ready')
+    const recipe = await addRecipe(cook.householdId)
+    await needRice(recipe)
 
-    await retain(cook, session, await addRecipe(cook.householdId))
+    await retain(cook, session, recipe)
 
     expect((await sessionRow(session)).state).toBe('shopping')
   })
