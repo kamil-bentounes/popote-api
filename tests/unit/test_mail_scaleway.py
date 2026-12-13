@@ -981,8 +981,15 @@ COMPLET = {
 }
 
 
+# Chaque clé est assez longue pour n'apparaître nulle part ailleurs dans la trace (chemins compris).
 @pytest.mark.parametrize(
-    "cle", ["x", "1111 1111-aaaa-bbbb-cccc-dddddddddddd", "g" * 8 + "-aaaa-bbbb-cccc-" + "d" * 12, "d" * 36]
+    "cle",
+    [
+        "cle-trop-courte",
+        "1111 1111-aaaa-bbbb-cccc-dddddddddddd",
+        "g" * 8 + "-aaaa-bbbb-cccc-" + "d" * 12,
+        "d" * 36,
+    ],
 )
 def test_une_cle_qui_n_est_pas_un_uuid_est_refusee_sans_etre_recopiee(cle: str) -> None:
     with pytest.raises(ValueError, match="UUID") as erreur:

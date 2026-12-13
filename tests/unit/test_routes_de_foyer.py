@@ -130,6 +130,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/stock-recaps"): SANS_TRANSACTION,
+    ("POST", "/api/v1/stock-photo-recaps"): SANS_TRANSACTION,
     ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
     ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
     ("POST", "/api/v1/recipe-readings"): HORS_TRANSACTION,
