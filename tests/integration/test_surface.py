@@ -623,6 +623,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.jette_les_parts(uuid, uuid, uuid, uuid, jsonb, timestamptz)": set(),
     "private.annule_un_geste_core(uuid, uuid, timestamptz)": set(),
     "private.purge_des_gestes(timestamptz)": set(),
+    # 0458 : la purge horaire de la semaine, que seul le job appelle.
+    "private.purge_de_la_semaine(timestamptz, integer)": set(),
     "public.jette_des_parts(uuid, uuid, jsonb)": {"authenticated"},
     "public.annule_un_geste(uuid)": {"authenticated"},
     # 0284 (Semaine et Frigo, W15b) : sortir et congeler des parts choisies.
