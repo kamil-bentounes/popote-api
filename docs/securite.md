@@ -2428,10 +2428,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   condition, pas du curseur ; un curseur forgé ne déplace la lecture que parmi les lignes du foyer (test). Une ligne
   écrite entre deux pages ne décale pas les suivantes ; le tri par empreinte ne suit pas l'ordre d'écriture.
 - **Les tables des plans fusionnés avant 0295** : 0308 inscrit celles que le registre range au foyer (le point du mois et
-  les virements réclamés du Budget, les préférences et substitutions de recettes, les poids et les mots du foyer, les parts
+  les virements réclamés, les totaux du mois, le réglage et le partage du reste du Budget, les préférences et substitutions de recettes, les poids et les mots du foyer, les parts
   en attente). Les saisies, les habitudes, les signalements et l'historique des objectifs sont à la personne, servis par
-  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0295 (0330 à
-  0338) ne peuvent pas s'inscrire depuis une migration plus ancienne : le registre les écarte en le disant, l'ancienne
+  § 4.36 : de l'autre, ils ne sortent jamais (critère 29, test). Les tables du plan Cuisiner nées après 0308 (0330 à
+  0349, la liste de courses de 0370) ne peuvent pas s'inscrire depuis une migration plus ancienne : le registre les écarte en le disant, l'ancienne
   `export_my_data` les sert encore, et leur inscription revient à une migration du plan Cuisiner.
 - **Écarts au plan** : la liste ne porte que les tables du foyer, les données personnelles restent servies par les
   sections de § 4.36. Les sentinelles du plan sur ses faits « moi » et le fil attendent le plan IA (leurs tables

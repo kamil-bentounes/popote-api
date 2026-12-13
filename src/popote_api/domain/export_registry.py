@@ -64,10 +64,13 @@ _SERVICE: Final = NotExported("file ou journal du service : rien que la personne
 _UNDO: Final = NotExported(
     "trace d'un geste annulable, rien de lisible : ce qu'il a changé sort avec sa table"
 )
-# Les tables du plan Cuisiner nées après 0295 (0330 à 0338) : l'ancienne `export_my_data` les sert encore ;
+# Les tables du plan Cuisiner nées après 0308 (0330 à 0349, 0370) : `export_my_data` les sert encore ;
 # leur inscription à l'export du foyer (`private.inscrit_a_export`) revient à une migration du plan Cuisiner.
 _COOKING_NOT_YET_REGISTERED: Final = NotExported(
     "session de cuisine du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
+)
+_SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
+    "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
 _INVITATION: Final = NotExported(
     "invitation du foyer : porte le jeton et l'adresse de l'invité, un secret et la donnée d'un autre"
@@ -166,6 +169,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.budget_transfer": HouseholdContent.BUDGET,
     "public.budget_transfer_deduction": HouseholdContent.BUDGET,
     "public.budget_transfer_claim": HouseholdContent.BUDGET,
+    "public.budget_month_total": HouseholdContent.BUDGET,
+    "public.budget_setting": HouseholdContent.BUDGET,
+    "public.budget_leftover": HouseholdContent.BUDGET,
+    "public.budget_leftover_share": HouseholdContent.BUDGET,
     "public.charge": HouseholdContent.BUDGET,
     "public.charge_participant": HouseholdContent.BUDGET,
     "public.cloture": HouseholdContent.BUDGET,
@@ -238,6 +245,9 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.cook_timer": _COOKING_NOT_YET_REGISTERED,
     "public.cook_job": _COOKING_NOT_YET_REGISTERED,
     "public.cook_plan": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_need_override": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_substitution": _COOKING_NOT_YET_REGISTERED,
+    "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
     "public.compte_a_supprimer": _SERVICE,
