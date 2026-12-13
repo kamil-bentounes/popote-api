@@ -4,7 +4,7 @@ Chaque route a ses propres tests ; ceux-ci jouent la journée de Sam et Léa com
 identifiant, une version ou des parts lus dans une réponse servent à l'appel suivant. La base ne reçoit en
 direct que ce que l'ancienne appli ou la planification y auraient écrit. Les valeurs sont celles du plan :
 Sam vise 2 000 kcal et 120 g de protéines, Léa n'a pas d'objectifs, une part de lasagnes fait 480 kcal et
-31 g, le chili est au congélateur. L'horloge de l'application est figée ; celle de la base reste la sienne
+31 g, le chili est à jeter. L'horloge de l'application est figée ; celle de la base reste la sienne
 (échéances des parts).
 """
 
@@ -98,13 +98,14 @@ class Journee:
 
     # La planification et l'ancienne appli, qui écrivent sans passer par cette API.
 
-    def part(self, label: str, recette: UUID | None, *, location: str = "frigo") -> UUID:
+    def part(self, label: str, recette: UUID | None, *, due_on: date | None = None) -> UUID:
+        """Une part du frigo ; sans `due_on`, la base pose sa date limite."""
         identifiant = uuid4()
         self.fabrique.admin.execute(
             "insert into public.portion (id, household_id, recipe_id, label, grams, kcal, protein_g, fiber_g,"
-            " carb_g, fat_g, location, expires_at)"
-            " values (%s, %s, %s, %s, 340, 480, 31, 5, 40, 15, %s, now() + interval '30 days')",
-            (identifiant, self.foyer, recette, label, location),
+            " carb_g, fat_g, location, expires_at, due_on)"
+            " values (%s, %s, %s, %s, 340, 480, 31, 5, 40, 15, 'frigo', now() + interval '30 days', %s)",
+            (identifiant, self.foyer, recette, label, due_on),
         )
         return identifiant
 
@@ -199,6 +200,7 @@ async def test_la_soiree_de_sam_du_mange_au_dessert_puis_tout_annule(journee: Jo
                 "image_id": None,
                 "portion_id": str(sa_part),
             },
+            "label": None,
             "last_entry": None,
             "other_ate_planned": None,
         },
@@ -333,18 +335,19 @@ async def test_la_soiree_de_sam_du_mange_au_dessert_puis_tout_annule(journee: Jo
     assert await journee.lit(journee.lea) == avant
 
 
-async def test_les_deux_parts_de_chili_sorties_par_sam_disparaissent_chez_lea(journee: Journee) -> None:
-    # (6) Le chili de ce soir est au congélateur : la chose « à sortir » les montre à Sam comme à Léa.
+async def test_les_deux_parts_de_chili_jetees_par_sam_disparaissent_chez_lea(journee: Journee) -> None:
+    # (6) Le chili est à jeter aujourd'hui : la chose « Jeté » le montre à Sam comme à Léa. La base garde son
+    # horloge : une part due aujourd'hui est à jeter toute la journée, quand « Sors… » n'existe que dès 17 h.
     chili = journee.fabrique.recette(journee.foyer, titre=CHILI)
-    for personne in (journee.sam, journee.lea):
-        journee.prevoit(personne, "diner", journee.part(CHILI, chili, location="congelateur"))
+    for _ in range(2):
+        journee.part(CHILI, chili, due_on=journee.jour)
     chose = (await journee.lit(journee.sam))["chore"]
-    assert chose["kind"] == "take_out"
+    assert chose["kind"] == "discard"
     assert len(chose["portion_ids"]) == 2
     assert (await journee.lit(journee.lea))["chore"] == chose
 
     reponse = await journee.envoie(
-        journee.sam, CHOSES, {"kind": "take_out", "portion_ids": chose["portion_ids"]}
+        journee.sam, CHOSES, {"kind": "discard", "portion_ids": chose["portion_ids"]}
     )
     assert reponse.status_code == 200, reponse.text
     assert (reponse.json()["resolved"], reponse.json()["patch"]["chore"]) == (2, None)
@@ -352,7 +355,7 @@ async def test_les_deux_parts_de_chili_sorties_par_sam_disparaissent_chez_lea(jo
     # Léa relit : la chose a disparu. Son écran d'avant envoie quand même : rien à régler, la même réponse.
     assert (await journee.lit(journee.lea))["chore"] is None
     reponse = await journee.envoie(
-        journee.lea, CHOSES, {"kind": "take_out", "portion_ids": chose["portion_ids"]}
+        journee.lea, CHOSES, {"kind": "discard", "portion_ids": chose["portion_ids"]}
     )
     assert reponse.status_code == 200, reponse.text
     assert (reponse.json()["resolved"], reponse.json()["patch"]["chore"]) == (0, None)
