@@ -10,7 +10,7 @@ from _plan_recipes import curry, gratin, lasagna
 
 from popote_api.domain.plan import fingerprint as fingerprint_module
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
-from popote_api.domain.plan.model import Dependency, Instance
+from popote_api.domain.plan.model import Dependency, Instance, Pin
 from popote_api.domain.plan.scaling import retain
 
 SESSION = UUID("0b6f6a52-3c1e-4c8e-9a51-0f4f3b0f7d21")
@@ -66,6 +66,8 @@ CHANGES: dict[str, Callable[[], Instance]] = {
         example(), dependencies=(*example().dependencies, Dependency("curry:1", "gratin:1"))
     ),
     "a link less": lambda: replace(example(), links=example().links[1:]),
+    "a step under way": lambda: replace(example(), pins=(Pin("curry:1", 0),)),
+    "the cook of a step under way": lambda: replace(example(), pins=(Pin("curry:1", 1),)),
     "the cut of a step": lambda: replace(
         example(), steps=(replace(example().steps[0], cut="dice"), *example().steps[1:])
     ),
