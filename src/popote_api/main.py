@@ -176,6 +176,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
+    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
+    app.state.classeur_des_libelles = None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()
