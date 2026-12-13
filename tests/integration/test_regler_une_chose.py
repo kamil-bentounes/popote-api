@@ -360,7 +360,9 @@ async def test_la_meme_cle_rejoue_la_reponse_gardee(foyer: Foyer) -> None:
 
 
 async def test_annuler_le_jete_rend_la_part_et_remet_la_chose_en_tete(foyer: Foyer) -> None:
-    lasagnes = foyer.a_jeter()
+    # Due la veille, la part rendue passe devant le chili, dû aujourd'hui : à échéance égale, l'ordre des
+    # plats suivrait leurs identifiants, tirés au hasard.
+    lasagnes = foyer.part(LASAGNES, location="frigo", due_on=foyer.jour - timedelta(days=1))
     foyer.a_jeter(CHILI)
     jete_ = await foyer.jette(foyer.sam, lasagnes)
     foyer.a(20)
