@@ -16,6 +16,7 @@ import asyncio
 import logging
 import multiprocessing
 import os
+from collections.abc import Callable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from typing import Any, LiteralString
@@ -24,7 +25,8 @@ from uuid import UUID
 import psycopg
 from psycopg.types.json import Jsonb
 
-from popote_api.domain.plan.computation import JobFailure, compute_within
+from popote_api.domain.plan.computation import JobFailure, compute, compute_within
+from popote_api.domain.plan.replan import compute_replan
 from popote_api.infra.db import Base, BaseError
 
 journal = logging.getLogger(__name__)
@@ -90,7 +92,9 @@ class PlanWorker:
                 return True
             renewal = asyncio.create_task(self._renew(job_id, attempt))
             try:
-                plan = await self._compute(read["inputs"])
+                plan = await self._compute(
+                    compute_replan if taken["kind"] == "replan" else compute, read["inputs"]
+                )
             except JobFailure as failure:
                 journal.warning("Travail de plan %s abandonné : %s", job_id, failure.code)
                 await self._call(
@@ -124,11 +128,13 @@ class PlanWorker:
             # Personne n'attend ce lancement : son erreur se dit ici, par son seul type.
             journal.warning("Travail de plan %s arrêté : %s", job, type(error).__name__)
 
-    async def _compute(self, inputs: dict[str, Any]) -> dict[str, Any] | None:
+    async def _compute(
+        self, computation: Callable[[Mapping[str, Any]], dict[str, Any]], inputs: dict[str, Any]
+    ) -> dict[str, Any] | None:
         """Le plan, ou rien si le processus du calcul est mort : le bail échu, le travail sera repris."""
         pool = self._pool
         try:
-            return await asyncio.wrap_future(pool.submit(compute_within, inputs, JOB_MAX_S))
+            return await asyncio.wrap_future(pool.submit(compute_within, computation, inputs, JOB_MAX_S))
         except BrokenProcessPool:
             journal.warning("Le processus du calcul des plans est mort ; le pool est recréé")
             # Les calculs en cours sur ce pool meurent ensemble : un seul le remplace.
