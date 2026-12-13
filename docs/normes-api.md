@@ -498,6 +498,12 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   dish, patch}` et `Location` (`/me/meal-entries/{id}`, qu'« Annuler » vise) ; rejeu `200` `already_done`. Les `409`
   `parts_changees`, `part_non_eligible` (`parts`), `repas_deja_note` et `repas_change` portent `dish` (pas `today`, comme
   les gestes de la fiche) ; `422 cible_impossible` ; un plat d'un autre foyer : `404`.
+- **Le stock suit ce qu'on mange** (plan Semaine et Frigo, W16c, S12, § 11.4) : une ligne `food` de `POST /me/meal-entries` ou
+  `/members/{person_id}/meal-entries` retire ce qu'elle mange des produits comptés de l'aliment au stock, du plus tôt
+  périmé au plus tard, dans la même transaction (`0454`). La réponse porte `pantry` (`{outcome, lines: [{index, outcome,
+  products: [{product_id, label, place, unit, before, after}]}]}`, `outcome` : `followed`, `untouched` quand l'unité ne se
+  convertit pas, `none` sans produit compté), nul au rejeu. Un produit vidé quitte le stock ; l'annulation de la saisie
+  rend ce qu'elle a pris, en recréant un produit vidé.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,
