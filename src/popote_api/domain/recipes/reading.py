@@ -184,6 +184,17 @@ def written_by_web_recipe(recipe: WebRecipe) -> Written:
     )
 
 
+def written_by_model(title: str, servings: int, lines: Iterable[str], steps: Iterable[str]) -> Written:
+    """Une recette que le modèle écrit lui-même (une invention), pour les parts qu'on lui a demandées."""
+    return Written(
+        title=_clean(title) or None,
+        servings=servings,
+        servings_written=True,
+        lines=_cleaned_all(lines),
+        steps=_cleaned_all(steps),
+    )
+
+
 def ingredient_names(written: Written) -> tuple[str, ...]:
     """Le nom de chaque ligne, tel que le foyer a pu l'apprendre."""
     return tuple(name for name in (read_line(text).name for text in written.lines) if name)

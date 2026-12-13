@@ -21,6 +21,7 @@ from popote_api.domain.recipes.reading import (
     ingredient_names,
     read_recipe,
     segments,
+    written_by_model,
     written_by_pointers,
     written_by_web_recipe,
 )
@@ -218,6 +219,23 @@ def test_la_recette_publiee_par_une_page_est_ecrite_telle_quelle() -> None:
         servings_written=True,
         lines=("200 g de farine",),
         steps=("Mélanger.",),
+    )
+
+
+def test_une_recette_ecrite_par_le_modele_a_les_parts_demandees_et_ses_textes_nettoyes() -> None:
+    written = written_by_model(
+        " Gratin\td'épinards ",
+        4,
+        ["200 g\nde gruyère", " ", "1 pincée de sel"],
+        ["Cuire\x0b 25 minutes.", ""],
+    )
+
+    assert written == Written(
+        title="Gratin d'épinards",
+        servings=4,
+        servings_written=True,
+        lines=("200 g de gruyère", "1 pincée de sel"),
+        steps=("Cuire 25 minutes.",),
     )
 
 
