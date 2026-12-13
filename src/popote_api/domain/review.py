@@ -38,23 +38,31 @@ class Review:
     # Moyennes des jours complets, arrondies à 10 kcal et au gramme, la moitié vers le haut.
     average_energy_kcal: int | None
     average_protein_g: int | None
+    # L'objectif des jours jugés, à côté des moyennes ; `None` s'il a changé ou sans jour jugé.
+    goal: Goal | None
     variable_goal: bool
     phrase: ReviewPhrase
+
+
+def in_goals(day: ReviewDay) -> bool | None:
+    """Le jour dans ses objectifs ; `None` s'il n'est pas jugé : incomplet, ou sans objectif ce jour-là."""
+    if not day.complete or day.goal is None:
+        return None
+    return day.energy_kcal <= day.goal.energy_kcal and day.protein_g >= day.goal.protein_g
 
 
 def review(days: list[ReviewDay], *, period_days: int) -> Review:
     complete = [d for d in days if d.complete]
     judged = [(d, d.goal) for d in complete if d.goal is not None]
-    in_goals = [
-        d for d, goal in judged if d.energy_kcal <= goal.energy_kcal and d.protein_g >= goal.protein_g
-    ]
+    goals = {goal for _, goal in judged}
     return Review(
         complete_days=len(complete),
         judged_days=len(judged),
-        days_in_goals=len(in_goals),
+        days_in_goals=sum(in_goals(d) is True for d in complete),
         average_energy_kcal=_rounded_mean([d.energy_kcal for d in complete], step=10),
         average_protein_g=_rounded_mean([d.protein_g for d in complete], step=1),
-        variable_goal=len({goal for _, goal in judged}) > 1,
+        goal=next(iter(goals)) if len(goals) == 1 else None,
+        variable_goal=len(goals) > 1,
         phrase=_phrase(len(complete), judged, period_days),
     )
 

@@ -9,6 +9,10 @@ deux téléphones du même foyer ne prennent jamais deux fois la même part et n
 « Et ta part de lasagnes ? » (`public.repond_a_une_part`, 0288, D20) dit plus tard le devenir d'une part
 prévue qu'on n'a pas mangée et qui attend sa réponse ; n'importe quel membre du foyer répond.
 
+« En manger une » (`public.mange_des_parts`, 0451) fait des parts choisies le repas montré à l'écran, à la
+place du plat prévu, comme une saisie : « Annuler » est celui de la saisie
+(`/me/meal-entries/{entry_id}/cancellations`).
+
 « Corriger » (`public.corrige_des_parts`, 0285) et « Retirer » (`public.retire_des_parts`, 0285) réparent une
 saisie : ni identifiant de geste ni « Annuler » ; un envoi répété se rejoue par `Idempotency-Key`. Un retrait
 efface la part, qui n'est jamais comptée comme jetée.
@@ -19,19 +23,22 @@ inconnu : `404`, sans rien révéler.
 """
 
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from typing import Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.api.semaine import READ_WEEK, week_of, week_patch_of
+from popote_api.domain.moment import REPAS_BASE, moment_de
 from popote_api.errors import AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.frigo import DishDetail
 from popote_api.schemas.plats import (
     ChosenPortions,
     Correction,
     CorrectionDone,
+    Eating,
     Freezing,
     GestureCancelled,
     GestureReleasingMeals,
@@ -44,6 +51,7 @@ from popote_api.schemas.plats import (
     RemovalDone,
     TakeOutDone,
 )
+from popote_api.schemas.repas import PortionsEaten
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
@@ -56,6 +64,9 @@ WRITE_CANCEL: Final[LiteralString] = "select public.annule_un_geste(%s) as resul
 WRITE_CORRECTION: Final[LiteralString] = "select public.corrige_des_parts(%s, %s, %s) as result"
 WRITE_REMOVAL: Final[LiteralString] = "select public.retire_des_parts(%s, %s, %s) as result"
 WRITE_FATE: Final[LiteralString] = "select public.repond_a_une_part(%s, %s, %s, %s) as result"
+WRITE_EATING: Final[LiteralString] = (
+    "select public.mange_des_parts(%s, %s, %s, %s, %s, %s, %s, %s, %s) as result"
+)
 # Le statut rendu par la base : le statut HTTP, le texte. Le code est le statut.
 REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "aucun_foyer": (403, AUCUN_FOYER),
@@ -74,6 +85,13 @@ FATE_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "introuvable": (404, "Cette part n'existe pas."),
     "parts_changees": (409, "Cette part a changé. Voici la fiche à jour."),
     "part_non_eligible": (409, "Ce devenir ne s'applique pas à cette part."),
+}
+EATING_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
+    **REFUSALS,
+    "cible_impossible": (422, "Ce repas ne se note pas : il est à venir, ou trop ancien."),
+    "part_non_eligible": (409, "Certaines de ces parts ne se mangent pas : `parts` dit pourquoi."),
+    "repas_change": (409, "Le plat de ce repas a changé entre-temps. Voici la fiche à jour."),
+    "repas_deja_note": (409, "Ce repas est déjà noté. Voici la fiche à jour."),
 }
 GESTURE_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     409: {
@@ -267,6 +285,69 @@ async def answer_portion_fate(
     params = (body.id, portion_id, body.version, body.fate)
     result = await _gesture(member, WRITE_FATE, params, response, FATE_REFUSALS)
     return PortionFateDone.model_validate(result)
+
+
+@router.post(
+    "/dishes/{dish_id}/eatings",
+    operation_id="eat_portions",
+    summary="Manger des parts d'un plat à un repas",
+    description=(
+        "« En manger une » : les parts choisies du plat, chacune à la version lue sur la fiche (1 à 50, "
+        "chacune une fois), deviennent le repas montré à l'écran (`day`, `meal` : aujourd'hui ou l'un des 7 "
+        "jours passés), à la place du plat prévu, ou s'ajoutent au repas déjà noté (`addition`). La part "
+        "prévue qui n'est pas mangée prend `part_fate`, ou attend sa réponse. Une part prévue au repas d'un "
+        "membre du foyer lui laisse un repas vide (`lost_meals`, il est averti). Le même `id` renvoyé ne "
+        "mange rien de plus (`200`, `already_done`) ; « Annuler » est celui de la saisie. La réponse porte "
+        "la fiche relue (`dish`, nulle si le plat n'a plus de part) et le morceau d'« Aujourd'hui » "
+        "(`patch`). `part_non_eligible` (`parts` dit pourquoi) : `to_discard` sans `expired_ok` ou sur le "
+        "repas en cours, ou la part prévue qui ne prend pas `part_fate`. Un plat d'un autre foyer : `404`."
+    ),
+    status_code=201,
+    response_model=PortionsEaten,
+    responses={
+        201: {
+            "description": "Les parts sont mangées.",
+            "headers": {"Location": {"description": "La saisie.", "schema": {"type": "string"}}},
+        },
+        200: {"model": PortionsEaten, "description": "Déjà fait : rien n'a changé."},
+        409: {
+            "model": ProblemeDuGeste,
+            "description": (
+                "Une part a changé depuis la lecture (`parts_changees`) ou ne se mange pas "
+                "(`part_non_eligible`, avec `parts`), le repas est déjà noté « rien » (`repas_deja_note`) "
+                "ou a changé (`repas_change`), avec la fiche relue (`dish`) ; identifiant pris "
+                "(`identifiant_deja_utilise`) ; ou un envoi en cours (`requete_en_cours`)."
+            ),
+        },
+        **reponses_erreur(403, 404, 422),
+    },
+)
+async def eat_portions(
+    dish_id: UUID, body: Eating, request: Request, response: Response, member: PersonneDuFoyer
+) -> PortionsEaten:
+    now: datetime = request.app.state.horloge()
+    moment = moment_de(now)
+    params = (
+        body.id,
+        dish_id,
+        body.day,
+        REPAS_BASE[body.meal],
+        _portions(body),
+        body.expired_ok,
+        body.part_fate,
+        moment.day,
+        REPAS_BASE[moment.meal],
+    )
+    result = await _call(member, WRITE_EATING, params, EATING_REFUSALS)
+    eaten = PortionsEaten.model_validate(
+        result
+        | {"patch": result["today"] | {"server_now": now.astimezone(UTC), "outcome": result["outcome"]}}
+    )
+    if result["replay"]:
+        response.status_code = 200
+    else:
+        response.headers["Location"] = f"/api/v1/me/meal-entries/{eaten.entry.id}"
+    return eaten
 
 
 def _portions(body: ChosenPortions) -> Jsonb:

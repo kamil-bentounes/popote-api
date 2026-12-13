@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from _plan_recipes import ALONE, HANDS, WATCH, bake, curry, step
 
-from popote_api.domain.plan.model import Instance, Placement, Plan
+from popote_api.domain.plan.model import Instance, Pin, Placement, Plan
 from popote_api.domain.plan.scaling import Recipe, retain
 from popote_api.domain.plan.validation import Rule, Violation, validate
 
@@ -231,3 +231,14 @@ def test_an_appliance_switched_off_is_a_violation() -> None:
         Violation(Rule.APPLIANCE, ("curry:3",)),
         Violation(Rule.APPLIANCE, ("curry:4",)),
     ]
+
+
+@pytest.mark.parametrize(
+    ("start", "cook", "valid"), [(0, 0, True), (1, 0, False), (0, 1, False)], ids=["kept", "moved", "given"]
+)
+def test_a_pinned_step_stays_where_the_kitchen_has_it(start: int, cook: int, valid: bool) -> None:
+    menu = retain([(curry(), 4)], cooks=(0, 1), appliances={"plaques": 4})
+    instance = replace(menu, pins=(Pin("curry:1", 0),))
+    starts = {step_id: minute + start for step_id, minute in CURRY.items()}
+    plan = plan_of(instance, starts, cooks=dict.fromkeys(CURRY, cook))
+    assert (Rule.PIN not in rules(plan)) == valid

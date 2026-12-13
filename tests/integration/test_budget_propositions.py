@@ -223,7 +223,7 @@ def test_refuser_remet_une_charge_corrigee_ajoutee_ou_retiree_comme_dans_la_base
         charge, version = une_charge(duo, "Charge 2")
         assert geste(charge, version)["status"] == "ok"
         identifiant = duo.admin.execute(
-            "select id from public.budget_proposal where state = 'open'"
+            "select id from public.budget_proposal where state = 'open' and household_id = %s", (duo.a,)
         ).fetchone()
         assert identifiant is not None
         assert appelle(duo.lea, REPOND, identifiant[0], "refuse")["state"] == "refused"

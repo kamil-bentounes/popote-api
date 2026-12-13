@@ -40,6 +40,8 @@ def test_une_exception_dit_pourquoi(reason: str) -> None:
     [
         ("public.user_profile", PersonalContent.PROFILE),
         ("public.person_setting", PersonalContent.SETTINGS),
+        ("public.person_food_preference", PersonalContent.FOOD_PREFERENCES),
+        ("public.person_allergy", PersonalContent.FOOD_PREFERENCES),
         ("auth.users", PersonalContent.EMAIL_ADDRESS),
         ("public.meal_slot", HouseholdContent.MEALS),
         ("public.meal_extra", HouseholdContent.MEALS),
@@ -77,6 +79,9 @@ def test_de_l_autre_jamais_ce_qui_n_est_qu_a_elle() -> None:
     assert PersonalContent.SIGN_IN_SESSIONS in NEVER_FROM_THE_OTHER_MEMBER
     assert PersonalContent.PROFILE in PERSONAL_CONTENTS
     assert PersonalContent.PROFILE not in NEVER_FROM_THE_OTHER_MEMBER
+    # Amendement 14 : chacun voit dans l'appli ce que l'autre mange, allergies comprises.
+    assert PersonalContent.FOOD_PREFERENCES in PERSONAL_CONTENTS
+    assert PersonalContent.FOOD_PREFERENCES not in NEVER_FROM_THE_OTHER_MEMBER
     assert set(NEVER_FROM_THE_OTHER_MEMBER) <= set(PERSONAL_CONTENTS)
 
 
