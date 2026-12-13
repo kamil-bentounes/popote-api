@@ -143,6 +143,8 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("cook_timer", "created_by"): TRACE_DU_FOYER,
     ("cook_gesture", "person_id"): TRACE_DU_FOYER,
     ("shopping_line", "checked_by"): TRACE_DU_FOYER,
+    ("cook_extension_decision", "decided_by"): TRACE_DU_FOYER,
+    ("cook_storage", "stored_by"): TRACE_DU_FOYER,
     (
         "invitation",
         "created_by",
@@ -210,6 +212,46 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "notification en attente d'envoi : file technique, effacée avec le compte Auth",
     ("push_essai", "person_id"): "quota des essais de notification : un compteur, effacé avec le compte Auth",
     (
+        "ia_quota",
+        "person_id",
+    ): "dépense du jour de l'assistant : un compteur sans contenu, effacé au départ et avec le compte ; la"
+    " section `assistant_usage` (I11b) l'exportera",
+    (
+        "ia_reservation",
+        "person_id",
+    ): "réservation d'un appel de l'assistant : un montant sans contenu, détachée de la personne au départ et"
+    " avec le compte",
+    (
+        "ia_appel",
+        "person_id",
+    ): "trace d'un appel de l'assistant : des identifiants et des nombres sans contenu, détachée au départ et"
+    " avec le compte ; la section `assistant_usage` (I11b) l'exportera",
+    (
+        "ia_cache_resultat",
+        "person_id",
+    ): "lecture de l'assistant gardée 10 minutes ou 30 jours (une copie de ce que la personne a déjà dans ses"
+    " recettes), effacée au départ et avec le compte ; sa place dans l'export se décide en I11b",
+    (
+        "ia_reglage_modele",
+        "modifie_par",
+    ): "qui a changé en dernier le réglage de modèle du foyer : un réglage du foyer, pas de la personne ; mis"
+    " à null avec le compte",
+    (
+        "ia_reglage_journal",
+        "person_id",
+    ): "qui a changé le réglage de modèle du foyer, et quand : le journal du foyer, mis à null avec le"
+    " compte ; sa place dans l'export se décide en I11b",
+    (
+        "ia_fil",
+        "person_id",
+    ): "fil de conversation avec l'assistant, effacé avec le profil ; la section `assistant_fils` (I11b)"
+    " l'exportera",
+    ("ia_tour", "person_id"): "tour d'un fil de l'assistant, effacé avec son fil ; exporté avec lui (I11b)",
+    (
+        "ia_bloc",
+        "person_id",
+    ): "proposition d'un fil de l'assistant, effacée avec son fil ; exportée avec lui (I11b)",
+    (
         "push_setting",
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
@@ -219,6 +261,16 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): "préférence de la voix, liée au compte Auth et non au profil : elle survit au départ, effacée avec le"
     " compte",
+    (
+        "person_food_preference",
+        "person_id",
+    ): "goûts de « Ce que je mange », liés au compte Auth : ils survivent au départ, effacés avec le compte,"
+    " lus par l'export du foyer (section `reglages`)",
+    (
+        "person_allergy",
+        "person_id",
+    ): "allergies et leur accord, liés au compte Auth : ils survivent au départ, effacés avec le compte ou au"
+    " retrait de l'accord, lus par l'export du foyer (section `reglages`)",
     ("push_subscription", "person_id"): ACCES,
     (
         "security_event",
@@ -251,6 +303,15 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "portion_gesture",
         "person_id",
     ): "geste annulable 30 s et purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
+    (
+        "product_finish",
+        "person_id",
+    ): "« Fini » annulable 30 s, purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
+    (
+        "meal_line_stock",
+        "person_id",
+    ): "ce qu'une ligne de repas a pris au stock, rendu à l'annulation et purgé à 8 jours : la ligne est dans"
+    " `meal_extra` ; effacé avec le profil",
 }
 
 
@@ -575,7 +636,21 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     ).fetchone()
     assert saisie is not None
     assert [(r["id"], r["kind"], r["lines"]) for r in sections["meal_entry"]] == [
-        (str(saisie[0]), "addition", [{"extra_id": str(saisie[1]), "estimated": True}])
+        (
+            str(saisie[0]),
+            "addition",
+            [
+                {
+                    "extra_id": str(saisie[1]),
+                    "estimated": True,
+                    "version": 1,
+                    "amount": None,
+                    "unit": None,
+                    "unit_g": None,
+                    "portion_id": None,
+                }
+            ],
+        )
     ]
     assert [(r["name"], r["items"]) for r in sections["habit"]] == [
         (

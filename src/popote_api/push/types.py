@@ -26,6 +26,9 @@ class TypeDePush(StrEnum):
     ESSAI = "test"
     FOYER_ARRIVEE = "household_member_joined"
     RELANCE_DES_JOURNEES = "day_reminder"
+    A_SORTIR = "fridge_take_out"
+    DERNIER_JOUR = "fridge_last_day"
+    SEMAINE_VIDE = "week_empty"
     SIGNALEMENT_REPARE = "report_fixed"
     SIGNALEMENT_REPONDU = "report_answered"
     # La file SQL de la cuisine écrit ces valeurs et ces durées de vie (migration 0395).
@@ -130,6 +133,44 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         une_par_jour=True,
         sujet_des_envois="week",
         condition="relance_des_journees",
+    ),
+    # Mises en file par la base à l'heure pile de Paris (0461), une par jour et par appareil ; jamais
+    # reportées au lendemain : le moment est passé.
+    TypeDePush.A_SORTIR: DefinitionDePush(
+        type=TypeDePush.A_SORTIR,
+        texte="{prenom}, le {plat} dort au congélateur. Réveille-le ce soir pour demain !",
+        chemin="/frigo?arrivee=sortir",
+        ttl_s=3 * 3600,
+        urgence="normal",
+        monde=Monde.FRIGO,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="fridge",
+        condition="rappel_a_sortir",
+    ),
+    TypeDePush.DERNIER_JOUR: DefinitionDePush(
+        type=TypeDePush.DERNIER_JOUR,
+        texte="{plat} fête son dernier jour au frigo. Un dernier repas, {prenom} ?",
+        chemin="/frigo",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.FRIGO,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="fridge",
+        condition="rappel_du_dernier_jour",
+    ),
+    TypeDePush.SEMAINE_VIDE: DefinitionDePush(
+        type=TypeDePush.SEMAINE_VIDE,
+        texte="{prenom}, ta semaine est encore blanche. Il reste des parts à placer !",
+        chemin="/semaine",
+        ttl_s=4 * 3600,
+        urgence="normal",
+        monde=Monde.SEMAINE,
+        aux_heures_calmes="abandonner",
+        une_par_jour=True,
+        sujet_des_envois="week",
+        condition="rappel_de_la_semaine_vide",
     ),
     # Mises en file par le propriétaire (`owner_passe`, 0306) pour l'auteur du signalement.
     TypeDePush.SIGNALEMENT_REPARE: DefinitionDePush(

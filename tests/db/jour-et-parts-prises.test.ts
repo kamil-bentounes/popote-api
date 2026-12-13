@@ -360,7 +360,7 @@ describe('les droits', () => {
                            ('public.lit_les_parts_prises(uuid[])'),
                            ('private.jours_a_renseigner(uuid, timestamptz)'),
                            ('private.prend_la_part_des_autres(uuid, uuid, uuid, timestamptz)'),
-                           ('private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)')) as f (nom)
+                           ('private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)')) as f (nom)
         where r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')
           and has_function_privilege(r.rolname, f.nom, 'execute')
         order by f.nom, r.rolname`)

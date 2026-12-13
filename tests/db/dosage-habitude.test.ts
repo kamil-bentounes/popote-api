@@ -85,12 +85,19 @@ async function commeLeClient<T>(appelant: { userId: string }, corps: () => Promi
 
 type Dosage = Record<string, unknown> & { status: string }
 
+/** X1 remplacée le temps d'une transaction : son verdict réel (0323) a ses propres tests, `ia-disponibilite`. */
+const remplaceLaDisponibilite = (corps: string) => `
+  create or replace function private.disponibilite_de_popote(p_household uuid, p_now timestamptz)
+  returns table (available boolean, back_at timestamptz)
+  language sql stable set search_path = public, pg_temp as $$ ${corps} $$`
+
+/** Le dosage lu comme le client ; Popote disponible, sauf un `avant` qui en dit autrement. */
 const dosage = (appelant: { userId: string }, habitude: string, options: { jour?: string | null; avant?: string } = {}) =>
   commeLeClient(appelant, async () => {
     const { rows } = await proprietaire.query('select public.dosage_d_une_habitude($1, $2) as r',
       [habitude, options.jour === undefined ? AUJOURDHUI : options.jour])
     return rows[0].r as Dosage
-  }, false, options.avant)
+  }, false, options.avant ?? remplaceLaDisponibilite('select true, null::timestamptz'))
 
 async function objectifs(membre: Actor, kcal: number, proteines: number) {
   expect((await db.from('nutrition_target').insert({
@@ -111,11 +118,6 @@ async function mange(membre: Actor, kcal: number, proteines: number, day = AUJOU
     protein_g: proteines, fiber_g: 1, carb_g: 1, fat_g: 1, planifie: false,
   })).error).toBeNull()
 }
-
-const remplaceLaDisponibilite = (corps: string) => `
-  create or replace function private.disponibilite_de_popote(p_household uuid, p_now timestamptz)
-  returns table (available boolean, back_at timestamptz)
-  language sql stable set search_path = public, pg_temp as $$ ${corps} $$`
 
 describe('le dosage d’une habitude', () => {
   it('rend les lignes avec les valeurs de l’aliment, et la journée de la personne', async () => {

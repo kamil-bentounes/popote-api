@@ -173,8 +173,10 @@ conservation des données n'est pas établie (N9).
 - Avis des personnes concernées : les deux membres du foyer sont les deux utilisateurs ; chacun consent chez sa banque (DSP2) et **dans Popote** (« D'accord » enregistré) ; pour le joint, une seule personne passe l'authentification forte : l'accord de l'autre co-titulaire est celui enregistré dans Popote.
 - **Décision sur le classement par un modèle (C6b, question Q1) :** envoyer des libellés nettoyés, sans montant, au
   fournisseur du modèle (inférence hors UE, clauses types).
-  - [ ] oui, le propriétaire l'accepte par écrit
-  - [x] non (valeur par défaut) : C6b reste fermé, « À toi de dire » pour ce que les règles ne reconnaissent pas
+  - [x] oui, le propriétaire l'accepte par écrit (12/12/2026) : C6b est livré derrière l'interrupteur
+    `POPOTE_BUDGET_CLASSEMENT_PAR_MODELE`, fermé par défaut ; il s'ouvre une fois le classeur du plan IA branché
+    et l'analyse du transfert (§ 2.2, « Transferts hors UE ») écrite
+  - [ ] non : C6b reste fermé, « À toi de dire » pour ce que les règles ne reconnaissent pas
 - **Décision du responsable :** `à remplir` (accepté / accepté avec plan d'action / refusé), `nom : à remplir`,
   `date : à remplir`. Tant que cette ligne n'est pas remplie, aucune donnée bancaire réelle n'entre dans l'essai.
 - Consultation préalable de la CNIL (art. 36) : non, le risque résiduel n'est pas élevé.

@@ -25,7 +25,10 @@ from popote_api.api import (
 )
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
+from popote_api.ia import maillons
+from popote_api.ia.assistant import build_assistant
 from popote_api.ia.llm_config import load_llm_config
+from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -71,6 +74,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     mails = cree_envoi_mail(settings)
     plan_worker = PlanWorker(base)
     client_push = nouveau_client()
+    catalogue = load_catalogue()
+    assistant = build_assistant(settings.ai, llm_config, catalogue)
 
     @asynccontextmanager
     async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
@@ -101,6 +106,11 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
                 "POPOTE_PUBLIC_BASE_URL n'est pas l'une des origines du front de l'environnement : "
                 "les liens d'invitation seront refusés à l'envoi."
             )
+        if not settings.sync_token_keys:
+            avertissements.warning(
+                "POPOTE_SYNC_TOKEN_KEY absente : la cuisine ne signe aucun jeton de synchro, et tout geste "
+                "hors ligne est refusé (422)."
+            )
         if not settings.secrets_internes:
             avertissements.warning(
                 "POPOTE_INTERNAL_SECRET absente : toute route /internal/* répond 404 (fermée par défaut)."
@@ -111,10 +121,19 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             avertissements.warning(
                 "Clé de modèle absente, palier écarté : %s.", ", ".join(settings.ai.absent_tiers)
             )
+        publication = None
         try:
             await base.ouvre()  # sans attendre de connexion : le démarrage ne dépend pas de la base
+            if assistant is not None and settings.database_url is not None:
+                # Les limites des maillons ne se comptent en base qu'une fois le miroir publié.
+                publication = asyncio.create_task(maillons.publish_at_startup(base, llm_config))
             yield
         finally:
+            if publication is not None:
+                publication.cancel()
+                await asyncio.wait([publication])
+            if assistant is not None:
+                await assistant.aclose()
             await retour_banque.laisse_finir_les_echanges()
             await plan_worker.close()
             await client_push.aclose()
@@ -135,6 +154,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     )
     app.state.settings = settings
     app.state.llm_config = llm_config
+    app.state.catalogue = catalogue
+    app.state.assistant = assistant  # `None` sans clé de modèle ; les tests y posent un modèle simulé
     app.state.base = base
     app.state.empreintes = empreintes
     app.state.debit = Debit(horloge)
@@ -148,9 +169,15 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
+    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
+    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
+    # lecteur simulé.
+    app.state.menu_filter_reader = None
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
+    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
+    app.state.classeur_des_libelles = None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()

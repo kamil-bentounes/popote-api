@@ -24,6 +24,12 @@
 11. Les signalements de bug ne vont jamais au modèle (I-A8) : aucun fichier de `ia/` ne nomme `bug_report`.
 12. Le nom du foyer n'entre dans aucun mail : ni les modules qui les composent ni les gabarits d'Auth ne le
    citent, et aucun message n'a de champ qui le porte (E-A4).
+13. Le pool des points de contrôle (`Base.graphe()`, sans identité) n'est pris que par `ia/memoire.py` ;
+    l'élagage (`aprune`) ne part que de l'ouverture d'un tour qui suit un tour complet, jamais d'un
+    `finally` ni d'un `except`.
+13. Les outils de l'assistant (`ia/outils/`) n'agissent que sous la session de la personne : ils ne nomment ni
+    `service`, ni `connexion`, ni `graphe`, et leur seul SQL est l'appel d'une lecture `public.ia_lit_…`,
+    dont la projection est imposée par la base (plan 0.5 IA, X3).
 """
 
 import ast
@@ -43,6 +49,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/departs.py",
     # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
     "security/lectures.py",
+    # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
+    "security/classement_modele.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
@@ -67,10 +75,47 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Réserver et régler le quota de l'assistant : des fonctions réservées à `popote_api`, qui ne
+    # rendent aucune donnée d'un membre (I4a).
+    "ia/quota.py",
+    # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
+    "ia/trace.py",
+    # Lever une alerte de l'assistant, surveiller le solde et le coût : des types, des noms de maillon et de
+    # tâche, aucune donnée d'un membre (I17g).
+    "ia/alertes.py",
+    # Publier les chaînes, réserver, régler et recaler un maillon : des noms de maillon et des nombres, aucune
+    # donnée d'un membre (I4c).
+    "ia/maillons.py",
+    # Lire, garder et valider une lecture du cache de résultats : la fonction vérifie que la personne est du
+    # foyer, la ligne ne sort que pour ce foyer (I17c).
+    "ia/cache.py",
+    # Le routeur lit le réglage du foyer : la fonction vérifie que la personne est du foyer et ne rend qu'un
+    # préréglage et des noms de maillon (I17d).
+    "ia/reglage.py",
+    # Créer le fil, ouvrir, tenir et fermer un tour : les fonctions d'état sont réservées à `popote_api` et
+    # prouvent que le fil est à la personne et au foyer de la session ; seuls le jeton, la génération, le
+    # message d'un tour interrompu et la réponse gardée en sortent, pour cette personne (I7a).
+    "ia/fil.py",
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",
+    # Un geste hors ligne prend l'heure de l'appui, qu'aucun rôle de personne ne peut donner : la fonction
+    # est réservée à `popote_api`, et la personne qu'on lui passe est celle de la session (S10b).
+    "api/kitchen.py",
+    # Les objectifs des membres ne vont qu'au calcul du dressage : leur lecture est réservée à `popote_api`
+    # (A22), dans une connexion courte ouverte pendant la transaction de la personne, qui ne l'attend pas.
+    "api/dressing.py",
+    # Ranger est réservé à `popote_api` (C7) : la personne vient de la session, les barquettes et les retraits
+    # du placard sont recalculés ici ; l'écriture, toute ou rien, a sa propre transaction et sa clé de rejeu.
+    "api/rangement.py",
+    # Arrêter la session débite le placard comme ranger (S12a2) : réservé à `popote_api`, la personne vient de
+    # la session, les recettes à débiter et leurs retraits sont recalculés ici et revérifiés sous verrou.
+    "api/kitchen_stop.py",
 }
+
+# Le pool des points de contrôle n'emprunte aucune identité : seule la mémoire de l'assistant le prend.
+MEMOIRE = "ia/memoire.py"
+FIL = "ia/fil.py"
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
 CHANGEMENT_DE_ROLE = re.compile(
@@ -180,6 +225,62 @@ def test_le_controle_attrape_un_appel_a_connexion() -> None:
     assert appels_a_connexion("async def f(base):\n    async with base.connexion() as c:\n        pass") == 1
     assert appels_a_connexion("async def f(base):\n    async with base.service() as c:\n        pass") == 0
     assert appels_a_connexion("async def f(base):\n    async with base.personne(p) as c:\n        pass") == 0
+
+
+def test_seule_la_memoire_prend_le_pool_du_graphe() -> None:
+    appelants = {
+        str(chemin.relative_to(SRC))
+        for chemin in fichiers_source()
+        if appels_a_la_methode(chemin.read_text(), "graphe")
+    }
+    assert appelants == {MEMOIRE}  # et pas un autre : le contrôle ne passe pas à vide
+
+
+def appels_par_fonction(source: str, methode: str) -> set[str]:
+    """Les fonctions qui appellent `.methode(…)` ; `finally` ou `except` si l'appel est dans l'un d'eux."""
+    appelants = set()
+    for fonction in ast.walk(ast.parse(source)):
+        if not isinstance(fonction, ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        for essai in ast.walk(fonction):
+            if isinstance(essai, ast.Try | ast.TryStar):
+                secours = [
+                    *essai.finalbody,
+                    *(n for gestionnaire in essai.handlers for n in gestionnaire.body),
+                ]
+                if any(appels_a_la_methode(ast.unparse(noeud), methode) for noeud in secours):
+                    appelants.add("finally ou except")
+        if any(
+            isinstance(noeud, ast.Call)
+            and isinstance(noeud.func, ast.Attribute)
+            and noeud.func.attr == methode
+            for noeud in ast.walk(fonction)
+        ):
+            appelants.add(fonction.name)
+    return appelants
+
+
+def appelants_dans_le_code(methode: str) -> set[tuple[str, str]]:
+    return {
+        (str(chemin.relative_to(SRC)), fonction)
+        for chemin in fichiers_source()
+        for fonction in appels_par_fonction(chemin.read_text(), methode)
+    }
+
+
+def test_l_elagage_ne_part_que_de_l_ouverture_qui_suit_un_tour_complet() -> None:
+    """`aprune` garde le dernier point : appelé ailleurs que sous le bail d'un tour qui suit un tour complet,
+    il effacerait le point dont la génération suivante repart (plan 0.5 IA, I7a)."""
+    assert appelants_dans_le_code("aprune") == {(MEMOIRE, "prune")}
+    assert appelants_dans_le_code("prune") == {(FIL, "_prepare_the_generation")}
+
+
+def test_le_controle_attrape_un_elagage_dans_un_finally_ou_un_except() -> None:
+    dans_un_finally = "async def f(m):\n    try:\n        pass\n    finally:\n        await m.prune(g)\n"
+    dans_un_except = "async def f(m):\n    try:\n        pass\n    except E:\n        await m.prune(g)\n"
+    assert "finally ou except" in appels_par_fonction(dans_un_finally, "prune")
+    assert "finally ou except" in appels_par_fonction(dans_un_except, "prune")
+    assert appels_par_fonction("async def f(m):\n    await m.prune(g)\n", "prune") == {"f"}
 
 
 FABRIQUE_DES_ENVELOPPES = "infra/mails_textes.py"
@@ -998,6 +1099,84 @@ def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
         "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
     )
     assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
+
+
+# ── Les outils de l'assistant (plan 0.5 IA, I6 et X3) ───────────────────────
+
+OUTILS = SRC / "ia" / "outils"
+ACCES_INTERDITS_AUX_OUTILS = frozenset({"service", "connexion", "graphe"})
+DEBUT_DE_SQL = re.compile(r"(?is)^\s*(select|insert|update|delete|with|merge|call|do)\b")
+LECTURE_DE_L_ASSISTANT = re.compile(r"^select public\.ia_lit_[a-z_]+\((?:%s(?:, %s)*)?\) as result$")
+
+
+def acces_interdits_a_un_outil(source: str) -> list[str]:
+    """Nommer la méthode suffit : la passer à un autre code contournerait la session de la personne."""
+    return [
+        noeud.attr
+        for noeud in ast.walk(ast.parse(source))
+        if isinstance(noeud, ast.Attribute) and noeud.attr in ACCES_INTERDITS_AUX_OUTILS
+    ]
+
+
+def sql_hors_des_lectures(source: str) -> list[str]:
+    return [
+        texte
+        for texte in chaines(ast.parse(source))
+        if DEBUT_DE_SQL.match(texte) and not LECTURE_DE_L_ASSISTANT.match(texte)
+    ]
+
+
+def sources_des_outils() -> dict[str, str]:
+    return {chemin.name: chemin.read_text() for chemin in sorted(OUTILS.glob("*.py"))}
+
+
+def test_un_outil_n_agit_que_sous_la_session_de_la_personne() -> None:
+    sources = sources_des_outils()
+
+    assert {"lecture.py", "registre.py"} <= sources.keys()  # le contrôle ne passe pas à vide
+    assert {
+        nom: fautes for nom, source in sources.items() if (fautes := acces_interdits_a_un_outil(source))
+    } == {}
+
+
+def test_le_controle_attrape_un_outil_qui_contourne_la_session() -> None:
+    assert acces_interdits_a_un_outil("async def f(base):\n    async with base.service() as c:\n        pass")
+    assert acces_interdits_a_un_outil("def f(base):\n    return base.connexion")
+    assert acces_interdits_a_un_outil("def f(base):\n    return g(base.graphe)")
+    assert not acces_interdits_a_un_outil(
+        "async def f(base, p):\n    async with base.personne(p) as c:\n        pass"
+    )
+
+
+def test_le_seul_sql_d_un_outil_est_une_lecture_de_l_assistant() -> None:
+    sources = sources_des_outils()
+
+    assert any(LECTURE_DE_L_ASSISTANT.match(texte) for texte in chaines(ast.parse(sources["lecture.py"])))
+    assert {nom: fautes for nom, source in sources.items() if (fautes := sql_hors_des_lectures(source))} == {}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * from public.meal_slot where user_profile_id = %s",
+        "select public.ia_lit_ma_journee(%s) as result; delete from public.portion",
+        "select private.ia_jour_lisible(%s) as result",
+        "  with x as (select 1) select * from x",
+        "update public.portion set state = 'mange'",
+        "SELECT public.ia_lit_le_frigo(%s) as result",
+    ],
+)
+def test_le_controle_attrape_un_sql_libre_dans_un_outil(sql: str) -> None:
+    assert sql_hors_des_lectures(f"QUERY = {sql!r}") == [sql]
+
+
+def test_le_controle_laisse_passer_une_lecture_et_le_texte_courant() -> None:
+    source = (
+        'A = "select public.ia_lit_les_courses() as result"\n'
+        'B = "select public.ia_lit_la_semaine(%s, %s) as result"\n'
+        'C = "Sélectionne un écran parmi ceux du catalogue."\n'
+    )
+    assert sql_hors_des_lectures(source) == []
 
 
 # ── 11. Les signalements ne vont jamais au modèle (plan Foyer et réglages, I-A8) ──

@@ -111,10 +111,18 @@ describe('RGPD', () => {
       meal_entry: 'meal_entries',
       // Les gestes de la fiche d'un plat (0283)
       portion_gesture: 'portion_gestures',
+      // Les « Fini » de la feuille d'un produit (0453)
+      product_finish: 'product_finishes',
+      // Ce que les lignes de repas ont pris au stock (0454)
+      meal_line_stock: 'meal_line_stocks',
       // Les habitudes (0241)
       habit: 'habits',
       // La liste du foyer (0370) ; remplacements et « Je les ai » suivent la session sous leurs propres clés.
       shopping_line: 'shopping_lines',
+      // Ce que les sessions apprennent des durées (0398)
+      cook_duration_sample: 'cook_duration_samples', household_step_duration: 'household_step_durations',
+      // Les rallonges d'une cuisson et les réponses du foyer à leur proposition (0404)
+      cook_extension: 'cook_extensions', cook_extension_decision: 'cook_extension_decisions',
     }
 
     const oubliees = (tables as { table_name: string }[])
@@ -125,6 +133,18 @@ describe('RGPD', () => {
       // Liens d'invitation (0142) : une empreinte de jeton et des dates, aucun contenu de la personne ; ils
       // n'ont aucun droit et ne se lisent que par fonction. Leur place dans l'export se décide en 0.5.
       .filter(t => t !== 'invite_link')
+      // Le quota de l'assistant (0310) : des montants sans contenu, que la section `assistant_usage` de
+      // `GET /me/export`, servie par l'API, exportera (plan 0.5 IA, I11b) ; `export_my_data` ne les porte pas.
+      .filter(t => !['ia_quota', 'ia_reservation'].includes(t))
+      // Le cache de résultats (0314) : une copie de lectures que la personne a déjà, validées, dans ses recettes ;
+      // il vit 10 minutes ou 30 jours et l'effacement l'emporte. Sa place dans l'export se décide en I11b.
+      .filter(t => t !== 'ia_cache_resultat')
+      // Le réglage de modèle (0315) : un préréglage, des noms de modèle et le journal de qui les a changés ;
+      // il ne se lit que par l'API, et sa section d'export se décide avec `assistant_usage` (I11b).
+      .filter(t => !['ia_reglage_modele', 'ia_reglage_journal'].includes(t))
+      // Les fils de l'assistant (0317) : la section `assistant_fils` de `GET /me/export`, servie par l'API, les
+      // exportera avec leurs tours et leurs blocs (plan 0.5 IA, I11b).
+      .filter(t => t !== 'ia_fil')
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])
@@ -186,7 +206,8 @@ describe('RGPD', () => {
       expect(error).toBeNull()
       expect(data.meal_entries).toEqual([expect.objectContaining({
         id: sienne, day: '2026-11-20', meal: 'dejeuner', kind: 'addition', version: 1, cancelled_at: null,
-        lines: [{ extra_id: extra!.id, estimated: true }],
+        lines: [{ extra_id: extra!.id, estimated: true, version: 1, amount: null, unit: null, unit_g: null,
+          portion_id: null }],
       })])
     } finally {
       await pg.query('delete from public.meal_entry where id in ($1, $2)', [sienne, autre])
