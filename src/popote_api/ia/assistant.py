@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Protocol, runtime_checkable
 
+from popote_api.ia import mode_reduit
 from popote_api.ia.adaptateurs.base import ModelClient
 from popote_api.ia.adaptateurs.cloudflare import cloudflare_client
 from popote_api.ia.adaptateurs.gemini import gemini_clients
@@ -43,7 +44,12 @@ class Assistant:
             catalogue=self.catalogue,
             read_context=partial(read_household_context, base),
             branches={
-                "repondre": build_answer_branch(router=router, registry=self.registry, base=base),
+                "repondre": build_answer_branch(
+                    router=router,
+                    registry=self.registry,
+                    base=base,
+                    read_reduced=partial(mode_reduit.read, base, self.config),
+                ),
                 "naviguer": navigation_branch(build_navigate_graph(router, self.catalogue)),
             },
             checkpointer=memory.saver,
