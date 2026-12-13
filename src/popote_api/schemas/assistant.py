@@ -1,7 +1,8 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
 (I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), la dictée et la voix
-(socle 0.6, J1 et J2). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout ce qui est dit d'un fournisseur vient de
+`llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
@@ -16,6 +17,7 @@ from popote_api.formats import Montant
 from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.repas import MealEntryNoted
 
@@ -349,3 +351,18 @@ class DictationResting(ProblemDetails, Sortie):
     back_at: datetime | None = Field(
         None, description="Pour `popote_au_repos` seulement : quand Popote revient."
     )
+
+
+class LabelReading(Sortie):
+    """Ce que l'étiquette dit, à la forme de `POST /foods` (sans `id` ni `source`, que le client pose) : rien
+    n'est appris avant que la personne relise et envoie. Une valeur que l'étiquette ne donne pas, ou pas
+    lisiblement, est nulle : la personne la dit."""
+
+    name: str | None = Field(description="Le produit tel qu'imprimé, gardé comme une donnée.")
+    basis: Base = Field(
+        description="La colonne lue : pour 100 g, ou pour une portion de `portion_g` grammes."
+    )
+    portion_g: float | None = Field(description="Le poids d'une portion, en grammes, s'il est imprimé.")
+    unit: str | None = Field(description="Ce qui pèse `portion_g` (`pot`, `barre`) ; jamais sans lui.")
+    kcal: float | None = Field(description="Dans la colonne `basis`, au dixième.")
+    protein_g: float | None = Field(description="Dans la colonne `basis`, au dixième.")

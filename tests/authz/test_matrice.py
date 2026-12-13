@@ -2816,6 +2816,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _fil_introuvable,
         lambda monde: {"thread_id": str(monde.fil), "turn_id": str(uuid4())},
     ),
+    ("POST", "/api/v1/assistant/etiquettes"): Cas(
+        lambda _: "/api/v1/assistant/etiquettes", _assistant_indisponible, _assistant_indisponible
+    ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
     ),

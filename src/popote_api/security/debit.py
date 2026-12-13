@@ -70,6 +70,8 @@ TOURS = Politique("turns", 8, 60)
 DICTEES = Politique("dictations", 8, 60)
 # Une voix appelle la synthèse phrase par phrase : sa limite à elle aussi.
 VOIX = Politique("voices", 8, 60)
+# Une lecture d'étiquette envoie ses photos à un modèle de vision : sa limite à elle aussi.
+ETIQUETTES = Politique("labels", 8, 60)
 # Par adresse : plus large, car plusieurs personnes (et leurs téléphones, qui relisent toutes les 3 s)
 # peuvent partager une adresse.
 LECTURE_PAR_ADRESSE = Politique("read", 600, 60)
@@ -263,6 +265,11 @@ async def limite_des_dictees(request: Request, personne: str) -> None:
 async def limite_des_voix(request: Request, personne: str) -> None:
     """La limite des voix, après celle des écritures."""
     _limite_de_l_assistant(request, personne, VOIX)
+
+
+async def limite_des_etiquettes(request: Request, personne: str) -> None:
+    """La limite des lectures d'étiquette, après celle des écritures."""
+    _limite_de_l_assistant(request, personne, ETIQUETTES)
 
 
 def _limite_de_l_assistant(request: Request, personne: str, politique: Politique) -> None:
