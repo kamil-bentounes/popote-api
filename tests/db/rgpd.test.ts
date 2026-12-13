@@ -150,6 +150,9 @@ describe('RGPD', () => {
       // Les faits de l'assistant (0324) : la section `assistant_faits` de `GET /me/export`, servie par l'API, exporte
       // ceux de la personne (0325) ; ceux du foyer sont des données du foyer, que cet export ne porte pas.
       .filter(t => t !== 'ia_fait')
+      // Le plafond de la voix (0351) : un compte de réponses dites par foyer et par jour, sans contenu, effacé dès
+      // le jour suivant. Hors de l'export, comme le quota de l'assistant.
+      .filter(t => t !== 'ia_voix_du_jour')
       .filter(t => !cles.has(attendu[t] ?? t))
 
     expect(oubliees, 'tables de foyer absentes de l’export').toEqual([])
