@@ -684,6 +684,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_limite()": {"authenticated"},
     "private.ia_etat_de_popote(uuid, timestamptz)": set(),
     "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
+    # Le plafond de la voix (0351, J2) : la route de la voix compte une réponse dite, par `base.connexion()`.
+    "private.ia_dit_une_reponse(uuid)": {"popote_api"},
     # La mémoire longue (0324, I11a) : un fait ne s'écrit que par la validation d'un bloc (`security definer`,
     # I13b) ; l'API le corrige et le supprime avec la personne et le foyer de la session ; la revue, à
     # personne.
