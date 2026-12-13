@@ -44,6 +44,7 @@ TABLES = [
     "private.push_registre_sql",
     # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
     "public.meal_entry_portion",
+    "public.goal_change",
 ]
 
 I7 = ", integer" * 7
@@ -347,6 +348,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_etiquettes_perso(uuid, uuid, bigint)": set(),
     "public.budget_corrige_une_operation_perso(uuid, text, uuid, boolean, integer)": {"authenticated"},
     "public.budget_mon_compte(uuid, date)": {"authenticated"},
+    "private.budget_theme_de_pastille(text)": set(),
+    "private.budget_code_d_enseigne(text)": set(),
+    "private.budget_classe_pour_le_foyer(uuid, text, bigint)": set(),
+    "private.budget_classe_pour_soi(uuid, uuid, text, bigint)": set(),
+    "public.budget_propose_une_charge_perso(uuid, uuid)": {"authenticated"},
+    "public.budget_valide_une_suggestion(uuid, text, bigint, text, smallint, smallint)": {"authenticated"},
+    "public.budget_ecarte_une_suggestion(uuid)": {"authenticated"},
+    "public.budget_repond_pour_le_foyer(uuid, text)": {"authenticated"},
+    "public.budget_note_une_avance(uuid, uuid, date, jsonb, text, uuid)": {"authenticated"},
     "private.budget_virement_du_montant(uuid, date, bigint)": set(),
     "private.budget_virement_vise(uuid, date, bigint)": set(),
     "private.budget_compte_un_credit(uuid, bigint, date)": set(),
@@ -356,6 +366,13 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_virement_lu(uuid, uuid, uuid, timestamptz)": set(),
     "public.budget_annonce_le_virement(uuid, integer)": {"authenticated"},
     "public.budget_retire_l_annonce(uuid, integer)": {"authenticated"},
+    "private.budget_marque_annonce(uuid, text)": set(),
+    "private.budget_rend_au_classement(uuid, uuid, uuid[])": set(),
+    "private.budget_mois_du_virement_perso(date)": set(),
+    "private.budget_rapprochement_par_libelle()": set(),
+    "private.budget_rapproche_un_virement_perso(uuid, uuid, uuid[])": set(),
+    "public.budget_attend_le_credit(text, date)": {"authenticated"},
+    "public.budget_repond_au_lien(uuid, text)": {"authenticated"},
     "public.budget_rappelle_le_virement(uuid)": {"authenticated"},
     "public.budget_demarre()": {"authenticated"},
     "public.budget_pose_une_place(uuid, text)": {"authenticated"},
@@ -380,6 +397,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_regle_une_avance(uuid, boolean, integer)": {"authenticated"},
     "private.budget_reconnait_un_double_paiement(uuid, uuid[])": set(),
     "public.budget_tranche_un_double_paiement(uuid, text, integer)": {"authenticated"},
+    "private.budget_le_joint(uuid, timestamp with time zone)": set(),
+    "private.budget_point_du(uuid, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_reste(uuid, date, timestamp with time zone)": set(),
+    "private.budget_ouvre_le_point(uuid, date, timestamp with time zone)": set(),
+    "private.budget_parts_du_manque(public.budget_month, bigint, uuid)": set(),
+    "public.budget_lit_le_point(date)": {"authenticated"},
+    "private.budget_hausse_engagee(uuid)": set(),
+    "private.budget_leve_la_decision(uuid, uuid, timestamp with time zone)": set(),
+    "public.budget_decide_le_manque(date, text, integer)": {"authenticated"},
+    "public.budget_valide_le_point(date, integer)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
@@ -470,6 +497,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mes_preferences(uuid)": {"authenticated"},
     "public.regle_ma_preference(uuid, text, boolean)": {"authenticated"},
     "public.regle_la_preference_de_l_appareil(uuid, text, boolean)": {"authenticated"},
+    "private.tg_monte_la_version()": set(),
+    "private.tg_complement_change()": set(),
+    "private.appareils_du_foyer(uuid)": set(),
+    "private.verrouille_mon_foyer()": set(),
+    "private.cree_la_cuisine(uuid)": set(),
+    "public.ma_cuisine()": {"authenticated"},
+    "public.regle_un_appareil(text, boolean, integer, integer)": {"authenticated"},
+    "public.regle_le_complement(uuid, integer)": {"authenticated"},
+    "public.corrige_un_produit(uuid, jsonb, integer)": {"authenticated"},
+    "public.retire_un_produit(uuid, integer)": {"authenticated"},
     "private.allergies_du_foyer(uuid)": set(),
     "private.allergies_connues(uuid)": set(),
     # 0270 (Semaine et Frigo, MS1) : les jours d'une part et ses déclencheurs, sous leur propriétaire.
@@ -577,10 +614,36 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_garde_un_cuisinier()": set(),
     "private.cuisiner_statut_de_session(text, uuid)": set(),
     "private.cuisiner_derniere_activite(timestamp with time zone)": set(),
+    "private.cuisiner_demarre_les_minuteurs(uuid, timestamp with time zone, uuid)": set(),
+    "private.cuisiner_etapes_finies(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_cartes_en_cours(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_carte(cook_step_state)": set(),
+    "private.cuisiner_cuisine(uuid, integer, uuid, timestamp with time zone)": set(),
+    "private.cuisiner_rang_du_cuisinier(uuid, uuid, uuid)": set(),
+    "private.cuisiner_annule_le_fait(uuid, text, timestamp with time zone)": set(),
+    "private.cuisiner_fait(uuid, integer, text, uuid, timestamp with time zone)": set(),
     "private.cuisiner_libere_les_besoins(uuid)": set(),
     "private.cuisiner_besoins_couverts(uuid)": set(),
     "private.cuisiner_recalcule_l_etat(uuid)": set(),
     "private.cuisiner_menu_change(uuid)": set(),
+    "public.cuisiner_demande_un_plan(uuid, uuid, bigint)": {"authenticated"},
+    "public.cuisiner_prend_un_travail(uuid, integer)": {"popote_api"},
+    "public.cuisiner_renouvelle_le_bail(uuid, integer, integer)": {"popote_api"},
+    "public.cuisiner_abandonne_le_travail(uuid, integer, text)": {"popote_api"},
+    "private.cuisiner_statut_du_travail(text, uuid)": set(),
+    "public.cuisiner_lit_les_entrees(uuid, integer)": {"popote_api"},
+    "public.cuisiner_pose_le_plan(uuid, integer, jsonb)": {"popote_api"},
+    "private.cuisiner_reveille_les_travaux()": set(),
+    "private.cuisiner_purge_les_travaux()": set(),
+    "public.cuisiner_pose_l_equipage(uuid, integer, jsonb, jsonb)": {"authenticated"},
+    "private.cuisiner_equipage_lu(jsonb, jsonb)": set(),
+    "private.cuisiner_equipage_de(uuid)": set(),
+    "public.cuisiner_entrees_de_la_session(uuid)": {"authenticated"},
+    "public.cuisiner_lance_la_session(uuid, text, text)": {"authenticated"},
+    "public.cuisiner_cuisine(uuid, uuid)": {"authenticated"},
+    "public.cuisiner_annule_un_fait(uuid, uuid)": {"authenticated"},
+    "public.cuisiner_fait(uuid, uuid, uuid, text)": {"authenticated"},
+    "public.cuisiner_prend_une_etape(uuid, text, uuid, uuid)": {"authenticated"},
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
@@ -610,11 +673,29 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.nettoie_le_texte(text)": set(),
+    "public.cree_un_signalement(uuid, text, text, text, text[], uuid)": {"authenticated"},
+    "public.mes_signalements(integer, timestamptz, uuid)": {"authenticated"},
+    "public.un_signalement(uuid)": {"authenticated"},
     "private.morceau_d_aujourdhui(date, text)": set(),
     "private.ligne_de_repas(jsonb)": set(),
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
     "private.lignes_rendues(uuid, uuid, jsonb, text, text, uuid)": set(),
     "public.note_un_repas(uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    # Les objectifs datés (0301) : la personne règle et lit les siens par deux fonctions, rien d'autre.
+    "private.bornes_des_objectifs()": set(),
+    "private.jour_d_effet(timestamptz, boolean)": set(),
+    "private.objectif_de(uuid, date)": set(),
+    "public.mes_objectifs()": {"authenticated"},
+    "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
+    "private.objectif_en_vigueur(uuid, uuid, date)": set(),
+    "private.objectif_en_attente(uuid, uuid, date)": set(),
+    "private.journee_calculee(uuid, uuid, date)": set(),
+    "private.est_l_autre_membre(uuid)": set(),
+    "private.objectif_de_membre(uuid, date)": set(),
+    "private.journee_du_membre(uuid, date)": set(),
+    "public.objectifs_de_l_autre(uuid)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
@@ -658,6 +739,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
 }
+# Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
+TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
 # Les rôles qui ont `usage` sur `private` (0290) : une fonction `security invoker` des réglages appelle une
 # fonction de `private` avec les droits de son appelant, et le script du propriétaire passe par
 # `popote_internal`. L'usage n'ouvre rien seul : chaque fonction de `private` est listée ci-dessus.
@@ -703,6 +786,33 @@ def test_une_table_neuve_ne_donne_rien_a_public_et_force_la_rls_sans_politique(
         "select count(*) from pg_policy where polrelid = %s::regclass", (table,)
     ).fetchone()
     assert politiques == (0,)
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+@pytest.mark.parametrize("role", ROLES)
+def test_une_table_lue_par_le_foyer_ne_donne_que_la_lecture_a_authenticated(
+    table: str, role: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    for privilege in PRIVILEGES_DE_TABLE:
+        attendu = role == "authenticated" and privilege == "select"
+        assert (
+            vrai(admin, "select has_table_privilege(%s, %s::regclass, %s)", role, table, privilege) == attendu
+        ), f"{role} et {privilege} sur {table}"
+
+
+@pytest.mark.parametrize("table", TABLES_LUES_PAR_LE_FOYER)
+def test_une_table_lue_par_le_foyer_force_la_rls_et_ne_lit_que_le_foyer(
+    table: str, admin: psycopg.Connection[Ligne]
+) -> None:
+    assert vrai(
+        admin, "select relrowsecurity and relforcerowsecurity from pg_class where oid = %s::regclass", table
+    )
+    politiques = admin.execute(
+        "select polcmd, polroles::regrole[]::text[], pg_get_expr(polqual, polrelid) from pg_policy"
+        " where polrelid = %s::regclass",
+        (table,),
+    ).fetchall()
+    assert politiques == [("r", ["authenticated"], "(household_id = current_household())")]
 
 
 @pytest.mark.parametrize("fonction", sorted(EXECUTABLES_PAR))

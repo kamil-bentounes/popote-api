@@ -21,6 +21,7 @@
    workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
 10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
    (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
+11. Les signalements de bug ne vont jamais au modèle (I-A8) : aucun fichier de `ia/` ne nomme `bug_report`.
 """
 
 import ast
@@ -38,6 +39,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/suppressions.py",
     # La passe des départs : les fonctions de 0186 et 0187 sont réservées à `service_role` (F8b).
     "security/departs.py",
+    # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
+    "security/lectures.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
@@ -62,6 +65,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
+    # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
+    "infra/plan_worker.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -990,3 +996,32 @@ def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
         "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
     )
     assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
+
+
+# ── 11. Les signalements ne vont jamais au modèle (plan Foyer et réglages, I-A8) ──
+
+# Un texte de signalement est écrit par n'importe qui : lu par un modèle, il deviendrait une consigne. Le
+# pendant en base (aucune fonction `ia_*` ne cite la table) est dans `tests/integration/test_signalements.py`.
+NOMME_LES_SIGNALEMENTS = re.compile(r"bug_report", re.IGNORECASE)
+
+
+def nomment_les_signalements(sources: dict[str, str]) -> list[str]:
+    return sorted(nom for nom, source in sources.items() if NOMME_LES_SIGNALEMENTS.search(source))
+
+
+def test_aucun_fichier_de_l_ia_ne_nomme_les_signalements() -> None:
+    fichiers = [c for c in (SRC / "ia").rglob("*") if c.is_file() and "__pycache__" not in c.parts]
+    assert fichiers, "aucun fichier sous ia/ : le contrôle passerait à vide"
+    assert nomment_les_signalements({str(c.relative_to(SRC)): c.read_text() for c in fichiers}) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from popote_api.domain.bug_reports import lis",
+        'requete = "select text from public.bug_report"',
+        "table: public.BUG_REPORT_MESSAGE",
+    ],
+)
+def test_le_controle_attrape_un_fichier_qui_nomme_les_signalements(source: str) -> None:
+    assert nomment_les_signalements({"ia/x.py": source, "ia/y.py": "import json"}) == ["ia/x.py"]
