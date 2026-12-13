@@ -1,50 +1,64 @@
 ---
 id: compte-connexion
-titre: Se connecter, mot de passe, déconnexion
-ecrans: [/motdepasse]
+titre: Entrer sans mot de passe, le code, l’empreinte, déconnexion
+ecrans: [/entrer, /entrer/code, /entrer/cle, /compte]
 questions:
-  - J’ai oublié mon mot de passe, comment faire ?
-  - Comment changer mon mot de passe ?
-  - Comment me déconnecter ?
+  - Comment je me connecte ? Il n’y a pas de mot de passe ?
+  - Je n’ai pas reçu le code, que faire ?
+  - À quoi sert « Activer » l’empreinte ?
+  - Comment déconnecter un autre appareil ?
   - L’appli dit « Ta session a expiré », pourquoi ?
-  - À quoi sert « Première connexion » ?
+  - J’ai oublié mon mot de passe, comment faire ?
+# Les écrans sont ceux du front (dépôt popote-web), relus sur son commit dea8c6b ; `verifie_sur` est le commit de ce
+# dépôt du même jour (le script du manuel ne connaît que celui-ci).
 sources:
-  - src/pages/SignIn.tsx
-  - src/ui/porte/EcranDeConnexion.tsx
-  - src/ui/porte/modes.ts
-  - src/pages/Password.tsx
-  - src/pages/Settings.tsx
-  - src/pages/Profil.tsx
-  - src/App.tsx
-  - src/lib/supabase.ts
-  - src/lib/session-perdue.ts
-  - src/lib/lien.ts
-  - src/pages/Onboarding.tsx
-  - supabase/config.toml
-verifie_sur: e648dd8
+  - src/textes/entrer.ts
+  - src/textes/compte.ts
+  - src/textes/session.ts
+  - src/textes/settings.ts
+  - src/entrer/Porte.tsx
+  - src/entrer/PageCode.tsx
+  - src/entrer/PageCle.tsx
+  - src/entrer/Renvoi.tsx
+  - src/routes/entrer.cle.tsx
+  - src/routes/entrer.index.tsx
+  - src/compte/PageCompte.tsx
+  - src/compte/MesEmpreintes.tsx
+  - src/compte/usePreuveAuBesoin.tsx
+  - src/settings/SettingsTopics.tsx
+verifie_sur: 5d6a2db4
 ---
-## Se connecter
+## Entrer
 
-L’écran de connexion montre un frigo (ses aimants sont des exemples, rien de toi) et, sur une feuille, « Popote » et le formulaire. Sur grand écran, le frigo est à gauche. Deux liens en bas choisissent ce que tu fais ; celui du mode en cours devient « J’ai déjà un mot de passe ».
+Popote n’a pas de mot de passe. Sur l’écran d’entrée, écris « Ton e-mail », puis « Continuer » : « Pas de mot de passe. Je t’envoie un code. » Une adresse mal écrite : « Il manque quelque chose dans cette adresse. »
 
-- **Mot de passe** (le mode d’arrivée) : « Ton e-mail », « Mot de passe » (« Afficher » le montre en clair, « Cacher » le remasque), puis « Entrer ». Les portes du frigo s’ouvrent pendant l’envoi. Si ça échoue, elles se referment : « E-mail ou mot de passe incorrect. »
-- **« Première connexion »** : à utiliser quand ton compte n’a pas encore de mot de passe. « Recevoir le lien » envoie un lien par mail. Il sert une fois ; ouvre-le depuis le même appareil, puis choisis ton mot de passe.
-- **« Mot de passe oublié »** : « Réinitialiser mon mot de passe » envoie un lien de réinitialisation, valable une heure. L’appli répond « Si un compte existe pour … » : même message avec ou sans compte. Le lien mène droit à l’écran du nouveau mot de passe, qu’on ne peut pas passer.
+## Le code par mail
 
-Un lien de mail ouvert sans être connecté (le « C’est fait » d’un rappel, par exemple) te ramène sur la même page après la connexion, dans l’heure. Un lien trop vieux ou déjà utilisé affiche « Ce lien a expiré ou a déjà servi » : redemande-en un. Si tu redemandes trop vite : « Doucement : attends une minute avant de redemander un lien. »
+« Regarde tes mails » : un code à 6 chiffres part vers ton adresse. Il marche 10 minutes. Tape-le dans « Code à 6 chiffres » : « C’est le bon ! », et tu entres. Un code faux ou trop vieux : « Ce code ne marche pas (faux ou expiré). »
 
-## Choisir ou changer son mot de passe
+Rien reçu ? Regarde dans les indésirables, puis « Recevoir un nouveau code » (le bouton attend un peu : « Nouveau code dans … s »). Après trop de demandes : « Trop de demandes. Réessaie dans … », et l’écran du code affiche « Nouveau code possible dans … ». « Retour » ramène à l’adresse.
 
-Il faut **8 caractères au moins**. Pour le changer (« Réglages », en haut à gauche, ramène en arrière) : accueil de la cuisine, rond avec ton initiale (« Réglages »), la ligne « Changer mon mot de passe » (dans la carte du bas). Écris-le dans « Mot de passe », puis « Enregistrer ». Refus possibles : « C’est déjà ton mot de passe : choisis-en un autre. » ou « Ce mot de passe est trop facile à deviner : allonge-le, ou mélange lettres et chiffres. »
+## L’empreinte
 
-## Se déconnecter
+Après une entrée par code, sur un appareil qui n’a pas encore d’empreinte, Popote propose « La prochaine fois, ton doigt suffit ». « Activer » l’enregistre : ton empreinte, ton visage, ou le code de ton ordinateur. « Plus tard » passe. L’écran ne vient pas si ton navigateur ne sait pas le faire.
 
-« Me déconnecter » dans les réglages (ligne « Me déconnecter », dans la carte du bas), « Me déconnecter » en bas de ton profil (le rond de l’accueil de Popote ; une fois ton revenu posé), et « Ce n’est pas moi » sur un lien d’invitation. Ces déconnexions valent pour **cet appareil seulement**, les autres restent connectés. Seul « Se déconnecter » de l’écran « Il te faut une invitation » ferme tous les appareils. Sans réseau, elle peut échouer (« La déconnexion n’a pas abouti… »).
+Ensuite, l’écran d’entrée dit « Content de te revoir » : « Entrer avec mon empreinte », ou « Recevoir un code par mail ». Annulée ou refusée : « Pas grave. Réessaie, ou reçois un code. »
+
+## Mon compte
+
+Dans les réglages, la ligne « Mon compte » :
+
+- **« Mes appareils »** : les appareils connectés, « ici » pour celui que tu tiens. « Déconnecter » en ferme un ; « Déconnecter tous les autres » les ferme tous sauf celui-ci.
+- **« Mes empreintes »** : « Renommer », « Retirer », « En ajouter une » (dix au plus).
+- **« Me déconnecter »** : cet appareil seulement, retour à l’écran d’entrée.
+
+Toucher à une empreinte, télécharger tes données, quitter le foyer ou supprimer ton compte peut demander « Prouve que c’est toi » : ton empreinte, ou un code par mail.
 
 ## Quand la session expire
 
-Si l’appli ne te reconnaît plus, elle te ramène à l’écran de connexion avec « Ta session a expiré : reconnecte-toi. » Une coupure de réseau n’est pas une session expirée (« installation-hors-ligne »).
+L’écran d’entrée revient avec « Ta session a expiré. Reconnecte-toi pour continuer. » Une fois entré, tu retrouves la page où tu étais.
 
 ## Ce que l’appli ne fait pas
 
-Je n’ai pas trouvé de connexion par Google ou Apple, ni de moyen de changer l’adresse e-mail d’un compte.
+- Il n’y a plus de mot de passe : ni « mot de passe oublié », ni mot de passe à changer. Tu entres par un code reçu par mail ou par ton empreinte.
+- Je n’ai pas trouvé de connexion par Google ou Apple, ni de moyen de changer l’adresse e-mail d’un compte.

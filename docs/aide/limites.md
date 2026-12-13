@@ -11,9 +11,10 @@ questions:
 sources:
   - src/App.tsx
   - src/pages/Settings.tsx
-  - src/pages/SignIn.tsx
   - src/pages/Onboarding.tsx
-  - src/pages/Password.tsx
+# Les lignes du compte et de l’invitation suivent le nouveau front (popote-web dea8c6b) : textes/compte.ts et foyer.ts.
+  - src/textes/compte.ts
+  - src/textes/foyer.ts
   - src/lib/client-requetes.ts
   - src/lib/supabase.ts
   - src/lib/donnees/convives.ts
@@ -41,11 +42,11 @@ Chaque « je n’ai pas trouvé » vient d’une recherche dans les écrans, les
 
 - **Je n’ai pas trouvé de mode hors ligne.** Sans réseau, l’appli s’ouvre sans données (« installation-hors-ligne »).
 - **Je n’ai pas trouvé de notification qui s’affiche sur le téléphone.** Une invitation à cuisiner se découvre en ouvrant l’appli ; seuls les rappels par mail, que chacun active lui-même, préviennent hors de l’appli (voir « rappels-par-mail »).
-- **Je n’ai pas trouvé d’envoi d’e-mail pour inviter** : c’est toi qui envoies le lien. Je n’ai pas trouvé non plus d’écran qui liste ou annule une invitation de foyer en attente.
-- **Je n’ai pas trouvé de connexion par Google ou Apple.** On entre avec un e-mail et un mot de passe.
+- **L’invitation au foyer part par mail**, au nom de celui qui invite ; elle se renvoie (« Renvoyer ») ou s’annule (« Annuler l’invitation de … ? ») tant qu’elle attend.
+- **Je n’ai pas trouvé de connexion par Google ou Apple.** On entre avec un code reçu par mail ou avec son empreinte, sans mot de passe (voir « compte-connexion »).
 - **Je n’ai pas trouvé de moyen de changer son adresse e-mail.**
-- **Une personne, un seul foyer.** Je n’ai pas trouvé d’écran pour changer de foyer, en quitter un sans supprimer son compte, ou renommer le foyer. Dès qu’un foyer existe, la création d’un autre est fermée.
-- **Je n’ai pas trouvé de bouton « me déconnecter partout ».** « Me déconnecter » ne vaut que pour l’appareil en main (sauf « Se déconnecter » de « Il te faut une invitation »).
+- **Une personne, un seul foyer.** Je n’ai pas trouvé d’écran pour changer de foyer ou le renommer ; dans « Mon compte », « Quitter Popote » propose de quitter le foyer (le compte reste 30 jours) ou de tout supprimer. Dès qu’un foyer existe, la création d’un autre est fermée.
+- **« Me déconnecter » ne vaut que pour l’appareil en main.** Pour fermer les autres : « Mes appareils », « Déconnecter tous les autres » (voir « compte-connexion »).
 - **Je n’ai pas trouvé de lien avec une banque** : ni import de relevé, ni synchronisation de compte.
 - **Je n’ai pas trouvé d’export autre que le fichier « mes-donnees.json ».** Ni tableur ni PDF.
 - **Je n’ai pas trouvé de version pour les magasins d’applications** : on installe le site.

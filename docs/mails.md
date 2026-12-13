@@ -1,86 +1,64 @@
 # Les e-mails
 
-## Ce qui part aujourd'hui : rien
+> Cette page décrit ce qui part **après la bascule de 0.4bis** (connexion sans mot de passe) : elle est fusionnée le
+> jour J par la fiche de bascule (`docs/exploitation.md` § 11), pas avant.
 
-| Chemin | État |
-|---|---|
-| **Invitation** | **Aucun mail, exprès** (décision du 19/10/2026). La fonction `invite` rend le **lien** `/invite/<jeton>` — trente jours, usage unique —, que l'hôte envoie lui-même (SMS, WhatsApp, mail). L'invitée y choisit son mot de passe et son compte naît sur place (`accept-invite`). |
-| **Lien magique** (première connexion, mot de passe oublié) | Passe par le SMTP **intégré** de Supabase : **2 mails par heure**, expéditeur `noreply@mail.app.supabase.io`, classé en indésirable une fois sur deux. |
+## Ce qui part
 
-Deux personnes s'en accommodent. Une troisième, non.
+Tous les mails de compte partent de l'API, par **Scaleway Transactional Email**. Les réglages, la clé d'envoi, la
+lecture d'un envoi et le rendu sont dans `docs/exploitation.md` (« Les mails : le code de connexion et
+l'invitation », « La file d'envoi », « L'envoi réel »). Les textes sont dans `src/popote_api/infra/mails_textes.py`.
 
-## Le réglage à faire : SMTP applicatif
+| Mail | Objet | Quand | Chemin |
+|---|---|---|---|
+| **Code de connexion** | « Ton code de connexion Popote » | L'adresse saisie à l'entrée, ou « Recevoir un nouveau code ». Six chiffres, dix minutes. | Direct, après la réponse |
+| **Code d'un geste sensible** | « Confirme ton geste sur Popote » | « Prouve que c'est toi » par code (empreintes, données, départ). | Direct |
+| **Invitation** | « <prénom de l'hôte> t'a gardé une place en cuisine » | L'hôte invite (prénom et adresse), ou « Renvoyer ». Le lien `/invitation#<jeton>` vaut jusqu'à la date écrite dans le mail. | Direct |
+| **Code d'invitation** | « Ton code pour rejoindre Popote » | L'invité ouvre un lien que l'hôte lui a transmis lui-même (lien de secours) : le code part à l'adresse de l'invitation, jamais ailleurs. | Direct |
+| **Avis de sécurité** | « Nouvelle connexion à ton compte Popote », « Une clé d'accès a été ajoutée à Popote », « … retirée de Popote » | Une entrée par code sur un compte qui a une empreinte (sans empreinte, le code est la voie ordinaire), une empreinte ajoutée ou retirée. | Direct |
+| **Demande de nouveau lien** | « Une demande de nouveau lien » | À l'hôte : l'invité dont le lien est mort en demande un autre. | File `mail_outbox` |
+| **Retrait** | « Tu n'es plus dans le foyer de <prénom> » | À la personne retirée du foyer. | File |
+| **Départ de l'autre** | « Un départ dans ton foyer » | À la personne qui reste quand l'autre quitte le foyer. | File |
+| **Rappel d'effacement** | « Ton compte Popote s'efface dans 7 jours » | À une personne sans foyer, sept jours avant l'effacement de son compte. | File |
 
-Il couvre **tout** d'un coup — lien magique, réinitialisation, confirmation — là
-où Resend ne couvrirait que l'invitation. C'est la seule raison de le préférer.
+« Direct » : envoyé après la réponse, une fois ; un échec est journalisé sans adresse ni code. « File » : la base le met
+en file dans la transaction de son effet et le renvoie jusqu'à son échéance ; un mail abandonné écrit `mail_abandonne`
+dans `security_event` (l'alerte).
 
-### 1 · Le mot de passe d'application Gmail
+**Supabase Auth n'envoie plus rien.** Plus de lien magique ni de réinitialisation : les gabarits `recovery.html` et
+`magic_link.html` sont retirés (S15). Sur l'essai et la prod, le gabarit de récupération est vidé et les inscriptions
+fermées par `PATCH /v1/projects/$REF/config/auth` (le script de A9 pour l'essai, la fiche de bascule pour la prod).
 
-Il ne se génère pas depuis un script : il demande le compte Google.
+## Les rappels de l'appli actuelle : Gmail
 
-1. La validation en deux étapes doit être **active** :
-   `myaccount.google.com/security` → « Validation en deux étapes ».
+Les rappels par mail (« Sortir du congélateur », « Choisir les repas »…) partent de la fonction `rappels`, par le SMTP de
+Gmail avec un **mot de passe d'application** (secrets de la fonction : `GMAIL_USER`, `GMAIL_APP_PASSWORD`). Ils ne
+passent ni par Supabase Auth, ni par Scaleway.
+
+Le mot de passe d'application ne se génère pas depuis un script : il demande le compte Google.
+
+1. La validation en deux étapes doit être **active** : `myaccount.google.com/security` → « Validation en deux étapes ».
    Sans elle, la page suivante n'existe pas.
-2. `myaccount.google.com/apppasswords`
-3. Nom de l'application : `Supabase batchcooking`.
-4. Google affiche **seize caractères en quatre groupes**. Ils ne seront plus
-   jamais affichés. Copier sans les espaces.
+2. `myaccount.google.com/apppasswords`, nom de l'application : `Popote rappels`.
+3. Google affiche **seize caractères en quatre groupes**, une seule fois. Les copier sans les espaces dans le secret
+   `GMAIL_APP_PASSWORD` de la fonction (tableau de bord, **Edge Functions** → **Secrets**).
 
-> Ce n'est **pas** le mot de passe du compte Google, et il ne donne accès qu'à
-> l'envoi. Il se révoque depuis la même page, sans toucher au compte.
-
-### 2 · Le réglage, dans le tableau de bord
-
-`supabase.com/dashboard/project/mjlxfffdirlqmmjzhorg` → **Authentication** →
-**Emails** → onglet **SMTP Settings** → *Enable Custom SMTP*.
-
-| Champ | Valeur |
-|---|---|
-| Sender email | l'adresse Gmail elle-même |
-| Sender name | `Popote` |
-| Host | `smtp.gmail.com` |
-| Port | `465` |
-| Username | l'adresse Gmail |
-| Password | les seize caractères, **sans espaces** |
-| Minimum interval between emails | `60` secondes |
-
-Puis, juste en dessous, **Rate limits** → `Emails per hour` : le passer de **2**
-à `30`. C'est ce plafond-là qui bloque aujourd'hui, pas le SMTP.
-
-### 3 · Vérifier
-
-Se déconnecter, « Première fois, ou mot de passe oublié ? », entrer l'adresse.
-Le mail doit arriver en moins d'une minute, expédié de l'adresse Gmail. S'il
-n'arrive pas : Dashboard → **Logs** → **Auth Logs**, l'erreur SMTP y est en
-clair (presque toujours un mot de passe recopié avec ses espaces).
-
-Gmail plafonne à **500 envois par jour**. Pour deux personnes, c'est sans objet.
+> Ce n'est **pas** le mot de passe du compte Google, et il ne donne accès qu'à l'envoi. Il se révoque depuis la même
+> page, sans toucher au compte. Gmail plafonne à **500 envois par jour**.
 
 ## ⚠️ Ne jamais lancer `supabase config push` sur ce projet
 
-Le projet hébergé porte les bonnes valeurs :
+`supabase/config.toml` porte les réglages du développement local (`site_url = http://localhost:5173`, inscriptions
+ouvertes : `enable_signup = true`). `config push` **écraserait ceux du projet hébergé** : adresse du site, inscriptions fermées, gabarit de
+récupération vidé. `supabase config diff` est en lecture seule et reste sans danger.
 
-```
-site_url                 = https://kamil-bentounes.github.io/batchcooking/
-additional_redirect_urls = https://kamil-bentounes.github.io/batchcooking/**
-```
+## Pourquoi l'invitation repart par mail
 
-`supabase/config.toml` porte celles du développement local
-(`http://localhost:5173`), et `config push` **écraserait les premières par les
-secondes** — les liens magiques renverraient alors vers une machine locale, et
-plus personne ne pourrait se connecter.
+Jusqu'à la bascule, l'invitation n'envoyait aucun mail (décision du 19/10/2026) : elle passait par `inviteUserByEmail`,
+dont le lien de connexion mourait au bout d'une heure, que les antivirus de messagerie consommaient en l'ouvrant avant
+la personne, et qui partait par le SMTP intégré (deux mails par heure, souvent en indésirables).
 
-`supabase config diff` est en lecture seule et reste sans danger.
-
-## Pourquoi l'invitation n'envoie plus de mail
-
-Elle passait par `inviteUserByEmail` : le mail portait un lien de connexion
-Supabase, mort au bout d'**une heure** (`mailer_otp_exp`), consommé par les
-antivirus de messagerie qui l'ouvrent avant la personne, et parti par le SMTP
-intégré (deux mails par heure, souvent en indésirables). Cinq invitées réelles
-n'ont jamais dépassé la création de compte ; le 30 septembre, l'une a ouvert un
-mail vieux de huit jours.
-
-Le lien de l'application, lui, vaut trente jours et ne dépend d'aucun mail.
-`APP_BASE_URL` reste un secret de la fonction `invite` : il fait le lien qu'elle
-rend à l'ancien paquet.
+Ce qui a changé (0.4bis S12 et S13) : l'envoi passe par Scaleway et un domaine à nous ; le lien vaut des jours, pas une
+heure ; l'ouvrir ne consomme rien (le jeton est après `#`, l'acceptation est un geste) ; « Renvoyer » existe, borné ; et
+un lien que l'hôte transmet lui-même demande un code envoyé à l'adresse de l'invitation, pour que l'hôte ne puisse pas
+entrer à sa place.
