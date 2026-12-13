@@ -136,8 +136,9 @@ jobs:
     # que `python`. Les contrôles rapides ont déjà joué sur le brouillon.
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
-    # Mesuré le 13/12 : 25 à 40 minutes, dont 16 à 33 pour les tests d'intégration en série (docs/ci.md).
-    timeout-minutes: 60
+    # Mesuré le 13/12 : 11 minutes, vitest pendant les tests d'intégration (docs/ci.md) ; le délai laisse
+    # la marge d'un runner lent.
+    timeout-minutes: 30
     env:
       # public.ecr.aws limite les tirages anonymes depuis les runners partagés (toomanyrequests).
       SUPABASE_INTERNAL_IMAGE_REGISTRY: ghcr.io
@@ -154,48 +155,87 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Deux piles : vitest règle l'heure de toute sa base (tests/db/helpers/horloge.ts), il ne peut donc pas
+      # partager celle de pytest ; sur la sienne (ops/pile-vitest.sh : même supabase/, autres projet et ports),
+      # il joue pendant les tests d'intégration au lieu d'avant eux (docs/ci.md).
       # edge-runtime reste : les tests appellent des fonctions Edge.
-      - name: Démarrer la pile Supabase (3 essais)
+      - name: Démarrer les deux piles Supabase (3 essais chacune)
         run: |
-          for essai in 1 2 3; do
-            npx supabase start -x studio,imgproxy,logflare,vector,supavisor && exit 0
-            echo "essai $essai échoué, nouvel essai dans 20 s"; npx supabase stop --no-backup || true; sleep 20
-          done
-          exit 1
-      # Les clés locales de démonstration ne sont pas des secrets.
-      - run: bash ops/env-local.sh
-      # `supabase start` applique déjà les migrations d'une base neuve, et il n'y a pas de seed.sql :
-      # un `db reset` ne ferait que redémarrer la pile.
-      - run: npm run seed
+          # Les ports des piles sont dans la plage éphémère : une connexion sortante des téléchargements d'images
+          # peut en prendre un, et Docker ne le lie plus (« address already in use » sur 54322, run 49093184300).
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329,55320-55329
+          demarre() {
+            for essai in 1 2 3; do
+              "$@" npx supabase start -x studio,imgproxy,logflare,vector,supavisor && return 0
+              echo "${*:-pytest} : essai $essai échoué, nouvel essai dans 20 s"
+              "$@" npx supabase stop --no-backup || true; sleep 20
+            done
+            return 1
+          }
+          demarre & pytest=$!
+          demarre bash ops/pile-vitest.sh & vitest=$!
+          wait "$pytest" && wait "$vitest"
+      # Les clés locales de démonstration ne sont pas des secrets. Le seed lit le .env du dossier courant.
+      - name: Écrire les .env et semer les référentiels
+        run: |
+          mkdir -p "$RUNNER_TEMP/pile-vitest"
+          bash ops/env-local.sh
+          bash ops/pile-vitest.sh bash ops/env-local.sh "$RUNNER_TEMP/pile-vitest/.env"
+          # `supabase start` applique déjà les migrations d'une base neuve, et il n'y a pas de seed.sql :
+          # un `db reset` ne ferait que redémarrer la pile.
+          npm run seed
+          (cd "$RUNNER_TEMP/pile-vitest" && node "$GITHUB_WORKSPACE/scripts/seed.mjs")
       - name: Servir les fonctions Edge
         run: |
-          nohup npx supabase functions serve > "$RUNNER_TEMP/functions.log" 2>&1 &
-          for _ in $(seq 1 60); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
-              -H 'Origin: http://localhost:5173' \
-              -H 'Access-Control-Request-Method: POST' \
-              http://127.0.0.1:54321/functions/v1/accept-invite || true)
-            if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
-              echo "fonctions prêtes"
-              exit 0
-            fi
-            sleep 2
-          done
-          echo "les fonctions ne répondent pas (dernier code : $code)"
-          cat "$RUNNER_TEMP/functions.log"
-          exit 1
-      - run: npx vitest run
+          sert() {
+            nohup "${@:3}" npx supabase functions serve > "$RUNNER_TEMP/functions-$1.log" 2>&1 &
+            for _ in $(seq 1 60); do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS \
+                -H 'Origin: http://localhost:5173' \
+                -H 'Access-Control-Request-Method: POST' \
+                "http://127.0.0.1:$2/functions/v1/accept-invite" || true)
+              if [ "$code" -ge 200 ] && [ "$code" -lt 300 ]; then
+                echo "fonctions de $1 prêtes"
+                return 0
+              fi
+              sleep 2
+            done
+            echo "les fonctions de $1 ne répondent pas (dernier code : $code)"
+            cat "$RUNNER_TEMP/functions-$1.log"
+            return 1
+          }
+          sert pytest 54321 && sert vitest 55321 bash ops/pile-vitest.sh
+      # Le .env de la pile de vitest passe par l'environnement : dotenv n'écrase pas une variable déjà posée.
+      - name: Lancer vitest sur sa pile
+        id: vitest
+        run: |
+          set -a; . "$RUNNER_TEMP/pile-vitest/.env"; set +a
+          export SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:55322/postgres
+          export SUPABASE_ADMIN_DB_URL=postgresql://supabase_admin:postgres@127.0.0.1:55322/postgres
+          (set +e; npx vitest run; echo $? > "$RUNNER_TEMP/vitest.code") > "$RUNNER_TEMP/vitest.log" 2>&1 < /dev/null &
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # Même version que `required-version` du pyproject et que l'image.
           version: 0.10.7
           enable-cache: true
-      # En série : des tests comptent des lignes de toute la base (départs, mails, plafonds de défis) ; en
-      # parallèle, ils voient celles des autres processus (essai du 12/12, docs/ci.md).
-      - run: uv sync --frozen && uv run pytest -m integration -q
+      - run: uv sync --frozen
+      # Quatre processus, un test à la fois chacun. Les tests marqués `serie` touchent ou lisent un état commun
+      # à toute la base (purge, file des mails, verrou, déclencheur, compte global) ou mesurent une durée : ils
+      # jouent seuls ensuite (docs/ci.md).
+      - name: Tests d'intégration en parallèle
+        run: uv run pytest -m "integration and not serie" -q -n 4 --dist worksteal
+      - name: Tests d'intégration en série
+        if: ${{ !cancelled() }}
+        run: uv run pytest -m "integration and serie" -q
+      - name: Tests de la base (vitest)
+        if: ${{ !cancelled() && steps.vitest.outcome == 'success' }}
+        run: |
+          until [ -f "$RUNNER_TEMP/vitest.code" ]; do sleep 5; done
+          cat "$RUNNER_TEMP/vitest.log"
+          exit "$(cat "$RUNNER_TEMP/vitest.code")"
       - name: Journal des fonctions
         if: failure()
-        run: cat "$RUNNER_TEMP/functions.log" || true
+        run: cat "$RUNNER_TEMP"/functions-*.log || true
   image:
     name: ${{ github.event.pull_request.draft && 'image (au passage en prêt)' || 'image' }}
     if: ${{ !github.event.pull_request.draft }}

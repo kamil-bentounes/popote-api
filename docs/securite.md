@@ -1458,12 +1458,15 @@ avec la personne ; ce que l'appelant dit des en-têtes ne vaut qu'une fois la le
 compte ; une banque qui limite le débit n'est plus lue sans la personne pendant 6 heures (blocage lui aussi par personne et par banque, joint et perso confondus) ; un tour du matin ou du soir ne se répète pas avant 5 heures ; le tour du matin et du soir n'est jamais refusé
 par la fenêtre ni par la pause. Le perso d'un autre se refuse (`compte_d_un_autre`).
 Ranger est tout ou rien : un rangement mal formé n'écrit rien et laisse la lecture en cours ; un classement en panne ne perd pas la lecture ;
-perdre l'accès arrête le consentement et supprime sa session.
+perdre l'accès arrête le consentement et supprime sa session. « N nouvelles » (`new_count`, migration 0442) ne compte que les opérations qui
+se montrent : l'historique d'avant le suivi, jamais montré, n'y entre pas.
 
 ### La banque : « Actualiser » (voie Banque K5c, route `POST /budget/bank-readings`, migration 0200)
 
 La route enchaîne quatre temps sans en tenir aucun à la fois : réserver (la base juge la pause, le quota, le blocage et le périmètre),
-lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien.
+lire la session et les `uid` chiffrés (fonction `popote_api`), appeler la banque hors de toute transaction, ranger tout ou rien. La
+transaction de la session elle-même est rendue avant la route (`RouteSansTransaction`) : vingt-cinq « Actualiser » simultanés ne
+prennent aucun `503`, et l'`id` tiré par le client tient lieu de clé d'idempotence.
 La session et les `uid` ne sont déchiffrés qu'en mémoire, pour la durée de la requête ; un secret illisible fait échouer la lecture ou
 passer le compte, jamais la route. Les en-têtes `Psu-*` ne partent que si la banque les liste tous et que l'application peut les fournir
 (`Psu-Geo-Location` jamais) ; un refus de la banque est repris une seule fois sans eux. Chaque appel envoyé compte une requête.
@@ -1517,7 +1520,8 @@ connexion déjà rangée n'est jamais mise en fermeture par ce repli (validation
 ### La banque : choisir les comptes et débrancher (voie Banque K4c, routes `/budget/bank-connections`, migration 0202)
 
 `GET /budget/bank-connections` se lit sous la RLS dans la transaction de la personne : tout le foyer voit les consentements non révoqués
-(le joint d'abord), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
+(le joint d'abord ; un échu dont le remplaçant a repris les comptes n'y est plus : ses comptes restants sont tous choisis, donc
+visibles de tout le foyer, et chacun en voit la même liste), leur donneur (`owner`, prénom seul), leur état, leur fin, l'issue de la dernière lecture et leur version ; les comptes
 proposés d'une candidate ne se montrent qu'à son donneur (politique `budget_bank_account_lecture`, 0172). Aucune colonne secrète n'est lue :
 ni session, ni `uid`, ni identité de compte. Les écritures se jugent d'abord sur la connexion lue sous la RLS : hors du foyer `404
 connexion_introuvable`, l'autre membre `403 compte_d_un_autre` (il la voit déjà), puis `If-Match` (`428`, `400`, `412` avec `current`).
@@ -2067,8 +2071,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
   autre foyer, celle d'un membre du foyer s'annulant). Une part d'une chose à régler
-  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
-  (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
+  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les gestes du frigo, que
+  le règlement d'une chose écrit depuis 0459 (`portion_gesture`, `portion_gesture_item`), sont fermés : RLS forcée, aucun
+  droit ; tout geste du foyer s'annule par `annule_un_reglement` comme par `annule_un_geste`, avec les mêmes droits.
 - **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
   repas** ; `note_un_repas` tient aussi pour noté un repas dont ma case est `mange`, par l'ancienne appli comprise. Le client crée
   l'`id` de la saisie : la réponse perdue, renvoyée sous une autre `Idempotency-Key` (un autre appareil, une clé oubliée),

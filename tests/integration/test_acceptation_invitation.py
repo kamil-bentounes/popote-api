@@ -386,6 +386,7 @@ async def test_une_reponse_d_auth_perdue_laisse_un_orphelin_que_la_tentative_sui
     assert cadre.comptes_de(lien.adresse) == [orphelin] and cadre.auth.neutralisations == [orphelin]
 
 
+@pytest.mark.serie("pose un déclencheur sur user_profile")
 async def test_une_erreur_de_la_base_dans_la_transaction_ne_brule_ni_le_lien_ni_le_code(cadre: Cadre) -> None:
     lien = cadre.lien(delivered_by_host=True)
     preuve = await cadre.avec_le_code(lien)

@@ -16,7 +16,10 @@ from psycopg.types.json import Jsonb
 
 from popote_api.security import signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("vide les connexions bancaires et lance les passes globales"),
+]
 
 PARIS = ZoneInfo("Europe/Paris")
 CHEMIN = "/internal/budget/readings"

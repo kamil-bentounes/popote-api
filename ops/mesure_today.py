@@ -101,13 +101,13 @@ CHARGEMENT: Final[tuple[LiteralString, ...]] = (
     # deux premières sont du même plat : l'une est prévue pour Sam, l'autre mangée par Léa.
     """
     insert into public.portion (id, household_id, recipe_id, label, grams, kcal, protein_g, fiber_g, carb_g,
-                                fat_g, location, state, frozen_at, expires_at)
+                                fat_g, location, state, frozen_at, expires_at, due_on)
     select md5(%(graine)s || ':vivante:' || n)::uuid, %(foyer)s,
            md5(%(graine)s || ':recette:' || plat)::uuid, 'Plat ' || plat, 340, 480, 31, 5, 40, 15,
            case when n between 13 and 20 then 'congelateur' else 'frigo' end,
            case when n > 20 then 'decongelee' else 'au_frais' end,
            case when n between 13 and 20 then now() - interval '10 days' end,
-           case when n > 20 then now() - interval '2 hours' else now() + interval '3 days' end
+           case when n <= 20 then now() + interval '3 days' end, case when n > 20 then %(jour)s::date end
       from generate_series(1, 22) as n, lateral (select greatest(n, 2) %% 8) as choix (plat)
     """,
     """

@@ -26,7 +26,10 @@ from test_depart_http import a_un_profil, boite, moi, prenom_et_adresse
 from popote_api.infra.db import Base
 from popote_api.security.idempotence import empreinte_de_la_requete
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("valide le déclencheur releve_le_delai ; une passe de la file prend tous les mails"),
+]
 
 Ligne = tuple[object, ...]
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
