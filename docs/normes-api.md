@@ -555,11 +555,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   rend ce qu'elle a pris, en recréant un produit vidé.
 - **« Ranger » en une phrase** (plan Semaine et Frigo, W18b, S10 ; `api/rangement.py`) : `POST /api/v1/stock-recaps`
   (`{id, text}`, 1 à 500 caractères, une ligne) rend `200` et le récapitulatif (`schemas/rangement.py`), sans rien écrire.
-  Le modèle (`app.state.stock_recap_reader`) ne rend qu'un brouillon fermé ; le serveur décide de « connu » et du stock
-  d'avant (`public.rapproche_un_rangement`, 0464, le foyer seul). `RouteSansTransaction` : la disponibilité de Popote
-  (`public.popote_disponible_pour_moi`) puis le rapprochement sont deux transactions courtes, la lecture n'en tient
-  aucune. `403 aucun_foyer`, `409 popote_au_repos` (avec `back_at`), `503 lecture_indisponible` sans lecteur ou quand
-  il n'a pas pu lire. Sans `Idempotency-Key` (liste blanche du garde) : rien n'est écrit, et rejouer relit la phrase.
+  Le modèle (`app.state.stock_recap_reader`, le graphe `ia/graphes/ranger_une_phrase.py`) ne rend qu'un brouillon
+  fermé ; le serveur décide de « connu » et du stock d'avant (`public.rapproche_un_rangement`, 0464, le foyer seul).
+  `RouteSansTransaction` : la disponibilité de Popote et les prénoms à masquer (`public.popote_disponible_pour_moi`,
+  0465) puis le rapprochement sont deux transactions courtes, la lecture n'en tient aucune. `403 aucun_foyer`,
+  `409 popote_au_repos` (avec `back_at`), `429 limite_assistant` (avec `back_at` et `Retry-After`, arrondi à la
+  seconde au-dessus) quand le routeur dit sa limite atteinte, `503 lecture_indisponible` sans lecteur, en panne, ou
+  quand il n'a pas pu lire. Sans `Idempotency-Key` (liste blanche du garde) : rien n'est écrit, et rejouer relit la phrase.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,

@@ -33,6 +33,7 @@ class Lecture:
     household_id: UUID
     person_id: UUID
     recap_id: UUID
+    member_names: tuple[str, ...]
 
 
 @dataclass
@@ -43,9 +44,9 @@ class LecteurEcrit:
     lectures: list[Lecture] = field(default_factory=list)
 
     async def read(
-        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID
+        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID, member_names: tuple[str, ...]
     ) -> RecapDraft | None:
-        self.lectures.append(Lecture(text, household_id, person_id, recap_id))
+        self.lectures.append(Lecture(text, household_id, person_id, recap_id, member_names))
         return None if self.items is None else RecapDraft.model_validate({"items": self.items})
 
 
@@ -180,14 +181,22 @@ async def test_sans_foyer_rien_n_est_lu(foyer: Foyer) -> None:
     assert foyer.lecteur.lectures == []
 
 
-async def test_le_lecteur_recoit_la_phrase_la_personne_son_foyer_et_l_identifiant(foyer: Foyer) -> None:
+async def test_le_lecteur_recoit_la_phrase_la_personne_son_foyer_ses_prenoms_et_l_identifiant(
+    foyer: Foyer,
+) -> None:
+    lea = foyer.fabrique.personne(foyer.foyer).id
+    for personne, prenom in ((foyer.sam, "Sam"), (lea, "Léa"), (foyer.eve, "Eve")):
+        foyer.fabrique.admin.execute(
+            "update public.user_profile set display_name = %s where id = %s", (prenom, personne)
+        )
     recap_id = uuid4()
 
     reponse = await foyer.range({"id": str(recap_id), "text": "  deux yaourts\nun\u0007café\t au frigo "})
 
     assert reponse.status_code == 200
+    # Les prénoms à masquer : ceux du foyer, jamais ceux d'un autre.
     assert foyer.lecteur.lectures == [
-        Lecture("deux yaourts un café au frigo", foyer.foyer, foyer.sam, recap_id)
+        Lecture("deux yaourts un café au frigo", foyer.foyer, foyer.sam, recap_id, ("Léa", "Sam"))
     ]
 
 

@@ -151,7 +151,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.mails = mails
     app.state.plan_worker = plan_worker
     # « Ranger » en une phrase répond `503 lecture_indisponible` tant que Popote n'a pas de lecteur : le
-    # graphe qui lit la phrase arrive avec le routeur du modèle (plan IA, I13).
+    # graphe qui lit la phrase (`PhraseReader`) se branche avec le routeur du modèle (plan IA, I13).
     app.state.stock_recap_reader = None
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire

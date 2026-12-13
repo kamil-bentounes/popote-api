@@ -635,7 +635,9 @@ def _produit_d_un_autre_foyer_change(monde: Monde, reponse: httpx.Response) -> N
 class LecteurDuRiz:
     """Le modèle de « Ranger » : quelle que soit la phrase, il reste un paquet de riz au placard."""
 
-    async def read(self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID) -> RecapDraft:
+    async def read(
+        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID, member_names: tuple[str, ...]
+    ) -> RecapDraft:
         after = {"quantity": 1, "unit": "paquet"}
         return RecapDraft.model_validate(
             {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}

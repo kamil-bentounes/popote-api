@@ -10,12 +10,13 @@ puis envoie ses lignes à `POST /stock-batches`, qui recalcule et borne tout.
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import AfterValidator, BeforeValidator, Field, StrictInt, ValidationInfo, model_validator
 
-from popote_api.errors import ValeurRefusee
+from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.produits import PARTS_MAX, Label, Place, StockAmount, Unit
 from popote_api.schemas.valeurs import au_dixieme
@@ -191,6 +192,15 @@ class StockRecap(Sortie):
         if self.understood != bool(self.items):
             raise ValeurRefusee("Une phrase comprise a des lignes ; une phrase incomprise n'en a pas.")
         return self
+
+
+class AssistantLimited(ProblemDetails, Sortie):
+    """`limite_assistant` dit quand Popote revient : sa limite est atteinte, la phrase n'est pas lue."""
+
+    back_at: datetime | None = Field(
+        None,
+        description="Pour `limite_assistant` seulement : quand Popote revient ; nul si on ne le sait pas.",
+    )
 
 
 def recap_of(draft: RecapDraft, matches: Matches) -> StockRecap:
