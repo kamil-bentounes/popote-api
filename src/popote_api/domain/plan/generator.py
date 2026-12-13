@@ -38,12 +38,14 @@ def generate(
     budget: Budget | None = None,
 ) -> Plan | None:
     """Pose le plus prioritaire des groupes prêts, au plus tôt, jusqu'au dernier ; None si l'un d'eux n'a
-    aucun début possible, ou si le budget de débuts essayés est épuisé. Un groupe prend le
-    meilleur rang de ses racines dans `priority` ; une racine absente passe après, par identifiant.
+    aucun début possible, ou si le budget de débuts essayés est épuisé. Un groupe qui tient une étape
+    épinglée passe d'abord ; puis un groupe prend le meilleur rang de ses racines dans `priority` ; une
+    racine absente passe après, par identifiant.
     `restricted_to` : les seuls cuisiniers qui reçoivent des gestes. `leave_limit` : None dès qu'un groupe
     posé retient un cuisinier au-delà. `budget` : paie les débuts essayés et borne leur nombre."""
     rank = {step_id: position for position, step_id in enumerate(priority)}
     trees = _trees(instance)
+    pinned = {pin.step for pin in instance.pins}
     attempt_limit = ATTEMPTS_PER_STEP * len(instance.steps)
     if budget is not None:
         attempt_limit = min(attempt_limit, budget.left)
@@ -53,7 +55,10 @@ def generate(
         while remaining:
             group = min(
                 (group for group in remaining if group.waits_for <= generator.placed.keys()),
-                key=lambda candidate: min((rank.get(root, len(rank)), root) for root in candidate.roots),
+                key=lambda candidate: (
+                    pinned.isdisjoint(candidate.steps),
+                    min((rank.get(root, len(rank)), root) for root in candidate.roots),
+                ),
             )
             if not generator.place(group.steps):
                 return None
@@ -186,9 +191,10 @@ class _Generator:
         self._capacities = instance.appliances
         self._attempt_limit = attempt_limit
         self.attempts = 0
+        self._pins = {pin.step: pin.cook for pin in instance.pins}
+        self._assignable = [cook for cook in instance.cooks if restricted_to is None or cook in restricted_to]
         longest = max((step.duration for step in instance.steps), default=0)
-        cooks = [cook for cook in instance.cooks if restricted_to is None or cook in restricted_to]
-        self._by_cook = {cook: _Occupation(longest) for cook in cooks}
+        self._by_cook = {cook: _Occupation(longest) for cook in instance.cooks}
         self._by_appliance: dict[str, _Occupation] = defaultdict(lambda: _Occupation(longest))
         self.placed: dict[str, Placement] = {}
 
@@ -203,6 +209,8 @@ class _Generator:
         else:
             parent_end = self.placed[link.before].end
             starts = range(max(parent_end, self._earliest(step.id)), parent_end + link.max_gap + 1)
+        if step.id in self._pins:
+            starts = [0] if 0 in starts else []
         for start in starts:
             self.attempts += 1
             if self.attempts > self._attempt_limit:
@@ -235,10 +243,15 @@ class _Generator:
         return max((self.placed[before].end for before in self._waits_for[step_id]), default=0)
 
     def _free_cooks(self, step: Step, start: int, end: int) -> Sequence[int | None]:
-        """Les cuisiniers libres, le moins occupé d'abord ; personne pour une étape « sans toi »."""
+        """Les cuisiniers libres, le moins occupé d'abord ; personne pour une étape « sans toi ». Une étape
+        épinglée ne va qu'à son cuisinier, même hors de `restricted_to`."""
         if step.nature is StepNature.ALONE:
             return (None,)
-        free = [cook for cook, occupation in self._by_cook.items() if not occupation.overlapping(start, end)]
+        candidates: Sequence[int] = self._assignable
+        if step.id in self._pins:
+            pinned = self._pins[step.id]
+            candidates = [pinned] if pinned is not None and pinned in self._by_cook else []
+        free = [cook for cook in candidates if not self._by_cook[cook].overlapping(start, end)]
         return sorted(free, key=lambda cook: (self._by_cook[cook].minutes, cook))
 
     def _appliance_accepts(self, step: Step, start: int, end: int) -> bool:
