@@ -1,10 +1,11 @@
 """La liste de courses de bout en bout : la lire (`GET /api/v1/shopping-list`), cocher et décocher une ligne,
-ajouter un article, changer son rayon, le retirer, « Le remettre à chaque fois » et « Je n'en ai plus ».
+ajouter un article, changer son rayon, le retirer, « Le remettre à chaque fois », « Je n'en ai plus »,
+« Pas trouvé », « J'ai fini » et « Non, j'en ai ».
 
 Le calcul de la liste, de l'estimation, des gestes et du rayon deviné a ses bancs en base (`courses-lecture`,
-`courses-cocher`, `courses-decocher`, `courses-ajouter`, `courses-retirer`, `courses-placard` dans
-`tests/db/`) ; ici, ce que les
-routes en rendent, à qui, et leurs conditions. Données inventées.
+`courses-cocher`, `courses-decocher`, `courses-ajouter`, `courses-retirer`, `courses-placard`,
+`courses-pas-trouve`, `courses-finir`, et l'ordre appris des rayons `rayons` dans `tests/db/`) ; ici, ce
+que les routes en rendent, à qui, et leurs conditions. Données inventées.
 """
 
 import json
@@ -212,9 +213,11 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "at_home": [{"amount": 2.0, "unit": "piece"}],
                         "at_home_unknown": False,
                         "checked_by": str(lea.person),
+                        "added_by": None,
                         "needs": [{"session_id": str(session), "amount": 2.0, "unit": "piece"}],
                         "for": for_risotto,
                         "recurring": False,
+                        "last_price_age_days": None,
                         "version": 1,
                     }
                 ],
@@ -231,9 +234,11 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "at_home": [],
                         "at_home_unknown": False,
                         "checked_by": None,
+                        "added_by": None,
                         "needs": [{"session_id": str(session), "amount": 300.0, "unit": "g"}],
                         "for": for_risotto,
                         "recurring": False,
+                        "last_price_age_days": 0,
                         "version": 0,
                     }
                 ],
@@ -243,7 +248,25 @@ async def test_the_household_reads_its_list_with_its_estimate(
         "counts": {"done": 1, "total": 2},
         "estimate_cents": 72,
         "checked_by": {str(lea.person): {"name": _name(fabrique, lea.person)}},
+        "added_by": {},
     }
+
+
+async def test_the_aisles_follow_the_order_the_household_checks_them_in(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    butter = shop.food("Beurre", "beurres")
+    shop.menu(sam.household, "Riz au beurre", {rice: (300, "g"), butter: (50, "g")})
+
+    before = (await application.get(URL, headers=sam.headers)).json()
+    checked = await _gesture(application, "PUT", f"food:{rice}", sam.headers | {"If-Match": '"v0"'})
+    after = (await application.get(URL, headers=sam.headers)).json()
+
+    assert checked.status_code == 200, checked.text
+    assert [aisle["aisle"] for aisle in before["aisles"]] == ["chilled", "other"]
+    assert [aisle["aisle"] for aisle in after["aisles"]] == ["other", "chilled"]
 
 
 async def test_the_list_answers_304_to_its_etag_until_it_changes(
@@ -282,6 +305,7 @@ async def test_another_household_reads_none_of_it(
         "counts": {"done": 0, "total": 0},
         "estimate_cents": None,
         "checked_by": {},
+        "added_by": {},
         "last_aisle_of_other": None,
     }
 
@@ -380,6 +404,73 @@ async def test_a_line_that_changed_answers_409_with_the_list(
     assert (line["checked_by"], line["version"]) == (str(lea.person), 1)
 
 
+async def test_lea_completes_the_rice_the_menu_asked_more_of_after_she_took_it(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    url = _taken_url(f"food:{rice}")
+    await application.put(url, json=RICE_300, headers=lea.headers | _once() | {"If-Match": '"v0"'})
+    shop.menu(sam.household, "Riz cantonais", {rice: (200, "g")})
+    _, partly = _lines((await application.get(URL, headers=sam.headers)).json())[f"food:{rice}"]
+    assert (partly["state"], partly["to_buy"], partly["version"]) == (
+        "partly",
+        [{"amount": 200.0, "unit": "g"}],
+        1,
+    )
+
+    response = await application.put(
+        url, json={"taken": partly["to_buy"]}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["ETag"] == '"v2"'
+    assert response.json()["outcome"] == "checked"
+    _, line = _lines(response.json()["shopping_list"])[f"food:{rice}"]
+    assert (line["state"], line["taken"], line["checked_by"]) == (
+        "checked",
+        [{"amount": 500.0, "unit": "g"}],
+        str(sam.person),
+    )
+
+
+async def test_sam_checks_the_sopalin_he_added_without_saying_how_much(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "sopalin"}, headers=sam.headers | _once()
+    )
+
+    response = await application.put(
+        _taken_url("label:essuie-tout"),
+        json={"taken": []},
+        headers=sam.headers | _once() | {"If-Match": '"v1"'},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "checked"
+    _, line = _lines(response.json()["shopping_list"])["label:essuie-tout"]
+    assert (line["state"], line["taken"]) == ("checked", [])
+
+
+async def test_taking_nothing_of_a_line_that_says_how_much_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+
+    response = await application.put(
+        _taken_url(f"food:{rice}"), json={"taken": []}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ligne_changee"
+
+
 async def test_another_household_cannot_check_the_line(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
@@ -423,7 +514,6 @@ async def test_a_gesture_needs_the_version_read(
         [{"amount": 300, "unit": "g", "note": "bio"}],
         [{"amount": 300, "unit": "g"}, {"amount": 1, "unit": "g"}],
         [{"amount": 1, "unit": "g"}, {"amount": 1, "unit": "cl"}, {"amount": 1, "unit": "piece"}],
-        [],
     ],
 )
 async def test_a_taken_quantity_out_of_bounds_is_422(
@@ -562,14 +652,17 @@ async def test_sam_adds_sopalin_and_lea_sees_it_under_cleaning(
     assert response.status_code == 201, response.text
     assert response.headers["ETag"] == '"v1"'
     assert response.json() == {"outcome": "added", "line_key": "label:essuie-tout", "version": 1}
-    aisle, line = _lines((await application.get(URL, headers=lea.headers)).json())["label:essuie-tout"]
-    assert (aisle, line["name"], line["state"], line["to_buy"], line["for"]) == (
+    seen_by_lea = (await application.get(URL, headers=lea.headers)).json()
+    aisle, line = _lines(seen_by_lea)["label:essuie-tout"]
+    assert (aisle, line["name"], line["state"], line["to_buy"], line["for"], line["added_by"]) == (
         "cleaning",
         "Essuie-tout",
         "to_buy",
         [],
         {"recipes": [], "manual": True},
+        str(sam.person),
     )
+    assert seen_by_lea["added_by"] == {str(sam.person): {"name": _name(fabrique, sam.person)}}
 
 
 async def test_an_added_item_keeps_its_quantity_and_its_words(
@@ -1089,3 +1182,407 @@ async def test_a_person_without_a_household_cannot_say_there_is_none_left(
 
     assert response.status_code == 403
     assert response.json()["code"] == "aucun_foyer"
+
+
+def _not_found_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/not-found"
+
+
+def _substitutions_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/substitutions"
+
+
+def _ciqual(fabrique: Fabrique, code: str) -> UUID:
+    row = fabrique.admin.execute(
+        "select id from public.food where source = 'ciqual' and source_code = %s", (code,)
+    ).fetchone()
+    assert row is not None, f"le référentiel CIQUAL n'a pas l'aliment {code} : lancer `npm run seed`"
+    return row[0]  # type: ignore[return-value]
+
+
+async def test_sam_finds_no_fresh_broccoli_and_takes_the_frozen_one(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    fresh, frozen = _ciqual(fabrique, "20057"), _ciqual(fabrique, "20204")
+    _, session = shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+    asked = sam.headers | _once() | {"If-Match": '"v0"'}
+
+    proposed = await application.post(_not_found_url(key), json={"choice": "replace"}, headers=asked)
+    replayed = await application.post(_not_found_url(key), json={"choice": "replace"}, headers=asked)
+    accepted = await application.post(
+        _substitutions_url(key),
+        json={"food_id": str(frozen)},
+        headers=lea.headers | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert proposed.status_code == 200, proposed.text
+    assert proposed.json() == {
+        "outcome": "proposed",
+        "proposal": {
+            "food_id": str(frozen),
+            "name": proposed.json()["proposal"]["name"],
+            "aisle": "frozen",
+            "quantities": [{"amount": 400.0, "unit": "g"}],
+        },
+        "allergies_known": False,
+        "recipes": [],
+        "ready_sessions": [],
+    }
+    assert (replayed.status_code, replayed.json()) == (200, proposed.json())
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json() == {"outcome": "replaced", "line_key": f"food:{frozen}", "ready_sessions": []}
+    lines = _lines((await application.get(URL, headers=sam.headers)).json())
+    assert key not in lines
+    assert lines[f"food:{frozen}"][1]["to_buy"] == [{"amount": 400.0, "unit": "g"}]
+    assert [need["session_id"] for need in lines[f"food:{frozen}"][1]["needs"]] == [str(session)]
+
+
+async def test_sam_will_come_back_for_the_broccoli(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh = _ciqual(fabrique, "20057")
+    shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    later = await application.post(
+        _not_found_url(key), json={"choice": "later"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+    again = await application.post(
+        _not_found_url(key), json={"choice": "later"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+
+    assert later.status_code == 200, later.text
+    assert later.json() == {
+        "outcome": "resume_later",
+        "proposal": None,
+        "allergies_known": None,
+        "recipes": [],
+        "ready_sessions": [],
+    }
+    assert again.status_code == 200, again.text
+    assert again.json()["outcome"] == "already_done"
+    assert _lines((await application.get(URL, headers=sam.headers)).json())[key][1]["state"] == "to_resume"
+
+
+async def test_doing_without_an_ingredient_that_counts_asks_to_remove_the_recipe(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh = _ciqual(fabrique, "20057")
+    recipe, session = shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    response = await application.post(
+        _not_found_url(key), json={"choice": "without"}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "outcome": "remove_recipe",
+        "proposal": None,
+        "allergies_known": None,
+        "recipes": [{"session_id": str(session), "recipe_id": str(recipe), "title": "Gratin"}],
+        "ready_sessions": [],
+    }
+    assert key in _lines((await application.get(URL, headers=sam.headers)).json())
+
+
+async def test_doing_without_an_item_added_by_hand_removes_it(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    await _add(application, sam, "Piles")
+    headers = sam.headers | _once() | {"If-Match": '"v1"'}
+
+    removed = await application.post(
+        _not_found_url("label:piles"), json={"choice": "without"}, headers=headers
+    )
+    again = await application.post(
+        _not_found_url("label:piles"),
+        json={"choice": "without"},
+        headers=sam.headers | _once() | {"If-Match": '"v1"'},
+    )
+
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["outcome"] == "removed"
+    assert again.status_code == 200, again.text
+    assert again.json()["outcome"] == "already_done"
+    assert "label:piles" not in _lines((await application.get(URL, headers=sam.headers)).json())
+
+
+async def test_a_food_that_is_not_a_safe_neighbour_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    fresh, carrot = _ciqual(fabrique, "20057"), _ciqual(fabrique, "20009")
+    _, session = shop.menu(sam.household, "Gratin", {fresh: (400, "g")})
+    key = f"food:{fresh}"
+
+    refused = await application.post(
+        _substitutions_url(key),
+        json={"food_id": str(carrot)},
+        headers=sam.headers | _once() | {"If-Match": '"v0"'},
+    )
+    stale = await application.post(
+        _not_found_url(key), json={"choice": "later"}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "remplacant_refuse"
+    assert key in _lines(refused.json()["shopping_list"])
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "ligne_changee"
+    rows = fabrique.admin.execute(
+        "select count(*) from public.cook_substitution where session_id = %s", (session,)
+    ).fetchone()
+    assert rows == (0,)
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "headers", "status"),
+    [
+        ("not-found", {"choice": "later"}, {"If-Match": '"v0"'}, 400),
+        ("not-found", {"choice": "later"}, {"Idempotency-Key": "ONCE"}, 428),
+        ("not-found", {"choice": "plus tard"}, {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422),
+        ("not-found", {}, {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422),
+        ("substitutions", {"food_id": str(uuid4())}, {"If-Match": '"v0"'}, 400),
+        ("substitutions", {"food_id": str(uuid4())}, {"Idempotency-Key": "ONCE"}, 428),
+        ("substitutions", {"food_id": "brocoli"}, {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422),
+    ],
+)
+async def test_a_malformed_not_found_or_substitution_is_refused(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    path: str,
+    body: dict[str, str],
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    sam = _member(fabrique)
+    sent = {name: _once()[name] if value == "ONCE" else value for name, value in headers.items()}
+
+    response = await application.post(
+        f"/api/v1/shopping-lines/label:piles/{path}", json=body, headers=sam.headers | WRITE | sent
+    )
+
+    assert response.status_code == status, response.text
+
+
+@pytest.mark.parametrize(
+    ("path", "body"), [("not-found", {"choice": "later"}), ("substitutions", {"food_id": str(uuid4())})]
+)
+async def test_a_person_without_a_household_cannot_say_not_found(
+    application: httpx.AsyncClient, fabrique: Fabrique, path: str, body: dict[str, str]
+) -> None:
+    account = fabrique.compte()
+
+    response = await application.post(
+        f"/api/v1/shopping-lines/label:piles/{path}",
+        json=body,
+        headers=cookie(fabrique.session(account)) | _once() | {"If-Match": '"v0"'},
+    )
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "aucun_foyer"
+
+
+UNKNOWN_SESSION = "0b6f8f3e-5d2a-4c8e-9f41-2f1c7a9d3e10"
+
+
+def _completions_url(session: UUID | str) -> str:
+    return f"/api/v1/cooking-sessions/{session}/shopping-completions"
+
+
+def _at_home_url(line_key: str) -> str:
+    return f"/api/v1/shopping-lines/{line_key}/at-home"
+
+
+def _lasagna(fabrique: Fabrique, shop: Shop, member: Member) -> tuple[UUID, UUID, UUID]:
+    """Des lasagnes en courses : les pâtes au placard ; restent les épinards, qui comptent dans le plat, et la
+    muscade, qui n'y compte pas (2 g sur 1 302). Rend la session, les épinards et la muscade.
+    """
+    pasta, spinach, nutmeg = shop.food("Pâtes", None), shop.food("Épinards", None), shop.food("Muscade", None)
+    recipe, session = shop.menu(
+        member.household, "Lasagnes", {pasta: (500, "g"), spinach: (800, "g"), nutmeg: (2, "g")}
+    )
+    admin = fabrique.admin
+    admin.execute("update public.recipe_ingredient set grams_reference = qty where recipe_id = %s", (recipe,))
+    admin.execute("update public.cook_session set state = 'shopping' where id = %s", (session,))
+    admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Pâtes', %s, 500, 'g', 'placard')",
+        (member.household, pasta),
+    )
+    return session, spinach, nutmeg
+
+
+async def test_sam_has_finished_and_will_come_back_for_what_is_left(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    session, spinach, nutmeg = _lasagna(fabrique, shop, sam)
+    headers = sam.headers | _once()
+
+    finished = await application.post(_completions_url(session), json={"mode": "keep_them"}, headers=headers)
+    replayed = await application.post(_completions_url(session), json={"mode": "keep_them"}, headers=headers)
+
+    assert finished.status_code == 200, finished.text
+    assert finished.json() == {"state": "shopping", "blocking": [f"food:{spinach}"]}
+    assert (replayed.status_code, replayed.json()) == (200, finished.json())
+    lines = _lines((await application.get(URL, headers=sam.headers)).json())
+    assert lines[f"food:{nutmeg}"][1]["state"] == "to_resume"
+    assert lines[f"food:{spinach}"][1]["state"] == "to_resume"
+
+
+async def test_sam_has_the_rest_already_and_the_session_is_ready(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    session, spinach, nutmeg = _lasagna(fabrique, shop, sam)
+
+    finished = await application.post(
+        _completions_url(session), json={"mode": "have_them"}, headers=sam.headers | _once()
+    )
+
+    assert finished.status_code == 200, finished.text
+    assert finished.json() == {"state": "ready", "blocking": []}
+    after = (await application.get(URL, headers=sam.headers)).json()
+    assert {f"food:{spinach}", f"food:{nutmeg}"} <= {line["line_key"] for line in after["at_home"]}
+
+
+async def test_finishing_a_session_out_of_reach_is_404_or_409(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    neighbour = _member(fabrique)
+    session, _, _ = _lasagna(fabrique, shop, sam)
+    elsewhere, _, _ = _lasagna(fabrique, shop, neighbour)
+    fabrique.admin.execute("update public.cook_session set state = 'ready' where id = %s", (session,))
+    fabrique.admin.execute("update public.cook_session set state = 'cooking' where id = %s", (session,))
+
+    cooking = await application.post(
+        _completions_url(session), json={"mode": "remove"}, headers=sam.headers | _once()
+    )
+    foreign = await application.post(
+        _completions_url(elsewhere), json={"mode": "remove"}, headers=sam.headers | _once()
+    )
+    unknown = await application.post(
+        _completions_url(uuid4()), json={"mode": "remove"}, headers=sam.headers | _once()
+    )
+
+    assert cooking.status_code == 409, cooking.text
+    assert (cooking.json()["code"], cooking.json()["state"]) == ("session_etat_incompatible", "cooking")
+    for response in (foreign, unknown):
+        assert response.status_code == 404, response.text
+        assert response.json()["code"] == "session_introuvable"
+
+
+@pytest.mark.parametrize(
+    ("session", "body", "headers", "status"),
+    [
+        (UNKNOWN_SESSION, {"mode": "remove"}, {}, 400),
+        (UNKNOWN_SESSION, {"mode": "tout"}, {"Idempotency-Key": "ONCE"}, 422),
+        (UNKNOWN_SESSION, {}, {"Idempotency-Key": "ONCE"}, 422),
+        ("pas-un-uuid", {"mode": "remove"}, {"Idempotency-Key": "ONCE"}, 422),
+    ],
+)
+async def test_a_malformed_completion_is_refused(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    session: str,
+    body: dict[str, str],
+    headers: dict[str, str],
+    status: int,
+) -> None:
+    sam = _member(fabrique)
+    sent = {name: _once()[name] if value == "ONCE" else value for name, value in headers.items()}
+
+    url = _completions_url(session)
+    response = await application.post(url, json=body, headers=sam.headers | WRITE | sent)
+
+    assert response.status_code == status, response.text
+
+
+async def test_sam_says_he_has_the_spinach_rather_than_removing_the_lasagna(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    session, spinach, nutmeg = _lasagna(fabrique, shop, sam)
+
+    first = await application.put(
+        _at_home_url(f"food:{spinach}"), headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+    last = await application.put(
+        _at_home_url(f"food:{nutmeg}"), headers=sam.headers | _once() | {"If-Match": '"v0"'}
+    )
+    again = await application.put(
+        _at_home_url(f"food:{nutmeg}"), headers=lea.headers | _once() | {"If-Match": '"v5"'}
+    )
+
+    assert first.status_code == 200, first.text
+    assert first.headers["ETag"] == '"v0"'
+    assert (first.json()["outcome"], first.json()["ready_sessions"]) == ("at_home", [])
+    assert f"food:{spinach}" in {line["line_key"] for line in first.json()["shopping_list"]["at_home"]}
+    assert last.json()["ready_sessions"] == [str(session)]
+    assert again.status_code == 200, again.text
+    assert again.json()["outcome"] == "already_done"
+    assert _pantry_count(fabrique, sam.household) == 1
+
+
+async def test_an_item_added_by_hand_or_a_stale_line_is_not_had_at_home(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    _, spinach, _ = _lasagna(fabrique, shop, sam)
+    await _add(application, sam, "Piles")
+
+    by_hand = await application.put(
+        _at_home_url("label:piles"), headers=sam.headers | _once() | {"If-Match": '"v1"'}
+    )
+    stale = await application.put(
+        _at_home_url(f"food:{spinach}"), headers=sam.headers | _once() | {"If-Match": '"v2"'}
+    )
+
+    assert by_hand.status_code == 409, by_hand.text
+    assert by_hand.json()["code"] == "pas_une_recette"
+    assert "label:piles" in _lines(by_hand.json()["shopping_list"])
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["code"] == "ligne_changee"
+
+
+@pytest.mark.parametrize(
+    ("line_key", "headers", "status"),
+    [
+        ("label:piles", {}, 428),
+        ("label:piles", {"If-Match": '"0"'}, 400),
+        ("label:Piles", {"If-Match": '"v0"'}, 422),
+    ],
+)
+async def test_a_malformed_at_home_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, line_key: str, headers: dict[str, str], status: int
+) -> None:
+    sam = _member(fabrique)
+
+    response = await application.put(_at_home_url(line_key), headers=sam.headers | _once() | headers)
+
+    assert response.status_code == status, response.text
+
+
+async def test_a_person_without_a_household_cannot_finish_or_have_it(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    headers = cookie(fabrique.session(fabrique.compte()))
+
+    finished = await application.post(
+        _completions_url(uuid4()), json={"mode": "remove"}, headers=headers | _once()
+    )
+    had = await application.put(_at_home_url("label:piles"), headers=headers | _once() | {"If-Match": '"v0"'})
+
+    for response in (finished, had):
+        assert response.status_code == 403, response.text
+        assert response.json()["code"] == "aucun_foyer"

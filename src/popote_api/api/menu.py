@@ -9,8 +9,10 @@ sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte 
 
 `minutes_two` est le temps du vrai plan du menu : la base met en file son calcul (`preview`), lancé une fois
 la transaction validée (`BackgroundTasks`), comme un plan ; le client le suit par `minutes_job_id`. Le même
-menu reprend le même calcul, et rend son temps une fois fini. `estimate_cents` attend l'estimation des
-courses : nul pour l'instant, ce que le contrat permet (« affichée seulement quand elle est connue »).
+menu reprend le même calcul, et rend son temps une fois fini. `estimate_cents` est ce que le menu ajoute à la
+liste du foyer, aux derniers prix du foyer (`cuisiner_estime_un_menu`) : nul dès qu'un aliment à acheter n'a
+pas de prix, le cas normal au début, ou que le menu ne fait rien acheter (« affichée seulement quand elle est
+connue »).
 
 Les filtres de la personne ne s'écrivent nulle part : chaque proposition rend ceux en vigueur, que le client
 renvoie avec la demande suivante. Une phrase est lue par `app.state.menu_filter_reader` (le modèle, par le
@@ -82,6 +84,7 @@ proposal_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route
 INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_du_menu(%s) as result"
 PROPOSE: Final[LiteralString] = "select public.cuisiner_propose_un_menu(%s, %s, %s) as result"
 CONFIRM: Final[LiteralString] = "select public.cuisiner_valide_un_menu(%s, %s, %s) as result"
+ESTIMATE: Final[LiteralString] = "select public.cuisiner_estime_un_menu(%s, %s) as result"
 SHOWN: Final[LiteralString] = (
     "select menu from public.cook_menu_proposal"
     " where session_id = %s and hash = %s and inputs_epoch = %s and expires_at > public.maintenant()"
@@ -268,12 +271,14 @@ async def _propose(
     preview = proposed["preview"]
     if preview is not None and preview["to_start"]:
         background.add_task(request.app.state.plan_worker.start, UUID(preview["id"]))
+    estimate = _checked(await _call(curseur, ESTIMATE, session_id, proposed["hash"]))
     return _proposal(
         proposed["hash"],
         rank,
         menu,
         inputs,
         preview,
+        estimate["estimate_cents"],
         filters=_filter_set(filters),
         understood=None if understood is None else _understood_set(understood, inputs.food_names),
     )
@@ -409,6 +414,7 @@ def _proposal(
     menu: Menu,
     inputs: MenuInputs,
     preview: dict[str, Any] | None,
+    estimate_cents: int | None,
     *,
     filters: MenuFilterSet,
     understood: UnderstoodFilters | None,
@@ -430,7 +436,7 @@ def _proposal(
             servings=menu.servings,
             minutes_two=None if preview is None else preview["minutes"],
             minutes_job_id=None if preview is None else preview["id"],
-            estimate_cents=None,
+            estimate_cents=estimate_cents,
         ),
         reduced_to=menu.servings if menu.servings < inputs.target else None,
         all_freeze=menu.all_freeze,

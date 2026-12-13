@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from _fabrique import Fabrique
@@ -23,6 +23,7 @@ from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.etat import Difficulty, NeededData, ThreadState, TurnContext
 from popote_api.ia.graphes.repondre import build_answer_branch
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.outils.registre import load_registry
 from popote_api.ia.routeur import Request, Served
@@ -130,6 +131,10 @@ async def stage(
     return Household(context, thread_state)
 
 
+async def _never_reduced(person: UUID, task: str, link: str) -> Reduced:
+    raise AssertionError(f"{link} répond à son niveau : le mode réduit ne se lit pas")
+
+
 def assert_nothing_of_others(router: ObedientRouter) -> list[str]:
     payloads = [f"{request.system}{request.messages!r}" for request in router.requests]
     for payload in payloads:
@@ -144,7 +149,11 @@ async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer
     household = await stage(base, fabrique, "outils")
     router = ObedientRouter()
     branch = build_answer_branch(
-        router=router, registry=load_registry(load_catalogue()), base=base, blocks=DatabaseBlocks(base)
+        router=router,
+        registry=load_registry(load_catalogue()),
+        base=base,
+        blocks=DatabaseBlocks(base),
+        read_reduced=_never_reduced,
     )
 
     update = await branch(household.state, runtime=Runtime(context=household.context))
@@ -158,6 +167,9 @@ async def test_un_modele_obeissant_ne_recoit_rien_de_l_autre_ni_d_un_autre_foyer
         "action": None,
         "mode": "normal",
         "back_at": None,
+        "served_by": None,
+        "reduced_reason": None,
+        "remaining_today": None,
     }
 
 
@@ -167,7 +179,11 @@ async def test_les_lectures_d_avance_ne_portent_que_les_donnees_de_la_personne(
     household = await stage(base, fabrique, "directe", ["journee", "semaine", "frigo", "courses"])
     router = ObedientRouter([Reply((Text("Tu as un yaourt."),))])
     branch = build_answer_branch(
-        router=router, registry=load_registry(load_catalogue()), base=base, blocks=DatabaseBlocks(base)
+        router=router,
+        registry=load_registry(load_catalogue()),
+        base=base,
+        blocks=DatabaseBlocks(base),
+        read_reduced=_never_reduced,
     )
 
     update = await branch(household.state, runtime=Runtime(context=household.context))

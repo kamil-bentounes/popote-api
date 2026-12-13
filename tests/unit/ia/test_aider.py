@@ -170,6 +170,9 @@ async def test_une_question_sur_l_appli_est_expliquee_avec_le_bouton_de_son_ecra
         "action": go("/reglages/objectifs", "Mes objectifs"),
         "mode": "normal",
         "back_at": None,
+        "served_by": None,
+        "reduced_reason": None,
+        "remaining_today": None,
     }
     assert "pending_block" not in update
     (request,) = router.requests
@@ -242,6 +245,9 @@ async def test_sans_modele_la_section_la_plus_proche_repond_avec_son_bouton() ->
         "action": go("/reglages/objectifs", "Mes objectifs"),
         "mode": "rest",
         "back_at": BACK_AT.isoformat(),
+        "served_by": None,
+        "reduced_reason": None,
+        "remaining_today": None,
     }
 
 

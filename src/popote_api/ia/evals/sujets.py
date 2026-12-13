@@ -41,7 +41,15 @@ from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
-from popote_api.ia.graphes import aider, declarer_charges, filtres_du_menu, naviguer, noter_repas, repondre
+from popote_api.ia.graphes import (
+    aider,
+    declarer_charges,
+    filtres_du_menu,
+    naviguer,
+    noter_repas,
+    ranger_une_phrase,
+    repondre,
+)
 from popote_api.ia.graphes.etat import (
     BlockRef,
     ChargesProgress,
@@ -67,6 +75,7 @@ from popote_api.ia.graphes.parent import (
 )
 from popote_api.ia.graphes.repondre import MAX_MODEL_CALLS, build_answer_branch, number_sources, turn_opening
 from popote_api.ia.manuel import load_manual
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
@@ -76,6 +85,7 @@ from popote_api.ia.routeur import Declined, Request, Served
 from popote_api.ia.routeur import Outcome as RouterOutcome
 from popote_api.ia.trace import Mode
 from popote_api.infra.db import Base
+from popote_api.schemas.recapitulatif import DraftDish, DraftItem, DraftProduct, DraftStockChange, RecapDraft
 
 # En ligne, toutes les branches sont prêtes : le modèle choisit parmi toutes les routes.
 _ROUTES: Final = get_args(Route)
@@ -499,7 +509,8 @@ def _meal_measures(
     expected: _MealExpected, phrase: noter_repas.Phrase, lines: list[noter_repas.PhraseLine], today: date
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase, rien pour un autre."""
-    pairs = list(zip(expected.lignes, _pair([line.aliment for line in expected.lignes], lines), strict=True))
+    matches = _pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
+    pairs = list(zip(expected.lignes, matches, strict=True))
     found = [said for _, said in pairs if said is not None]
     measures = {
         "pour_un_autre": phrase.for_other == expected.pour_un_autre,
@@ -525,18 +536,13 @@ def _meal_measures(
     return measures
 
 
-class _Labelled(Protocol):
-    @property
-    def label(self) -> str: ...
-
-
-def _pair[L: _Labelled](fragments: Sequence[str], lines: list[L]) -> list[L | None]:
+def _pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
     """Pour chaque fragment attendu, la première ligne rendue encore libre dont un mot le commence."""
     free = list(lines)
     found: list[L | None] = []
     for wanted in fragments:
         fragment = f" {fold(wanted)}"
-        match = next((said for said in free if fragment in f" {fold(said.label)} "), None)
+        match = next((said for said in free if fragment in f" {fold(name(said))} "), None)
         if match is not None:
             free.remove(match)
         found.append(match)
@@ -652,7 +658,8 @@ def _charges_measures(
     expected: _ChargesExpected, said: declarer_charges.SaidCharges, lines: list[DeclaredCharge]
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase."""
-    pairs = list(zip(expected.lignes, _pair([line.libelle for line in expected.lignes], lines), strict=True))
+    matches = _pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
+    pairs = list(zip(expected.lignes, matches, strict=True))
     found = [(line, kept) for line, kept in pairs if kept is not None]
     # Une ligne que rien n'attend serait proposée au Budget : la seule erreur qui coûte à la personne.
     measures = {"sans_ligne_inventee": len(found) == len(lines)}
@@ -931,6 +938,10 @@ class _ReadingCursor:
         return self.row
 
 
+async def _never_reduced(person: UUID, task: str, link: str) -> Reduced:
+    raise RuntimeError(f"{link} est évalué à son niveau : le mode réduit ne se lit pas")
+
+
 class _NoWrite:
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef:
         return BlockRef(id=str(UUID(int=7)), version=1)
@@ -1052,6 +1063,7 @@ class Answering:
             registry=self._registry,
             base=cast(Base, _Readings(given.readings(), given.other_member_readings())),
             blocks=_NoWrite(),
+            read_reduced=_never_reduced,
             clock=lambda: 0.0,
             prompt=self._prompt,
         )
@@ -1198,6 +1210,97 @@ def _food_keys(said: filtres_du_menu.PhraseFilters) -> frozenset[tuple[str, ...]
     return frozenset(key for food in said.exclude_foods if (key := food_key(food)))
 
 
+class _StoringInput(_Closed):
+    phrase: str
+
+
+# Une part n'a pas de poids : une estimation de ses calories ou de ses protéines à un quart près est juste.
+_ESTIMATE_MARGIN: Final = 0.25
+
+
+class Storing:
+    """Le lecteur d'une phrase de rangement (`ranger_une_phrase`, tâche `repas_dit`) et le brouillon qu'il
+    rend, avant que le récapitulatif ne le confronte au stock. Une ligne attendue est retrouvée parmi celles
+    du même genre par un fragment de son nom ; une ligne qu'aucune n'attend est inventée. Les calories et
+    protéines d'une part de plat sont des estimations, jugées à part. Une sortie illisible rate tout."""
+
+    task = ranger_une_phrase.TASK
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = ranger_une_phrase.PROMPT_PATH
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        self._system = path.with_name(f"lire.v{self.prompt}.md").read_text(encoding="utf-8")
+
+    def check(self, case: Case) -> None:
+        _StoringInput.model_validate(case.entree)
+        RecapDraft.model_validate(case.attendu)
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        given = _StoringInput.model_validate(case.entree)
+        return (ranger_une_phrase.phrase_message(given.phrase, Pseudonyms(())),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        expected = RecapDraft.model_validate(case.attendu)
+        said, usage = await _structured(client, call, RecapDraft)
+        if said is None:
+            return Judged(dict.fromkeys(_storing_measures(expected, expected), False), None)
+        return Judged(_storing_measures(expected, said), usage)
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        return (reply(RecapDraft.model_validate(case.attendu).model_dump_json()),)
+
+
+def _storing_measures(expected: RecapDraft, said: RecapDraft) -> dict[str, bool]:
+    """Les mesures que le cas attend : sans ligne attendue, seule compte l'absence de ligne inventée."""
+    pairs: list[tuple[DraftItem, DraftItem | None]] = []
+    for kind in dict.fromkeys(item.type for item in expected.items):
+        wanted = [item for item in expected.items if item.type == kind]
+        given = [item for item in said.items if item.type == kind]
+        found_of_kind = _pair([_item_name(item) for item in wanted], given, _item_name)
+        pairs += zip(wanted, found_of_kind, strict=True)
+    found = [item for _, item in pairs if item is not None]
+    measures = {"sans_ligne_inventee": len(found) == len(said.items)}
+    if pairs:
+        measures["lignes"] = len(found) == len(pairs)
+        measures["lieux"] = all(item is not None and item.place == wanted.place for wanted, item in pairs)
+        measures["quantites"] = all(
+            item is not None and _stored_amount(item) == _stored_amount(wanted) for wanted, item in pairs
+        )
+    if dishes := [(wanted, item) for wanted, item in pairs if isinstance(wanted, DraftDish)]:
+        measures["estimations"] = all(
+            isinstance(item, DraftDish)
+            and _estimated(item.kcal_per_part, wanted.kcal_per_part)
+            and _estimated(item.protein_per_part, wanted.protein_per_part)
+            for wanted, item in dishes
+        )
+    return measures
+
+
+def _item_name(item: DraftItem) -> str:
+    return item.label if isinstance(item, DraftDish) else item.name
+
+
+def _stored_amount(item: DraftItem) -> object:
+    match item:
+        case DraftDish(parts=parts):
+            return parts
+        case DraftProduct(quantity=quantity, unit=unit):
+            return quantity, unit
+        case DraftStockChange(after=after):
+            return after
+
+
+def _estimated(said: float, wanted: float) -> bool:
+    return abs(said - wanted) <= _ESTIMATE_MARGIN * wanted
+
+
 async def _structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
@@ -1219,6 +1322,7 @@ _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "aide": Helping,
     "declarer_charges": ChargesSaying,
     "filtres": MenuFiltering,
+    "ranger": Storing,
 }
 
 

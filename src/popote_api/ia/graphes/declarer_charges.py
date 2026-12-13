@@ -252,7 +252,15 @@ def current_theme(
 
 
 def _answer(text: str, mode: AnswerMode = "normal", back_at: str | None = None) -> Answer:
-    return Answer(segments=[Segment(t="txt", v=text)], action=None, mode=mode, back_at=back_at)
+    return Answer(
+        segments=[Segment(t="txt", v=text)],
+        action=None,
+        mode=mode,
+        back_at=back_at,
+        served_by=None,
+        reduced_reason=None,
+        remaining_today=None,
+    )
 
 
 def build_charges_branch(

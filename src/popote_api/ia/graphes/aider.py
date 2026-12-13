@@ -128,6 +128,15 @@ def build_help_branch(router: Structurer, catalogue: Catalogue, manual: Manual) 
                 back_at = None if limit_back_at is None else limit_back_at.isoformat()
         segments, screen = explained(reply, demand, system, manual, pseudonyms)
         action = destination(screen, catalogue, turn.viewer, turn.today)
-        return {"answer": Answer(segments=segments, action=action, mode=mode, back_at=back_at)}
+        answer = Answer(
+            segments=segments,
+            action=action,
+            mode=mode,
+            back_at=back_at,
+            served_by=None,
+            reduced_reason=None,
+            remaining_today=None,
+        )
+        return {"answer": answer}
 
     return help_with_app
