@@ -718,6 +718,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_ma_journee(date)": {"authenticated"},
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
+    "public.cuisiner_etat()": {"authenticated"},
+    "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_articles_a_prendre(uuid)": set(),
+    "private.cuisiner_barquettes_a_ranger(uuid)": set(),
+    "private.cuisiner_pause_les_oubliees(timestamp with time zone)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
