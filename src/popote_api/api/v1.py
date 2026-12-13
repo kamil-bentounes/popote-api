@@ -88,7 +88,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     aliments.router,
     aliments.routeur_des_ecritures,
     habitudes.router,
-    habitudes.routeur_de_l_enregistrement,
+    habitudes.routeur_des_ecritures,
     foyer.router,
     foyer.routeur_des_reglages,
     foyer.routeur_du_depart,
