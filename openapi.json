@@ -1841,96 +1841,6 @@
         "title": "BanqueProposee",
         "type": "object"
       },
-      "Block": {
-        "properties": {
-          "can_validate": {
-            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
-            "title": "Can Validate",
-            "type": "boolean"
-          },
-          "content": {
-            "additionalProperties": true,
-            "description": "La charge typée du bloc, selon `kind`.",
-            "title": "Content",
-            "type": "object"
-          },
-          "day": {
-            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
-            "format": "date",
-            "title": "Day",
-            "type": "string"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "recapitulatif",
-              "navigation",
-              "fait",
-              "dosage"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "recompose_reason": {
-            "anyOf": [
-              {
-                "enum": [
-                  "moment_change",
-                  "repas_change",
-                  "part_plus_disponible",
-                  "aucun_plat_prevu",
-                  "part_non_eligible",
-                  "repas_deja_note"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
-            "title": "Recompose Reason"
-          },
-          "state": {
-            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
-            "enum": [
-              "pending",
-              "validated",
-              "abandoned",
-              "expired"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "version": {
-            "description": "À rendre avec la validation : une version dépassée est refusée.",
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "version",
-          "kind",
-          "day",
-          "expires_at",
-          "state",
-          "can_validate",
-          "recompose_reason",
-          "content"
-        ],
-        "title": "Block",
-        "type": "object"
-      },
       "BlockModification": {
         "additionalProperties": false,
         "properties": {
@@ -1996,7 +1906,22 @@
       "BlockValidated": {
         "properties": {
           "block": {
-            "$ref": "#/components/schemas/Block"
+            "discriminator": {
+              "mapping": {
+                "fait": "#/components/schemas/FactBlock",
+                "recapitulatif": "#/components/schemas/RecapBlock"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RecapBlock"
+              },
+              {
+                "$ref": "#/components/schemas/FactBlock"
+              }
+            ],
+            "title": "Block"
           },
           "meal_entry": {
             "anyOf": [
@@ -3909,6 +3834,50 @@
           "name"
         ],
         "title": "CheckingPerson",
+        "type": "object"
+      },
+      "Choice": {
+        "additionalProperties": false,
+        "description": "Un bouton de la question : ce qu'il dit, et la valeur qu'il pose, que l'écran envoie sans lire le\nlibellé. Ni quantité ni repas : la personne le dit elle-même (« Autre »).",
+        "properties": {
+          "label": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "meal": {
+            "anyOf": [
+              {
+                "enum": [
+                  "lunch",
+                  "dinner"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meal"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "quantity",
+          "meal"
+        ],
+        "title": "Choice",
         "type": "object"
       },
       "ChoixDEtiquettes": {
@@ -7656,6 +7625,88 @@
         "title": "Fact",
         "type": "object"
       },
+      "FactBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/FactContent"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "fait",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "FactBlock",
+        "type": "object"
+      },
       "FactChange": {
         "additionalProperties": false,
         "description": "Le corps d'un `PATCH` (RFC 7396) : la portée et l'objet se changent, ni la catégorie ni un retrait.",
@@ -7733,6 +7784,124 @@
           }
         },
         "title": "FactChange",
+        "type": "object"
+      },
+      "FactContent": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `fait`, que `private.ia_enregistre_le_fait` relit : ses quatre clés, rien d'autre.\n`garde_sante` n'est écrit que pour une catégorie d'évitement, par le serveur qui a passé la garde.",
+        "properties": {
+          "categorie": {
+            "anyOf": [
+              {
+                "enum": [
+                  "aime",
+                  "n_aime_pas",
+                  "evite_par_gout"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "habitude_de_repas",
+                  "materiel",
+                  "rythme"
+                ],
+                "type": "string"
+              }
+            ],
+            "title": "Categorie"
+          },
+          "garde_sante": {
+            "anyOf": [
+              {
+                "const": false,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Garde Sante"
+          },
+          "objet": {
+            "$ref": "#/components/schemas/FactObject"
+          },
+          "portee": {
+            "enum": [
+              "moi",
+              "foyer"
+            ],
+            "title": "Portee",
+            "type": "string"
+          }
+        },
+        "required": [
+          "categorie",
+          "portee",
+          "objet"
+        ],
+        "title": "FactContent",
+        "type": "object"
+      },
+      "FactObject": {
+        "additionalProperties": false,
+        "properties": {
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Food Id"
+          },
+          "valeur": {
+            "anyOf": [
+              {
+                "enum": [
+                  "saute_le_petit_dejeuner",
+                  "petit_dejeuner_sucre",
+                  "petit_dejeuner_sale",
+                  "dejeuner_hors_de_la_maison",
+                  "diner_leger",
+                  "gouter"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "four",
+                  "micro_ondes",
+                  "plaques",
+                  "robot_cuiseur",
+                  "friteuse_sans_huile",
+                  "mixeur",
+                  "cuiseur_vapeur",
+                  "autocuiseur",
+                  "barbecue"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "cuisine_chaque_soir",
+                  "cuisine_le_week_end",
+                  "cuisine_en_avance",
+                  "repas_rapides_en_semaine"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Valeur"
+          }
+        },
+        "title": "FactObject",
         "type": "object"
       },
       "Facts": {
@@ -11514,6 +11683,62 @@
         "title": "MealPatchWithOutcome",
         "type": "object"
       },
+      "MealRecap": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `recapitulatif`. `question` : le repas à préciser, quand rien ne le dit.",
+        "properties": {
+          "can_validate": {
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/RecapLine"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Lines",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Question"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Total"
+          }
+        },
+        "required": [
+          "target",
+          "lines",
+          "total",
+          "missing",
+          "can_validate",
+          "question"
+        ],
+        "title": "MealRecap",
+        "type": "object"
+      },
       "MealRow": {
         "properties": {
           "dish": {
@@ -11671,6 +11896,44 @@
           "skipped"
         ],
         "title": "MealSlot",
+        "type": "object"
+      },
+      "MealTarget": {
+        "additionalProperties": false,
+        "description": "Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de\nl'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu.",
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "meal": {
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "portion_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portion Id"
+          }
+        },
+        "required": [
+          "day",
+          "meal",
+          "portion_id"
+        ],
+        "title": "MealTarget",
         "type": "object"
       },
       "MealWorlds": {
@@ -17155,13 +17418,28 @@
           "block": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Block"
+                "discriminator": {
+                  "mapping": {
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Absent pour `bloc_introuvable`."
+            "description": "Absent pour `bloc_introuvable`.",
+            "title": "Block"
           },
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -18448,6 +18726,29 @@
         "title": "Quantity",
         "type": "object"
       },
+      "Question": {
+        "additionalProperties": false,
+        "properties": {
+          "answers": {
+            "items": {
+              "$ref": "#/components/schemas/Choice"
+            },
+            "maxItems": 4,
+            "title": "Answers",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "answers"
+        ],
+        "title": "Question",
+        "type": "object"
+      },
       "QuestionDuReste": {
         "properties": {
           "amount": {
@@ -18682,6 +18983,234 @@
           "code"
         ],
         "title": "ReauthentificationParCode",
+        "type": "object"
+      },
+      "RecapBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/MealRecap"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "recapitulatif",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "RecapBlock",
+        "type": "object"
+      },
+      "RecapLine": {
+        "additionalProperties": false,
+        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel.",
+        "properties": {
+          "already_noted": {
+            "title": "Already Noted",
+            "type": "boolean"
+          },
+          "food_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Food Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kcal": {
+            "anyOf": [
+              {
+                "maximum": 5000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kcal"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "mark": {
+            "enum": [
+              "compris",
+              "estime",
+              "a_preciser"
+            ],
+            "title": "Mark",
+            "type": "string"
+          },
+          "protein_g": {
+            "anyOf": [
+              {
+                "maximum": 500.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protein G"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecapQuantity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Question"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "dit",
+                  "foyer",
+                  "plat_prevu",
+                  "ciqual",
+                  "modele"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          }
+        },
+        "required": [
+          "id",
+          "mark",
+          "label",
+          "quantity",
+          "kcal",
+          "protein_g",
+          "source",
+          "food_id",
+          "question",
+          "already_noted"
+        ],
+        "title": "RecapLine",
+        "type": "object"
+      },
+      "RecapQuantity": {
+        "additionalProperties": false,
+        "properties": {
+          "unit": {
+            "enum": [
+              "g",
+              "piece",
+              "portion"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 5000.0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "value",
+          "unit"
+        ],
+        "title": "RecapQuantity",
         "type": "object"
       },
       "RecipeItem": {
@@ -23080,13 +23609,28 @@
           "last_block": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Block"
+                "discriminator": {
+                  "mapping": {
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
             ],
-            "description": "Le dernier bloc du fil, quel que soit son état : validé, il reste lisible même si la réponse qui le conclut n'est pas venue."
+            "description": "Le dernier bloc du fil, quel que soit son état : validé, il reste lisible même si la réponse qui le conclut n'est pas venue.",
+            "title": "Last Block"
           },
           "last_turn": {
             "anyOf": [
@@ -23110,12 +23654,27 @@
           "pending_block": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Block"
+                "discriminator": {
+                  "mapping": {
+                    "fait": "#/components/schemas/FactBlock",
+                    "recapitulatif": "#/components/schemas/RecapBlock"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/RecapBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FactBlock"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Pending Block"
           }
         },
         "required": [
@@ -23389,6 +23948,30 @@
           "popote"
         ],
         "title": "Today",
+        "type": "object"
+      },
+      "Total": {
+        "additionalProperties": false,
+        "properties": {
+          "estimated": {
+            "title": "Estimated",
+            "type": "boolean"
+          },
+          "kcal": {
+            "title": "Kcal",
+            "type": "integer"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kcal",
+          "protein_g",
+          "estimated"
+        ],
+        "title": "Total",
         "type": "object"
       },
       "TotalDePlace": {
@@ -82933,7 +83516,22 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Block"
+                  "discriminator": {
+                    "mapping": {
+                      "fait": "#/components/schemas/FactBlock",
+                      "recapitulatif": "#/components/schemas/RecapBlock"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/RecapBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/FactBlock"
+                    }
+                  ],
+                  "title": "Response Modify Thread Block"
                 }
               }
             },

@@ -16,6 +16,7 @@ from uuid import UUID
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
+from popote_api.domain.moment import Repas
 from popote_api.ia.faits import FactContent
 from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
 from popote_api.infra.db import Base
@@ -49,14 +50,23 @@ class _Closed(BaseModel):
 
 
 # Des nombres JSON, pas des chaînes : `float`, arrondis par le serveur avant d'entrer ici.
-class Quantity(_Closed):
+class RecapQuantity(_Closed):
     value: Annotated[float, Field(gt=0, le=MAX_QUANTITY, allow_inf_nan=False)]
     unit: Unit
 
 
+class Choice(_Closed):
+    """Un bouton de la question : ce qu'il dit, et la valeur qu'il pose, que l'écran envoie sans lire le
+    libellé. Ni quantité ni repas : la personne le dit elle-même (« Autre »)."""
+
+    label: Annotated[str, Field(min_length=1, max_length=40)]
+    quantity: RecapQuantity | None
+    meal: Repas | None
+
+
 class Question(_Closed):
     text: str
-    answers: Annotated[list[str], Field(max_length=MAX_ANSWERS)]
+    answers: Annotated[list[Choice], Field(max_length=MAX_ANSWERS)]
 
 
 class RecapLine(_Closed):
@@ -65,7 +75,7 @@ class RecapLine(_Closed):
     id: UUID
     mark: Mark
     label: Annotated[str, Field(min_length=1, max_length=80)]
-    quantity: Quantity | None
+    quantity: RecapQuantity | None
     kcal: Annotated[int, Field(ge=0, le=MAX_KCAL)] | None
     protein_g: Annotated[float, Field(ge=0, le=MAX_PROTEIN_G, allow_inf_nan=False)] | None
     source: Source | None
@@ -91,6 +101,12 @@ class MealRecap(_Closed):
     question: Question | None
 
 
+MEAL_CHOICES: Final = [
+    Choice(label="Déjeuner", quantity=None, meal="lunch"),
+    Choice(label="Dîner", quantity=None, meal="dinner"),
+]
+
+
 def compose_recap(target: MealTarget | None, lines: list[RecapLine]) -> MealRecap:
     """Le total, ce qui manque, et si le bloc se valide : décidés ici, jamais par le front."""
     missing = sum(line.mark == "a_preciser" for line in lines) + (target is None)
@@ -105,7 +121,7 @@ def compose_recap(target: MealTarget | None, lines: list[RecapLine]) -> MealReca
         ),
         missing=missing,
         can_validate=missing == 0,
-        question=Question(text=MEAL_QUESTION, answers=["Déjeuner", "Dîner"]) if target is None else None,
+        question=Question(text=MEAL_QUESTION, answers=MEAL_CHOICES) if target is None else None,
     )
 
 

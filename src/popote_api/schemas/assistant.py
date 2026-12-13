@@ -8,13 +8,13 @@ from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 
 from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Montant
-from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
-from popote_api.ia.faits import Category, Scope, Value
+from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, MealRecap, Unit
+from popote_api.ia.faits import Category, FactContent, Scope, Value
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.schemas.base import Entree, Sortie
@@ -180,10 +180,9 @@ RecomposeReason = Literal[
 ]
 
 
-class Block(Sortie):
+class _Block(Sortie):
     id: UUID
     version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
-    kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
     day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
     expires_at: datetime
     state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
@@ -192,22 +191,40 @@ class Block(Sortie):
         description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
         "bloc ne se valide pas d'ici là. `null` sinon."
     )
-    content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
 
-    @classmethod
-    def from_row(cls, row: Mapping[str, Any]) -> Self:
-        """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`)."""
-        return cls(
-            id=row["id"],
-            version=row["version"],
-            kind=row["genre"],
-            day=row["jour_bloc"],
-            expires_at=row["expire_a"],
-            state=_BLOCK_STATES[row["etat"]],
-            can_validate=row["valide_possible"],
-            recompose_reason=row["a_recomposer"],
-            content=row["charge"],
-        )
+
+class RecapBlock(_Block):
+    kind: Literal["recapitulatif"]
+    content: MealRecap
+
+
+class FactBlock(_Block):
+    kind: Literal["fait"]
+    content: FactContent
+
+
+# Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
+# ajoutera `dosage` avec ce qui le produit.
+Block = Annotated[RecapBlock | FactBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock](Block)
+
+
+def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock:
+    """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
+    est une erreur du serveur."""
+    return _BLOCK.validate_python(
+        {
+            "id": row["id"],
+            "version": row["version"],
+            "kind": row["genre"],
+            "day": row["jour_bloc"],
+            "expires_at": row["expire_a"],
+            "state": _BLOCK_STATES[row["etat"]],
+            "can_validate": row["valide_possible"],
+            "recompose_reason": row["a_recomposer"],
+            "content": row["charge"],
+        }
+    )
 
 
 TurnState = Literal["running", "finished", "interrupted"]

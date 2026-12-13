@@ -25,7 +25,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from popote_api.domain.moment import Repas
 from popote_api.ia.adaptateurs.base import Message, Role, Text
-from popote_api.ia.blocs import MealRecap, Quantity, RecapLine, compose_recap
+from popote_api.ia.blocs import MealRecap, RecapLine, RecapQuantity, compose_recap
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.graphes.etat import Answer, AnswerMode, BlockRef, MealTarget, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Structurer
@@ -124,7 +124,7 @@ def meal_target(phrase: Phrase, screen: MealTarget | None, today: date) -> MealT
 
 
 def _said(line: PhraseLine) -> SaidLine:
-    quantity = None if line.quantity is None else Quantity(**line.quantity.model_dump())
+    quantity = None if line.quantity is None else RecapQuantity(**line.quantity.model_dump())
     protein = None if line.protein_g is None else Decimal(str(line.protein_g)).quantize(_TENTH, ROUND_HALF_UP)
     return SaidLine(label=line.label, quantity=quantity, kcal=line.kcal, protein_g=protein)
 

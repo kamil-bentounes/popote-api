@@ -27,7 +27,7 @@ from psycopg import sql
 from popote_api.domain.moment import REPAS_BASE, moment_de
 from popote_api.errors import Probleme, reponse, reponses_erreur
 from popote_api.ia import conclusion, recomposition
-from popote_api.ia.blocs import DatabaseBlocks, MealRecap, Quantity
+from popote_api.ia.blocs import DatabaseBlocks, MealRecap, RecapQuantity
 from popote_api.ia.rapprochement import Correction, DatabaseFoodFinder, recompose
 from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.assistant import (
@@ -37,6 +37,7 @@ from popote_api.schemas.assistant import (
     BlockValidation,
     LineCorrection,
     ProblemeDuBloc,
+    block_from_row,
 )
 from popote_api.schemas.repas import MealEntryNoted
 from popote_api.security.session import PersonneDuFoyer
@@ -120,7 +121,7 @@ async def validate_block(
     if issue == "bloc_introuvable":
         raise _block_not_found()
     row = outcome["bloc"]
-    block = Block.from_row(row)
+    block = block_from_row(row)
     if issue == "a_recomposer":
         tasks.add_task(_recompose, request.app.state.base, member.foyer, member.personne.id, row)
         return _refused(request, "moment_change", block)
@@ -184,7 +185,7 @@ async def modify_block(
     row = await _block_of_the_person(member.personne.curseur, member.foyer, id, block_id)
     if row is None:
         raise _block_not_found()
-    block = Block.from_row(row)
+    block = block_from_row(row)
     refusal = _state_refusal(block, body.version)
     if refusal is not None:
         return _refused(request, refusal, block)
@@ -224,7 +225,7 @@ async def modify_block(
     )
     if modified.block is None:
         raise _block_not_found()
-    block = Block.from_row(modified.block)
+    block = block_from_row(modified.block)
     if modified.issue != "modifie":
         return _refused(request, modified.issue, block)
     return block
@@ -251,5 +252,7 @@ def _state_refusal(block: Block, version: int) -> str | None:
 
 def _correction(line: LineCorrection) -> Correction:
     protein = None if line.protein_g is None else Decimal(str(line.protein_g)).quantize(_TENTH, ROUND_HALF_UP)
-    quantity = None if line.quantity is None else Quantity(value=line.quantity.value, unit=line.quantity.unit)
+    quantity = (
+        None if line.quantity is None else RecapQuantity(value=line.quantity.value, unit=line.quantity.unit)
+    )
     return Correction(quantity=quantity, kcal=line.kcal, protein_g=protein)

@@ -468,14 +468,18 @@ repas avant la validation.
 - **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
   (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
   son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
-  `a_preciser` et pose sa question.
+  `a_preciser` et pose sa question. Chaque réponse porte sa valeur (`quantity`, ou `meal` pour la question
+  du repas) : l'écran la renvoie dans la correction sans lire le libellé ; « Autre » n'en porte aucune.
 - **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
   Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
   la ligne `a_preciser`.
 - **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
   serveur ; `private.ia_cree_le_bloc` (par `base.connexion()`, avec le jeton du tour) remplace le bloc qui
   attendait. Un jeton périmé n'écrit rien et le tour tombe en panne. Le client lit le bloc par
-  `GET /threads/{id}` (`pending_block`, et `last_block` une fois traité).
+  `GET /threads/{id}` (`pending_block`, et `last_block` une fois traité). Le contrat type sa charge selon
+  `kind` : `RecapBlock` (`MealRecap`) ou `FactBlock` (`FactContent`) ; `navigation` passe par l'`action` du
+  tour, et `dosage` viendra avec ce qui le produit. Une charge qui ne suit pas son genre est une erreur du
+  serveur, jamais un objet libre rendu au front.
 
 ## Valider et corriger un bloc
 
