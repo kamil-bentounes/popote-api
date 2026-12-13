@@ -202,7 +202,7 @@ describe('les droits', () => {
     const { rows } = await c.query(`select f.nom, r.rolname
       from pg_roles r
       cross join (values ('public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)'),
-                         ('private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)'),
+                         ('private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)'),
                          ('private.rend_le_repas_mange(uuid)')) as f (nom)
       where r.rolname in ('anon', 'authenticated', 'service_role', 'popote_api', 'popote_internal')
         and has_function_privilege(r.rolname, f.nom, 'execute')

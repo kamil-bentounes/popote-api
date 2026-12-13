@@ -429,6 +429,31 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `public.selection_de_parts`, 0276), à l'heure de la base. `door` est la tuile « Frigo » d'« Aujourd'hui » (un seul calcul),
   `bubble` une union par `kind`, l'urgence d'une part une union par `code`, `places` le frigo, le congélateur et le placard. Un plat
   d'un autre foyer, inconnu ou sans part vivante : le même `404 introuvable`. Aucun texte rédigé.
+- **Le bilan** (plan « Semaine et Frigo » W9, `api/bilan.py`) : `GET /api/v1/me/review?period=&person_id=` (`last_7_days` par
+  défaut, ou `last_28_days` ; moi par défaut, ou l'autre membre ; `ETag` fort calculé sans `server_now`, `304`, `no-store`,
+  `403 aucun_foyer`, `422` sur une autre période ou un `person_id` qui n'est pas un UUID). Une requête (`public.bilan_jours`,
+  0455) découpe les jours jusqu'à hier, à l'heure de la base ; `domain/review.py` en tire `complete_days`, `averages` (celles
+  des jours complets, et l'objectif des jours jugés, nul s'il a changé : `variable_goal`), `in_goals` (`days` sur `out_of`,
+  les jours complets qui avaient un objectif), le `in_goals` de chaque jour et `phrase` (un code). Une personne d'un autre
+  foyer ou inconnue : le même `404 introuvable`. Aucun texte rédigé.
+- **Le détail d'un jour** (plan « Semaine et Frigo » W10, `api/jour.py`) : `GET /api/v1/days/{day}?person_id=` (moi par défaut, ou
+  l'autre membre en lecture ; `ETag` fort calculé sans `server_now`, `304`, `no-store`, `403 aucun_foyer`, `422` sur un jour ou un
+  `person_id` mal formés). Une requête (`public.jour_detail`, 0456), à l'heure de la base : `blocks` (`lunch` et `dinner`, le repas
+  dans la forme d'une case de la semaine et ses lignes ; `rest`, le petit-déjeuner puis la collation), chaque ligne avec `kind`,
+  `provenance`, `quantity`, ses valeurs, `entry_id` et `line_version` quand elle vient d'une saisie, et `editable` ; `gauges` contre
+  l'objectif valable ce jour-là (nulles pour un jour à venir), `complete`, `marked` (de l'autre aussi, comme au bilan), `editable`
+  (jusqu'à 7 jours en arrière), `future`. Une personne d'un autre foyer ou inconnue : le même `404 introuvable`. Aucun texte rédigé.
+- **Changer ou retirer une ligne du jour** (plan « Semaine et Frigo » W14, `api/jour.py`) : `PATCH /api/v1/meal-lines/{line_id}`
+  `{quantity: {amount, unit}}` (`If-Match: "v<line_version>"`, absent `428`, périmée `412 precondition_echouee` avec `current`,
+  la ligne à jour ; `Idempotency-Key`) : une ligne d'une saisie, pour moi ou l'autre membre, en grammes ou dans l'unité de la
+  ligne (`422 donnees_invalides` sinon, 5 kg au plus) ; ses valeurs suivent ses grammes depuis la copie de la saisie, le stock
+  la différence ; rend `{line, gauges, patch}` et l'`ETag` de la nouvelle version. `POST /api/v1/meal-lines/{line_id}/removals`
+  `{line_version}` (`Idempotency-Key`) : la seule ligne d'une saisie, ou la part mangée du repas, annule la saisie comme
+  `…/cancellations` (`removed: entry`, `409 saisie_non_derniere`) ; une autre part seule (`removed: line`) ; rend
+  `{removed, restored_portion, ask_discarded, patch}`. Une part ou une ligne sans quantité ne se change pas, une ligne de
+  l'ancienne appli ni ne se change ni ne se retire : `409 ligne_non_modifiable` ; plus de 7 jours : `422 cible_impossible` ;
+  une ligne d'un autre foyer ou inconnue : `404 introuvable`. Un `409` porte `today` (`public.change_une_ligne`,
+  `public.retire_une_ligne`, 0457).
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit
@@ -521,6 +546,18 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `replacement_offers` (`[{portion_id, day, meal, person_id, slot_version}]`, pour chaque repas perdu encore à venir, à
   poser par `meal-changes`), vides au rejeu. Refus : `409 parts_changees` (version lue dépassée), `part_plus_disponible`,
   `part_non_eligible` avec `parts` ; tous portent `today`. L'annulation rend la part, pas les repas perdus.
+- **En manger une** (plan Semaine et Frigo, W15c, § 9 ; `api/plats.py`) : `POST /api/v1/dishes/{dish_id}/eatings`,
+  `Idempotency-Key` obligatoire, `{id, parts, day, meal, expired_ok, part_fate}` : les parts choisies remplacent le plat
+  prévu du repas montré (ou s'ajoutent au repas déjà noté). `201 {entry, release_offer, lost_meals, replacement_offers,
+  dish, patch}` et `Location` (`/me/meal-entries/{id}`, qu'« Annuler » vise) ; rejeu `200` `already_done`. Les `409`
+  `parts_changees`, `part_non_eligible` (`parts`), `repas_deja_note` et `repas_change` portent `dish` (pas `today`, comme
+  les gestes de la fiche) ; `422 cible_impossible` ; un plat d'un autre foyer : `404`.
+- **Le stock suit ce qu'on mange** (plan Semaine et Frigo, W16c, S12, § 11.4) : une ligne `food` de `POST /me/meal-entries` ou
+  `/members/{person_id}/meal-entries` retire ce qu'elle mange des produits comptés de l'aliment au stock, du plus tôt
+  périmé au plus tard, dans la même transaction (`0454`). La réponse porte `pantry` (`{outcome, lines: [{index, outcome,
+  products: [{product_id, label, place, unit, before, after}]}]}`, `outcome` : `followed`, `untouched` quand l'unité ne se
+  convertit pas, `none` sans produit compté), nul au rejeu. Un produit vidé quitte le stock ; l'annulation de la saisie
+  rend ce qu'elle a pris, en recréant un produit vidé.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,

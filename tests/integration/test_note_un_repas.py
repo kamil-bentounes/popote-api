@@ -111,6 +111,23 @@ class Repas:
         assert ligne is not None
         return ligne[0]  # type: ignore[no-any-return]
 
+    def produit(self, label: str, quantite: float, unite: str) -> UUID:
+        """Un produit au frigo ; le déclencheur de 0452 le lie à l'aliment du même nom."""
+        ligne = self.fabrique.admin.execute(
+            "insert into public.stock_item (household_id, label, quantity, unit) values (%s, %s, %s, %s)"
+            " returning id",
+            (self.foyer, label, quantite, unite),
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
+    def quantite(self, produit: UUID) -> float:
+        ligne = self.fabrique.admin.execute(
+            "select quantity::float from public.stock_item where id = %s", (produit,)
+        ).fetchone()
+        assert ligne is not None
+        return ligne[0]  # type: ignore[no-any-return]
+
     def saisies(self, personne: UUID) -> int:
         ligne = self.fabrique.admin.execute(
             "select count(*) from public.meal_entry where person_id = %s", (personne,)
@@ -205,8 +222,17 @@ async def test_le_mange_du_diner_prevu_rend_201_la_saisie_ses_lignes_et_le_morce
     assert reponse.status_code == 201
     assert reponse.headers["location"] == f"/api/v1/me/meal-entries/{entree}"
     corps = reponse.json()
-    assert corps.keys() == {"entry", "lines", "patch", "release_offer", "lost_meals", "replacement_offers"}
+    assert corps.keys() == {
+        "entry",
+        "lines",
+        "patch",
+        "release_offer",
+        "lost_meals",
+        "replacement_offers",
+        "pantry",
+    }
     assert (corps["release_offer"], corps["lost_meals"], corps["replacement_offers"]) == (None, [], [])
+    assert corps["pantry"] == {"outcome": "none", "lines": []}
     assert corps["entry"] == {
         "id": str(entree),
         "version": 1,
@@ -526,6 +552,60 @@ async def test_un_aliment_prend_les_valeurs_de_la_base(repas: Repas) -> None:
     assert reponse.status_code == 201
     assert reponse.json()["lines"] == [{"index": 0, "result": "noted", "kcal": 160, "protein_g": 16.0}]
     assert repas.libelles(repas.sam) == ["Yaourt nature \N{MULTIPLICATION SIGN} 2 pots"]
+
+
+async def test_un_aliment_mange_baisse_son_produit_et_la_reponse_dit_ce_qui_a_ete_pris(
+    repas: Repas,
+) -> None:
+    yaourt = repas.yaourt()
+    pots = repas.produit("Yaourt nature", 4, "pot")
+    ligne = {"type": "food", "food_id": str(yaourt), "quantity": {"amount": 1, "unit": "pot"}}
+
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", ligne))
+
+    assert reponse.status_code == 201
+    assert reponse.json()["pantry"] == {
+        "outcome": "followed",
+        "lines": [
+            {
+                "index": 0,
+                "outcome": "followed",
+                "products": [
+                    {
+                        "product_id": str(pots),
+                        "label": "Yaourt nature",
+                        "place": "fridge",
+                        "unit": "pot",
+                        "before": 4,
+                        "after": 3,
+                    }
+                ],
+            }
+        ],
+    }
+    assert repas.quantite(pots) == 3
+
+
+async def test_un_produit_compte_autrement_n_est_pas_touche_et_le_rejeu_ne_reprend_rien(repas: Repas) -> None:
+    paquet = repas.produit("Yaourt nature", 2, "paquet")
+    ligne = {"type": "food", "food_id": str(repas.yaourt()), "quantity": {"amount": 1, "unit": "pot"}}
+    corps = saisie(repas.jour, "dinner", ligne)
+
+    premiere = await repas.note(repas.sam, corps)
+    rejeu = await repas.note(repas.sam, corps)
+
+    assert premiere.json()["pantry"] == {
+        "outcome": "untouched",
+        "lines": [{"index": 0, "outcome": "untouched", "products": []}],
+    }
+    assert (rejeu.status_code, rejeu.json()["pantry"]) == (200, None)
+    assert repas.quantite(paquet) == 2
+
+
+async def test_sans_ligne_d_aliment_il_n_y_a_rien_a_suivre(repas: Repas) -> None:
+    reponse = await repas.note(repas.sam, saisie(repas.jour, "dinner", libre()))
+
+    assert reponse.json()["pantry"] == {"outcome": "none", "lines": []}
 
 
 async def test_un_aliment_ne_porte_jamais_ses_valeurs(repas: Repas) -> None:
