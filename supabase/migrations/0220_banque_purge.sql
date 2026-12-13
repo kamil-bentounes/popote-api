@@ -382,12 +382,14 @@ insert into private.budget_lecteur_inscrit (signature, perimetre, raison) values
   ('public.budget_efface_le_foyer_d_essai(uuid)', 'all', 'l''historique du foyer d''essai, après la fermeture vérifiée');
 
 -- ── L'export de la personne connaît les réglages et les totaux ──────────────────────────────────────────
+-- Les clés ouvrent un objet concaténé (comme 0283) : le dernier `jsonb_build_object` est presque plein (100 arguments
+-- au plus), et les greffes suivantes, qui visent la même fin, s'ajoutent à celui-ci.
 do $migration$
 declare
   v_corps text := pg_get_functiondef('public.export_my_data()'::regprocedure);
   v_fin constant text := E'  )\n$function$';
   v_ajout constant text :=
-    E'    ,\n    \'budget_settings\', (select coalesce(jsonb_agg(to_jsonb(s)), \'[]\'::jsonb)\n'
+    E'  ) || jsonb_build_object(\n    \'budget_settings\', (select coalesce(jsonb_agg(to_jsonb(s)), \'[]\'::jsonb)\n'
     || E'                            from public.budget_setting s, hh where s.household_id = hh.id)\n'
     || E'    ,\n    \'budget_month_totals\', (select coalesce(jsonb_agg(to_jsonb(t) order by t.month, t.kind, t.charge_id), \'[]\'::jsonb)\n'
     || E'                                from public.budget_month_total t, hh where t.household_id = hh.id)\n';
