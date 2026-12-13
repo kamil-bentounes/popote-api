@@ -53,6 +53,7 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("budget_transfer", "seat_id"): "budget_transfer",
     ("budget_transfer_deduction", "seat_id"): "budget_transfer_deduction",
     ("budget_leftover_share", "seat_id"): "budget_leftover_share",
+    ("budget_advance", "payer_seat_id"): "budget_advance",
     ("compte", "titulaire_id"): "compte",
     ("charge_participant", "user_profile_id"): "charge",
     ("depense_part", "user_profile_id"): "depense_part",
@@ -188,11 +189,6 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "owner_person_id",
     ): "suggestion de charge sur une opération de son perso : effacée au départ avec elle (D44), jamais"
     " copiée",
-    (
-        "budget_advance",
-        "payer_seat_id",
-    ): "avance faite pour le foyer : elle y reste, sa place devient anonyme quand le profil part ; ce qu'elle"
-    " retire du virement est dans `budget_transfer`",
     ("budget_advance", "created_by"): TRACE_DU_FOYER,
     (
         "budget_transfer_claim",
@@ -491,8 +487,8 @@ def seme_un_signalement(admin: psycopg.Connection[Ligne], personne: Personne, ma
 
 
 def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID, cents: int) -> None:
-    """Un virement, une retenue et une part du reste d'octobre, posés sans les gardes du Budget (plan posé,
-    mois suivi) : seules leurs lignes comptent ici."""
+    """Un virement, une retenue, une part du reste et une avance d'octobre, posés sans les gardes du Budget
+    (plan posé, mois suivi) : seules leurs lignes comptent ici."""
     with admin.transaction():
         admin.execute("set local session_replication_role = replica")
         admin.execute(
@@ -523,6 +519,15 @@ def seme_un_virement(admin: psycopg.Connection[Ligne], foyer: UUID, siege: UUID,
             " insert into public.budget_leftover_share (leftover_id, household_id, seat_id, share_cents)"
             " select id, %s, %s, %s from reste",
             (foyer, cents + 2, foyer, siege, cents + 2),
+        )
+        admin.execute(
+            "with avance as (insert into public.budget_advance"
+            " (id, household_id, payer_seat_id, incurred_on, counted_month, mode, state, total_cents)"
+            " values (gen_random_uuid(), %s, %s, '2026-10-12', '2026-10-01', 'reimburse', 'confirmed', %s)"
+            " returning id)"
+            " insert into public.budget_advance_line (advance_id, position, kind, label, amount_cents)"
+            " select id, 1, 'post', 'Courses', %s from avance",
+            (foyer, siege, cents + 3, cents + 3),
         )
 
 
@@ -595,6 +600,13 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
         MARQUES_A.virement_cents + 1
     ]
     assert [r["share_cents"] for r in sections["budget_leftover_share"]] == [MARQUES_A.virement_cents + 2]
+    assert [(r["counted_month"], r["total_cents"], r["lines"]) for r in sections["budget_advance"]] == [
+        (
+            "2026-10-01",
+            MARQUES_A.virement_cents + 3,
+            [{"label": "Courses", "amount_cents": MARQUES_A.virement_cents + 3}],
+        )
+    ]
     assert [(r["lunch"], r["dinner"]) for r in sections["meal_fill_setting"]] == [(True, False)]
     assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
     assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
