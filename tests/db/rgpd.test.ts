@@ -82,6 +82,12 @@ describe('RGPD', () => {
       budget_advance: 'budget_advances',
       // Les points du mois (0214)
       budget_review: 'budget_reviews',
+      // Les réglages et les totaux des mois purgés (0220)
+      budget_setting: 'budget_settings', budget_month_total: 'budget_month_totals',
+      // Les restes du mois (0221)
+      budget_leftover: 'budget_leftovers',
+      // Les parts reprises du reste (0222)
+      budget_leftover_share: 'budget_leftover_shares',
       // La cuisine du foyer (0293)
       household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
       // Les suggestions de charge perso (0218) : on n'exporte que les siennes.
@@ -111,6 +117,8 @@ describe('RGPD', () => {
       meal_line_stock: 'meal_line_stocks',
       // Les habitudes (0241)
       habit: 'habits',
+      // La liste du foyer (0370) ; remplacements et « Je les ai » suivent la session sous leurs propres clés.
+      shopping_line: 'shopping_lines',
     }
 
     const oubliees = (tables as { table_name: string }[])

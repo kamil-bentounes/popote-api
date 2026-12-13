@@ -13,12 +13,19 @@ from uuid import UUID
 from pydantic import Field
 
 from popote_api.domain.moment import Repas
-from popote_api.schemas.aujourdhui import Fridge, MealMoment
+from popote_api.schemas.aujourdhui import (
+    FREEZABLE,
+    AskEaten,
+    AskFate,
+    ChoreBase,
+    DiscardChore,
+    Freezable,
+    Fridge,
+    TakeOutChore,
+)
 from popote_api.schemas.base import Sortie
 
 Gesture = Literal["eat", "freeze", "take_out", "discard", "correct", "remove"]
-Freezable = Literal["yes", "check", "no"]
-FREEZABLE = "`check` : la recette ne dit pas si elle se congèle, à vérifier."
 
 
 class DaysLeft(Sortie):
@@ -41,45 +48,6 @@ class UrgencyWord(Sortie):
 
 
 Urgency = Annotated[DaysLeft | ToDiscardSince | FreezerUntil | UrgencyWord, Field(discriminator="code")]
-
-
-class ChoreBase(Sortie):
-    dish_id: UUID
-    dish_short_name: str
-    portion_ids: list[UUID] = Field(min_length=1, max_length=50)
-
-
-class AskEaten(ChoreBase):
-    kind: Literal["ask_eaten"]
-    meal: MealMoment = Field(description="Le repas passé, pas noté, auquel la part à jeter est encore liée.")
-    person_id: UUID
-    slot_version: int = Field(ge=1)
-
-
-class DiscardChore(ChoreBase):
-    kind: Literal["discard"]
-    origin: Literal["fridge", "freezer", "taken_out"]
-    due_on: date = Field(description="Le jour où la plus ancienne a cessé d'être bonne.")
-    taken_out_on: date | None = Field(description="Pour des parts sorties : le jour de leur sortie.")
-
-
-class TakeOutChore(ChoreBase):
-    kind: Literal["take_out"]
-    for_: MealMoment = Field(alias="for", description="Le repas pour lequel sortir ces parts.")
-
-
-class AskFate(ChoreBase):
-    kind: Literal["ask_fate"]
-    portion_version: int = Field(ge=1)
-    meal: MealMoment = Field(description="Le repas qui ne l'a pas mangée.")
-    person_id: UUID
-    noted: Literal["eaten_other", "nothing_eaten"] | None = Field(
-        description="Ce qui a été noté à ce repas ; nul si rien n'y est noté."
-    )
-    freeze: Freezable = Field(description=FREEZABLE)
-    freeze_refusal: (
-        Literal["to_discard", "already_frozen", "taken_out", "not_freezable", "freeze_too_late"] | None
-    ) = Field(description="Pourquoi « Au congélateur » est éteint ; nul s'il ne l'est pas.")
 
 
 class EatToday(ChoreBase):

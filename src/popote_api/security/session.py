@@ -118,6 +118,8 @@ async def membre_du_foyer(personne: PersonneDeLaSession) -> MembreDuFoyer:
     return MembreDuFoyer(personne, ligne["household_id"], ligne["role"])
 
 
-# Dans la signature d'une route de foyer : `membre: PersonneDuFoyer`. Toute route de foyer la prend ;
-# `tests/unit/test_routes_de_foyer.py` énumère les routes et garde la liste fermée de celles qui ne l'ont pas.
-PersonneDuFoyer = Annotated[MembreDuFoyer, Depends(membre_du_foyer, scope="function")]
+# Dans la signature d'une route de foyer : `membre: PersonneDuFoyer` ; `dependencies=[EXIGE_UN_FOYER]` pour
+# une route qui ne lit pas le membre. Toute route de foyer la prend ; `tests/unit/test_routes_de_foyer.py`
+# énumère les routes et garde la liste fermée de celles qui ne l'ont pas.
+EXIGE_UN_FOYER: Final = Depends(membre_du_foyer, scope="function")
+PersonneDuFoyer = Annotated[MembreDuFoyer, EXIGE_UN_FOYER]

@@ -61,7 +61,7 @@ async def envoie_a(
             p256dh=abonne.p256dh,
             auth=abonne.auth,
             ttl_s=ttl_s,
-            charge=charge_utile(ESSAI, ORIGINE),
+            charge=charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE),
             definition=ESSAI,
             vapid=vapid,
             sujet=SUJET,
@@ -89,11 +89,11 @@ def jeton_verifie(autorisation: str) -> dict[str, Any]:
 
 class TestChiffrement:
     def test_aller_retour(self, abonne: Abonne) -> None:
-        charge = charge_utile(ESSAI, ORIGINE)
+        charge = charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE)
         assert abonne.dechiffre(envoi.chiffre(charge, abonne.p256dh, abonne.auth)) == charge
 
     def test_deux_chiffrements_du_meme_message_different(self, abonne: Abonne) -> None:
-        charge = charge_utile(ESSAI, ORIGINE)
+        charge = charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE)
         assert envoi.chiffre(charge, abonne.p256dh, abonne.auth) != envoi.chiffre(
             charge, abonne.p256dh, abonne.auth
         )
@@ -114,7 +114,9 @@ class TestEnvoi:
         assert revendications["aud"] == f"http://{service.hote()}"
         assert revendications["sub"] == SUJET
         assert time.time() < revendications["exp"] <= time.time() + 24 * 3600
-        assert json.loads(abonne.dechiffre(requete.corps)) == json.loads(charge_utile(ESSAI, ORIGINE))
+        assert json.loads(abonne.dechiffre(requete.corps)) == json.loads(
+            charge_utile(ESSAI.texte, ESSAI.chemin, ORIGINE)
+        )
 
     @pytest.mark.parametrize("statut", [200, 202, 204])
     async def test_seul_201_est_envoye(

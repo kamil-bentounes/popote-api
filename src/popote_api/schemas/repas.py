@@ -104,7 +104,7 @@ class Free(Entree):
     estimated: bool = Field(description="Des valeurs estimées par la personne, et non lues.")
 
 
-class ChosenPortion(Entree):
+class ExtraPortion(Entree):
     """« + Manger autre chose en plus » : une part du foyer, mangée en plus du repas prévu (D23)."""
 
     type: Literal["chosen_portion"]
@@ -123,7 +123,7 @@ class ChosenPortion(Entree):
     )
 
 
-Item = Annotated[PlannedDish | StockDish | Food | Free | ChosenPortion, Field(discriminator="type")]
+Item = Annotated[PlannedDish | StockDish | Food | Free | ExtraPortion, Field(discriminator="type")]
 
 
 class NewMealEntry(Entree):
@@ -147,7 +147,7 @@ class NewMealEntry(Entree):
     def _un_plat_au_plus(self) -> Self:
         if sum(isinstance(item, PlannedDish | StockDish) for item in self.items) > 1:
             raise ValeurRefusee("Une saisie porte au plus un plat, prévu ou du stock.")
-        parts = [item.portion_id for item in self.items if isinstance(item, PlannedDish | ChosenPortion)]
+        parts = [item.portion_id for item in self.items if isinstance(item, PlannedDish | ExtraPortion)]
         if len(set(parts)) != len(parts):
             raise ValeurRefusee("Une part se mange une fois par saisie.")
         return self
