@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
-from typing import Final
+from typing import Final, overload
 
 
 class ScaleRule(StrEnum):
@@ -89,6 +89,12 @@ def default_scale_rule(nature: StepNature) -> ScaleRule:
     return _DEFAULT_RULES[nature]
 
 
+@overload
+def nature_from_load_type(load_type: str) -> StepNature: ...
+@overload
+def nature_from_load_type(load_type: None) -> None: ...
+@overload
+def nature_from_load_type(load_type: str | None) -> StepNature | None: ...
 def nature_from_load_type(load_type: str | None) -> StepNature | None:
     """La nature d'une étape du catalogue, où elle reste nulle : dérivée de `load_type` à la lecture."""
     return None if load_type is None else _NATURES_BY_LOAD_TYPE[load_type]

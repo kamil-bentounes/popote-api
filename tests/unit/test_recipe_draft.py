@@ -1,0 +1,145 @@
+"""Un brouillon recalculé à chaque lecture (spec Cuisiner § 8.3) : un appris ne se redemande pas."""
+
+from decimal import Decimal
+from uuid import uuid4
+
+from popote_api.domain.recipes.draft import Assessment, Line, Step, assess
+from popote_api.domain.recipes.nutrition import Per100g, ServingValues, UnknownValues
+from popote_api.domain.recipes.plausibility import CheckCode, CookedFood
+from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, LineState
+from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
+
+CREAM = Food(id=uuid4(), subgroup="crèmes")
+OIL = Food(id=uuid4(), subgroup="huiles et graisses végétales", grams_per_ml=Decimal("0.92"))
+CHICKEN = Food(id=uuid4(), subgroup="volailles")
+PER_100G = Per100g(
+    kcal=Decimal(200), protein_g=Decimal(10), fiber_g=Decimal(0), carb_g=Decimal(5), fat_g=Decimal(15),
+    salt_g=Decimal("0.1"),
+)  # fmt: skip
+NUTRIENTS = {CREAM.id: PER_100G, OIL.id: PER_100G, CHICKEN.id: PER_100G}
+SURE = Decimal("0.95")
+
+
+def _line(
+    food: Food | None = CREAM,
+    quantity: str | None = "1",
+    unit: str | None = "pot",
+    confidence: Decimal = SURE,
+    *,
+    counted: bool = True,
+) -> Line:
+    return Line(
+        id=uuid4(),
+        quantity=None if quantity is None else Decimal(quantity),
+        unit=unit,
+        food=food,
+        confidence=confidence,
+        counted=counted,
+    )
+
+
+def _step(
+    minutes: int | None = 10,
+    appliance: str | None = None,
+    temperature_c: int | None = None,
+    cooks: CookedFood | None = None,
+    *,
+    verified: bool = False,
+) -> Step:
+    return Step(uuid4(), minutes, appliance, temperature_c, cooks, verified)
+
+
+def _assess(
+    lines: list[Line],
+    steps: list[Step] | None = None,
+    *,
+    servings: int | None = 4,
+    origin: ServingsOrigin = ServingsOrigin.WRITTEN,
+    household: HouseholdWeights | None = None,
+) -> Assessment:
+    return assess(
+        servings=servings,
+        servings_origin=origin,
+        lines=lines,
+        steps=steps or [],
+        nutrients=NUTRIENTS,
+        measures={("c. à soupe", None): Decimal(15)},
+        household=household or HouseholdWeights(),
+    )
+
+
+def test_a_container_the_household_has_weighed_since_is_no_longer_asked() -> None:
+    pot = _line()
+
+    before = _assess([pot])
+    after = _assess(
+        [pot], household=HouseholdWeights(container_grams={(CREAM.id, Container.POT): Decimal(125)})
+    )
+
+    assert before.questions == (Question(QuestionKind.CONTAINER_WEIGHT, pot.id),)
+    assert isinstance(before.values, UnknownValues)
+    assert after.questions == ()
+    assert after.weights[0].grams == Decimal(125)
+    assert isinstance(after.values, ServingValues)
+
+
+def test_a_line_said_not_counted_is_a_seasoning_whatever_it_is() -> None:
+    drizzle = _line(OIL, quantity=None, unit=None, counted=False)
+    unknown = _line(None, quantity=None, unit=None, counted=False)
+    cream = _line(quantity="200", unit="g")
+
+    assessment = _assess([drizzle, unknown, cream])
+
+    assert [weight.state for weight in assessment.weights] == [
+        LineState.SEASONING,
+        LineState.SEASONING,
+        LineState.RECOGNIZED,
+    ]
+    assert assessment.questions == ()
+    assert isinstance(assessment.values, ServingValues)
+    assert assessment.values.grams.value == Decimal(50)
+
+
+def test_assumed_servings_are_asked_first_and_keep_the_values_unknown() -> None:
+    unsure = _line(quantity="200", unit="g", confidence=Decimal("0.79"))
+
+    assessment = _assess([unsure], servings=4, origin=ServingsOrigin.ASSUMED)
+
+    assert assessment.questions == (
+        Question(QuestionKind.SERVINGS),
+        Question(QuestionKind.CONFIRM_FOOD, unsure.id),
+    )
+    assert assessment.values is None
+
+
+def test_values_need_written_or_said_servings() -> None:
+    cream = _line(quantity="200", unit="g")
+
+    assert _assess([cream], servings=None).values is None
+    said = _assess([cream], servings=2, origin=ServingsOrigin.SAID)
+    assert isinstance(said.values, ServingValues)
+    assert said.values.grams.value == Decimal(100)
+
+
+def test_a_food_without_nutrients_keeps_the_values_unknown() -> None:
+    bare = Food(id=uuid4(), subgroup=None)
+
+    assessment = _assess([_line(bare, quantity="100", unit="g")])
+
+    assert assessment.values == UnknownValues(LineState.NOT_RECOGNIZED, 1)
+
+
+def test_an_implausible_step_is_to_check_until_the_person_keeps_it_as_it_is() -> None:
+    hot = _step(20, "four", 400)
+    raw = _step(2, cooks=CookedFood.POULTRY)
+    kept = _step(2, cooks=CookedFood.POULTRY, verified=True)
+    untimed = _step(None)
+
+    assessment = _assess([], [hot, raw, kept, untimed])
+
+    assert assessment.checks == ((CheckCode.OVEN_TEMPERATURE,), (CheckCode.UNDERCOOKED,), (), ())
+    assert assessment.questions == (
+        Question(QuestionKind.DURATION, untimed.id),
+        Question(QuestionKind.VERIFY_STEP, hot.id),
+        Question(QuestionKind.VERIFY_STEP, raw.id),
+    )
