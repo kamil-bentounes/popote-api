@@ -720,13 +720,14 @@ def _jete_introuvable(monde: Monde, reponse: httpx.Response) -> None:
 
 def _aliments_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
-    assert [a["id"] for a in reponse.json()["items"]] == [str(monde.aliment_du_foyer)]
+    assert {a["id"] for a in reponse.json()["items"]} == {str(monde.aliment_du_foyer), str(monde.complement)}
 
 
 def _aliments_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["items"] == []
     assert str(monde.aliment_du_foyer) not in reponse.text
+    assert str(monde.complement) not in reponse.text
 
 
 def _le_yaourt_rejoue(monde: Monde) -> dict[str, Any]:
