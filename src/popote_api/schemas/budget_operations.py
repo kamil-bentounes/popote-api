@@ -26,7 +26,7 @@ GenreDEtiquette = Literal[
     "leftover_take",
 ]
 # « Pour le foyer » ne se choisit pas : seul le bloc d'avance qui naît de l'opération l'écrit (0218).
-GenreDEtiquetteLu = GenreDEtiquette | Literal["for_household"]
+GenreDEtiquetteLu = Literal[GenreDEtiquette, "for_household"]
 StatutDOperation = Literal["to_sort", "validated"]
 QuestionDOperation = Literal["whose_transfer", "for_household", "transfer_to_joint", "double_payment"]
 ResultatDeValidation = Literal[
@@ -166,8 +166,14 @@ class VirementAttribue(Sortie):
     operation: Operation
 
 
+class EtiquettePossible(Etiquette):
+    """Une étiquette qui se choisit : jamais « Pour le foyer »."""
+
+    kind: GenreDEtiquette
+
+
 class ChoixDEtiquettes(Sortie):
-    choices: list[Etiquette] = Field(
+    choices: list[EtiquettePossible] = Field(
         description="La liste fermée de l'opération (du joint ou de ton perso), pour son sens."
     )
 

@@ -4240,7 +4240,7 @@
           "choices": {
             "description": "La liste fermée de l'opération (du joint ou de ton perso), pour son sens.",
             "items": {
-              "$ref": "#/components/schemas/Etiquette"
+              "$ref": "#/components/schemas/EtiquettePossible"
             },
             "title": "Choices",
             "type": "array"
@@ -9177,27 +9177,20 @@
             "title": "Charge Label"
           },
           "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "post",
-                  "fixed",
-                  "transfer",
-                  "advance_refund",
-                  "not_shared",
-                  "unplanned",
-                  "transfer_to_joint",
-                  "other",
-                  "leftover_take"
-                ],
-                "type": "string"
-              },
-              {
-                "const": "for_household",
-                "type": "string"
-              }
+            "enum": [
+              "post",
+              "fixed",
+              "transfer",
+              "advance_refund",
+              "not_shared",
+              "unplanned",
+              "transfer_to_joint",
+              "other",
+              "leftover_take",
+              "for_household"
             ],
-            "title": "Kind"
+            "title": "Kind",
+            "type": "string"
           },
           "seat_id": {
             "anyOf": [
@@ -9306,6 +9299,83 @@
           "retained_rule"
         ],
         "title": "EtiquettePosee",
+        "type": "object"
+      },
+      "EtiquettePossible": {
+        "description": "Une étiquette qui se choisit : jamais « Pour le foyer ».",
+        "properties": {
+          "charge_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le poste ou la charge fixe.",
+            "title": "Charge Id"
+          },
+          "charge_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charge Label"
+          },
+          "kind": {
+            "enum": [
+              "post",
+              "fixed",
+              "transfer",
+              "advance_refund",
+              "not_shared",
+              "unplanned",
+              "transfer_to_joint",
+              "other",
+              "leftover_take"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "seat_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour un virement : la place dont c'est le virement.",
+            "title": "Seat Id"
+          },
+          "seat_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seat Name"
+          }
+        },
+        "required": [
+          "kind",
+          "charge_id",
+          "charge_label",
+          "seat_id",
+          "seat_name"
+        ],
+        "title": "EtiquettePossible",
         "type": "object"
       },
       "ExcludedFood": {
