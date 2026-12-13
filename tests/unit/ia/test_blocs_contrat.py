@@ -6,10 +6,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from _commun import reglages
 from pydantic import ValidationError
 
-from popote_api.contrat import contrat_publie
 from popote_api.ia.blocs import DeclaredCharge
+from popote_api.main import create_app
 from popote_api.schemas.assistant import ChargesBlock, FactBlock, RecapBlock, block_from_row
 
 SCHEMAS = "#/components/schemas/"
@@ -17,7 +18,9 @@ SCHEMAS = "#/components/schemas/"
 
 @pytest.fixture(scope="module")
 def schemas() -> dict[str, Any]:
-    components: dict[str, Any] = json.loads(contrat_publie())["components"]["schemas"]
+    # Pas `contrat_publie()` : une fixture de module passe avant celle qui coupe le journal JSON, qui
+    # resterait alors branché sur la racine pour les tests suivants.
+    components: dict[str, Any] = create_app(reglages("local")).openapi()["components"]["schemas"]
     return components
 
 
