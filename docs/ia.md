@@ -523,7 +523,7 @@ repas avant la validation.
 `ia/graphes/declarer_charges.py` (I20) remplit le brouillon du Budget en conversation, thème par thème ; rien
 ne s'y pose avant la validation d'un bloc `charges`.
 
-- **Le brouillon fait foi** : `ia_lit_le_brouillon()`, sous la session de la personne, à chaque tour ; jamais
+- **Le brouillon fait foi** : `budget_lit_brouillon()`, sous la session de la personne, à chaque tour ; jamais
   l'historique, qui ne garde que 12 messages. Hors brouillon (aucun budget, posé, en pause), un texte fixe et
   le bouton du Budget, sans modèle. L'état du fil (`charges`) ne garde que ce que le brouillon ne sait pas :
   le thème demandé, les thèmes où il n'y a rien, les lignes dites mais pas encore validées, le bloc qui les

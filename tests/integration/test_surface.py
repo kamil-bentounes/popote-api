@@ -707,7 +707,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_lignes_du_recapitulatif(jsonb)": set(),
     # 0470 (I20) : le brouillon des charges, lu sous la session ; la pose des charges, à personne (la
     # validation l'appelle en propriétaire).
-    "public.ia_lit_le_brouillon()": {"authenticated"},
+    "public.budget_lit_brouillon()": {"authenticated"},
     "private.ia_charge_de_la_ligne(uuid, bigint)": set(),
     "private.ia_pose_les_charges(uuid, jsonb)": set(),
     # Le reste du jour du maillon qui sert en mode réduit (0328, I17e) : lu par l'API sous la personne.
