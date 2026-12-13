@@ -204,6 +204,62 @@ def test_la_relance_des_journees_a_trois_formes(parametres: dict[str, object], a
 
 
 @pytest.mark.parametrize(
+    ("type_", "monde", "chemin", "ttl_s", "condition", "parametres", "texte"),
+    [
+        pytest.param(
+            "fridge_take_out",
+            Monde.FRIGO,
+            "/frigo?arrivee=sortir",
+            3 * 3600,
+            "rappel_a_sortir",
+            {"prenom": "Léa", "plat": "curry"},
+            "Léa, le curry dort au congélateur. Réveille-le ce soir pour demain !",
+            id="a_sortir",
+        ),
+        pytest.param(
+            "fridge_last_day",
+            Monde.FRIGO,
+            "/frigo",
+            12 * 3600,
+            "rappel_du_dernier_jour",
+            {"prenom": "Léa", "plat": "Lasagnes"},
+            "Lasagnes fête son dernier jour au frigo. Un dernier repas, Léa ?",
+            id="dernier_jour",
+        ),
+        pytest.param(
+            "week_empty",
+            Monde.SEMAINE,
+            "/semaine",
+            4 * 3600,
+            "rappel_de_la_semaine_vide",
+            {"prenom": "Léa"},
+            "Léa, ta semaine est encore blanche. Il reste des parts à placer !",
+            id="semaine_vide",
+        ),
+    ],
+)
+def test_les_rappels_du_frigo_et_de_la_semaine_sont_abandonnes_la_nuit_et_relus_a_l_envoi(
+    type_: str,
+    monde: Monde,
+    chemin: str,
+    ttl_s: int,
+    condition: str,
+    parametres: dict[str, object],
+    texte: str,
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.monde, definition.sujet_des_envois, definition.chemin) == (monde, monde.value, chemin)
+    # Mis en file à l'heure pile (0461) : « À sortir » et « Semaine vide » vivent jusqu'à 22 h de Paris.
+    assert definition.ttl_s == ttl_s
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "abandonner",
+        True,
+        condition,
+    )
+    assert forme_le_texte(definition.texte, parametres) == texte
+
+
+@pytest.mark.parametrize(
     ("type_", "texte"),
     [
         ("report_fixed", "Un bug que tu as signalé est réparé."),
