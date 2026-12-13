@@ -441,6 +441,10 @@ class Settings(BaseSettings):
             raise ValueError("bank_vault_key_previous_id : doit différer de bank_vault_key_id.")
         return self
 
+    # Le classement des libellés par un modèle (Budget C6b, `security/classement_modele.py`) : fermé par
+    # défaut, il ne s'ouvre que par décision (AIPD budget-banque § 4.2). Fermé, aucun libellé ne part.
+    budget_classement_par_modele: bool = False
+
     # Les notifications push (`push/`). Les clés VAPID vont ensemble ou pas du tout ; sans elles le push est
     # désactivé. La privée est le scalaire P-256 de 32 octets en base64url, la publique le point de 65 octets.
     # `push_actif` est l'interrupteur d'urgence : il coupe l'envoi sans toucher aux clés. `push_hotes_de_test`
