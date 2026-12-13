@@ -919,8 +919,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   invitation qui attendait derrière la suppression, `create_household`, Edge Function de l'appli en ligne. Le `503` de l'acceptation s'ensuit.
   `efface_mes_donnees` relit le foyer après avoir pris les verrous (`40001` s'il a changé). Le prénom que l'hôte avait saisi pour la personne
   part aussi du lien qu'elle a accepté.
-- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) restent attachées à la place vide
-  après le départ, et passent à l'arrivant ; c'est le choix du Budget (`test_un_depart_garde_la_place_et_les_charges`) à trancher avec lui ;
+- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) partent avec le départ depuis
+  C10 (0225, `budget_apres_un_depart`) ; la place reste, vide, pour l'arrivant ;
   (2) la table `public.invitation` de l'appli en ligne (0032) garde l'adresse invitée, dans le foyer qui reste : contraction de 0.8 ;
   (3) la suppression du dernier membre efface le foyer sans supprimer d'abord `budget_transfer_deduction` : latent tant qu'aucun code n'en écrit
   (C16 le prouve par un test) ; (4) `public.mon_identifiant_webauthn` peut créer un identifiant pseudonyme pour une personne qui vient d'être inscrite
@@ -1424,7 +1424,12 @@ connexion est révoquée et le joint perd son donneur. Le libellé bancaire d'un
 virement) : il reste, comme au débranchement, mais plus rien ne relie l'opération à la personne partie. Un seul événement
 `banque_debranchee`, sans donnée, s'il y avait quelque chose à couper.
 `private.budget_apres_un_depart` (I10) efface sa part (D44) : ses consentements perso (lectures en cascade) et toutes ses opérations perso ;
-C10 y ajoute la part du foyer. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
+C10 (0225) y ajoute la part du foyer, si elle avait une place : les propositions ouvertes se ferment (retirées si elle en était l'autrice,
+refusées sinon ; le plan revient au dernier budget accepté, une décision de point non validé est levée, un reste repasse « à décider ») ;
+ses virements à venir qui n'ont rien reçu partent avec leurs retenues ; ses avances partent, sauf celles confirmées dont la retenue reste
+dans un virement gardé ou dont le point du mois est validé, et plus aucune ne se répète ; ses charges « à moi » et les règles de son perso
+partent ; la place se vide (revenu, accord et prénom effacés, revenu nul dans le dernier budget accepté) et un plan posé passe en pause.
+Restent, pour l'histoire du foyer : les virements passés ou déjà en partie reçus, les parts de reste et les attributions de virement. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
 jamais empêcher un départ ; une erreur ailleurs dans le départ annule aussi la coupure (une seule transaction). Une lecture qui croise le
 départ attend le verrou du foyer, puis est refusée (`banque_non_branchee`) ; la banque qui répond après le départ n'ouvre rien (la demande a
 expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre
@@ -2019,7 +2024,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (`POST /members/{person_id}/meal-entries`, `annule_une_saisie`) : la saisie est à la personne visée, `noted_by` dit qui l'a
   écrite, et la RLS reste par personne (qui note ne relit pas les saisies de l'autre). Un membre d'un autre foyer ou inconnu rend
   le même `404 introuvable`, avant tout effet et sans l'écran. L'habitude reprise est celle de qui note : celles de l'autre lui
-  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ».
+  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ». Le rattrapage (0287) suit la même
+  portée : les cartes et les réponses d'un membre du foyer, le même `404 introuvable` pour toute autre personne, sans la
+  semaine.
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un

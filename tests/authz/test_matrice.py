@@ -101,6 +101,7 @@ class Monde:
     plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
+    prise: UUID  # un avis non lu à `moi` : on a mangé sa part du chili
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
@@ -575,6 +576,16 @@ def _part_pas_sortie_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
 
 
+def _ma_part_a_la_poubelle(monde: Monde) -> dict[str, Any]:
+    return {"id": str(uuid4()), "version": 1, "fate": "trash"}
+
+
+def _part_sans_question_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Ma part n'attend aucune réponse : la route l'a lue, et rend la fiche de mon plat.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "parts_changees")
+    assert reponse.json()["dish"]["dish"]["dish_id"] == str(monde.plat)
+
+
 def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
     assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
@@ -735,10 +746,70 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _rien_pour_hier_soir(monde: Monde) -> dict[str, Any]:
+    hier = datetime.now(PARIS).date() - timedelta(days=1)
+    return {
+        "id": str(uuid4()),
+        "person_id": str(monde.moi.id),
+        "day": hier.isoformat(),
+        "meal": "dinner",
+        "slot_version": 0,
+        "answer": "nothing",
+    }
+
+
+def _hier() -> date:
+    return datetime.now(PARIS).date() - timedelta(days=1)
+
+
+def _jour_marque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["outcome"], reponse.json()["day"]) == ("done", _hier().isoformat())
+
+
+def _jour_marque_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre foyer marque SON jour ; rien de `moi` ni de son foyer dans la semaine rendue.
+    assert reponse.status_code == 200
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _jour_demarque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Rien n'était marqué : « Je le note finalement » ne change rien.
+    assert reponse.status_code == 200
+    assert (reponse.json()["outcome"], reponse.json()["marked"]) == ("already_done", False)
+
+
+def _ma_prise(monde: Monde) -> dict[str, Any]:
+    return {"ids": [str(monde.prise)]}
+
+
+def _prise_lue_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (200, "done")
+
+
+def _prise_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # L'avis d'une personne d'un autre foyer se lit comme un inconnu : rien de lui ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "week_patch" not in reponse.json()
+    assert str(monde.moi.id) not in reponse.text
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _cartes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert isinstance(reponse.json()["meals"], list)
+
+
+def _rattrapage_repondu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+
+
 def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
-    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    # Une personne d'un autre foyer se lit et s'écrit comme une inconnue : rien d'elle ni de son foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
     assert "today" not in reponse.json()
+    assert "week_patch" not in reponse.json()
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -1372,6 +1443,11 @@ def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
         "rule_proposal": None,
         "untaken_to_cushion": None,
     }
+
+
+def _reglages_de_mon_budget(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.place) in [place["seat_id"] for place in reponse.json()["seats"]]
 
 
 def _reste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -2032,6 +2108,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_ma_part_en_moins,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/parts/{portion_id}/fates"): Cas(
+        lambda monde: f"/api/v1/parts/{monde.part}/fates",
+        _part_sans_question_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_a_la_poubelle,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/gestures/{gesture_id}/cancellations"): Cas(
         lambda monde: f"/api/v1/gestures/{monde.geste}/cancellations",
         _geste_annule_chez_moi,
@@ -2058,6 +2141,36 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _repas_note_chez_moi,
         _personne_introuvable,
         corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/me/catch-up"): Cas(
+        lambda monde: f"/api/v1/me/catch-up?for_person_id={monde.moi.id}",
+        _cartes_chez_moi,
+        _personne_introuvable,
+    ),
+    ("POST", "/api/v1/catch-up-answers"): Cas(
+        lambda _: "/api/v1/catch-up-answers",
+        _rattrapage_repondu_chez_moi,
+        _personne_introuvable,
+        _rien_pour_hier_soir,
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/me/day-marks/{day}"): Cas(
+        lambda _: f"/api/v1/me/day-marks/{_hier().isoformat()}",
+        _jour_marque_chez_moi,
+        _jour_marque_chez_un_autre_foyer,
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/me/day-marks/{day}"): Cas(
+        lambda _: f"/api/v1/me/day-marks/{_hier().isoformat()}",
+        _jour_demarque_chez_moi,
+        _jour_marque_chez_un_autre_foyer,
+    ),
+    ("POST", "/api/v1/me/taken-notices/reads"): Cas(
+        lambda _: "/api/v1/me/taken-notices/reads",
+        _prise_lue_chez_moi,
+        _prise_introuvable,
+        corps=_ma_prise,
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(
@@ -2358,6 +2471,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"choice": "take", "always": False},
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/budget/settings"): Cas(
+        lambda _: "/api/v1/budget/settings", _reglages_de_mon_budget, _point_sans_place
     ),
     ("POST", "/api/v1/budget/settings/leftover-rule-proposals"): Cas(
         lambda _: "/api/v1/budget/settings/leftover-rule-proposals",
@@ -3086,6 +3202,12 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         "select version from public.meal_slot where id = %s", (case[0],)
     ).fetchone()
     assert version_du_dejeuner is not None
+    prise = uuid4()
+    fabrique.admin.execute(
+        "insert into public.portion_taken_notice (id, household_id, owner_id, dish_id, day, meal, created_at)"
+        " values (%s, %s, %s, %s, %s, 'diner', public.maintenant())",
+        (prise, moi.foyer_id, moi.id, part[0], datetime.now(PARIS).date()),
+    )
     geste = uuid4()
     fabrique.admin.execute(
         "insert into public.portion_gesture (id, household_id, person_id, kind, contenu, created_at)"
@@ -3165,6 +3287,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         plat_a_jeter=a_jeter[1],
         jete=jete[0],
         habitude=habitude,
+        prise=prise,
         ligne=ligne,
         signalement=signalement,
     )
