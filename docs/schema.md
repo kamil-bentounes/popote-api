@@ -91,6 +91,10 @@ catalogue pour ce foyer ; une copie ne remplace qu'une recette) ;
 `household_container_weight` (le poids d'un contenant, `pot` · `box` · `can` · `bag` ·
 `pack` · `bottle` · `jar`, par aliment, de 0 exclu à 5 kg) ; `cook_quota` (le compteur du
 mois par sorte de lecture, `read` · `invent` · `ticket`). Les quatre sont dans l'export.
+`private.cuisiner_prend_un_quota(foyer, sorte, plafond, mois)` compte un usage sous le plafond en
+une seule écriture (rend `(ok, used)`) et `private.cuisiner_rend_un_quota(foyer, sorte, mois)`
+le rend après un échec du modèle (0267) : `popote_api` seul ; le plafond vient de la configuration
+de l'API (`POPOTE_CUISINER_*_PAR_MOIS`), le mois est celui de Paris.
 
 La session de cuisine (0330), de la même forme : le foyer lit, des fonctions écriront.
 `cook_session` (du menu au rangement : `menu` · `shopping` · `ready` · `cooking` ·

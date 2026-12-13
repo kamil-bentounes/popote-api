@@ -763,6 +763,7 @@ async def answer_recipe_draft(
         "recette a été supprimée."
     ),
     response_model=KeptRecipe,
+    dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         201: {
             "model": KeptRecipe,
