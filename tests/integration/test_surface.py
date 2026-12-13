@@ -469,6 +469,18 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_ferme_les_propositions(uuid, uuid, timestamp with time zone)": set(),
     "private.budget_part_en_bps(bigint[], integer)": set(),
     "public.budget_reglages()": {"authenticated"},
+    "private.budget_libelle_pour_popote(uuid, text)": set(),
+    "private.budget_operations_pour_popote(uuid, uuid, date, uuid, integer)": set(),
+    "public.budget_lit_etat()": {"authenticated"},
+    "public.budget_lit_postes(date)": {"authenticated"},
+    "public.budget_lit_operations(date, uuid, integer)": {"authenticated"},
+    "public.budget_lit_virements()": {"authenticated"},
+    "public.budget_lit_avances()": {"authenticated"},
+    "public.budget_lit_charges()": {"authenticated"},
+    "public.budget_lit_perso(uuid, date, integer)": {"authenticated"},
+    "public.budget_etiquette_une_operation(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_corrige_une_operation_perso(uuid, uuid, text, uuid, boolean, integer)": {"authenticated"},
+    "public.budget_propose_un_reste(uuid, uuid, text, boolean, integer)": {"authenticated"},
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
     },

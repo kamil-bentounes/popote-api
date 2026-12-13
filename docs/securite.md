@@ -1687,6 +1687,25 @@ file : un code se redemande, un renvoi d'invitation est visible à l'écran).
 - Une charge sans échéance ne vit qu'au brouillon (deux déclencheurs) : les calculs d'un mois posé ne la rencontrent jamais.
 - Tests : `test_budget_reprise_ancien.py`, `test_budget_partage_http.py`, `test_surface.py`.
 
+### Popote dans le Budget : ses lectures et ses écritures de bloc (voie Cœur C12, migration 0226)
+
+- **Pas d'identifiant d'appelant.** Les dix fonctions `public.*` sont `security definer`, `search_path` vide, à `authenticated` seul ;
+  aucun paramètre ne nomme une personne ni un foyer : `auth.uid()` et `current_household()` bornent tout, sans foyer `aucun_foyer`. Une
+  place, un poste ou une opération d'un autre foyer se répond comme une ligne qui n'existe pas (`place_inconnue`, liste vide,
+  `introuvable`), et un bloc ne se rejoue que dans son foyer. Un test tient la liste fermée de ces règles : toute
+  `public.budget_lit_*` nouvelle doit y entrer.
+- **Lire n'écrit pas.** Les lectures sont `stable` : `budget_lit_etat` rend B1 sans ouvrir le mois (contrairement à `budget_etat`), et
+  aucune ne retient quoi que ce soit. Les listes s'arrêtent à 50 lignes, une limite sous 1 est refusée (`parametre_invalide`).
+- **Le libellé est une donnée, pas une consigne.** Ce qui arrive à Popote passe par `private.budget_libelle_pour_popote` : adresses,
+  liens, IBAN, montants, dates et numéros retirés, une civilité et les deux mots qui la suivent, tout mot d'un nom du foyer (profil et
+  place), 60 caractères au mot près. Le nettoyage réduit ce qui sort ; il ne rend pas le libellé sûr : le plan IA le délimite (X2).
+- **Le perso.** `budget_lit_perso` lit le perso d'une place du foyer (B-C4 : les deux membres le lisent), jamais dans un agrégat (D40) ;
+  seule une correction par le titulaire l'écrit (`compte_d_un_autre` pour l'autre, même en rejouant le bloc d'un autre).
+- **Un bloc n'agit qu'une fois.** La clé est l'identifiant du bloc, retenue sur la ligne écrite sous le verrou du foyer ; un refus ne la
+  retient pas, et le rejeu ne vaut que sur la même ligne. Aucun outil ne paie, n'annonce un virement, ne branche une banque ni ne valide à
+  la place du titulaire.
+- Tests : `test_budget_ia.py`, `test_surface.py`.
+
 ### 4.27 Les notifications push (plan push, N1 ; migrations 0179 et 0180)
 
 - **Ce qui est secret** : l'adresse d'un abonnement et ses deux clés (`p256dh`, `auth`). `push_subscription` n'a aucun droit de table pour aucun rôle, RLS forcée ; seules des fonctions `security definer` cadrées sur `auth.uid()` les écrivent, et l'envoi (N3 et suivantes) les lira par une fonction à un seul rôle. Aucune réponse n'en contient.
