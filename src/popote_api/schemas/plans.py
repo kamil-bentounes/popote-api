@@ -89,12 +89,18 @@ class PlanJob(Sortie):
     id: UUID
     state: JobState = Field(
         description=(
-            "`superseded` : le menu ou l'équipage a changé pendant le calcul ; une nouvelle demande "
-            "le refait."
+            "`superseded` : le menu ou l'équipage a changé pendant le calcul, ou un autre menu proposé a "
+            "pris la place de celui dont il calculait le temps ; une nouvelle demande le refait."
         )
     )
     error_code: JobErrorCode | None = Field(description="La raison d'un travail `failed` ; nul sinon.")
     plan_version: str | None = Field(description="La version du plan posé par un travail `done` ; nul sinon.")
+    minutes_two: int | None = Field(
+        description=(
+            "Le temps du menu proposé, en minutes, quand le calcul `minutes_job_id` d'une proposition est "
+            "`done` ; nul pour le calcul d'un plan, ou si aucun plan ne tient."
+        )
+    )
 
 
 class CurrentPlan(Sortie):

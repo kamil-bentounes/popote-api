@@ -120,6 +120,22 @@ class TestDone:
         assert again.status_code == 200, again.text
         assert again.json() == first.json()
 
+    async def test_the_last_done_answers_the_bilan_of_the_cooking(
+        self, application: httpx.AsyncClient, fabrique: Fabrique
+    ) -> None:
+        session, _, headers, guest = crew(fabrique)
+        first = await press(application, headers, session, "guest", cook_id=str(guest))
+
+        last = await press(application, headers, session, "mine")
+
+        assert first.json()["finished"] is None
+        assert last.status_code == 200, last.text
+        finished = last.json()["finished"]
+        assert finished["real_min"] > 0
+        assert finished["delta_min"] == finished["real_min"] - finished["planned_min"]
+        kitchen = await application.get(f"/api/v1/cooking-sessions/{session}/kitchen", headers=headers)
+        assert (kitchen.json()["session_state"], kitchen.json()["finished"]) == ("to_store", finished)
+
 
 class TestConflicts:
     async def test_the_card_of_another_cook_is_refused_with_the_kitchen(
