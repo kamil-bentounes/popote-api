@@ -710,34 +710,40 @@ export const PAGES: PageDatee[] = [
   },
   {
     "id": "compte-connexion",
-    "titre": "Se connecter, mot de passe, déconnexion",
+    "titre": "Entrer sans mot de passe, le code, l’empreinte, déconnexion",
     "ecrans": [
-      "/motdepasse"
+      "/entrer",
+      "/entrer/code",
+      "/entrer/cle",
+      "/compte"
     ],
     "questions": [
-      "J’ai oublié mon mot de passe, comment faire ?",
-      "Comment changer mon mot de passe ?",
-      "Comment me déconnecter ?",
+      "Comment je me connecte ? Il n’y a pas de mot de passe ?",
+      "Je n’ai pas reçu le code, que faire ?",
+      "À quoi sert « Activer » l’empreinte ?",
+      "Comment déconnecter un autre appareil ?",
       "L’appli dit « Ta session a expiré », pourquoi ?",
-      "À quoi sert « Première connexion » ?"
+      "J’ai oublié mon mot de passe, comment faire ?"
     ],
     "sources": [
-      "src/pages/SignIn.tsx",
-      "src/ui/porte/EcranDeConnexion.tsx",
-      "src/ui/porte/modes.ts",
-      "src/pages/Password.tsx",
-      "src/pages/Settings.tsx",
-      "src/pages/Profil.tsx",
-      "src/App.tsx",
-      "src/lib/supabase.ts",
-      "src/lib/session-perdue.ts",
-      "src/lib/lien.ts",
-      "src/pages/Onboarding.tsx",
-      "supabase/config.toml"
+      "src/textes/entrer.ts",
+      "src/textes/compte.ts",
+      "src/textes/session.ts",
+      "src/textes/settings.ts",
+      "src/entrer/Porte.tsx",
+      "src/entrer/PageCode.tsx",
+      "src/entrer/PageCle.tsx",
+      "src/entrer/Renvoi.tsx",
+      "src/routes/entrer.cle.tsx",
+      "src/routes/entrer.index.tsx",
+      "src/compte/PageCompte.tsx",
+      "src/compte/MesEmpreintes.tsx",
+      "src/compte/usePreuveAuBesoin.tsx",
+      "src/settings/SettingsTopics.tsx"
     ],
-    "verifie_sur": "e648dd8",
-    "corps": "## Se connecter\n\nL’écran de connexion montre un frigo (ses aimants sont des exemples, rien de toi) et, sur une feuille, « Popote » et le formulaire. Sur grand écran, le frigo est à gauche. Deux liens en bas choisissent ce que tu fais ; celui du mode en cours devient « J’ai déjà un mot de passe ».\n\n- **Mot de passe** (le mode d’arrivée) : « Ton e-mail », « Mot de passe » (« Afficher » le montre en clair, « Cacher » le remasque), puis « Entrer ». Les portes du frigo s’ouvrent pendant l’envoi. Si ça échoue, elles se referment : « E-mail ou mot de passe incorrect. »\n- **« Première connexion »** : à utiliser quand ton compte n’a pas encore de mot de passe. « Recevoir le lien » envoie un lien par mail. Il sert une fois ; ouvre-le depuis le même appareil, puis choisis ton mot de passe.\n- **« Mot de passe oublié »** : « Réinitialiser mon mot de passe » envoie un lien de réinitialisation, valable une heure. L’appli répond « Si un compte existe pour … » : même message avec ou sans compte. Le lien mène droit à l’écran du nouveau mot de passe, qu’on ne peut pas passer.\n\nUn lien de mail ouvert sans être connecté (le « C’est fait » d’un rappel, par exemple) te ramène sur la même page après la connexion, dans l’heure. Un lien trop vieux ou déjà utilisé affiche « Ce lien a expiré ou a déjà servi » : redemande-en un. Si tu redemandes trop vite : « Doucement : attends une minute avant de redemander un lien. »\n\n## Choisir ou changer son mot de passe\n\nIl faut **8 caractères au moins**. Pour le changer (« Réglages », en haut à gauche, ramène en arrière) : accueil de la cuisine, rond avec ton initiale (« Réglages »), la ligne « Changer mon mot de passe » (dans la carte du bas). Écris-le dans « Mot de passe », puis « Enregistrer ». Refus possibles : « C’est déjà ton mot de passe : choisis-en un autre. » ou « Ce mot de passe est trop facile à deviner : allonge-le, ou mélange lettres et chiffres. »\n\n## Se déconnecter\n\n« Me déconnecter » dans les réglages (ligne « Me déconnecter », dans la carte du bas), « Me déconnecter » en bas de ton profil (le rond de l’accueil de Popote ; une fois ton revenu posé), et « Ce n’est pas moi » sur un lien d’invitation. Ces déconnexions valent pour **cet appareil seulement**, les autres restent connectés. Seul « Se déconnecter » de l’écran « Il te faut une invitation » ferme tous les appareils. Sans réseau, elle peut échouer (« La déconnexion n’a pas abouti… »).\n\n## Quand la session expire\n\nSi l’appli ne te reconnaît plus, elle te ramène à l’écran de connexion avec « Ta session a expiré : reconnecte-toi. » Une coupure de réseau n’est pas une session expirée (« installation-hors-ligne »).\n\n## Ce que l’appli ne fait pas\n\nJe n’ai pas trouvé de connexion par Google ou Apple, ni de moyen de changer l’adresse e-mail d’un compte.",
-    "verifie_le": "2026-10-27"
+    "verifie_sur": "5d6a2db4",
+    "corps": "## Entrer\n\nPopote n’a pas de mot de passe. Sur l’écran d’entrée, écris « Ton e-mail », puis « Continuer » : « Pas de mot de passe. Je t’envoie un code. » Une adresse mal écrite : « Il manque quelque chose dans cette adresse. »\n\n## Le code par mail\n\n« Regarde tes mails » : un code à 6 chiffres part vers ton adresse. Il marche 10 minutes. Tape-le dans « Code à 6 chiffres » : « C’est le bon ! », et tu entres. Un code faux ou trop vieux : « Ce code ne marche pas (faux ou expiré). »\n\nRien reçu ? Regarde dans les indésirables, puis « Recevoir un nouveau code » (le bouton attend un peu : « Nouveau code dans … s »). Après trop de demandes : « Trop de demandes. Réessaie dans … », et l’écran du code affiche « Nouveau code possible dans … ». « Retour » ramène à l’adresse.\n\n## L’empreinte\n\nAprès une entrée par code, sur un appareil qui n’a pas encore d’empreinte, Popote propose « La prochaine fois, ton doigt suffit ». « Activer » l’enregistre : ton empreinte, ton visage, ou le code de ton ordinateur. « Plus tard » passe. L’écran ne vient pas si ton navigateur ne sait pas le faire.\n\nEnsuite, l’écran d’entrée dit « Content de te revoir » : « Entrer avec mon empreinte », ou « Recevoir un code par mail ». Annulée ou refusée : « Pas grave. Réessaie, ou reçois un code. »\n\n## Mon compte\n\nDans les réglages, la ligne « Mon compte » :\n\n- **« Mes appareils »** : les appareils connectés, « ici » pour celui que tu tiens. « Déconnecter » en ferme un ; « Déconnecter tous les autres » les ferme tous sauf celui-ci.\n- **« Mes empreintes »** : « Renommer », « Retirer », « En ajouter une » (dix au plus).\n- **« Me déconnecter »** : cet appareil seulement, retour à l’écran d’entrée.\n\nToucher à une empreinte, télécharger tes données, quitter le foyer ou supprimer ton compte peut demander « Prouve que c’est toi » : ton empreinte, ou un code par mail.\n\n## Quand la session expire\n\nL’écran d’entrée revient avec « Ta session a expiré. Reconnecte-toi pour continuer. » Une fois entré, tu retrouves la page où tu étais.\n\n## Ce que l’appli ne fait pas\n\n- Il n’y a plus de mot de passe : ni « mot de passe oublié », ni mot de passe à changer. Tu entres par un code reçu par mail ou par ton empreinte.\n- Je n’ai pas trouvé de connexion par Google ou Apple, ni de moyen de changer l’adresse e-mail d’un compte.",
+    "verifie_le": "2026-12-13"
   },
   {
     "id": "compte-objectifs",
@@ -1890,9 +1896,9 @@ export const PAGES: PageDatee[] = [
     "sources": [
       "src/App.tsx",
       "src/pages/Settings.tsx",
-      "src/pages/SignIn.tsx",
       "src/pages/Onboarding.tsx",
-      "src/pages/Password.tsx",
+      "src/textes/compte.ts",
+      "src/textes/foyer.ts",
       "src/lib/client-requetes.ts",
       "src/lib/supabase.ts",
       "src/lib/donnees/convives.ts",
@@ -1914,7 +1920,7 @@ export const PAGES: PageDatee[] = [
       "vite.config.ts"
     ],
     "verifie_sur": "9b03c3e",
-    "corps": "Chaque « je n’ai pas trouvé » vient d’une recherche dans les écrans, les fonctions et la base. Cette page ne couvre que le compte, le foyer et l’installation ; la cuisine et le budget ont leurs pages.\n\n## Compte et foyer\n\n- **Je n’ai pas trouvé de mode hors ligne.** Sans réseau, l’appli s’ouvre sans données (« installation-hors-ligne »).\n- **Je n’ai pas trouvé de notification qui s’affiche sur le téléphone.** Une invitation à cuisiner se découvre en ouvrant l’appli ; seuls les rappels par mail, que chacun active lui-même, préviennent hors de l’appli (voir « rappels-par-mail »).\n- **Je n’ai pas trouvé d’envoi d’e-mail pour inviter** : c’est toi qui envoies le lien. Je n’ai pas trouvé non plus d’écran qui liste ou annule une invitation de foyer en attente.\n- **Je n’ai pas trouvé de connexion par Google ou Apple.** On entre avec un e-mail et un mot de passe.\n- **Je n’ai pas trouvé de moyen de changer son adresse e-mail.**\n- **Une personne, un seul foyer.** Je n’ai pas trouvé d’écran pour changer de foyer, en quitter un sans supprimer son compte, ou renommer le foyer. Dès qu’un foyer existe, la création d’un autre est fermée.\n- **Je n’ai pas trouvé de bouton « me déconnecter partout ».** « Me déconnecter » ne vaut que pour l’appareil en main (sauf « Se déconnecter » de « Il te faut une invitation »).\n- **Je n’ai pas trouvé de lien avec une banque** : ni import de relevé, ni synchronisation de compte.\n- **Je n’ai pas trouvé d’export autre que le fichier « mes-donnees.json ».** Ni tableur ni PDF.\n- **Je n’ai pas trouvé de version pour les magasins d’applications** : on installe le site.\n- **Je n’ai pas trouvé de choix de thème ni de langue** : l’appli est en français ; certains écrans de cuisine sont sombres par conception.\n\n## Les plafonds de l’IA\n\nChaque foyer a un nombre d’usages **par mois**, qui repart le 1er. Au-delà, l’appli répond « Quota atteint : … Il repart le 1er. »\n\n- photos du frigo : 30\n- tickets : 30\n- étiquettes : 40\n- dictées de charges : 20\n- relectures des charges : 30\n- recettes inventées : 10 (le reste s’affiche sous la recette)\n- imports de recette : 40\n\nLe plafond en euros des Réglages (« Ce que coûtent les photos ») n’est pas ce qui bloque : je n’ai pas trouvé de code qui l’applique.\n\n## Du côté de l’hébergement\n\nUne base d’une offre gratuite se met en pause après sept jours sans activité ; l’appli répond alors « Ça ne répond pas ». Une requête automatique quotidienne est prévue pour l’éviter ; je ne sais pas si elle tourne.",
+    "corps": "Chaque « je n’ai pas trouvé » vient d’une recherche dans les écrans, les fonctions et la base. Cette page ne couvre que le compte, le foyer et l’installation ; la cuisine et le budget ont leurs pages.\n\n## Compte et foyer\n\n- **Je n’ai pas trouvé de mode hors ligne.** Sans réseau, l’appli s’ouvre sans données (« installation-hors-ligne »).\n- **Je n’ai pas trouvé de notification qui s’affiche sur le téléphone.** Une invitation à cuisiner se découvre en ouvrant l’appli ; seuls les rappels par mail, que chacun active lui-même, préviennent hors de l’appli (voir « rappels-par-mail »).\n- **L’invitation au foyer part par mail**, au nom de celui qui invite ; elle se renvoie (« Renvoyer ») ou s’annule (« Annuler l’invitation de … ? ») tant qu’elle attend.\n- **Je n’ai pas trouvé de connexion par Google ou Apple.** On entre avec un code reçu par mail ou avec son empreinte, sans mot de passe (voir « compte-connexion »).\n- **Je n’ai pas trouvé de moyen de changer son adresse e-mail.**\n- **Une personne, un seul foyer.** Je n’ai pas trouvé d’écran pour changer de foyer ou le renommer ; dans « Mon compte », « Quitter Popote » propose de quitter le foyer (le compte reste 30 jours) ou de tout supprimer. Dès qu’un foyer existe, la création d’un autre est fermée.\n- **« Me déconnecter » ne vaut que pour l’appareil en main.** Pour fermer les autres : « Mes appareils », « Déconnecter tous les autres » (voir « compte-connexion »).\n- **Je n’ai pas trouvé de lien avec une banque** : ni import de relevé, ni synchronisation de compte.\n- **Je n’ai pas trouvé d’export autre que le fichier « mes-donnees.json ».** Ni tableur ni PDF.\n- **Je n’ai pas trouvé de version pour les magasins d’applications** : on installe le site.\n- **Je n’ai pas trouvé de choix de thème ni de langue** : l’appli est en français ; certains écrans de cuisine sont sombres par conception.\n\n## Les plafonds de l’IA\n\nChaque foyer a un nombre d’usages **par mois**, qui repart le 1er. Au-delà, l’appli répond « Quota atteint : … Il repart le 1er. »\n\n- photos du frigo : 30\n- tickets : 30\n- étiquettes : 40\n- dictées de charges : 20\n- relectures des charges : 30\n- recettes inventées : 10 (le reste s’affiche sous la recette)\n- imports de recette : 40\n\nLe plafond en euros des Réglages (« Ce que coûtent les photos ») n’est pas ce qui bloque : je n’ai pas trouvé de code qui l’applique.\n\n## Du côté de l’hébergement\n\nUne base d’une offre gratuite se met en pause après sept jours sans activité ; l’appli répond alors « Ça ne répond pas ». Une requête automatique quotidienne est prévue pour l’éviter ; je ne sais pas si elle tourne.",
     "verifie_le": "2026-10-27"
   },
   {

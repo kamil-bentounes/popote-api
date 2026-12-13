@@ -4,10 +4,9 @@ Une ligne par doute : page | phrase | ce que je n’ai pas pu confirmer.
 
 Doutes qui restent (le code ne les tranche pas) :
 
+- compte-connexion | durée de la session | Non écrit : la durée et le renouvellement de la session ne sont pas affichés par l’appli.
+- foyer-rejoindre, foyer-creer, reglages, cuisine-amis | « mot de passe » | Ces pages décrivent encore l’appli d’avant la bascule (choisir un mot de passe, « Changer mon mot de passe ») : à réécrire avec les écrans du nouveau front, pas seulement ces phrases.
 - foyer-creer | « tant qu’un foyer existe, un nouveau compte sans lien voit « Il te faut une invitation » » | Le code ferme la création de foyer dès qu’un foyer existe (migration 0070, rejoué en local) ; l’état réel du réglage en prod n’est pas connu (interdit d’y regarder). La page ne l’affirme plus pour la prod.
-- compte-connexion | « Première connexion » | Le code envoie un lien pour toute adresse saisie ; si le projet hébergé accepte ou non l’inscription d’une adresse inconnue par ce chemin, la config du dépôt est celle du local (enable_signup = true) : non confirmé.
-- compte-connexion | durée de la session | Non écrit : jwt_expiry = 3600 en local, mais la config hébergée et la durée des jetons de renouvellement ne sont pas dans le dépôt.
-- compte-connexion, foyer-inviter | l’envoi réel des mails « Recevoir le lien » / « Réinitialiser mon mot de passe » | Non vérifié que l’envoi de la prod est configuré (un commentaire du code parle d’un serveur limité à deux mails par heure). « Valable une heure » est ce que dit l’écran ; la valeur hébergée n’est pas dans le dépôt.
 - installation-hors-ligne | installation par le menu du navigateur | Le nom exact du menu dépend du navigateur : aucun libellé cité.
 - installation-hors-ligne | « une requête automatique chaque matin » | Le workflow .github/workflows/reveil.yml existe (cron 06:17 UTC) ; non vérifié qu’il tourne. La page le dit.
 - donnees-et-vie-privee | fournisseur réel des modèles d’IA en prod | Défauts du code : Google (vision) et OpenAI (texte), mais ils viennent de variables d’environnement du serveur. Conservation des données chez eux : inconnue.
