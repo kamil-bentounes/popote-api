@@ -89,6 +89,9 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.goal_change": PersonalContent.GOAL_CHANGES,
     "public.bug_report": PersonalContent.BUG_REPORTS,
     "public.bug_report_message": PersonalContent.BUG_REPORTS,
+    "public.bug_report_image": NotExported(
+        "capture jointe à un signalement ouvert, effacée à sa clôture : le texte sort avec `bug_report`"
+    ),
     "public.rappel_envoye": PersonalContent.SENT_REMINDERS,
     "public.mail_outbox": PersonalContent.EMAILS,
     "public.login_session": PersonalContent.SIGN_IN_SESSIONS,
