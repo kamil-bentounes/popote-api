@@ -412,7 +412,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   L'identité d'exécution reste celle de `TurnContext`, passé par `context=`.
 - **Le contexte du foyer** (`ia/contexte.py`) : `public.ia_lit_contexte()` sous la session de la personne, à
   chaque tour (aucun cache : un changement de foyer se voit au tour suivant), projeté en liste blanche et tenu
-  dans environ 700 jetons. Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
+  dans environ 700 jetons, les allergies du foyer en tête et hors de ce budget (voir « Les contraintes
+  alimentaires »). Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
   flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
 - **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
   à `naviguer` ; « j'ai mangé … » à `noter_repas`), puis la tâche `aiguillage`, qui ne voit que les routes
@@ -531,7 +532,7 @@ proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v3.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v4.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
@@ -793,6 +794,28 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   fait `moi` de l'autre membre ou d'un autre foyer rend `404`. Avant d'écrire, le `PATCH` qui change de portée
   ou d'objet refuse `409 fait_deja_retenu` et `409 faits_au_plafond` ; deux corrections concurrentes vers
   le même objet finissent en `409 conflit`.
+
+## Les contraintes alimentaires
+
+La migration 0329 (I17f) fait lire à l'assistant les allergies du foyer, pour qu'il ne propose jamais ce qui
+en contient.
+
+- **La source** : `private.ia_allergies_du_contexte()` rend l'union, triée et sans doublon, de
+  `private.allergies_du_foyer()` pour le foyer de la session. C'est le foyer entier, jamais une personne :
+  l'assistant ne sait pas qui est allergique, et ne peut donc pas le dire. Tant que le propriétaire n'a pas
+  donné son accord (le bouchon de `allergies_du_foyer` rend un ensemble vide), rien ne part.
+- **Le contexte** : `ia_lit_contexte()` porte `allergies` ; `ia/contexte.py` les envoie en français, sous la
+  provenance `foyer`, en tête du contexte et hors du budget de 700 jetons : le reste peut se raccourcir ou être
+  refusé, jamais elles. Un code inconnu fait échouer le tour plutôt que de taire une allergie.
+- **La classe D5** : un contexte qui porte une allergie (`HouseholdContext.carries_health_data`) fait passer
+  chaque appel du tour en D5 ; le routeur n'envoie alors qu'à un maillon qui reçoit la santé, et 0323 écarte
+  déjà le palier gratuit pour un foyer qui a une allergie.
+- **Les recettes** : `ia_lit_recettes()` écarte, dès que le foyer a une allergie, toute recette dont un
+  ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), ou dont un ingrédient
+  n'a pas de fiche d'allergènes : on échoue vers l'exclusion.
+- **Le prompt** (`systeme.v4.md`) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
+  de proposer.
+- **Pas encore** : les préférences par personne, les régimes, et `lire_mon_foyer quoi=contraintes`.
 
 ## Ce qui ne sort pas
 

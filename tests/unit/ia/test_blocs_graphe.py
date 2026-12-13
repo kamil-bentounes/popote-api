@@ -19,7 +19,14 @@ from langgraph.types import Command
 from pydantic import BaseModel
 
 from popote_api.ia.blocs import MEAL_QUESTION, RecapLine, RecapQuantity, compose_recap
-from popote_api.ia.graphes.etat import Answer, BlockRef, MealTarget, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import (
+    Answer,
+    BlockRef,
+    HouseholdContext,
+    MealTarget,
+    ThreadState,
+    TurnContext,
+)
 from popote_api.ia.graphes.parent import VALIDATE, build_thread_graph
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.routeur import Outcome, Request, Unavailable, UnavailableReason
@@ -40,8 +47,8 @@ class Router:
         return Unavailable(request.task, UnavailableReason.OUTAGE, None)
 
 
-async def no_context(person: UUID) -> str:
-    return '<donnee origine="moi">contexte</donnee>'
+async def no_context(person: UUID) -> HouseholdContext:
+    return HouseholdContext('<donnee origine="moi">contexte</donnee>', carries_health_data=False)
 
 
 @dataclass

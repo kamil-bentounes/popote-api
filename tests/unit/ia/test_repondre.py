@@ -36,6 +36,7 @@ from popote_api.ia.graphes.etat import (
     Answer,
     BlockRef,
     Difficulty,
+    HouseholdContext,
     NeededData,
     ThreadMessage,
     ThreadState,
@@ -142,6 +143,7 @@ class Turn:
     earlier: list[ThreadMessage] = field(default_factory=list)
     summary: str | None = None
     household_context: str = delimit(Provenance.MINE, "contexte-du-tour")
+    carries_health_data: bool = False
     clock: Callable[[], float] | None = None
     time_limit: float = 60
     # La boucle d'outils, que la plupart des tests exercent ; `directe` est essayé par ses propres tests.
@@ -184,7 +186,7 @@ class Turn:
             messages=self.history,
             earlier=self.earlier,
             summary=self.summary,
-            household_context=self.household_context,
+            household_context=HouseholdContext(self.household_context, self.carries_health_data),
             difficulty=self.difficulty,
             data_needed=self.data_needed,
         )
@@ -482,6 +484,15 @@ async def test_le_modele_lit_le_contexte_du_tour_le_fil_et_la_date_apres_le_pref
     assert (request.graph, request.node, request.task) == ("repondre", "appeler_modele", "repondre_outils")
     assert request.reason is None
     assert (request.person_id, request.household_id) == (PERSON, HOUSEHOLD)
+
+
+@pytest.mark.parametrize("health", [False, True])
+async def test_une_allergie_du_contexte_passe_chaque_appel_du_tour_en_sante(health: bool) -> None:
+    router = Router([calls("lire_le_frigo", text="Je regarde."), reply("Voilà ton frigo.")])
+
+    await Turn(router, carries_health_data=health).play("il reste quoi ?")
+
+    assert [request.carries_health_data for request in router.requests] == [health, health]
 
 
 async def test_le_resume_du_fil_puis_les_messages_a_replier_viennent_avant_la_fenetre() -> None:

@@ -1,6 +1,6 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v3.md` et les outils), puis le contexte du foyer, le résumé
+`appeler_modele` envoie le préfixe fixe (`systeme.v4.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
 ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
@@ -88,7 +88,7 @@ CORRECTION: Final = (
     "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v3.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v4.md"
 # Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
 SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 
@@ -120,13 +120,14 @@ class FactWriter(Protocol):
 class AnswerContext:
     """Ce que le tour sait, hors de l'état. `opening` : ce que le modèle lit avant les échanges du tour ;
     `pseudonyms` et `tools` : les marqueurs de prénoms et ce que les outils savent du tour (ses références),
-    les mêmes à chaque appel ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus
-    d'appel."""
+    les mêmes à chaque appel ; `carries_health_data` : `opening` porte une allergie, chaque appel passe en
+    D5 ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus d'appel."""
 
     household: UUID
     turn: UUID
     member_names: tuple[str, ...]
     opening: tuple[Message, ...]
+    carries_health_data: bool
     pseudonyms: Pseudonyms
     tools: ToolContext
     deadline: float
@@ -178,7 +179,7 @@ def _opening(
     def mine(text: str) -> Text:
         return Text(delimit(Provenance.MINE, pseudonyms.mask(text)))
 
-    opening = [Text(pseudonyms.mask(state["household_context"]))]
+    opening = [Text(pseudonyms.mask(state["household_context"].content))]
     if summary := state.get("summary"):
         opening.append(Text(f"{SUMMARY_LABEL}{delimit(Provenance.SUMMARY, pseudonyms.mask(summary))}"))
     messages = [Message(Role.USER, tuple(opening))]
@@ -319,6 +320,7 @@ def build_answer_branch(
                 messages=(*turn.opening, *state["exchanges"]),
                 tools=tools,
                 member_names=turn.member_names,
+                carries_health_data=turn.carries_health_data,
                 keep_link=state.get("link"),
                 reason=state.get("reason"),
             )
@@ -431,6 +433,7 @@ def build_answer_branch(
                 turn=turn.turn,
                 member_names=turn.member_names,
                 opening=_opening(state, turn.today, pseudonyms, read_ahead),
+                carries_health_data=state["household_context"].carries_health_data,
                 pseudonyms=pseudonyms,
                 tools=tool_context,
                 deadline=deadline,

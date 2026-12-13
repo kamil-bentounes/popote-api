@@ -30,6 +30,15 @@ Decision = Literal["valider", "abandonner"]
 MAX_MESSAGES: Final = 12
 
 
+@dataclass(frozen=True, slots=True)
+class HouseholdContext:
+    """La lecture du foyer d'un tour. `carries_health_data` : elle porte une allergie, et chaque appel du tour
+    qui la lit passe en classe D5."""
+
+    content: str
+    carries_health_data: bool
+
+
 class BlockRef(TypedDict):
     id: str
     version: int
@@ -84,7 +93,7 @@ class ThreadState(TypedDict, total=False):
     # Le message d'un tour mort en route, relu par `fil.open_turn` : il entre une fois, avant `demand`.
     resumed: str | None
     # La lecture du foyer de ce tour, jamais écrite dans un point de contrôle.
-    household_context: Annotated[str, UntrackedValue(str)]
+    household_context: Annotated[HouseholdContext, UntrackedValue(HouseholdContext)]
     route: Route | None
     difficulty: Difficulty | None
     data_needed: list[NeededData]

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.blocs import MEAL_QUESTION, MealRecap, RecapQuantity, StaleTurnError
 from popote_api.ia.charge import GuardedClient
-from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
+from popote_api.ia.graphes.etat import BlockRef, HouseholdContext, MealTarget, TurnContext
 from popote_api.ia.graphes.noter_repas import (
     AT_LIMIT,
     FOR_OTHER,
@@ -154,8 +154,8 @@ class Blocks:
         return BlockRef(id=str(uuid4()), version=1)
 
 
-async def no_context(person: UUID) -> str:
-    return '<donnee origine="moi">contexte</donnee>'
+async def no_context(person: UUID) -> HouseholdContext:
+    return HouseholdContext('<donnee origine="moi">contexte</donnee>', carries_health_data=False)
 
 
 async def no_effect(turn: TurnContext, block: UUID) -> None:

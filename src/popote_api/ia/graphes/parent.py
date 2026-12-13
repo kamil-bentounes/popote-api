@@ -50,6 +50,7 @@ from popote_api.ia.graphes.etat import (
     Answer,
     Decision,
     Difficulty,
+    HouseholdContext,
     NeededData,
     Route,
     ThreadMessage,
@@ -77,7 +78,7 @@ class Branch(Protocol):
     def __call__(self, state: ThreadState, *, runtime: Runtime[TurnContext]) -> Awaitable[ThreadState]: ...
 
 
-type ContextReader = Callable[[UUID], Awaitable[str]]
+type ContextReader = Callable[[UUID], Awaitable[HouseholdContext]]
 # Ce que la validation d'un bloc a écrit (`ia_bloc.resultat`), nul s'il n'est pas validé.
 type EffectReader = Callable[[TurnContext, UUID], Awaitable[Mapping[str, Any] | None]]
 

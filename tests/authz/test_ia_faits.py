@@ -212,7 +212,7 @@ async def test_le_contexte_de_sam_porte_ses_dix_faits_les_plus_recents_jamais_ce
     households.fact(households.sam.id)
     households.fact(households.lea.id, "rythme", value="cuisine_en_avance")
 
-    context = await read_household_context(households.base, households.sam.id)
+    context = (await read_household_context(households.base, households.sam.id)).content
 
     assert f'{{"fact":"N\'aime pas : Champignon {households.word}","scope":"moi"}}' in context
     assert '{"fact":"Matériel : four","scope":"foyer"}' in context
