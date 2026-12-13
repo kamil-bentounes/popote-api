@@ -100,7 +100,8 @@ La session de cuisine (0330), de la même forme : le foyer lit, des fonctions é
 `cook_session` (du menu au rangement : `menu` · `shopping` · `ready` · `cooking` ·
 `paused` · `to_store` · `stored`, ou `stopped` · `cancelled` ; l'identifiant vient du
 client ; `version` sert l'`ETag`, `inputs_epoch` avance à chaque entrée du plan qui
-change ; une seule session `cooking`, `paused` ou `to_store` par foyer, index
+change ; `hands_free_device` et `hands_free_until`, 0520, l'appareil qui écoute en mains
+libres et la fin de son bail, sans clé étrangère, et qui ne font pas avancer `version` ; une seule session `cooking`, `paused` ou `to_store` par foyer, index
 `cook_session_une_active`) ; `cook_session_recipe` (les recettes retenues, 1 à 20 parts,
 `recipe_id` sans clé étrangère et le titre copié : l'ancienne appli supprime ses
 recettes librement ; `dropped_at` pour une recette retirée, `operation_id` le geste qui
@@ -336,7 +337,11 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.cuisiner_cartes_en_cours(session, now)` | 0346, lecture. La carte en cours de chaque cuisinier (`cook_index`), dérivée et jamais stockée : sa première étape `todo`, par `rank`, dont toutes les dépendances sont finies ; `given_at`, la plus tardive de `started_at`, de la fin de ses dépendances et du dernier `done_at` du cuisinier. |
 | `private.cuisiner_carte(step)` | 0346, lecture. Une étape en carte : ses champs copiés et `passable` (aucune étape `todo` ne la nomme dans `depends_on`) ; depuis 0403, `ingredients`, les lignes copiées avec leur aliment lu à l'heure de la lecture, que l'API met aux parts de la session. |
 | `private.cuisiner_cuisine(session, cook, reader, now)` | 0346, lecture. L'écran du cuisinier de rang `cook` (nul : aucune carte) : `current` (avec `given_at`), `waiting_for` (sans carte en cours : les dépendances pas finies de sa prochaine étape, `ready_in_min` jusqu'à la fin de leur minuteur, nul sans minuteur), `ahead` (six étapes `todo` au plus, avec `not_before`), `progress`, `finish_at` (`started_at` + `finish_min` du plan courant + les pauses), `others` (les cuisiniers présents ; `display_name` seulement pour un cuisinier sans compte ajouté par `reader`), `others_todo` (0349 : les étapes `todo` des autres cuisiniers présents dont les dépendances sont finies, sauf leur carte en cours, dans l'ordre du plan : `cook_id`, `step_id`, `label_code`, `text`) et `timers` (en cours, `ringing` dès `ends_at`). |
-| `cuisiner_cuisine(session, cook_id)` | 0346, `security definer`, `authenticated`. La cuisine à `maintenant()`, rendue avec `server_now` : le cuisinier de l'appelant, ou `cook_id` s'il est le sien ou un cuisinier sans compte qu'il a ajouté (sinon `geste_d_un_autre_compte`, aussi pour un cuisinier inconnu ; 0347 lit ce rang par `private.cuisiner_rang_du_cuisinier`). Depuis 0406, la cuisine porte `my_cook_id`, ce cuisinier s'il est présent (`present` et `departed_at` nul), nul hors de l'équipage ou une fois parti : « Je m'en vais » depuis son téléphone. Rend aussi `session_introuvable` (aussi pour un autre foyer) ou `aucun_foyer`. Aucun verrou. |
+| `cuisiner_cuisine(session, cook_id)` | 0346, `security definer`, `authenticated`. La cuisine à `maintenant()`, rendue avec `server_now` : le cuisinier de l'appelant, ou `cook_id` s'il est le sien ou un cuisinier sans compte qu'il a ajouté (sinon `geste_d_un_autre_compte`, aussi pour un cuisinier inconnu ; 0347 lit ce rang par `private.cuisiner_rang_du_cuisinier`). Depuis 0406, la cuisine porte `my_cook_id`, ce cuisinier s'il est présent (`present` et `departed_at` nul), nul hors de l'équipage ou une fois parti : « Je m'en vais » depuis son téléphone ; depuis 0520, `my_absent_cook_id`, le même s'il n'est pas en cuisine (parti, ou décoché au départ) : « Je suis là ! » depuis son téléphone. Rend aussi `session_introuvable` (aussi pour un autre foyer) ou `aucun_foyer`. Aucun verrou. |
+| `private.cuisiner_l_ecoute(session, household, now)` | 0520, lecture. L'appareil qui écoute en mains libres la session du foyer, et sa personne (`device`, `person_id`), ou aucune ligne : seulement en `cooking` ou `paused`, avant `hands_free_until`, tant que la session de connexion `hands_free_device` est vivante (ni révoquée ni échue) et que sa personne est du foyer. |
+| `cuisiner_prend_l_ecoute(session, device)` | 0520, `security definer`, `authenticated`. L'appareil `device`, une session de connexion vivante de l'appelant (sinon `session_inconnue`), écoute la session pour 60 s à `maintenant()` : `{status: ok, outcome: taken | renewed, expires_at}` (`renewed` : il écoutait déjà). Un autre appareil qui écoute encore (`private.cuisiner_l_ecoute`) : `mains_libres_prises` avec `listener {person_id, mine: false}`, sans rien écrire. Hors de `cooking` et `paused` : `session_etat_incompatible` (avec `state`). Écrit `hands_free_device` et `hands_free_until` seuls : ni `version`, ni `inputs_epoch`, ni `last_activity_at` ne bougent. Rend aussi `session_introuvable`, `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session seul. |
+| `cuisiner_rend_l_ecoute(session, device)` | 0520, `security definer`, `authenticated`. Dans tout état : si `device` (une session de connexion de l'appelant, vivante ou non ; sinon `session_inconnue`) tient l'écoute, l'efface (`released`), sinon ne fait rien (`already_done`). Rend aussi `session_introuvable`, `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session seul. |
+| `cuisiner_qui_ecoute(session, device)` | 0520, `security definer`, `authenticated`, lecture. `{person_id, mine}` de l'appareil qui écoute (`private.cuisiner_l_ecoute`), `mine` vrai si c'est `device` ; nul si aucun n'écoute, sans foyer ou hors du foyer. Aucun verrou. |
 | `private.cuisiner_rang_du_cuisinier(session, cook_id, person)` | 0347, lecture. Le rang du cuisinier que `person` fait agir : le sien (`cook_id` nul), ou `cook_id` s'il est le sien ou un cuisinier sans compte qu'elle a ajouté ; nul sinon. |
 | `private.cuisiner_fait(session, cook, step, by, at, offline)` | 0347, sous les verrous de l'appelant. « Fait » : si `step` est la carte en cours du cuisinier de rang `cook` à `at`, l'étape passe `done` (`done_at = at`, `done_by = by`) et, depuis 0398, se mesure (`private.cuisiner_mesure` depuis le `given_at` de la carte ; `offline`, faux par défaut, vrai pour le geste hors ligne), les minuteurs qu'elle libère démarrent (`cuisiner_demarre_les_minuteurs`), la session avance `inputs_epoch` (un recalcul lu avant ne se pose plus), `last_gesture_at` et `last_activity_at` ; rend `{status: ok, step_id, done_at}`. Sinon rien n'est écrit : `etape_deja_prise` pour une étape d'un autre cuisinier, `plan_perime` pour toute autre (inconnue, sans cuisinier, à lui mais pas en cours, déjà faite). |
 | `cuisiner_fait(session, key, cook_id, step)` | 0347, `security definer`, `authenticated`. Le « Fait » en ligne, à `maintenant()`, sur le cuisinier de l'appelant ou `cook_id` (`private.cuisiner_rang_du_cuisinier`). Une `key` déjà vue dans `cook_gesture`, avant tout autre contrôle : rend son résultat gardé à la même personne, `geste_d_un_autre_compte` à une autre, `identifiant_pris` pour un autre geste. Puis `session_etat_incompatible` (avec `state`) hors de `cooking`, `geste_d_un_autre_compte` pour un cuisinier qui n'est pas le sien, et les refus de `private.cuisiner_fait` ; un succès écrit son geste (`kind = done`, `offline = false`, `result`), un refus n'écrit rien. Rend aussi `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session, puis de toutes ses étapes par `step_id`. |
@@ -402,7 +407,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.cuisiner_articles_a_prendre(household)` | 0344. Les articles à prendre du foyer (les aliments des recettes retenues de ses sessions `shopping`), en attendant la liste des courses qui la remplacera. |
 | `private.cuisiner_barquettes_a_ranger(session)` | 0344. Les barquettes à ranger d'une session (ses parts retenues), en attendant le dressage qui la remplacera. |
 | `private.cuisiner_pause_les_oubliees(now)` | 0345. Met en pause (`paused`, une pause ouverte à `now`) chaque session `cooking` sans activité ni geste depuis 12 heures (`greatest(last_activity_at, last_gesture_at) <= now - 12 h`) et sans minuteur `running`, même échu ; ne touche pas `last_activity_at` ; rend le nombre de sessions mises en pause. Idempotente ; `order by id for update skip locked`, le minuteur relu après le verrou. `pg_cron` `cuisiner-pause-des-oubliees` toutes les 10 minutes à `maintenant()`, gardé comme 0191. Exécutable par aucun rôle de l'application. |
-| `private.cuisiner_garde_la_session` | 0330, `BEFORE INSERT OR UPDATE` sur `cook_session`. Une session naît au menu, en version 1 ; chaque modification avance `version` de un, quoi qu'elle écrive ; `household_id` et `created_on` ne changent pas ; un changement d'état absent de `cook_session_transition` est refusé (`check_violation`). Exécutable par aucun rôle de l'application. |
+| `private.cuisiner_garde_la_session` | 0330, `BEFORE INSERT OR UPDATE` sur `cook_session`. Une session naît au menu, en version 1 ; chaque modification avance `version` de un, quoi qu'elle écrive, sauf, depuis 0520, celle qui ne change que l'écoute en mains libres (`hands_free_device`, `hands_free_until`) ; `household_id` et `created_on` ne changent pas ; un changement d'état absent de `cook_session_transition` est refusé (`check_violation`). Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_une_recette_retenue` | 0330, `BEFORE INSERT OR UPDATE OF session_id` sur `cook_session_recipe`. Une recette n'entre que dans une session `menu`, `shopping` ou `ready`, et n'en change pas ; une session qu'elle ne lit pas refuse (`check_violation`) ; la ligne de session prise en partage fait attendre un départ en cuisine en cours. Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_un_cuisinier` | 0330, `BEFORE INSERT OR UPDATE OF person_id, session_id` sur `cook_session_cook`. Un cuisinier ne change pas de session, et une session qu'elle ne lit pas refuse. Sous le verrou du foyer (celui d'un départ) : quatre cuisiniers au plus par session, partis compris, et un cuisinier avec compte est membre du foyer de la session (`check_violation`). Quand la clé étrangère efface la personne, il pose `present = false` et `departed_at`, sans verrou : l'effacement d'un compte n'est jamais refusé. Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_une_ligne` | 0370, `BEFORE INSERT OR UPDATE` sur `shopping_line`. Le foyer et la clé ne changent pas ; une clé `food:` porte son aliment, qui ne change pas sauf vers nul quand l'aliment est supprimé ; une ligne naît en version 1, chaque modification avance `version` de un ; `taken` est un tableau de zéro à trois quantités `{amount > 0, unit}` d'unités distinctes, en `g`, `cl` ou `piece` (`check_violation` ; vide et trois unités depuis 0381). Exécutable par aucun rôle de l'application. |
@@ -447,6 +452,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.cuisiner_cle_d_un_libelle(label)` | 0376, exécutable par aucun rôle de l'application. `label:` et le nom sans accent ni casse, œ → oe, chaque suite d'autres signes devenue un tiret, 80 caractères au plus ; un nom sans lettre ni chiffre prend `x-` et une empreinte. |
 | `cuisiner_ouvre_un_brouillon(draft, source_kind)` | 0262, `security definer`, `authenticated`. Prend le bail d'une lecture (90 s). Rend `ouvert` (identifiant neuf, ou lecture reprise après un échec, un bail passé ou l'échéance : contenu vidé, version suivante), `en_cours` (dans son bail), `deja_lu` (avec l'état et la version), `identifiant_pris` (une autre source, ou l'identifiant d'une autre personne : la même réponse), `parametre_invalide` ou `aucun_foyer`. Une correction ne s'ouvre pas ici. |
 | `cuisiner_ecrit_un_brouillon(draft, version, state, content)` | 0262, `security definer`, `authenticated`. Écrit le contenu à la version lue : une lecture finit `ready` ou `failed`, un brouillon lu se réécrit `ready`. Rend `ok` (la version suivante), `version_perimee` ou `transition_refusee` (avec l'état et la version courants), `brouillon_introuvable` (inconnu, échu ou d'une autre personne), `parametre_invalide` ou `aucun_foyer`. Verrouille la ligne. |
+| `cuisiner_allergies_du_foyer()` | 0500, `stable`, `security definer`, `authenticated`. Les allergènes que le foyer de l'appelant a dits (l'union, dans l'ordre du règlement) et s'ils sont connus, lus par `private.allergies_du_foyer` et `private.allergies_connues` : `{status: ok, known, allergens}` ou `aucun_foyer`. Lue par l'invention d'une recette. |
 | `private.cuisiner_purge_les_brouillons()` | 0262. Efface les brouillons échus par lots de 1000 et rend leur nombre ; `pg_cron` chaque nuit. Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_purge_la_cuisine()` | 0385. Efface par lots, `for update skip locked`, les gestes (`created_at`) et les minuteurs (`ends_at`) de plus de 90 jours, puis les sessions `stored`, `stopped` ou `cancelled` dont `greatest(last_activity_at, ended_at)` a plus de 2 ans ; rend `{gestures, timers, sessions}` et les écrit au journal. `pg_cron` chaque nuit. Exécutable par aucun rôle de l'application. |
 | `cuisiner_apprend_un_contenant(food, container, grams)` · `cuisiner_dit_le_poids_d_une_piece(food, grams)` · `cuisiner_choisit_un_aliment(term, food)` | 0266, `security definer`, `authenticated`. Posent pour le foyer de l'appelant le poids d'un contenant (`household_container_weight`), le poids d'une pièce (`household_declared_weight`) ou l'aliment d'un mot (`household_term_food`, le mot rendu sous sa forme rangée) ; redire une valeur la corrige. Rendent `ok`, `aliment_introuvable`, `parametre_invalide` (une contrainte de la table refuse la ligne) ou `aucun_foyer`. |
@@ -968,6 +974,51 @@ Aucune table. `private.ia_etat_de_popote(foyer, instant)` juge la chaîne de `re
 retour, restes du jour et du mois) ; `private.disponibilite_de_popote` (X1) et `public.ia_limite()` (P9) la lisent
 et ne lèvent jamais. Seule `ia_limite()` s'ouvre, à `authenticated`. Le détail :
 [ia.md](ia.md#la-limite-de-lassistant).
+
+## La mémoire longue de l'assistant (migration 0324, plan 0.5 IA I11a)
+
+`ia_fait (id, household_id, person_id, portee, categorie, food_id, valeur, version, revoir_le, cree_le,
+modifie_le)` : un fait validé par la personne. `portee` vaut `moi` (`person_id` posé) ou `foyer` (`person_id`
+nul : le fait reste quand l'un des deux part). `categorie` : `aime`, `n_aime_pas`, `evite_par_gout` (objet
+`food_id`, un aliment du catalogue), `habitude_de_repas`, `materiel`, `rythme` (objet `valeur`, d'une liste
+fermée) ; contrainte `ia_fait_objet`, aucun texte libre, aucun prénom. Unique par foyer, personne, catégorie et
+objet ; 60 faits au plus par personne et 60 pour le foyer (déclencheur `ia_fait_plafond`). RLS forcée ; `select`
+par colonnes à `authenticated` sur ses faits et ceux de son foyer, aucune écriture directe.
+`private.ia_enregistre_le_fait` (depuis la charge d'un bloc `fait`), à personne ; `private.ia_corrige_un_fait` et
+`private.ia_supprime_un_fait`, à `popote_api` seul ; `private.ia_purge_les_faits()` (cron `ia-faits-revue`, 03:47
+UTC), à personne. `ia_lit_contexte()` gagne `facts` et `facts_total`. Le détail :
+[ia.md](ia.md#la-mémoire-longue).
+
+## L'assistant dans l'export de la personne (migration 0325, plan 0.5 IA I11b)
+
+Quatre fonctions de plus pour `GET /me/export`, aux règles de 0253 (`security definer`, cadrées par
+`private.qui_exporte()`, `execute` à `authenticated` seul, sous la connexion de l'API seule, une page de 1 à 501
+lignes) : `mon_export_assistant_fils`, `mon_export_assistant_faits`, `mon_export_assistant_usage` (clé `(cree_le,
+id)`) et `mon_export_assistant_index()`. Elles prennent la personne avant toute lecture (`plpgsql`) : une table
+vide refuse elle aussi un contexte sans personne. Un fil sort avec ses tours et ses blocs, et à côté de l'élément son
+dernier point complet et sa génération, d'où l'API lit les messages et le résumé ; un fait « moi » avec le nom de son
+aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
+la migration. Le détail : [ia.md](ia.md#lexport).
+
+## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
+
+`public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à
+`authenticated` seul) : la personne valide ou abandonne le bloc en attente de son fil, à la version qu'elle a vue.
+Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`), puis ceux de l'écriture. Un
+`recapitulatif` s'écrit par `note_un_repas` sous l'identifiant du bloc, ses lignes traduites par
+`private.ia_lignes_du_recapitulatif` (à personne) ; un `fait` par `private.ia_enregistre_le_fait`. Le bloc passe
+`valide` avec `resultat` après l'écriture ; un repas qui a changé le fait passer à la version suivante avec
+`a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
+ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
+
+## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
+
+`ia_voix_du_jour (household_id, debut_jour, dites)` : les réponses dites par la voix de Popote, par foyer et
+par jour de l'assistant (6 h à 6 h, Paris), 8 au plus ; supprimée avec le foyer. Aucun droit de table, RLS
+forcée. `private.ia_dit_une_reponse(foyer)` (`security definer`, à `popote_api` seul) compte une réponse si
+le foyer n'a pas atteint 8 et rend vrai, sinon faux ; elle efface les jours passés. Hors de l'export : un
+nombre, sans contenu. Table et fonction neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
+la migration. Le détail : [ia.md](ia.md#la-voix-de-popote).
 
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
@@ -1548,7 +1599,7 @@ courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni mon
 |---|---|
 | `ia_lit_ma_journee(p_day)` | `day` (aujourd'hui si nul), `not_noted`, `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
 | `ia_lit_la_semaine(p_from)` | `from` (aujourd'hui si nul) et sept `days` : `mine` (mes repas : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
-| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total`. |
+| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total` ; les 10 faits les plus récents que la personne voit, `facts` (`category`, `food` : le nom de l'aliment du catalogue, 80 caractères au plus, `value`, `scope` : `mine` ou `household`), plus `facts_total` (0324). |
 
 Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
 passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni son jour « pas noté ». Le filtre

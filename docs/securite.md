@@ -1914,8 +1914,10 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
   de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
-  les photos (F10b) n'y sont pas encore. Tests : chaque champ de chaque section est écrit (`test_export_http.py`), une personne ne reçoit
-  rien de l'autre, la matrice d'autorisation.
+  les photos (F10b) n'y sont pas encore. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
+  ses appels, sans jeton, empreinte, réponse rejouée, ni rien de l'état que le format des messages ne nomme. Tests :
+  chaque champ de chaque section est écrit (`test_export_http.py`, `ia/test_export.py`), une personne ne reçoit rien
+  de l'autre, la matrice d'autorisation.
 - **Cadrage** : chaque section est une fonction `security definer` cadrée sur `auth.uid()` ; la route ne passe jamais
   d'identifiant. Sans personne dans le contexte, la fonction échoue (`invalid_authorization_specification`) au lieu de
   rendre une liste vide. **L'API seule** : la preuve récente se vérifie dans la route, et PostgREST (`authenticator`)
@@ -2572,7 +2574,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `private.allergies_connues` est vrai quand chaque membre a répondu, ou dès qu'un allergène est dit. Un appelant qui ne
   filtre que si elles sont connues ne laisse ainsi jamais passer une allergie dite parce que l'autre n'a pas répondu ; en
   échange, « je ne connais pas tes allergies » ne se dit plus dans ce cas mixte.
-### 4.66 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349 et 0390 à 0405)
+### 4.66 La cuisine : session, gestes, hors ligne, recalcul et arrêt (plan Cuisiner, voie S, migrations 0340 à 0349, 0390 à 0405 et 0520)
 
 Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), deux téléphones par HTTP.
 
@@ -2583,6 +2585,7 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
 - **L'arrêt** : `public.cuisiner_arrete_la_session` est réservée à `popote_api` (la route calcule la carte du placard) ; elle revérifie sous verrou les recettes à demander et à débiter, et arrête les minuteurs, dont les rappels encore en file passent à `dropped`. Ordre des verrous : foyer, personne, session, étapes, lignes du placard (`AGENTS.md`).
 - **Les rappels** : voir § 4.27. Un départ de la cuisine ne touche aucun minuteur (critère 16) : les rappels déjà en file sonnent encore chez celui qui est parti, textes constants sans nom de plat ni chiffre.
 - **Prénom d'un invité** : le `display_name` d'un cuisinier sans compte n'est rendu qu'à la personne qui l'a ajouté.
+- **L'écoute en mains libres** (A17, migration 0520) : l'appareil est la session de connexion de la requête, que la route passe elle-même ; la base revérifie qu'elle est vivante et à l'appelant (`session_inconnue` sinon) : personne ne prend l'écoute au nom d'un autre appareil ni ne rend celle d'un autre. Le conflit ne nomme que la personne du foyer qui écoute (`person_id`), jamais sa session. L'écoute ne survit ni à une déconnexion, ni à un départ du foyer, ni à 60 s sans reprise. `hands_free_device` (un identifiant de session de connexion, pas un jeton) est lisible par le foyer sous la RLS de `cook_session`, comme avant 0520. Preuve : `tests/integration/test_hands_free.py`, la matrice, `test_surface.py`.
 - **La phrase du menu** (S6c2, `ia/graphes/filtres_du_menu.py`) : le modèle ne reçoit que la phrase, comme une donnée encadrée (`delimit` : une balise
   qu'elle porte ne referme pas le bloc), les prénoms du foyer remplacés par un marqueur puis rendus dans les noms d'aliments, et les codes du
   catalogue des appareils ; ni objectif, ni montant, ni recette, ni identifiant. Il n'a aucun outil et ne rend qu'une sortie fermée ; le serveur

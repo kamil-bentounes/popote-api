@@ -85,6 +85,7 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
+    bloc: UUID  # le récapitulatif qui attend sa validation dans ce fil (version 1)
     complement: UUID  # le complément de la cuisine du foyer de `moi`, réglée (version 1)
     magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
     oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
@@ -94,6 +95,7 @@ class Monde:
     version_du_dejeuner: int
     geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
     recette: UUID  # une recette privée du foyer de `moi`
+    brouillon: UUID  # un brouillon de recette lu de `moi`, vide (version 1)
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
     au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
@@ -1284,6 +1286,31 @@ def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["state"]) == (str(monde.brouillon), "ready")
+
+
+def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
+
+
+def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "brouillon_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _lecture_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : un lien sous son identifiant est refusé avant toute lecture,
+    # chez moi comme chez l'autre foyer, par la même réponse. Le reste est éprouvé de bout en bout dans
+    # `tests/integration/test_recipe_readings_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["cooks"] == [{"person_id": str(monde.moi.id), "name": None}]
@@ -1359,6 +1386,11 @@ def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "session_etat_incompatible"
     assert reponse.json()["state"] == "menu"
+
+
+def _ecoute_deja_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done"}
 
 
 def _cuisinier_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -2144,10 +2176,40 @@ def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fil) not in reponse.text
 
 
+def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
+    # Le fil de la personne, sans ce tour : la voix n'a rien à dire. Une réponse dite est dans
+    # `tests/integration/ia/test_voix_route.py`.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "tour_introuvable"
+
+
+def _bloc_valide(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["block"]["id"], reponse.json()["block"]["state"]) == (str(monde.bloc), "validated")
+
+
+def _bloc_corrige(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["version"]) == (str(monde.bloc), 2)
+
+
+def _bloc_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "bloc_introuvable"
+    assert str(monde.bloc) not in reponse.text
+
+
 def _limite_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # Chaque foyer lit la limite de son assistant : rien de l'autre n'y entre.
     assert reponse.status_code == 200
     assert reponse.json()["mode"] in {"normal", "reduced", "rest"}
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _compteur_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Chaque foyer lit le compteur de son assistant, en pourcentages : rien de l'autre n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json().keys() == {"today", "month", "blocking", "warn_threshold"}
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -3098,7 +3160,25 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/assistant/limite"): Cas(
         lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
     ),
+    ("GET", "/api/v1/me/popote-usage"): Cas(
+        lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
+    ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("POST", "/api/v1/assistant/transcriptions"): Cas(
+        lambda _: "/api/v1/assistant/transcriptions",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/assistant/voix"): Cas(
+        lambda _: "/api/v1/assistant/voix",
+        _tour_introuvable,
+        _fil_introuvable,
+        lambda monde: {"thread_id": str(monde.fil), "turn_id": str(uuid4())},
+    ),
+    ("POST", "/api/v1/assistant/etiquettes"): Cas(
+        lambda _: "/api/v1/assistant/etiquettes", _assistant_indisponible, _assistant_indisponible
+    ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
     ),
@@ -3114,6 +3194,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _assistant_indisponible,
         _assistant_indisponible,
         lambda _: {"turn_id": str(uuid4()), "text": "J'ai mangé une pomme", "screen": "/"},
+    ),
+    ("POST", "/api/v1/threads/{id}/blocks/{block_id}/validations"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}/blocks/{monde.bloc}/validations",
+        _bloc_valide,
+        _bloc_introuvable,
+        lambda _: {"version": 1, "action": "valider"},
+    ),
+    ("POST", "/api/v1/threads/{id}/blocks/{block_id}/modifications"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}/blocks/{monde.bloc}/modifications",
+        _bloc_corrige,
+        _bloc_introuvable,
+        lambda _: {"version": 1, "meal": "dinner", "lines": []},
     ),
     ("GET", "/api/v1/me/remembered"): Cas(
         lambda _: "/api/v1/me/remembered", _retenu_chez_moi, _retenu_chez_un_autre_foyer
@@ -3150,6 +3242,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_supprimee,
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable
+    ),
+    ("PUT", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"title": "Tarte"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-readings"): Cas(
+        lambda _: "/api/v1/recipe-readings",
+        _lecture_d_un_brouillon_pris,
+        _lecture_d_un_brouillon_pris,
+        lambda monde: {"id": str(monde.brouillon), "kind": "link", "url": "https://exemple.fr/tarte"},
     ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
@@ -3259,6 +3368,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cuisinier_introuvable,
         _session_de_cuisine_introuvable,
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _ecoute_deja_rendue,
+        _session_de_cuisine_introuvable,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
@@ -3788,8 +3907,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
-    fil = fabrique.admin.execute("select private.ia_cree_le_fil(%s, %s)", (moi.foyer_id, moi.id)).fetchone()
-    assert fil is not None
+    fil, bloc = fabrique.fil_et_son_bloc(moi)
     cuisine = _session_de_cuisine(fabrique, moi)
     perso, suggestion = _perso_de(fabrique, moi)
     aliment_du_foyer = fabrique.admin.execute(
@@ -3892,6 +4010,12 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, 'image/png', %s, %s)",
         (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
     )
+    brouillon = uuid4()
+    fabrique.admin.execute(
+        "insert into public.recipe_draft (id, household_id, person_id, state, source_kind, content)"
+        " values (%s, %s, %s, 'ready', 'text', '{}')",
+        (brouillon, moi.foyer_id, moi.id),
+    )
     aliment = fabrique.admin.execute(
         "insert into public.food (source, source_code, name) values ('ciqual', %s, 'Aliment de la matrice')"
         " returning id",
@@ -3934,11 +4058,13 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
-        fil=fil[0],
+        fil=fil,
+        bloc=bloc,
         complement=complement,
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),
+        brouillon=brouillon,
         cuisine=cuisine,
         au_menu=_recette_au_menu(fabrique, moi, cuisine),
         calcul=_calcul_echoue_de(fabrique, cuisine),

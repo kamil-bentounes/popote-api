@@ -31,9 +31,11 @@ from popote_api.ia.adaptateurs.base import (
     Tool,
     ToolCall,
     ToolResult,
+    TranscriptionCall,
     reply,
 )
 from popote_api.ia.charge import (
+    REDACTED_CONTACT,
     GuardedClient,
     PayloadRefusedError,
     Projection,
@@ -42,6 +44,7 @@ from popote_api.ia.charge import (
     TurnAliases,
     check_payload,
     delimit,
+    redact_contacts,
 )
 
 MAILLON = "gemini_payant/gemini-3.5-flash-lite"
@@ -272,6 +275,12 @@ def test_un_contenu_trop_long_est_tronque_et_le_dit() -> None:
     assert rendu == '<donnee origine="foyer">aaaaaaaaaa (tronqué : 10 caractères sur 50)</donnee>'
 
 
+def test_un_contenu_sans_plafond_part_entier() -> None:
+    """Le nœud qui borne son entrée lui-même (le plafond de jetons de sa tâche) ne veut pas de troncature."""
+    whole = "a" * 5000
+    assert delimit(Provenance.MINE, whole, max_chars=None) == f'<donnee origine="moi">{whole}</donnee>'
+
+
 # --- la vérification --------------------------------------------------------------------------------------
 
 
@@ -305,25 +314,51 @@ def test_un_identifiant_ou_qu_il_soit_refuse_l_appel(fautif: Call) -> None:
     assert IDENTIFIANT not in str(refus.value)
 
 
-@pytest.mark.parametrize(
-    "adresse",
-    [
-        "jo.martin@exemple.fr",
-        "JO+popote@exemple.co.uk",
-        "contact@sous-domaine.exemple",
-        "jo\u200b@exemple.fr",
-        "jo@exemple\u200b.fr",
-        "jo\u00ad@exemple.fr",
-        "jo\u0332@exemple.fr",
-        "jo@exemple\u3002fr",
-        "jo\uff20exemple.fr",
-    ],
-)
+ADRESSES = [
+    "jo.martin@exemple.fr",
+    "JO+popote@exemple.co.uk",
+    "contact@sous-domaine.exemple",
+    "jo\u200b@exemple.fr",
+    "jo@exemple\u200b.fr",
+    "jo\u00ad@exemple.fr",
+    "jo\u0332@exemple.fr",
+    "jo@exemple\u3002fr",
+    "jo\uff20exemple.fr",
+]
+
+
+@pytest.mark.parametrize("adresse", ADRESSES)
 def test_une_adresse_refuse_l_appel(adresse: str) -> None:
     with pytest.raises(PayloadRefusedError) as refus:
         check_payload(appel(Text(f"Écris à {adresse}")), MEMBRES)
 
     assert refus.value.kinds == {"adresse"}
+
+
+@pytest.mark.parametrize(
+    "contact",
+    [
+        *ADRESSES,
+        IDENTIFIANT,
+        IDENTIFIANT.upper(),
+        IDENTIFIANT.replace("-", ""),
+        IDENTIFIANT.replace("-", "\u200b-"),
+        f"{IDENTIFIANT}{IDENTIFIANT}",
+        f"jo@exemple.fr{IDENTIFIANT}",
+    ],
+)
+def test_un_contact_d_une_page_est_masque_et_le_reste_part(contact: str) -> None:
+    """Une page de recette signe d'une adresse : la lecture part sans elle, au lieu d'être refusée."""
+    masque = redact_contacts(f"Écris à {contact}, puis cuis 10 min.")
+
+    check_payload(appel(Text(masque)), MEMBRES)
+    assert masque == f"Écris à {REDACTED_CONTACT}, puis cuis 10 min."
+
+
+def test_un_texte_sans_contact_reste_tel_quel() -> None:
+    texte = "Faire cuire 200 g de pâtes, café 3f2b ou 1d5e."
+
+    assert redact_contacts(texte) == texte
 
 
 @pytest.mark.parametrize(
@@ -536,6 +571,32 @@ async def test_le_schema_de_reponse_est_verifie_aussi() -> None:
 
     assert refus.value.kinds == {"prenom", "adresse"}
     assert modele.sent == []
+
+
+@pytest.mark.parametrize(
+    ("mot", "trouve"),
+    [("gâteau de Léa", {"prenom"}), ("jo@exemple.fr", {"adresse"}), (IDENTIFIANT, {"identifiant"})],
+)
+async def test_une_dictee_dont_le_vocabulaire_nomme_quelqu_un_ne_part_jamais(
+    mot: str, trouve: set[str]
+) -> None:
+    modele = SimulatedModel({MAILLON: [reply("jamais")]})
+    dictee = TranscriptionCall(MAILLON, b"RIFF-son", "audio/wav", 5, ("poireau", mot))
+
+    with pytest.raises(PayloadRefusedError) as refus:
+        await GuardedClient(modele, MEMBRES).transcribe(dictee)
+
+    assert refus.value.kinds == trouve
+    assert modele.sent == []
+
+
+async def test_une_dictee_au_vocabulaire_propre_part_telle_quelle() -> None:
+    modele = SimulatedModel({MAILLON: [reply("deux poireaux")]})
+    dictee = TranscriptionCall(MAILLON, b"RIFF-son", "audio/wav", 5, ("poireau", "crème fraîche"))
+
+    resultat = await GuardedClient(modele, MEMBRES).transcribe(dictee)
+
+    assert (resultat.text, modele.sent) == ("deux poireaux", [dictee])
 
 
 async def test_un_appel_propre_part_tel_quel() -> None:

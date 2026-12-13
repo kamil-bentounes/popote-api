@@ -394,9 +394,7 @@ async def test_la_couleur_que_lea_donne_a_sam_se_voit_dans_son_ecran_d_aujourd_h
 
 @pytest.fixture
 def compteurs_des_invitations(fabrique: Fabrique) -> Iterator[None]:
-    supprime = (
-        "delete from public.login_throttle where scope in ('mail_global', 'invitation_ip', 'invitation_link')"
-    )
+    supprime = "delete from public.login_throttle where scope = 'mail_global'"
     fabrique.admin.execute(supprime)
     yield
     fabrique.admin.execute(supprime)

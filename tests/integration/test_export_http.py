@@ -44,6 +44,8 @@ Ligne = tuple[object, ...]
 
 ROUTE = "/api/v1/me/export"
 SECTIONS = ["donnees", "sortie", "sessions", "evenements", "cles", "mails", "compte", "reglages"]
+# Lues dans `tests/integration/ia/test_export.py` : ce foyer n'a pas d'assistant, elles y sont vides.
+SECTIONS_DE_L_ASSISTANT = ["assistant_fils", "assistant_faits", "assistant_usage"]
 # Les champs exacts de chaque élément : un champ de plus (une empreinte, une clé, une IP) fait échouer.
 CHAMPS = {
     "donnees": {"table", "data"},
@@ -192,9 +194,15 @@ async def test_l_index_compte_chaque_section_et_se_telecharge_en_piece_jointe(
     corps = reponse.json()
     assert set(corps) == {"sections", "exported_at", "format_version"}
     assert corps["format_version"] == 1
-    assert [s["name"] for s in corps["sections"]] == [*SECTIONS, *(f"foyer.{t}" for t in HOUSEHOLD_TABLES)]
-    sections = await tout(client, session)
-    for entree in corps["sections"][: len(SECTIONS)]:
+    personnelles = [*SECTIONS, *SECTIONS_DE_L_ASSISTANT]
+    assert [s["name"] for s in corps["sections"]] == [
+        *personnelles,
+        *(f"foyer.{t}" for t in HOUSEHOLD_TABLES),
+    ]
+    sections = await tout(client, session) | {
+        nom: await section_entiere(client, session, nom) for nom in SECTIONS_DE_L_ASSISTANT
+    }
+    for entree in corps["sections"][: len(personnelles)]:
         assert entree == {
             "name": entree["name"],
             "count": len(sections[entree["name"]]),
@@ -591,6 +599,9 @@ FONCTIONS = [
     "select * from public.mon_export_evenements(null, %s)",
     "select * from public.mon_export_cles(null, null, %s)",
     "select * from public.mon_export_mails(null, null, %s)",
+    "select * from public.mon_export_assistant_fils(null, null, %s)",
+    "select * from public.mon_export_assistant_faits(null, null, %s)",
+    "select * from public.mon_export_assistant_usage(null, null, %s)",
     "select * from public.mon_export_table('meal_slot', null, %s)",
 ]
 
@@ -600,6 +611,7 @@ TOUTES = [
     "select * from public.mon_export_sortie()",
     "select * from public.mon_export_compte()",
     "select * from public.mon_export_index()",
+    "select * from public.mon_export_assistant_index()",
     "select * from public.mon_export_reglages()",
     "select * from public.mon_export_index_du_foyer()",
 ]

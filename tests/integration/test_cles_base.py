@@ -678,12 +678,14 @@ class TestAutour:
         self, fabrique: Fabrique, moi: Personne, admin: psycopg.Connection[Ligne]
     ) -> None:
         session = sessions_fraiches(fabrique, moi.id)
+        # Pour l'heure jouée (2031), tout défi déjà en base est échu : ceux des autres tests partent d'abord.
+        maintenant = T0 + 10 * MIN + timedelta(days=1, seconds=1)
+        admin.execute("select private.purge_webauthn_challenge(%s)", (maintenant,))
         vieux = [token_bytes(32) for _ in range(5)]
         recent = token_bytes(32)
         for defi in (*vieux, recent):
             a_l_etat(admin, moi.id, session, defi, T0)
         # Les cinq premiers sont échus depuis plus d'un jour (T0 + 10 min + 1 jour), le dernier depuis moins.
-        maintenant = T0 + 10 * MIN + timedelta(days=1, seconds=1)
         admin.execute(
             "update public.webauthn_challenge set created_at = %s, expires_at = %s where challenge = %s",
             (maintenant - 20 * MIN, maintenant - 10 * MIN, recent),
