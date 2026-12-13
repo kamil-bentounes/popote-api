@@ -5,13 +5,14 @@ n'y entre : les seuls prénoms sont ceux du foyer inventé."""
 import hashlib
 import re
 from collections import Counter
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Final
 
 import pytest
 
-from popote_api.ia.evals.jeux import Dataset, load_dataset
+from popote_api.ia.evals.jeux import Case, Dataset, load_dataset
+from popote_api.ia.evals.recherche.mesure import search_case
 from popote_api.ia.evals.sujets import subject_for
 
 DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
@@ -35,6 +36,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
             "rien_a_noter": 4,
         },
     ),
+    "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
     "repondre": (
         160,
@@ -118,11 +120,16 @@ def _vocabulary(datasets: list[Dataset]) -> frozenset[str]:
     )
 
 
+def _reader(dataset: str) -> Callable[[Case], object]:
+    # `recherche` ne passe pas par un modèle : la mesure de la recherche floue le lit (I23).
+    return search_case if dataset == "recherche" else subject_for(dataset, None).check
+
+
 def test_chaque_cas_se_lit_par_le_sujet_de_son_jeu() -> None:
     for dataset in _datasets():
-        subject = subject_for(dataset.name, None)
+        read = _reader(dataset.name)
         for case in dataset.cases:
-            subject.check(case)
+            read(case)
 
 
 def test_chaque_jeu_a_ses_tranches_et_leur_effectif() -> None:

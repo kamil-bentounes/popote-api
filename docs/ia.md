@@ -994,6 +994,43 @@ en contient.
   chiffres sourcés 99 %, abstention 95 %, choix d'outil 92 %, ton 98 %) : le verdict ne juge encore que la
   régression et les tranches bloquantes.
 
+## La recherche floue, mesurée
+
+`uv run python -m popote_api.ia.evals.recherche --jeu evals/ia/jeux/recherche.v1.jsonl --corpus catalogue.jsonl
+--empreintes empreintes.jsonl --dsn <base locale> --budget-usd 0.50` (`ia/evals/recherche/`, I23, écart R1)
+passe les 60 demandes du jeu `recherche` par trois méthodes, sur le catalogue :
+
+- **le texte intégral** : `public.ia_lit_recettes` elle-même (texte intégral `french` et trigrammes sur le
+  titre). Le catalogue entre dans `public.recipe` par une transaction annulée à la fin ; une recette que la
+  base avait déjà et qui paraît dans les résultats arrête la mesure (une pile locale neuve n'en a pas) ;
+- **les vecteurs** : `gemini-embedding-2` (palier payant, 768 dimensions, par `GeminiClient.embed` : le SDK
+  reste dans l'adaptateur) ; les empreintes du catalogue
+  (titre et ingrédients) se calculent une fois, hors base, dans le fichier `--empreintes`, rangées sous
+  l'empreinte SHA-256 du texte, du modèle et de la dimension : une passe suivante ne paie que les demandes ;
+- **la fusion** : les deux classements fusionnés par rangs réciproques (k = 60).
+
+Le départ est refusé sans `POPOTE_EVAL_REEL=1`, sans `--budget-usd`, si le coût estimé le dépasse (un octet
+compté pour un jeton : un plafond ; ≈ 0,17 $ pour les 2 161 recettes), sans `POPOTE_GEMINI_API_KEY_PAYANT` ou
+si `--dsn` n'est pas une base locale. Un cas du jeu donne des termes de titre et des termes exclus, pas une
+recette : une recette est une bonne réponse si son titre porte un terme en mot entier (sans accents ni casse)
+et que ni son titre ni ses ingrédients ne portent un exclu. Le rapport (`evals/ia/rapports/recherche.v1-….json`)
+donne, par méthode, la part des demandes dont une bonne recette est dans les 3 premières, les « rien trouvé »
+à tort, la médiane et le maximum du temps de réponse (les vecteurs parcourent tout le catalogue en Python :
+un plafond de ce que ferait `pgvector`), et le coût estimé. **Règle** : la moins coûteuse (texte intégral,
+puis vecteurs, puis fusion) qui donne ≥ 95 % dans les 3 premières et aucun « rien trouvé » à tort est
+adoptée ; si ce sont les vecteurs ou la fusion, une demande de fusion à part écrit la migration. Un cas sans
+bonne recette au catalogue empêche toute décision : le jeu passe alors en v2.
+
+Le catalogue s'exporte en lecture seule, une recette par ligne :
+
+```sh
+psql "$DSN" -Atc "select json_build_object('id', r.id, 'titre', r.title, 'ingredients',
+  coalesce(array_agg(f.name order by i.ordinal) filter (where f.name is not null), '{}'))
+  from public.recipe r left join public.recipe_ingredient i on i.recipe_id = r.id
+  left join public.food f on f.id = i.food_id
+  where r.owner_household_id is null and r.title is not null group by r.id" > catalogue.jsonl
+```
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche

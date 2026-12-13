@@ -37,7 +37,7 @@ from popote_api.ia.adaptateurs.base import (
     TransientError,
     Usage,
 )
-from popote_api.ia.adaptateurs.gemini import GeminiClient, gemini_clients, request_config
+from popote_api.ia.adaptateurs.gemini import EmbeddingUse, GeminiClient, gemini_clients, request_config
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.llm_config import ThinkingLevel
 
@@ -580,3 +580,62 @@ async def test_la_dictee_envoie_le_son_et_compte_ses_secondes() -> None:
     assert {
         "inlineData": {"data": base64.b64encode(b"RIFF-son").decode(), "mime_type": "audio/wav"}
     } in parties
+
+
+# --- les empreintes ---------------------------------------------------------------------------------------
+
+EMPREINTES = "gemini_payant/gemini-embedding-2"
+
+
+def empreintes(nombre: int) -> httpx.Response:
+    return httpx.Response(200, json={"embeddings": [{"values": [0.5, 0.25]}] * nombre})
+
+
+async def test_les_empreintes_partent_par_lots_de_100_avec_leur_usage() -> None:
+    transport = Transport(empreintes(100), empreintes(50))
+
+    vecteurs = await client(transport).embed(
+        EMPREINTES,
+        [f"recette {n}" for n in range(150)],
+        use=EmbeddingUse.DOCUMENT,
+        dimensions=768,
+        timeout_seconds=5,
+    )
+
+    assert vecteurs == [(0.5, 0.25)] * 150
+    assert [requete.url.path for requete in transport.requests] == [
+        "/v1beta/models/gemini-embedding-2:batchEmbedContents"
+    ] * 2
+    lots = [json.loads(requete.content)["requests"] for requete in transport.requests]
+    assert [len(lot) for lot in lots] == [100, 50]
+    assert lots[1][0]["content"]["parts"] == [{"text": "recette 100"}]
+    assert {(r["taskType"], r["outputDimensionality"]) for lot in lots for r in lot} == {
+        ("RETRIEVAL_DOCUMENT", 768)
+    }
+
+
+@pytest.mark.parametrize(
+    "rendues",
+    [[{"values": [0.5]}], [{"values": [0.5]}, {"values": []}], [{"values": [0.5]}, {}]],
+    ids=["une-de-moins", "une-vide", "une-sans-valeurs"],
+)
+async def test_une_reponse_qui_perd_une_empreinte_est_une_sortie_invalide(
+    rendues: list[dict[str, Any]],
+) -> None:
+    transport = Transport(httpx.Response(200, json={"embeddings": rendues}))
+
+    with pytest.raises(InvalidOutputError):
+        await client(transport).embed(
+            EMPREINTES, ["un", "deux"], use=EmbeddingUse.QUERY, dimensions=768, timeout_seconds=5
+        )
+
+    assert transport.body["requests"][0]["taskType"] == "RETRIEVAL_QUERY"
+
+
+async def test_une_erreur_des_empreintes_est_traduite() -> None:
+    transport = Transport(httpx.ConnectError("coupé"))
+
+    with pytest.raises(TransientError):
+        await client(transport).embed(
+            EMPREINTES, ["un"], use=EmbeddingUse.QUERY, dimensions=768, timeout_seconds=5
+        )

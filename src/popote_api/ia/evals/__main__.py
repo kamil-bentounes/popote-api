@@ -35,7 +35,7 @@ class StartRefusedError(Exception):
     pass
 
 
-def _budget(value: str) -> int:
+def budget_microusd(value: str) -> int:
     try:
         usd = Decimal(value)
     except InvalidOperation as error:
@@ -57,7 +57,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--jeu", type=Path, required=True)
     parser.add_argument("--maillon", required=True)
     parser.add_argument("--config", type=Path, help="llm-config.yaml ; celui de l'API par défaut")
-    parser.add_argument("--budget-usd", type=_budget, help="le plafond de la passe, A et B ensemble")
+    parser.add_argument("--budget-usd", type=budget_microusd, help="le plafond de la passe, A et B ensemble")
     parser.add_argument("--simule", action="store_true")
     parser.add_argument("--reflexion", type=ThinkingLevel, help="celle de la tâche par défaut")
     parser.add_argument("--prompt-a", type=_prompt)
