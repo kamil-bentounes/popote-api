@@ -570,7 +570,7 @@ class TestTheFinishOfTheKitchen:
         )
 
         assert one(fabrique, "select private.cuisiner_bilan(%s) as bilan", session) == {
-            "bilan": {"real_min": 80, "planned_min": 70, "delta_min": 10}
+            "bilan": {"real_min": 80, "planned_min": 70, "delta_min": 10, "proposals": []}
         }
 
 

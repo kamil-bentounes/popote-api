@@ -84,6 +84,8 @@ describe('RGPD', () => {
       cook_session: 'cook_sessions', cook_job: 'cook_jobs', cook_plan: 'cook_plans',
       // Ce que les sessions apprennent des durées (0398)
       cook_duration_sample: 'cook_duration_samples', household_step_duration: 'household_step_durations',
+      // Les rallonges d'une cuisson et les réponses du foyer à leur proposition (0404)
+      cook_extension: 'cook_extensions', cook_extension_decision: 'cook_extension_decisions',
     }
 
     const oubliees = (tables as { table_name: string }[])

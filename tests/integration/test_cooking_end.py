@@ -57,8 +57,13 @@ def finish_by_cron(fabrique: Fabrique, now: datetime) -> int:
     return ended
 
 
-def bilan(real_min: int, planned_min: int = PLANNED_MIN) -> dict[str, int]:
-    return {"real_min": real_min, "planned_min": planned_min, "delta_min": real_min - planned_min}
+def bilan(real_min: int, planned_min: int = PLANNED_MIN) -> dict[str, object]:
+    return {
+        "real_min": real_min,
+        "planned_min": planned_min,
+        "delta_min": real_min - planned_min,
+        "proposals": [],
+    }
 
 
 class TestTheLastDone:

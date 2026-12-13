@@ -228,7 +228,7 @@ class TestOut:
 
         result = gesture(fabrique, member, session, "out", bake)
 
-        assert set(result["finished"]) == {"real_min", "planned_min", "delta_min"}
+        assert set(result["finished"]) == {"real_min", "planned_min", "delta_min", "proposals"}
         assert session_row(fabrique, session) == ("to_store", NOW)
 
     def test_a_dish_is_taken_out_during_a_pause(self, fabrique: Fabrique) -> None:

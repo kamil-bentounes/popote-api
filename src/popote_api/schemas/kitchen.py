@@ -101,6 +101,12 @@ class KitchenTimer(Sortie):
     )
 
 
+class DurationProposal(Sortie):
+    recipe_id: UUID
+    step_rank: int = Field(description="Le rang de l'étape dans la recette écrite.")
+    new_minutes: int = Field(description="La durée proposée pour la prochaine fois, aux parts écrites.")
+
+
 class CookingEnd(Sortie):
     real_min: int = Field(
         description=(
@@ -110,6 +116,13 @@ class CookingEnd(Sortie):
     )
     planned_min: int = Field(description="La durée que le plan courant prévoyait.")
     delta_min: int = Field(description="L'écart au plan : positif si la cuisine a duré plus longtemps.")
+    proposals: list[DurationProposal] = Field(
+        description=(
+            "Les cuissons que le foyer a rallongées (« + 5 min ») à ses trois dernières sessions qui les ont "
+            "faites, dans l'ordre du menu : « Les lasagnes : 25 min au four la prochaine fois ? ». Rien ne "
+            "change sans réponse (`POST …/duration-proposals`)."
+        )
+    )
 
 
 class StepLeft(OtherCard):
@@ -388,3 +401,43 @@ class StepFailed(Sortie):
         )
     )
     finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
+
+
+class DurationDecisionRequest(Entree):
+    recipe_id: UUID
+    step_rank: int = Field(
+        ge=0, le=2_147_483_647, description="Le rang de l'étape proposée dans la recette écrite."
+    )
+    accept: bool = Field(description="« Oui » : la nouvelle durée ; « Non » : rien ne change.")
+
+
+class DurationDecision(Sortie):
+    recipe_id: UUID
+    step_rank: int
+    accepted: bool = Field(description="La réponse gardée : la première, si une autre l'a devancée.")
+    minutes: int = Field(description="La durée que le prochain plan lira pour l'étape, aux parts écrites.")
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le foyer avait déjà répondu depuis la fin de cette session."
+    )
+
+
+class ThumbRequest(Entree):
+    recipe_id: UUID
+    kind: Literal["up", "down"]
+    reason: Literal["never", "not_now"] | None = Field(
+        default=None,
+        description="Pour un pouce baissé seulement : « Plus jamais » ou « juste pas tout de suite ».",
+    )
+
+    @model_validator(mode="after")
+    def _down_says_why(self) -> Self:
+        if (self.kind == "down") != (self.reason is not None):
+            raise ValueError("Un pouce baissé dit pourquoi ; un pouce levé, non.")
+        return self
+
+
+class ThumbGiven(Sortie):
+    recipe_id: UUID
+    preference: Literal["like", "never"] | None = Field(
+        description="La préférence du foyer pour la recette après le pouce : nulle s'il n'en a pas."
+    )
