@@ -8,11 +8,9 @@ ses deux réponses documentées, 200 et 503, sans base ; la vraie base est épro
 
 from collections.abc import Awaitable, Callable
 
-import pytest
 import schemathesis
 from schemathesis import checks
 from schemathesis.config import SchemathesisConfig
-from schemathesis.pytest.lazy import LazySchema
 from schemathesis.specs.openapi.schemas import OpenApiSchema
 
 from popote_api.config import Settings
@@ -40,7 +38,7 @@ CONFIGURATION = SchemathesisConfig.from_dict(
 
 
 def _schema(verifie: Callable[[], Awaitable[bool]]) -> OpenApiSchema:
-    app = create_app(Settings.model_validate({"env": "local"}))
+    app = create_app(Settings.model_validate({"env": "local", "json_logs": False}))
     app.state.sonde = SondeBase(verifie)
     return schemathesis.openapi.from_asgi("/api/openapi.json", app, config=CONFIGURATION)
 
@@ -53,18 +51,10 @@ async def _ne_repond_pas() -> bool:
     return False
 
 
-@pytest.fixture
-def schema_base_vivante() -> OpenApiSchema:
-    return _schema(_repond)
-
-
-@pytest.fixture
-def schema_base_muette() -> OpenApiSchema:
-    return _schema(_ne_repond_pas)
-
-
-vivante: LazySchema = schemathesis.pytest.from_fixture("schema_base_vivante")
-muette: LazySchema = schemathesis.pytest.from_fixture("schema_base_muette")
+# Chargés à la collecte, pas par une fixture : chaque opération devient un test que xdist répartit. Un
+# schéma paresseux (`from_fixture`) les joue toutes en sous-tests d'un seul test, sur un seul processus.
+vivante = _schema(_repond)
+muette = _schema(_ne_repond_pas)
 
 
 @vivante.parametrize()
