@@ -1335,6 +1335,23 @@ def _push_reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) ->
     assert reponse.json() == {"items": [{"world": "budget", "enabled": True}]}
 
 
+def _reglages_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # `moi` est abonné sur sa session `a_viser`, pas sur celle de la requête.
+    assert reponse.status_code == 200
+    etat = reponse.json()
+    assert etat["cards"]["notifications"] == {"state": "other_device", "devices_activated": 1}
+    assert [m["is_me"] for m in etat["household"]["members"]].count(True) == 1
+
+
+def _reglages_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Écran « de soi » : l'autre voit ses notifications coupées, jamais l'appareil de `moi`.
+    assert reponse.status_code == 200
+    etat = reponse.json()
+    assert etat["cards"]["notifications"] == {"state": "off", "devices_activated": 0}
+    assert [m["is_me"] for m in etat["household"]["members"]].count(True) == 1
+    assert str(monde.moi.id) not in reponse.text and str(monde.abonnement) not in reponse.text
+
+
 def _push_reglage_pose(monde: Monde, reponse: httpx.Response) -> None:
     # Chacun règle le sien : la réponse ne dit que la valeur posée, jamais une personne.
     assert reponse.status_code == 200
@@ -1982,6 +1999,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/push-settings"): Cas(
         lambda _: "/api/v1/me/push-settings", _push_reglages_chez_moi, _push_reglages_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/settings"): Cas(
+        lambda _: "/api/v1/me/settings", _reglages_chez_moi, _reglages_chez_un_autre_foyer
     ),
     ("PUT", "/api/v1/me/push-settings/{world}"): Cas(
         lambda _: "/api/v1/me/push-settings/budget",

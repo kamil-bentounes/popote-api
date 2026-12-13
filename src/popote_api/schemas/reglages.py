@@ -1,7 +1,8 @@
-"""Le correctif des réglages (`SettingsPatch`) : ce qu'une écriture change à l'écran des réglages.
+"""L'état des réglages (`SettingsState`, R1) et son correctif (`SettingsPatch`).
 
-Ses cartes portent les mêmes clés que l'état des réglages (R1), seulement celles que la route change :
-l'écran se met à jour sans relire l'état. Un `409` porte le même objet dans `extensions.settings`.
+L'état dit les six cartes de l'écran ; une carte nulle n'y a pas lieu d'être (sans foyer). Le correctif porte
+les mêmes clés, seulement celles que la route change : l'écran se met à jour sans relire l'état. Un `409`
+porte le même objet dans `extensions.settings`.
 """
 
 from datetime import date, datetime
@@ -29,6 +30,43 @@ class HouseholdCard(Sortie):
     state: Literal["two", "alone"] = Field(description="`alone` tant qu'une place du foyer est libre.")
 
 
+class NotificationsCard(Sortie):
+    state: Literal["this_device", "other_device", "off"] = Field(
+        description="`this_device` si l'appareil de la session reçoit, `other_device` si un autre seulement."
+    )
+    devices_activated: int = Field(ge=0, description="Les appareils de la personne qui reçoivent.")
+
+
+class Supplement(Sortie):
+    name: str = Field(description="Le nom du produit choisi comme complément.")
+
+
+class KitchenCard(Sortie):
+    state: Literal["set", "to_set"] = Field(description="`to_set` tant que la cuisine n'a jamais été réglée.")
+    appliances: list[str] = Field(description="Les codes des appareils du foyer, dans l'ordre du code.")
+    supplement: Supplement | None = Field(description="Le complément du foyer ; nul sans complément.")
+
+
+class PopoteCard(Sortie):
+    state: Literal["ok", "warn", "full"] = Field(
+        description="`full` quand une limite de Popote est atteinte."
+    )
+    remaining_pct: int = Field(ge=0, le=100, description="Ce qui reste, le plus bas des deux fenêtres.")
+    blocking: Literal["day", "month", "global", "off"] | None = Field(description="La limite qui bloque.")
+
+
+class HelpCard(Sortie):
+    open_reports: int = Field(
+        ge=0, description="Les signalements reçus ou vus, pas encore réparés ni fermés."
+    )
+    fixed_unseen: int = Field(
+        ge=0, description="Les signalements réparés que la personne n'a pas encore vus."
+    )
+
+
+CardName = Literal["goals", "notifications", "kitchen", "household", "popote", "help"]
+
+
 class SettingsCards(Sortie):
     """Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés)."""
 
@@ -45,3 +83,47 @@ class SettingsPatch(Sortie):
 
     cards: SettingsCards = Field(description="Les cartes changées ; vides si l'écriture n'en change aucune.")
     server_now: datetime = Field(description="L'instant du serveur qui a fait l'écriture.")
+
+
+class SettingsPerson(Sortie):
+    first_name: str | None = Field(description="Le prénom ; nul sans profil (après un départ du foyer).")
+    color_slot: int | None = Field(ge=1, le=6, description="La couleur de la personne ; nulle sans profil.")
+
+
+class SettingsMember(Sortie):
+    first_name: str | None = Field(description="Le prénom du membre ; nul s'il n'en a pas donné.")
+    color_slot: int = Field(ge=1, le=6, description="Sa couleur dans le foyer.")
+    is_me: bool = Field(description="Vrai pour la personne de la session.")
+
+
+class SettingsHousehold(Sortie):
+    members: list[SettingsMember] = Field(description="Le responsable d'abord, puis par ancienneté.")
+    custom_name: str | None = Field(description="Le nom choisi ; nul tant qu'aucun n'est choisi.")
+    seats_free: int = Field(ge=0, description="Les places encore libres du foyer.")
+
+
+class SettingsStateCards(Sortie):
+    """Les six cartes, toujours présentes ; nulle, une carte n'a pas lieu d'être."""
+
+    goals: GoalsCard | None = Field(description="Nulle sans foyer.")
+    notifications: NotificationsCard = Field(description="Avec ou sans foyer.")
+    kitchen: KitchenCard | None = Field(description="Nulle sans foyer.")
+    household: HouseholdCard | None = Field(description="Nulle sans foyer.")
+    popote: PopoteCard | None = Field(
+        description="Nulle sans foyer, et tant que la limite de Popote n'existe pas."
+    )
+    help: HelpCard = Field(description="Avec ou sans foyer.")
+
+
+class SettingsDots(Sortie):
+    to_set: list[CardName] = Field(description="Les cartes « À régler » (point jaune).")
+    green: list[CardName] = Field(description="Les cartes au point vert : un bug réparé pas encore vu.")
+
+
+class SettingsState(Sortie):
+    """L'écran des réglages, sans heure : l'`ETag` ne change qu'avec lui (l'heure est l'en-tête `Date`)."""
+
+    person: SettingsPerson
+    household: SettingsHousehold | None = Field(description="Nul sans foyer.")
+    cards: SettingsStateCards
+    dots: SettingsDots
