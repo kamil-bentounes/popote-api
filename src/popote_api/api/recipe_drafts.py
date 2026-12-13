@@ -17,6 +17,11 @@ Répondre (`POST …/answers`), c'est répondre à la première question, et à 
 brouillon ou apprend au foyer ce qu'il ne faudra plus demander (le poids d'un pot, d'une pièce, l'aliment
 derrière un mot), dans la même transaction.
 
+Un texte qui contient plusieurs recettes donne un brouillon à parties (« J'en vois deux ») : la personne les
+garde ensemble ou séparées (`POST …/splits`) avant toute autre écriture. Séparées, la première reste dans le
+brouillon et chacune des autres ouvre le sien, dans la même transaction : l'écriture de la version lue passe
+la première, et un second appel sur cette version ne crée rien.
+
 Garder (`POST …/keeps`), c'est écrire la recette du foyer que le brouillon décrit, telle que la relecture la
 montre : ses valeurs par part seulement si elles sont connues. Un second appui rend la même recette. Une
 correction (`recipe_corrections`) écrit la recette qu'elle corrige, ou la copie du foyer d'une recette du
@@ -26,7 +31,7 @@ catalogue.
 from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal
 from typing import Annotated, Any, Final, LiteralString
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Path, Request, Response
 from fastapi.responses import JSONResponse
@@ -62,7 +67,9 @@ from popote_api.schemas.recipe_drafts import (
     DraftEdit,
     DraftIngredient,
     DraftKeep,
+    DraftPart,
     DraftQuestion,
+    DraftSplit,
     DraftStep,
     DraftVersion,
     DurationQuestion,
@@ -87,6 +94,7 @@ from popote_api.schemas.recipe_drafts import (
     RecipeDraft,
     ServingsAnswer,
     ServingsQuestion,
+    SplitDrafts,
     StepEdit,
     StoredIngredient,
     StoredStep,
@@ -126,7 +134,7 @@ select unit_label, ciqual_subgroup, grams
   from public.unit_conversion
  where unit_label = any(%(units)s::text[])
 """
-OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_un_brouillon(%s, 'manual') as result"
+OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_un_brouillon(%s, %s) as result"
 WRITE: Final[LiteralString] = (
     "select public.cuisiner_ecrit_un_brouillon(%s, %s, 'ready', %s::jsonb) as result"
 )
@@ -141,6 +149,12 @@ GARDE: Final = Probleme(409, "brouillon_garde", "Cette recette est déjà gardé
 NON_LU: Final = Probleme(
     409, "brouillon_non_lu", "Ce brouillon n'est pas encore lu : attends la lecture, ou relance-la."
 )
+SEVERAL_RECIPES: Final = Probleme(
+    409,
+    "plusieurs_recettes",
+    "Ce texte contient plusieurs recettes : garde-les ensemble ou séparées avant d'aller plus loin.",
+)
+SINGLE_RECIPE: Final = Probleme(409, "une_seule_recette", "Ce brouillon ne contient qu'une recette.")
 IDENTIFIANT_PRIS: Final = Probleme(409, "identifiant_pris", "Cet identifiant de brouillon est déjà pris.")
 EXISTE_DEJA: Final = Probleme(
     428,
@@ -390,6 +404,10 @@ async def _view(
         **_values(assessment.values),
         questions=[_question(question, content, checks, references) for question in assessment.questions],
         missing=_missing(content),
+        parts=[
+            DraftPart(title=part.title, ingredient_ids=part.ingredient_ids, step_ids=part.step_ids)
+            for part in content.parts
+        ],
     )
 
 
@@ -408,6 +426,21 @@ def apply_edit(read: DraftContent, edit: DraftEdit) -> DraftContent:
         ingredients=[_edited_ingredient(lines.get(line.id), line) for line in edit.ingredients],
         steps=[_edited_step(steps.get(step.id), step) for step in edit.steps],
     )
+
+
+def separate(content: DraftContent) -> list[DraftContent]:
+    """Un brouillon par partie (« Séparées ») : ses lignes et ses étapes dans l'ordre de la recette, et les
+    parts de la recette entière."""
+    return [
+        DraftContent(
+            title=part.title,
+            servings=content.servings,
+            servings_origin=content.servings_origin,
+            ingredients=[line for line in content.ingredients if line.id in part.ingredient_ids],
+            steps=[step for step in content.steps if step.id in part.step_ids],
+        )
+        for part in content.parts
+    ]
 
 
 def _edited_ingredient(read: StoredIngredient | None, edit: IngredientEdit) -> StoredIngredient:
@@ -646,8 +679,17 @@ def _refuse_unless_ready(state: str) -> None:
         raise NON_LU
 
 
-async def _open(cursor: Curseur, draft: UUID) -> int:
-    result = await _result(cursor, OPEN, (draft,))
+def _single_recipe(row: Mapping[str, Any]) -> DraftContent:
+    """Le contenu d'un brouillon prêt à corriger, à répondre ou à garder : pas avant que ses parties soient
+    gardées ensemble ou séparées."""
+    content = DraftContent.model_validate(row["content"])
+    if content.parts:
+        raise SEVERAL_RECIPES
+    return content
+
+
+async def _open(cursor: Curseur, draft: UUID, source_kind: str) -> int:
+    result = await _result(cursor, OPEN, (draft, source_kind))
     match result["status"]:
         case "ouvert":
             return int(result["version"])
@@ -729,9 +771,9 @@ async def put_recipe_draft(
         _refuse_unless_ready(row["state"])
         if row["version"] != expected:
             raise _stale(row["version"])
-        version, content = expected, apply_edit(DraftContent.model_validate(row["content"]), edit)
+        version, content = expected, apply_edit(_single_recipe(row), edit)
     else:
-        version, content = await _open(cursor, draft_id), apply_edit(DraftContent(), edit)
+        version, content = await _open(cursor, draft_id, "manual"), apply_edit(DraftContent(), edit)
         response.status_code = 201
         response.headers["Location"] = request.url.path
     written = await _write(cursor, draft_id, version, content)
@@ -761,7 +803,7 @@ async def answer_recipe_draft(
     if row is None:
         raise INTROUVABLE
     _refuse_unless_ready(row["state"])
-    content = DraftContent.model_validate(row["content"])
+    content = _single_recipe(row)
     asked = _assess(content, await _references(cursor, member.foyer, content)).questions
     if not asked or asked[0].id != body.question_id:
         raise CHANGED
@@ -815,7 +857,7 @@ async def keep_recipe_draft(
     _refuse_unless_ready(row["state"])
     if row["version"] != expected:
         raise _stale(row["version"])
-    content = DraftContent.model_validate(row["content"])
+    content = _single_recipe(row)
     references = await _references(cursor, member.foyer, content)
     recipe = recipe_to_keep(
         content,
@@ -849,3 +891,45 @@ async def keep_recipe_draft(
             raise INTROUVABLE
     msg = f"Statut inattendu de la base : {result['status']}."
     raise RuntimeError(msg)
+
+
+@router.post(
+    "/{id}/splits",
+    operation_id="split_recipe_draft",
+    summary="Garder ensemble ou séparer les recettes d'un brouillon",
+    description=(
+        'Avec `If-Match: "v<version>"` (`428` sans), répond à « J\'en vois deux » (`parts`). `together` : '
+        "une seule recette, le brouillon perd ses parties. `apart` : le brouillon garde la première recette, "
+        "et un brouillon est ouvert pour chacune des suivantes, de la même source, sans quota ni modèle. "
+        "Rend chaque brouillon et sa version ; ils se relisent par `GET`. Refus : version périmée `412` (un "
+        "second appel sur la même version ne crée rien) ; `409 une_seule_recette` ; `409 brouillon_non_lu` "
+        "ou `409 brouillon_garde`. Tant que le choix n'est pas fait, corriger, répondre et garder rendent "
+        "`409 plusieurs_recettes`."
+    ),
+    response_model=SplitDrafts,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={200: ECRITE, **reponses_erreur(400, 403, 404, 409, 412, 422, 428)},
+)
+async def split_recipe_draft(
+    request: Request, response: Response, member: PersonneDuFoyer, draft_id: DraftId, body: DraftSplit
+) -> SplitDrafts:
+    cursor = member.personne.curseur
+    expected = exige_une_version(request)
+    row = await _row(cursor, draft_id)
+    if row is None:
+        raise INTROUVABLE
+    _refuse_unless_ready(row["state"])
+    if row["version"] != expected:
+        raise _stale(row["version"])
+    content = DraftContent.model_validate(row["content"])
+    if not content.parts:
+        raise SINGLE_RECIPE
+    first, *others = separate(content) if body.mode == "apart" else [content.model_copy(update={"parts": []})]
+    # Le brouillon lu s'écrit en premier : sa version prend le verrou, un appel concurrent n'ouvre rien.
+    drafts = [DraftVersion(id=draft_id, version=await _write(cursor, draft_id, expected, first))]
+    for other in others:
+        opened = uuid4()
+        version = await _write(cursor, opened, await _open(cursor, opened, row["source_kind"]), other)
+        drafts.append(DraftVersion(id=opened, version=version))
+    response.headers["ETag"] = etag_de_version(drafts[0].version)
+    return SplitDrafts(drafts=drafts)

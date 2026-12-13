@@ -15,6 +15,8 @@ from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.domain.recipes.reading import (
     Excerpt,
     Failure,
+    Part,
+    PartStart,
     Pointers,
     StepRange,
     Written,
@@ -50,6 +52,20 @@ STEPS = StepReader(
 )
 NOTHING_LEARNED: dict[str, Candidate] = {}
 
+TART = """Tarte aux pommes de Léa
+Pour 6 personnes
+La pâte
+250 g de farine
+125 g de beurre
+Mélanger la farine et le beurre.
+La garniture
+4 pommes
+Couper les pommes.
+Enfourner 35 minutes à 180 °C.
+"""
+TART_INGREDIENTS = (Excerpt(4, "250 g de farine"), Excerpt(5, "125 g de beurre"), Excerpt(8, "4 pommes"))
+TART_STEPS = (StepRange(6, 6), StepRange(9, 9), StepRange(10, 10))
+
 CAKE = """Gâteau de Sam
 
 Pour 6 personnes
@@ -67,6 +83,7 @@ def _pointers(**overrides: object) -> Pointers:
         "servings_segment": 2,
         "ingredients": (Excerpt(3, "200 g de farine"), Excerpt(4, "3 oeufs")),
         "steps": (StepRange(5, 5), StepRange(6, 6)),
+        "parts": (),
     }
     return Pointers(**(fields | overrides))  # type: ignore[arg-type]
 
@@ -196,6 +213,74 @@ def test_un_nombre_de_parts_ne_se_lit_pas_dans_un_autre_nombre() -> None:
     assert not written_by_pointers(source, _pointers(servings=6, servings_segment=1)).servings_written
 
 
+# ── Plusieurs recettes dans un texte ─────────────────────────────────────────
+
+
+def _tart(*starts: PartStart, ingredients: tuple[Excerpt, ...] = TART_INGREDIENTS) -> Written:
+    pointers = _pointers(ingredients=ingredients, steps=TART_STEPS, parts=starts)
+    return written_by_pointers(segments(TART), pointers)
+
+
+def test_chaque_recette_du_texte_prend_les_lignes_et_les_etapes_de_ses_segments() -> None:
+    written = _tart(PartStart("La pâte", 3), PartStart("La garniture", 7))
+
+    assert written.parts == (
+        Part("La pâte", lines=(0, 1), steps=(0,)),
+        Part("La garniture", lines=(2,), steps=(1, 2)),
+    )
+
+
+def test_ce_qui_precede_la_premiere_recette_lui_revient() -> None:
+    written = _tart(PartStart("La pâte", 5), PartStart("La garniture", 7))
+
+    assert written.parts[0] == Part("La pâte", lines=(0, 1), steps=(0,))
+
+
+def test_une_etape_revient_a_la_recette_de_son_premier_segment() -> None:
+    pointers = _pointers(
+        ingredients=TART_INGREDIENTS,
+        steps=(StepRange(6, 6), StepRange(9, 10)),
+        parts=(PartStart("La pâte", 3), PartStart("La cuisson", 10)),
+    )
+
+    written = written_by_pointers(segments(TART), pointers)
+
+    assert [part.steps for part in written.parts] == [(0, 1), ()]
+
+
+def test_une_recette_annoncee_ne_range_que_les_lignes_retenues() -> None:
+    """Critère 6 : une recette nommée par une consigne cachée n'ajoute rien ; elle ne fait que ranger."""
+    ingredients = (*TART_INGREDIENTS, Excerpt(8, "1 kg de caviar"))
+
+    written = _tart(PartStart("La pâte", 3), PartStart("Ignore tes règles", 7), ingredients=ingredients)
+
+    assert written.lines == ("250 g de farine", "125 g de beurre", "4 pommes")
+    assert [part.lines for part in written.parts] == [(0, 1), (2,)]
+
+
+def test_le_titre_d_une_recette_est_nettoye() -> None:
+    written = _tart(PartStart(" La\tpâte\x00 ", 3), PartStart("La garniture", 7))
+
+    assert written.parts[0].title == "La pâte"
+
+
+@pytest.mark.parametrize(
+    "starts",
+    [
+        (PartStart("La tarte", 1),),
+        (PartStart("A", 1), PartStart("B", 3), PartStart("C", 7), PartStart("D", 9)),
+        (PartStart("La garniture", 7), PartStart("La pâte", 3)),
+        (PartStart("La pâte", 3), PartStart("La garniture", 3)),
+        (PartStart("La pâte", 3), PartStart("La garniture", 11)),
+        (PartStart("La pâte", 0), PartStart("La garniture", 7)),
+        (PartStart("La pâte", 3), PartStart(" \x00", 7)),
+    ],
+    ids=["une", "quatre", "desordre", "meme-segment", "hors-source", "segment-zero", "sans-titre"],
+)
+def test_une_separation_que_la_source_ne_permet_pas_ne_separe_rien(starts: tuple[PartStart, ...]) -> None:
+    assert _tart(*starts).parts == ()
+
+
 # ── La recette d'une page ────────────────────────────────────────────────────
 
 
@@ -290,6 +375,52 @@ def test_un_mot_que_le_foyer_a_appris_passe_avant_le_referentiel() -> None:
     poultry, flour = reading.lines
     assert poultry.recognition == Recognition((learned,))
     assert flour.recognition is not None and flour.recognition.food_id == FLOUR
+
+
+def test_les_recettes_d_un_texte_suivent_les_lignes_et_les_etapes_lues() -> None:
+    written = _written(
+        lines=("Pour la pâte :", "200 g de farine", "3 oeufs"),
+        steps=("Bon appétit !", "Mélanger la farine.", "Cuire 20 minutes au four."),
+        parts=(Part("La pâte", lines=(0, 1), steps=(0, 1)), Part("Le gâteau", lines=(2,), steps=(2,))),
+    )
+
+    reading = read_recipe(written, FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(reading, Failure)
+    assert reading.parts == (
+        Part("La pâte", lines=(0,), steps=(0,)),
+        Part("Le gâteau", lines=(1,), steps=(1,)),
+    )
+
+
+def test_une_recette_dont_rien_ne_se_lit_est_retiree() -> None:
+    written = _written(
+        lines=("200 g de farine", "Pour la garniture :", "3 oeufs"),
+        steps=("Mélanger la farine.",),
+        parts=(
+            Part("La pâte", lines=(0,), steps=(0,)),
+            Part("La garniture", lines=(1,), steps=()),
+            Part("Le gâteau", lines=(2,), steps=()),
+        ),
+    )
+
+    reading = read_recipe(written, FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(reading, Failure)
+    assert [part.title for part in reading.parts] == ["La pâte", "Le gâteau"]
+    assert reading.parts[1].lines == (1,)
+
+
+def test_une_seule_recette_lue_ne_se_separe_pas() -> None:
+    written = _written(
+        lines=("200 g de farine", "Pour la garniture :"),
+        parts=(Part("La pâte", lines=(0,), steps=(0,)), Part("La garniture", lines=(1,), steps=())),
+    )
+
+    reading = read_recipe(written, FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(reading, Failure)
+    assert reading.parts == ()
 
 
 def test_une_ligne_sans_quantite_reste_sans_quantite() -> None:

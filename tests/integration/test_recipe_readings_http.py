@@ -18,7 +18,7 @@ from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
 from fastapi import FastAPI
 
-from popote_api.domain.recipes.reading import Failure, Written
+from popote_api.domain.recipes.reading import Failure, Part, Written
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.db import Base
 from popote_api.infra.link_reading import LinkRefused, Page, Reason
@@ -195,6 +195,49 @@ async def test_a_pasted_recipe_becomes_a_ready_draft_and_counts_one_reading(
         "written",
         180,
     )
+    assert _used(fabrique, sam) == 1
+
+
+async def test_two_recipes_in_a_text_are_read_once_and_kept_apart(
+    reading: Reading, fabrique: Fabrique
+) -> None:
+    """« J'en vois deux : une tarte, et sa pâte » : une lecture, puis un brouillon par recette, sans usage."""
+    sam = _member(fabrique)
+    draft = uuid4()
+    reading.reader.outcome = Written(
+        title="Tarte aux pommes",
+        servings=6,
+        servings_written=True,
+        lines=("250 g de farine", "4 pommes"),
+        steps=("Pétrir la pâte 5 minutes.", "Enfourner 35 minutes."),
+        parts=(Part("La pâte", lines=(0,), steps=(0,)), Part("La garniture", lines=(1,), steps=(1,))),
+    )
+
+    await _post(reading, sam, _text(draft))
+    read = await _draft(reading, sam, draft)
+    split = await reading.client.post(
+        f"/api/v1/recipe-drafts/{draft}/splits",
+        json={"mode": "apart"},
+        headers=sam.headers
+        | WRITE
+        | {"If-Match": f'"v{read["version"]}"', "Idempotency-Key": f'"{uuid4()}"'},
+    )
+    pastry, filling = [await _draft(reading, sam, UUID(kept["id"])) for kept in split.json()["drafts"]]
+
+    flour, apples = (line["id"] for line in read["ingredients"])
+    mix, bake = (step["id"] for step in read["steps"])
+    assert read["parts"] == [
+        {"title": "La pâte", "ingredient_ids": [flour], "step_ids": [mix]},
+        {"title": "La garniture", "ingredient_ids": [apples], "step_ids": [bake]},
+    ]
+    assert split.status_code == 200, split.text
+    assert [
+        (kept["title"], kept["source"], [line["id"] for line in kept["ingredients"]])
+        for kept in (pastry, filling)
+    ] == [
+        ("La pâte", "text", [flour]),
+        ("La garniture", "text", [apples]),
+    ]
     assert _used(fabrique, sam) == 1
 
 

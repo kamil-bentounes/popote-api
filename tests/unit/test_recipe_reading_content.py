@@ -15,7 +15,7 @@ from popote_api.domain.recipes.durations import StepNature, TimeOrigin
 from popote_api.domain.recipes.food_recognition import Candidate, Recognition
 from popote_api.domain.recipes.plausibility import CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
-from popote_api.domain.recipes.reading import Failure, Reading, ReadLine, ReadRecipeStep
+from popote_api.domain.recipes.reading import Failure, Part, Reading, ReadLine, ReadRecipeStep
 from popote_api.schemas.recipe_drafts import DraftContent
 
 CHICKEN = uuid5(NAMESPACE_URL, "poulet")
@@ -127,6 +127,28 @@ def test_des_parts_hors_borne_sont_supposees() -> None:
     assert (content.servings, content.servings_origin) == (None, ServingsOrigin.ASSUMED)
 
 
+def test_les_recettes_d_un_texte_nomment_leurs_lignes_et_leurs_etapes() -> None:
+    sauce = replace(LINE, text="20 cl de crème", name="crème", recognition=None)
+    content = _content(
+        replace(
+            READING,
+            lines=(LINE, sauce),
+            parts=(Part("Le poulet", lines=(0,), steps=(0,)), Part("La sauce", lines=(1,), steps=())),
+        )
+    )
+
+    chicken, cream = content.ingredients
+    [step] = content.steps
+    assert [(part.title, part.ingredient_ids, part.step_ids) for part in content.parts] == [
+        ("Le poulet", [chicken.id], [step.id]),
+        ("La sauce", [cream.id], []),
+    ]
+
+
+def test_une_seule_recette_n_a_pas_de_recettes() -> None:
+    assert _content(READING).parts == []
+
+
 @pytest.mark.parametrize(
     "reading",
     [
@@ -135,8 +157,13 @@ def test_des_parts_hors_borne_sont_supposees() -> None:
         replace(READING, steps=(STEP,) * 41),
         replace(READING, lines=(replace(LINE, text="x" * 201),)),
         replace(READING, steps=(replace(STEP, text="x" * 601),)),
+        replace(
+            READING,
+            lines=(LINE, LINE),
+            parts=(Part("T" * 121, lines=(0,), steps=(0,)), Part("La sauce", lines=(1,), steps=())),
+        ),
     ],
-    ids=["titre", "lignes", "etapes", "ligne", "etape"],
+    ids=["titre", "lignes", "etapes", "ligne", "etape", "titre-d-une-recette"],
 )
 def test_ce_qui_ne_tiendrait_qu_en_tronquant_est_trop_grand(reading: Reading) -> None:
     assert draft_content(reading) is Failure.TOO_LARGE

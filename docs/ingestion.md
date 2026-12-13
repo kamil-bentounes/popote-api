@@ -263,6 +263,16 @@ page qui publie sa recette en JSON-LD se lit sans modèle. Quantités, aliments
 (un mot que le foyer a rattaché à un aliment d'abord), durées et appareils se
 lisent ensuite par le serveur, comme pour une recette écrite à la main.
 
+Un texte qui donne plusieurs recettes (une tarte et sa pâte) rend aussi, au
+plus, trois parties : le titre et le premier segment de chacune. Le serveur range chaque ligne et chaque étape dans la partie où elle
+commence et renonce à séparer si les départs ne se suivent pas ou si une partie
+reste vide. Le brouillon `ready` montre ces parties (`parts`) et ne se corrige,
+ne se complète ni ne se garde tant que la personne n'a pas choisi
+(`409 plusieurs_recettes`) : `POST /api/v1/recipe-drafts/{id}/splits`
+(`If-Match`, `Idempotency-Key`) les garde ensemble (`together`) ou ouvre un
+brouillon par partie (`apart`, le premier reste le brouillon lu), sans nouvel
+usage du mois.
+
 Limite connue : un texte injecté qui écrit lui-même « 1 kg de caviar » peut être
 désigné, puisque c'est dans la source ; la garantie est « rien hors de la
 source », et la personne relit le brouillon avant de le garder.
