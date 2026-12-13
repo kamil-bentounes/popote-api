@@ -784,6 +784,7 @@ def seme_trois_ans(fabrique: Fabrique) -> tuple[UUID, Personne, Personne]:
     return foyer, a, b
 
 
+@pytest.mark.serie("mesure une durée")
 def test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes(fabrique: Fabrique) -> None:
     """La copie se fait dans la transaction du départ : sa durée est bornée. Seule la lecture est mesurée."""
     admin = fabrique.admin

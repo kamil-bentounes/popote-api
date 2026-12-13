@@ -67,6 +67,9 @@ from popote_api.api import (
 )
 from popote_api.security.session import COOKIE_DU_CONTRAT, EXIGE_UNE_PERSONNE, REPONSES_DE_SESSION
 
+# Donné à l'inclusion et non au routeur : inclus sans préfixe, un routeur fait préparer à FastAPI toutes ses
+# routes pour vérifier qu'aucun chemin n'est vide, travail perdu que la première requête refait.
+PREFIXE = "/api/v1"
 # Les routes de chaque domaine, ajoutées au fil des étapes ; lue à la construction de l'application.
 SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     moi.router,
@@ -156,7 +159,6 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
 
 def cree_routeur() -> APIRouter:
     routeur = APIRouter(
-        prefix="/api/v1",
         dependencies=[EXIGE_UNE_PERSONNE, COOKIE_DU_CONTRAT],
         responses=REPONSES_DE_SESSION,
     )

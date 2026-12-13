@@ -921,7 +921,8 @@ règles en remplaçant sa fonction (`create or replace`, même signature), jamai
 Seuls le déjeuner et le dîner comptent. « À sortir » ne vise qu'un repas d'aujourd'hui ou plus tard : une case restée
 `prevu` un jour passé ne demande plus rien. Une part du frigo périmée sans avoir été décongelée n'est pas signalée (limite
 provisoire, que le parcours du frigo reprendra). Le foyer passé en paramètre borne chaque lecture. Retour arrière : en tête
-de la migration.
+de la migration. 0459 remplace les quatre fournisseurs et laisse `seuils_du_frigo` et `parts_du_frigo` sans lecteur
+(section 0459, plus bas).
 
 ## L'écran « Aujourd'hui » en une lecture (migration 0233, parcours « Aujourd'hui » A5b)
 
@@ -1169,6 +1170,8 @@ exécutable par `authenticated` seul. Retour arrière : en tête de la migration
 
 ## Régler une chose à faire, annuler un « Jeté » (migration 0239, parcours « Aujourd'hui » A9)
 
+Remplacé par 0459 (plus bas) : l'API n'appelle plus ces deux fonctions, retirées avec leurs tables à la migration suivante.
+
 | Table | Rôle |
 |---|---|
 | `chore_resolution` | Un « Jeté » qui a jeté au moins une part : `household_id` (cascade), `created_at`, `undo_until` (30 s plus tard, à `public.maintenant()`), `cancelled_at` et `restored` (posés ensemble par l'annulation, le nombre de parts rendues). |
@@ -1187,6 +1190,31 @@ ne reprennent pas la part. `tg_portion_journal` note désormais `remise` quand u
 mangée) : le jour de décongélation affiché reste le bon. Verrous : les parts par identifiant, puis les cases par
 identifiant (l'ordre de `choisir_un_repas`) ; l'annulation prend les parts, puis le « Jeté ». `security definer`,
 exécutables par `authenticated` seul. Retour arrière : en tête de la migration.
+
+## « Aujourd'hui » lit les règles de la Semaine et du Frigo (migration 0459, Semaine et Frigo W17, A-4 à A-6)
+
+Les règles provisoires de 0232, 0233 et 0239 cèdent la place à la seule définition de chaque règle ; les signatures des
+fournisseurs ne changent pas.
+
+| Fonction | Ce qu'elle rend désormais |
+|---|---|
+| `private.etat_monde_frigo(…)` | `private.etat_du_frigo` (0275) : une part du frigo ou du congélateur périmée est à jeter ; `to_take_out` compte toutes les parts dues. |
+| `private.chose_a_faire(…)` | `private.chose_a_faire_du_foyer` (0275) : `ask_eaten`, `discard` (`origin`, `due_on`, `taken_out_on`), `take_out` (dès 17 h la veille du repas), `ask_fate` ; chacune porte `dish_id`. |
+| `private.etat_monde_semaine(…)` | Les deux prochains repas prévus du foyer, lus dans `private.repas_effectifs`, jusqu'à sa dernière case et au plus quatre semaines : `kind` (`portion`, `other`, `away`) et `short_name`. À un repas, ce que le plus de membres font (une recette fait un plat, sinon le libellé) ; à égalité, un plat, puis « Resto », puis « pas là ». |
+| `private.etat_monde_cuisine(…)`, `meal_row` | Lus dans `private.repas_effectifs` : « Resto » et « pas là » comptent comme prévus. `meal_row.state` gagne `away` et `other_planned`, et `meal_row.label` (le libellé de « Resto »). |
+
+`public.regle_une_chose(p_kind, p_portions, p_confirmed_not_eaten, p_today_day, p_today_meal)` règle la chose par les
+gestes du frigo (0283, 0284), sous leurs verrous (repas, parts, cases) : `discard` jette une part à jeter, sauf une part
+encore liée à son repas passé tant que `p_confirmed_not_eaten` est faux ; `take_out` sort une part que
+`private.refus_de_sortir` laisse sortir. Une part qui n'est plus à régler, d'un autre foyer ou inconnue compte dans
+`skipped` ; des parts de deux plats rendent `plusieurs_plats`, sans rien écrire. Le geste écrit (`portion_gesture`) est
+le règlement : `resolution_id` et `undo_until` dès qu'une part est réglée. `public.annule_un_reglement(p_resolution,
+p_today_day, p_today_meal)` l'annule par `private.annule_un_geste_core` (30 s à l'heure de la base ; une part n'est rendue
+que si rien ne l'a changée depuis) et rend `{status: 'ok', restored, outcome, today}`, `reglement_introuvable` ou, avec
+`today`, `annulation_trop_tard`. Tout geste du foyer s'annule par là, comme par `public.annule_un_geste`. Verrous : ceux
+des gestes ; l'annulation prend le geste, puis le cœur. `security definer`, exécutables par `authenticated` seul.
+L'ancienne `regle_une_chose` à quatre paramètres et `annule_un_jete` restent jusqu'à la migration suivante. Retour
+arrière : en tête de la migration.
 
 ## Apprendre un aliment (migration 0240, parcours « Aujourd'hui » A10a)
 

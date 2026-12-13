@@ -529,8 +529,11 @@ class LlmConfig(_Closed):
         return errors
 
 
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Le chargeur sûr, qui refuse une clé écrite deux fois au lieu de garder la dernière en silence."""
+class _UniqueKeyLoader(yaml.CSafeLoader):
+    """Le chargeur sûr, qui refuse une clé écrite deux fois au lieu de garder la dernière en silence.
+
+    Celui de libyaml : chaque application construite relit ce fichier, et chaque test HTTP en construit une.
+    """
 
     def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
         seen = set()
@@ -544,7 +547,7 @@ class _UniqueKeyLoader(yaml.SafeLoader):
 
 def load_llm_config(path: Path | None = None) -> LlmConfig:
     with (path or CONFIG_PATH).open(encoding="utf-8") as file:
-        content = yaml.load(file, Loader=_UniqueKeyLoader)  # noqa: S506 : un SafeLoader
+        content = yaml.load(file, Loader=_UniqueKeyLoader)  # noqa: S506 : un CSafeLoader
     return LlmConfig.model_validate(content)
 
 

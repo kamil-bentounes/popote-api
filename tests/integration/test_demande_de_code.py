@@ -329,6 +329,7 @@ class TestLimites:
         assert moi.essais() == 0  # le compteur `account` de la connexion n'a pas bougé
 
 
+@pytest.mark.serie("ouvre ou lit le coupe-circuit commun des mails")
 class TestCoupeCircuitGlobal:
     def ferme(self, moi: Personne) -> None:
         moi.banc.fabrique.admin.execute(
