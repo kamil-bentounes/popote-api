@@ -172,6 +172,9 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
+    # « Ranger » en une phrase répond `503 lecture_indisponible` tant que Popote n'a pas de lecteur : le
+    # graphe qui lit la phrase (`PhraseReader`) se branche avec le routeur du modèle (plan IA, I13).
+    app.state.stock_recap_reader = None
     # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; les tests y
     # posent un lecteur simulé.
     # Il partage les clients de l'assistant, qui les ferme à l'arrêt.

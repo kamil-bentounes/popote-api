@@ -36,6 +36,8 @@ LISTE_BLANCHE: dict[str, str] = {
     " tiendrait la transaction de la session pendant l'appel à la banque",
     "/api/v1/recipe-readings": "lire une recette : l'`id` du brouillon tiré par le client rejoue sa lecture ;"
     " garder la réponse tiendrait la transaction de la session pendant l'appel au modèle",
+    "/api/v1/stock-recaps": "« Ranger » en une phrase : un récapitulatif sans écriture ; garder la réponse"
+    " tiendrait la transaction de la session pendant la lecture du modèle",
 }
 # Les `PUT` publiés avant que la clé ne les couvre : le front les envoie sans clé, les y obliger casserait
 # l'appli en ligne. Liste fermée : un `PUT` neuf a sa clé.
