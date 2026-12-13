@@ -18,6 +18,7 @@ from uuid import UUID
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.pregel import Pregel
+from langgraph.types import StateSnapshot
 from langgraph.typing import ContextT
 from psycopg.errors import DeadlockDetected, SerializationFailure
 
@@ -77,6 +78,10 @@ class Memory:
             subgraphs=True,
             durability="sync",
         )
+
+    async def snapshot(self, graph: Pregel[Any, Any, Any, Any], generation: Generation) -> StateSnapshot:
+        """Où en est le graphe dans la génération : `next`, le nœud qui attend (`valider`), et son état."""
+        return await graph.aget_state({"configurable": {"thread_id": generation.thread_id}})
 
     async def last_point(self, generation: Generation) -> UUID:
         """Le dernier point de contrôle de la génération : à la fin d'un tour, son point complet."""

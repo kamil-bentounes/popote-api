@@ -70,7 +70,9 @@ class Links:
     routing: str
     answer: str
 
-    def config(self, answer_chain: list[dict[str, Any]] | None = None) -> LlmConfig:
+    def config(
+        self, answer_chain: list[dict[str, Any]] | None = None, also_answering: tuple[str, ...] = ()
+    ) -> LlmConfig:
         """Le catalogue livré, l'aiguillage et les deux réponses servis d'abord par les maillons du test. Ceux
         livrés chez Groq sortent des chaînes ; les autres restent pour les préréglages, sans client ou sans
         budget ils ne servent pas."""
@@ -89,6 +91,7 @@ class Links:
             ("aiguillage", [{"link": self.routing, "admission": ADMITTED}]),
             ("repondre_directe", answering),
             ("repondre_outils", answering),
+            *((task, answering) for task in also_answering),
         ):
             shipped = [entry for entry in data["chains"][task] if not entry["link"].startswith("groq/")]
             data["chains"][task] = [*ours, *shipped]
@@ -232,6 +235,51 @@ async def test_un_tour_diffuse_fil_etat_texte_puis_fin_et_garde_sa_reponse(world
         [{"t": "txt", "v": "Qu'est-ce que je mange ce soir ?"}],
         segments,
     ]
+
+
+async def test_un_repas_dit_depuis_l_accueil_finit_sur_un_recapitulatif_qui_attend_sa_validation(
+    world: World,
+) -> None:
+    world.fabrique.admin.execute(
+        "insert into public.aliment (household_id, label, kcal_100g, protein_100g, unite_g)"
+        " values (%s, 'Yaourt de la ferme', 60, 4, 125)",
+        (world.household,),
+    )
+    line = {
+        "label": "Yaourt de la ferme",
+        "quantity": {"value": 2, "unit": "piece"},
+        "kcal": None,
+        "protein_g": None,
+    }
+    said = {"meal": None, "days_ago": None, "for_other": False, "lines": [line], "not_understood": []}
+    world.serve(
+        {world.links.answer: [reply(json.dumps(said))]}, world.links.config(also_answering=("repas_dit",))
+    )
+    row = world.fabrique.admin.execute("select public.aujourdhui()").fetchone()
+    assert row is not None
+    target = {"day": row[0].isoformat(), "meal": "lunch", "portion_id": None}
+    thread = world.thread()
+
+    stream = events(await send(world.sam, thread, body("J'ai mangé deux yaourts de la ferme", target=target)))
+
+    assert [name for name, _ in stream] == ["fil", "etat", "texte", "fin"]
+    said_back = [
+        {"t": "txt", "v": "Voici "},
+        {"t": "gras", "v": "ton déjeuner"},
+        {"t": "txt", "v": " : vérifie, puis valide."},
+    ]
+    assert stream[3][1]["segments"] == said_back
+    assert world.turns(thread) == [("fini", "repondu")]
+    state = world.fabrique.admin.execute("select etat from public.ia_fil where id = %s", (thread,)).fetchone()
+    assert state == ("attente_validation",)
+    read = (await world.sam.lit(f"{THREADS}/{thread}")).json()
+    block = read["pending_block"]
+    assert (block["kind"], block["version"], block["can_validate"]) == ("recapitulatif", 1, True)
+    assert block["content"]["target"] == target
+    assert [(line["label"], line["kcal"]) for line in block["content"]["lines"]] == [
+        ("Yaourt de la ferme", 150)
+    ]
+    assert read["messages"][-1]["block_ref"] == {"id": block["id"], "version": 1}
 
 
 async def test_un_outil_appele_se_dit_par_son_nom_avant_la_reponse(world: World) -> None:

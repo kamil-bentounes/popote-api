@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from _fabrique import Fabrique, Personne
-from _ia import DAY_CAP, Settings
+from _ia import DAY_CAP, Settings, instance_locked
 
 from popote_api.ia import quota
 from popote_api.ia.llm_config import load_llm_config
@@ -251,12 +251,14 @@ async def test_un_montant_negatif_n_atteint_pas_la_base(base: Base, sam: Personn
 
 def test_les_plafonds_poses_par_la_migration_sont_ceux_du_catalogue(fabrique: Fabrique) -> None:
     caps = load_llm_config().caps
-    seeded = dict(
-        fabrique.admin.execute(
-            "select key, (value ->> 'amount')::numeric from public.instance_setting"
-            " where key in ('ia_plafond_jour_microusd', 'ia_plafond_foyer_max_eur')"
-        ).fetchall()
-    )
+    # Hors du verrou, un autre processus aurait pu y poser les plafonds de ses tests.
+    with instance_locked(fabrique.admin):
+        seeded = dict(
+            fabrique.admin.execute(
+                "select key, (value ->> 'amount')::numeric from public.instance_setting"
+                " where key in ('ia_plafond_jour_microusd', 'ia_plafond_foyer_max_eur')"
+            ).fetchall()
+        )
     rate = fabrique.admin.execute(
         "select usd_par_eur from public.ia_taux_change where version = 1"
     ).fetchone()

@@ -35,6 +35,9 @@ CONFIGURATION = SchemathesisConfig.from_dict(
         "generation": {"database": "none"},  # pas de dossier .hypothesis écrit dans le dépôt
     }
 )
+# Schemathesis n'envoie d'octets bruts que pour les types qu'il connaît (images, octet-stream) : la dictée
+# reçoit un WAV, éprouvé ainsi avec des octets quelconques.
+schemathesis.serializer.alias("audio/wav", "application/octet-stream")
 
 
 def _schema(verifie: Callable[[], Awaitable[bool]]) -> OpenApiSchema:
