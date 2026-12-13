@@ -80,11 +80,17 @@ describe('RGPD', () => {
       budget_transfer_claim: 'budget_transfer_claims',
       // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
       budget_advance: 'budget_advances',
+      // Les points du mois (0214)
+      budget_review: 'budget_reviews',
+      // La cuisine du foyer (0293)
+      household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
+      // Les suggestions de charge perso (0218) : on n'exporte que les siennes.
+      budget_personal_charge_suggestion: 'budget_personal_charge_suggestions',
       // Ce que le foyer garde de ses recettes (0261)
       recipe_preference: 'recipe_preferences', household_recipe_override: 'household_recipe_overrides',
       household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
       // La session de cuisine (0330) ; ses recettes, cuisiniers et appareils la suivent sous leurs propres clés.
-      cook_session: 'cook_sessions',
+      cook_session: 'cook_sessions', cook_job: 'cook_jobs', cook_plan: 'cook_plans',
       // La semaine (0271)
       meal_fill_setting: 'meal_fill_settings', week_operation: 'week_operations',
       part_fate_pending: 'part_fates_pending', portion_taken_notice: 'portion_taken_notices',
@@ -97,6 +103,8 @@ describe('RGPD', () => {
       household_declared_weight: 'household_declared_weights', household_term_food: 'household_term_foods',
       // Les saisies de repas (0230)
       meal_entry: 'meal_entries',
+      // Les gestes de la fiche d'un plat (0283)
+      portion_gesture: 'portion_gestures',
       // Les habitudes (0241)
       habit: 'habits',
     }

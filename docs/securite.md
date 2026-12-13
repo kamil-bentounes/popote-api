@@ -705,6 +705,19 @@ Une application par environnement chez Enable Banking (bac à sable, essai, prod
 lit rien de la prod. Le jeton dure 300 s, gardé 240 s, `iat` reculé de 10 s ; la clé, le jeton et l'identifiant
 d'application n'entrent ni dans un `repr`, ni dans une exception, ni dans un journal.
 
+#### La clé des notifications push (`src/popote_api/push/`, plan push N8)
+
+Posée sur l'essai par `ops/pose-les-cles-push.sh` (jamais affichée, jamais écrite sur le disque ; de la publique,
+le script ne montre que 8 caractères). Il éprouve d'abord, sur un conteneur jetable, que le `PATCH` des secrets
+complète la collection au lieu de la remplacer. Ensuite il relit les empreintes des autres secrets, et il refuse un
+conteneur dont `POPOTE_ENV` n'est pas `essai`.
+
+| Secret | Propriétaire | Objet | Échéance | Rotation |
+|---|---|---|---|---|
+| `POPOTE_VAPID_PRIVATE_KEY` (avec `POPOTE_VAPID_PUBLIC_KEY`, non secrète) | le propriétaire | signe les envois de push de l'essai (VAPID, RFC 8292) | 12 mois | `pose-les-cles-push.sh --tourne` : nouvelle paire ; les abonnements pris avec l'ancienne sont refusés par le service de push jusqu'au réabonnement du front à l'ouverture (N11) ; aucune donnée ne dépend d'elle |
+
+Une paire par environnement : celle de la prod est posée au jour J, avec ses propres variables.
+
 ### 7.5 Chaîne d'approvisionnement
 
 - Versions figées (`uv.lock`, `package-lock.json`), mises à jour hebdomadaires automatiques et relues ;
@@ -1523,6 +1536,20 @@ l'accès s'est arrêté chez la banque reste jusqu'à ce que son donneur la déb
 dernière lecture, pas une fraîcheur ; une connexion dont le donneur a quitté le foyer reste listée sans prénom et sans personne pour la
 gérer (le joint se reprend, `take_over`).
 
+### La banque : les lectures planifiées et la file de fermeture (voie Banque K6, route `POST /internal/budget/readings`, migration 0204)
+
+Le réveil (`private.budget_reveille_la_lecture`, `pg_cron`) ne porte aucun identifiant : il signe un appel interne avec le secret du coffre et
+ne part que s'il y a du travail, jamais deux fois en 55 s ; ses passes se gardent 30 jours sans connexion ni personne. Les cinq fonctions
+publiques sont à `service_role` seul, les aides `private.*` et la table des passes à personne. La route est signée (`404` sinon), hors du
+relais et hors du contrat ; elle n'ouvre que des transactions de service courtes (`security/lectures.py`, liste fermée de `Base.service()`)
+et n'appelle jamais la banque dans l'une d'elles. Chaque lecture passe par la réservation de K5b2 (`budget_reserve_une_lecture_de_service`),
+qui reste seule juge du créneau, du quota D7 et du blocage : la liste des lectures dues n'est qu'un tri, et un refus ne lit rien. Une passe
+rejouée ou concurrente ne lit donc rien de plus. Sans la personne, aucun en-tête `Psu-*` ne part, jamais, et la lecture s'arrête au coût
+réservé (le solde et une page) en gardant ce qu'elle a lu. La session et les `uid` ne sont déchiffrés qu'en mémoire ; un secret illisible
+fait échouer la lecture ou la fermeture, jamais la passe ; le journal ne porte que des nombres et le nom d'une exception. Une session à
+fermer se prend pour 2 minutes, se ferme sous 5 s, se reprend à 1 h, 6 h, 24 h, et s'efface à `purge_at` même si la banque l'a refusée :
+le consentement expire de lui-même. Le bilan ne rend que des nombres et `cron_alive`.
+
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
 Un foyer a **un** responsable (`owner`) et au plus un membre (`member`). Le rôle ne se choisit jamais : la base le pose, et aucun client ne le change.
@@ -1634,7 +1661,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   pose donc sa ligne avant d'y ranger la copie (écart à l'ordre du plan, sans effet visible : une seule transaction). Les deux tables : RLS
   activée et forcée, aucune politique, **aucun droit** pour aucun rôle ; on n'y accède que par des fonctions du propriétaire.
 - **`private.export_de_la_personne(p)`** (aucun rôle applicatif) : **ses seules données**, colonnes choisies une à une : profil (`display_name`,
-  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8 ; `goal_change` n'existe pas encore), revenus, sa place du Budget, ses
+  `entre_le`, `created_at`), objectifs avec leur date d'effet à Paris (E-A8), ses changements d'objectif (`goal_change`, 0301), revenus, sa place du Budget, ses
   comptes perso, les charges qu'elle porte seule, ses parts de dépense, ses saisies, ses versements et choix de clôture (C4 : ils restent au
   foyer et sont aussi copiés), les charges, virements et retenues de sa place du Budget, ses repas et leurs extras, ses saisies de repas
   avec leurs lignes (0243), ses habitudes avec leurs lignes (0244), ses rappels, ses
@@ -1920,8 +1947,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 
 ### 4.41 Le schéma `private` ouvert, le registre de l'effacement (Foyer et réglages G0a, migration 0290)
 
-- **`usage` sur `private`** à `authenticated` et `popote_internal` seulement (0136 l'avait retiré à tous). L'usage n'ouvre aucune fonction :
-  chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
+- **`usage` sur `private`** à `authenticated`, `popote_internal` et `popote_api` (le quota de l'assistant, 0310) seulement ; 0136
+  l'avait retiré à tous. L'usage n'ouvre aucune fonction : chacune garde son `revoke execute`, et `tests/integration/test_surface.py` lit le catalogue (toute fonction de `private` est déclarée avec
   ses rôles ; aucune table, colonne ni séquence de `private` ne donne de droit effectif à un rôle applicatif). Une fonction créée sans
   `revoke` naîtrait exécutable par `public` (défaut de PostgreSQL, qu'un privilège par défaut propre au schéma ne peut pas retirer) : ce test
   la refuse.
@@ -1940,9 +1967,15 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
   appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
   seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
+- **Noter pour l'autre (plan Semaine et Frigo, A-2, 0286).** Un membre du foyer note et annule le repas de l'autre
+  (`POST /members/{person_id}/meal-entries`, `annule_une_saisie`) : la saisie est à la personne visée, `noted_by` dit qui l'a
+  écrite, et la RLS reste par personne (qui note ne relit pas les saisies de l'autre). Un membre d'un autre foyer ou inconnu rend
+  le même `404 introuvable`, avant tout effet et sans l'écran. L'habitude reprise est celle de qui note : celles de l'autre lui
+  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ».
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
-  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre. Une part d'une chose à régler
+  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
+  autre foyer, celle d'un membre du foyer s'annulant). Une part d'une chose à régler
   qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
   (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
 - **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
@@ -1961,8 +1994,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Concurrence.** Les écritures du repas prennent la personne et le repas (verrou consultatif propre au parcours,
   `hashtext('repas')`), puis les parts triées par identifiant, puis ma case, dans l'ordre de `mange_une_part`. Les choses prennent
   les parts, puis les cases, par identifiant. Aucune de ces fonctions ne touche aux sessions (§ 4.14). Pour la dernière part et
-  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est jamais
-  écrite.
+  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est écrite que
+  pour lui (noter pour l'autre, A-2), sous son verrou de repas.
 - **Entrées.** La route refuse les caractères de contrôle (`422`) avant la base, sauf dans le libellé libre d'un repas, qu'elle
   en nettoie. Un nom (« ignore tes règles… ») est une donnée,
   gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
@@ -1977,6 +2010,23 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `test_saisie_sql.py`, `test_today.py`, `test_note_un_repas.py`, `test_course_derniere_part.py`, `test_annuler_une_saisie.py`,
   `test_regler_une_chose.py`, `test_habitudes.py`, `test_dosage_route.py`, `test_export_http.py` ; `tests/authz/test_matrice.py`.
 
+### 4.43 Les préférences de la personne et de l'appareil (Foyer et réglages G4, migration 0292 ; code : `api/preferences.py`)
+
+- **Personne n'écrit en direct** : `person_setting` n'a aucun droit (RLS forcée, sans politique) et `login_session.hands_free` n'en a pas
+  davantage ; les trois fonctions `security definer` lisent `auth.uid()` et ne prennent de la route que la session de la requête. Une
+  session d'une autre personne ne se lit pas (`hands_free` vaut faux) et ne se règle pas (`session_inconnue`, `401` côté HTTP).
+- **Clés fermées** : un `case` dans chaque fonction ; toute autre clé (« Montrer le prénom », « Par mail », une clé d'appareil envoyée à la
+  personne ou l'inverse) rend `preference_inconnue` sans rien écrire, `404 preference_introuvable` côté HTTP. Une clé hors de
+  `[a-z0-9_]{1,64}` est refusée en `422` avant la base (un octet nul ferait échouer psycopg en `500`). Le corps est `{enabled}`
+  strict : ni `"true"` ni `1`, aucun autre champ.
+- **Concurrence avec l'effacement** : les écritures prennent le verrou de la personne (`private.verrouille_la_personne`), puis la session
+  vivante `for no key update`. `private.efface_le_compte` prend le même verrou et supprime les sessions avant d'effacer les réglages : une
+  écriture qui arrive pendant l'effacement attend, puis ne trouve plus sa session et ne recrée pas de ligne. C'est pourquoi
+  `regle_ma_preference` reçoit la session alors qu'elle n'écrit que la ligne de la personne.
+- **Effacement** : la ligne part par la cascade depuis `auth.users`, et par le registre (§ 4.38) quand Auth est en panne ; « Mains libres »
+  part avec la session.
+- **Sans foyer** : les trois routes prennent `PersonneDeLaSession`, pas `PersonneDuFoyer` ; une personne partie règle encore les siennes.
+
 ### 4.44 Les fonctions d'un type de notification, exécutées par nom (Foyer et réglages G12, migration 0297)
 
 - **Un nom inscrit, jamais un nom reçu** : `push_condition_vraie` et `push_parametres` exécutent par `execute format('select %s($1, $2)')`
@@ -1990,3 +2040,92 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   retirés, ce qui empêche un nom de plat de retourner ou de cacher le texte d'une notification.
 - **L'arrivée ne casse jamais l'entrée dans le foyer** : le déclencheur attrape toute erreur de mise en file et n'écrit qu'un
   avertissement portant le code d'erreur, jamais une valeur (ni identifiant ni nom).
+### 4.45 La cuisine du foyer, la base (Foyer et réglages G7, migration 0293)
+
+- **Personne n'écrit en direct** : `household_kitchen` et `household_appliance` ne donnent que `select`, à `authenticated`, par la RLS
+  du foyer (`household_id = current_household()`, forcée). Les quatre écritures sont `security definer`, tiennent le foyer de
+  `current_household()` et jamais d'un paramètre : un produit d'un autre foyer est `produit_introuvable`, comme un produit inconnu.
+- **Correction d'un produit** : `p_patch` n'accepte que huit colonnes (`label`, `unite` en texte sans caractère de contrôle ; les
+  valeurs pour 100 g et `unite_g` en nombres) ; toute autre clé (`household_id`, `version`, `code_barres`) ou un autre type est refusé
+  avant le verrou. Les bornes sont les `CHECK` de 0124 ; un nom déjà pris dans le foyer rend `aliment_existe`.
+- **Version** : `If-Match` porte sur `household_kitchen.version` (0 sans cuisine) ou `aliment.version`. Un déclencheur la monte d'un
+  pas à chaque changement, y compris par l'ancienne appli qui écrit `aliment` en direct, sans suivre la valeur écrite : une écriture
+  directe `version = 1` ne rouvre pas une précondition déjà passée, `version = 2147483647` ne bloque pas les corrections suivantes,
+  et un produit inséré en direct naît à la version 1. La cuisine rend le nom et les protéines de son complément : les changer, en
+  direct ou par `corrige_un_produit`, monte aussi sa version (déclencheur `definer`, après le produit), sans quoi son `ETag` rendrait
+  un `304` périmé ; choisir le complément prend le produit en `for share` et attend donc un renommage en cours.
+- **Verrous** : le foyer (`verrou_du_foyer`, relu sous le verrou : un départ concurrent rend `aucun_foyer`, un foyer changé `40001`),
+  puis le produit, puis la cuisine, puis ses appareils. Le produit passe avant la cuisine, à rebours de l'ordre du plan : l'ancienne
+  appli supprime un produit sans le verrou du foyer, tient sa ligne, puis la clé étrangère `on delete set null` écrit la cuisine ;
+  l'ordre inverse s'interbloquerait avec elle quand on choisit ce produit comme complément. Les courses sont prouvées dans les deux
+  ordres, et l'ordre lui-même par un test qui tient le produit et trouve la cuisine libre (`tests/integration/test_cuisine_du_foyer.py`).
+- **Le complément** : `produit_complement` est rendu avant toute suppression par `retire_un_produit` ; l'ancienne appli, elle, peut
+  encore supprimer ce produit : la cuisine perd son complément et change de version. Elle peut aussi mettre ses protéines à zéro en
+  direct : `corrige_un_produit` le refuse (`complement_sans_proteines`), pas l'écriture directe, qui disparaît avec l'ancienne appli.
+- **Rien d'autre ne bouge** : éteindre un appareil n'écrit pas `session_appliance` (l'équipement d'une session déjà planifiée) ;
+  retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
+- **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
+
+### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
+
+- **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
+  la personne qui l'a quitté n'y lisent ce qui n'est pas à eux. `authenticated` n'a que `select` ; toute écriture passe par
+  `cree_un_signalement` (`security definer`, exécutable par `authenticated` seul). La clé étrangère composée `(report_id, person_id)`
+  empêche un mot de vivre sous une autre personne que celle de son signalement.
+- **Le texte d'un tiers est une donnée** : `private.nettoie_le_texte` retire à l'entrée ce qui trompe un terminal ou un lecteur
+  (séquences ANSI, caractères de contrôle autres que la fin de ligne, C1, marques bidi, espaces de largeur nulle) et range en NFC ;
+  le HTML et les phrases d'injection restent tels quels, le rendu ne les interprète jamais. Les bornes de longueur se lisent après
+  nettoyage. Écran, version et références d'erreur sont bornés par des `check` stricts (422 à la frontière).
+- **Abus** : dix signalements par jour de Paris (horloge de Popote, changement d'heure compris) et cinq ouverts au plus, comptés sous
+  `private.verrouille_la_personne` : deux appareils ne passent pas le dixième ensemble. Le rejeu (même identifiant, même contenu
+  nettoyé) rend `already_done` sans rien créer, même au-delà des bornes ; un identifiant déjà pris, par la personne ou par une
+  autre, rend `identifiant_deja_utilise` sans rien révéler de l'autre signalement.
+- **L'appareil vient de la session** (`login_session.os` et `browser`, verrouillée `for no key update`) : le corps ne le fixe pas, et
+  une session close ou d'une autre personne ne signale rien (`session_inconnue`).
+- **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
+  `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
+- **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+- **Export** : ses signalements et leurs mots, réponses du propriétaire comprises, sont dans `export_my_data` (`bug_reports`,
+  `bug_report_messages`) et dans la copie du départ : ce qu'elle a écrit relève de son droit d'accès. Seul le compteur `version` n'y est pas.
+
+### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
+
+- **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
+  seul) ne prennent aucune personne en paramètre ; elles lisent `auth.uid()` et `current_household()`. `private.objectif_de`
+  reçoit une personne mais ne rend rien si ce n'est pas `auth.uid()` : appelé en propriétaire (la journée, l'écran), il ne
+  lit jamais l'objectif de l'autre membre.
+- **L'autre membre, en lecture seule, par ses propres fonctions (0302)** : `public.objectifs_de_l_autre(p_member)`,
+  `private.objectif_de_membre` et `private.journee_du_membre` exigent `private.est_l_autre_membre` (du foyer courant, et pas
+  `auth.uid()`) ; un étranger, soi-même, un inconnu ou une personne partie ne rendent rien, sans erreur qui les distingue.
+  Les calculs communs (`objectif_en_vigueur`, `objectif_en_attente`, `journee_calculee`) n'ont **aucune garde** : fermés
+  à tous les rôles, ils ne sont appelés que par une fonction gardée, qui borne la personne et le foyer avant eux. Aucune
+  fonction d'écriture ne prend un membre en paramètre.
+- **Verrou puis horloge** : `regle_mes_objectifs` prend `private.verrouille_la_personne` avant toute lecture, puis lit
+  `public.maintenant()`. Deux appuis concurrents passent l'un après l'autre ; un appui qui a attendu le verrou par-delà
+  minuit calcule le jour d'après et rend `date_d_effet_changee` sans rien écrire. Elle ne prend aucun autre verrou.
+- **Un identifiant ne sert qu'une fois** : l'appui est inscrit dans `goal_change` (`on conflict do nothing`) avant toute
+  écriture d'objectif ; deux personnes qui envoient le même identifiant en même temps n'écrivent pas deux fois. Un
+  identifiant déjà pris par l'autre membre rend la même réponse qu'un identifiant à soi avec un autre corps
+  (`identifiant_deja_utilise`) : rien de l'autre ne fuit.
+- **Bornes en base aussi** : les bornes et le pas sont vérifiés dans la fonction, pas seulement par la route ; un entier
+  extrême rend `hors_bornes`, pas une erreur.
+- **`goal_change` fermée** : aucun droit pour aucun rôle applicatif, RLS forcée sans policy ; elle n'est ni lisible ni
+  modifiable hors de la fonction et des deux exports de la personne (`export_my_data`, la copie du départ), qui la rendent
+  comme une donnée qu'elle a écrite. Elle grossit d'une ligne par appui accepté : le débit par personne est celui de la route.
+- **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
+  (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
+  PostgREST ne laissent un client poser un réglage.
+### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
+
+- **Le foyer, jamais un paramètre** : `PATCH` et `DELETE /foods/{id}` appellent `corrige_un_produit` et `retire_un_produit`
+  (§ 4.45) sous la personne ; un produit d'un autre foyer rend le même `404 produit_introuvable` qu'un inconnu, sans `current` ni
+  rien de lui (matrice d'autorisation). Le `412` ne relit le produit qu'une fois que la fonction l'a trouvé dans le foyer, sous verrou.
+- **Ce qui entre** : `FoodChange` refuse toute clé hors des cinq champs (`additionalProperties: false`), donc ni `household_id`,
+  ni `version`, ni `source` ; la fonction refuse de même toute autre colonne. Les bornes de 0124 sont vérifiées avant l'appel
+  (`422` pointé) ; la somme des macros, qui compte les valeurs non corrigées, reste à la contrainte.
+- **Mise à jour perdue** : `If-Match` obligatoire (`428`), comparé par la fonction sous verrou ; deux corrections de la même version
+  en même temps : une seule passe, l'autre reçoit `412` et le produit écrit par la première (`test_aliments.py`). Une même
+  `Idempotency-Key` rejoue la correction au lieu d'un `412`.
+- **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
+  l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
+  protéines (`422 complement_sans_proteines`).

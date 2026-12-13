@@ -56,6 +56,8 @@ async function part(membre: Actor, plat: Plat = {}) {
     kcal: plat.kcal ?? LASAGNES.kcal, protein_g: plat.protein_g ?? LASAGNES.protein_g, fiber_g: 5, carb_g: 40, fat_g: 15,
     recipe_id: plat.recipeId ?? null, location: plat.location ?? 'frigo', state: plat.state ?? 'au_frais',
     for_user_id: plat.pour?.userId ?? null, expires_at: plat.expire ?? null,
+    // Cuite la veille du jour du test : bonne à manger ce jour-là (A-1 refuse une part à jeter).
+    cooked_on: HIER,
   }).select().single()
   expect(error).toBeNull()
   return data!.id as string

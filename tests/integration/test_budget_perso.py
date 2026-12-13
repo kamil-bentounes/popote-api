@@ -83,12 +83,12 @@ def test_lea_ne_range_ni_ne_corrige_ni_ne_valide_le_perso_de_sam(perso: Perso) -
     assert perso.scene.appel(ETIQUETTE, zara, "other", None, False, 1)["status"] == "introuvable"
     assert valide(perso, f.lea, zara) == ["forbidden"]
     assert rangee(perso, zara) == avant
-    # Sam, lui, a sa liste : ses charges à lui, « Pas prévu », « Autre ».
+    # Sam, lui, a sa liste : ses charges à lui, « Pas prévu », « Virement vers le joint », « Autre ».
     perso.scene.moi(f.sam)
     choix = perso.scene.appel(CHOIX, zara)
     assert [(c["kind"], c["ref"], c["name"]) for c in choix["choices"]] == [
         ("post", str(perso.restos), "Mes restos"), ("fixed", str(perso.salle), "Salle de sport Gymnase"),
-        ("unplanned", None, None), ("other", None, None),
+        ("unplanned", None, None), ("transfer_to_joint", None, None), ("other", None, None),
     ]  # fmt: skip
     assert valide(perso, f.sam, zara) == ["validated"]
 

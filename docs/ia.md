@@ -35,6 +35,8 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
 - D4 (libellés bancaires) ailleurs que sur `gemini_payant`, et là seulement par la ligne datée
   `ia_aipd_banque_le` ; D5 (santé) sur un palier qui entraîne sur les données ; plus que D0 et D1 au
   palier gratuit de Gemini ;
+- un maillon du palier gratuit de Gemini pour une tâche (ou une variante) qui requiert `vision`, `audio` ou
+  `voice` : ni image ni son n'y part, même d'une tâche classée texte (`parler`, D1, en est une) ;
 - un maillon dont le modèle prend une réflexion sans niveau écrit (jamais le défaut du fournisseur) ;
 - un maillon `reduit` dans la chaîne d'une tâche d'exactitude (`exactness`, obligatoire) ;
 - une tête de chaîne en aperçu sans maillon admis hors aperçu juste après ; un groupe d'équivalence coupé
@@ -71,7 +73,8 @@ l'exécution ; un test vérifie qu'elle couvre le coût visé et qu'elle vaut 0,
 `repondre` au petit et au fort.
 
 **`config_version` (SemVer) ne se réutilise jamais** : tout changement du fichier la fait monter
-(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier de `main`).
+(`scripts/version_des_modeles.py`, lancé par le job `contrat` contre le fichier du `main` de la fusion vérifiée,
+comme la rupture du contrat).
 
 ## Le protocole des modèles et le prix
 
@@ -630,7 +633,7 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - **Les lectures** (`lire_ma_journee`, `lire_la_semaine`, `lire_le_frigo`, `lire_les_courses`,
   `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320, 0321) sous la session
   de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
-  appel (`test_architecture.py`, point 12). Elles gardent une projection champ par champ, posent un alias de
+  appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
   tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
   de la lecture reste dit). `qui: l_autre` est refusé tant que la journée de l'autre membre ne se lit pas (I22).
 - **`calculer`** fait en décimal exact une somme, une différence, un produit, un quotient ou un arrondi

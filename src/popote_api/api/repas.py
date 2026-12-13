@@ -1,6 +1,9 @@
-"""`/api/v1/me/meal-entries` : noter un repas, y ajouter, annuler une saisie (plan « Aujourd'hui », P3, P4).
+"""Noter un repas, y ajouter, annuler une saisie (plan « Aujourd'hui », P3, P4) ; pour soi
+(`/api/v1/me/meal-entries`) ou pour un membre du foyer (`/api/v1/members/{person_id}/meal-entries`, plan
+« Semaine et Frigo », A-2).
 
-`public.note_un_repas` (0234 à 0237) et `public.annule_une_saisie` (0238) décident tout et rendent un statut.
+`public.note_un_repas`, `public.note_un_repas_pour` (0286) et `public.annule_une_saisie` décident tout et
+rendent un statut. Une personne d'un autre foyer se note comme une inconnue : `404`, sans rien révéler.
 La route lit l'horloge une fois : le moment courant dit à la base quel morceau d'« Aujourd'hui » rendre, et
 `server_now` le date. Un refus lève `Probleme` avant que `RouteIdempotente` garde la réponse : il n'est donc
 jamais rejoué comme un succès.
@@ -31,11 +34,15 @@ from popote_api.schemas.repas import (
     ProblemeDuRepas,
 )
 from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(prefix="/me", tags=["aujourdhui"], route_class=RouteIdempotente)
+routeur_des_membres = APIRouter(prefix="/members", tags=["aujourdhui"], route_class=RouteIdempotente)
 
 NOTE_UN_REPAS: Final[LiteralString] = "select public.note_un_repas(%s, %s, %s, %s, %s, %s, %s) as resultat"
+NOTE_UN_REPAS_POUR: Final[LiteralString] = (
+    "select public.note_un_repas_pour(%s, %s, %s, %s, %s, %s, %s, %s) as resultat"
+)
 ANNULE_UNE_SAISIE: Final[LiteralString] = "select public.annule_une_saisie(%s, %s, %s, %s) as resultat"
 
 # Le statut rendu par la base : le statut HTTP, le code, le texte. Un `409` porte l'état à jour (`today`).
@@ -52,6 +59,11 @@ REFUS: Final[Refus] = {
     "repas_change": (409, "repas_change", "Le plat de ce repas a changé entre-temps."),
     "repas_deja_note": (409, "repas_deja_note", "Ce repas est déjà noté."),
     "part_plus_disponible": (409, "part_plus_disponible", "Il ne reste plus de part de ce plat."),
+    "part_non_eligible": (409, "part_non_eligible", "Cette part est à jeter : elle ne se mange plus."),
+}
+REFUS_POUR_UN_MEMBRE: Final[Refus] = {
+    **REFUS,
+    "introuvable": (404, "introuvable", "Cette personne n'est pas de ton foyer."),
 }
 REFUS_D_ANNULATION: Final[Refus] = {
     "aucun_foyer": REFUS["aucun_foyer"],
@@ -100,8 +112,8 @@ REFUS_D_ANNULATION: Final[Refus] = {
             "model": ProblemeDuRepas,
             "description": (
                 "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de "
-                "part (`part_plus_disponible`), identifiant pris (`identifiant_deja_utilise`), ou un envoi "
-                "en cours (`requete_en_cours`)."
+                "part (`part_plus_disponible`), une part à jeter (`part_non_eligible`), identifiant pris "
+                "(`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`)."
             ),
         },
         **reponses_erreur(403, 422),
@@ -110,12 +122,66 @@ REFUS_D_ANNULATION: Final[Refus] = {
 async def note_un_repas(
     corps: NewMealEntry, request: Request, response: Response, membre: PersonneDuFoyer
 ) -> MealEntryNoted:
+    return await _note(membre, corps, request, response, pour=None)
+
+
+@routeur_des_membres.post(
+    "/{person_id}/meal-entries",
+    operation_id="note_member_meal_entry",
+    summary="Noter un repas pour un membre du foyer",
+    description=(
+        "Le corps et les réponses de `POST /me/meal-entries`, pour le repas de `person_id`, un membre du "
+        "foyer : la saisie est la sienne, notée par la personne connectée ; l'habitude reprise est celle de "
+        "qui note. `patch` reste le morceau d'« Aujourd'hui » de qui note : aucune valeur de l'autre. Une "
+        "personne d'un autre foyer ou inconnue : le même `404`."
+    ),
+    status_code=201,
+    response_model=MealEntryNoted,
+    responses={
+        200: {
+            "model": MealEntryNoted,
+            "description": "Déjà noté : rien n'a changé (`outcome: already_done`).",
+        },
+        201: {
+            "description": "La saisie est notée.",
+            "headers": {
+                "Location": {"description": "La ressource de la saisie.", "schema": {"type": "string"}},
+            },
+        },
+        404: {"model": ProblemDetails, "description": "Personne introuvable (`introuvable`)."},
+        409: {
+            "model": ProblemeDuRepas,
+            "description": (
+                "Les `409` de `POST /me/meal-entries`, pour le repas du membre ; ou un envoi en cours "
+                "(`requete_en_cours`)."
+            ),
+        },
+        **reponses_erreur(403, 422),
+    },
+)
+async def note_un_repas_pour(
+    person_id: UUID, corps: NewMealEntry, request: Request, response: Response, membre: PersonneDuFoyer
+) -> MealEntryNoted:
+    return await _note(membre, corps, request, response, pour=person_id)
+
+
+async def _note(
+    membre: MembreDuFoyer, corps: NewMealEntry, request: Request, response: Response, *, pour: UUID | None
+) -> MealEntryNoted:
+    """Note le repas de qui est connecté, ou du membre `pour` ; rend la saisie, ou lève le refus."""
+    visee: tuple[UUID, ...]
+    if pour is None:
+        requete, visee, refus, ressource = NOTE_UN_REPAS, (), REFUS, "/api/v1/me/meal-entries"
+    else:
+        requete, visee, refus = NOTE_UN_REPAS_POUR, (pour,), REFUS_POUR_UN_MEMBRE
+        ressource = f"/api/v1/members/{pour}/meal-entries"
     instant: datetime = request.app.state.horloge()
     moment = moment_de(instant)
     curseur = membre.personne.curseur
     await curseur.execute(
-        NOTE_UN_REPAS,
+        requete,
         (
+            *visee,
             corps.id,
             corps.day,
             REPAS_BASE[corps.meal],
@@ -130,7 +196,7 @@ async def note_un_repas(
     resultat: dict[str, Any] = ligne["resultat"]
     server_now = instant.astimezone(UTC)
     if resultat["status"] != "ok":
-        raise refus_de_la_base(REFUS, resultat, MealPatch, server_now)
+        raise refus_de_la_base(refus, resultat, MealPatch, server_now)
     noted = MealEntryNoted.model_validate(
         {
             "entry": resultat["entry"],
@@ -141,7 +207,7 @@ async def note_un_repas(
     if resultat["replay"] or noted.entry is None:
         response.status_code = 200
     else:
-        response.headers["Location"] = f"/api/v1/me/meal-entries/{noted.entry.id}"
+        response.headers["Location"] = f"{ressource}/{noted.entry.id}"
     return noted
 
 
@@ -153,8 +219,8 @@ async def note_un_repas(
         "Défait exactement ce que la saisie a écrit : ses lignes, et pour un repas, la part mangée et le "
         "plat prévu d'avant s'il est encore disponible (`restored_planned`). Seule la dernière saisie du "
         "repas s'annule. La même annulation renvoyée, d'ici ou d'un autre appareil, rend la même réponse, "
-        "sans effet. Une saisie inconnue ou d'une autre personne rend le même `404`. Un `409` porte l'état "
-        "à jour dans `today`."
+        "sans effet. Une saisie d'un membre du foyer s'annule aussi ; une saisie inconnue ou d'un autre "
+        "foyer rend le même `404`. Un `409` porte l'état à jour dans `today`."
     ),
     response_model=MealEntryCancelled,
     responses={

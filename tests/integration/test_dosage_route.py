@@ -67,10 +67,12 @@ class Foyer:
         )
 
     def objectifs(self, personne: UUID, kcal: int, proteines: int) -> None:
+        """En vigueur dès minuit (Paris) du jour du serveur : un objectif ne vaut qu'à partir de son jour."""
         self.fabrique.admin.execute(
             "insert into public.nutrition_target (user_profile_id, household_id, kcal, protein_g, fiber_g,"
-            " carb_g, fat_g) values (%s, %s, %s, %s, 30, 250, 70)",
-            (personne, self.foyer, kcal, proteines),
+            " carb_g, fat_g, valid_from) values (%s, %s, %s, %s, 30, 250, 70,"
+            " %s::date::timestamp at time zone 'Europe/Paris')",
+            (personne, self.foyer, kcal, proteines, self.jour),
         )
 
     def mange(self, personne: UUID, kcal: float, proteines: float, jour: date | None = None) -> None:
