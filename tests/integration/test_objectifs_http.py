@@ -1,12 +1,15 @@
-"""Les lectures des objectifs (R2, G3a) : `GET /me/goals`, `GET /me/goals/preview` et
-`GET /household/members/{member_id}/goals`, de bout en bout. Sam et Léa ont un foyer ; Eve, un autre.
+"""Les routes des objectifs (R2) : `GET /me/goals`, `GET /me/goals/preview`,
+`GET /household/members/{member_id}/goals` et `POST /me/goal-changes`, de bout en bout. Sam et Léa ont un
+foyer ; Eve, un autre.
 
 Une route lit l'horloge de la base, qu'une connexion de personne ne règle pas : les objectifs se posent à des
 instants joués loin d'aujourd'hui (2020 pour le courant, 2099 pour celui en attente), et les jours attendus se
-lisent sur l'horloge vraie.
+lisent sur l'horloge vraie. Une date d'effet périmée (l'aperçu d'avant minuit) s'obtient en envoyant un autre
+jour que celui de la base ; l'appui qui attend le verrou par-delà minuit est éprouvé en SQL
+(`test_objectifs_dates.py`).
 """
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from uuid import UUID, uuid4
 
 import httpx
@@ -25,6 +28,7 @@ pytestmark = pytest.mark.integration
 
 MES_OBJECTIFS = "/api/v1/me/goals"
 APERCU = "/api/v1/me/goals/preview"
+CHANGEMENTS = "/api/v1/me/goal-changes"
 ECRITURE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
 
 AUTREFOIS = date(2020, 1, 10)
@@ -69,6 +73,47 @@ async def lit(
     application: httpx.AsyncClient, fabrique: Fabrique, personne: UUID, url: str, **entetes: str
 ) -> httpx.Response:
     return await application.get(url, headers=cookie(fabrique.session(personne)) | entetes)
+
+
+async def change(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    personne: UUID,
+    corps: dict[str, object],
+    cle: str | None = None,
+) -> httpx.Response:
+    """Un appui sur « Enregistrer », d'un appareil neuf (une session neuve) ; une clé neuve sauf si donnée."""
+    entetes = cookie(fabrique.session(personne)) | ECRITURE | {"Idempotency-Key": f'"{cle or uuid4()}"'}
+    return await application.post(CHANGEMENTS, json=corps, headers=entetes)
+
+
+def changement(
+    energie: int, proteines: int, effet: date, identifiant: UUID | None = None
+) -> dict[str, object]:
+    return {
+        "id": str(identifiant or uuid4()),
+        "energy_kcal": energie,
+        "protein_g": proteines,
+        "effective_from": effet.isoformat(),
+    }
+
+
+def carte(energie: int | None, proteines: int | None, en_attente_depuis: date | None) -> dict[str, object]:
+    """La carte « Objectifs » de l'écran des réglages : les dernières valeurs, celles en attente comprises."""
+    return {
+        "state": "to_set" if energie is None else "set",
+        "energy_kcal": energie,
+        "protein_g": proteines,
+        "pending": None if en_attente_depuis is None else {"effective_from": en_attente_depuis.isoformat()},
+    }
+
+
+def sans_l_heure(patch: dict[str, object]) -> dict[str, object]:
+    """Le correctif sans `server_now`, après avoir vérifié qu'elle est un instant."""
+    heure = patch.pop("server_now")
+    assert isinstance(heure, str)
+    assert datetime.fromisoformat(heure).tzinfo is not None
+    return patch
 
 
 # ── GET /me/goals ───────────────────────────────────────────────────────────────────────────────────────
@@ -291,6 +336,181 @@ async def test_les_objectifs_de_l_autre_portent_un_etag_fort_et_rendent_304(
     assert changee.status_code == 200
 
 
+# ── POST /me/goal-changes ───────────────────────────────────────────────────────────────────────────────
+
+
+async def test_le_premier_objectif_vaut_des_aujourdhui(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    aujourdhui = aujourdhui_a_paris()
+
+    reponse = await change(application, fabrique, foyer.sam, changement(2200, 160, aujourdhui))
+
+    assert (reponse.status_code, reponse.headers["Location"]) == (201, MES_OBJECTIFS)
+    corps = reponse.json()
+    assert sans_l_heure(corps["patch"]) == {"cards": {"goals": carte(2200, 160, None)}}
+    assert (corps["outcome"], corps["effective_from"]) == ("done", aujourdhui.isoformat())
+    lus = (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json()
+    en_vigueur = {"energy_kcal": 2200, "protein_g": 160, "effective_from": aujourdhui.isoformat()}
+    assert (lus["current"], lus["pending"], lus["first_time"]) == (en_vigueur, None, False)
+
+
+async def test_un_changement_vaut_des_demain_et_le_dernier_du_jour_l_emporte(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    courant(foyer.sam, 2200, 160)
+    demain = aujourdhui_a_paris() + timedelta(days=1)
+
+    premier = await change(application, fabrique, foyer.sam, changement(2400, 165, demain))
+    second = await change(application, fabrique, foyer.sam, changement(2300, 150, demain))
+
+    assert (premier.status_code, second.status_code) == (201, 201)
+    assert sans_l_heure(premier.json()["patch"])["cards"]["goals"] == carte(2400, 165, demain)
+    assert sans_l_heure(second.json()["patch"])["cards"]["goals"] == carte(2300, 150, demain)
+    lus = (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json()
+    a_venir = {"energy_kcal": 2300, "protein_g": 150, "effective_from": demain.isoformat()}
+    # « Comme avant » remet `latest` : le dernier enregistré, pas le premier du jour.
+    assert (lus["pending"], lus["latest"]) == (a_venir, a_venir)
+    assert lus["current"] == {"energy_kcal": 2200, "protein_g": 160, "effective_from": AUTREFOIS.isoformat()}
+
+
+async def test_un_double_appui_n_ecrit_qu_une_fois(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    corps, cle = changement(2200, 160, aujourdhui_a_paris()), str(uuid4())
+
+    premier = await change(application, fabrique, foyer.sam, corps, cle)
+    rejoue = await change(application, fabrique, foyer.sam, corps, cle)
+
+    # Le rejeu rend la réponse gardée (`201`) : la route n'a pas tourné une seconde fois, elle rendrait `200`.
+    assert (rejoue.status_code, rejoue.content) == (201, premier.content)
+    lignes = fabrique.admin.execute(
+        "select count(*) from public.nutrition_target where user_profile_id = %s", (foyer.sam,)
+    ).fetchone()
+    assert lignes == (1,)
+
+
+async def test_le_meme_changement_d_un_autre_appareil_est_deja_fait(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    demain = aujourdhui_a_paris() + timedelta(days=1)
+    courant(foyer.sam, 2200, 160)
+    corps = changement(2400, 165, demain)
+
+    premier = await change(application, fabrique, foyer.sam, corps)
+    second = await change(application, fabrique, foyer.sam, corps)
+
+    assert (premier.status_code, second.status_code) == (201, 200)
+    assert "Location" not in second.headers
+    deja = second.json()
+    assert (deja["outcome"], deja["effective_from"]) == ("already_done", demain.isoformat())
+    assert sans_l_heure(deja["patch"])["cards"]["goals"] == carte(2400, 165, demain)
+
+
+@pytest.mark.parametrize("deja_un_objectif", [False, True])
+async def test_une_date_d_effet_perimee_rend_409_avec_la_bonne_et_l_etat_a_jour(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, deja_un_objectif: bool
+) -> None:
+    """L'aperçu vu avant minuit : la personne confirme la date que la base calcule maintenant."""
+    aujourdhui = aujourdhui_a_paris()
+    if deja_un_objectif:
+        courant(foyer.sam, 2200, 160)
+    attendue = aujourdhui + timedelta(days=1) if deja_un_objectif else aujourdhui
+    perimee = aujourdhui if deja_un_objectif else aujourdhui + timedelta(days=1)
+    avant = (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json()
+
+    reponse = await change(application, fabrique, foyer.sam, changement(2400, 165, perimee))
+
+    assert reponse.status_code == 409
+    corps = reponse.json()
+    assert (corps["code"], corps["effective_from"]) == ("date_d_effet_changee", attendue.isoformat())
+    etat = carte(2200, 160, None) if deja_un_objectif else carte(None, None, None)
+    assert sans_l_heure(corps["settings"]) == {"cards": {"goals": etat}}
+    assert (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json() == avant
+
+
+async def test_un_identifiant_deja_pris_rend_409_sans_rien_dire_de_l_autre(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, eve: UUID
+) -> None:
+    aujourdhui = aujourdhui_a_paris()
+    identifiant = uuid4()
+    assert (
+        await change(application, fabrique, foyer.sam, changement(2200, 160, aujourdhui, identifiant))
+    ).is_success
+
+    autre_contenu = await change(
+        application, fabrique, foyer.sam, changement(2250, 160, aujourdhui, identifiant)
+    )
+    chez_eve = await change(application, fabrique, eve, changement(2200, 160, aujourdhui, identifiant))
+
+    assert autre_contenu.status_code == 409
+    assert autre_contenu.json()["code"] == "identifiant_deja_utilise"
+    assert sans_l_heure(autre_contenu.json()["settings"])["cards"]["goals"] == carte(2200, 160, None)
+    assert chez_eve.status_code == 409
+    assert chez_eve.json()["code"] == "identifiant_deja_utilise"
+    assert sans_l_heure(chez_eve.json()["settings"])["cards"]["goals"] == carte(None, None, None)
+    assert (await lit(application, fabrique, eve, MES_OBJECTIFS)).json()["first_time"] is True
+
+
+@pytest.mark.parametrize(
+    ("energie", "proteines", "en_cause"),
+    [
+        (1150, 160, "energy_kcal"),
+        (2200, 255, "protein_g"),
+        (2200, 163, "protein_g"),
+        (1150, 255, "energy_kcal"),
+    ],
+)
+async def test_un_objectif_hors_bornes_rend_422_avant_toute_ecriture(
+    application: httpx.AsyncClient,
+    fabrique: Fabrique,
+    foyer: Foyer,
+    energie: int,
+    proteines: int,
+    en_cause: str,
+) -> None:
+    aujourdhui, cle = aujourdhui_a_paris(), str(uuid4())
+
+    refuse = await change(application, fabrique, foyer.sam, changement(energie, proteines, aujourdhui), cle)
+
+    assert refuse.status_code == 422
+    corps = refuse.json()
+    assert corps["code"] == "objectif_hors_bornes"
+    assert {borne: corps[borne] for borne in ("min", "max", "step")} == BORNES[en_cause]
+    assert [erreur["pointer"] for erreur in corps["errors"]] == [f"/{en_cause}"]
+    # Ni l'objectif ni la réponse ne sont gardés : la même clé sert à l'envoi corrigé.
+    corrige = await change(application, fabrique, foyer.sam, changement(2200, 160, aujourdhui), cle)
+    assert corrige.status_code == 201
+
+
+async def test_un_changement_sans_cle_d_idempotence_est_refuse(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    reponse = await application.post(
+        CHANGEMENTS,
+        json=changement(2200, 160, aujourdhui_a_paris()),
+        headers=cookie(fabrique.session(foyer.sam)) | ECRITURE,
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (400, "cle_idempotence_manquante")
+    assert (await lit(application, fabrique, foyer.sam, MES_OBJECTIFS)).json()["first_time"] is True
+
+
+async def test_lea_partie_ne_regle_plus_d_objectif(
+    application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer
+) -> None:
+    session_de_lea = cookie(fabrique.session(foyer.lea))
+    quitte_le_foyer(foyer.lea)
+
+    reponse = await application.post(
+        CHANGEMENTS,
+        json=changement(2200, 160, aujourdhui_a_paris()),
+        headers=session_de_lea | ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'},
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (403, "aucun_foyer")
+
+
 # ── Lecture seule, session ──────────────────────────────────────────────────────────────────────────────
 
 
@@ -333,3 +553,13 @@ async def test_une_ecriture_sur_les_objectifs_de_l_autre_ne_trouve_aucune_route(
 )
 async def test_sans_session_c_est_401(application: httpx.AsyncClient, url: str) -> None:
     assert (await application.get(url)).status_code == 401
+
+
+async def test_un_changement_sans_session_c_est_401(application: httpx.AsyncClient) -> None:
+    reponse = await application.post(
+        CHANGEMENTS,
+        json=changement(2200, 160, aujourdhui_a_paris()),
+        headers=ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'},
+    )
+
+    assert reponse.status_code == 401
