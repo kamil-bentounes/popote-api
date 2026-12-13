@@ -410,6 +410,22 @@ describe('la feuille d\'un produit : le changer', () => {
       expect(await fiche(cafe.id)).toEqual(attendue)
     }))
 
+  it('§ 11.4 : renommer garde le reste ; le nom perd ses blancs du bord, le lien à « Nos produits » le suit', () =>
+    dans(async () => {
+      const skyr = await unAliment('Skyr nature')
+      const pot = await unProduit('Yaourt', 4, 'pot', 'frigo')
+      const r = await changeLe(pot, { label: '  SKYR  Nature ' })
+      expect(r).toMatchObject({ status: 'ok', product: { version: 2, label: 'SKYR  Nature', quantity: 4, unit: 'pot',
+        place: 'fridge' } })
+      expect(produitsDe(r, 'fridge')).toMatchObject([{ product_id: pot.id, label: 'SKYR  Nature' }])
+      expect(await leProduit(pot.id)).toMatchObject({ label: 'SKYR  Nature', aliment_id: skyr, version: 2 })
+      expect(await changeLe({ ...pot, version: 2 }, { label: 'Fromage blanc', quantity: 2 })).toMatchObject({
+        product: { version: 3, label: 'Fromage blanc', quantity: 2 } })
+      expect(await leProduit(pot.id)).toMatchObject({ aliment_id: null })
+      expect(await changeLe({ ...pot, version: 3 }, { label: 'Fromage blanc' })).toMatchObject({
+        status: 'ok', product: { version: 3 } })
+    }))
+
   it('une clé absente garde la valeur, une clé nulle l\'efface ; redemander le même état ne change rien', () =>
     dans(async () => {
       const cafe = await unProduit('Café', 500, 'g')
@@ -491,7 +507,12 @@ describe('la feuille d\'un produit : le changer', () => {
 
   it.each([
     ['rien à changer', {}],
-    ['une clé inconnue', { label: 'Thé' }],
+    ['une clé inconnue', { aliment_id: randomUUID() }],
+    ['un nom nul', { label: null }],
+    ['un nom en nombre', { label: 3 }],
+    ['un nom vide', { label: '   ' }],
+    ['un nom de 81 caractères', { label: 'x'.repeat(81) }],
+    ['un nom avec un caractère de contrôle', { label: 'Thé\u0007' }],
     ['pas un objet', ['quantity']],
     ['une quantité nulle', { quantity: 0 }],
     ['une quantité négative', { quantity: -1 }],

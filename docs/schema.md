@@ -1059,8 +1059,9 @@ du lot. Retour arrière : en tête de la migration.
 
 `public.produit_detail(p_product)` rend la feuille d'un produit du foyer (`private.fiche_du_produit` : lieu, quantité,
 unité, date, `to_check` quand elle est passée, `freezable` tant qu'il n'a jamais été décongelé), nulle sinon.
-`public.change_un_produit(p_product, p_version, p_changes)` change, sous verrou et à la version lue, la quantité,
-l'unité, le lieu ou la date (`private.changement_de_produit` lit les clés données, une au moins) : au congélateur,
+`public.change_un_produit(p_product, p_version, p_changes)` change, sous verrou et à la version lue, le nom (depuis
+0467, lu comme au rangement ; le lien à « Nos produits » le suit), la quantité, l'unité, le lieu ou la date
+(`private.changement_de_produit` lit les clés données, une au moins) : au congélateur,
 bon 90 jours ; hors du congélateur, `thawed_on` du jour et à manger le lendemain au plus tard ; un produit décongelé ne
 retourne pas au congélateur (`recongelation_interdite`) ; une date donnée prime. Une version périmée rend la feuille à
 jour (`version_perimee`).

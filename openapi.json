@@ -20112,6 +20112,21 @@
             "description": "Le jour où il devient « à vérifier », comme à la lecture ; prime sur la date que le lieu donnerait. `null` : sans date.",
             "title": "Due On"
           },
+          "label": {
+            "anyOf": [
+              {
+                "description": "1 à 80 caractères une fois retirés les caractères de contrôle et les espaces du bord ; gardé tel quel.",
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Renommer le produit ; jamais `null`.",
+            "title": "Label"
+          },
           "place": {
             "anyOf": [
               {
@@ -89360,7 +89375,7 @@
         ]
       },
       "patch": {
-        "description": "Seuls les champs donnés changent ; `null` efface la quantité, l'unité ou la date. `If-Match: \"v<version>\"` (la `version` de la feuille ou du frigo) ; version périmée : `412` avec le produit à jour (`current`). Un produit décongelé ne retourne pas au congélateur (`409 recongelation_interdite`) ; une unité sans quantité : `422 donnees_invalides`. La réponse porte la feuille, les trois lieux et la porte relus.",
+        "description": "Seuls les champs donnés changent ; `null` efface la quantité, l'unité ou la date, jamais le nom. `If-Match: \"v<version>\"` (la `version` de la feuille ou du frigo) ; version périmée : `412` avec le produit à jour (`current`). Un produit décongelé ne retourne pas au congélateur (`409 recongelation_interdite`) ; une unité sans quantité : `422 donnees_invalides`. La réponse porte la feuille, les trois lieux et la porte relus.",
         "operationId": "update_product",
         "parameters": [
           {
@@ -89727,7 +89742,7 @@
             "session": []
           }
         ],
-        "summary": "Changer la quantité, l'unité, le lieu ou la date d'un produit",
+        "summary": "Changer le nom, la quantité, l'unité, le lieu ou la date d'un produit",
         "tags": [
           "frigo"
         ]
