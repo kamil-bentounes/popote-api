@@ -702,6 +702,8 @@ Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/bu
 
 **La relance des journées** (0298, Foyer et réglages G12b) : `private.jours_vides(personne, aujourd_hui)` rend les jours, parmi les 7 qui précèdent aujourd'hui (aujourd'hui exclu), où la personne n'a **rien dit** dans son foyer actuel : ni repas `mange` ou `saute`, ni extra hors du plan (`planifie` faux), ni « je ne sais plus » (`catchup_skipped`), ni « je ne note pas ce jour » (`day_not_noted`) ; une prévision (repas `prevu`, « pas là », extra planifié) ne compte pas, et aucun jour n'est avant l'arrivée (`entre_le`, ou la création du profil, lue à Paris). `private.planifie_la_relance_des_journees()` (`pg_cron`, 08 h et 09 h UTC : une seule des deux tombe à 10 h de Paris, `private.envoi_de_la_relance`) met en file `day_reminder` pour chaque personne abonnée qui a un jour vide : envoi à 10 h, échéance à 22 h de Paris, clé `jour:<date de Paris>` (une par jour et par appareil). Inscrit au registre de 0297 : la condition (`private.push_condition_relance_des_journees`) tombe dès qu'il ne reste plus de jour vide le jour de la clé ; les paramètres (`private.push_parametres_relance_des_journees`) disent le prénom, le nombre de jours vides et la forme du texte (`hier`, `un_autre_jour`, `plusieurs`). La borne des paramètres accepte désormais `forme`, à ces trois valeurs seulement.
 
+**Les notifications des virements du Budget** (0440, Budget cœur C11b, c, d, h) : quatre types inscrits au registre de 0297, sous le seul interrupteur `budget`. `private.budget_notifie(type, personne, clé, durée)` est le garde commun : il ne met en file que pour une personne qui a une place d'un budget posé, avec un envoi immédiat (`now()`). L'état d'un virement est celui de l'écran (`private.budget_virements_lus`, par `private.budget_etats_des_virements`) : ni place sans personne, ni part à confirmer, ni virement de 0 €. `budget_transfer_due` (le jour de préparation à 9 h de Paris, `private.budget_rappel_virement_a_preparer`, clé = le mois suivant `AAAA-MM`, virement `to_pay`) ; `budget_transfer_late` (le 6 à 9 h, `private.budget_rappel_virement_en_retard`, clé = le mois, virement `late`) ; `budget_transfer_nudge` (mis en file par `budget_rappelle_le_virement` dans sa transaction, pour l'autre, clé `jour:<date de Paris>` ; la condition tombe dès que le virement rappelé ce jour-là est reçu ou annoncé) ; `budget_partner_transferred` (de 9 h à 21 h, `private.budget_rappel_l_autre_a_vire`, pour qui n'a pas viré quand l'autre a viré, sur le mois que montrent les virements, clé `<personne>:<AAAA-MM>`). Les textes ne disent que le prénom de l'autre membre (`private.push_parametres_budget_l_autre`, lu dans `user_profile`), jamais un montant.
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |
@@ -1114,7 +1116,7 @@ arrière : en tête de la migration.
 
 | Objet | Ce qu'il porte |
 |---|---|
-| `habit` | Une habitude : `id` créé par le client, `household_id`, `person_id` (cascade avec le profil), `name` (1 à 80 caractères, sans espace autour ni caractère de contrôle), `times_used`, `last_used_at`, `created_at`. Index unique `habit_nom_unique` : **un nom par personne** (`nom_comparable`). |
+| `habit` | Une habitude : `id` créé par le client, `household_id`, `person_id` (cascade avec le profil), `name` (1 à 80 caractères, sans espace autour ni caractère de contrôle), `times_used`, `last_used_at`, `created_at`, `version` (0304 : la précondition d'une correction, montée par `habit_version` quand le nom change ou que `corrige_une_habitude` l'écrit, jamais par un usage). Index unique `habit_nom_unique` : **un nom par personne** (`nom_comparable`). |
 | `habit_item` | De 1 à 6 lignes (`position` de 0 à 5, dans la clé), chacune un instantané de l'aliment à l'enregistrement : `food_id` (`set null` quand l'aliment est retiré), `name`, `mode` (`gram` si l'unité est « g », casse et espaces ignorés, `unit` sinon), `unit_label`, `unit_g`, et `usual_quantity` dans le domaine du dosage : multiple de 5 de 5 à 200 g, ou 1 à 20 pièces d'au plus 5 000 g en tout (`23514` sinon, quel que soit le rôle). |
 
 **RLS par personne**, comme la saisie : la personne lit ses habitudes et leurs lignes, l'autre membre du foyer rien ;
@@ -1128,6 +1130,16 @@ habitude à moi seulement, la garde dans `meal_entry.habit_id` (sans clé étran
 noté, compte un usage (`times_used + 1`, `last_used_at`). `export_my_data()` rend les habitudes de la personne avec leurs
 lignes (`habits`). Retour arrière : en tête de la migration. **0244** greffe la même section sur la copie de départ
 (`private.export_de_la_personne`, section `habit`) : les habitudes partent avec le profil.
+
+**0304** (Foyer et réglages G10b) : `public.corrige_une_habitude(p_id, p_version, p_name, p_food_ids, p_quantities)` et
+`public.supprime_une_habitude(p_id, p_version)`, `security definer`, exécutables par `authenticated` seul. Toutes deux prennent
+la personne (`private.verrouille_la_personne`), puis l'habitude `for update`, et rendent `habitude_introuvable` (inconnue ou
+d'une autre personne), `version_perimee` avec `version`, `aucun_foyer`, `donnees_invalides`. Corriger : un nom ou des lignes
+nuls ne changent pas ; des lignes envoyées remplacent toutes celles d'avant, jugées comme à l'enregistrement
+(`private.juge_les_lignes_d_une_habitude`, que `enregistre_une_habitude` appelle désormais aussi : mêmes refus, avec
+l'`index`) et recopiées de l'aliment tel qu'il est ; ce qui ne change rien garde la version ; un nom pris par une autre de
+mes habitudes rend `habitude_existe` avec son `habit_id`. Rend `{status: 'ok', version}`. Supprimer : les lignes partent
+avec elle ; `meal_entry.habit_id` garde l'identifiant, qui ne désigne plus rien. Retour arrière : en tête de la migration.
 
 `public.dosage_d_une_habitude(p_habit, p_day)` (0242, A10d) rend ce que le dosage lit, sans rien écrire : `aucun_foyer` ;
 `habitude_introuvable` (inconnue ou d'une autre personne) ; `popote_au_repos` avec `back_at` (`private.popote_disponible`) ;
