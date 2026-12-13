@@ -87,6 +87,26 @@ class OtherCook(Sortie):
     current: OtherCookCard | None = Field(description="Sa carte en cours ; nulle s'il attend.")
 
 
+class HandsFreeListener(Sortie):
+    person_id: UUID = Field(
+        description="Le membre qui écoute, à nommer : « … écoute déjà sur son téléphone ».",
+    )
+    mine: bool = Field(description="Vrai si c'est cet appareil, la session de connexion de la requête.")
+
+
+class HandsFreeTaken(Sortie):
+    outcome: Literal["taken", "renewed"] = Field(
+        description="`taken` : l'écoute était libre ; `renewed` : cet appareil la tenait déjà."
+    )
+    expires_at: datetime = Field(description="La fin du bail : à reprendre avant, toutes les 20 s.")
+
+
+class HandsFreeReleased(Sortie):
+    outcome: Literal["released", "already_done"] = Field(
+        description="`already_done` : cet appareil n'écoutait pas, ou plus."
+    )
+
+
 class OtherTodo(OtherCookCard):
     cook_id: UUID = Field(description="Le cuisinier qui l'a dans sa file.")
 
@@ -149,6 +169,16 @@ class CookingKitchen(Sortie):
             "Le cuisinier lu, celui de la personne ou `cook_id`, à nommer dans « Je m'en vais » "
             "(`POST …/cooks/{cook_id}/departures`) ; nul hors de l'équipage ou une fois parti."
         )
+    )
+    my_absent_cook_id: UUID | None = Field(
+        description=(
+            "Le même cuisinier quand il n'est pas en cuisine, parti ou décoché au départ, à nommer dans "
+            "« Je suis là ! » (`POST …/cooks/{cook_id}/arrivals`) ; nul sinon. Au plus un de `my_cook_id` "
+            "et `my_absent_cook_id` n'est pas nul."
+        )
+    )
+    hands_free: HandsFreeListener | None = Field(
+        description="L'appareil qui écoute en mains libres (`POST …/hands-free`) ; nul si aucun n'écoute."
     )
     current: CurrentCard | None = Field(
         description="La carte en cours ; nulle quand rien n'est prêt pour lui."

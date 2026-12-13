@@ -41,7 +41,7 @@ async def banc(
     admin.execute(
         "delete from public.security_event where person_id = %s or ip_hash = %s", (banc.moi.id, cle_ip)
     )
-    admin.execute("delete from public.webauthn_challenge where purpose = 'authentication'")
+    banc.retire_ses_defis()
 
 
 def cle_de(banc: BancDeConnexion) -> UUID:

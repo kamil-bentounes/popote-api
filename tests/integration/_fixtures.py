@@ -16,6 +16,8 @@ from _fabrique import Fabrique
 
 from popote_api.infra.db import TAILLE_MAX_GRAPHE, Base, Pool, cree_pool
 
+ATTENTE_SOUS_CHARGE_S = 10.0
+
 
 @pytest.fixture(scope="session", autouse=True)
 def mots_de_passe_locaux() -> None:
@@ -40,8 +42,12 @@ def fabrique() -> Iterator[Fabrique]:
 
 @pytest.fixture
 async def pools() -> AsyncIterator[tuple[Pool, Pool]]:
-    """Les deux pools, ouverts, tels que l'application les bâtit ; `Base` les enveloppe dans le test."""
-    api, interne = cree_pool(DSN_API, 5), cree_pool(DSN_INTERNAL, 2)
+    """Les deux pools, ouverts, tels que l'application les bâtit ; `Base` les enveloppe dans le test.
+
+    Seule l'attente d'une connexion change : sous la charge des tests parallèles, ouvrir la première connexion
+    dépasse parfois les 2 s de la production, et le test prendrait un 503 qui n'est pas le sien."""
+    api = cree_pool(DSN_API, 5, attente_s=ATTENTE_SOUS_CHARGE_S)
+    interne = cree_pool(DSN_INTERNAL, 2, attente_s=ATTENTE_SOUS_CHARGE_S)
     await api.open(wait=False)
     await interne.open(wait=False)
     try:
@@ -55,7 +61,7 @@ async def pools() -> AsyncIterator[tuple[Pool, Pool]]:
 async def base(pools: tuple[Pool, Pool]) -> AsyncIterator[Base]:
     """La `Base` de l'application, avec son troisième pool : celui des points de contrôle de l'assistant, que
     lisent aussi l'export et l'effacement d'un fil."""
-    graph = cree_pool(DSN_API, TAILLE_MAX_GRAPHE)
+    graph = cree_pool(DSN_API, TAILLE_MAX_GRAPHE, attente_s=ATTENTE_SOUS_CHARGE_S)
     await graph.open(wait=False)
     try:
         yield Base(*pools, graphe=graph)

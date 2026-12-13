@@ -1403,6 +1403,11 @@ def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["state"] == "menu"
 
 
+def _ecoute_deja_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done"}
+
+
 def _cuisinier_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "cuisinier_introuvable"
@@ -3391,6 +3396,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cuisinier_introuvable,
         _session_de_cuisine_introuvable,
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _ecoute_deja_rendue,
+        _session_de_cuisine_introuvable,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
