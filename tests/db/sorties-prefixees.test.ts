@@ -18,10 +18,13 @@ const PREMIERE_MIGRATION = 290
 const DERNIERE_MIGRATION = 309
 
 const SORTIES_ADMISES: Record<string, string> = {
+  'private.comptes_d_export.section': 'absente du corps, qui lit la table par son alias',
   'public.corrige_un_produit.version': 'seulement dans un texte d’erreur',
   'public.mes_preferences.hands_free': 'absente du corps, qui lit la session par son alias',
   'public.mes_preferences.speak_replies': 'absente du corps, qui lit la préférence par son alias',
   'public.mon_etat_d_appareil.subscription_id': 'absente du corps, qui lit l’abonnement par son alias',
+  'public.mon_export_index_du_foyer.section': 'cible d’une affectation, lue qualifiée (`v_compte.section`)',
+  'public.mon_export_table.cle': 'absente du corps, dont la requête dynamique ne voit pas les variables',
   'public.regle_la_preference_de_l_appareil.enabled': 'absente du corps',
   'public.regle_le_complement.version': 'cible d’un `set` d’`update`, qui ne peut être qu’une colonne',
   'public.regle_ma_preference.enabled': 'absente du corps',
