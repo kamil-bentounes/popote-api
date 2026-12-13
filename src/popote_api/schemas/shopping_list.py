@@ -75,6 +75,10 @@ class ShoppingLine(Sortie):
     needs: list[SessionNeed]
     for_: LinePurpose = Field(alias="for", description="Pour quoi l'article est là.")
     recurring: bool = Field(description="« Le remettre à chaque fois ».")
+    last_price_age_days: int | None = Field(
+        description="L'âge, en jours de Paris, du dernier prix du foyer pour l'aliment (moins de 12 mois) ; "
+        "nul sans prix, ou pour une ligne sans aliment."
+    )
     version: int = Field(
         description='À rendre dans `If-Match: "v<version>"` pour un geste sur la ligne ; 0 : jamais écrite.'
     )
@@ -103,7 +107,10 @@ class LastAisleOfOther(Sortie):
 
 
 class ShoppingList(Sortie):
-    aisles: list[AisleLines] = Field(description="Dans l'ordre du magasin ; un rayon vide n'y est pas.")
+    aisles: list[AisleLines] = Field(
+        description="Dans l'ordre où le foyer parcourt son magasin, appris de ses cochages ; un rayon jamais "
+        "coché à son rang dans l'ordre par défaut. Un rayon vide n'y est pas."
+    )
     at_home: list[ShoppingLine] = Field(
         description="« Déjà chez toi » : ce que le placard couvre entièrement."
     )

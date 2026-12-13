@@ -17232,6 +17232,18 @@
             "$ref": "#/components/schemas/LinePurpose",
             "description": "Pour quoi l'article est là."
           },
+          "last_price_age_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'âge, en jours de Paris, du dernier prix du foyer pour l'aliment (moins de 12 mois) ; nul sans prix, ou pour une ligne sans aliment.",
+            "title": "Last Price Age Days"
+          },
           "line_key": {
             "description": "`food:<aliment>` ou `label:<nom>` : ce que vise un geste sur la ligne.",
             "title": "Line Key",
@@ -17307,6 +17319,7 @@
           "needs",
           "for",
           "recurring",
+          "last_price_age_days",
           "version"
         ],
         "title": "ShoppingLine",
@@ -17326,7 +17339,7 @@
             "type": "object"
           },
           "aisles": {
-            "description": "Dans l'ordre du magasin ; un rayon vide n'y est pas.",
+            "description": "Dans l'ordre où le foyer parcourt son magasin, appris de ses cochages ; un rayon jamais coché à son rang dans l'ordre par défaut. Un rayon vide n'y est pas.",
             "items": {
               "$ref": "#/components/schemas/AisleLines"
             },
@@ -65145,7 +65158,7 @@
     },
     "/api/v1/shopping-list": {
       "get": {
-        "description": "Les articles à acheter, par rayon dans l'ordre du magasin (une ligne cochée en bas de son rayon), puis « déjà chez toi ». Chaque ligne dit pour quelles recettes elle est là et ce que chaque session en demande. Les compteurs, l'estimation (`estimate_cents`, nulle dès qu'un article alimentaire n'a pas de prix connu), qui a coché, et le rayon où une autre personne a coché en dernier. Tout le foyer lit la même liste.",
+        "description": "Les articles à acheter, par rayon dans l'ordre où le foyer parcourt son magasin, appris de ses cochages (une ligne cochée en bas de son rayon), puis « déjà chez toi ». Chaque ligne dit pour quelles recettes elle est là, ce que chaque session en demande, et l'âge du dernier prix connu. Les compteurs, l'estimation (`estimate_cents`, nulle dès qu'un article alimentaire n'a pas de prix connu), qui a coché, et le rayon où une autre personne a coché en dernier. Tout le foyer lit la même liste.",
         "operationId": "get_shopping_list",
         "parameters": [
           {

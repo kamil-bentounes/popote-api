@@ -4,8 +4,8 @@ ajouter un article, changer son rayon, le retirer, « Le remettre à chaque fois
 
 Le calcul de la liste, de l'estimation, des gestes et du rayon deviné a ses bancs en base (`courses-lecture`,
 `courses-cocher`, `courses-decocher`, `courses-ajouter`, `courses-retirer`, `courses-placard`,
-`courses-pas-trouve`, `courses-finir` dans `tests/db/`) ; ici, ce que les routes en rendent, à qui, et
-leurs conditions. Données inventées.
+`courses-pas-trouve`, `courses-finir`, et l'ordre appris des rayons `rayons` dans `tests/db/`) ; ici, ce
+que les routes en rendent, à qui, et leurs conditions. Données inventées.
 """
 
 import json
@@ -217,6 +217,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "needs": [{"session_id": str(session), "amount": 2.0, "unit": "piece"}],
                         "for": for_risotto,
                         "recurring": False,
+                        "last_price_age_days": None,
                         "version": 1,
                     }
                 ],
@@ -237,6 +238,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "needs": [{"session_id": str(session), "amount": 300.0, "unit": "g"}],
                         "for": for_risotto,
                         "recurring": False,
+                        "last_price_age_days": 0,
                         "version": 0,
                     }
                 ],
@@ -248,6 +250,23 @@ async def test_the_household_reads_its_list_with_its_estimate(
         "checked_by": {str(lea.person): {"name": _name(fabrique, lea.person)}},
         "added_by": {},
     }
+
+
+async def test_the_aisles_follow_the_order_the_household_checks_them_in(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    butter = shop.food("Beurre", "beurres")
+    shop.menu(sam.household, "Riz au beurre", {rice: (300, "g"), butter: (50, "g")})
+
+    before = (await application.get(URL, headers=sam.headers)).json()
+    checked = await _gesture(application, "PUT", f"food:{rice}", sam.headers | {"If-Match": '"v0"'})
+    after = (await application.get(URL, headers=sam.headers)).json()
+
+    assert checked.status_code == 200, checked.text
+    assert [aisle["aisle"] for aisle in before["aisles"]] == ["chilled", "other"]
+    assert [aisle["aisle"] for aisle in after["aisles"]] == ["other", "chilled"]
 
 
 async def test_the_list_answers_304_to_its_etag_until_it_changes(

@@ -1,8 +1,8 @@
 /**
  * Ce que la migration 0373 doit tenir : `private.cuisiner_estimation`, ce que coûtera la liste d'après les derniers
  * prix du foyer (spec § 13), et `public.cuisiner_lit_la_liste`, la liste telle que l'écran la lit (§ 9.2), qui dit
- * depuis 0382 qui a ajouté une ligne à la main. Chaque cas joue dans une transaction annulée : le banc ne laisse rien
- * sur la pile partagée.
+ * depuis 0382 qui a ajouté une ligne à la main, et depuis 0383 l'âge du dernier prix (`rayons.test.ts`). Chaque cas
+ * joue dans une transaction annulée : le banc ne laisse rien sur la pile partagée.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
@@ -216,13 +216,15 @@ describe('la liste lue par l’écran (§ 9.2)', () => {
         lines: [{
           line_key: `food:${rice}`, name: 'Riz', state: 'to_buy', to_buy: [{ amount: 200, unit: 'g' }],
           at_home: [{ amount: 100, unit: 'g' }], at_home_unknown: false, taken: null, checked_by: null, added_by: null,
-          needs: [{ session_id: session, amount: 300, unit: 'g' }], for: forRisotto, recurring: false, version: 0,
+          needs: [{ session_id: session, amount: 300, unit: 'g' }], for: forRisotto, recurring: false,
+          last_price_age_days: 1, version: 0,
         }],
       }],
       at_home: [{
         line_key: `food:${onion}`, name: 'Oignon', state: 'at_home', to_buy: [], at_home: [{ amount: 5, unit: 'piece' }],
         at_home_unknown: false, taken: null, checked_by: null, added_by: null,
-        needs: [{ session_id: session, amount: 3, unit: 'piece' }], for: forRisotto, recurring: false, version: 0,
+        needs: [{ session_id: session, amount: 3, unit: 'piece' }], for: forRisotto, recurring: false,
+        last_price_age_days: null, version: 0,
       }],
       counts: { done: 0, total: 1 },
       estimate_cents: 48,
