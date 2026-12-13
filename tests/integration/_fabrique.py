@@ -88,13 +88,13 @@ class Fabrique:
         )
         return Personne(personne_id, foyer_id)
 
-    def recette(self, foyer_id: UUID) -> UUID:
+    def recette(self, foyer_id: UUID, *, titre: str | None = None, auteur: UUID | None = None) -> UUID:
         """Une recette privée du foyer, sans photo."""
         recette_id = uuid4()
         self._admin.execute(
-            "insert into public.recipe (id, owner_household_id, origin, visibility, title)"
-            " values (%s, %s, 'manuelle', 'privee', %s)",
-            (recette_id, foyer_id, f"recette-{recette_id.hex[:8]}"),
+            "insert into public.recipe (id, owner_household_id, origin, visibility, title, created_by)"
+            " values (%s, %s, 'manuelle', 'privee', %s, %s)",
+            (recette_id, foyer_id, titre or f"recette-{recette_id.hex[:8]}", auteur),
         )
         self._recettes.append(recette_id)
         return recette_id

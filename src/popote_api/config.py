@@ -14,6 +14,8 @@ from py_vapid import Vapid02
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from popote_api.ia.config import AiSettings
+
 LONGUEUR_MINIMALE_DU_SECRET = 32
 LONGUEUR_MINIMALE_DU_POIVRE = 32
 HOTES_LOCAUX = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -269,6 +271,11 @@ class Settings(BaseSettings):
     invitation_essais_par_ip: int = Field(default=30, ge=1, le=10000)
     invitation_essais_par_lien: int = Field(default=10, ge=1, le=10000)
     invitation_fenetre_s: int = Field(default=900, ge=1, le=86400)
+    # La demande de nouveau lien (0252) : 10 par IP et 3 par jeton envoyé par fenêtre de 15 min, sans
+    # escalade ; au plus un mail à l'hôte par lien et par 24 heures glissantes, quoi qu'il arrive.
+    renouvellement_demandes_par_ip: int = Field(default=10, ge=1, le=10000)
+    renouvellement_demandes_par_lien: int = Field(default=3, ge=1, le=10000)
+    renouvellement_fenetre_s: int = Field(default=900, ge=1, le=86400)
     # Plafond du blocage d'un couple ou d'une IP : 24 h (S7). Les crans retombent 24 h après sa fin
     # (0149) ; avec 60 min, cinq essais par 15 min auraient laissé près de vingt essais par jour sur
     # un code de six chiffres.
@@ -364,6 +371,9 @@ class Settings(BaseSettings):
     bank_vault_key_previous_id: int | None = Field(default=None, ge=0, le=255)
     # Clé HMAC des clés de dédoublonnage : elle ne se tourne jamais sans migration des clés existantes.
     bank_dedupe_key: SecretStr | None = None
+
+    # Les clés des fournisseurs de modèles (`ia/config.py`), lues sous les mêmes noms `POPOTE_*`.
+    ai: AiSettings = Field(default_factory=AiSettings)
 
     @field_validator(
         "bank_base_url",

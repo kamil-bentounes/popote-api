@@ -189,3 +189,95 @@ vert) : une archive chiffrée de 2,2 Mo déposée dans `popote-sauvegardes-essai
 Supabase neuve dans le runner, fichiers des seaux redéposés, **chaque** compte de table égal à celui du
 manifeste. La sauvegarde de la prod part chaque nuit à 02:30 UTC ; sa restauration se fait à la main, chaque
 trimestre, avec la clé de Kamil (`docs/exploitation.md`).
+
+## Preuve 0.4ter F3a : la copie des données d'une personne
+
+Date : 11/12/2026, sur une pile Supabase locale. `private.export_de_la_personne` sur un foyer semé sur trois ans
+(30 charges, leurs lignes et parts de 36 mois, quatre saisies par ligne, trois repas par jour pour deux
+personnes : plus de 8 000 lignes copiées) : **0,21 à 0,26 s** sur trois passages, pour un seuil de 5 s (le
+départ entier, F3b, doit tenir en 15 s sous le délai de 20 s de sa transaction). Le test échoue au-delà :
+`tests/integration/test_export_de_la_personne.py::test_trois_ans_de_donnees_se_copient_en_moins_de_cinq_secondes`.
+Rejouer : `uv run pytest tests/integration/test_export_de_la_personne.py -k trois_ans --durations=1`.
+
+## Preuve 0.4ter F3b : le départ du foyer
+
+Date : 11/12/2026, sur une pile Supabase locale. `public.quitte_le_foyer()` sur le même foyer de trois ans (plus de
+8 000 lignes copiées, verrous, révocation des liens, sortie du foyer, mail et journal) : **0,63 à 1,04 s** sur
+trois passages, pour un seuil de 15 s sous le délai de 20 s de sa transaction. Le test échoue au-delà :
+`tests/integration/test_quitter_le_foyer_sql.py::TestQuitterLeFoyer::test_le_depart_d_un_foyer_de_trois_ans_prend_moins_de_quinze_secondes`.
+Rejouer : `uv run pytest tests/integration/test_quitter_le_foyer_sql.py -k quinze --durations=1` (la durée affichée
+compte aussi la graine).
+
+## L'écran « Aujourd'hui » en 100 ms (plan « Aujourd'hui », A6d)
+
+Ce qu'il faut prouver : sur l'essai, `public.aujourdhui_etat` (la lecture de `GET /api/v1/me/today`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_today.py` :
+- 738 cases, dont 730 dîners mangés ;
+- 1 460 extras ;
+- 402 barquettes ;
+- 365 saisies.
+
+La mesure fait 300 appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une
+transaction annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré.** Il faut la chaîne de connexion de l'essai :
+  `MESURE_TODAY_DSN=… uv run python ops/mesure_today.py`. Sortie non nulle si le p95 dépasse 100 ms.
+- Base locale (11/12/2026, PostgreSQL 17.6) : p50 12,8 ms, p95 16,3 ms, p99 19,3 ms. Le plan de l'appel le
+  plus lent montre 1 825 pages lues dans le cache. `tests/integration/test_today_perf.py` (marqueurs
+  `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+À surveiller : le plan ne montre que l'appel (sa durée et ses pages), car une fonction `security definer` ne se
+déplie pas. Pour voir le détail de ses requêtes, il faut `auto_explain` avec `log_nested_statements`, que seul un
+superutilisateur peut charger.
+
+## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
+
+Ce qu'il faut prouver : sur l'essai, `public.semaine_etat` (la lecture de `GET /api/v1/me/week`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_semaine.py` :
+- 1 488 cases : 1 464 midis et dîners mangés jusqu'à aujourd'hui, 24 prévus sur les six jours suivants ;
+- 1 464 extras ;
+- 420 barquettes, dont 40 vivantes (24 prévues, dont 8 encore au congélateur, et 16 libres au congélateur) ;
+- 365 saisies, 10 jours marqués, 10 avis de part prise déjà lus.
+
+C'est le pire cas pour la bulle, à toute heure : ni part neuve, ni part à placer, ni repas à rattraper ou à
+remplir. Elle passe ses cinq premières situations avant de dire `all_set`. La mesure fait 300 appels sous
+`authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la
+base.
+
+- **Essai : pas encore mesuré.** `public.semaine_etat` n'y sera qu'après la fusion de ses migrations (0270 à
+  0274). Ensuite : `MESURE_SEMAINE_DSN=… uv run python ops/mesure_semaine.py`. Sortie non nulle si le p95
+  dépasse 100 ms.
+- Base locale (12/12/2026, PostgreSQL 17.11) : p50 17,7 ms, p95 22,8 ms, p99 24,5 ms. Le plan de l'appel le
+  plus lent montre 7 485 pages lues dans le cache. `tests/integration/test_semaine_perf.py` (marqueurs
+  `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+## L'écran « Frigo » en 100 ms (plan « Semaine et Frigo », W8d)
+
+Ce qu'il faut prouver : sur l'essai, `public.frigo_etat` (la lecture de `GET /api/v1/me/fridge`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_frigo.py` :
+- 1 480 cases : 1 464 midis et dîners mangés jusqu'à aujourd'hui, 16 prévus sur des barquettes vivantes ;
+- 420 barquettes, dont 40 vivantes : 4 plats de 4 au frigo, 6 plats de 4 au congélateur (4 d'entre eux
+  « à sortir » sur leur carte, pas avant J+2) ;
+- 60 produits, 20 par lieu, dont 15 à vérifier (date passée).
+
+C'est le pire cas pour la bulle, à toute heure : rien à jeter, rien à sortir demain, aucun devenir en attente,
+rien à manger aujourd'hui. Elle passe toutes ses situations avant de dire `all_fresh`. La mesure fait 300 appels
+sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur
+la base.
+
+- **Essai : pas encore mesuré.** `public.frigo_etat` n'y sera qu'après la fusion de ses migrations (0270 à
+  0276). Ensuite : `MESURE_FRIGO_DSN=… uv run python ops/mesure_frigo.py`. Sortie non nulle si le p95 dépasse
+  100 ms.
+- Base locale (12/12/2026, PostgreSQL 17.11) : p50 7,4 ms, p95 12,2 ms, p99 14,4 ms. Le plan de l'appel le plus
+  lent montre 483 pages lues dans le cache. `tests/integration/test_frigo_perf.py` (marqueurs `integration` et
+  `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
