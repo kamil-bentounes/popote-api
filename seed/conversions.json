@@ -1296,5 +1296,207 @@
       "grams": 30,
       "confidence": 0.7
     }
-  ]
+  ],
+  "cooking_yield": {
+    "_note": "Le rendement de cuisson : le poids cuit d'un aliment cru, rapporté à son poids cru (C6, dressage). Valeurs de départ à relire : Bognár, « Tables on weight yield of food and retention factors of food constituents », BFE-R--02-03, 2002 (riz, pâtes, lentilles, légumes) ; USDA, « Table of Cooking Yields for Meat and Poultry », release 2, 2014 (poulet, bœuf). Un aliment sans rendement garde son poids cru. par_code l'emporte sur par_sous_groupe.",
+    "par_sous_groupe": [
+      {
+        "ciqual_subgroup": "légumes",
+        "etat": "cru",
+        "factor": 0.9
+      }
+    ],
+    "par_code": [
+      {
+        "ciqual_code": "9100",
+        "factor": 2.5,
+        "_nom": "Riz blanc, cru"
+      },
+      {
+        "ciqual_code": "9101",
+        "factor": 2.5,
+        "_nom": "Riz blanc étuvé, cru"
+      },
+      {
+        "ciqual_code": "9102",
+        "factor": 2.5,
+        "_nom": "Riz complet, cru"
+      },
+      {
+        "ciqual_code": "9108",
+        "factor": 2.5,
+        "_nom": "Riz sauvage, cru"
+      },
+      {
+        "ciqual_code": "9109",
+        "factor": 2.5,
+        "_nom": "Riz rouge, cru"
+      },
+      {
+        "ciqual_code": "9119",
+        "factor": 2.5,
+        "_nom": "Riz thaï ou basmati, cru"
+      },
+      {
+        "ciqual_code": "9121",
+        "factor": 2.5,
+        "_nom": "Riz, mélange de variétés (blanc, complet, rouge, sauvage, etc.), cru"
+      },
+      {
+        "ciqual_code": "9810",
+        "factor": 2.2,
+        "_nom": "Pâtes sèches standard, crues"
+      },
+      {
+        "ciqual_code": "9815",
+        "factor": 2.2,
+        "_nom": "Pâtes fraîches, aux oeufs, crues"
+      },
+      {
+        "ciqual_code": "9821",
+        "factor": 2.2,
+        "_nom": "Pâtes sèches, aux oeufs, crues"
+      },
+      {
+        "ciqual_code": "9863",
+        "factor": 2.2,
+        "_nom": "Pâtes ou nouilles asiatiques au blé et aux oeufs, crues, nature"
+      },
+      {
+        "ciqual_code": "9870",
+        "factor": 2.2,
+        "_nom": "Pâtes sèches, au blé complet, crues"
+      },
+      {
+        "ciqual_code": "9874",
+        "factor": 2.2,
+        "_nom": "Pâtes sèches, sans gluten, crues"
+      },
+      {
+        "ciqual_code": "20504",
+        "factor": 2.3,
+        "_nom": "Lentille, sèche"
+      },
+      {
+        "ciqual_code": "20535",
+        "factor": 2.3,
+        "_nom": "Lentille corail, sèche"
+      },
+      {
+        "ciqual_code": "20585",
+        "factor": 2.3,
+        "_nom": "Lentille verte, sèche"
+      },
+      {
+        "ciqual_code": "20586",
+        "factor": 2.3,
+        "_nom": "Lentille blonde, sèche"
+      },
+      {
+        "ciqual_code": "36002",
+        "factor": 0.75,
+        "_nom": "Poulet, cuisse, viande et peau, cru"
+      },
+      {
+        "ciqual_code": "36003",
+        "factor": 0.75,
+        "_nom": "Poulet, viande, crue"
+      },
+      {
+        "ciqual_code": "36007",
+        "factor": 0.75,
+        "_nom": "Poulet (var. blanc), viande et peau, cru"
+      },
+      {
+        "ciqual_code": "36008",
+        "factor": 0.75,
+        "_nom": "Poulet fermier, viande et peau, cru"
+      },
+      {
+        "ciqual_code": "36016",
+        "factor": 0.75,
+        "_nom": "Poulet, viande et peau, cru"
+      },
+      {
+        "ciqual_code": "36017",
+        "factor": 0.75,
+        "_nom": "Poulet, filet, sans peau, cru"
+      },
+      {
+        "ciqual_code": "36019",
+        "factor": 0.75,
+        "_nom": "Poulet, haut de cuisse, viande, cru"
+      },
+      {
+        "ciqual_code": "36020",
+        "factor": 0.75,
+        "_nom": "Poulet éviscéré sans abats, cru"
+      },
+      {
+        "ciqual_code": "36022",
+        "factor": 0.75,
+        "_nom": "Poulet, pilon, cru"
+      },
+      {
+        "ciqual_code": "36023",
+        "factor": 0.75,
+        "_nom": "Poulet, aile, viande et peau, cru"
+      },
+      {
+        "ciqual_code": "36024",
+        "factor": 0.75,
+        "_nom": "Poulet, cuisse, viande, cru"
+      },
+      {
+        "ciqual_code": "36029",
+        "factor": 0.75,
+        "_nom": "Poulet, poitrine, viande et peau, cru"
+      },
+      {
+        "ciqual_code": "36037",
+        "factor": 0.75,
+        "_nom": "Poulet, cuisse, viande et peau, cru, bio"
+      },
+      {
+        "ciqual_code": "36038",
+        "factor": 0.75,
+        "_nom": "Poulet, cuisse, viande et peau, cru, label rouge"
+      },
+      {
+        "ciqual_code": "36039",
+        "factor": 0.75,
+        "_nom": "Poulet, filet, sans peau, cru, bio"
+      },
+      {
+        "ciqual_code": "36040",
+        "factor": 0.75,
+        "_nom": "Poulet, filet, sans peau, cru, label rouge"
+      },
+      {
+        "ciqual_code": "6250",
+        "factor": 0.72,
+        "_nom": "Boeuf, steak haché 5% MG, cru"
+      },
+      {
+        "ciqual_code": "6252",
+        "factor": 0.72,
+        "_nom": "Boeuf, steak haché 10% MG, cru"
+      },
+      {
+        "ciqual_code": "6254",
+        "factor": 0.72,
+        "_nom": "Boeuf, steak haché 15% MG, cru"
+      },
+      {
+        "ciqual_code": "6256",
+        "factor": 0.72,
+        "_nom": "Boeuf, steak haché 20% MG, cru"
+      },
+      {
+        "ciqual_code": "6260",
+        "factor": 0.72,
+        "_nom": "Haché à base de boeuf ou Préparation de viande hachée de boeuf, 15% MG, cru, prémeballé"
+      }
+    ]
+  }
 }
