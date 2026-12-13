@@ -23,6 +23,7 @@ LECTEURS = {
     "0121_photo_des_plats.sql": {"iss"},  # tg_recipe_photo : le projet d'où vient l'adresse de la photo
     "0126_rappels.sql": {"role"},  # pose `service_role` le temps d'un appel interne, puis restaure
     "0131_porte_du_service.sql": {"role"},  # is_service_role() lit `role` pour authenticator seulement
+    "0412_ranger.sql": {"sub", "role"},  # pose la personne qui range, pour `portion_event`, puis restaure
 }
 # `auth.uid()` lit `sub` : il sert partout, et le contexte personne le pose.
 LUES = {"sub"} | set().union(*LECTEURS.values())

@@ -56,8 +56,9 @@ FOREIGN_COOK: Final = Probleme(
         "ajouté (« On partage cet écran »). Sa carte en cours est sa première étape à faire dont tout ce "
         "qu'elle attend est fini ; sans elle, `waiting_for` dit ce qui manque. Le prénom d'un cuisinier sans "
         "compte n'est rendu qu'à qui l'a ajouté. Une personne du foyer hors de l'équipage lit la session "
-        "sans carte. À relire toutes les 3 s avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un "
-        "autre `cook_id`, `404 session_introuvable` hors du foyer."
+        "sans carte. Une fois la dernière étape finie, `finished` porte le bilan. À relire toutes les 3 s "
+        "avec `If-None-Match`. `403 geste_d_un_autre_compte` pour un autre `cook_id`, `404 "
+        "session_introuvable` hors du foyer."
     ),
     response_model=CookingKitchen,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -93,11 +94,13 @@ async def read_kitchen(
     summary="« Fait » sur la carte en cours",
     description=(
         "Marque faite la carte en cours du cuisinier, à l'heure du serveur, et démarre les minuteurs des "
-        "étapes qui se font seules qu'elle libère. `key` est l'identifiant du geste : la même clé rejouée "
-        "par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa cuisine. `409 "
-        "etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une étape qui n'est pas "
-        "la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 session_etat_incompatible` (avec "
-        "`state`) hors de la cuisson ; `409 identifiant_pris` pour une clé d'un autre geste ; `403 "
+        "étapes qui se font seules qu'elle libère. Si c'était la dernière étape, la session passe à ranger "
+        "et `finished` porte le bilan (« C'est cuit ! »). `key` est l'identifiant du geste : la même clé "
+        "rejouée par la même personne rend le même accusé sans rien refaire. L'écran relit ensuite sa "
+        "cuisine. `409 etape_deja_prise` pour l'étape d'un autre cuisinier, `409 plan_perime` pour une "
+        "étape qui n'est pas la carte en cours, avec la cuisine à jour (`kitchen`) ; `409 "
+        "session_etat_incompatible` (avec `state`) hors de la cuisson ; `409 identifiant_pris` pour une clé "
+        "d'un autre geste ; `403 "
         "geste_d_un_autre_compte` pour la clé d'une autre personne ou un `cook_id` qui n'est pas le sien ; "
         "`404 session_introuvable` hors du foyer."
     ),
@@ -116,7 +119,9 @@ async def post_cooking_gesture(
     result: dict[str, Any] = row["result"]
     match result["status"]:
         case "ok":
-            return StepDone(step_id=result["step_id"], done_at=result["done_at"])
+            return StepDone(
+                step_id=result["step_id"], done_at=result["done_at"], finished=result.get("finished")
+            )
         case "etape_deja_prise":
             raise Probleme(
                 409,

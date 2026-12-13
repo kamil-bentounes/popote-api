@@ -68,6 +68,12 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",
+    # Les objectifs des membres ne vont qu'au calcul du dressage : leur lecture est réservée à `popote_api`
+    # (A22), dans une connexion courte ouverte pendant la transaction de la personne, qui ne l'attend pas.
+    "api/dressing.py",
+    # Ranger est réservé à `popote_api` (C7) : la personne vient de la session, les barquettes et les retraits
+    # du placard sont recalculés ici ; l'écriture, toute ou rien, a sa propre transaction et sa clé de rejeu.
+    "api/rangement.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction

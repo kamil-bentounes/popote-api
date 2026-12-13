@@ -190,6 +190,26 @@ Supabase neuve dans le runner, fichiers des seaux redéposés, **chaque** compte
 manifeste. La sauvegarde de la prod part chaque nuit à 02:30 UTC ; sa restauration se fait à la main, chaque
 trimestre, avec la clé de Kamil (`docs/exploitation.md`).
 
+## Les rendements de cuisson (Cuisiner C6)
+
+Date : 13/12/2026. Le poids cuit estimé du dressage multiplie chaque ingrédient cru par son rendement de
+cuisson, le poids cuit rapporté au poids cru (`food_yield_factor`, graine `cooking_yield` de
+`seed/conversions.json`). Ce sont des valeurs de départ, à relire ; la balance du foyer les corrige plat par
+plat (« Peser le plat »). Un aliment sans rendement garde son poids cru.
+
+| Aliment (codes CIQUAL) | Rendement | Source |
+|---|---|---|
+| Riz cru, cuit à l'eau (9100, 9101, 9102, 9108, 9109, 9119, 9121) | 2,5 | Bognár, *Tables on weight yield of food and retention factors of food constituents*, BFE-R--02-03, 2002 |
+| Pâtes crues, cuites à l'eau (9810, 9815, 9821, 9863, 9870, 9874) | 2,2 | Bognár 2002 |
+| Lentilles sèches, cuites à l'eau (20504, 20535, 20585, 20586) | 2,3 | Bognár 2002 |
+| Poulet cru, cuit (16 codes de 36002 à 36040) | 0,75 | USDA, *Table of Cooking Yields for Meat and Poultry*, release 2, 2014 |
+| Bœuf haché cru, cuit (6250, 6252, 6254, 6256, 6260) | 0,72 | USDA 2014 |
+| Légumes crus (sous-groupe « légumes », état « cru », 182 aliments) | 0,9 | Bognár 2002 (ordre de grandeur des légumes cuits à l'eau ou sautés) |
+
+Le poulet et le bœuf haché prennent les valeurs moyennes de leur famille, toutes cuissons confondues ; la
+salade cuite est rare, mais un légume cru d'une recette passe presque toujours par une casserole. Rejouer :
+`npm run seed`, puis `select count(*) from public.food_yield_factor` (220 lignes).
+
 ## Preuve 0.4ter F3a : la copie des données d'une personne
 
 Date : 11/12/2026, sur une pile Supabase locale. `private.export_de_la_personne` sur un foyer semé sur trois ans

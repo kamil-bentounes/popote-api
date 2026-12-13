@@ -104,6 +104,21 @@ if (poids.length < c.unit_weight.length) {
   console.warn(`  ⚠️  ${manquants.length} poids sans aliment : ${manquants.join(', ')}`)
 }
 
+// Le rendement de cuisson, pour le poids cuit estimé du dressage : un
+// sous-groupe donne la règle, un code l'emporte sur elle.
+const rendements = new Map(aliments
+  .flatMap(a => c.cooking_yield.par_sous_groupe
+    .filter(r => r.ciqual_subgroup === a.ciqual_subgroup && r.etat === a.state)
+    .map(r => [a.source_code, r.factor])))
+for (const r of c.cooking_yield.par_code) rendements.set(r.ciqual_code, r.factor)
+const { data: cuits, error: erreurDesCuits } = await db.from('food')
+  .select('id, source_code').eq('source', 'ciqual').in('source_code', [...rendements.keys()])
+if (erreurDesCuits) throw erreurDesCuits
+await charger('food_yield_factor',
+  cuits.map(f => ({ food_id: f.id, factor: rendements.get(f.source_code) })), 'food_id')
+if (cuits.length < rendements.size)
+  console.warn(`  ⚠️  ${rendements.size - cuits.length} rendement(s) sans aliment correspondant`)
+
 // Les allergènes déduits des noms (scripts/allergens.mjs). Tous les aliments CIQUAL sont relus : PostgREST
 // rend au plus 1000 lignes par requête, d'où la pagination.
 const foodIdByCode = {}
