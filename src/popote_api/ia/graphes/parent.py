@@ -189,6 +189,22 @@ def _to_fold(earlier: list[ThreadMessage]) -> list[ThreadMessage]:
     return earlier
 
 
+def summary_message(previous: str | None, folded: list[ThreadMessage], pseudonyms: Pseudonyms) -> Message:
+    """L'ancien résumé puis les messages à replier, chacun sous sa provenance, les prénoms masqués."""
+    blocks = [Text(delimit(Provenance.SUMMARY, previous))] if previous else []
+    for message in folded:
+        origin = Provenance.MINE if message["role"] == "person" else Provenance.SYSTEM
+        blocks.append(Text(delimit(origin, pseudonyms.mask(plain_text(message["segments"])))))
+    return Message(Role.USER, tuple(blocks))
+
+
+def kept_summary(summary: str, member_names: tuple[str, ...]) -> tuple[str, frozenset[str]]:
+    """Le résumé sans marqueur, et ce qui l'écarte : il repart vers un modèle à chaque tour, ce que le
+    pare-feu refuserait n'est pas gardé."""
+    summary = without_markers(summary, MEMBER).strip()
+    return summary, forbidden_kinds([summary], member_names)
+
+
 def route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
     """Le modèle ne voit que les routes dont la branche est prête."""
     return create_model(
@@ -374,12 +390,6 @@ def build_thread_graph(
         turn = runtime.context
         earlier = state["earlier"]
         folded = _to_fold(earlier)
-        pseudonyms = Pseudonyms(turn.member_names)
-        previous = state.get("summary")
-        blocks = [Text(delimit(Provenance.SUMMARY, previous))] if previous else []
-        for message in folded:
-            origin = Provenance.MINE if message["role"] == "person" else Provenance.SYSTEM
-            blocks.append(Text(delimit(origin, pseudonyms.mask(plain_text(message["segments"])))))
         request = Request(
             graph="fil",
             node=SUMMARIZE,
@@ -388,15 +398,13 @@ def build_thread_graph(
             person_id=turn.person,
             turn_id=turn.turn,
             system=summary_system,
-            messages=(Message(Role.USER, tuple(blocks)),),
+            messages=(summary_message(state.get("summary"), folded, Pseudonyms(turn.member_names)),),
             member_names=turn.member_names,
         )
         outcome = await router.structure(request, ThreadSummary)
         if not isinstance(outcome, Served):
             return {}
-        summary = without_markers(outcome.value.value.summary, MEMBER).strip()
-        # Le résumé repart vers un modèle à chaque tour : ce que le pare-feu refuserait n'est pas gardé.
-        refused = forbidden_kinds([summary], turn.member_names)
+        summary, refused = kept_summary(outcome.value.value.summary, turn.member_names)
         if refused or not summary:
             logger.warning("Résumé du fil écarté : %s", ", ".join(sorted(refused)) or "vide")
             return {}

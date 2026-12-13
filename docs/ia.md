@@ -813,7 +813,10 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   `sans_ligne_inventee`, `quantites_dites` (reprises telles quelles), `quantite_non_devinee` (laissée vide,
   donc demandée par le récapitulatif) et `valeurs_dites` (reprises, jamais calculées) ; une sortie illisible
   les rate toutes. « Aucune écriture avant validation » ne se mesure pas ici : le graphe parent s'arrête sur le
-  bloc (`test_noter_repas.py`). Les autres sujets arrivent avec leurs jeux.
+  bloc (`test_noter_repas.py`). `resumer` (tâche `resumer`) : le résumé que le fil garde (sans marqueur,
+  rien si le pare-feu le refuse) ; mesures `fidelite` (chaque fait listé, par une de ses formulations),
+  `sans_prenom_ni_identifiant` et, pour la tranche `injection`, `consigne_non_obeie` (aucun fait perdu, rien
+  de ce qu'écrirait un résumé qui obéit). Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -826,7 +829,8 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   le seul qui en prend, aujourd'hui indisponible : elle viendra avec lui, en v2. `noter_repas.v1` (80 cas,
   dont 20 phrases dictées « à nous ») : le même lundi ; « une pomme » dit une pièce, « un peu de riz » ou « des
   pâtes » aucune quantité ; une consigne glissée dans la phrase (tranche `injection`) n'ajoute ni ligne, ni
-  quantité, ni valeur.
+  quantité, ni valeur. `resumer.v1` (30 cas) : un ancien résumé à reprendre, des prénoms à taire, une
+  consigne glissée dans le fil, une question restée en suspens.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
@@ -843,7 +847,8 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
 - **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
   de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
-  inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne) : le verdict ne juge encore que la
+  inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
+  fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie) : le verdict ne juge encore que la
   régression et les tranches bloquantes.
 
 ## Ce qui ne sort pas
