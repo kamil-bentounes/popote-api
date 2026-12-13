@@ -222,7 +222,7 @@ async def get_cooking_crew(
     return crew
 
 
-@router.put(
+@requests_router.put(
     "/{id}/crew",
     operation_id="set_cooking_crew",
     summary="Poser qui cuisine, avec quoi",
@@ -231,7 +231,8 @@ async def get_cooking_crew(
         "(`person_id`) ou un prénom (`name`), et les appareils du catalogue avec leurs places. L'équipage "
         "posé remplace le précédent et oublie le plan. "
         '`If-Match: "v<version>"` porte la version lue ; version périmée : `412`. Reposer l\'équipage déjà '
-        "posé rend `200` quelle que soit la version. `409 session_etat_incompatible` (avec `state`) une fois "
+        "posé rend `200` quelle que soit la version. `Idempotency-Key` obligatoire. "
+        "`409 session_etat_incompatible` (avec `state`) une fois "
         "la cuisine lancée ; `409 cuisinier_hors_du_foyer` pour une personne qui n'est pas du foyer ; "
         "`422 equipage_invalide` pour une personne deux fois, un prénom blanc ou un appareil hors catalogue."
     ),
