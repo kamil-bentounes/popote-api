@@ -750,6 +750,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0455 (Semaine et Frigo, MS9) : le bilan, de soi ou de l'autre membre.
+    "public.bilan_jours(uuid, text)": {"authenticated"},
     # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
@@ -887,6 +889,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
+    "private.serie_calculee(uuid, uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
     # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
     "private.repas_de_l_api(text)": set(),

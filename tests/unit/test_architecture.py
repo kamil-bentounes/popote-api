@@ -49,6 +49,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/departs.py",
     # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
     "security/lectures.py",
+    # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
+    "security/classement_modele.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
