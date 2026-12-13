@@ -5,7 +5,11 @@ from typing import Any
 
 import pytest
 
-from popote_api.ia.etiquette import LabelCells, propose
+from popote_api.ia.adaptateurs.base import Call
+from popote_api.ia.etiquette import PROMPT, TASK, LabelCells, label_message, propose
+from popote_api.ia.llm_config import load_llm_config
+from popote_api.ia.prix import ensure_input_within
+from popote_api.infra.photos import MAX_PHOTOS, PreparedPhoto
 from popote_api.schemas.assistant import LabelReading
 
 
@@ -156,3 +160,11 @@ def test_une_portion_trop_lourde_pour_ses_valeurs_n_en_donne_aucune() -> None:
 
     assert reading is not None
     assert (reading.kcal, reading.protein_g) == (None, 8)
+
+
+def test_les_trois_photos_d_une_etiquette_tiennent_dans_l_entree_de_la_tache() -> None:
+    # Une image compte le même nombre de jetons quel que soit son poids.
+    photos = tuple(PreparedPhoto(bytes([n])) for n in range(MAX_PHOTOS))
+    call = Call("", PROMPT.read_text(encoding="utf-8"), (label_message(photos),), 0, 15)
+
+    ensure_input_within(call, load_llm_config().tasks[TASK].max_input_tokens)
