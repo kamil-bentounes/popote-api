@@ -375,7 +375,9 @@ async def test_une_reprise_du_reste_ne_se_retient_pas(foyer: Foyer) -> None:
         **si_match(1),
     )
     assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
-    assert reponse.json()["errors"][0]["pointer"] == "/remember_rule"
+    # Le corps est une union sans étiquette (avec la réponse au double paiement) : Pydantic préfixe le chemin
+    # du nom de la variante refusée.
+    assert reponse.json()["errors"][0]["pointer"] == "/ChangementDEtiquette/remember_rule"
 
 
 async def test_une_version_perimee_rend_412_avec_l_operation_a_jour(foyer: Foyer) -> None:
