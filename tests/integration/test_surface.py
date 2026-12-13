@@ -132,6 +132,21 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.planifie_le_rappel_a_sortir(timestamptz)": set(),
     "private.planifie_le_rappel_du_dernier_jour(timestamptz)": set(),
     "private.planifie_le_rappel_de_la_semaine_vide(timestamptz)": set(),
+    "private.budget_notifie(text, uuid, text, integer)": set(),
+    "private.budget_etats_des_virements(uuid, date, timestamptz)": set(),
+    "private.budget_etat_du_virement_de(uuid, date)": set(),
+    "private.budget_mois_des_virements(uuid, timestamptz)": set(),
+    "private.budget_mois_de_la_cle(text)": set(),
+    "private.budget_attendent_leur_virement(uuid, date, timestamptz)": set(),
+    "private.push_condition_budget_virement_a_faire(uuid, text)": set(),
+    "private.push_condition_budget_virement_en_retard(uuid, text)": set(),
+    "private.push_condition_budget_virement_non_recu(uuid, text)": set(),
+    "private.push_condition_budget_l_autre_a_vire(uuid, text)": set(),
+    "private.push_parametres_budget_l_autre(uuid, text)": set(),
+    "private.budget_notifie_les_virements(text, date, text, timestamptz, integer)": set(),
+    "private.budget_rappel_virement_a_preparer(timestamptz)": set(),
+    "private.budget_rappel_virement_en_retard(timestamptz)": set(),
+    "private.budget_rappel_l_autre_a_vire(timestamptz)": set(),
     "public.push_en_retard()": {"popote_api"},
     "private.purge_push_outbox()": set(),
     "private.push_echue_depuis()": set(),
@@ -455,6 +470,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_propose_la_regle_du_reste(text)": {"authenticated"},
     "private.budget_reprise_du_reste()": set(),
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
+    "private.budget_ferme_les_propositions(uuid, uuid, timestamp with time zone)": set(),
+    "private.budget_part_en_bps(bigint[], integer)": set(),
+    "public.budget_reglages()": {"authenticated"},
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
     },
@@ -810,6 +828,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # Corriger et supprimer une habitude (0304).
+    "private.juge_les_lignes_d_une_habitude(uuid, uuid[], numeric[])": set(),
+    "public.corrige_une_habitude(uuid, integer, text, uuid[], numeric[])": {"authenticated"},
+    "public.supprime_une_habitude(uuid, integer)": {"authenticated"},
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},

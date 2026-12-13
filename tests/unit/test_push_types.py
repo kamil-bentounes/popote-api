@@ -275,3 +275,67 @@ def test_les_nouvelles_d_un_signalement_attendent_le_matin_sous_le_sujet_du_foye
         False,
         None,
     )
+
+
+# Le Budget : un seul interrupteur, et aucun texte ne dit un montant (spec Budget § 16).
+@pytest.mark.parametrize(
+    ("type_", "texte", "ttl_s", "une_par_jour", "condition"),
+    [
+        (
+            "budget_transfer_due",
+            "Bientôt le 1er : ton virement est prêt.",
+            12 * 3600,
+            False,
+            "budget_virement_a_faire",
+        ),
+        (
+            "budget_transfer_late",
+            "Ton virement du mois n'est pas encore arrivé. On s'y met ?",
+            12 * 3600,
+            False,
+            "budget_virement_en_retard",
+        ),
+        (
+            "budget_transfer_nudge",
+            "{prenom} te fait un petit signe : ton virement t'attend.",
+            24 * 3600,
+            True,
+            "budget_virement_non_recu",
+        ),
+        (
+            "budget_partner_transferred",
+            "{prenom} a fait son virement. À toi !",
+            12 * 3600,
+            False,
+            "budget_l_autre_a_vire",
+        ),
+    ],
+)
+def test_un_rappel_de_virement_attend_le_matin_sous_le_sujet_du_budget(
+    type_: str, texte: str, ttl_s: int, une_par_jour: bool, condition: str
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.texte, definition.chemin, definition.ttl_s) == (texte, "/budget", ttl_s)
+    assert (definition.monde, definition.sujet_des_envois, definition.urgence) == (
+        Monde.BUDGET,
+        "budget",
+        "normal",
+    )
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "differer",
+        une_par_jour,
+        condition,
+    )
+
+
+@pytest.mark.parametrize(
+    "type_",
+    [type_ for type_ in TypeDePush if type_.value.startswith("budget_")],
+    ids=lambda type_: type_.value,
+)
+def test_un_texte_du_budget_ne_nomme_que_l_autre_membre(type_: TypeDePush) -> None:
+    texte = DEFINITIONS[type_].texte
+    assert isinstance(texte, str)
+    assert parametres_du_gabarit(texte) <= {"prenom"}
+    if parametres_du_gabarit(texte):
+        assert forme_le_texte(texte, {"prenom": "Léa"}).startswith("Léa ")

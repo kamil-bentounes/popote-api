@@ -36,6 +36,11 @@ class TypeDePush(StrEnum):
     MINUTEUR_OUBLIE = "cook_timer_forgotten"
     SESSION_COMMENCE = "cook_started"
     SESSION_A_RANGER = "cook_to_store"
+    # Les virements du Budget (migration 0440).
+    BUDGET_VIREMENT_A_PREPARER = "budget_transfer_due"
+    BUDGET_VIREMENT_EN_RETARD = "budget_transfer_late"
+    BUDGET_RAPPEL_DE_L_AUTRE = "budget_transfer_nudge"
+    BUDGET_L_AUTRE_A_VIRE = "budget_partner_transferred"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -228,5 +233,58 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         aux_heures_calmes="passer",
         une_par_jour=False,
         sujet_des_envois="kitchen",
+    ),
+    # Le jour de préparation à 9 h de Paris, jusqu'à 21 h (0440).
+    TypeDePush.BUDGET_VIREMENT_A_PREPARER: DefinitionDePush(
+        type=TypeDePush.BUDGET_VIREMENT_A_PREPARER,
+        texte="Bientôt le 1er : ton virement est prêt.",
+        chemin="/budget",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_virement_a_faire",
+    ),
+    # Le 6 à 9 h de Paris, une fois par mois (0440).
+    TypeDePush.BUDGET_VIREMENT_EN_RETARD: DefinitionDePush(
+        type=TypeDePush.BUDGET_VIREMENT_EN_RETARD,
+        texte="Ton virement du mois n'est pas encore arrivé. On s'y met ?",
+        chemin="/budget",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_virement_en_retard",
+    ),
+    # « Lui rappeler » met en file pour l'autre, un rappel par jour (0440) ;
+    # `{prenom}` : celui qui l'a demandé.
+    TypeDePush.BUDGET_RAPPEL_DE_L_AUTRE: DefinitionDePush(
+        type=TypeDePush.BUDGET_RAPPEL_DE_L_AUTRE,
+        texte="{prenom} te fait un petit signe : ton virement t'attend.",
+        chemin="/budget",
+        ttl_s=24 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=True,
+        sujet_des_envois="budget",
+        condition="budget_virement_non_recu",
+    ),
+    # De 9 h à 21 h de Paris, une fois par mois (0440) ; `{prenom}` : celui qui a viré.
+    TypeDePush.BUDGET_L_AUTRE_A_VIRE: DefinitionDePush(
+        type=TypeDePush.BUDGET_L_AUTRE_A_VIRE,
+        texte="{prenom} a fait son virement. À toi !",
+        chemin="/budget",
+        ttl_s=12 * 3600,
+        urgence="normal",
+        monde=Monde.BUDGET,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="budget",
+        condition="budget_l_autre_a_vire",
     ),
 }
