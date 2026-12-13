@@ -25,8 +25,11 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _commun import reglages
+from _connexions import DSN_API, connecte
 from _fabrique import Fabrique, Personne
+from _retenu import magasin
 from _routes import routes_de_l_api
+from _suppression import en_tant_que
 from _vapid import paire_vapid
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -80,6 +83,8 @@ class Monde:
     connexion: UUID  # la banque jointe branchée de son foyer, donnée par `moi` (version 1)
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
+    magasin: UUID  # un magasin de son foyer, dont Popote a retenu les rayons
+    oubli: UUID  # un oubli que `moi` vient de faire, encore annulable
     plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
     part: UUID  # cette part, version 1
     dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
@@ -1666,6 +1671,12 @@ def _push_abonnement_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.abonnement) not in reponse.text
 
 
+def _contenus_le_meme_pour_tous(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert set(reponse.json()) == {"personal", "household", "never_other"}
+    assert str(monde.moi.id) not in reponse.text and str(monde.autre.id) not in reponse.text
+
+
 def _push_essai_en_file(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 202
     assert reponse.json() == {"state": "queued"}
@@ -1696,6 +1707,51 @@ def _preference_reglee(cle: str) -> Callable[[Monde, httpx.Response], None]:
         assert str(monde.moi.id) not in reponse.text
 
     return verifie
+
+
+def _retenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {
+        "total": 1,
+        "genres": [{"genre": "aisle_order", "scope": "household", "count": 1, "can_forget_all": True}],
+    }
+
+
+def _retenu_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre lit ce que Popote a retenu de son foyer, rien du mien.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"total": 0, "genres": []}
+
+
+def _rayons_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [item["id"] for item in reponse.json()["items"]] == [str(monde.magasin)]
+
+
+def _rayons_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [], "next_cursor": None}
+    assert str(monde.magasin) not in reponse.text
+
+
+def _oubli_fait(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert reponse.json()["count"] == 1
+
+
+def _rayons_introuvables(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "element_introuvable"
+
+
+def _oubli_annule(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _oubli_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "oubli_introuvable"
+    assert str(monde.oubli) not in reponse.text
 
 
 def _budget_coupe(reglages: list[dict[str, Any]], cle: str) -> bool:
@@ -1955,6 +2011,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/me/export/sessions",
         _sessions_exportees_chez_moi,
         _sessions_exportees_chez_un_autre_foyer,
+    ),
+    ("GET", "/api/v1/me/data-contents"): Cas(
+        lambda _: "/api/v1/me/data-contents", _contenus_le_meme_pour_tous, _contenus_le_meme_pour_tous
     ),
     ("PATCH", "/api/v1/me/passkeys/{id}"): Cas(
         lambda monde: f"/api/v1/me/passkeys/{monde.cle}",
@@ -2675,6 +2734,22 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _revoque_chez_moi,
         _revoque_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/me/remembered"): Cas(
+        lambda _: "/api/v1/me/remembered", _retenu_chez_moi, _retenu_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/remembered/{genre}"): Cas(
+        lambda _: "/api/v1/me/remembered/aisle_order", _rayons_chez_moi, _rayons_chez_un_autre_foyer
+    ),
+    ("POST", "/api/v1/me/forgettings"): Cas(
+        lambda _: "/api/v1/me/forgettings",
+        _oubli_fait,
+        _rayons_introuvables,
+        lambda monde: {"id": str(uuid4()), "genre": "aisle_order", "item_id": str(monde.magasin)},
+        avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/me/forgettings/{forgetting_id}"): Cas(
+        lambda monde: f"/api/v1/me/forgettings/{monde.oubli}", _oubli_annule, _oubli_introuvable
+    ),
     ("GET", "/api/v1/recipes"): Cas(
         lambda _: "/api/v1/recipes?filters=mine", _recettes_chez_moi, _recettes_chez_un_autre_foyer
     ),
@@ -3050,6 +3125,17 @@ def _banque_de(fabrique: Fabrique, moi: Personne) -> UUID:
     return connexion
 
 
+def _oubli_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un oubli que `moi` vient de faire : les rayons d'un second magasin de son foyer."""
+    oubli = uuid4()
+    halle = magasin(fabrique.admin, moi.foyer_id, "La halle", "Frais")
+    with connecte(DSN_API) as connexion:
+        en_tant_que(connexion, moi.id)
+        connexion.execute("select public.retenu_oublie(%s, 'aisle_order', %s, false)", (oubli, halle))
+        connexion.commit()
+    return oubli
+
+
 def _session_de_cuisine(fabrique: Fabrique, moi: Personne) -> UUID:
     """Une session de cuisine du foyer de `moi`, au menu, sans équipage."""
     session = uuid4()
@@ -3267,6 +3353,8 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
+        magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
+        oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),
         cuisine=cuisine,
         au_menu=_recette_au_menu(fabrique, moi, cuisine),
