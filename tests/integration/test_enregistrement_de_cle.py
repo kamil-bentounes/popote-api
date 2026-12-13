@@ -119,9 +119,12 @@ class Banc:
         return int(ligne[0])
 
     def vieillit_la_preuve(self, de: timedelta, session: SessionDeTest | None = None) -> None:
+        """La preuve a `de` d'âge à l'horloge de l'application, arrêtée : un banc lent ne la vieillit pas."""
+        maintenant = datetime.now(UTC)
+        self.app.state.horloge = lambda: maintenant
         self.fabrique.admin.execute(
-            "update public.login_session set reauth_at = now() - %s where id = %s",
-            (de, (session or self.session).id),
+            "update public.login_session set reauth_at = %s where id = %s",
+            (maintenant - de, (session or self.session).id),
         )
 
     def autre_personne(self) -> tuple[Personne, SessionDeTest]:
@@ -502,9 +505,11 @@ class TestEnregistrement:
         )
         assert [r.status_code for r in reponses] == [201, 201]
 
-    async def test_la_preuve_de_299_secondes_passe_a_l_enregistrement(self, banc: Banc) -> None:
+    async def test_la_preuve_de_290_secondes_passe_a_l_enregistrement(self, banc: Banc) -> None:
+        # La base rejuge la preuve à son propre `now()`, qui avance pendant la requête : la limite exacte de
+        # 300 s est prouvée en base (`test_cles_base.py`), celle de l'application par `TestOptions`.
         options = await banc.options()
-        banc.vieillit_la_preuve(timedelta(seconds=299))
+        banc.vieillit_la_preuve(timedelta(seconds=290))
         assert (await banc.enregistre(authentificateur().cree(options))).status_code == 201
 
     async def test_la_preuve_de_301_secondes_donne_403_a_l_enregistrement_et_rien_n_est_ecrit(
