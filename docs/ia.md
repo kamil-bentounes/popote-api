@@ -1104,8 +1104,21 @@ en contient.
   arrêtée reste appariée ; l'écart de B est donné avec son intervalle à 95 % (10 000 rééchantillonnages
   appariés). B est adopté si la borne basse est au-dessus de zéro, sans perdre plus de 2 points sur une tranche
   face à A, et s'il passe lui-même le verdict.
-- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
-  de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
+- **Les fichiers** : un cas d'image ou d'audio cite `fichier` (un chemin fermé sous le dossier du jeu,
+  `.jpg`, `.png`, `.webp` ou `.wav`) ; les fichiers sont lus sous `--donnees` (`evals/ia/donnees/<jeu>/` par
+  défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
+  sans être nommé ; le rapport cite l'empreinte de l'ensemble (`medias`). `etiquette` (tâche
+  `lire_etiquette`) : la photo préparée comme en ligne (`infra.photos.prepare`), puis les valeurs que
+  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`.
+  Mesures `valeurs` (la base et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la
+  photo, dans sa colonne ; une valeur tue n'est pas inventée). `dictee` (tâche `transcrire`) : le son, la
+  durée bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment,
+  quantite?}]}`. Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
+  (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
+  hésitations, nombres et unités écrits en chiffres ou en lettres).
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), plusieurs jeux
+  et candidats d'une exécution, `--etage`, le jeu privé, le dialogue et le juge, ni les seuils absolus de
+  chaque jeu
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,

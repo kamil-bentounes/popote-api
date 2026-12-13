@@ -10,6 +10,7 @@ from typing import Final, NamedTuple
 
 from popote_api.ia.evals.execution import CaseResult
 from popote_api.ia.evals.jeux import OVERALL
+from popote_api.ia.evals.sujets import Tally
 
 # Plus de 2 points perdus sur une mesure : la règle de régression du plan.
 TOLERANCE_POINTS: Final = 2.0
@@ -63,6 +64,17 @@ def rates(results: Iterable[CaseResult]) -> dict[Key, Rate]:
         )
         for key, cases in outcomes.items()
     }
+
+
+def error_rates(results: Iterable[CaseResult]) -> dict[Key, Tally]:
+    """Les erreurs sommées sur la tranche avant d'en faire un taux : celui des mots faux d'une voix."""
+    sums: defaultdict[Key, tuple[int, int]] = defaultdict(lambda: (0, 0))
+    for result in results:
+        for measure, tally in result.tallies.items():
+            for key in ((result.case.tranche, measure), (OVERALL, measure)):
+                errors, total = sums[key]
+                sums[key] = errors + tally.errors, total + tally.total
+    return {key: Tally(errors, total) for key, (errors, total) in sums.items()}
 
 
 def regressions(current: Mapping[Key, Rate], reference: Mapping[Key, float]) -> list[Regression]:

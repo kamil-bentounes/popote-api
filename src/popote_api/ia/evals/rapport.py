@@ -18,11 +18,13 @@ from popote_api.ia.evals.metriques import (
     TOLERANCE_POINTS,
     Difference,
     Key,
+    error_rates,
     paired_difference,
     percentile,
     rates,
     regressions,
 )
+from popote_api.ia.evals.sujets import Tally
 
 _BASELINE_COLUMNS: Final = ("date", "jeu", "tranche", "mesure", "taux", "rapport")
 
@@ -95,6 +97,10 @@ def compare(a: Run, b: Run, baseline: Mapping[Key, float]) -> Comparison:
     return Comparison(difference, not reasons, reasons)
 
 
+def _errors(tally: Tally) -> dict[str, Any]:
+    return {"erreurs": tally.errors, "total": tally.total, "taux": round(100 * tally.errors / tally.total, 1)}
+
+
 def _pass(prompt: int, run: Run) -> dict[str, Any]:
     slices: dict[str, dict[str, Any]] = {}
     for (tranche, measure), rate in sorted(rates(run.results).items()):
@@ -103,15 +109,21 @@ def _pass(prompt: int, run: Run) -> dict[str, Any]:
             "total": rate.total,
             "rates": list(rate.failed),
         }
+    errors: dict[str, dict[str, Any]] = {}
+    for (tranche, measure), tally in sorted(error_rates(run.results).items()):
+        errors.setdefault(tranche, {})[measure] = _errors(tally)
     latencies = [result.latency_ms for result in run.results]
     latency = {"p50": percentile(latencies, 0.5), "p95": percentile(latencies, 0.95)} if latencies else None
-    return {
+    played = {
         "prompt": prompt,
         "cas_joues": len(run.results),
         "cout_microusd": run.spent_microusd,
         "latence_ms": latency,
         "tranches": slices,
     }
+    if errors:
+        played["erreurs"] = errors
+    return played
 
 
 def build_report(

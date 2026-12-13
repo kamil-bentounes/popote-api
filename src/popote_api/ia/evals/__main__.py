@@ -1,7 +1,8 @@
 """`uv run python -m popote_api.ia.evals --jeu evals/ia/jeux/aiguillage.v1.jsonl --maillon <palier/modèle>
 --budget-usd 4` : une passe réelle, sous plafond, que `POPOTE_EVAL_REEL=1` autorise ; `--simule` rejoue la
 réponse parfaite de chaque cas, sans clé ni réseau ni coût (la CI) ; `--prompt-a 1 --prompt-b 2` compare deux
-versions du prompt sur les mêmes cas.
+versions du prompt sur les mêmes cas. Les photos et les sons d'un jeu sont lus sous `--donnees`, jamais
+dans le dépôt.
 
 Sortie : 0 accepté (ou B adopté), 1 refusé, 2 départ refusé.
 """
@@ -11,7 +12,7 @@ import asyncio
 import os
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -20,8 +21,11 @@ from typing import Final
 from popote_api.ia.adaptateurs.base import ModelClient, SimulatedModel, Step
 from popote_api.ia.assistant import build_clients, close_clients
 from popote_api.ia.config import AiSettings, ProviderTier
+from popote_api.ia.evals import audio
+from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.execution import run
-from popote_api.ia.evals.jeux import Dataset, DatasetError, load_dataset
+from popote_api.ia.evals.image import Labeling
+from popote_api.ia.evals.jeux import MEDIA_ROOT, Dataset, DatasetError, Media, load_dataset, load_media
 from popote_api.ia.evals.rapport import build_report, compare, read_baselines, verdict, write_report
 from popote_api.ia.evals.sujets import Subject, subject_for
 from popote_api.ia.llm_config import LlmConfig, ThinkingLevel, load_llm_config, model_id_of, tier_of
@@ -29,6 +33,14 @@ from popote_api.ia.llm_config import LlmConfig, ThinkingLevel, load_llm_config, 
 REAL_RUN_VARIABLE: Final = "POPOTE_EVAL_REEL"
 MICROUSD_PER_USD: Final = 1_000_000
 _ACCEPTED, _REFUSED, _NOT_STARTED = 0, 1, 2
+# Les sujets qui lisent un fichier du jeu : ils reçoivent son dossier.
+_MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Subject]]] = {
+    "etiquette": lambda media, prompt, config: Labeling(media, prompt),
+    # La configuration exige une durée maximale de toute tâche audio.
+    "dictee": lambda media, prompt, config: Dictation(
+        media, config.tasks[audio.TASK].max_audio_seconds or 0, prompt
+    ),
+}
 
 
 class StartRefusedError(Exception):
@@ -62,6 +74,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--reflexion", type=ThinkingLevel, help="celle de la tâche par défaut")
     parser.add_argument("--prompt-a", type=_prompt)
     parser.add_argument("--prompt-b", type=_prompt)
+    parser.add_argument("--donnees", type=Path, default=MEDIA_ROOT, help="les fichiers, un dossier par jeu")
     parser.add_argument("--rapports", type=Path, default=Path("evals/ia/rapports"))
     parser.add_argument("--baselines", type=Path, default=Path("evals/ia/baselines.md"))
     return parser
@@ -92,9 +105,13 @@ def _thinking(arguments: argparse.Namespace, config: LlmConfig, task: str) -> Th
     return thinking
 
 
-def _subjects(dataset: Dataset, arguments: argparse.Namespace) -> tuple[Subject, ...]:
+def _subjects(
+    dataset: Dataset, media: Media, arguments: argparse.Namespace, config: LlmConfig
+) -> tuple[Subject, ...]:
     prompts = [arguments.prompt_a, arguments.prompt_b] if arguments.prompt_a is not None else [None]
     try:
+        if (build := _MEDIA_SUBJECTS.get(dataset.name)) is not None:
+            return tuple(build(media, prompt, config) for prompt in prompts)
         return tuple(subject_for(dataset.name, prompt) for prompt in prompts)
     except FileNotFoundError as error:
         raise StartRefusedError(f"prompt absent : {Path(str(error.filename)).name}") from error
@@ -118,9 +135,10 @@ async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -
     _check_start(arguments, environ, config)
     try:
         dataset = load_dataset(arguments.jeu)
+        media = load_media(dataset, arguments.donnees / dataset.name)
     except (OSError, DatasetError) as error:
         raise StartRefusedError(str(error)) from error
-    subjects = _subjects(dataset, arguments)
+    subjects = _subjects(dataset, media, arguments, config)
     thinking = _thinking(arguments, config, subjects[0].task)
     link = arguments.maillon
     clients: Mapping[ProviderTier, ModelClient] = {}
@@ -152,22 +170,25 @@ async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -
         (comparison.adopted, comparison.reasons) if comparison is not None else verdict(runs[0], baseline)
     )
     started = datetime.now(UTC)
-    report = build_report(
-        header={
-            "date": started.isoformat(timespec="seconds"),
-            "jeu": {
-                "nom": dataset.name,
-                "version": dataset.version,
-                "empreinte": dataset.sha256,
-                "cas": len(dataset.cases),
-            },
-            "tache": subjects[0].task,
-            "maillon": link,
-            "reflexion": thinking,
-            "config": config.config_version,
-            "mode": "simule" if arguments.simule else "reel",
-            "budget_microusd": arguments.budget_usd,
+    header = {
+        "date": started.isoformat(timespec="seconds"),
+        "jeu": {
+            "nom": dataset.name,
+            "version": dataset.version,
+            "empreinte": dataset.sha256,
+            "cas": len(dataset.cases),
         },
+        "tache": subjects[0].task,
+        "maillon": link,
+        "reflexion": thinking,
+        "config": config.config_version,
+        "mode": "simule" if arguments.simule else "reel",
+        "budget_microusd": arguments.budget_usd,
+    }
+    if media.sha256 is not None:
+        header["medias"] = media.sha256
+    report = build_report(
+        header=header,
         prompts=[subject.prompt for subject in subjects],
         runs=runs,
         accepted=accepted,
