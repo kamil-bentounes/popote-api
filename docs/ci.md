@@ -71,6 +71,8 @@ autres processus. Ils restent en série tant qu'ils ne sont pas rendus sûrs en 
 
 Le soir du 12/12, `base` dure de 22 à 24 minutes sur une demande prête, dont 17 à 18 pour les tests
 d'intégration (1012 à 1082 s) : son délai passe de 25 à 40 minutes, après deux runs coupés au délai (#423, #389).
+Le 13/12, `base` dure de 25 à plus de 40 minutes (vitest 4 à 6, intégration 16 à 33, en série) et trois
+demandes saines sont coupées à 40 minutes : le délai passe à 60, le temps de rendre le job plus court.
 
 `base` ne dépend pas de `python` : un job qui en attend un autre n'entre dans la file qu'à sa fin, et la file
 dure plus que `python` (mesuré : `base` est entré dans la file 36 minutes après le reste du run).
