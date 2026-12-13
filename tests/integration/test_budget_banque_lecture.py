@@ -8,7 +8,7 @@ import pytest
 from _budget_banque import MAINTENANT, ROLES, SESSION, Scene, compte
 from psycopg.types.json import Jsonb
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compte des tables entières de la banque")]
 
 FONCTIONS = {
     "budget_reserve_une_lecture(uuid, uuid, uuid, boolean)": {"authenticated"},

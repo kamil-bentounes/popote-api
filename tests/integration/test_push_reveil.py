@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
 import signe_interne as outil
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("vide la file des pushs et ses passes")]
 
 type Connexion = psycopg.Connection[tuple[Any, ...]]
 

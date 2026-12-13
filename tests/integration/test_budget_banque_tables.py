@@ -269,30 +269,33 @@ def test_aucune_ecriture_directe_pour_un_membre_ni_pour_le_service(monde: Monde,
     ],
 )
 def test_ce_qui_ne_change_jamais_dans_une_connexion(monde: Monde, colonne: str, valeur: str) -> None:
-    connexion(monde, monde.sam)
+    c = connexion(monde, monde.sam)
     with (
         pytest.raises(errors.CheckViolation, match="connexion_figee"),
         comme(monde.admin, None) as curseur,
     ):
         curseur.execute(
-            sql.SQL("update public.budget_bank_connection set {} = " + valeur).format(  # noqa: S608
+            sql.SQL("update public.budget_bank_connection set {} = " + valeur + " where id = %s").format(  # noqa: S608
                 sql.Identifier(colonne)
-            )
+            ),
+            (c,),
         )
 
 
 def test_le_donneur_ne_passe_qu_a_nul_et_la_version_ne_saute_pas(monde: Monde) -> None:
     c = connexion(monde, monde.sam)
     with pytest.raises(errors.CheckViolation), comme(monde.admin, None) as curseur:
-        curseur.execute("update public.budget_bank_connection set granted_by = %s", (monde.lea,))
+        curseur.execute(
+            "update public.budget_bank_connection set granted_by = %s where id = %s", (monde.lea, c)
+        )
     with pytest.raises(errors.CheckViolation), comme(monde.admin, None) as curseur:
-        curseur.execute("update public.budget_bank_connection set version = 3")
+        curseur.execute("update public.budget_bank_connection set version = 3 where id = %s", (c,))
     with comme(monde.admin, None) as curseur:
         curseur.execute(
             "update public.budget_bank_connection set version = 2, granted_by = null where id = %s", (c,)
         )
         assert curseur.execute(
-            "select version, granted_by from public.budget_bank_connection"
+            "select version, granted_by from public.budget_bank_connection where id = %s", (c,)
         ).fetchone() == (2, None)
 
 
@@ -529,7 +532,9 @@ def test_le_depart_du_foyer_efface_tout_et_celui_d_un_titulaire_ses_comptes(
     compte(monde, perso, 0, usage="personal", titulaire=monde.lea, chosen=True)
     secret(monde, perso)
     fabrique.admin.execute("delete from public.user_profile where id = %s", (monde.lea,))
-    assert monde.admin.execute("select count(*) from public.budget_bank_account").fetchone() == (0,)
+    assert monde.admin.execute(
+        "select count(*) from public.budget_bank_account where connection_id = %s", (perso,)
+    ).fetchone() == (0,)
     assert monde.admin.execute(
         "select count(*) from public.budget_bank_secret where connection_id = %s", (perso,)
     ).fetchone() == (1,)
