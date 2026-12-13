@@ -16836,29 +16836,15 @@
         "type": "object"
       },
       "SettingsCards": {
-        "description": "Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés).\n\nUne carte que la route ne change pas est absente, pas nulle : le front remplace les clés reçues.",
+        "description": "Les cartes de `GET /me/settings` qu'une écriture change, et seulement elles (mêmes clés).",
         "properties": {
           "goals": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/GoalsCard"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Absente si la route ne change pas les objectifs."
+            "$ref": "#/components/schemas/GoalsCard",
+            "title": "Goals"
           },
           "household": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HouseholdCard"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Absente si la route ne change pas le foyer."
+            "$ref": "#/components/schemas/HouseholdCard",
+            "title": "Household"
           }
         },
         "title": "SettingsCards",
