@@ -81,7 +81,8 @@ async def run(
     spent = [0 for _ in subjects]
     stopped = None
     for index, case in enumerate(dataset.cases):
-        if budget is not None and sum(spent) + reserve * len(subjects) > budget:
+        calling = [subject.calls_model(case) for subject in subjects]
+        if budget is not None and sum(spent) + reserve * sum(calling) > budget:
             stopped = BUDGET_STOP
             break
         paired = []
@@ -94,7 +95,12 @@ async def run(
                 spent[position] += reserve
                 stopped = error.code
                 break
-            cost = reserve if judged.usage is None else call_cost_microusd(prices, judged.usage)
+            if not calling[position]:
+                cost = 0
+            elif judged.usage is None:
+                cost = reserve
+            else:
+                cost = call_cost_microusd(prices, judged.usage)
             spent[position] += cost
             paired.append(CaseResult(case, judged.measures, cost, round((time.monotonic() - started) * 1000)))
         if stopped is not None:

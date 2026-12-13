@@ -103,7 +103,12 @@ def _subjects(dataset: Dataset, arguments: argparse.Namespace) -> tuple[Subject,
 
 
 def _simulated(dataset: Dataset, subjects: Sequence[Subject], link: str) -> SimulatedModel:
-    steps: list[Step] = [reply(subject.ideal(case)) for case in dataset.cases for subject in subjects]
+    steps: list[Step] = [
+        reply(subject.ideal(case))
+        for case in dataset.cases
+        for subject in subjects
+        if subject.calls_model(case)
+    ]
     return SimulatedModel({link: steps})
 
 

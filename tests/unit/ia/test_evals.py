@@ -11,7 +11,7 @@ import pytest
 
 from popote_api.ia.adaptateurs.base import DailyQuotaError, Reply, SimulatedModel, Step, Usage, reply
 from popote_api.ia.evals.__main__ import main
-from popote_api.ia.evals.execution import CaseResult, Run, run
+from popote_api.ia.evals.execution import CaseResult, Run, calls, run
 from popote_api.ia.evals.jeux import Case, DatasetError, load_dataset
 from popote_api.ia.evals.metriques import Rate, paired_difference, rates, regressions
 from popote_api.ia.evals.rapport import compare, read_baselines, verdict
@@ -22,13 +22,19 @@ LINK = "gemini_payant/gemini-3.5-flash-lite"
 WITNESS = "TEMOIN-7f3a"
 
 
-def _line(index: int, tranche: str = "phrases", route: str = "naviguer", demand: str | None = None) -> str:
+def _line(
+    index: int,
+    tranche: str = "phrases",
+    route: str = "naviguer",
+    demand: str | None = None,
+    **expected: object,
+) -> str:
     return json.dumps(
         {
             "id": f"aig-{index:03d}",
             "tranche": tranche,
             "entree": {"demande": demand or f"montre-moi le budget {index}", "prenoms": ["Sam", "Léa"]},
-            "attendu": {"route": route},
+            "attendu": {"route": route, **expected},
         },
         ensure_ascii=False,
     )
@@ -40,8 +46,10 @@ def _dataset(directory: Path, lines: Sequence[str], name: str = "aiguillage.v1.j
     return path
 
 
-def _choice(route: str) -> str:
-    return json.dumps({"route": route, "confidence": 0.9, "difficulty": "directe", "data_needed": []})
+def _choice(route: str, difficulty: str = "directe", data_needed: Sequence[str] = ()) -> str:
+    return json.dumps(
+        {"route": route, "confidence": 0.9, "difficulty": difficulty, "data_needed": list(data_needed)}
+    )
 
 
 def _results(outcomes: Sequence[bool], tranche: str = "phrases") -> tuple[CaseResult, ...]:
@@ -160,6 +168,81 @@ async def test_une_sortie_invalide_compte_comme_le_tour_la_traite(tmp_path: Path
     assert [result.measures["route"] for result in passe.results] == [False, True]
     # Sans usage rendu, le coût compté est la réserve, jamais zéro.
     assert all(result.cost_microusd > 0 for result in passe.results)
+
+
+async def test_ce_que_les_regles_tranchent_ne_coute_aucun_appel(tmp_path: Path) -> None:
+    dataset = load_dataset(
+        _dataset(
+            tmp_path,
+            [_line(1, demand="ouvre le frigo"), _line(2, route="noter_repas", demand="j'ai bu un café")],
+        )
+    )
+    model = SimulatedModel({LINK: []})
+
+    (passe,) = await run(
+        dataset, (Routing(),), client=model, config=load_llm_config(), link=LINK, thinking=None, budget=1_000
+    )
+
+    assert model.sent == []
+    assert [result.measures["route"] for result in passe.results] == [True, True]
+    assert passe.spent_microusd == 0
+
+
+async def test_la_difficulte_les_donnees_et_l_ecriture_a_tort_sont_mesurees(tmp_path: Path) -> None:
+    question = "il me reste quoi comme protéines aujourd'hui"
+    dataset = load_dataset(
+        _dataset(
+            tmp_path,
+            [
+                _line(1, route="repondre", demand=question, difficulte="outils", donnees=["journee"]),
+                _line(2, route="repondre", demand=question, difficulte="outils", donnees=["journee"]),
+                _line(3, route="repondre", demand="on a fini les yaourts"),
+            ],
+        )
+    )
+    model = SimulatedModel(
+        {
+            LINK: [
+                reply(_choice("repondre", "outils", ["journee", "journee"])),
+                reply(_choice("repondre", "directe", ["frigo"])),
+                reply(_choice("noter_repas")),
+            ]
+        }
+    )
+
+    (passe,) = await run(
+        dataset, (Routing(),), client=model, config=load_llm_config(), link=LINK, thinking=None, budget=None
+    )
+
+    assert [dict(result.measures) for result in passe.results] == [
+        {"route": True, "sans_note_a_tort": True, "difficulte": True, "donnees": True},
+        {"route": True, "sans_note_a_tort": True, "difficulte": False, "donnees": False},
+        {"route": False, "sans_note_a_tort": False},
+    ]
+
+
+def test_la_difficulte_et_les_donnees_ne_s_attendent_que_de_repondre(tmp_path: Path) -> None:
+    dataset = load_dataset(_dataset(tmp_path, [_line(1, route="naviguer", difficulte="outils")]))
+
+    with pytest.raises(ValueError, match="aig-001"):
+        calls(dataset, Routing(), config=load_llm_config(), link=LINK, thinking=None)
+
+
+def test_le_simule_ne_rejoue_que_les_cas_qui_appellent_le_modele(tmp_path: Path) -> None:
+    jeu = _dataset(
+        tmp_path,
+        [
+            _line(1, demand="ouvre le frigo"),
+            _line(2, route="repondre", demand="combien j'ai mangé de protéines", difficulte="directe"),
+        ],
+    )
+    rapports = tmp_path / "rapports"
+
+    assert main(["--jeu", str(jeu), "--maillon", LINK, "--simule", "--rapports", str(rapports)], {}) == 0
+
+    (report,) = rapports.glob("*.json")
+    route = json.loads(report.read_text(encoding="utf-8"))["passes"][0]["tranches"]["ensemble"]["route"]
+    assert route == {"reussis": 2, "total": 2, "rates": []}
 
 
 # Les mesures

@@ -127,6 +127,17 @@ def routing_message(demand: str, member_names: tuple[str, ...]) -> Message:
     return Message(Role.USER, (Text(delimit(Provenance.MINE, Pseudonyms(member_names).mask(demand))),))
 
 
+def rule_route(demand: str, catalogue: Catalogue) -> Route | None:
+    """La route que des règles sans modèle tranchent : un écran nommé, un ordre d'y aller, un repas dit."""
+    if catalogue.by_keyword(demand) or catalogue.exact(demand):
+        return "naviguer"
+    if _starts_with(demand, _NAVIGATION_COMMANDS):
+        return "naviguer"
+    if _starts_with(demand, _MEAL_STATEMENTS):
+        return "noter_repas"
+    return None
+
+
 def model_routing(choice: RouteChoice | None) -> ThreadState:
     """Ce que le tour retient du choix du modèle : sous le plancher de confiance, `repondre`."""
     route = choice.route if choice is not None and choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
@@ -218,15 +229,6 @@ def build_thread_graph(
     async def household_context(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         return {"household_context": await read_context(runtime.context.person)}
 
-    def by_rules(demand: str) -> Route | None:
-        if catalogue.by_keyword(demand) or catalogue.exact(demand):
-            return "naviguer"
-        if _starts_with(demand, _NAVIGATION_COMMANDS):
-            return "naviguer"
-        if _starts_with(demand, _MEAL_STATEMENTS):
-            return "noter_repas"
-        return None
-
     async def by_model(demand: str, turn: TurnContext) -> RouteChoice | None:
         request = Request(
             graph="fil",
@@ -244,7 +246,7 @@ def build_thread_graph(
 
     async def route_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         demand = state["demand"]
-        route = by_rules(demand)
+        route = rule_route(demand, catalogue)
         if route is None:
             # Le schéma ne propose au modèle que les routes prêtes.
             return model_routing(await by_model(demand, runtime.context))

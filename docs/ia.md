@@ -659,9 +659,16 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`) doit tenir
   dans ce qui reste ; après, l'usage rendu est compté (`call_cost_microusd`), ou la réserve entière sans
   usage (sortie invalide, refus, erreur). Une erreur du fournisseur arrête la passe ; elle est alors refusée.
-- **Le sujet** (`sujets.py`) : la même consigne, le même message et la même décision que le tour. Le premier
-  est `aiguillage` (mesures `route` et, si le cas la donne, `difficulte`) ; une sortie illisible retombe sur
-  `repondre`, comme en ligne. Les autres sujets arrivent avec leurs jeux.
+- **Le sujet** (`sujets.py`) : la même consigne, le même message et la même décision que le tour, règles
+  sans modèle comprises (un cas qu'elles tranchent ne coûte rien et ne réserve rien). Le premier est
+  `aiguillage` : mesures `route`, `sans_note_a_tort` (aucune écriture proposée à tort) et, si le cas les donne,
+  `difficulte` et `donnees` (seulement pour `repondre`) ; une sortie illisible retombe sur `repondre`, comme en
+  ligne. Les autres sujets arrivent avec leurs jeux.
+- **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
+  change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
+  de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
+  de sa première demande ; une question « comment je fais » attend `naviguer` quand un écran y répond (la route
+  `aider` en fera une v2) ; un signalement de panne attend `naviguer` (l'écran « Signaler un bug »).
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
