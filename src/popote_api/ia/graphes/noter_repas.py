@@ -1,0 +1,306 @@
+"""Le graphe `noter_repas` : de la phrase au récapitulatif à valider (plan 0.5 IA, I13a et I13c).
+
+`comprendre` lit la phrase (tâche `repas_dit`) : le repas qu'elle nomme et chaque aliment avec ce que la
+personne en dit ; le modèle ne calcule rien. `rapprocher` trouve sans modèle les valeurs connues
+(`rapprochement.py`) ; `estimer` demande au modèle, en un appel, celles qui restent, marquées `estime` ;
+`composer_recap` écrit le bloc `recapitulatif` en attente, qui remplace celui qui attendait. Rien ne
+s'écrit au repas avant que la personne valide : le graphe parent s'arrête sur le bloc (`parent.py`).
+
+Le repas vient de l'écran d'accueil (`TurnContext.target`), ou de la phrase quand elle en nomme un ; jamais
+de l'horloge. Sans l'un ni l'autre, le récapitulatif demande le repas. Aucun texte de la personne n'entre
+dans un journal.
+"""
+
+from collections.abc import Mapping
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from string import Template
+from typing import Annotated, Final, Literal, Protocol, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
+
+from popote_api.domain.moment import Repas
+from popote_api.ia.adaptateurs.base import Message, Role, Text
+from popote_api.ia.blocs import MealRecap, Quantity, RecapLine, compose_recap
+from popote_api.ia.charge import Provenance, Pseudonyms, delimit
+from popote_api.ia.graphes.etat import Answer, AnswerMode, BlockRef, MealTarget, ThreadState, TurnContext
+from popote_api.ia.graphes.naviguer import WEEKDAYS, Structurer
+from popote_api.ia.graphes.parent import Branch
+from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
+from popote_api.ia.routeur import Request, Served, Unavailable, UnavailableReason
+from popote_api.ia.segments import Segment
+from popote_api.ia.trace import Mode
+from popote_api.schemas.valeurs import sans_controle
+
+GRAPH: Final = "noter_repas"
+UNDERSTAND: Final = "comprendre"
+RECONCILE: Final = "rapprocher"
+ESTIMATE: Final = "estimer"
+COMPOSE: Final = "composer_recap"
+PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
+_TENTH: Final = Decimal("0.1")
+_MODES: Final[Mapping[Mode, AnswerMode]] = {Mode.NORMAL: "normal", Mode.REDUCED: "reduced", Mode.REST: "rest"}
+_UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
+
+NOT_UNDERSTOOD: Final = "Je n'ai pas compris ce que tu as mangé. Tu peux me le redire, aliment par aliment ?"
+FOR_OTHER: Final = "Je ne note que tes repas : chacun note les siens."
+AT_LIMIT: Final = "J'ai atteint ma limite pour le moment. Réessaie un peu plus tard."
+OUTAGE: Final = "Je ne peux pas noter ça pour le moment. Réessaie dans un instant."
+
+type Label = Annotated[str, BeforeValidator(sans_controle), Field(min_length=1, max_length=80)]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class SaidQuantity(_Strict):
+    value: Annotated[float, Field(ge=0.1, le=5000)]
+    unit: Literal["g", "piece", "portion"]
+
+
+class PhraseLine(_Strict):
+    label: Label
+    quantity: SaidQuantity | None
+    kcal: Annotated[int, Field(ge=0, le=5000)] | None
+    protein_g: Annotated[float, Field(ge=0, le=500)] | None
+
+
+class Phrase(_Strict):
+    """Ce que la tâche `repas_dit` rend : ce que la phrase dit, rien de calculé."""
+
+    meal: Repas | None
+    days_ago: Annotated[int, Field(ge=0, le=6)] | None
+    for_other: bool
+    lines: Annotated[list[PhraseLine], Field(max_length=20)]
+    not_understood: Annotated[list[Annotated[str, Field(max_length=80)]], Field(max_length=5)]
+
+
+class Estimate(_Strict):
+    line: int
+    # Le modèle dit ce qu'il suppose avant de chiffrer ; l'hypothèse n'est gardée nulle part.
+    hypothesis: str
+    kcal: Annotated[int, Field(ge=0, le=5000)]
+    protein_g: Annotated[float, Field(ge=0, le=500)]
+
+
+class Estimates(_Strict):
+    estimates: Annotated[list[Estimate], Field(max_length=20)]
+
+
+class MealState(TypedDict, total=False):
+    demand: str
+    phrase: Phrase
+    target: MealTarget | None
+    lines: list[RecapLine]
+    recap: MealRecap
+    block: BlockRef
+    # Une réponse sans bloc : la phrase n'a rien donné à noter, ou aucun modèle n'a répondu.
+    reply: str
+    mode: AnswerMode
+    back_at: str | None
+
+
+class BlockWriter(Protocol):
+    async def create(self, turn: TurnContext, recap: MealRecap) -> BlockRef: ...
+
+
+def meal_target(phrase: Phrase, screen: MealTarget | None, today: date) -> MealTarget | None:
+    """Le repas que la phrase nomme, sinon celui de l'écran si la phrase ne dit pas un autre jour.
+
+    Le plat prévu n'est celui du repas que si c'est le repas de l'écran : l'écran l'a montré.
+    """
+    day = None if phrase.days_ago is None else today - timedelta(days=phrase.days_ago)
+    if phrase.meal is None:
+        return screen if screen is not None and day in (None, screen.day) else None
+    day = day or today
+    if screen is not None and (screen.day, screen.meal) == (day, phrase.meal):
+        return screen
+    return MealTarget(day=day, meal=phrase.meal, portion_id=None)
+
+
+def _said(line: PhraseLine) -> SaidLine:
+    quantity = None if line.quantity is None else Quantity(**line.quantity.model_dump())
+    protein = None if line.protein_g is None else Decimal(str(line.protein_g)).quantize(_TENTH, ROUND_HALF_UP)
+    return SaidLine(label=line.label, quantity=quantity, kcal=line.kcal, protein_g=protein)
+
+
+def _describe(number: int, line: RecapLine) -> str:
+    parts = [f"{number}. {line.label}"]
+    if line.quantity is not None:
+        parts.append(f"{line.quantity.value:g} {_UNIT_WORDS[line.quantity.unit]}")
+    if line.kcal is not None:
+        parts.append(f"{line.kcal} kcal (dit)")
+    if line.protein_g is not None:
+        parts.append(f"{line.protein_g:g} g de protéines (dit)")
+    return " ; ".join(parts)
+
+
+def _plausible(line: RecapLine, estimate: Estimate) -> bool:
+    """Ni plus de 9 kcal ni plus d'un gramme de protéines par gramme d'aliment (l'huile pure fait 9)."""
+    if line.quantity is None or line.quantity.unit != "g":
+        return True
+    grams = line.quantity.value
+    return estimate.kcal <= 9 * grams and estimate.protein_g <= grams
+
+
+def _estimated(line: RecapLine, estimate: Estimate | None) -> RecapLine:
+    """Les valeurs dites restent ; sans estimation plausible, la ligne demande les calories."""
+    if estimate is None or not _plausible(line, estimate):
+        source = None if line.source == "modele" else line.source
+        return line.model_copy(update={"mark": "a_preciser", "source": source, "question": VALUES_QUESTION})
+    kcal = line.kcal if line.kcal is not None else estimate.kcal
+    protein = line.protein_g if line.protein_g is not None else round(estimate.protein_g, 1)
+    return line.model_copy(update={"kcal": kcal, "protein_g": protein})
+
+
+def _unavailable(outcome: Unavailable) -> MealState:
+    if outcome.reason == UnavailableReason.LIMIT:
+        back_at = None if outcome.back_at is None else outcome.back_at.isoformat()
+        return {"reply": AT_LIMIT, "mode": "rest", "back_at": back_at}
+    return {"reply": OUTAGE}
+
+
+def build_meal_graph(
+    router: Structurer, finder: FoodFinder, blocks: BlockWriter
+) -> CompiledStateGraph[MealState, TurnContext, MealState, MealState]:
+    understand_prompt = Template((PROMPTS / "comprendre.v1.md").read_text(encoding="utf-8"))
+    estimate_prompt = (PROMPTS / "estimer.v1.md").read_text(encoding="utf-8")
+
+    def request(
+        turn: TurnContext, node: str, task: str, system: str, data: str, pseudonyms: Pseudonyms
+    ) -> Request:
+        return Request(
+            graph=GRAPH,
+            node=node,
+            task=task,
+            household_id=turn.household,
+            person_id=turn.person,
+            turn_id=turn.turn,
+            system=system,
+            messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),)),),
+            member_names=turn.member_names,
+        )
+
+    async def understand(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
+        turn = runtime.context
+        today = f"{WEEKDAYS[turn.today.weekday()]} {turn.today.isoformat()}"
+        system = understand_prompt.substitute(today=today)
+        pseudonyms = Pseudonyms(turn.member_names)
+        call = request(turn, UNDERSTAND, "repas_dit", system, state["demand"], pseudonyms)
+        outcome = await router.structure(call, Phrase)
+        if isinstance(outcome, Unavailable):
+            return _unavailable(outcome)
+        if not isinstance(outcome, Served):
+            return {"reply": OUTAGE}
+        phrase, mode = outcome.value.value, _MODES[outcome.mode]
+        if phrase.for_other:
+            return {"reply": FOR_OTHER, "mode": mode}
+        if not phrase.lines:
+            return {"reply": NOT_UNDERSTOOD, "mode": mode}
+        # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
+        lines = [
+            line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines
+        ]
+        return {"phrase": phrase.model_copy(update={"lines": lines}), "mode": mode}
+
+    def after_understand(state: MealState) -> str:
+        return END if "reply" in state else RECONCILE
+
+    async def reconcile_lines(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
+        turn = runtime.context
+        target = meal_target(state["phrase"], turn.target, turn.today)
+        planned = None if target is None else await finder.planned_dish(turn.person, target)
+        if target is not None and planned is None:
+            # Une part que la personne ne voit pas n'est pas le plat prévu : la cible n'en garde rien.
+            target = target.model_copy(update={"portion_id": None})
+        said = [_said(line) for line in state["phrase"].lines]
+        found = await finder.foods(turn.person, [line.label for line in said])
+        lines = [reconcile(line, food, planned) for line, food in zip(said, found, strict=True)]
+        return {"target": target, "lines": lines}
+
+    def needs_estimate(state: MealState) -> Literal["estimer", "composer_recap"]:
+        return ESTIMATE if any(line.mark == "estime" for line in state["lines"]) else COMPOSE
+
+    async def estimate(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
+        turn = runtime.context
+        lines = state["lines"]
+        unknown = [index for index, line in enumerate(lines) if line.mark == "estime"]
+        data = "\n".join(_describe(number, lines[index]) for number, index in enumerate(unknown, 1))
+        call = request(turn, ESTIMATE, "estimer", estimate_prompt, data, Pseudonyms(turn.member_names))
+        outcome = await router.structure(call, Estimates)
+        update: MealState = {}
+        by_number: dict[int, Estimate] = {}
+        if isinstance(outcome, Served):
+            update["mode"] = _MODES[outcome.mode]
+            by_number = {estimate.line: estimate for estimate in outcome.value.value.estimates}
+        estimated = list(lines)
+        for number, index in enumerate(unknown, 1):
+            estimated[index] = _estimated(lines[index], by_number.get(number))
+        return update | {"lines": estimated}
+
+    async def compose(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
+        recap = compose_recap(state["target"], state["lines"])
+        return {"recap": recap, "block": await blocks.create(runtime.context, recap)}
+
+    graph = StateGraph(MealState, context_schema=TurnContext)
+    graph.add_node(UNDERSTAND, understand)
+    graph.add_node(RECONCILE, reconcile_lines)
+    graph.add_node(ESTIMATE, estimate)
+    graph.add_node(COMPOSE, compose)
+    graph.add_edge(START, UNDERSTAND)
+    graph.add_conditional_edges(UNDERSTAND, after_understand)
+    graph.add_conditional_edges(RECONCILE, needs_estimate)
+    graph.add_edge(ESTIMATE, COMPOSE)
+    graph.add_edge(COMPOSE, END)
+    # Sans interruption ici, rien à reprendre : la validation attend dans le graphe parent.
+    return graph.compile(checkpointer=False, name=GRAPH)
+
+
+def _meal_name(target: MealTarget, today: date) -> str:
+    meal = "déjeuner" if target.meal == "lunch" else "dîner"
+    match (today - target.day).days:
+        case 0:
+            return f"ton {meal}"
+        case 1:
+            return f"ton {meal} d'hier"
+        case _:
+            return f"ton {meal} de {WEEKDAYS[target.day.weekday()]}"
+
+
+def _recap_segments(recap: MealRecap, today: date) -> list[Segment]:
+    """La réponse qui accompagne le bloc : le repas, et ce qui manque ; le bloc montre le reste."""
+    if recap.target is None:
+        rest = "." if recap.missing == 1 else ", et précise ce qui manque."
+        return [Segment(t="txt", v=f"Voici ce que j'ai compris. Dis-moi à quel repas c'était{rest}")]
+    segments = [Segment(t="txt", v="Voici "), Segment(t="gras", v=_meal_name(recap.target, today))]
+    match recap.missing:
+        case 0:
+            return [*segments, Segment(t="txt", v=" : vérifie, puis valide.")]
+        case 1:
+            return [*segments, Segment(t="txt", v=". Il me manque une précision avant de le noter.")]
+        case missing:
+            return [*segments, Segment(t="txt", v=f". Il me manque {missing} précisions avant de le noter.")]
+
+
+def meal_branch(graph: CompiledStateGraph[MealState, TurnContext, MealState, MealState]) -> Branch:
+    """Le sous-graphe `noter_repas` comme branche : sa réponse propose le bloc que le fil attend."""
+
+    async def note_meal(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        # Sans saver, rien à écrire (voir `navigation_branch`).
+        result = await graph.ainvoke({"demand": state["demand"]}, context=runtime.context, durability="exit")
+        mode, back_at = result.get("mode", "normal"), result.get("back_at")
+        if "reply" in result:
+            segments = [Segment(t="txt", v=result["reply"])]
+            return {"answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at)}
+        segments = _recap_segments(result["recap"], runtime.context.today)
+        return {
+            "answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at),
+            "pending_block": result["block"],
+        }
+
+    return note_meal

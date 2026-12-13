@@ -182,6 +182,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_sortie()": {"authenticated"},
     "public.mon_export_compte()": {"authenticated"},
     "public.mon_export_index()": {"authenticated"},
+    "public.mon_export_assistant_fils(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_faits(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_usage(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_index()": {"authenticated"},
     "private.tg_profil_avant_deplacement()": set(),
     "private.tg_profil_avant_insertion()": set(),
     "private.tg_profil_avant_suppression()": set(),
@@ -581,6 +585,23 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_limite()": {"authenticated"},
     "private.ia_etat_de_popote(uuid, timestamptz)": set(),
     "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
+    # La mémoire longue (0324, I11a) : un fait ne s'écrit que par la validation d'un bloc (`security definer`,
+    # I13b) ; l'API le corrige et le supprime avec la personne et le foyer de la session ; la revue, à
+    # personne.
+    "private.ia_fait_admis(text, uuid, text)": set(),
+    "private.ia_fait_plafond()": set(),
+    "private.ia_tient_le_membre(uuid, uuid)": set(),
+    "private.ia_objet_du_fait(text, jsonb)": set(),
+    "private.ia_enregistre_le_fait(uuid, uuid, uuid)": set(),
+    "private.ia_corrige_un_fait(uuid, uuid, uuid, integer, jsonb, text)": {"popote_api"},
+    "private.ia_supprime_un_fait(uuid, uuid, uuid)": {"popote_api"},
+    "private.ia_purge_les_faits()": set(),
+    # 0327 (I11d) : ce que la portée tient déjà, lu sous la session de la personne (`security invoker`).
+    "public.ia_lit_le_fait(text, text, uuid, text)": {"authenticated"},
+    # La validation d'un bloc (0326, I13b1) : sous la session de la personne ; la traduction des lignes, à
+    # personne (la validation, `security definer`, l'appelle en propriétaire).
+    "public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)": {"authenticated"},
+    "private.ia_lignes_du_recapitulatif(jsonb)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},

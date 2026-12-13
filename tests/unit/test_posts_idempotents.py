@@ -27,6 +27,10 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/budget/bank-authorizations/returns": "retour de banque : public ; la demande rejoue son issue",
     "/api/v1/threads/{id}/messages": "tour de l'assistant : un flux, sans corps connu d'avance ; le `turn_id`"
     " le rend idempotent en base (`ia_tour`)",
+    "/api/v1/threads/{id}/blocks/{block_id}/validations": "validation d'un bloc : ses refus sont rendus, pas"
+    " levés, pour garder ce que la base a constaté ; la version la rend idempotente (`ia_bloc.resultat`)",
+    "/api/v1/threads/{id}/blocks/{block_id}/modifications": "correction d'un bloc : à la version vue, une"
+    " seule fois ; rejouée, la version dépassée est refusée avec le bloc à jour",
 }
 # Les `PUT` publiés avant que la clé ne les couvre : le front les envoie sans clé, les y obliger casserait
 # l'appli en ligne. Liste fermée : un `PUT` neuf a sa clé.

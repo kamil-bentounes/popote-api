@@ -1,18 +1,24 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), et un tour de l'assistant (I9b). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b) et les faits que
+l'assistant retient (I11d). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
+from collections.abc import Mapping
 from datetime import date, datetime
-from typing import Annotated, Any, Final, Literal
+from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from popote_api.domain.moment import Repas
+from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Montant
+from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
+from popote_api.ia.faits import Category, Scope, Value
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.repas import MealEntryNoted
 
 LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrogen`)."
 
@@ -157,14 +163,51 @@ class ThreadMessage(Sortie):
     block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
 
 
-class PendingBlock(Sortie):
+BlockState = Literal["pending", "validated", "abandoned", "expired"]
+_BLOCK_STATES: Final[Mapping[str, BlockState]] = {
+    "attente": "pending",
+    "valide": "validated",
+    "abandonne": "abandoned",
+    "expire": "expired",
+}
+RecomposeReason = Literal[
+    "moment_change",
+    "repas_change",
+    "part_plus_disponible",
+    "aucun_plat_prevu",
+    "part_non_eligible",
+    "repas_deja_note",
+]
+
+
+class Block(Sortie):
     id: UUID
     version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
     kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
     day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
     expires_at: datetime
+    state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
     can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
+    recompose_reason: RecomposeReason | None = Field(
+        description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
+        "bloc ne se valide pas d'ici là. `null` sinon."
+    )
     content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> Self:
+        """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`)."""
+        return cls(
+            id=row["id"],
+            version=row["version"],
+            kind=row["genre"],
+            day=row["jour_bloc"],
+            expires_at=row["expire_a"],
+            state=_BLOCK_STATES[row["etat"]],
+            can_validate=row["valide_possible"],
+            recompose_reason=row["a_recomposer"],
+            content=row["charge"],
+        )
 
 
 TurnState = Literal["running", "finished", "interrupted"]
@@ -180,8 +223,58 @@ class Thread(Sortie):
     messages: list[ThreadMessage] = Field(
         description="Ceux du dernier tour complet : un tour en cours ou coupé n'y paraît pas."
     )
-    pending_block: PendingBlock | None
+    pending_block: Block | None
+    last_block: Block | None = Field(
+        description="Le dernier bloc du fil, quel que soit son état : validé, il reste lisible même si la "
+        "réponse qui le conclut n'est pas venue."
+    )
     last_turn: LastTurn | None = Field(description="`null` tant qu'aucun tour n'a commencé.")
+
+
+class BlockValidation(Entree):
+    version: int = Field(ge=1, le=2**31 - 1, description="La version que la personne a vue.")
+    action: Literal["valider", "abandonner"]
+
+
+class BlockValidated(Sortie):
+    block: Block
+    meal_entry: MealEntryNoted | None = Field(
+        description="Ce qu'un récapitulatif validé a noté, tel que `POST /me/meal-entries` le rend ; `null` "
+        "pour un bloc abandonné ou d'un autre genre. Rejoué à l'identique pour la même validation."
+    )
+
+
+class LineQuantity(Entree):
+    value: float = Field(gt=0, le=MAX_QUANTITY, allow_inf_nan=False)
+    unit: Unit
+
+
+class LineCorrection(Entree):
+    id: UUID = Field(description="La ligne du récapitulatif, telle que le bloc la donne.")
+    remove: bool = Field(default=False, description="Retire la ligne ; les autres champs sont alors ignorés.")
+    quantity: LineQuantity | None = None
+    kcal: int | None = Field(default=None, ge=0, le=MAX_KCAL)
+    protein_g: float | None = Field(default=None, ge=0, le=MAX_PROTEIN_G, allow_inf_nan=False)
+
+
+class BlockModification(Entree):
+    version: int = Field(ge=1, le=2**31 - 1, description="La version que la personne a vue.")
+    meal: Repas | None = Field(
+        default=None, description="Le repas du récapitulatif, quand il le demande ou qu'il faut le changer."
+    )
+    lines: list[LineCorrection] = Field(max_length=MAX_LINES, description="Une correction par ligne au plus.")
+
+    @model_validator(mode="after")
+    def _one_correction_per_line(self) -> "BlockModification":
+        if len({line.id for line in self.lines}) != len(self.lines):
+            raise ValueError("une ligne ne se corrige qu'une fois par modification")
+        return self
+
+
+class ProblemeDuBloc(ProblemDetails, Sortie):
+    """Un conflit sur un bloc rend le bloc tel qu'il est : l'écran le réaffiche sans relire le fil."""
+
+    block: Block | None = Field(None, description="Absent pour `bloc_introuvable`.")
 
 
 MAX_MESSAGE_LENGTH: Final = 2000
@@ -233,3 +326,46 @@ class TurnReply(Sortie):
         "`back_at`. Jamais une erreur."
     )
     back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")
+
+
+class Fact(Sortie):
+    id: UUID
+    version: int = Field(description='À rendre dans `If-Match: "v<version>"` pour corriger le fait.')
+    scope: Scope = Field(description="`moi` : la personne seule ; `foyer` : tout le foyer.")
+    category: Category
+    food_id: UUID | None = Field(description="L'aliment de référence d'un goût ; `null` sinon.")
+    value: Value | None = Field(
+        description="La valeur d'une habitude, du matériel ou du rythme ; `null` pour un goût."
+    )
+    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).")
+    review_at: datetime = Field(
+        description="L'écran demande alors « Toujours vrai ? » ; sans réponse 30 jours plus tard, le fait "
+        "s'efface. Le confirmer, c'est le corriger sans rien changer."
+    )
+
+
+class Facts(Sortie):
+    facts: list[Fact] = Field(
+        description="Les faits `moi` de la personne, puis ceux du foyer, 60 au plus de chaque ; les plus "
+        "récents d'abord."
+    )
+
+
+class FactChange(Entree):
+    """Le corps d'un `PATCH` (RFC 7396) : la portée et l'objet se changent, ni la catégorie ni un retrait."""
+
+    scope: Scope | None = None
+    food_id: UUID | None = Field(None, description="Un aliment de référence, pour un goût.")
+    value: Value | None = Field(None, description="Une valeur de la catégorie du fait, pour les autres.")
+
+    @model_validator(mode="after")
+    def _nothing_is_removed(self) -> Self:
+        if any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValeurRefusee("Un fait ne perd ni sa portée ni son objet : supprime-le plutôt.")
+        return self
+
+
+class ProblemeDuFait(ProblemDetails, Sortie):
+    """Le `412` d'un fait : il est dans `current`, à sa version courante."""
+
+    current: Fact | None = Field(None, description="Le fait à jour.")

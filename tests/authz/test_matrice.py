@@ -82,6 +82,8 @@ class Monde:
     version_du_plan: int
     abonnement: UUID  # un abonnement push de `moi`, sur la session `a_viser`
     fil: UUID  # un fil de l'assistant de `moi`
+    bloc: UUID  # le récapitulatif qui attend sa validation dans ce fil (version 1)
+    fait: UUID  # un fait `moi` de `moi` que l'assistant retient : le four (version 1)
     plat: UUID  # un plat au frigo du foyer de `moi`, d'une part
     part: UUID  # cette part, version 1
     dejeuner: date  # un déjeuner « Autre chose » de `moi`, dans trois jours, sans part
@@ -1426,6 +1428,47 @@ def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fil) not in reponse.text
 
 
+def _faits_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [fait["id"] for fait in reponse.json()["facts"]] == [str(monde.fait)]
+
+
+def _faits_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["facts"] == []
+
+
+def _fait_corrige(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["value"]) == (str(monde.fait), "micro_ondes")
+
+
+def _fait_oublie(_: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "fait_introuvable"
+    assert str(monde.fait) not in reponse.text
+
+
+def _bloc_valide(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["block"]["id"], reponse.json()["block"]["state"]) == (str(monde.bloc), "validated")
+
+
+def _bloc_corrige(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["version"]) == (str(monde.bloc), 2)
+
+
+def _bloc_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "bloc_introuvable"
+    assert str(monde.bloc) not in reponse.text
+
+
 def _limite_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # Chaque foyer lit la limite de son assistant : rien de l'autre n'y entre.
     assert reponse.status_code == 200
@@ -2104,6 +2147,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
     ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
+    ("GET", "/api/v1/assistant/faits"): Cas(
+        lambda _: "/api/v1/assistant/faits", _faits_chez_moi, _faits_chez_un_autre_foyer
+    ),
+    ("PATCH", "/api/v1/assistant/faits/{id}"): Cas(
+        lambda monde: f"/api/v1/assistant/faits/{monde.fait}",
+        _fait_corrige,
+        _fait_introuvable,
+        lambda _: {"value": "micro_ondes"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
+        lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
+    ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
     ),
@@ -2119,6 +2176,18 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _assistant_indisponible,
         _assistant_indisponible,
         lambda _: {"turn_id": str(uuid4()), "text": "J'ai mangé une pomme", "screen": "/"},
+    ),
+    ("POST", "/api/v1/threads/{id}/blocks/{block_id}/validations"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}/blocks/{monde.bloc}/validations",
+        _bloc_valide,
+        _bloc_introuvable,
+        lambda _: {"version": 1, "action": "valider"},
+    ),
+    ("POST", "/api/v1/threads/{id}/blocks/{block_id}/modifications"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}/blocks/{monde.bloc}/modifications",
+        _bloc_corrige,
+        _bloc_introuvable,
+        lambda _: {"version": 1, "meal": "dinner", "lines": []},
     ),
     ("GET", "/api/v1/recipes"): Cas(
         lambda _: "/api/v1/recipes?filters=mine", _recettes_chez_moi, _recettes_chez_un_autre_foyer
@@ -2467,8 +2536,14 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         (moi.id, a_viser, adresse, hashlib.sha256(adresse.encode()).digest(), "B" * 87, "C" * 22),
     ).fetchone()
     assert abonnement is not None
-    fil = fabrique.admin.execute("select private.ia_cree_le_fil(%s, %s)", (moi.foyer_id, moi.id)).fetchone()
-    assert fil is not None
+    fil, bloc = fabrique.fil_et_son_bloc(moi)
+    fait = fabrique.admin.execute(
+        "insert into public.ia_fait (household_id, person_id, portee, categorie, valeur, revoir_le, cree_le,"
+        " modifie_le) values (%s, %s, 'moi', 'materiel', 'four', now() + interval '6 months', now(), now())"
+        " returning id",
+        (moi.foyer_id, moi.id),
+    ).fetchone()
+    assert fait is not None
     cuisine = _session_de_cuisine(fabrique, moi)
     perso, suggestion = _perso_de(fabrique, moi)
     aliment_du_foyer = fabrique.admin.execute(
@@ -2573,7 +2648,9 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         connexion=_banque_de(fabrique, moi),
         version_du_plan=version,
         abonnement=abonnement[0],
-        fil=fil[0],
+        fil=fil,
+        bloc=bloc,
+        fait=fait[0],
         recette=fabrique.recette(moi.foyer_id),
         cuisine=cuisine,
         calcul=_calcul_echoue_de(fabrique, cuisine),
