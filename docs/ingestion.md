@@ -232,3 +232,13 @@ Le déterministe couvre 96 % des verbes. Le reste — étapes sans verbe reconnu
 dépendances non séquentielles, quantités par compte — est le domaine du
 raffinement LLM (D20-D22), qui n'intervient **que là où le déterministe a rendu
 `null`**.
+
+## La même lecture côté API
+
+Une recette lue par l'API (texte collé, lien, dictée) passe ses étapes par
+`domain/recipes/step_reading.py`, port de `analyserEtape` sur les mêmes
+référentiels (`default_duration`, `verbe_alias`, `non_action_pattern`). Le jeu
+`tests/fixtures/generees/etapes.json` (régénéré par `etapes.mts` depuis
+`worker/src/etape.ts`) garde les deux lectures d'accord ; les écarts voulus
+sont écrits en tête du module. Toucher à l'une, c'est régénérer le jeu et
+corriger l'autre.
