@@ -21,7 +21,10 @@ from test_quitter_le_foyer_sql import a_un_profil, evenements, idempotence, lign
 
 from popote_api.infra.db import Base
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("lit l'état de ses mails, qu'une passe parallèle enverrait"),
+]
 
 Ligne = tuple[object, ...]
 

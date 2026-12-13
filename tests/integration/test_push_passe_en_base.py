@@ -20,7 +20,7 @@ from popote_api.infra.db import Base
 from popote_api.infra.push_file import FilePush
 from popote_api.push.passe import Bilan, Expediteur, vide_la_file
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("vide la file des pushs de toute la base")]
 
 type Reponse = Callable[[httpx.Request], Awaitable[httpx.Response]]
 
