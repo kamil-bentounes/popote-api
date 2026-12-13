@@ -129,6 +129,9 @@ describe('RGPD', () => {
       // Les fils de l'assistant (0317) : la section `assistant_fils` de `GET /me/export`, servie par l'API, les
       // exportera avec leurs tours et leurs blocs (plan 0.5 IA, I11b).
       .filter(t => t !== 'ia_fil')
+      // Les faits de l'assistant (0324) : la section `assistant_faits` de `GET /me/export`, servie par l'API, exporte
+      // ceux de la personne (plan 0.5 IA, I11b) ; ceux du foyer sont des données du foyer, que cet export ne porte pas.
+      .filter(t => t !== 'ia_fait')
       // Les « Jeté » réglés (0239) : des dates et un compte, pour l'annulation de 30 s ; ce qu'ils disent (la part
       // jetée, puis rendue, quand et par qui) est déjà dans `portion_events` (`jetee`, puis `remise`).
       .filter(t => t !== 'chore_resolution')
