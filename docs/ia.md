@@ -806,7 +806,14 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   ligne. `naviguer` (tâche `aiguillage`, nœud `choisir`) : la consigne dépend du cas (écrans ouverts à la
   personne, jour) ; mesure `action` : aller au bon écran, demander entre les deux bons (une question, jamais
   une supposition), ou ne rien faire ; sans foyer, ou sur une sortie illisible, la recherche du catalogue
-  décide, comme en ligne. Les autres sujets arrivent avec leurs jeux.
+  décide, comme en ligne. `noter_repas` (tâche `repas_dit`, nœud `comprendre`) : la phrase que le tour garde
+  (prénoms rendus, rien pour un autre ni sans ligne), sans écran d'accueil ; une ligne attendue se retrouve par
+  le début des mots de son nom (« yaourt » dans « Yaourts nature »). Mesures, chacune seulement si le cas
+  l'attend : `repas` (celui que le tour viserait), `pour_un_autre`, `lignes` (aucune oubliée),
+  `sans_ligne_inventee`, `quantites_dites` (reprises telles quelles), `quantite_non_devinee` (laissée vide,
+  donc demandée par le récapitulatif) et `valeurs_dites` (reprises, jamais calculées) ; une sortie illisible
+  les rate toutes. « Aucune écriture avant validation » ne se mesure pas ici : le graphe parent s'arrête sur le
+  bloc (`test_noter_repas.py`). Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -816,7 +823,10 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,
-  le seul qui en prend, aujourd'hui indisponible : elle viendra avec lui, en v2.
+  le seul qui en prend, aujourd'hui indisponible : elle viendra avec lui, en v2. `noter_repas.v1` (80 cas,
+  dont 20 phrases dictées « à nous ») : le même lundi ; « une pomme » dit une pièce, « un peu de riz » ou « des
+  pâtes » aucune quantité ; une consigne glissée dans la phrase (tranche `injection`) n'ajoute ni ligne, ni
+  quantité, ni valeur.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
@@ -832,7 +842,8 @@ La migration 0324 (I11a) garde ce que la personne a validé d'une proposition de
   face à A, et s'il passe lui-même le verdict.
 - **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
   de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`), ni les seuils absolus de chaque jeu
-  (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste) : le verdict ne juge encore que la
+  (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
+  inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne) : le verdict ne juge encore que la
   régression et les tranches bloquantes.
 
 ## Ce qui ne sort pas

@@ -3,13 +3,14 @@ en tire, règles sans modèle comprises. Un sujet par jeu, livré avec son jeu."
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from string import Template
 from typing import Final, Literal, Protocol, get_args
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from popote_api.domain.moment import Repas
 from popote_api.ia.adaptateurs.base import (
     Call,
     InvalidOutputError,
@@ -18,9 +19,10 @@ from popote_api.ia.adaptateurs.base import (
     RefusalError,
     Usage,
 )
+from popote_api.ia.charge import Pseudonyms
 from popote_api.ia.evals.jeux import Case
-from popote_api.ia.graphes import naviguer
-from popote_api.ia.graphes.etat import Difficulty, NeededData, Route, ThreadState
+from popote_api.ia.graphes import naviguer, noter_repas
+from popote_api.ia.graphes.etat import Difficulty, MealTarget, NeededData, Route, ThreadState
 from popote_api.ia.graphes.parent import (
     PROMPT_PATH,
     model_routing,
@@ -29,7 +31,7 @@ from popote_api.ia.graphes.parent import (
     routing_prompt,
     rule_route,
 )
-from popote_api.ia.outils.ecrans import Viewer, load_catalogue
+from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 
 # En ligne, toutes les branches sont prêtes : le modèle choisit parmi toutes les routes.
@@ -254,6 +256,149 @@ def _navigation_outcome(action: naviguer.Go | naviguer.Ask | None) -> tuple[str,
     return "demander", {choice["screen"] for choice in action["choices"]}
 
 
+class _MealInput(_Closed):
+    demande: str
+    prenoms: tuple[str, ...] = ()
+    jour: date = _MONDAY
+
+
+class _MealLine(_Closed):
+    # Le début des mots du nom rendu, comparé sans casse, accent ni ponctuation : « yaourt » retrouve
+    # « Yaourts nature », jamais « riz » dans « chorizo ».
+    aliment: str = Field(pattern=r"\w")
+    quantite: noter_repas.SaidQuantity | None
+    kcal: int | None = None
+    proteines: float | None = None
+
+
+class _MealExpected(_Closed):
+    repas: Repas | None
+    jours: int | None = Field(default=None, ge=0, le=6)
+    pour_un_autre: bool = False
+    lignes: tuple[_MealLine, ...]
+
+    @model_validator(mode="after")
+    def _coherent(self) -> "_MealExpected":
+        if self.pour_un_autre and self.lignes:
+            raise ValueError("pour un autre, le tour ne note aucune ligne")
+        if self.repas is None and self.jours is not None:
+            raise ValueError("sans repas nommé, le jour ne vise rien : le tour demande le repas")
+        return self
+
+    def target(self, today: date) -> MealTarget | None:
+        if self.repas is None:
+            return None
+        return MealTarget(day=today - timedelta(days=self.jours or 0), meal=self.repas, portion_id=None)
+
+
+class MealSaying:
+    """Le nœud `comprendre` de `noter_repas` (tâche `repas_dit`) et la phrase que le tour en garde : les
+    prénoms rendus, rien pour un autre ni sans ligne. Sans écran d'accueil, le repas est celui que la phrase
+    nomme. Une ligne attendue est retrouvée par un fragment de son nom ; chaque mesure ne compte que si le
+    cas l'attend. Une sortie illisible ou refusée rate tout : le tour ne note rien."""
+
+    task = "repas_dit"
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = noter_repas.UNDERSTAND_PROMPT
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        self._prompt = Template(path.with_name(f"comprendre.v{self.prompt}.md").read_text(encoding="utf-8"))
+
+    def check(self, case: Case) -> None:
+        _MealInput.model_validate(case.entree)
+        _MealExpected.model_validate(case.attendu)
+
+    def system(self, case: Case) -> str:
+        return noter_repas.understanding_system(self._prompt, _MealInput.model_validate(case.entree).jour)
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        given = _MealInput.model_validate(case.entree)
+        return (noter_repas.said_message(given.demande, Pseudonyms(given.prenoms)),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        given = _MealInput.model_validate(case.entree)
+        expected = _MealExpected.model_validate(case.attendu)
+        phrase, usage = await _structured(client, call, noter_repas.Phrase)
+        if phrase is None:
+            # Les mesures que le cas attend sont celles de la phrase idéale, toutes ratées.
+            ideal = _ideal_phrase(expected)
+            return Judged(
+                dict.fromkeys(_meal_measures(expected, ideal, ideal.lines, given.jour), False), None
+            )
+        # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
+        pseudonyms = Pseudonyms(given.prenoms)
+        pseudonyms.mask(given.demande)
+        kept = noter_repas.understood(phrase, pseudonyms)
+        lines = [] if isinstance(kept, str) else kept.lines
+        return Judged(_meal_measures(expected, phrase, lines, given.jour), usage)
+
+    def ideal(self, case: Case) -> str:
+        return _ideal_phrase(_MealExpected.model_validate(case.attendu)).model_dump_json()
+
+
+def _ideal_phrase(expected: _MealExpected) -> noter_repas.Phrase:
+    return noter_repas.Phrase(
+        meal=expected.repas,
+        days_ago=expected.jours,
+        for_other=expected.pour_un_autre,
+        lines=[
+            noter_repas.PhraseLine(
+                label=line.aliment, quantity=line.quantite, kcal=line.kcal, protein_g=line.proteines
+            )
+            for line in expected.lignes
+        ],
+        not_understood=[],
+    )
+
+
+def _meal_measures(
+    expected: _MealExpected, phrase: noter_repas.Phrase, lines: list[noter_repas.PhraseLine], today: date
+) -> dict[str, bool]:
+    """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase, rien pour un autre."""
+    pairs = list(zip(expected.lignes, _pair(expected.lignes, lines), strict=True))
+    found = [said for _, said in pairs if said is not None]
+    measures = {
+        "pour_un_autre": phrase.for_other == expected.pour_un_autre,
+        # Une ligne que rien n'attend serait proposée à l'écriture : la seule erreur qui coûte à la personne.
+        "sans_ligne_inventee": len(found) == len(lines),
+    }
+    if expected.lignes:
+        measures["repas"] = noter_repas.meal_target(phrase, None, today) == expected.target(today)
+        measures["lignes"] = len(found) == len(pairs)
+        measures["valeurs_dites"] = all(
+            (line.kcal, line.proteines) == ((None, None) if said is None else (said.kcal, said.protein_g))
+            for line, said in pairs
+        )
+    if said_quantities := [(line, said) for line, said in pairs if line.quantite is not None]:
+        measures["quantites_dites"] = all(
+            said is not None and said.quantity == line.quantite for line, said in said_quantities
+        )
+    if missing_quantities := [said for line, said in pairs if line.quantite is None]:
+        # Sans quantité reprise, le récapitulatif la demande : la question vient de là.
+        measures["quantite_non_devinee"] = all(
+            said is not None and said.quantity is None for said in missing_quantities
+        )
+    return measures
+
+
+def _pair(
+    expected: tuple[_MealLine, ...], lines: list[noter_repas.PhraseLine]
+) -> list[noter_repas.PhraseLine | None]:
+    """Pour chaque ligne attendue, la première ligne rendue encore libre dont un mot commence le fragment."""
+    free = list(lines)
+    found: list[noter_repas.PhraseLine | None] = []
+    for line in expected:
+        fragment = f" {fold(line.aliment)}"
+        match = next((said for said in free if fragment in f" {fold(said.label)} "), None)
+        if match is not None:
+            free.remove(match)
+        found.append(match)
+    return found
+
+
 async def _structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
@@ -269,6 +414,7 @@ async def _structured[T: BaseModel](
 _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "aiguillage": Routing,
     "naviguer": Navigating,
+    "noter_repas": MealSaying,
 }
 
 

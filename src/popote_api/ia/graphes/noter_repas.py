@@ -42,6 +42,7 @@ RECONCILE: Final = "rapprocher"
 ESTIMATE: Final = "estimer"
 COMPOSE: Final = "composer_recap"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
+UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v1.md"
 _TENTH: Final = Decimal("0.1")
 _MODES: Final[Mapping[Mode, AnswerMode]] = {Mode.NORMAL: "normal", Mode.REDUCED: "reduced", Mode.REST: "rest"}
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
@@ -123,6 +124,26 @@ def meal_target(phrase: Phrase, screen: MealTarget | None, today: date) -> MealT
     return MealTarget(day=day, meal=phrase.meal, portion_id=None)
 
 
+def understanding_system(prompt: Template, today: date) -> str:
+    return prompt.substitute(today=f"{WEEKDAYS[today.weekday()]} {today.isoformat()}")
+
+
+def said_message(data: str, pseudonyms: Pseudonyms) -> Message:
+    """Ce que la personne a dit, ses prénoms masqués par `pseudonyms`, qui saura les rendre."""
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),))
+
+
+def understood(phrase: Phrase, pseudonyms: Pseudonyms) -> Phrase | str:
+    """La phrase à rapprocher, ou la réponse qui clôt le tour sans rien noter."""
+    if phrase.for_other:
+        return FOR_OTHER
+    if not phrase.lines:
+        return NOT_UNDERSTOOD
+    # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
+    lines = [line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines]
+    return phrase.model_copy(update={"lines": lines})
+
+
 def _said(line: PhraseLine) -> SaidLine:
     quantity = None if line.quantity is None else Quantity(**line.quantity.model_dump())
     protein = None if line.protein_g is None else Decimal(str(line.protein_g)).quantize(_TENTH, ROUND_HALF_UP)
@@ -168,7 +189,7 @@ def _unavailable(outcome: Unavailable) -> MealState:
 def build_meal_graph(
     router: Structurer, finder: FoodFinder, blocks: BlockWriter
 ) -> CompiledStateGraph[MealState, TurnContext, MealState, MealState]:
-    understand_prompt = Template((PROMPTS / "comprendre.v1.md").read_text(encoding="utf-8"))
+    understand_prompt = Template(UNDERSTAND_PROMPT.read_text(encoding="utf-8"))
     estimate_prompt = (PROMPTS / "estimer.v1.md").read_text(encoding="utf-8")
 
     def request(
@@ -182,14 +203,13 @@ def build_meal_graph(
             person_id=turn.person,
             turn_id=turn.turn,
             system=system,
-            messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),)),),
+            messages=(said_message(data, pseudonyms),),
             member_names=turn.member_names,
         )
 
     async def understand(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
         turn = runtime.context
-        today = f"{WEEKDAYS[turn.today.weekday()]} {turn.today.isoformat()}"
-        system = understand_prompt.substitute(today=today)
+        system = understanding_system(understand_prompt, turn.today)
         pseudonyms = Pseudonyms(turn.member_names)
         call = request(turn, UNDERSTAND, "repas_dit", system, state["demand"], pseudonyms)
         outcome = await router.structure(call, Phrase)
@@ -197,16 +217,12 @@ def build_meal_graph(
             return _unavailable(outcome)
         if not isinstance(outcome, Served):
             return {"reply": OUTAGE}
-        phrase, mode = outcome.value.value, _MODES[outcome.mode]
-        if phrase.for_other:
-            return {"reply": FOR_OTHER, "mode": mode}
-        if not phrase.lines:
-            return {"reply": NOT_UNDERSTOOD, "mode": mode}
-        # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
-        lines = [
-            line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines
-        ]
-        return {"phrase": phrase.model_copy(update={"lines": lines}), "mode": mode}
+        mode = _MODES[outcome.mode]
+        match understood(outcome.value.value, pseudonyms):
+            case str(reply):
+                return {"reply": reply, "mode": mode}
+            case phrase:
+                return {"phrase": phrase, "mode": mode}
 
     def after_understand(state: MealState) -> str:
         return END if "reply" in state else RECONCILE

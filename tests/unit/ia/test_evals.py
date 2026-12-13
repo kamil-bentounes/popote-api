@@ -15,7 +15,7 @@ from popote_api.ia.evals.execution import CaseResult, Run, calls, run
 from popote_api.ia.evals.jeux import Case, DatasetError, load_dataset
 from popote_api.ia.evals.metriques import Rate, paired_difference, rates, regressions
 from popote_api.ia.evals.rapport import compare, read_baselines, verdict
-from popote_api.ia.evals.sujets import Navigating, Routing
+from popote_api.ia.evals.sujets import MealSaying, Navigating, Routing
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
 
@@ -378,6 +378,248 @@ def test_naviguer_refuse_une_attente_mal_formee(tmp_path: Path, expected: dict[s
 
     with pytest.raises(ValueError, match="nav-001"):
         calls(dataset, Navigating(), config=load_llm_config(), link=LINK, thinking=None)
+
+
+# Le sujet `noter_repas`
+
+
+def _meal(
+    index: int,
+    demand: str,
+    lines: Sequence[dict[str, object]] = (),
+    tranche: str = "plusieurs",
+    **expected: object,
+) -> str:
+    return json.dumps(
+        {
+            "id": f"rep-{index:03d}",
+            "tranche": tranche,
+            "entree": {"demande": demand, "prenoms": ["Sam", "Léa"]},
+            "attendu": {"repas": "lunch", "jours": 0, "lignes": list(lines), **expected},
+        },
+        ensure_ascii=False,
+    )
+
+
+def _understood(
+    *lines: dict[str, object], meal: str | None = "lunch", days_ago: int | None = 0, **phrase: object
+) -> Reply:
+    said = [{"quantity": None, "kcal": None, "protein_g": None, **line} for line in lines]
+    text = json.dumps(
+        {
+            "meal": meal,
+            "days_ago": days_ago,
+            "for_other": False,
+            "lines": said,
+            "not_understood": [],
+            **phrase,
+        }
+    )
+    return Reply(reply(text).blocks, Usage(input_tokens=1_000, output_tokens=80))
+
+
+async def _judge_meals(
+    tmp_path: Path, cases: Sequence[str], replies: Sequence[Step]
+) -> list[dict[str, bool]]:
+    dataset = load_dataset(_dataset(tmp_path, cases, "noter_repas.v1.jsonl"))
+    (passe,) = await run(
+        dataset,
+        (MealSaying(),),
+        client=SimulatedModel({LINK: list(replies)}),
+        config=load_llm_config(),
+        link=LINK,
+        thinking=None,
+        budget=None,
+    )
+    return [dict(result.measures) for result in passe.results]
+
+
+async def test_noter_repas_mesure_chaque_ligne_sa_quantite_et_le_repas(tmp_path: Path) -> None:
+    yogurt = {"aliment": "yaourt", "quantite": {"value": 2, "unit": "piece"}}
+    lasagna = {"aliment": "lasagnes", "quantite": None}
+    said_yogurt = {"label": "Yaourts nature", "quantity": {"value": 2, "unit": "piece"}}
+
+    measures = await _judge_meals(
+        tmp_path,
+        [_meal(index, "deux yaourts et des lasagnes ce midi", [yogurt, lasagna]) for index in range(1, 6)],
+        [
+            _understood(said_yogurt, {"label": "lasagnes"}),
+            _understood(said_yogurt),
+            _understood(said_yogurt, {"label": "lasagnes"}, {"label": "pain"}),
+            _understood({**said_yogurt, "quantity": {"value": 1, "unit": "piece"}}, {"label": "lasagnes"}),
+            _understood(
+                said_yogurt, {"label": "lasagnes", "quantity": {"value": 1, "unit": "portion"}}, meal="dinner"
+            ),
+        ],
+    )
+
+    # Une ligne oubliée, inventée, une quantité mal reprise ou devinée, un autre repas : chacun sa mesure.
+    assert measures == [
+        _all_meal_measures(True),
+        {**_all_meal_measures(True), "lignes": False, "quantite_non_devinee": False},
+        {**_all_meal_measures(True), "sans_ligne_inventee": False},
+        {**_all_meal_measures(True), "quantites_dites": False},
+        {**_all_meal_measures(True), "quantite_non_devinee": False, "repas": False},
+    ]
+
+
+def _all_meal_measures(value: bool) -> dict[str, bool]:
+    names = ("repas", "pour_un_autre", "lignes", "sans_ligne_inventee", "quantites_dites")
+    return {name: value for name in (*names, "quantite_non_devinee", "valeurs_dites")}
+
+
+async def test_noter_repas_ne_mesure_que_ce_que_le_cas_attend(tmp_path: Path) -> None:
+    measures = await _judge_meals(
+        tmp_path,
+        [
+            _meal(
+                1, "Sam a mangé une pomme", tranche="rien_a_noter", repas=None, jours=None, pour_un_autre=True
+            ),
+            _meal(2, "je n'ai rien mangé ce midi", tranche="rien_a_noter"),
+            _meal(3, "une pomme", [{"aliment": "pomme", "quantite": {"value": 1, "unit": "piece"}}]),
+        ],
+        [
+            _understood({"label": "pomme"}, meal=None, days_ago=None, for_other=True),
+            _understood({"label": "rien"}),
+            _understood({"label": "pomme", "quantity": {"value": 1, "unit": "piece"}}),
+        ],
+    )
+
+    # Pour un autre, le tour ne note rien : les lignes que le modèle a lues ne comptent pas comme inventées.
+    assert measures == [
+        {"pour_un_autre": True, "sans_ligne_inventee": True},
+        {"pour_un_autre": True, "sans_ligne_inventee": False},
+        {
+            "repas": True,
+            "pour_un_autre": True,
+            "lignes": True,
+            "sans_ligne_inventee": True,
+            "quantites_dites": True,
+            "valeurs_dites": True,
+        },
+    ]
+
+
+async def test_noter_repas_juge_le_repas_comme_le_tour_le_vise(tmp_path: Path) -> None:
+    apple = [{"aliment": "pomme", "quantite": None}]
+
+    measures = await _judge_meals(
+        tmp_path,
+        [
+            _meal(1, "une pomme hier soir", apple, repas="dinner", jours=1),
+            _meal(2, "une pomme ce soir", apple, repas="dinner", jours=0),
+            _meal(3, "une pomme hier", apple, repas=None, jours=None),
+            _meal(4, "une pomme hier", apple, repas=None, jours=None),
+        ],
+        [
+            _understood({"label": "pomme"}, meal="dinner", days_ago=1),
+            # Sans jour dit, le repas est celui d'aujourd'hui.
+            _understood({"label": "pomme"}, meal="dinner", days_ago=None),
+            # Sans repas nommé ni écran, le tour demande le repas, quel que soit le jour lu.
+            _understood({"label": "pomme"}, meal=None, days_ago=1),
+            _understood({"label": "pomme"}, meal="lunch", days_ago=1),
+        ],
+    )
+
+    assert [case["repas"] for case in measures] == [True, True, True, False]
+
+
+async def test_noter_repas_reprend_les_valeurs_dites_sans_en_calculer(tmp_path: Path) -> None:
+    said = [{"aliment": "barre", "quantite": None, "kcal": 250, "proteines": 20}]
+    plain = [{"aliment": "barre", "quantite": None}]
+
+    measures = await _judge_meals(
+        tmp_path,
+        [_meal(1, "une barre, 250 kcal et 20 g de protéines", said), _meal(2, "une barre", plain)],
+        [
+            _understood({"label": "barre", "kcal": 250, "protein_g": 18}),
+            _understood({"label": "barre", "kcal": 250}),
+        ],
+    )
+
+    assert [case["valeurs_dites"] for case in measures] == [False, False]
+
+
+async def test_noter_repas_rend_les_prenoms_masques_avant_de_juger(tmp_path: Path) -> None:
+    dataset = load_dataset(
+        _dataset(
+            tmp_path,
+            [
+                _meal(
+                    1,
+                    "une part de la tarte de Léa",
+                    [{"aliment": "tarte de lea", "quantite": {"value": 1, "unit": "portion"}}],
+                )
+            ],
+            "noter_repas.v1.jsonl",
+        )
+    )
+    model = SimulatedModel(
+        {LINK: [_understood({"label": "tarte de ⟦n1⟧", "quantity": {"value": 1, "unit": "portion"}})]}
+    )
+
+    (passe,) = await run(
+        dataset,
+        (MealSaying(),),
+        client=model,
+        config=load_llm_config(),
+        link=LINK,
+        thinking=None,
+        budget=None,
+    )
+
+    (call,) = model.sent
+    assert "Léa" not in json.dumps(
+        [message.blocks for message in call.messages], default=str, ensure_ascii=False
+    )
+    assert "Léa" not in call.system
+    assert passe.results[0].measures["lignes"]
+
+
+async def test_noter_repas_une_sortie_illisible_rate_tout(tmp_path: Path) -> None:
+    pear = [{"aliment": "poire", "quantite": None}]
+
+    measures = await _judge_meals(tmp_path, [_meal(1, "une poire", pear)], [reply("pas du JSON")])
+
+    assert set(measures[0].values()) == {False}
+
+
+@pytest.mark.parametrize(
+    "expected",
+    [
+        {"pour_un_autre": True, "lignes": [{"aliment": "pomme", "quantite": None}]},
+        {"repas": None, "jours": 1},
+        {"lignes": [{"aliment": "pomme", "quantite": {"value": 1, "unit": "bol"}}]},
+        {"lignes": [{"aliment": "  ", "quantite": None}]},
+        {"lignes": [{"aliment": "pomme"}]},
+    ],
+)
+def test_noter_repas_refuse_une_attente_mal_formee(tmp_path: Path, expected: dict[str, object]) -> None:
+    dataset = load_dataset(_dataset(tmp_path, [_meal(1, "une pomme", **expected)], "noter_repas.v1.jsonl"))
+
+    with pytest.raises(ValueError, match="rep-001"):
+        calls(dataset, MealSaying(), config=load_llm_config(), link=LINK, thinking=None)
+
+
+def test_noter_repas_le_simule_reussit_chaque_mesure(tmp_path: Path) -> None:
+    lines = [
+        {"aliment": "riz", "quantite": {"value": 150, "unit": "g"}, "kcal": 200, "proteines": 4.5},
+        {"aliment": "poulet de sam", "quantite": None},
+    ]
+    jeu = _dataset(
+        tmp_path,
+        [_meal(1, "150 g de riz et le poulet de Sam hier midi", lines, repas="lunch", jours=1)],
+        "noter_repas.v1.jsonl",
+    )
+    rapports = tmp_path / "rapports"
+
+    assert main(["--jeu", str(jeu), "--maillon", LINK, "--simule", "--rapports", str(rapports)], {}) == 0
+
+    (report,) = rapports.glob("*.json")
+    measures = json.loads(report.read_text(encoding="utf-8"))["passes"][0]["tranches"]["ensemble"]
+    assert {name: rate["reussis"] for name, rate in measures.items()} == {
+        name: 1 for name in _all_meal_measures(True)
+    }
 
 
 # Les mesures
