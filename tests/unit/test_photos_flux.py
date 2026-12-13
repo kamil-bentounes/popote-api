@@ -19,6 +19,7 @@ from starlette.types import Message
 from popote_api.infra import photos
 from popote_api.infra.photos import (
     MAX_CONCURRENT_DECODINGS,
+    MAX_PHOTOS,
     PHOTO_MAX_BYTES,
     PhotoForm,
     PhotoRefused,
@@ -333,16 +334,18 @@ async def test_a_client_that_disconnects_mid_body_is_malformed(preparations: lis
 # --- Dans l'application complète ------------------------------------------------------------------
 
 
-def app_with_reading_route() -> tuple[FastAPI, list[int]]:
+def app_with_reading_route(max_photos: int = MAX_PHOTOS) -> tuple[FastAPI, list[int]]:
     app = create_app(reglages("local"))
     reached: list[int] = []
 
-    @app.post(PATH)
     async def reading(request: Request) -> dict[str, int]:
         reached.append(1)
-        result = await read_photo_form(request, TEXT_FIELDS)
+        result = await read_photo_form(request, TEXT_FIELDS, max_photos=max_photos)
         return {"photos": len(result.photos)}
 
+    # Devant la vraie lecture, qui exige une session : seule la pile des photos est sous test ici.
+    app.router.add_api_route(PATH, reading, methods=["POST"])
+    app.router.routes.insert(0, app.router.routes.pop())
     return app, reached
 
 
@@ -375,16 +378,13 @@ async def test_a_body_above_eight_mebibytes_is_refused_before_the_route() -> Non
     ("max_photos", "detail"), [(1, "Envoie une seule photo."), (3, "Envoie 3 photos au plus.")]
 )
 async def test_the_refusal_says_how_many_photos_the_route_reads(max_photos: int, detail: str) -> None:
-    app = create_app(reglages("local"))
-
-    @app.post(PATH)
-    async def reading(request: Request) -> None:
-        await read_photo_form(request, TEXT_FIELDS, max_photos=max_photos)
+    app, reached = app_with_reading_route(max_photos)
 
     response = await post(app, form(*(photo(jpeg()) for _ in range(max_photos + 1))))
 
     assert (response.status_code, response.json()["code"]) == (422, "photos_trop_nombreuses")
     assert response.json()["detail"] == detail
+    assert reached == [1]
 
 
 @pytest.mark.parametrize(

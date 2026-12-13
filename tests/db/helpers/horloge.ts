@@ -19,6 +19,8 @@
 import { admin } from './db'
 import { connexion, URL_PG_ADMIN } from './pg'
 
+// La taille par défaut du pool de PostgREST, que la pile locale ne change pas.
+const CONNEXIONS_DE_POSTGREST = 10
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/
 
 export async function regleLHeure(iso: string) {
@@ -39,13 +41,18 @@ async function pose(f: (c: Awaited<ReturnType<typeof connexion>>) => Promise<unk
   const c = await connexion(URL_PG_ADMIN)
   try {
     await f(c)
-    await c.query(`select pg_terminate_backend(pid) from pg_stat_activity
+    /* Avec un délai, la fonction attend que chaque connexion soit vraiment
+       fermée : sans lui, elle rend la main au signal, la sonde peut passer
+       sur une connexion encore vivante et la requête suivante du banc tomber
+       sur une morte. */
+    await c.query(`select pg_terminate_backend(pid, 5000) from pg_stat_activity
                     where usename = 'authenticator' and pid <> pg_backend_pid()`)
   } finally { await c.end() }
-  // PostgREST rouvre ses connexions : on attend qu'il réponde de nouveau.
+  /* PostgREST rouvre ses connexions : on attend qu'il réponde de nouveau, à
+     autant de requêtes simultanées que son pool a de connexions. */
   for (let essai = 0; essai < 50; essai++) {
-    const { error } = await admin().rpc('maintenant')
-    if (!error) return
+    const reponses = await Promise.all(Array.from({ length: CONNEXIONS_DE_POSTGREST }, () => admin().rpc('maintenant')))
+    if (reponses.every(({ error }) => !error)) return
     await new Promise(r => setTimeout(r, 200))
   }
   throw new Error('PostgREST ne répond plus après le changement d’heure.')

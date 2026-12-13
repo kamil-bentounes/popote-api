@@ -124,7 +124,7 @@ async def banc(
     ]
     admin.execute("delete from public.login_throttle where key = any(%s)", (cles,))
     admin.execute(EVENEMENTS_A_RETIRER, (enregistrement.personnes, cles, cles))
-    admin.execute("delete from public.webauthn_challenge where purpose = 'authentication'")
+    banc.retire_ses_defis()
 
 
 class TestDefi:

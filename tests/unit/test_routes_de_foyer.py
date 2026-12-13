@@ -13,6 +13,7 @@ from popote_api.security.session import membre_du_foyer
 DE_SOI = "route de soi : sans profil, elle rend une fiche sans foyer (`GET`) ou efface le compte (`DELETE`)"
 DE_COMPTE = "route de compte : une personne sans foyer ouvre des sessions, se réauthentifie et gère ses clés"
 DU_BUDGET_OU_DES_INVITATIONS = "ses fonctions SQL disent `aucun_foyer` elles-mêmes (Budget, invitations)"
+HORS_TRANSACTION = "route sans transaction de session : sa fonction SQL dit `aucun_foyer` elle-même"
 DE_L_APPAREIL = "route de l'appareil : l'abonnement push suit la session, pas le foyer (0179 sans foyer)"
 DES_PREFERENCES = "préférence de la personne ou de sa session : une personne partie la règle encore (0292)"
 CE_QUE_JE_MANGE = "goûts et allergies de la personne : partie, elle règle encore et retire son accord (0350)"
@@ -131,6 +132,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/stock-recaps"): SANS_TRANSACTION,
     ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
     ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
+    ("POST", "/api/v1/recipe-readings"): HORS_TRANSACTION,
     ("POST", "/api/v1/assistant/etiquettes"): SANS_TRANSACTION,
     ("POST", "/api/v1/receipt-readings"): SANS_TRANSACTION,
 }

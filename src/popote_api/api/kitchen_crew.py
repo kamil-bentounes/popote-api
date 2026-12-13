@@ -4,6 +4,10 @@
 `public.cuisiner_change_de_presence` ; `POST …/appliance-outages` éteint un appareil, dans
 `public.cuisiner_signale_une_panne`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
 recalcul les relit. Un geste déjà fait rend `already_done` : le renvoi d'une réponse perdue se rejoue.
+
+`POST` et `DELETE …/hands-free` prennent et rendent l'écoute en mains libres : un seul appareil à la fois
+(critère 52), la session de connexion de la requête, pour un bail de 60 s que l'écran reprend toutes les 20 s.
+Sans clé d'idempotence : prendre ou rendre deux fois revient au même, et l'écran ne garde aucune réponse.
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -12,16 +16,32 @@ from uuid import UUID
 from fastapi import APIRouter, Path
 
 from popote_api.api.plans import NOT_FOUND
-from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.errors import (
+    AUCUN_FOYER,
+    CODE_AUCUN_FOYER,
+    DEFI_D_AUTHENTIFICATION,
+    PAS_DE_SESSION,
+    Probleme,
+    reponses_erreur,
+)
 from popote_api.infra.db import Curseur
-from popote_api.schemas.kitchen import ApplianceDown, ApplianceOutage, CookPresence
+from popote_api.schemas.kitchen import (
+    ApplianceDown,
+    ApplianceOutage,
+    CookPresence,
+    HandsFreeReleased,
+    HandsFreeTaken,
+)
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
+hands_free_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 
 PRESENCE: Final[LiteralString] = "select public.cuisiner_change_de_presence(%s, %s, %s) as result"
 OUTAGE: Final[LiteralString] = "select public.cuisiner_signale_une_panne(%s, %s) as result"
+TAKE_LISTENING: Final[LiteralString] = "select public.cuisiner_prend_l_ecoute(%s, %s) as result"
+RELEASE_LISTENING: Final[LiteralString] = "select public.cuisiner_rend_l_ecoute(%s, %s) as result"
 
 OUT_OF_THE_COOKING: Final = "Les cuisiniers et les appareils changent pendant la cuisson ou la pause."
 
@@ -90,6 +110,56 @@ async def post_appliance_outage(
             raise _refused(status, result)
 
 
+@hands_free_router.post(
+    "/{id}/hands-free",
+    operation_id="take_hands_free",
+    summary="Écouter en mains libres",
+    description=(
+        "Cet appareil, la session de connexion de la requête, écoute la session pour 60 s ; à reprendre "
+        "toutes les 20 s tant qu'il écoute (`outcome: renewed`). Un bail passé, une déconnexion ou un départ "
+        "du foyer libèrent l'écoute. `409 mains_libres_prises` avec `listener` (`person_id`) quand un autre "
+        "appareil écoute ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la "
+        "pause ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=HandsFreeTaken,
+    responses=reponses_erreur(401, 403, 404, 409, 422),
+)
+async def take_hands_free(member: PersonneDuFoyer, session_id: SessionId) -> HandsFreeTaken:
+    person = member.personne
+    result = await _call(person.curseur, TAKE_LISTENING, (session_id, person.session))
+    match result["status"]:
+        case "ok":
+            return HandsFreeTaken.model_validate(result)
+        case "mains_libres_prises":
+            raise Probleme(
+                409,
+                "mains_libres_prises",
+                "Un autre appareil écoute déjà cette cuisine.",
+                extensions={"listener": result["listener"]},
+            )
+        case status:
+            raise _refused(status, result)
+
+
+@hands_free_router.delete(
+    "/{id}/hands-free",
+    operation_id="release_hands_free",
+    summary="Arrêter d'écouter en mains libres",
+    description=(
+        "Rend l'écoute que tient cet appareil, dans tout état de la session. Un appareil qui n'écoute pas, "
+        "ou plus, rend `outcome: already_done`. `404 session_introuvable` hors du foyer."
+    ),
+    response_model=HandsFreeReleased,
+    responses=reponses_erreur(401, 403, 404, 422),
+)
+async def release_hands_free(member: PersonneDuFoyer, session_id: SessionId) -> HandsFreeReleased:
+    person = member.personne
+    result = await _call(person.curseur, RELEASE_LISTENING, (session_id, person.session))
+    if result["status"] == "ok":
+        return HandsFreeReleased.model_validate(result)
+    raise _refused(result["status"], result)
+
+
 async def _change_presence(
     cursor: Curseur, session_id: UUID, cook_id: UUID, *, present: bool
 ) -> CookPresence:
@@ -124,5 +194,10 @@ def _refused(status: str, result: dict[str, Any]) -> Exception:
         case "aucun_foyer":
             # La personne a quitté le foyer depuis le contrôle de sa session.
             return Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+        case "session_inconnue":
+            # Fermée entre la lecture de la session et l'appel : effacement ou déconnexion concurrente.
+            return Probleme(
+                401, "pas_de_session", PAS_DE_SESSION, headers={"WWW-Authenticate": DEFI_D_AUTHENTIFICATION}
+            )
         case _:
             return RuntimeError(f"Statut inattendu de la base : {status}.")
