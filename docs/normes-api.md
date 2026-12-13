@@ -474,6 +474,12 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `replacement_offers` (`[{portion_id, day, meal, person_id, slot_version}]`, pour chaque repas perdu encore à venir, à
   poser par `meal-changes`), vides au rejeu. Refus : `409 parts_changees` (version lue dépassée), `part_plus_disponible`,
   `part_non_eligible` avec `parts` ; tous portent `today`. L'annulation rend la part, pas les repas perdus.
+- **En manger une** (plan Semaine et Frigo, W15c, § 9 ; `api/plats.py`) : `POST /api/v1/dishes/{dish_id}/eatings`,
+  `Idempotency-Key` obligatoire, `{id, parts, day, meal, expired_ok, part_fate}` : les parts choisies remplacent le plat
+  prévu du repas montré (ou s'ajoutent au repas déjà noté). `201 {entry, release_offer, lost_meals, replacement_offers,
+  dish, patch}` et `Location` (`/me/meal-entries/{id}`, qu'« Annuler » vise) ; rejeu `200` `already_done`. Les `409`
+  `parts_changees`, `part_non_eligible` (`parts`), `repas_deja_note` et `repas_change` portent `dish` (pas `today`, comme
+  les gestes de la fiche) ; `422 cible_impossible` ; un plat d'un autre foyer : `404`.
 - **Le jour qu'on ne note pas, les parts prises** (plan Semaine et Frigo, W13c2, W13c3, D21, D22 ;
   `api/jours_et_prises.py`) : `PUT /api/v1/me/day-marks/{day}` (`Idempotency-Key` obligatoire) marque « Je ne note pas ce
   jour » pour la personne connectée, `DELETE` (sans clé : idempotent par nature) l'efface ; `200 {outcome, day, marked,

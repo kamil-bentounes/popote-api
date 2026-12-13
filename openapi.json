@@ -4580,6 +4580,73 @@
         "title": "EatToday",
         "type": "object"
       },
+      "Eating": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "description": "Le jour du repas montré à l'écran : aujourd'hui ou l'un des 7 jours passés (Paris).",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expired_ok": {
+            "default": false,
+            "description": "« Je l'ai mangée » : des parts à jeter, reconnues mangées sur un repas passé seulement.",
+            "title": "Expired Ok",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Créé par le client, l'identifiant de la saisie : le même `id` renvoyé ne mange rien de plus ; « Annuler » le désigne (`POST /me/meal-entries/{entry_id}/cancellations`).",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "meal": {
+            "description": "Le repas montré à l'écran, jamais déduit de l'heure.",
+            "enum": [
+              "lunch",
+              "dinner"
+            ],
+            "title": "Meal",
+            "type": "string"
+          },
+          "part_fate": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fridge",
+                  "freezer",
+                  "trash"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le devenir de la part prévue qu'on ne mange pas : « Au frigo » (`fridge`, libre, avec une offre de repas vide), « Au congélateur » (`freezer`), « À la poubelle » (`trash`). Pour la part prévue à ce repas, si elle n'est pas mangée ; nul : elle attend sa réponse (`POST /parts/{portion_id}/fates`).",
+            "title": "Part Fate"
+          },
+          "parts": {
+            "description": "Des parts du plat, chacune une fois.",
+            "items": {
+              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "parts",
+          "id",
+          "day",
+          "meal"
+        ],
+        "title": "Eating",
+        "type": "object"
+      },
       "EmptyMealAhead": {
         "properties": {
           "empty": {
@@ -10744,6 +10811,65 @@
           "label"
         ],
         "title": "PortionPlan",
+        "type": "object"
+      },
+      "PortionsEaten": {
+        "properties": {
+          "dish": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DishDetail"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La fiche relue ; nulle si le plat n'a plus aucune part vivante."
+          },
+          "entry": {
+            "$ref": "#/components/schemas/MealEntry",
+            "description": "La saisie du repas (`meal`), ou ajoutée au repas déjà noté (`addition`)."
+          },
+          "lost_meals": {
+            "description": "Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part mangée : ils n'ont plus rien de prévu (D21). Vide au rejeu.",
+            "items": {
+              "$ref": "#/components/schemas/ReleasedMeal"
+            },
+            "title": "Lost Meals",
+            "type": "array"
+          },
+          "patch": {
+            "$ref": "#/components/schemas/MealPatchWithOutcome"
+          },
+          "release_offer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MealOffer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa date ; nulle sinon, et au rejeu."
+          },
+          "replacement_offers": {
+            "description": "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu.",
+            "items": {
+              "$ref": "#/components/schemas/MealOffer"
+            },
+            "title": "Replacement Offers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry",
+          "release_offer",
+          "lost_meals",
+          "replacement_offers",
+          "dish",
+          "patch"
+        ],
+        "title": "PortionsEaten",
         "type": "object"
       },
       "PortionsThatWontLast": {
@@ -28844,6 +28970,327 @@
           }
         ],
         "summary": "Jeter des parts d'un plat",
+        "tags": [
+          "frigo"
+        ]
+      }
+    },
+    "/api/v1/dishes/{dish_id}/eatings": {
+      "post": {
+        "description": "« En manger une » : les parts choisies du plat, chacune à la version lue sur la fiche (1 à 50, chacune une fois), deviennent le repas montré à l'écran (`day`, `meal` : aujourd'hui ou l'un des 7 jours passés), à la place du plat prévu, ou s'ajoutent au repas déjà noté (`addition`). La part prévue qui n'est pas mangée prend `part_fate`, ou attend sa réponse. Une part prévue au repas d'un membre du foyer lui laisse un repas vide (`lost_meals`, il est averti). Le même `id` renvoyé ne mange rien de plus (`200`, `already_done`) ; « Annuler » est celui de la saisie. La réponse porte la fiche relue (`dish`, nulle si le plat n'a plus de part) et le morceau d'« Aujourd'hui » (`patch`). `part_non_eligible` (`parts` dit pourquoi) : `to_discard` sans `expired_ok` ou sur le repas en cours, ou la part prévue qui ne prend pas `part_fate`. Un plat d'un autre foyer : `404`.",
+        "operationId": "eat_portions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dish_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dish Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Clé d'idempotence du `POST` : une chaîne entre guillemets (RFC 9651), ASCII imprimable, 1 à 255 caractères, unique par envoi voulu. Le même envoi rejoué rend la même réponse sans refaire l'effet ; la même clé avec un autre contenu rend `422`, pendant que le premier envoi tourne `409`.",
+            "example": "\"depense-2026-11-12-0001\"",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 3,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Eating"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortionsEaten"
+                }
+              }
+            },
+            "description": "Déjà fait : rien n'a changé.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortionsEaten"
+                }
+              }
+            },
+            "description": "Les parts sont mangées.",
+            "headers": {
+              "Location": {
+                "description": "La saisie.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Pas de session",
+            "headers": {
+              "WWW-Authenticate": {
+                "description": "Le défi : `Cookie realm=\"popote\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Interdit",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Introuvable",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemeDuGeste"
+                }
+              }
+            },
+            "description": "Une part a changé depuis la lecture (`parts_changees`) ou ne se mange pas (`part_non_eligible`, avec `parts`), le repas est déjà noté « rien » (`repas_deja_note`) ou a changé (`repas_change`), avec la fiche relue (`dish`) ; identifiant pris (`identifiant_deja_utilise`) ; ou un envoi en cours (`requete_en_cours`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Corps trop gros",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Type de contenu non supporté",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Trop de requêtes",
+            "headers": {
+              "RateLimit": {
+                "description": "Ce qui reste de la fenêtre (IETF draft-ietf-httpapi-ratelimit-headers).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "RateLimit-Policy": {
+                "description": "Le quota et la fenêtre de la politique (même brouillon IETF).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Erreur interne",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service indisponible",
+            "headers": {
+              "Retry-After": {
+                "description": "Secondes à attendre avant de réessayer (entier, RFC 9110 § 10.2.3).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "summary": "Manger des parts d'un plat à un repas",
         "tags": [
           "frigo"
         ]

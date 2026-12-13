@@ -15,7 +15,9 @@ from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.schemas.aujourdhui import Chore, Fridge, Journey, MealRow, Streak, Week
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.frigo import DishDetail
 from popote_api.schemas.plats import (
+    DISH_REREAD,
     FATE_DESCRIPTION,
     IneligiblePortion,
     MealOffer,
@@ -198,23 +200,38 @@ class MealPatchWithOutcome(MealPatch):
     )
 
 
+RELEASE_OFFER: Final = (
+    "Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa date ; nulle "
+    "sinon, et au rejeu."
+)
+LOST_MEALS: Final = (
+    "Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part mangée : ils "
+    "n'ont plus rien de prévu (D21). Vide au rejeu."
+)
+REPLACEMENT_OFFERS: Final = (
+    "Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en reste. Vide au rejeu."
+)
+
+
 class MealEntryNoted(Sortie):
     entry: MealEntry | None = Field(
         description="Nulle quand toutes les lignes sont `already_noted` : aucune saisie, rien à annuler."
     )
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
-    release_offer: MealOffer | None = Field(
-        description="Pour `part_fate: fridge` : le prochain repas vide où poser la part prévue, avant sa "
-        "date ; nulle sinon, et au rejeu."
+    release_offer: MealOffer | None = Field(description=RELEASE_OFFER)
+    lost_meals: list[ReleasedMeal] = Field(description=LOST_MEALS)
+    replacement_offers: list[MealOffer] = Field(description=REPLACEMENT_OFFERS)
+    patch: MealPatchWithOutcome
+
+
+class PortionsEaten(Sortie):
+    entry: MealEntry = Field(
+        description="La saisie du repas (`meal`), ou ajoutée au repas déjà noté (`addition`)."
     )
-    lost_meals: list[ReleasedMeal] = Field(
-        description="Les repas prévus (de la personne ou d'un autre membre, averti) qui portaient une part "
-        "mangée : ils n'ont plus rien de prévu (D21). Vide au rejeu."
-    )
-    replacement_offers: list[MealOffer] = Field(
-        description="Pour chaque repas perdu encore à venir, une part libre à y poser, tant qu'il en "
-        "reste. Vide au rejeu."
-    )
+    release_offer: MealOffer | None = Field(description=RELEASE_OFFER)
+    lost_meals: list[ReleasedMeal] = Field(description=LOST_MEALS)
+    replacement_offers: list[MealOffer] = Field(description=REPLACEMENT_OFFERS)
+    dish: DishDetail | None = Field(description=DISH_REREAD)
     patch: MealPatchWithOutcome
 
 
