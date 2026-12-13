@@ -26,6 +26,7 @@ from starlette.requests import ClientDisconnect
 
 from popote_api.config import Settings
 from popote_api.errors import Probleme
+from popote_api.infra.plan_worker import PlanWorker
 from popote_api.security import signature
 from popote_api.security.departs import traite_les_departs
 from popote_api.security.signature import RaisonDeRefus, SignatureRefusee
@@ -137,3 +138,14 @@ async def traite_les_departs_du_jour(request: Request) -> dict[str, int | bool]:
         "armed": bilan.arme,
         "due": bilan.echus,
     }
+
+
+@router.post("/cooking/jobs/resume")
+async def reprend_les_travaux_du_plan(request: Request) -> dict[str, int]:
+    """Le réveil de `pg_cron` quand un travail du plan est dû : la file se vide sur ce conteneur, vivant.
+
+    Idempotente : la prise des travaux se fait en base, un appel de plus ne lance aucun vidage de plus. La
+    réponse ne porte que le nombre de vidages encore en cours.
+    """
+    worker: PlanWorker = request.app.state.plan_worker
+    return {"draining": await worker.resume()}

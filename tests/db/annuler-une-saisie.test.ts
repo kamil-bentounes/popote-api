@@ -45,6 +45,8 @@ async function part(membre: Actor, label = LASAGNES) {
   const { data, error } = await db.from('portion').insert({
     household_id: membre.householdId, label, grams: 340, kcal: 480, protein_g: 31, fiber_g: 5, carb_g: 40, fat_g: 15,
     location: 'frigo', state: 'au_frais',
+    // Cuite la veille du jour du test : bonne à manger ce jour-là (A-1 refuse une part à jeter).
+    cooked_on: '2027-03-09',
   }).select().single()
   expect(error).toBeNull()
   return data!.id as string
@@ -361,14 +363,12 @@ describe('les refus', () => {
     expect(await annule(sam, id, { version: 2 })).toMatchObject({ status: 'saisie_perimee' })
   })
 
-  it('la saisie de Léa, une saisie inconnue ou une pierre tombale : saisie_introuvable, la même réponse', async () => {
-    const { sam, lea } = await foyer('annule-introuvable')
-    const lasagnes = await part(lea)
-    const soirDeLea = await repas(lea, 'prevu', lasagnes)
-    const deLea = await note(lea, mange(lasagnes))
+  // La saisie de Léa, Sam l'annule (A-2) : `noter-pour-l-autre.test.ts`.
+  it('une saisie inconnue ou une pierre tombale : saisie_introuvable, la même réponse', async () => {
+    const { sam } = await foyer('annule-introuvable')
     // Le repas de Sam est déjà noté par l'ancienne appli : « Mangé » n'écrit rien, sa saisie est une pierre tombale.
     const chili = await part(sam, CHILI)
-    await repas(sam, 'mange', chili)
+    const soir = await repas(sam, 'mange', chili)
     const tombe = randomUUID()
     await valide(proprietaire, async () => {
       await commeLeClient(proprietaire, sam)
@@ -378,11 +378,10 @@ describe('les refus', () => {
     expect((await proprietaire.query('select tombstone from public.meal_entry where id = $1', [tombe])).rows)
       .toEqual([{ tombstone: true }])
 
-    for (const [entry, version] of [[deLea, 1], [randomUUID(), 1], [tombe, 1], [tombe, 2]] as const) {
+    for (const [entry, version] of [[randomUUID(), 1], [tombe, 1], [tombe, 2]] as const) {
       expect(await annule(sam, entry, { version })).toEqual({ status: 'saisie_introuvable' })
     }
-    expect(await saisie(deLea)).toEqual({ version: 1, annulee: false, restored_planned: null })
-    expect(await caseDe(soirDeLea)).toMatchObject({ state: 'mange', portion_id: lasagnes })
+    expect(await caseDe(soir)).toMatchObject({ state: 'mange', portion_id: chili })
   })
 
   it('une saisie d’un autre foyer, même la sienne d’avant : saisie_introuvable', async () => {
