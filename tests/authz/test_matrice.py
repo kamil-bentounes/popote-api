@@ -1041,6 +1041,17 @@ def _calcul_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _etat_cuisiner_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [s["id"] for s in reponse.json()["sessions"]] == [str(monde.cuisine)]
+
+
+def _etat_cuisiner_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer lit son propre état : aucune session, jamais celle du foyer de `moi`.
+    assert reponse.status_code == 200
+    assert reponse.json() == {"sessions": [], "bubble": {"situation": "nothing"}, "ringing": []}
+
+
 def _budget_brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [c["id"] for c in reponse.json()["charges"]] == [str(monde.charge)]
@@ -2214,6 +2225,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _appris_pour_soi,
         lambda monde: {"food_id": str(monde.aliment)},
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking/state"): Cas(
+        lambda _: "/api/v1/cooking/state",
+        _etat_cuisiner_chez_moi,
+        _etat_cuisiner_chez_un_autre_foyer,
     ),
 }
 

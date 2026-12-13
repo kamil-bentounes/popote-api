@@ -733,6 +733,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.owner_lit(uuid, uuid)": {"popote_internal"},
     "private.owner_passe(uuid, uuid, text, integer)": {"popote_internal"},
     "private.owner_repond(uuid, uuid, uuid, text)": {"popote_internal"},
+    "public.cuisiner_etat()": {"authenticated"},
+    "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_articles_a_prendre(uuid)": set(),
+    "private.cuisiner_barquettes_a_ranger(uuid)": set(),
+    "private.cuisiner_pause_les_oubliees(timestamp with time zone)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
