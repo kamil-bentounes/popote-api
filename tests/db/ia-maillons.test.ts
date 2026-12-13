@@ -733,3 +733,40 @@ describe('avec la réservation de dépense (0310)', () => {
     await tientLeMaillon.query('rollback')
   })
 })
+
+describe('le jugement de chaque maillon, publié avec le miroir (0322)', () => {
+  const ligne = (jugement: Record<string, unknown> = {}) => ({
+    tache: 'repondre_directe', rang: 1, maillon: 'groq/jugement', niveau: 'equivalent', variante: null,
+    pire_cas_microusd: 0, ...jugement,
+  })
+  const JUGE = {
+    selectionnable: true, reduit: false, pire_cas_unites: { requests: 1, tokens: 900 },
+    lignes_requises: ['ia_zdr_le'], lignes_sante: null,
+  }
+  /** Le jugement que garde le miroir après la publication, annulée ensuite. */
+  async function publie(lignes: unknown[]) {
+    let jugements: unknown[] = []
+    await annulee(async () => {
+      await admin.query('select private.ia_publie_les_chaines($1, $2, $3, $4)',
+        ['900.0.0', 'd'.repeat(64), JSON.stringify(lignes), '[]'])
+      jugements = (await admin.query(`select selectionnable, reduit, pire_cas_unites, lignes_requises, lignes_sante
+                                        from public.ia_chaine_maillon`)).rows
+    })
+    return jugements
+  }
+
+  it('l’appli d’avant 0322 publie encore : ses lignes restent sans jugement', async () => {
+    expect(await publie([ligne()])).toEqual([
+      { selectionnable: null, reduit: null, pire_cas_unites: null, lignes_requises: null, lignes_sante: null }])
+  })
+
+  it('le jugement publié se garde tel quel', async () => {
+    expect(await publie([ligne(JUGE)])).toEqual([JUGE])
+  })
+
+  it('des unités invalides, un jugement partiel ou une ligne mal nommée refusent toute la publication', async () => {
+    await expect(publie([ligne({ ...JUGE, pire_cas_unites: { requests: -1 } })])).rejects.toThrow('quantités invalides')
+    await expect(publie([ligne({ ...JUGE, reduit: null })])).rejects.toThrow('ia_chaine_maillon_jugement_entier')
+    await expect(publie([ligne({ ...JUGE, lignes_sante: ['zdr'] })])).rejects.toThrow('check constraint')
+  })
+})

@@ -65,6 +65,12 @@ TABLES = [
     # 0450 (W14b) : les parts mangées en plus par une saisie, que l'annulation rend.
     "public.meal_entry_portion",
     "public.goal_change",
+    # 0453 (W16b) : les « Fini » d'un produit, gardés 24 h pour « Annuler », lus et écrits par leurs
+    # fonctions.
+    "public.product_finish",
+    # 0454 (W16c) : ce que les lignes de repas ont pris au stock, rendu à l'annulation, lu et écrit par
+    # leurs fonctions.
+    "public.meal_line_stock",
     "public.bug_report_image",
     "private.proprietaire",
 ]
@@ -671,6 +677,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_purge()": set(),
     # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
     "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
+    # La limite de l'assistant (0323, I4b) : les membres lisent la leur (P9) ; l'état du foyer et le reste en
+    # pourcentage, à personne (X1, plus bas, non plus : ses appelants sont `security definer`).
+    "public.ia_limite()": {"authenticated"},
+    "private.ia_etat_de_popote(uuid, timestamptz)": set(),
+    "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
@@ -745,6 +756,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0455 (Semaine et Frigo, MS9) : le bilan, de soi ou de l'autre membre.
+    "public.bilan_jours(uuid, text)": {"authenticated"},
     # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
@@ -882,6 +895,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
+    "private.serie_calculee(uuid, uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
     # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
     "private.repas_de_l_api(text)": set(),
@@ -928,7 +942,6 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.objectifs_de_l_autre(uuid)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
     # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
-    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text)": set(),
     "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
     "private.rend_le_repas_mange(uuid)": set(),
     "public.annule_mange(uuid)": {"authenticated"},
@@ -948,6 +961,45 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.lit_les_parts_prises(uuid[])": {"authenticated"},
     # Les parts mangées en plus et les repas qui les perdent (0450, D23).
     "private.offres_de_remplacement(uuid, jsonb, timestamptz)": set(),
+    # « En manger une » depuis la fiche (0451) : le cœur d'écriture gagne le drapeau qui remplace le prévu.
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb, text, boolean)": set(),
+    "public.mange_des_parts(uuid, uuid, date, text, jsonb, boolean, text, date, text)": {"authenticated"},
+    # 0452 (Semaine et Frigo, W16a) : la version et l'aliment d'un produit, les trois lieux, le lot.
+    "private.tg_stock_item_zz_version()": set(),
+    "private.aliment_du_produit(uuid, text)": set(),
+    "private.tg_stock_item_aliment()": set(),
+    "private.tg_aliment_lie_les_produits()": set(),
+    "private.lieux_du_frigo(uuid, timestamptz)": set(),
+    "private.article_de_rangement(jsonb)": set(),
+    "public.range_des_produits(uuid, jsonb)": {"authenticated"},
+    # 0453 (W16b) : la feuille d'un produit, le changer, « Fini » et son « Annuler », la purge à 24 h.
+    "private.fiche_du_produit(uuid, uuid, date)": set(),
+    "public.produit_detail(uuid)": {"authenticated"},
+    "private.changement_de_produit(jsonb)": set(),
+    "public.change_un_produit(uuid, integer, jsonb)": {"authenticated"},
+    "private.fini_deja_la(uuid, uuid, uuid, uuid, timestamptz)": set(),
+    "public.fini_un_produit(uuid, uuid)": {"authenticated"},
+    "public.annule_un_fini(uuid)": {"authenticated"},
+    "private.purge_des_fins(timestamptz)": set(),
+    # 0454 (W16c) : le stock suit la saisie, l'annulation le rend, la purge à 8 jours.
+    "private.convertit(numeric, text, text)": set(),
+    "private.suit_le_stock(uuid, numeric, text)": set(),
+    "private.rend_le_stock(uuid)": set(),
+    "private.purge_des_prises_de_stock(timestamptz)": set(),
+    # 0456 (W10) : le détail d'un jour.
+    "public.jour_detail(uuid, date)": {"authenticated"},
+    # 0457 (W14) : changer ou retirer une ligne du jour.
+    "private.quantite_dite(numeric, text)": set(),
+    "private.ligne_hors_saisie(uuid, uuid)": set(),
+    "public.change_une_ligne(uuid, integer, numeric, text, date, text)": {"authenticated"},
+    "public.retire_une_ligne(uuid, integer, date, text)": {"authenticated"},
+    # 0462 (W19) : Popote dans la Semaine et le Frigo, ses lectures et ses écritures de bloc.
+    "private.semaine_pour_popote(jsonb)": set(),
+    "public.ia_lit_semaine()": {"authenticated"},
+    "public.ia_lit_frigo(text)": {"authenticated"},
+    "public.ia_lit_jour(date)": {"authenticated"},
+    "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
+    "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
