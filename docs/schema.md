@@ -1661,8 +1661,8 @@ Un bloc validé deux fois n'agit qu'une fois : l'identifiant du bloc est celui d
 
 ## « Ranger » en une phrase (migrations 0464 et 0465, plan Semaine et Frigo W18b)
 
-`POST /stock-recaps` tient la base deux fois, brièvement, autour de la lecture du modèle ; ni l'une ni l'autre fonction
-n'écrit. Les deux sont `security definer`, à `authenticated` seul, et bornées à `auth.uid()` et son foyer.
+`POST /stock-recaps`, comme `POST /stock-photo-recaps` (« Ranger » en photo, S11), tient la base deux fois, brièvement,
+autour de la lecture du modèle ; ni l'une ni l'autre fonction n'écrit. Les deux sont `security definer`, à `authenticated` seul, et bornées à `auth.uid()` et son foyer.
 
 | Fonction | Ce qu'elle fait |
 |---|---|
