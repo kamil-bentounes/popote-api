@@ -35,6 +35,8 @@ fermé** : une erreur empêche l'API de démarrer, et toutes sont dites ensemble
 - D4 (libellés bancaires) ailleurs que sur `gemini_payant`, et là seulement par la ligne datée
   `ia_aipd_banque_le` ; D5 (santé) sur un palier qui entraîne sur les données ; plus que D0 et D1 au
   palier gratuit de Gemini ;
+- un maillon du palier gratuit de Gemini pour une tâche (ou une variante) qui requiert `vision`, `audio` ou
+  `voice` : ni image ni son n'y part, même d'une tâche classée texte (`parler`, D1, en est une) ;
 - un maillon dont le modèle prend une réflexion sans niveau écrit (jamais le défaut du fournisseur) ;
 - un maillon `reduit` dans la chaîne d'une tâche d'exactitude (`exactness`, obligatoire) ;
 - une tête de chaîne en aperçu sans maillon admis hors aperçu juste après ; un groupe d'équivalence coupé
