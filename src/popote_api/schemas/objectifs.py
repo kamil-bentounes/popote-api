@@ -1,14 +1,18 @@
-"""Les modèles des objectifs (R2) : les siens, la part d'un repas, et ceux de l'autre membre en lecture seule.
+"""Les modèles des objectifs (R2) : les siens, la part d'un repas, ceux de l'autre membre en lecture seule, et
+un changement daté.
 
 Un objectif est daté en jours de Paris : `effective_from` est le premier jour où il vaut.
 """
 
 from datetime import date
+from typing import Literal
+from uuid import UUID
 
 from pydantic import Field
 
 from popote_api.schemas.aujourdhui import Gauge
-from popote_api.schemas.base import Sortie
+from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.reglages import SettingsPatch
 
 
 class GoalBound(Sortie):
@@ -67,3 +71,23 @@ class MemberGoals(Sortie):
     current: DatedGoal | None = Field(description="Celui qui lui vaut aujourd'hui ; nul s'il n'en a pas.")
     pending: DatedGoal | None = Field(description="Son changement enregistré, encore à venir ; nul sinon.")
     today: MemberDay
+
+
+class GoalChange(Entree):
+    """Un appui sur « Enregistrer » : son identifiant le rend rejouable d'un autre appareil."""
+
+    id: UUID = Field(description="Choisi par l'appareil, un par appui ; le même appui rejoué est déjà fait.")
+    energy_kcal: int = Field(description="L'énergie par jour, en kcal, dans ses bornes et ses pas.")
+    protein_g: int = Field(description="Les protéines par jour, en grammes, dans leurs bornes et leurs pas.")
+    effective_from: date = Field(
+        description="Le jour d'effet que la personne a vu (`effective_from_next`) : "
+        "`409 date_d_effet_changee` si la base en calcule un autre."
+    )
+
+
+class GoalChangeRecorded(Sortie):
+    outcome: Literal["done", "already_done"] = Field(
+        description="`already_done` : le même appui était déjà enregistré, rien n'a changé."
+    )
+    effective_from: date = Field(description="Le premier jour de Paris où le changement vaut.")
+    patch: SettingsPatch
