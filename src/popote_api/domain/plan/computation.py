@@ -1,11 +1,13 @@
 """Le calcul d'un plan depuis les entrées d'une session (spec Cuisiner § 10.3), tel que le travailleur le fait
 tourner dans un processus à part : sans base, sans réseau, et le même résultat pour les mêmes entrées.
 
-Les entrées sont celles que rend `cuisiner_lit_les_entrees` ; le résultat est le plan que prend
-`cuisiner_pose_le_plan`, instantané complet, ou l'échec du travail.
+Les entrées sont celles que rend `cuisiner_entrees_de_la_session` ; le résultat est le plan que prend
+`cuisiner_pose_le_plan`, instantané complet, ou l'échec du travail. La route qui met le travail en file refuse
+d'abord les menus qu'aucun calcul ne planifierait (`check_before_queueing`).
 """
 
 import signal
+from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import asdict
 from decimal import Decimal
@@ -16,7 +18,8 @@ from uuid import UUID
 
 from popote_api.domain.plan.bounds import bounds
 from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
-from popote_api.domain.plan.model import Instance, Placement, Plan, Step
+from popote_api.domain.plan.fusion import merged_from
+from popote_api.domain.plan.model import Instance, Placement, Plan, Step, precedences
 from popote_api.domain.plan.scaling import PlanRefusal, PlanTooBig, Recipe, RecipeStep, check_size, retain
 from popote_api.domain.plan.search import SearchResult, score, search
 from popote_api.domain.plan.sentences import (
@@ -54,13 +57,23 @@ class JobFailure(Exception):
         self.code = code
 
 
+class MissingRecipes(PlanRefusal):
+    def __init__(self, recipe_ids: tuple[str, ...]) -> None:
+        super().__init__(recipe_ids)
+        self.recipe_ids = recipe_ids  # dans l'ordre du menu
+
+
+class MissingDurations(PlanRefusal):
+    def __init__(self, steps: tuple[tuple[str, int], ...]) -> None:
+        super().__init__(steps)
+        self.steps = steps  # (recette, rang), dans l'ordre du menu
+
+
 def compute(inputs: Mapping[str, Any]) -> dict[str, Any]:
     """Le plan des entrées, ou `JobFailure` : trop gros, ou des entrées qu'aucun plan ne peut lire. La route
     refuse ces menus avant la file ; un travail qui en lit un échoue, il n'est jamais repris."""
-    cooks = tuple(inputs["cooks"])
-    menu = [_retained(item) for item in inputs["menu"]]
-    instance = retain(menu, cooks=cooks, appliances=inputs["appliances"])
-    if not cooks or not instance.steps:
+    instance = _instance(inputs)
+    if not instance.cooks or not instance.steps:
         raise JobFailure(ErrorCode.INVALID_INPUT)
     try:
         check_size(instance)
@@ -90,24 +103,66 @@ def compute_within(inputs: Mapping[str, Any], seconds: float) -> dict[str, Any]:
         signal.signal(signal.SIGALRM, previous)
 
 
-def _retained(item: Mapping[str, Any]) -> tuple[Recipe, int]:
+def plan_version(inputs: Mapping[str, Any]) -> str | None:
+    """La version du plan que le calcul poserait pour ces entrées, sans le chercher ; nulle pour des entrées
+    qu'aucun calcul ne lit, qu'aucun plan posé n'a donc pour version."""
+    try:
+        return fingerprint(_instance(inputs))
+    except JobFailure:
+        return None
+
+
+def missing_recipes(inputs: Mapping[str, Any]) -> tuple[str, ...]:
+    """Les recettes du menu qui n'existent plus, dans l'ordre du menu."""
+    return tuple(item["recipe_id"] for item in inputs["menu"] if item["recipe"] is None)
+
+
+def check_before_queueing(inputs: Mapping[str, Any]) -> None:
+    """Le refus d'un menu qu'aucun calcul ne planifierait : `MissingRecipes`, celui de `check_size`, puis
+    `MissingDurations`. La taille, les appareils et les boucles ne lisent aucune durée : une durée manquante y
+    vaut une minute. Des entrées que le calcul ne lirait pas pour une autre raison passent : leur travail
+    échoue en `entree_invalide`."""
+    if gone := missing_recipes(inputs):
+        raise MissingRecipes(gone)
+    try:
+        menu = [_retained(item, minutes_if_missing=Decimal(1)) for item in inputs["menu"]]
+    except JobFailure:
+        return
+    check_size(retain(menu, cooks=tuple(inputs["cooks"]), appliances=inputs["appliances"]))
+    missing = tuple(
+        (item["recipe_id"], step["rank"])
+        for item in inputs["menu"]
+        for step in item["recipe"]["steps"]
+        if step["minutes"] is None
+    )
+    if missing:
+        raise MissingDurations(missing)
+
+
+def _instance(inputs: Mapping[str, Any]) -> Instance:
+    menu = [_retained(item, minutes_if_missing=None) for item in inputs["menu"]]
+    return retain(menu, cooks=tuple(inputs["cooks"]), appliances=inputs["appliances"])
+
+
+def _retained(item: Mapping[str, Any], *, minutes_if_missing: Decimal | None) -> tuple[Recipe, int]:
     recipe = item["recipe"]
     if recipe is None or recipe["yield_servings"] is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
-    steps = tuple(_recipe_step(step) for step in recipe["steps"])
+    steps = tuple(_recipe_step(step, minutes_if_missing) for step in recipe["steps"])
     return Recipe(item["recipe_id"], recipe["yield_servings"], steps), item["servings"]
 
 
-def _recipe_step(step: Mapping[str, Any]) -> RecipeStep:
+def _recipe_step(step: Mapping[str, Any], minutes_if_missing: Decimal | None) -> RecipeStep:
     nature = nature_from_load_type(step["load_type"])
-    if nature is None or step["minutes"] is None:
+    # Le JSON lu rend un `numeric` en flottant : sa forme courte est le décimal écrit en base.
+    minutes = minutes_if_missing if step["minutes"] is None else Decimal(str(step["minutes"]))
+    if nature is None or minutes is None:
         raise JobFailure(ErrorCode.INVALID_INPUT)
     scale_rule = default_scale_rule(nature) if step["scale_rule"] is None else ScaleRule(step["scale_rule"])
     return RecipeStep(
         rank=step["rank"],
         nature=nature,
-        # Le JSON lu rend un `numeric` en flottant : sa forme courte est le décimal écrit en base.
-        minutes=Decimal(str(step["minutes"])),
+        minutes=minutes,
         scale_rule=scale_rule,
         appliance=step["appliance"],
         temperature=step["temperature"],
@@ -154,14 +209,17 @@ def _posed(instance: Instance, version: str, seed: int, result: SearchResult) ->
 
 def _steps(plan: Plan) -> list[dict[str, Any]]:
     steps = {step.id: step for step in plan.instance.steps}
+    waits_for: dict[str, set[str]] = defaultdict(set)
+    for before, after in precedences(plan.instance):
+        waits_for[after].add(before)
     placements = sorted(
         plan.placements,
         key=lambda placement: (placement.start, placement.cook is None, placement.cook or 0, placement.step),
     )
-    return [_step(steps[placement.step], placement) for placement in placements]
+    return [_step(steps[placement.step], placement, waits_for[placement.step]) for placement in placements]
 
 
-def _step(step: Step, placement: Placement) -> dict[str, Any]:
+def _step(step: Step, placement: Placement, waits_for: set[str]) -> dict[str, Any]:
     return {
         "id": step.id,
         "recipe_ids": list(step.recipes),
@@ -175,6 +233,9 @@ def _step(step: Step, placement: Placement) -> dict[str, Any]:
         "cook": placement.cook,
         "start": placement.start,
         "duration": placement.end - placement.start,
+        # Ce que la cuisine relit sans le calcul : l'ordre des étapes, et les étapes de recette d'une fusion.
+        "depends_on": sorted(waits_for),
+        "origin_step_ids": list(merged_from(step.id)),
     }
 
 

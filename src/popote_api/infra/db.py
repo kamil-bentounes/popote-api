@@ -136,7 +136,7 @@ class SessionRefuseeError(Exception):
 
 
 class BaseIndisponibleError(BaseError):
-    """Aucune base n'est configurée pour le pool `popote_api`."""
+    """Aucune base n'est configurée pour le pool `popote_api`, ou elle n'a pas répondu à temps."""
 
 
 class ServiceIndisponibleError(BaseError):

@@ -8,7 +8,8 @@ repris : le calcul est déterministe, il donne le même plan. Le journal ne dit 
 et un code.
 
 La reprise vide la file avec un vidage par processus. Ces vidages appartiennent au travailleur, pas à la
-requête qui les lance : elle les attend un temps borné, puis ils continuent sans elle.
+requête qui les lance : elle les attend un temps borné, puis ils continuent sans elle. De même, la route qui
+demande ou lit un travail le lance sans l'attendre.
 """
 
 import asyncio
@@ -44,12 +45,24 @@ class PlanWorker:
         self._free = asyncio.Semaphore(self._workers)
         self._pool = self._new_pool()
         self._draining: set[asyncio.Task[None]] = set()
+        self._started: dict[UUID, asyncio.Task[None]] = {}
 
     async def close(self) -> None:
-        for drain in self._draining:
-            drain.cancel()
-        await asyncio.gather(*self._draining, return_exceptions=True)
+        tasks = [*self._draining, *self._started.values()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         self._pool.shutdown(wait=False, cancel_futures=True)
+
+    async def start(self, job: UUID) -> None:
+        """Lance ce travail sans l'attendre, sauf s'il tourne déjà ici : une lecture chaque seconde ne doit
+        pas empiler des lancements qui attendent un processus libre. Une coroutine, pour être appelée dans la
+        boucle : une tâche d'arrière-plan synchrone tourne dans un fil, sans boucle où créer la tâche."""
+        if job in self._started:
+            return
+        task = asyncio.create_task(self._run_alone(job))
+        self._started[job] = task
+        task.add_done_callback(lambda _: self._started.pop(job))
 
     async def resume(self) -> int:
         """Vide la file, un vidage par processus en plus de ceux qui tournent déjà ; rend le nombre de
@@ -103,6 +116,13 @@ class PlanWorker:
             # Personne n'attend ce vidage : son erreur se dit ici, par son seul type (le message peut citer
             # une donnée).
             journal.warning("Reprise des travaux de plan arrêtée : %s", type(error).__name__)
+
+    async def _run_alone(self, job: UUID) -> None:
+        try:
+            await self.run(job)
+        except Exception as error:
+            # Personne n'attend ce lancement : son erreur se dit ici, par son seul type.
+            journal.warning("Travail de plan %s arrêté : %s", job, type(error).__name__)
 
     async def _compute(self, inputs: dict[str, Any]) -> dict[str, Any] | None:
         """Le plan, ou rien si le processus du calcul est mort : le bail échu, le travail sera repris."""

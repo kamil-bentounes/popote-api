@@ -15,6 +15,8 @@ from _fabrique import Fabrique
 from psycopg import errors
 from psycopg.types.json import Jsonb
 
+from popote_api.schemas.budget_etat import DoublePaiement
+
 pytestmark = pytest.mark.integration
 
 NOTE = "select public.budget_note_une_avance(%s, %s, %s, %s, %s)"
@@ -24,6 +26,8 @@ ANNULE = "select public.budget_annule_une_avance(%s)"
 REGLE = "select public.budget_regle_une_avance(%s, %s, %s)"
 REMBOURSE = "select public.budget_rembourse_une_avance(%s)"
 PREVUS = "select public.budget_virements_prevus(%s)"
+TRANCHE = "select public.budget_tranche_un_double_paiement(%s, %s, %s)"
+ETIQUETTE = "select public.budget_etiquette_une_operation(%s, %s, %s, %s, %s)"
 NOVEMBRE, DECEMBRE, JANVIER, FEVRIER = "2026-11-01", "2026-12-01", "2027-01-01", "2027-02-01"
 LE_30_NOVEMBRE = "2026-11-30 10:00:00+01"
 LE_29_DECEMBRE = "2026-12-29 00:00:00+01"
@@ -445,6 +449,178 @@ def test_une_avance_a_confirmer_ne_se_regle_pas(paye: Foyers) -> None:
     assert appelle_a(paye.lea, VENDREDI_13, REGLE, dite["id"], True, dite["version"]) == {
         "status": "a_confirmer"
     }
+
+
+# ── payée deux fois ─────────────────────────────────────────────────────────────────────────────────
+
+
+def arrive(duo: Foyers, centimes: int, libelle: str, le: str) -> UUID:
+    """Une opération du joint lue par la banque, rangée comme après une lecture."""
+    ligne_ = duo.admin.execute(
+        "insert into public.budget_operation (household_id, op_date, amount_cents, label, dedupe_key, state)"
+        " values (%s, %s, %s, %s, %s, 'to_tell') returning id",
+        (duo.a, le, centimes, libelle, uuid4().bytes * 2),
+    ).fetchone()
+    assert ligne_ is not None
+    duo.admin.execute("select private.budget_apres_une_lecture(%s, null, %s::uuid[])", (duo.a, [ligne_[0]]))
+    return UUID(str(ligne_[0]))
+
+
+def rangee(duo: Foyers, op: UUID) -> tuple[Any, ...]:
+    """État, étiquette, charge, ligne d'avance en conflit, version."""
+    ligne_ = duo.admin.execute(
+        "select state, label_kind, charge_id, conflict_advance_line_id, version from public.budget_operation"
+        " where id = %s",
+        (op,),
+    ).fetchone()
+    assert ligne_ is not None
+    return tuple(ligne_)
+
+
+def ligne_avancee(duo: Foyers, avance_id: Any) -> UUID:
+    ligne_ = duo.admin.execute(
+        "select id from public.budget_advance_line where advance_id = %s", (avance_id,)
+    ).fetchone()
+    assert ligne_ is not None
+    return UUID(str(ligne_[0]))
+
+
+def double_paiement(duo: Foyers, avance_id: Any) -> bool:
+    ligne_ = duo.admin.execute(
+        "select double_payment from public.budget_advance where id = %s", (avance_id,)
+    ).fetchone()
+    assert ligne_ is not None
+    return bool(ligne_[0])
+
+
+def payee_deux_fois(duo: Foyers) -> tuple[dict[str, Any], UUID]:
+    """Sam a avancé l'électricité (60 €) le 13 ; le prélèvement du 12 arrive ensuite sur le joint."""
+    avancee = note(duo, duo.sam, duo.place_sam, [ligne("fixed", charge(duo, "charge-2"), 6000)])
+    assert avancee["status"] == "ok"
+    return avancee, arrive(duo, -6000, "PRLV CHARGE 2", "2026-11-12")
+
+
+def tranche(duo: Foyers, qui: UUID, op: UUID, reponse: str, version: int | None = None) -> dict[str, Any]:
+    if version is None:
+        version = rangee(duo, op)[4]
+    return appelle_a(qui, VENDREDI_13, TRANCHE, op, reponse, version)
+
+
+def test_une_charge_avancee_qui_passe_ensuite_sur_le_joint_demande_payee_deux_fois(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    assert rangee(paye, op) == ("to_tell", None, None, ligne_avancee(paye, avancee["id"]), 1)
+    assert double_paiement(paye, avancee["id"])
+    assert avance(paye, avancee["id"])[4] == avancee["version"] + 1
+    assert prevus(paye, DECEMBRE) == [63100, 37200]
+    for personne, a_moi in ((paye.sam, True), (paye.lea, False)):
+        [question] = avances(paye, personne)["double_payments"]
+        assert DoublePaiement.model_validate(question).model_dump(mode="json") == question
+        assert question == {
+            "operation_id": str(op),
+            "operation_version": 1,
+            "op_date": "2026-11-12",
+            "paid": {"amount_cents": 6000, "currency": "EUR"},
+            "advance_id": avancee["id"],
+            "incurred_on": "2026-11-13",
+            "advanced": {"amount_cents": 6000, "currency": "EUR"},
+            "charge_id": str(charge(paye, "charge-2")),
+            "label": "Charge 2",
+            "payer": {"first_name": question["payer"]["first_name"], "is_me": a_moi},
+            "can_answer": a_moi,
+        }
+
+
+@pytest.mark.parametrize("cas", ["annulee", "autre_charge", "autre_mois"])
+def test_sans_avance_du_mois_sur_la_charge_l_operation_est_rangee_comme_d_habitude(
+    paye: Foyers, cas: str
+) -> None:
+    electricite = charge(paye, "charge-2")
+    avancee_sur = charge(paye, "charge-3") if cas == "autre_charge" else electricite
+    avancee = note(paye, paye.sam, paye.place_sam, [ligne("fixed", avancee_sur, 6000)])
+    if cas == "annulee":
+        assert appelle_a(paye.sam, VENDREDI_13, ANNULE, avancee["id"])["status"] == "ok"
+    op = arrive(paye, -6000, "PRLV CHARGE 2", "2026-12-02" if cas == "autre_mois" else "2026-11-12")
+    assert rangee(paye, op)[:4] == ("proposed", "fixed", electricite, None)
+    assert not double_paiement(paye, avancee["id"])
+    assert avances(paye, paye.sam)["double_payments"] == []
+
+
+def test_oui_deux_fois_garde_l_avance_et_range_l_operation_sur_la_charge(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    resultat = tranche(paye, paye.sam, op, "paid_twice")
+    assert resultat == {"status": "ok", "version": 2, "retained_rule": None}
+    assert rangee(paye, op) == (
+        "proposed",
+        "fixed",
+        charge(paye, "charge-2"),
+        ligne_avancee(paye, avancee["id"]),
+        2,
+    )
+    assert avance(paye, avancee["id"])[0] == "confirmed"
+    assert double_paiement(paye, avancee["id"])
+    assert prevus(paye, DECEMBRE) == [63100, 37200]
+    assert avances(paye, paye.sam)["double_payments"] == []
+
+
+def test_je_m_etais_trompe_annule_l_avance_et_recalcule_le_virement(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    assert tranche(paye, paye.sam, op, "mistaken")["status"] == "ok"
+    assert rangee(paye, op)[:3] == ("proposed", "fixed", charge(paye, "charge-2"))
+    assert avance(paye, avancee["id"])[0] == "cancelled"
+    assert prevus(paye, DECEMBRE) == [69100, 37200]
+    assert avances(paye, paye.sam)["double_payments"] == []
+
+
+def test_celui_qui_a_dit_l_avance_pour_l_autre_tranche_aussi(paye: Foyers) -> None:
+    dite = note(paye, paye.sam, paye.place_lea, [ligne("fixed", charge(paye, "charge-2"), 6000)])
+    op = arrive(paye, -6000, "PRLV CHARGE 2", "2026-11-12")
+    assert [q["can_answer"] for q in avances(paye, paye.sam)["double_payments"]] == [True]
+    assert [q["can_answer"] for q in avances(paye, paye.lea)["double_payments"]] == [True]
+    assert tranche(paye, paye.sam, op, "mistaken")["status"] == "ok"
+    assert avance(paye, dite["id"])[0] == "cancelled"
+
+
+def test_seuls_le_payeur_et_celui_qui_l_a_dite_tranchent(paye: Foyers, fabrique: Fabrique) -> None:
+    avancee, op = payee_deux_fois(paye)
+    assert tranche(paye, paye.lea, op, "mistaken") == {"status": "reserve_au_payeur"}
+    eve = fabrique.personne(fabrique.foyer()).id
+    assert tranche(paye, eve, op, "mistaken") == {"status": "introuvable"}
+    assert rangee(paye, op)[:2] == ("to_tell", None)
+    assert avance(paye, avancee["id"])[0] == "confirmed"
+
+
+def test_trancher_une_version_perimee_ou_une_question_tombee_est_refuse(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    assert tranche(paye, paye.sam, op, "never") == {"status": "parametre_invalide"}
+    assert tranche(paye, paye.sam, op, "mistaken", 7) == {"status": "version_perimee", "version": 1}
+    assert tranche(paye, paye.sam, op, "paid_twice", 1)["status"] == "ok"
+    assert tranche(paye, paye.sam, op, "mistaken", 1) == {"status": "version_perimee", "version": 2}
+    assert tranche(paye, paye.sam, op, "mistaken") == {"status": "sans_double_paiement"}
+    assert avance(paye, avancee["id"])[0] == "confirmed"
+
+
+def test_l_avance_annulee_entre_temps_fait_tomber_la_question(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    assert appelle_a(paye.sam, VENDREDI_13, ANNULE, avancee["id"])["status"] == "ok"
+    assert avances(paye, paye.sam)["double_payments"] == []
+    assert tranche(paye, paye.sam, op, "paid_twice") == {"status": "sans_double_paiement"}
+    assert rangee(paye, op)[:2] == ("to_tell", None)
+
+
+def test_ranger_l_operation_autrement_fait_tomber_la_question_et_garde_l_avance(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    rangee_autrement = appelle_a(paye.lea, VENDREDI_13, ETIQUETTE, op, "other", None, False, 1)
+    assert rangee_autrement["status"] == "ok"
+    assert avances(paye, paye.sam)["double_payments"] == []
+    assert tranche(paye, paye.sam, op, "mistaken") == {"status": "sans_double_paiement"}
+    assert avance(paye, avancee["id"])[0] == "confirmed"
+
+
+def test_je_m_etais_trompe_apres_la_validation_du_point_est_refuse(paye: Foyers) -> None:
+    avancee, op = payee_deux_fois(paye)
+    refus = appelle_point_valide(paye, paye.sam, TRANCHE, op, "mistaken", 1)
+    assert refus == {"status": "mois_valide"}
+    assert avance(paye, avancee["id"])[0] == "confirmed"
 
 
 # ── lecture, droits, export ─────────────────────────────────────────────────────────────────────────
