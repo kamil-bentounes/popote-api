@@ -22,7 +22,7 @@ from popote_api.infra.db import Base, Curseur
 from popote_api.push import passe
 from popote_api.security import signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("vide les passes du réveil des pushs")]
 
 ROUTE = "/internal/push/dispatch"
 SECRET = "i" * 32

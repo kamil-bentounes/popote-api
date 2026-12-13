@@ -22,7 +22,10 @@ from _budget_mois import (
 from _connexions import DSN_ADMIN
 from psycopg import errors, sql
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("remplace des fonctions communes et tourne le calendrier de tous les foyers"),
+]
 
 REVENU_DE_LEA = (
     "update public.budget_plan_baseline"

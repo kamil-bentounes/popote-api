@@ -76,3 +76,26 @@ def regle(
         ).fetchone()
     assert ligne is not None
     return ligne[0], ligne[1]
+
+
+def mange(fabrique: Fabrique, personne: UUID, jour: date, kcal: str, proteines: str) -> None:
+    foyer_id = fabrique.admin.execute(
+        "select household_id from public.user_profile where id = %s", (personne,)
+    ).fetchone()
+    assert foyer_id is not None
+    case = fabrique.admin.execute(
+        "insert into public.meal_slot (household_id, user_profile_id, day, meal, state, eaten_at)"
+        " values (%s, %s, %s, 'diner', 'mange', %s) returning id",
+        (foyer_id[0], personne, jour, a_paris(jour, 20)),
+    ).fetchone()
+    assert case is not None
+    fabrique.admin.execute(
+        "insert into public.meal_extra (household_id, meal_slot_id, label, grams, kcal, protein_g, fiber_g,"
+        " carb_g, fat_g) values (%s, %s, 'Pomme', 150, %s, %s, 1, 1, 1)",
+        (foyer_id[0], case[0], kcal, proteines),
+    )
+
+
+def quitte_le_foyer(personne: UUID) -> None:
+    with comme(personne, a_paris(JOUR, 12)) as cx:
+        assert cx.execute("select issue from public.quitte_le_foyer()").fetchone() == ("ok",)
