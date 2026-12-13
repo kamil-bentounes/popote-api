@@ -564,7 +564,10 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   décodage : une bombe de pixels ou de passes est refusée sans être allouée ni parcourue. Deux photos au plus
   se décodent à la fois (jusqu'à 200 Mo chacune), et un décodage qui survit à un délai dépassé ne s'empile pas. La photo est redressée, réduite à 1600 px et ré-encodée en
   JPEG dans une image neuve : EXIF (dont la position GPS et l'appareil), profil ICC, XMP et commentaires ne
-  survivent pas, avant tout envoi au modèle.
+  survivent pas, avant tout envoi au modèle. Son empreinte (`PreparedPhoto.fingerprint`, SHA-256 de ce JPEG
+  neuf) servira la clé du cache de résultats : les métadonnées retirées n'y entrent pas, sauf l'orientation
+  (EXIF ou XMP), qui redresse l'image avant. Elle ne rend pas l'image, mais qui détient la photo la
+  recalcule : elle ne se journalise jamais, et la clé du cache la prendra sous HMAC poivré, avec le foyer.
 - Les autres photos de saisie (frigo, étiquettes) passent par le seau privé : effacées au bout de 30 jours,
   sauf si elles illustrent une barquette ou une recette ; la suppression du compte efface les siennes.
 
@@ -1549,6 +1552,51 @@ réservé (le solde et une page) en gardant ce qu'elle a lu. La session et les `
 fait échouer la lecture ou la fermeture, jamais la passe ; le journal ne porte que des nombres et le nom d'une exception. Une session à
 fermer se prend pour 2 minutes, se ferme sous 5 s, se reprend à 1 h, 6 h, 24 h, et s'efface à `purge_at` même si la banque l'a refusée :
 le consentement expire de lui-même. Le bilan ne rend que des nombres et `cron_alive`.
+
+### La banque : la garde d'un an et la purge (voie Banque K8, migration 0220)
+
+Minimisation (B-C3, D50) : une opération ne vit pas plus de 12 mois après sa date, joint comme perso ; l'historique brut d'avant la mise en
+place pas plus de 24 heures ; une lecture pas plus de 30 jours (seule la dernière réussie d'une connexion vivante reste : elle date les
+chiffres) ; une session en fermeture pas après `purge_at` ; une candidate abandonnée pas plus de 24 heures (sa session part d'abord en
+fermeture) ; une demande d'accord pas plus d'un jour après son échéance. Le foyer ne garde des mois purgés que des totaux du joint par mois
+et par poste (`budget_month_total` : des nombres, aucun libellé, jamais un compte perso), lus par le foyer seul (RLS) et exportés.
+`public.budget_purge_les_operations` est à `service_role` seul ; elle verrouille les foyers touchés avant toute ligne (§ 4.14), dans l'ordre
+de leurs identifiants, et ne journalise que des nombres. `public.budget_efface_le_foyer_d_essai` (`service_role` seul) est la seule voie
+qui efface l'historique validé d'un foyer : elle refuse tant qu'un accès est ouvert ou qu'un secret reste (`acces_ouvert`), et tant
+qu'une session coupée n'est pas fermée chez la banque (`fermeture_en_cours`) ; la session d'une candidate abandonnée n'a plus de
+connexion qui la relie au foyer : le script de K9 vérifie sa fermeture chez la banque.
+
+### Le reste du mois (voie Cœur C16a, migration 0221)
+
+Le reste d'un mois naît dans `public.budget_valide_le_point`, sous le verrou du foyer, une fois : une validation rejouée ne compte rien
+et le versement au coussin a pour clé d'idempotence l'identifiant du reste. `budget_leftover` se lit par le foyer seul (RLS) et ne
+s'écrit que par ces fonctions ; une seule question ouverte par foyer (index unique partiel), et un déclencheur fige le montant d'un reste
+proposé (l'autre accepte ce qu'il a lu) et tout reste appliqué. `public.budget_reste_courant` (`authenticated` seul) ne lit que le foyer
+de l'appelant et refuse sans place (`409 aucune_place`).
+
+### Le reste du mois décidé à deux (voie Cœur C16b, migration 0222)
+
+`public.budget_propose_un_reste` (`authenticated` seul) prend le verrou du foyer, ne voit que les restes du foyer de l'appelant
+(`reste_inconnu` sinon, sans dire s'il existe ailleurs) et juge la version sous ce verrou (`If-Match`) : l'autre accepte exactement ce
+qu'il a lu, et un point validé entre-temps (qui change le montant) retire la proposition. Une seule proposition de reste ouverte par
+foyer (index de 0166) ; l'auteur ne répond pas à la sienne et seul lui la retire (0166). L'accord passe par
+`private.budget_decide_le_reste` sous le même verrou : les parts viennent du dernier mois accumulé (pas du client), l'écart d'arrondi va au
+coussin, et la cible de « Le déduire » est le premier virement pas encore préparé au moment de l'accord (la préparation prend le même
+verrou). Un reste décidé ou appliqué ne se rouvre pas (déclencheur de 0221) ; une part ne change que sa reprise (`part_figee`).
+`budget_leftover_share` se lit par le foyer seul (RLS) et ne s'écrit que par ces fonctions.
+
+### La reprise du reste et sa règle (voie Cœur C16c, migration 0223)
+
+Une part se reprend par l'étiquette `leftover_take` d'un débit du joint : `private.budget_reprise_du_reste` (déclencheur, sans
+`security definer`, dans la transaction de l'étiquette) verrouille la part (`for update`), ne prend qu'une part pas encore reprise d'un
+reste décidé du foyer de l'opération, du montant exact, et la lie à ce seul débit (unique) ; sinon `part_deja_reprise`, rendu `422 donnees_invalides` à la frontière. Changer
+l'étiquette libère la part ; si le point suivant l'a déjà versée au coussin, la libération l'y verse à son tour (jamais deux fois : la
+part n'est reprise qu'une fois). La liste des étiquettes permises ne propose `leftover_take` qu'avec une telle part, et une règle de
+libellé ne peut jamais viser cette étiquette (0170 ; `remember_rule` refusé en `422`). Limite connue : tant que le débit qui tient
+une part n'est pas validé, un second débit du même montant voit aussi l'étiquette et se la voit refuser (`422 donnees_invalides`). Ce que personne n'a repris
+avant le point suivant va au coussin dans `private.budget_ouvre_le_reste`, sous le verrou du foyer, une ligne par part (`ref` = la
+part). `public.budget_propose_la_regle_du_reste` (`authenticated` seul) prend le verrou du foyer, refuse une règle inchangée et toute
+autre proposition de reste ou de règle ouverte ; l'accord passe par `private.budget_reponse_du_point`, sous le même verrou.
 
 ### 4.24 Le rôle du foyer : responsable et membre (0.4ter F2, migration 0182 ; code : `api/foyer.py`, `security/session.py`)
 
