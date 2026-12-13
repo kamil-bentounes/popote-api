@@ -16,10 +16,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 
 from popote_api.api.internes import nouveau_routeur
 from popote_api.errors import Probleme
+from popote_api.schemas.base import Entree
 from popote_api.security.lectures import Lecteur, passe_les_lectures, verifie_les_fermetures
 
 router = nouveau_routeur()
@@ -28,9 +29,7 @@ router = nouveau_routeur()
 FERMETURES_PAR_APPEL = 20
 
 
-class FermeturesAVerifier(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
+class FermeturesAVerifier(Entree):
     closures: Annotated[list[UUID], Field(min_length=1, max_length=FERMETURES_PAR_APPEL)]
 
 

@@ -6,7 +6,7 @@ ou `ops/lit_le_budget.py`. La base dit ce qui est dû et réserve chaque lecture
 plus. Comme « Actualiser », la banque est appelée entre deux transactions, jamais dans l'une d'elles ; elle
 ne reçoit jamais les en-têtes `Psu-*` : personne n'est là.
 
-La même route interne vérifie aussi, pour l'effacement de la preuve (K9), que des sessions de la file de
+Une seconde route interne vérifie, pour l'effacement de la preuve (K9), que des sessions de la file de
 fermeture sont bien fermées chez la banque : elle lit leur état sans rien écrire, ni en base ni chez elle.
 
 Le travail s'arrête à `DELAI_DU_TRAVAIL_S`, sous les 25 s de `limites.Delai` : une lecture ne commence que

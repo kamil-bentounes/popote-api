@@ -1571,6 +1571,18 @@ qui efface l'historique validé d'un foyer : elle refuse tant qu'un accès est o
 qu'une session coupée n'est pas fermée chez la banque (`fermeture_en_cours`) ; la session d'une candidate abandonnée n'a plus de
 connexion qui la relie au foyer : le script de K9 vérifie sa fermeture chez la banque.
 
+### La banque : effacer la preuve réelle (voie Banque K9, route `POST /internal/budget/closure-checks`)
+
+`ops/efface_la_preuve_banque.py` n'efface l'historique validé qu'une fois **chaque** session de la file confirmée
+fermée **par la banque** : celles du foyer d'essai et les orphelines, dont rien ne dit qu'elles n'en viennent pas.
+Seul le conteneur tient la clé du coffre ; la route signée qui le vérifie (hors contrat, `404` sinon) prend au plus
+20 identifiants, lit la session par `budget_secret_de_fermeture` (`service_role` seul, transaction de service courte,
+aucun appel à la banque dedans), n'écrit rien et ne rend que des nombres : un identifiant reçu ne révèle ni foyer ni
+session, et le rejouer ne change rien. Le script refuse la prod en dur et toute base hors de l'essai (`ESSAI_REF`) ou
+d'un hôte local ; le DSN et le secret ne se lisent que dans l'environnement, jamais une valeur lue n'est affichée, une
+erreur de la base ne montre que son code. `--archives` ne touche que le préfixe `essai/popote-<jour>` du seau, passe
+les clés S3 par l'environnement d'`aws` (jamais en argument) et vérifie le seau vide après.
+
 ### Le reste du mois (voie Cœur C16a, migration 0221)
 
 Le reste d'un mois naît dans `public.budget_valide_le_point`, sous le verrou du foyer, une fois : une validation rejouée ne compte rien
