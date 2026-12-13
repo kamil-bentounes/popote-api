@@ -15,6 +15,7 @@ from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails
 from popote_api.formats import Montant
 from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
+from popote_api.ia.charge import DataCategory
 from popote_api.ia.graphes.etat import LimitCause
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
@@ -95,6 +96,25 @@ class DataService(Sortie):
 
 class DataServices(Sortie):
     services: list[DataService]
+
+
+class SentToProvider(Sortie):
+    data: list[DataCategory] = Field(description="Les données de l'appli qui peuvent partir au fournisseur.")
+    free_text: Literal[True] = Field(
+        description="Toute phrase écrite ou dite à Popote part au fournisseur, les prénoms du foyer masqués."
+    )
+    never: list[DataCategory] = Field(
+        description=(
+            "Ce qui ne part jamais : le pare-feu de charge refuse tout appel qui porte un prénom ou une "
+            "adresse ; le reste, aucune donnée envoyée ne le porte."
+        )
+    )
+
+
+class PopoteKnows(Sortie):
+    read_in_app: list[DataCategory] = Field(description="Ce que Popote lit dans l'appli pour répondre.")
+    sent_to_provider: SentToProvider
+    services: list[DataService] = Field(description="Les mêmes que `GET /assistant/services`.")
 
 
 class ScreenOffer(Sortie):

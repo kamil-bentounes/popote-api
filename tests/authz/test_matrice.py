@@ -2145,6 +2145,12 @@ def _services_des_donnees(_: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["services"]
 
 
+def _ce_que_popote_sait(_: Monde, reponse: httpx.Response) -> None:
+    # La liste du pare-feu et les services de la configuration : les mêmes pour tous, sans rien d'un foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["sent_to_provider"]["never"]
+
+
 def _fil_cree(monde: Monde, reponse: httpx.Response) -> None:
     # Un fil neuf, à la personne qui l'a demandé : jamais celui de `moi`.
     assert reponse.status_code == 201
@@ -3162,6 +3168,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/popote-usage"): Cas(
         lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
+    ),
+    ("GET", "/api/v1/me/popote-knows"): Cas(
+        lambda _: "/api/v1/me/popote-knows", _ce_que_popote_sait, _ce_que_popote_sait
     ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
     ("POST", "/api/v1/assistant/transcriptions"): Cas(

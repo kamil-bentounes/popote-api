@@ -16,7 +16,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum, StrEnum
-from typing import Annotated, Any, ClassVar, Literal, Union, assert_never, get_args, get_origin
+from typing import Annotated, Any, ClassVar, Final, Literal, Union, assert_never, get_args, get_origin
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -305,6 +305,61 @@ class Pseudonyms:
             replace(message, blocks=tuple(map(self._mask_block, message.blocks))) for message in call.messages
         )
         return replace(call, system=self.mask(call.system), messages=messages)
+
+
+class DataCategory(StrEnum):
+    """Ce que « Ce que je sais de toi » nomme (spec foyer-réglages § 9.3), en codes que l'écran traduit."""
+
+    FIRST_NAME = "first_name"
+    EMAIL_ADDRESS = "email_address"
+    HOUSEHOLD_NAME = "household_name"
+    OTHER_MEMBER_GOALS = "other_member_goals"
+    WEIGHT = "weight"
+    MY_GOALS = "my_goals"
+    MY_MEALS = "my_meals"
+    WEEK = "week"
+    FRIDGE = "fridge"
+    SHOPPING = "shopping"
+    RECIPES = "recipes"
+    ALLERGIES = "allergies"
+    PHOTOS = "photos"
+    VOICE = "voice"
+
+
+# Ce que les outils et les lectures d'avance de l'assistant lisent dans l'appli ; les allergies, seulement
+# pour que le serveur juge une recette inventée.
+READ_IN_APP: Final = (
+    DataCategory.FIRST_NAME,
+    DataCategory.MY_GOALS,
+    DataCategory.MY_MEALS,
+    DataCategory.WEEK,
+    DataCategory.FRIDGE,
+    DataCategory.SHOPPING,
+    DataCategory.RECIPES,
+    DataCategory.ALLERGIES,
+)
+# Ce qu'une projection, une photo (ticket, étiquette, prix) ou une dictée peut porter jusqu'au fournisseur, en
+# plus du texte libre.
+SENT: Final = (
+    DataCategory.MY_GOALS,
+    DataCategory.MY_MEALS,
+    DataCategory.WEEK,
+    DataCategory.FRIDGE,
+    DataCategory.SHOPPING,
+    DataCategory.RECIPES,
+    DataCategory.PHOTOS,
+    DataCategory.VOICE,
+)
+# Ce qui ne part jamais. Le pare-feu cherche le prénom et l'adresse dans chaque appel ; les autres, aucune
+# projection ne les porte : le serveur ne tient pas le poids, et ne lit pour l'assistant ni le nom du foyer ni
+# les objectifs de l'autre.
+NEVER_SENT: Final = (
+    DataCategory.FIRST_NAME,
+    DataCategory.EMAIL_ADDRESS,
+    DataCategory.HOUSEHOLD_NAME,
+    DataCategory.OTHER_MEMBER_GOALS,
+    DataCategory.WEIGHT,
+)
 
 
 class PayloadRefusedError(ModelError):
