@@ -1,0 +1,516 @@
+"""Ranger une session par ses routes (spec § 12.2 à § 12.4 ; plan Cuisiner C7c ; critères 20, 22, 38).
+
+`GET …/storage-preview` propose où ranger les barquettes et ce que la session a pris au placard ;
+`POST …/storages` range tout, une fois. Le banc et le plat de référence (4 parts, 1 450 g, 2 120 kcal) sont
+dans `_dressage.py`.
+"""
+
+import asyncio
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from _client import application_de_test, client_de
+from _dressage import Eater, Table
+from _plan import one
+
+from popote_api.domain.rangement import freezer_until, fridge_until
+from popote_api.domain.recipes.quantity import PIECE_MARGIN
+from popote_api.formats import PARIS, aujourdhui_a_paris
+from popote_api.infra.db import Base
+
+pytestmark = pytest.mark.integration
+
+WRITE = {"Origin": "http://localhost:5173", "X-Popote-Client": "web"}
+
+
+@pytest.fixture
+def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
+    return client_de(application_de_test(base, monkeypatch))
+
+
+async def preview(
+    application: httpx.AsyncClient, eater: Eater, session: UUID, cooked_on: date | None = None
+) -> httpx.Response:
+    return await application.get(
+        f"/api/v1/cooking-sessions/{session}/storage-preview",
+        headers=eater.headers,
+        params={} if cooked_on is None else {"cooked_on": cooked_on.isoformat()},
+    )
+
+
+async def store(
+    application: httpx.AsyncClient, eater: Eater, session: UUID, body: dict[str, Any]
+) -> httpx.Response:
+    return await application.post(
+        f"/api/v1/cooking-sessions/{session}/storages",
+        headers=eater.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
+        json=body,
+    )
+
+
+async def as_proposed(
+    application: httpx.AsyncClient, eater: Eater, session: UUID, **changes: Any
+) -> dict[str, Any]:
+    """« Tout ranger » tel que proposé, avec une clé neuve."""
+    proposal = (await preview(application, eater, session)).json()
+    return {
+        "key": str(uuid4()),
+        "dressing_version": proposal["version"],
+        "cooked_on": proposal["cooked_on"],
+        "placements": proposal["placements"],
+    } | changes
+
+
+def placement(recipe: UUID, eater: Eater, fridge: int, freezer: int) -> dict[str, Any]:
+    return {"recipe_id": str(recipe), "person_id": str(eater.person), "fridge": fridge, "freezer": freezer}
+
+
+def plan_meals(table: Table, eater: Eater, *days: date) -> None:
+    for day in days:
+        table.fabrique.admin.execute(
+            "insert into public.meal_slot (household_id, user_profile_id, day, meal)"
+            " values (%s, %s, %s, 'diner')",
+            (table.household, eater.person, day),
+        )
+
+
+def shelf(table: Table, food: UUID, quantity: str, unit: str | None = "g") -> None:
+    table.fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Au placard', %s, %s, %s, 'placard')",
+        (table.household, food, quantity, unit),
+    )
+
+
+def held(table: Table, food: UUID) -> Decimal:
+    total: Decimal = one(
+        table.fabrique,
+        "select coalesce(sum(quantity), 0) as total from public.stock_item"
+        " where household_id = %s and food_id = %s",
+        table.household,
+        food,
+    )["total"]
+    return total
+
+
+def portions_of(table: Table, session: UUID) -> list[dict[str, Any]]:
+    return cursor_rows(
+        table,
+        "select id, for_user_id, location, grams, kcal, expires_at from public.portion"
+        " where cook_session_id = %s order by created_at, id",
+        session,
+    )
+
+
+def cursor_rows(table: Table, sql: str, *parameters: Any) -> list[dict[str, Any]]:
+    cursor = table.fabrique.admin.execute(sql, parameters)
+    names = [column.name for column in cursor.description or []]
+    return [dict(zip(names, row, strict=True)) for row in cursor.fetchall()]
+
+
+def today() -> date:
+    return aujourdhui_a_paris()
+
+
+class TestThePreview:
+    async def test_the_planned_meals_stay_in_the_fridge_and_the_rest_is_frozen(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        plan_meals(table, sam, today() + timedelta(days=1))
+
+        response = await preview(application, sam, session)
+
+        assert response.status_code == 200, response.text
+        assert response.json() | {"pantry": None} == {
+            "version": 1,
+            "cooked_on": today().isoformat(),
+            "to_eat_before": {
+                "fridge": fridge_until(today()).isoformat(),
+                "freezer": freezer_until(today()).isoformat(),
+            },
+            "placements": [placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)],
+            "warnings": [],
+            "pantry": None,
+        }
+
+    async def test_a_meal_on_the_last_day_of_the_fridge_does_not_count(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        cooked_on = today() - timedelta(days=3)
+        plan_meals(table, sam, today(), today() + timedelta(days=1))
+
+        response = await preview(application, sam, session, cooked_on)
+
+        assert response.json()["placements"] == [placement(recipe, sam, 1, 3)]
+        assert response.json()["to_eat_before"]["fridge"] == (today() + timedelta(days=1)).isoformat()
+
+    async def test_a_recipe_that_may_not_freeze_stays_in_the_fridge_with_a_warning(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=None)
+        session = table.to_store(recipe)
+        plan_meals(table, sam, today())
+        plan_meals(table, lea, today())
+
+        body = (await preview(application, sam, session)).json()
+
+        assert body["placements"] == [placement(recipe, sam, 2, 0), placement(recipe, lea, 2, 0)]
+        assert body["warnings"] == [
+            {
+                "kind": "not_freezable",
+                "recipe_id": str(recipe),
+                "count": 4,
+                "until": fridge_until(today()).isoformat(),
+            }
+        ]
+
+    async def test_the_pantry_card_shows_what_the_session_took(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        onion, salt, pepper = (table.kitchen.food(name) for name in ("oignon", "sel", "poivre"))
+        recipes = [table.rice_and_chicken(), table.rice_and_chicken("Riz au poulet du lendemain")]
+        for recipe in recipes:
+            table.kitchen.ingredient(recipe, 3, "1,5 oignon", food=onion, quantity=1.5)
+            table.kitchen.ingredient(recipe, 4, "du sel", food=salt)
+            table.kitchen.ingredient(recipe, 5, "5 g de poivre", food=pepper, quantity=5, unit="g", grams=5)
+        session = table.to_store(*recipes)
+        shelf(table, table.rice, "1000")
+        shelf(table, onion, "5", None)
+        shelf(table, salt, "500")
+        shelf(table, pepper, "1", "pot")
+
+        pantry = (await preview(application, sam, session)).json()["pantry"]
+
+        assert pantry == {
+            "items": [
+                {
+                    "food_id": str(table.rice),
+                    "label": "Au placard",
+                    "measure": "mass",
+                    "before": 1000,
+                    "after": 200,
+                },
+                {"food_id": str(onion), "label": "Au placard", "measure": "count", "before": 5, "after": 2},
+            ],
+            "uncountable": 2,
+        }
+
+    @pytest.mark.parametrize("days", [-4, 1])
+    async def test_the_cooking_day_is_one_of_the_last_four(
+        self, application: httpx.AsyncClient, table: Table, days: int
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+
+        response = await preview(application, sam, session, today() + timedelta(days=days))
+
+        assert (response.status_code, response.json()["code"]) == (422, "cuit_le_invalide")
+
+    async def test_a_dish_without_any_weight_is_weighed_first(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.kitchen.recipe("Soupe", household=table.household, servings=4)
+        session = table.to_store(recipe, table.rice_and_chicken())
+
+        response = await preview(application, sam, session)
+
+        body = response.json()
+        assert (response.status_code, body["code"], body["recipe_ids"]) == (
+            409,
+            "pesee_requise",
+            [str(recipe)],
+        )
+
+    async def test_a_stored_session_has_nothing_left_to_propose(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        assert (
+            await store(application, sam, session, await as_proposed(application, sam, session))
+        ).is_success
+
+        response = await preview(application, sam, session)
+
+        assert (response.status_code, response.json()["code"], response.json()["state"]) == (
+            409,
+            "session_etat_incompatible",
+            "stored",
+        )
+
+    async def test_another_household_finds_nothing(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        stranger = Table(table.fabrique, table.kitchen).eater()
+
+        response = await preview(application, stranger, session)
+
+        assert (response.status_code, response.json()["code"]) == (404, "session_introuvable")
+
+
+class TestStoringEverything:
+    async def test_storing_twice_stores_once_and_takes_from_the_pantry_once(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken(freezable=True)
+        session = table.to_store(recipe)
+        shelf(table, table.rice, "1000")
+        body = await as_proposed(
+            application, sam, session, placements=[placement(recipe, sam, 1, 1), placement(recipe, lea, 2, 0)]
+        )
+
+        first = await store(application, sam, session, body)
+        again = await store(application, lea, session, body | {"key": str(uuid4())})
+
+        assert first.status_code == 200, first.text
+        assert again.json() == first.json()
+        portions = portions_of(table, session)
+        assert sorted(first.json()["portion_ids"]) == sorted(str(portion["id"]) for portion in portions)
+        assert sorted((p["for_user_id"], p["location"]) for p in portions) == sorted(
+            [(sam.person, "frigo"), (sam.person, "congelateur"), (lea.person, "frigo"), (lea.person, "frigo")]
+        )
+        assert (sum(p["grams"] for p in portions), sum(p["kcal"] for p in portions)) == (1450, 2120)
+        assert {(p["location"], p["expires_at"].astimezone(PARIS).date()) for p in portions} == {
+            ("frigo", fridge_until(today())),
+            ("congelateur", freezer_until(today())),
+        }
+        assert held(table, table.rice) == 600
+
+    async def test_two_phones_storing_at_once_store_once(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "1000")
+        body = await as_proposed(application, sam, session)
+
+        responses = await asyncio.gather(
+            store(application, sam, session, body),
+            store(application, lea, session, body | {"key": str(uuid4())}),
+        )
+
+        assert [response.status_code for response in responses] == [200, 200]
+        assert responses[0].json() == responses[1].json()
+        assert (len(portions_of(table, session)), held(table, table.rice)) == (4, 600)
+
+    async def test_a_dressing_changed_meanwhile_stores_nothing_and_shows_the_new_one(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+        shelf(table, table.rice, "1000")
+        body = await as_proposed(application, sam, session)
+        changed = await application.put(
+            f"/api/v1/cooking-sessions/{session}/dressing",
+            headers=lea.headers | WRITE | {"If-Match": '"v1"'},
+            json={"recipes": [{"recipe_id": str(recipe), "containers": 2, "split": None}]},
+        )
+        assert changed.status_code == 200, changed.text
+
+        response = await store(application, sam, session, body)
+
+        assert (response.status_code, response.json()["code"]) == (409, "dressage_change")
+        assert response.json()["dressing"]["version"] == 2
+        assert response.json()["dressing"]["recipes"][0]["containers"] == 2
+        assert (portions_of(table, session), held(table, table.rice)) == ([], 1000)
+
+    async def test_a_recipe_not_cooked_leaves_its_ingredients_in_the_pantry(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        kept, dropped = table.rice_and_chicken(), table.rice_and_chicken("Riz au poulet, bis")
+        session = table.to_store(kept, dropped=[dropped])
+        shelf(table, table.rice, "1000")
+
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert response.status_code == 200, response.text
+        assert held(table, table.rice) == 600
+        assert sum(portion["kcal"] for portion in portions_of(table, session)) == 2120
+
+    async def test_each_container_carries_its_share_of_the_estimate_margin(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam, lea = table.eater(), table.eater()
+        recipe = table.rice_and_chicken()
+        eggs = table.kitchen.food("oeuf", {"energie_kcal": 140, "proteines_g": 12})
+        table.kitchen.ingredient(recipe, 3, "2 oeufs", food=eggs, quantity=2, grams=100)
+        session = table.to_store(recipe)
+
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert response.status_code == 200, response.text
+        portions = cursor_rows(
+            table,
+            "select for_user_id, kcal_margin, protein_g_margin from public.portion"
+            " where cook_session_id = %s",
+            session,
+        )
+        assert {portion["for_user_id"] for portion in portions} == {sam.person, lea.person}
+        assert sum(portion["kcal_margin"] for portion in portions) == pytest.approx(
+            140 * PIECE_MARGIN, abs=Decimal("0.2")
+        )
+        assert sum(portion["protein_g_margin"] for portion in portions) == pytest.approx(
+            12 * PIECE_MARGIN, abs=Decimal("0.2")
+        )
+
+    async def test_a_dish_without_values_is_stored_with_none_counted(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        table.kitchen.ingredient(recipe, 3, "du beurre", food=table.kitchen.food("beurre"))
+        session = table.to_store(recipe)
+
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert response.status_code == 200, response.text
+        assert {(p["kcal"], p["grams"] > 0) for p in portions_of(table, session)} == {(0, True)}
+
+    async def test_what_the_cook_says_is_left_is_what_is_left(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "1000")
+        shelf(table, table.chicken, "800")
+        corrections = [{"food_id": str(table.rice), "remaining": 900}]
+
+        response = await store(
+            application,
+            sam,
+            session,
+            await as_proposed(application, sam, session, pantry_corrections=corrections),
+        )
+
+        assert response.status_code == 200, response.text
+        assert (held(table, table.rice), held(table, table.chicken)) == (900, 200)
+
+    async def test_leaving_the_pantry_alone_touches_nothing(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        shelf(table, table.rice, "1000")
+
+        body = await as_proposed(application, sam, session, touch_pantry=False)
+        response = await store(application, sam, session, body)
+
+        assert response.status_code == 200, response.text
+        assert held(table, table.rice) == 1000
+
+    async def test_cooked_three_days_ago_the_fridge_holds_until_tomorrow(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        cooked_on = today() - timedelta(days=3)
+        body = await as_proposed(application, sam, session, cooked_on=cooked_on.isoformat())
+
+        response = await store(application, sam, session, body)
+
+        assert response.status_code == 200, response.text
+        assert {p["expires_at"].astimezone(PARIS).date() for p in portions_of(table, session)} == {
+            today() + timedelta(days=1)
+        }
+
+
+class TestRefusals:
+    @pytest.mark.parametrize(
+        "placements",
+        [
+            pytest.param(lambda recipe, sam: [placement(recipe, sam, 3, 0)], id="une de moins"),
+            pytest.param(lambda recipe, sam: [placement(recipe, sam, 4, 1)], id="une de plus"),
+            pytest.param(
+                lambda recipe, sam: [placement(recipe, sam, 2, 0), placement(recipe, sam, 2, 0)],
+                id="deux fois",
+            ),
+            pytest.param(lambda recipe, sam: [placement(uuid4(), sam, 4, 0)], id="une autre recette"),
+        ],
+    )
+    async def test_placements_must_be_the_containers_of_the_dressing(
+        self, application: httpx.AsyncClient, table: Table, placements: Any
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+
+        body = await as_proposed(application, sam, session, placements=placements(recipe, sam))
+        response = await store(application, sam, session, body)
+
+        assert (response.status_code, response.json()["code"]) == (422, "rangement_invalide")
+        assert portions_of(table, session) == []
+
+    async def test_a_correction_off_the_card_is_refused(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        corrections = [{"food_id": str(table.chicken), "remaining": 100}]
+
+        body = await as_proposed(application, sam, session, pantry_corrections=corrections)
+        response = await store(application, sam, session, body)
+
+        assert (response.status_code, response.json()["code"]) == (422, "correction_hors_carte")
+
+    async def test_a_dish_too_heavy_for_its_containers_is_refused(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        table.fabrique.admin.execute(
+            "update public.cook_dressing_recipe set containers = 1, weighed_g = 6000 where session_id = %s",
+            (session,),
+        )
+
+        response = await store(application, sam, session, await as_proposed(application, sam, session))
+
+        assert (response.status_code, response.json()["code"]) == (422, "barquette_invraisemblable")
+
+    @pytest.mark.parametrize("days", [-4, 1])
+    async def test_the_cooking_day_is_one_of_the_last_four(
+        self, application: httpx.AsyncClient, table: Table, days: int
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        cooked_on = (today() + timedelta(days=days)).isoformat()
+
+        response = await store(
+            application, sam, session, await as_proposed(application, sam, session, cooked_on=cooked_on)
+        )
+
+        assert (response.status_code, response.json()["code"]) == (422, "cuit_le_invalide")
+
+    async def test_corrections_without_touching_the_pantry_contradict_each_other(
+        self, application: httpx.AsyncClient, table: Table
+    ) -> None:
+        sam = table.eater()
+        session = table.to_store(table.rice_and_chicken())
+        body = await as_proposed(
+            application,
+            sam,
+            session,
+            touch_pantry=False,
+            pantry_corrections=[{"food_id": str(table.rice), "remaining": 1}],
+        )
+
+        response = await store(application, sam, session, body)
+
+        assert response.status_code == 422

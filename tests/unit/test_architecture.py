@@ -58,6 +58,12 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Un geste hors ligne prend l'heure de l'appui, qu'aucun rôle de personne ne peut donner : la fonction
     # est réservée à `popote_api`, et la personne qu'on lui passe est celle de la session (S10b).
     "api/kitchen.py",
+    # Les objectifs des membres ne vont qu'au calcul du dressage : leur lecture est réservée à `popote_api`
+    # (A22), dans une connexion courte ouverte pendant la transaction de la personne, qui ne l'attend pas.
+    "api/dressing.py",
+    # Ranger est réservé à `popote_api` (C7) : la personne vient de la session, les barquettes et les retraits
+    # du placard sont recalculés ici ; l'écriture, toute ou rien, a sa propre transaction et sa clé de rejeu.
+    "api/rangement.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
