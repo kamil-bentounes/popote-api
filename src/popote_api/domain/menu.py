@@ -33,6 +33,7 @@ SHORTLIST: Final = 40
 BEAM_WIDTH: Final = 200
 MENU_COUNT: Final = 10
 MAX_RECIPES: Final = 8  # ce qu'une session retient au plus
+MAX_SERVINGS: Final = 20  # les parts d'une recette retenue, au plus
 RECENT: Final = timedelta(weeks=3)
 FRESH_DAYS: Final = 4
 EXPIRY_SCALE_DAYS: Final = 7  # un aliment qui périme dans 7 jours compte 1,5 ; aujourd'hui, 2 ; sans date, 1
@@ -276,6 +277,30 @@ def change_recipe(
     if following == len(ranked):
         return None
     return _menu([*held, (ranked[following], servings)], context)
+
+
+def resize_recipe(
+    candidates: Iterable[Candidate], context: MenuContext, menu: Sequence[MenuLine], card: UUID, servings: int
+) -> Menu | None:
+    """« Moins » et « plus » : `menu` où `card` fait `servings` parts, ou s'en va à 0 ; le reste ne bouge
+    pas. Les filtres d'une proposition ne s'appliquent pas à un menu déjà montré ; rien si l'une de ses
+    recettes ne peut plus être au menu. La dernière carte ne s'en va pas : un menu a au moins une recette."""
+    if not 0 <= servings <= MAX_SERVINGS:
+        msg = f"servings vaut de 0 à {MAX_SERVINGS}, pas {servings}"
+        raise ValueError(msg)
+    if all(line.recipe_id != card for line in menu):
+        msg = f"card {card} n'est pas au menu"
+        raise ValueError(msg)
+    if servings == 0 and len(menu) == 1:
+        msg = "la dernière carte du menu ne s'en va pas"
+        raise ValueError(msg)
+    resized = [
+        MenuLine(line.recipe_id, servings) if line.recipe_id == card else line
+        for line in menu
+        if line.recipe_id != card or servings > 0
+    ]
+    held = _held(resized, _proposable(candidates, context))
+    return None if held is None else _menu(held, context)
 
 
 def _check_counts(context: MenuContext, target: int) -> None:

@@ -678,6 +678,94 @@ async def test_the_menu_of_another_household_cannot_be_changed(
     assert borrowed.json()["code"] == "menu_perime"
 
 
+async def test_minus_and_plus_change_the_servings_of_a_card_and_the_summary_follows(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    for index in range(3):
+        kitchen.recipe(member.household, f"Plat {index}")
+    session = kitchen.session(member.household, servings=10)
+    menu = await _menu(application, member, session)
+    card = next(iter(_lines(menu)))
+    servings = _lines(menu)[card] + 1
+
+    resized = await _menu(
+        application, member, session, mode="resize", menu_hash=menu["menu_hash"], card=card, servings=servings
+    )
+    confirmed = await _confirm(application, member, session, resized["menu_hash"], uuid4())
+
+    assert _lines(resized) == _lines(menu) | {card: servings}
+    assert (resized["rank"], resized["summary"]["servings"], resized["reduced_to"]) == (None, 11, None)
+    assert resized["menu_hash"] != menu["menu_hash"]
+    assert confirmed.status_code == 200, confirmed.text
+    assert _retained(fabrique, session) == _lines(resized)
+
+
+async def test_at_zero_servings_the_card_leaves_the_menu(
+    application: httpx.AsyncClient, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    for index in range(3):
+        kitchen.recipe(member.household, f"Plat {index}")
+    session = kitchen.session(member.household, servings=10)
+    menu = await _menu(application, member, session)
+    [card, *rest] = _lines(menu)
+
+    resized = await _menu(
+        application, member, session, mode="resize", menu_hash=menu["menu_hash"], card=card, servings=0
+    )
+
+    left = {recipe: _lines(menu)[recipe] for recipe in rest}
+    assert _lines(resized) == left
+    assert resized["summary"]["servings"] == resized["reduced_to"] == sum(left.values())
+
+
+async def test_the_last_card_cannot_leave_the_menu(application: httpx.AsyncClient, kitchen: Kitchen) -> None:
+    member = kitchen.member()
+    kitchen.recipe(member.household)
+    session = kitchen.session(member.household, servings=3)
+    menu = await _menu(application, member, session)
+    [card] = _lines(menu)
+
+    response = await _propose(
+        application, member, session, mode="resize", menu_hash=menu["menu_hash"], card=card, servings=0
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "derniere_carte"
+
+
+async def test_resizing_a_stale_menu_a_card_outside_it_or_a_recipe_no_longer_offered_is_refused(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    recipes = {str(kitchen.recipe(member.household, f"Plat {index}")) for index in range(3)}
+    session = kitchen.session(member.household, servings=10)
+
+    async def resize(menu_hash: str, recipe: str) -> tuple[int, str]:
+        response = await _propose(
+            application, member, session, mode="resize", menu_hash=menu_hash, card=recipe, servings=2
+        )
+        return response.status_code, response.json()["code"]
+
+    stale = await _menu(application, member, session)
+    fabrique.admin.execute(
+        "update public.cook_session set inputs_epoch = inputs_epoch + 1 where id = %s", (session,)
+    )
+    refused = [await resize(stale["menu_hash"], next(iter(_lines(stale))))]
+    menu = await _menu(application, member, session)  # le même menu, gardé de nouveau à la nouvelle époque
+    [card, other] = _lines(menu)
+    [outside] = recipes - set(_lines(menu))
+    refused.append(await resize(menu["menu_hash"], outside))
+    fabrique.admin.execute(
+        "insert into public.recipe_preference (household_id, recipe_id, kind) values (%s, %s, 'never')",
+        (member.household, other),
+    )
+    refused.append(await resize(menu["menu_hash"], card))
+
+    assert refused == [(409, "menu_perime"), (422, "carte_hors_du_menu"), (409, "menu_perime")]
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -688,8 +776,51 @@ async def test_the_menu_of_another_household_cannot_be_changed(
         {"mode": "propose", "card": "00000000-0000-0000-0000-000000000001"},
         {"mode": "another", "rank": 0, "menu_hash": "0" * 64},
         {"mode": "complete", "card": "00000000-0000-0000-0000-000000000001"},
+        {"mode": "resize", "menu_hash": "0" * 64, "card": "00000000-0000-0000-0000-000000000001"},
+        {"mode": "resize", "menu_hash": "0" * 64, "servings": 2},
+        {
+            "mode": "resize",
+            "menu_hash": "0" * 64,
+            "card": "00000000-0000-0000-0000-000000000001",
+            "servings": 21,
+        },
+        {
+            "mode": "resize",
+            "menu_hash": "0" * 64,
+            "card": "00000000-0000-0000-0000-000000000001",
+            "servings": -1,
+        },
+        {
+            "mode": "resize",
+            "menu_hash": "0" * 64,
+            "card": "00000000-0000-0000-0000-000000000001",
+            "servings": 2,
+            "rank": 0,
+        },
+        {
+            "mode": "change",
+            "menu_hash": "0" * 64,
+            "card": "00000000-0000-0000-0000-000000000001",
+            "servings": 2,
+        },
+        {"mode": "propose", "servings": 2},
     ],
-    ids=["no hash", "no card", "rank", "bad hash", "propose card", "another hash", "complete card"],
+    ids=[
+        "no hash",
+        "no card",
+        "rank",
+        "bad hash",
+        "propose card",
+        "another hash",
+        "complete card",
+        "resize without servings",
+        "resize without card",
+        "too many servings",
+        "negative servings",
+        "resize rank",
+        "change servings",
+        "propose servings",
+    ],
 )
 async def test_each_mode_takes_its_own_fields(
     application: httpx.AsyncClient, kitchen: Kitchen, body: dict[str, Any]
