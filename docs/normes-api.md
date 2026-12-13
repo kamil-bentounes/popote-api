@@ -461,15 +461,18 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   **courant**, sans `outcome`. La saisie d'un membre du foyer s'annule aussi (A-2, 0286). Refus : `403 aucun_foyer` ;
 `404 saisie_introuvable` (inconnue ou d'un autre foyer : le même corps) ;
   `422 cible_impossible` (plus de 7 jours) ; `409 saisie_perimee`, `saisie_non_derniere`, `part_plus_disponible`, qui portent `today`.
-- **Régler une chose, annuler un « Jeté »** (parcours « Aujourd'hui » A9, `api/choses.py`) : `POST /api/v1/me/chore-resolutions`,
-  `Idempotency-Key` obligatoire, corps `{kind, portion_ids}` (`discard_thawed` ou `take_out`, 1 à 50 identifiants sans doublon,
-  sinon `422` avec `errors`). `public.regle_une_chose` (0239) relit chaque part sous verrou : celle qui n'est plus à régler, d'un
-  autre foyer ou inconnue compte dans `skipped`, sans erreur ni rien d'elle dans la réponse. `200 {resolved, skipped,
-  resolution_id, undo_until, patch}` : `resolution_id` et `undo_until` (l'heure de la base) seulement pour un « Jeté » qui a jeté ;
-  `patch` est `chore` et `worlds.fridge` du repas courant, avec `outcome` (`done`, `partly_done`, `already_done`).
+- **Régler une chose, annuler un règlement** (parcours « Aujourd'hui » A9, amendé par W17 A-4, `api/choses.py`) :
+  `POST /api/v1/me/chore-resolutions`, `Idempotency-Key` obligatoire, corps `{kind, portion_ids, confirmed_not_eaten}`
+  (`discard` ou `take_out`, 1 à 50 identifiants sans doublon ; `confirmed_not_eaten` faux par défaut ; sinon `422` avec
+  `errors`). `public.regle_une_chose` (0459) relit chaque part sous les verrous des gestes du frigo : celle qui n'est plus à
+  régler, d'un autre foyer ou inconnue compte dans `skipped`, sans erreur ni rien d'elle dans la réponse ; une part encore liée
+  à un repas passé pas noté n'est jetée qu'avec `confirmed_not_eaten`. Des parts de deux plats rendent `422 donnees_invalides`,
+  sans rien écrire. `200 {resolved, skipped, resolution_id, undo_until, patch}` : `resolution_id` et `undo_until` (l'heure de
+  la base) dès qu'une part est réglée, « Jeté » comme « Je les sors » ; `patch` est `chore` et `worlds.fridge` du repas courant,
+  avec `outcome` (`done`, `partly_done`, `already_done`).
   `POST /api/v1/me/chore-resolutions/{resolution_id}/cancellations`, sans corps, `Idempotency-Key` obligatoire :
-  `public.annule_un_jete` remet en `decongelee` les parts encore jetées, si l'horloge de la base est avant `undo_until` (30 s).
-  `200 {restored, patch}` ; renvoyée d'un autre appareil, `200 already_done` et le même `restored`. Refus : `403 aucun_foyer` ;
+  `public.annule_un_reglement` rend leur état d'avant aux parts que rien n'a changées depuis, si l'horloge de la base est à
+  moins de 30 s du règlement. `200 {restored, patch}` ; renvoyée d'un autre appareil, `200 already_done` et le même `restored`. Refus : `403 aucun_foyer` ;
   `404 reglement_introuvable` (inconnu ou d'un autre foyer : le même corps) ; `409 annulation_trop_tard`, qui porte `today`.
 - **Les aliments du foyer** (parcours « Aujourd'hui » A10, `api/aliments.py`) : `GET /api/v1/foods?limit&cursor`, liste
   paginée (§ 3.4) par nom comparable (sans casse, accents ni espaces en trop : `nom_comparable`, 0124), `ETag` et `304`, tout le

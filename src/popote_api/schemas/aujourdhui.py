@@ -56,8 +56,7 @@ class MealRow(Sortie):
         "`other_planned` : autre chose de prévu, comme « Resto »."
     )
     dish: Dish | None = Field(description="Nul pour `nothing_planned`, `away` et `other_planned`.")
-    # Une valeur par défaut tant que la base d'avant MS11 (W17) peut répondre sans ce champ.
-    label: str | None = Field(None, description="Le libellé de `other_planned` (« Resto ») ; nul sinon.")
+    label: str | None = Field(description="Le libellé de `other_planned` (« Resto ») ; nul sinon.")
     last_entry: LastEntry | None = Field(description="Nul si rien n'a été noté par l'API pour ce repas.")
     other_ate_planned: OtherMember | None = Field(
         description="L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu ; nul sinon."
@@ -75,23 +74,9 @@ class Journey(Sortie):
     protein: Gauge = Field(description="En grammes.")
 
 
-class DiscardThawed(Sortie):
-    kind: Literal["discard_thawed"]
-    dish_short_name: str
-    portion_ids: list[UUID] = Field(min_length=1, max_length=50)
-    thawed_on: date
-
-
 class MealMoment(Sortie):
     day: date
     meal: Repas
-
-
-class TakeOut(Sortie):
-    kind: Literal["take_out"]
-    dish_short_name: str
-    portion_ids: list[UUID] = Field(min_length=1, max_length=50)
-    for_: MealMoment = Field(alias="for", description="Le repas pour lequel sortir ces parts.")
 
 
 class ChoreBase(Sortie):
@@ -133,16 +118,14 @@ class AskFate(ChoreBase):
     ) = Field(description="Pourquoi « Au congélateur » est éteint ; nul s'il ne l'est pas.")
 
 
-# `discard_thawed` et l'ancien `take_out` (sans `dish_id`) : ce que la base d'avant MS11 (W17) rend encore.
-Chore = Annotated[DiscardThawed | TakeOut | AskEaten | DiscardChore | AskFate, Field(discriminator="kind")]
+Chore = Annotated[AskEaten | DiscardChore | TakeOutChore | AskFate, Field(discriminator="kind")]
 
 
 class NextMeal(Sortie):
     day: date
     meal: Repas
-    # Une valeur par défaut tant que la base d'avant MS11 (W17), qui ne prévoit que des parts, peut répondre.
     kind: Literal["portion", "other", "away"] = Field(
-        "portion", description="Une part, autre chose de prévu (« Resto ») ou « pas là »."
+        description="Une part, autre chose de prévu (« Resto ») ou « pas là »."
     )
     short_name: str | None = Field(description="Le nom court du plat ou le libellé ; nul pour `away`.")
 

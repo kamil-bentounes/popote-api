@@ -2956,23 +2956,19 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "discard_thawed": "#/components/schemas/DiscardThawed",
-                    "take_out": "#/components/schemas/TakeOut"
+                    "take_out": "#/components/schemas/TakeOutChore"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/DiscardThawed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TakeOut"
-                  },
-                  {
                     "$ref": "#/components/schemas/AskEaten"
                   },
                   {
                     "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOutChore"
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
@@ -3014,23 +3010,19 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "discard_thawed": "#/components/schemas/DiscardThawed",
-                    "take_out": "#/components/schemas/TakeOut"
+                    "take_out": "#/components/schemas/TakeOutChore"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/DiscardThawed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TakeOut"
-                  },
-                  {
                     "$ref": "#/components/schemas/AskEaten"
                   },
                   {
                     "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOutChore"
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
@@ -3076,17 +3068,23 @@
       "ChoreResolution": {
         "additionalProperties": false,
         "properties": {
+          "confirmed_not_eaten": {
+            "default": false,
+            "description": "`discard` : vrai quand la personne a répondu « Non » à « Tu l'as mangée ? » ; sans lui, une part encore liée à un repas passé pas noté est ignorée.",
+            "title": "Confirmed Not Eaten",
+            "type": "boolean"
+          },
           "kind": {
-            "description": "`discard_thawed` : « Jeté » ; `take_out` : « Je les sors ».",
+            "description": "`discard` : « Jeté » ; `take_out` : « Je les sors ».",
             "enum": [
-              "discard_thawed",
+              "discard",
               "take_out"
             ],
             "title": "Kind",
             "type": "string"
           },
           "portion_ids": {
-            "description": "`chore.portion_ids` lus dans `GET /me/today`, sans doublon. Une part qui n'est plus à régler, d'un autre foyer ou inconnue est ignorée et comptée dans `skipped`.",
+            "description": "`chore.portion_ids` lus dans `GET /me/today`, sans doublon. Une part qui n'est plus à régler, d'un autre foyer ou inconnue est ignorée et comptée dans `skipped`. Les parts d'un seul plat.",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -3120,7 +3118,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le « Jeté » à annuler ; nul pour `take_out`, ou quand rien n'a été jeté.",
+            "description": "Le règlement à annuler, « Jeté » comme « Je les sors » ; nul quand rien n'a été réglé.",
             "title": "Resolution Id"
           },
           "resolved": {
@@ -3145,7 +3143,7 @@
                 "type": "null"
               }
             ],
-            "description": "L'instant du serveur jusqu'auquel le « Jeté » s'annule ; nul comme `resolution_id`.",
+            "description": "L'instant du serveur jusqu'auquel le règlement s'annule ; nul comme `resolution_id`.",
             "title": "Undo Until"
           }
         },
@@ -4971,7 +4969,7 @@
             "$ref": "#/components/schemas/ChorePatchWithOutcome"
           },
           "restored": {
-            "description": "Les parts rendues ; une part reprise ou passée à un autre état depuis ne l'est pas.",
+            "description": "Les parts remises dans leur état d'avant le règlement ; une part changée depuis ne l'est pas. Une annulation rejouée rend le même nombre, sans effet.",
             "maximum": 50.0,
             "minimum": 0.0,
             "title": "Restored",
@@ -5050,42 +5048,6 @@
           "taken_out_on"
         ],
         "title": "DiscardChore",
-        "type": "object"
-      },
-      "DiscardThawed": {
-        "properties": {
-          "dish_short_name": {
-            "title": "Dish Short Name",
-            "type": "string"
-          },
-          "kind": {
-            "const": "discard_thawed",
-            "title": "Kind",
-            "type": "string"
-          },
-          "portion_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "minItems": 1,
-            "title": "Portion Ids",
-            "type": "array"
-          },
-          "thawed_on": {
-            "format": "date",
-            "title": "Thawed On",
-            "type": "string"
-          }
-        },
-        "required": [
-          "kind",
-          "dish_short_name",
-          "portion_ids",
-          "thawed_on"
-        ],
-        "title": "DiscardThawed",
         "type": "object"
       },
       "Dish": {
@@ -9113,23 +9075,19 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "discard_thawed": "#/components/schemas/DiscardThawed",
-                    "take_out": "#/components/schemas/TakeOut"
+                    "take_out": "#/components/schemas/TakeOutChore"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/DiscardThawed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TakeOut"
-                  },
-                  {
                     "$ref": "#/components/schemas/AskEaten"
                   },
                   {
                     "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOutChore"
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
@@ -9182,23 +9140,19 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "discard_thawed": "#/components/schemas/DiscardThawed",
-                    "take_out": "#/components/schemas/TakeOut"
+                    "take_out": "#/components/schemas/TakeOutChore"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/DiscardThawed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TakeOut"
-                  },
-                  {
                     "$ref": "#/components/schemas/AskEaten"
                   },
                   {
                     "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOutChore"
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
@@ -9316,6 +9270,7 @@
         "required": [
           "state",
           "dish",
+          "label",
           "last_entry",
           "other_ate_planned"
         ],
@@ -10566,7 +10521,6 @@
             "type": "string"
           },
           "kind": {
-            "default": "portion",
             "description": "Une part, autre chose de prévu (« Resto ») ou « pas là ».",
             "enum": [
               "portion",
@@ -10600,6 +10554,7 @@
         "required": [
           "day",
           "meal",
+          "kind",
           "short_name"
         ],
         "title": "NextMeal",
@@ -18189,41 +18144,6 @@
         "title": "SuggestionValidee",
         "type": "object"
       },
-      "TakeOut": {
-        "properties": {
-          "dish_short_name": {
-            "title": "Dish Short Name",
-            "type": "string"
-          },
-          "for": {
-            "$ref": "#/components/schemas/MealMoment",
-            "description": "Le repas pour lequel sortir ces parts."
-          },
-          "kind": {
-            "const": "take_out",
-            "title": "Kind",
-            "type": "string"
-          },
-          "portion_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 50,
-            "minItems": 1,
-            "title": "Portion Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "kind",
-          "dish_short_name",
-          "portion_ids",
-          "for"
-        ],
-        "title": "TakeOut",
-        "type": "object"
-      },
       "TakeOutChore": {
         "properties": {
           "dish_id": {
@@ -18563,23 +18483,19 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "discard_thawed": "#/components/schemas/DiscardThawed",
-                    "take_out": "#/components/schemas/TakeOut"
+                    "take_out": "#/components/schemas/TakeOutChore"
                   },
                   "propertyName": "kind"
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/DiscardThawed"
-                  },
-                  {
-                    "$ref": "#/components/schemas/TakeOut"
-                  },
-                  {
                     "$ref": "#/components/schemas/AskEaten"
                   },
                   {
                     "$ref": "#/components/schemas/DiscardChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TakeOutChore"
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
@@ -49214,7 +49130,7 @@
     },
     "/api/v1/me/chore-resolutions": {
       "post": {
-        "description": "« Jeté » (`discard_thawed`) jette les parts décongelées et échues, et les repas prévus qui les attendaient n'en ont plus ; « Je les sors » (`take_out`) passe les parts du congélateur au frigo. Chaque part est relue par le serveur : celle qui n'est plus à régler (l'autre membre l'a fait), d'un autre foyer ou inconnue est ignorée, comptée dans `skipped`, sans erreur. Un « Jeté » rend `resolution_id` et `undo_until` pour l'annuler. `patch` est le morceau d'« Aujourd'hui » du repas courant.",
+        "description": "« Jeté » (`discard`) jette les parts à jeter (frigo, congélateur ou sorties), et les repas prévus qui les attendaient n'en ont plus ; une part encore liée à un repas passé pas noté n'est jetée qu'avec `confirmed_not_eaten`. « Je les sors » (`take_out`) passe les parts du congélateur au frigo, pour deux jours. Chaque part est relue par le serveur : celle qui n'est plus à régler (l'autre membre l'a fait), d'un autre foyer ou inconnue est ignorée, comptée dans `skipped`, sans erreur ; des parts de deux plats sont refusées (`422`). Le règlement rend `resolution_id` et `undo_until` pour l'annuler. `patch` est le morceau d'« Aujourd'hui » du repas courant.",
         "operationId": "resolve_chore",
         "parameters": [
           {
@@ -49501,7 +49417,7 @@
     },
     "/api/v1/me/chore-resolutions/{resolution_id}/cancellations": {
       "post": {
-        "description": "Pendant 30 s après le « Jeté », à l'horloge du serveur : chaque part qu'il a jetée et qui l'est encore redevient décongelée, son échéance inchangée ; la chose revient donc en tête. Les repas prévus qui attendaient la part ne la retrouvent pas. Sans corps. La même annulation renvoyée, d'ici ou d'un autre appareil, rend `200` sans effet (`already_done`). Un « Jeté » inconnu ou d'un autre foyer rend le même `404`. Le `409` porte l'état à jour dans `today`.",
+        "description": "Pendant 30 s après le règlement, à l'horloge du serveur : chaque part que rien n'a changée depuis retrouve son état d'avant (jetée, elle redevient bonne ou à jeter ; sortie, elle retourne au congélateur avec sa date) ; la chose revient donc en tête. Les repas prévus qui attendaient une part jetée ne la retrouvent pas. Sans corps. La même annulation renvoyée, d'ici ou d'un autre appareil, rend `200` sans effet (`already_done`). Un règlement inconnu ou d'un autre foyer rend le même `404`. Le `409` porte l'état à jour dans `today`.",
         "operationId": "cancel_chore_resolution",
         "parameters": [
           {
@@ -49536,7 +49452,7 @@
                 }
               }
             },
-            "description": "Le « Jeté » est annulé, ou l'était déjà.",
+            "description": "Le règlement est annulé, ou l'était déjà.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -49614,7 +49530,7 @@
                 }
               }
             },
-            "description": "« Jeté » introuvable (`reglement_introuvable`).",
+            "description": "Règlement introuvable (`reglement_introuvable`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -49780,7 +49696,7 @@
             "session": []
           }
         ],
-        "summary": "Annuler un « Jeté »",
+        "summary": "Annuler un règlement",
         "tags": [
           "aujourdhui"
         ]

@@ -2024,8 +2024,9 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
   autre foyer, celle d'un membre du foyer s'annulant). Une part d'une chose à régler
-  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
-  (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
+  qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les gestes du frigo, que
+  le règlement d'une chose écrit depuis 0459 (`portion_gesture`, `portion_gesture_item`), sont fermés : RLS forcée, aucun
+  droit ; tout geste du foyer s'annule par `annule_un_reglement` comme par `annule_un_geste`, avec les mêmes droits.
 - **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
   repas** ; `note_un_repas` tient aussi pour noté un repas dont ma case est `mange`, par l'ancienne appli comprise. Le client crée
   l'`id` de la saisie : la réponse perdue, renvoyée sous une autre `Idempotency-Key` (un autre appareil, une clé oubliée),
