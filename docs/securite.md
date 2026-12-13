@@ -2468,10 +2468,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
   `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
 
-### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+### 4.58 Ce que Popote a retenu du foyer et de la personne, la base (Foyer et réglages G9a et G9b, migrations 0294 et 0540)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
-  politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
+  politique). Les fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
   `current_household()`, jamais d'un paramètre : la chose d'un autre foyer est `element_introuvable`, comme une chose inconnue, et
   son oubli n'écrit aucun instantané. Le genre n'entre dans un nom de fonction (`format('%I')`) qu'après avoir été trouvé au
   registre ; les fonctions de `private` ne sont exécutables par personne.
@@ -2489,6 +2489,14 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   comme le ferait leur clé étrangère.
 - **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.
   Rien d'autre ne bouge : un test compare, avant et après, toutes les tables du foyer et les sessions de la personne.
+- **Ce qui est à la personne** (0540) : ses faits de portée `moi` (`fact`) et ses habitudes (`habit`) sont des genres de portée
+  `personne` ; leurs fonctions filtrent sur `p_person`, la session, jamais un paramètre : Léa ne lit ni n'oublie rien de Sam
+  (`element_introuvable`). Les faits de portée `foyer` (`household_fact`) restent au foyer, un à un : un « tout oublier »
+  effacerait ce que l'autre a dit.
+- **« Tout oublier de moi »** (`retenu_oublie_tout_de_moi`) oublie tous les genres de la personne dans la même transaction, sous les
+  mêmes verrous, et n'écrit qu'un instantané (`genre` nul) ; rien du foyer ni de l'autre membre ne bouge. L'annulation est tout
+  ou rien : une seule chose réapprise (le même fait, une habitude du même nom, la place d'un fait reprise sous le plafond de 60)
+  rend `deja_reappris` et ne remet rien. Un fait revient avec sa version : un `If-Match` d'avant l'oubli reste juste.
 - **Verrous** : le foyer (relu sous le verrou : un départ concurrent rend `aucun_foyer`), puis la personne, puis les lignes
   (`aisle_order` triées, la seule table que l'ancienne appli met à jour en place). Deux croix simultanées sur la même chose : la
   seconde attend et rend `element_introuvable`.
