@@ -89,7 +89,9 @@ async def _put(
 ) -> httpx.Response:
     conditions = {} if if_match is None else {"If-Match": if_match}
     return await application.put(
-        f"/api/v1/cooking-sessions/{session}/crew", json=body, headers=headers | WRITE | conditions
+        f"/api/v1/cooking-sessions/{session}/crew",
+        json=body,
+        headers=headers | WRITE | conditions | {"Idempotency-Key": f'"{uuid4()}"'},
     )
 
 
@@ -220,6 +222,30 @@ async def test_a_stale_version_is_refused_but_the_same_crew_is_replayed(
     assert stale.headers["ETag"] == f'"v{version + 1}"'
     assert (replay.status_code, replay.json()["version"]) == (200, version + 1), replay.text
     assert (missing.status_code, missing.json()["code"]) == (428, "precondition_requise")
+
+
+async def test_a_crew_resent_under_its_key_replays_its_answer_and_changes_nothing(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    household = fabrique.foyer()
+    me = fabrique.personne(household).id
+    headers = cookie(fabrique.session(me))
+    session = _session(fabrique, household)
+    version = _version(fabrique, session)
+    url = f"/api/v1/cooking-sessions/{session}/crew"
+    sent = headers | WRITE | {"If-Match": f'"v{version}"', "Idempotency-Key": f'"{uuid4()}"'}
+    first_body = {"cooks": [{"person_id": str(me)}], "appliances": []}
+
+    first = await application.put(url, json=first_body, headers=sent)
+    await _put(
+        application, headers, session, {"cooks": [{"name": "Max"}], "appliances": []}, first.headers["ETag"]
+    )
+    replayed = await application.put(url, json=first_body, headers=sent)
+
+    assert (replayed.status_code, replayed.json()) == (200, first.json())
+    assert replayed.headers["ETag"] == first.headers["ETag"]
+    current = await application.get(url, headers=headers)
+    assert [cook["name"] for cook in current.json()["cooks"]] == ["Max"]
 
 
 async def test_the_crew_no_longer_changes_once_cooking(
