@@ -24,6 +24,9 @@ LISTE_BLANCHE: dict[str, str] = {
     " rejouer rend 403 aucun_foyer",
     "/api/v1/me/reauthentication-codes": "demande de code : comptée et limitée par personne",
     "/api/v1/me/passkey-challenges": "défi de clé : à usage unique, 10 minutes ; rejouer en crée un autre",
+    "/api/v1/me/bug-report-views": "point vert des signalements éteint : effet naturellement idempotent",
+    "/api/v1/me/bug-reports/{id}/image": "image d'un signalement : 2 Mio qu'on ne garde pas deux fois ;"
+    " l'empreinte des octets reçus fait l'idempotence",
     "/api/v1/budget/bank-authorizations/returns": "retour de banque : public ; la demande rejoue son issue",
 }
 # Les `PUT` publiés avant que la clé ne les couvre : le front les envoie sans clé, les y obliger casserait
