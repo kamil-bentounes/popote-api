@@ -144,6 +144,12 @@ class CookingKitchen(Sortie):
     session_state: Literal[
         "menu", "shopping", "ready", "cooking", "paused", "to_store", "stored", "stopped", "cancelled"
     ]
+    my_cook_id: UUID | None = Field(
+        description=(
+            "Le cuisinier lu, celui de la personne ou `cook_id`, à nommer dans « Je m'en vais » "
+            "(`POST …/cooks/{cook_id}/departures`) ; nul hors de l'équipage ou une fois parti."
+        )
+    )
     current: CurrentCard | None = Field(
         description="La carte en cours ; nulle quand rien n'est prêt pour lui."
     )

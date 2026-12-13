@@ -54,8 +54,6 @@ TABLES = [
     "private.retenu_genre",
     "private.retenu_oubli",
     "private.export_tables",
-    "public.chore_resolution",
-    "public.chore_resolution_portion",
     "private.push_passe",
     # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
     "public.portion_gesture",
@@ -917,13 +915,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_de_l_api(text)": set(),
     "private.repas_de_la_base(text)": set(),
     "private.nom_court(text)": set(),
-    "private.seuils_du_frigo()": set(),
-    "private.parts_du_frigo(uuid, timestamptz, date)": set(),
     "private.etat_monde_semaine(uuid, uuid, timestamptz, date, text)": set(),
     "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
     "private.etats_de_session_en_cours()": set(),
-    "private.case_du_repas(uuid, uuid, date, text)": set(),
     "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
@@ -1016,12 +1011,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_jour(date)": {"authenticated"},
     "private.ia_ecrit_un_repas(uuid, date, text, jsonb)": set(),
     "private.ia_ecrit_un_rangement(uuid, jsonb)": set(),
-    # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
-    "private.oublie_le_jete()": set(),
+    # Régler une chose : le morceau d'écran rendu (0239), les règlements par les gestes du frigo (0459).
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
-    "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
-    "public.annule_un_jete(uuid, date, text)": {"authenticated"},
-    # Les règlements par les gestes du frigo (0459) ; les deux d'avant partent une version plus tard.
     "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},
     "public.annule_un_reglement(uuid, date, text)": {"authenticated"},
     # Apprendre un aliment (0240).
@@ -1368,3 +1359,33 @@ def test_aucune_fonction_ouverte_a_authenticated_n_a_de_parametre_d_horloge(
         """
     ).fetchall()
     assert fautives == []
+
+
+# 0460 retire l'ancien règlement des choses (0239) et les lectures du frigo d'avant 0275 (0232, 0233) : une
+# fonction encore exécutable par `authenticated` contournerait les gestes du frigo.
+RETIRES = [
+    ("function", "public.regle_une_chose(text, uuid[], date, text)"),
+    ("function", "public.annule_un_jete(uuid, date, text)"),
+    ("function", "private.oublie_le_jete()"),
+    ("function", "private.case_du_repas(uuid, uuid, date, text)"),
+    ("function", "private.parts_du_frigo(uuid, timestamptz, date)"),
+    ("function", "private.seuils_du_frigo()"),
+    ("table", "public.chore_resolution"),
+    ("table", "public.chore_resolution_portion"),
+]
+
+
+@pytest.mark.parametrize(("genre", "objet"), RETIRES)
+def test_un_objet_retire_n_existe_plus(genre: str, objet: str, admin: psycopg.Connection[Ligne]) -> None:
+    resolution = "to_regprocedure" if genre == "function" else "to_regclass"
+    assert vrai(admin, f"select {resolution}(%s) is null", objet)
+
+
+def test_une_part_qui_quitte_jetee_ne_declenche_plus_l_oubli_d_un_jete(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    assert not vrai(
+        admin,
+        "select exists (select 1 from pg_trigger where tgrelid = 'public.portion'::regclass"
+        " and tgname = 'portion_quitte_jetee')",
+    )
