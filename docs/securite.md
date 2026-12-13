@@ -2531,3 +2531,14 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   Aucune fonction PL/pgSQL de 0290 à 0309 n'a une sortie du nom d'une colonne, sauf une liste fermée de collisions relues à la
   main (la colonne n'apparaît dans le corps que comme cible d'un `set` ou dans un texte), gardées pour ne pas changer le contrat
   de l'API qui tourne. Une collision nouvelle, ou une exception qui n'en est plus une, fait échouer le test.
+
+### 4.64 Les rappels du frigo et de la semaine (Semaine et Frigo W20, migration 0461)
+
+- **Ce qui sort de la base** : le prénom du destinataire (premier mot, 40 signes) et, pour le frigo, le nom court d'un plat de son
+  foyer (80 signes) ; ni quantité, ni date, ni repas de quelqu'un d'autre, ni montant. La borne de 0297/0298 retire toute autre clé.
+- **La personne et le foyer sont des paramètres** : les états, les conditions, les paramètres et les planifications ne sont
+  exécutables par aucun rôle applicatif ; ils ne sont appelés que par `pg_cron` et par `push_condition_vraie` et `push_parametres`
+  (0297), qui ne reçoivent qu'un identifiant de ligne de la file. Le foyer est toujours celui du profil de la personne : un
+  autre foyer n'est jamais lu, ni notifié.
+- **Jamais un rappel périmé** : l'état est relu juste avant l'envoi ; la ligne meurt le soir même et la conduite de nuit est
+  `abandonner` : un rappel qui n'a pas pu partir n'arrive jamais le lendemain.

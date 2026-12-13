@@ -655,6 +655,108 @@ class TestRelanceDesJournees:
         assert service.requetes == []
 
 
+@pytest.mark.parametrize(
+    ("kind", "monde", "parametres", "corps", "chemin"),
+    [
+        pytest.param(
+            "fridge_take_out",
+            "fridge",
+            {"prenom": "Sam", "plat": "curry"},
+            "Sam, le curry dort au congélateur. Réveille-le ce soir pour demain !",
+            "/frigo?arrivee=sortir",
+            id="a_sortir",
+        ),
+        pytest.param(
+            "fridge_last_day",
+            "fridge",
+            {"prenom": "Sam", "plat": "Gratin"},
+            "Gratin fête son dernier jour au frigo. Un dernier repas, Sam ?",
+            "/frigo",
+            id="dernier_jour",
+        ),
+        pytest.param(
+            "week_empty",
+            "week",
+            {"prenom": "Sam"},
+            "Sam, ta semaine est encore blanche. Il reste des parts à placer !",
+            "/semaine",
+            id="semaine_vide",
+        ),
+    ],
+)
+class TestRappelsDuFrigoEtDeLaSemaine:
+    async def test_le_rappel_part_avec_le_prenom_et_le_plat_vers_son_ecran(
+        self,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        kind: str,
+        monde: str,
+        parametres: dict[str, object],
+        corps: str,
+        chemin: str,
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind=kind)
+        file = FausseFile([ligne], conditions={ligne.id: True}, parametres_rendus={ligne.id: parametres})
+
+        assert await vide(file, vapid, service) == Bilan(sent=1)
+        [requete] = service.requetes
+        notification = json.loads(abonne.dechiffre(requete.corps))["notification"]
+        assert (notification["body"], notification["navigate"]) == (corps, f"{ORIGINE}{chemin}")
+
+    async def test_a_22_h_de_paris_il_est_abandonne_jamais_reporte(
+        self,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        kind: str,
+        monde: str,
+        parametres: dict[str, object],
+        corps: str,
+        chemin: str,
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind=kind)
+        file = FausseFile([ligne], conditions={ligne.id: True})
+
+        bilan = await vide(file, vapid, service, maintenant=datetime(2026, 11, 16, 21, 0, tzinfo=UTC))
+
+        assert bilan == Bilan(abandoned_night=1)
+        assert (file.conditions_lues, file.parametres_lus, service.requetes) == ([], [], [])
+
+    async def test_l_etat_relu_a_l_envoi_qui_ne_le_demande_plus_l_ecarte(
+        self,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        kind: str,
+        monde: str,
+        parametres: dict[str, object],
+        corps: str,
+        chemin: str,
+    ) -> None:
+        ligne = ligne_due(service, abonne, kind=kind)
+        file = FausseFile([ligne], conditions={ligne.id: False})
+
+        assert await vide(file, vapid, service) == Bilan(dropped=1)
+        assert (file.parametres_lus, service.requetes) == ([], [])
+
+    async def test_son_monde_coupe_l_ecarte(
+        self,
+        service: FauxService,
+        vapid: Vapid02,
+        abonne: Abonne,
+        kind: str,
+        monde: str,
+        parametres: dict[str, object],
+        corps: str,
+        chemin: str,
+    ) -> None:
+        file = FausseFile([ligne_due(service, abonne, kind=kind, reglages={monde: False})])
+
+        assert await vide(file, vapid, service) == Bilan(dropped=1)
+        assert service.requetes == []
+
+
 class TestBudget:
     async def test_cinquante_reponses_lentes_la_passe_tient_son_budget_sans_rien_perdre_ni_doubler(
         self, vapid: Vapid02
