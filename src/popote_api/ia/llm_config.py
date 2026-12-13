@@ -60,6 +60,10 @@ class Capability(StrEnum):
     EMBEDDING = "embedding"
 
 
+# Une image ou un son ne part jamais au palier gratuit (amendement n° 15), quelle que soit la classe écrite.
+MEDIA_CAPABILITIES = frozenset({Capability.VISION, Capability.AUDIO, Capability.VOICE})
+
+
 class ReleaseStatus(StrEnum):
     GA = "ga"
     PREVIEW = "apercu"
@@ -362,6 +366,11 @@ class LlmConfig(_Closed):
         ]
         if task.data_class not in provider.data_classes | provider.dated_classes.keys():
             errors.append(f"{link} n'admet pas {task.data_class}")
+        if (
+            tier_of(link) == ProviderTier.GEMINI_FREE
+            and (task.required_capabilities | required) & MEDIA_CAPABILITIES
+        ):
+            errors.append(f"{link} : le palier gratuit ne reçoit ni image ni son")
         thinking = entry.thinking or task.thinking
         if model.thinking_levels:
             # Jamais le défaut du fournisseur : il change d'un modèle à l'autre et coûte cher.

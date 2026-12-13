@@ -1,0 +1,407 @@
+"""Le calcul d'un plan depuis les entrées que lit le travailleur, jusqu'au plan qu'il pose."""
+
+import json
+import pickle
+import signal
+from collections.abc import Mapping, Sequence
+from typing import Any, get_args
+from uuid import UUID
+
+import pytest
+from _plan_recipes import ALONE, HANDS, WATCH, curry, gratin, lasagna, step, two_pots
+
+from popote_api.domain.plan import computation
+from popote_api.domain.plan.bounds import bounds
+from popote_api.domain.plan.computation import (
+    ErrorCode,
+    JobFailure,
+    MissingDurations,
+    MissingRecipes,
+    check_before_queueing,
+    compute,
+    compute_within,
+    plan_version,
+)
+from popote_api.domain.plan.exact import NoPlanReason
+from popote_api.domain.plan.fingerprint import fingerprint, inputs_hash, plan_seed
+from popote_api.domain.plan.fusion import merged_from
+from popote_api.domain.plan.model import precedences
+from popote_api.domain.plan.scaling import (
+    MAX_PLAN_STEPS,
+    ApplianceTooSmall,
+    DependencyCycle,
+    MissingAppliance,
+    PlanTooBig,
+    Recipe,
+    RecipeStep,
+    retain,
+)
+from popote_api.domain.plan.search import score, search
+from popote_api.domain.plan.sentences import Sentence, bottleneck, instead_of
+
+SESSION = UUID("00000000-0000-4000-8000-000000000001")
+KITCHEN = {"four": 1, "plaques": 2}
+LOAD_TYPES = {HANDS: "actif", WATCH: "bloquant", ALONE: "passif"}
+POSED_KEYS = {"version", "chain_gap", "leave_min", "finish_min", "sequential_min", "steps", "phrases",
+              "bottleneck", "bounds", "no_plan_reason"}  # fmt: skip
+
+
+def read_step(recipe_step: RecipeStep) -> dict[str, Any]:
+    """L'étape telle que `cuisiner_lit_les_entrees` la rend : un nombre JSON, entier quand il l'est."""
+    minutes = recipe_step.minutes
+    return {
+        "rank": recipe_step.rank,
+        "load_type": LOAD_TYPES[recipe_step.nature],
+        "minutes": int(minutes) if minutes == int(minutes) else float(minutes),
+        "scale_rule": recipe_step.scale_rule.value,
+        "appliance": recipe_step.appliance,
+        "temperature": recipe_step.temperature,
+        "chained": recipe_step.chained,
+        "depends_on": list(recipe_step.depends_on),
+        "food": recipe_step.food,
+        "gesture": recipe_step.gesture,
+        "cut": recipe_step.cut,
+    }
+
+
+def inputs_of(
+    menu: Sequence[tuple[Recipe, int]],
+    *,
+    cooks: Sequence[int] = (1, 2),
+    appliances: Mapping[str, int] = KITCHEN,
+) -> dict[str, Any]:
+    return {
+        "session_id": str(SESSION),
+        "epoch": 0,
+        "menu": [
+            {
+                "recipe_id": recipe.id,
+                "servings": servings,
+                "recipe": {"yield_servings": recipe.servings, "steps": [read_step(s) for s in recipe.steps]},
+            }
+            for recipe, servings in menu
+        ],
+        "cooks": list(cooks),
+        "appliances": dict(appliances),
+    }
+
+
+def roast(*, appliance: str) -> RecipeStep:
+    return step(1, ALONE, 30, appliance=appliance)
+
+
+def loop(rank: int, after: int) -> RecipeStep:
+    return step(rank, HANDS, 3, depends_on=(after,))
+
+
+def failure_of(inputs: dict[str, Any]) -> ErrorCode:
+    with pytest.raises(JobFailure) as failure:
+        compute(inputs)
+    return failure.value.code
+
+
+def test_the_plan_is_the_search_on_the_menu_the_session_retained() -> None:
+    menu = [(lasagna(), 6), (curry(), 4)]
+    instance = retain(menu, cooks=(1, 2), appliances=KITCHEN)
+    version = fingerprint(instance)
+    seed = plan_seed(SESSION, inputs_hash(version, None))
+    result = search(instance, seed=seed)
+    assert result.plan is not None
+
+    posed = compute(inputs_of(menu))
+
+    assert set(posed) == POSED_KEYS
+    plan_score = score(result.plan)
+    found = bottleneck(instance, result.plan, seed=seed)
+    expected_bounds = bounds(result.plan.instance)
+    assert posed["version"] == version
+    assert (posed["leave_min"], posed["finish_min"]) == (plan_score.leave, plan_score.finish)
+    assert posed["sequential_min"] == instead_of(result)
+    assert posed["chain_gap"] == instance.chain_gap == 2
+    assert posed["no_plan_reason"] is None
+    assert posed["bounds"] == {
+        "critical_path": expected_bounds.critical_path,
+        "held_path": expected_bounds.held_path,
+        "hands_per_cook": expected_bounds.hands_per_cook,
+        "appliance_load": expected_bounds.appliance_load,
+    }
+    assert posed["bottleneck"] == (
+        None
+        if found is None
+        else {"appliance": found.appliance, "places": found.places,
+              "places_plus_one": found.places_plus_one, "gain_minutes": found.gain_minutes}
+    )  # fmt: skip
+    steps = {s.id: s for s in result.plan.instance.steps}
+    assert posed["steps"] == [
+        {
+            "id": placement.step,
+            "recipe_ids": list(steps[placement.step].recipes),
+            "label_code": steps[placement.step].label_code,
+            "nature": steps[placement.step].nature.value,
+            "appliance": steps[placement.step].appliance,
+            "temperature": steps[placement.step].temperature,
+            "food": steps[placement.step].food,
+            "gesture": steps[placement.step].gesture,
+            "cut": steps[placement.step].cut,
+            "cook": placement.cook,
+            "start": placement.start,
+            "duration": placement.end - placement.start,
+            "depends_on": sorted(
+                {before for before, after in precedences(result.plan.instance) if after == placement.step}
+            ),
+            "origin_step_ids": list(merged_from(placement.step)),
+        }
+        for placement in sorted(
+            result.plan.placements, key=lambda p: (p.start, p.cook is None, p.cook or 0, p.step)
+        )
+    ]
+    assert json.loads(json.dumps(posed)) == posed
+
+
+def test_the_same_inputs_give_the_same_plan() -> None:
+    inputs = inputs_of([(lasagna(), 4), (gratin(), 2), (curry(), 4)])
+    assert compute(inputs) == compute(json.loads(json.dumps(inputs)))
+
+
+def test_a_phrase_carries_its_code_and_its_fields() -> None:
+    posed = compute(inputs_of([(lasagna(), 4), (curry(), 4)]))
+    assert posed["phrases"] == [{"code": "shared_work", "cooks": [1, 2], "minutes": [29, 29]}]
+
+
+def test_every_phrase_has_a_code() -> None:
+    assert set(computation._PHRASE_CODES) == set(get_args(Sentence.__value__))
+
+
+def test_a_missing_scale_rule_takes_the_default_of_its_nature() -> None:
+    written = Recipe("soup", 2, (step(1, HANDS, 10), step(2, WATCH, 9), step(3, ALONE, 20)))
+    inputs = inputs_of([(written, 6)])
+    for read in inputs["menu"][0]["recipe"]["steps"]:
+        read["scale_rule"] = None
+    assert compute(inputs)["version"] == compute(inputs_of([(written, 6)]))["version"]
+
+
+def test_a_decimal_duration_keeps_its_half_minute() -> None:
+    """7,5 min pour 2, triplées : 22,5 qui s'arrondit à 23 ; lue en entier, elle donnerait 21 ou 24."""
+    inputs = inputs_of([(Recipe("salad", 2, (step(1, HANDS, 1),)), 6)], cooks=(1,))
+    inputs["menu"][0]["recipe"]["steps"][0]["minutes"] = 7.5
+    assert compute(inputs)["steps"][0]["duration"] == 23
+
+
+def test_a_menu_without_a_plan_says_why() -> None:
+    """Un seul cuisinier ne peut pas égoutter deux casseroles à la fois."""
+    posed = compute(inputs_of([(two_pots(), 2)], cooks=(1,)))
+    assert posed | {"version": None} == {
+        "version": None,
+        "chain_gap": 2,
+        "leave_min": None,
+        "finish_min": None,
+        "sequential_min": None,
+        "steps": [],
+        "phrases": [],
+        "bottleneck": None,
+        "bounds": None,
+        "no_plan_reason": NoPlanReason.PROVED_IMPOSSIBLE.value,
+    }
+
+
+def test_a_menu_over_the_size_limit_is_too_big() -> None:
+    long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
+    assert failure_of(inputs_of([(long, 2)])) is ErrorCode.TOO_BIG
+
+
+@pytest.mark.parametrize(
+    "menu",
+    [
+        pytest.param([(Recipe("roast", 2, (roast(appliance="vapeur"),)), 2)], id="appareil absent"),
+        pytest.param([(Recipe("roast", 2, (roast(appliance="four"),)), 6)], id="four trop petit"),
+        pytest.param([(Recipe("loop", 2, (loop(1, 2), loop(2, 1))), 2)], id="boucle"),
+    ],
+)
+def test_a_menu_the_route_would_refuse_is_an_invalid_input(menu: list[tuple[Recipe, int]]) -> None:
+    """La route refuse ces menus avant de mettre un travail en file ; lus à la même époque, ils sont faux."""
+    assert failure_of(inputs_of(menu)) is ErrorCode.INVALID_INPUT
+
+
+@pytest.mark.parametrize(
+    ("path", "value"),
+    [
+        pytest.param(("recipe",), None, id="recette disparue"),
+        pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
+        pytest.param(("recipe", "steps", 0, "minutes"), None, id="durée manquante"),
+        pytest.param(("recipe", "steps", 0, "load_type"), None, id="nature manquante"),
+    ],
+)
+def test_a_recipe_the_plan_cannot_read_is_an_invalid_input(path: tuple[str | int, ...], value: None) -> None:
+    inputs = inputs_of([(curry(), 4)])
+    target: Any = inputs["menu"][0]
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    assert failure_of(inputs) is ErrorCode.INVALID_INPUT
+
+
+@pytest.mark.parametrize(
+    "inputs",
+    [
+        pytest.param(inputs_of([(curry(), 4)], cooks=()), id="aucun cuisinier"),
+        pytest.param(inputs_of([]), id="menu vide"),
+        pytest.param(inputs_of([(Recipe("empty", 2, ()), 2)]), id="aucune étape"),
+    ],
+)
+def test_a_session_with_nothing_to_plan_is_an_invalid_input(inputs: dict[str, Any]) -> None:
+    assert failure_of(inputs) is ErrorCode.INVALID_INPUT
+
+
+def without_minutes(inputs: dict[str, Any], *ranks: int) -> dict[str, Any]:
+    for read in inputs["menu"][0]["recipe"]["steps"]:
+        if read["rank"] in ranks:
+            read["minutes"] = None
+    return inputs
+
+
+def test_a_posed_step_names_the_steps_it_waits_for() -> None:
+    """Le lancement du four, une dépendance, puis la sortie d'une cuisson : ce que la cuisine attend."""
+    steps = {posed["id"]: posed for posed in compute(inputs_of([(lasagna(), 4)]))["steps"]}
+    assert steps["oven:180:heat"]["depends_on"] == ["oven:180:light"]
+    assert steps["lasagna:5"]["depends_on"] == ["lasagna:4", "oven:180:heat"]
+    assert steps["lasagna:5:exit"]["depends_on"] == ["lasagna:5"]
+    assert steps["lasagna:6"]["depends_on"] == ["lasagna:5:exit"]
+    assert steps["lasagna:1"]["depends_on"] == []
+
+
+def test_a_merged_step_keeps_the_steps_it_merged_and_the_next_ones_wait_for_it() -> None:
+    """Un seul cuisinier émince en une fois les oignons des trois recettes (12 minutes au lieu de 16)."""
+    onion = step(1, HANDS, 4, food="onion", gesture="slice", cut="thin")
+    menu = [(Recipe(name, 2, (onion, step(2, HANDS, 3))), 2) for name in ("a", "b", "c")]
+
+    steps = {posed["id"]: posed for posed in compute(inputs_of(menu, cooks=(1,)))["steps"]}
+
+    merged = "fusion:a:1+b:1+c:1"
+    assert steps[merged]["recipe_ids"] == ["a", "b", "c"]
+    assert steps[merged]["origin_step_ids"] == ["a:1", "b:1", "c:1"]
+    assert [steps[f"{name}:2"]["depends_on"] for name in ("a", "b", "c")] == [[merged]] * 3
+    assert steps["a:2"]["origin_step_ids"] == ["a:2"]
+
+
+class TestPlanVersion:
+    def test_it_is_the_version_the_computation_poses(self) -> None:
+        inputs = inputs_of([(lasagna(), 4), (curry(), 2)])
+        assert plan_version(inputs) == compute(inputs)["version"]
+
+    def test_it_changes_with_a_recipe_corrected_since(self) -> None:
+        inputs = inputs_of([(curry(), 4)])
+        corrected = json.loads(json.dumps(inputs))
+        corrected["menu"][0]["recipe"]["steps"][1]["minutes"] = 12
+        assert plan_version(corrected) != plan_version(inputs)
+
+    @pytest.mark.parametrize(
+        ("path", "value"),
+        [
+            pytest.param(("recipe",), None, id="recette disparue"),
+            pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
+            pytest.param(("recipe", "steps", 0, "minutes"), None, id="durée manquante"),
+        ],
+    )
+    def test_inputs_no_computation_reads_have_none(self, path: tuple[str | int, ...], value: None) -> None:
+        inputs = inputs_of([(curry(), 4)])
+        target: Any = inputs["menu"][0]
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        assert plan_version(inputs) is None
+
+
+class TestCheckBeforeQueueing:
+    def test_a_menu_the_computation_can_plan_passes(self) -> None:
+        check_before_queueing(inputs_of([(curry(), 4), (gratin(), 2)]))
+
+    def test_steps_without_minutes_are_named_by_recipe_and_rank(self) -> None:
+        inputs = inputs_of([(curry(), 4), (gratin(), 2)])
+        for item in inputs["menu"]:
+            item["recipe"]["steps"][-1]["minutes"] = None
+
+        with pytest.raises(MissingDurations) as refusal:
+            check_before_queueing(inputs)
+
+        last = [(recipe.id, recipe.steps[-1].rank) for recipe in (curry(), gratin())]
+        assert refusal.value.steps == tuple(last)
+
+    def test_recipes_gone_from_the_base_are_named_before_any_other_refusal(self) -> None:
+        long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
+        inputs = without_minutes(inputs_of([(curry(), 4), (long, 2), (gratin(), 2)]), 1)
+        inputs["menu"][0]["recipe"] = None
+        inputs["menu"][2]["recipe"] = None
+
+        with pytest.raises(MissingRecipes) as refusal:
+            check_before_queueing(inputs)
+
+        assert refusal.value.recipe_ids == (curry().id, gratin().id)
+
+    def test_a_menu_too_big_is_refused_before_its_missing_minutes(self) -> None:
+        long = Recipe("long", 2, tuple(step(rank, HANDS, 1) for rank in range(1, MAX_PLAN_STEPS + 2)))
+        with pytest.raises(PlanTooBig):
+            check_before_queueing(without_minutes(inputs_of([(long, 2)]), 1))
+
+    @pytest.mark.parametrize(
+        ("menu", "refusal"),
+        [
+            pytest.param(
+                [(Recipe("roast", 2, (roast(appliance="vapeur"),)), 2)], MissingAppliance, id="absent"
+            ),
+            pytest.param(
+                [(Recipe("roast", 2, (roast(appliance="four"),)), 6)], ApplianceTooSmall, id="petit"
+            ),
+            pytest.param([(Recipe("loop", 2, (loop(1, 2), loop(2, 1))), 2)], DependencyCycle, id="boucle"),
+        ],
+    )
+    def test_a_menu_no_plan_can_hold_is_refused_whatever_minutes_it_misses(
+        self, menu: list[tuple[Recipe, int]], refusal: type[Exception]
+    ) -> None:
+        with pytest.raises(refusal):
+            check_before_queueing(without_minutes(inputs_of(menu), 1))
+
+    @pytest.mark.parametrize(
+        ("path", "value"),
+        [
+            pytest.param(("recipe", "yield_servings"), None, id="recette sans parts"),
+            pytest.param(("recipe", "steps", 0, "load_type"), None, id="nature manquante"),
+        ],
+    )
+    def test_inputs_the_computation_cannot_read_pass_to_fail_as_its_job(
+        self, path: tuple[str | int, ...], value: None
+    ) -> None:
+        inputs = without_minutes(inputs_of([(curry(), 4)]), 2)
+        target: Any = inputs["menu"][0]
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+        check_before_queueing(inputs)
+        assert failure_of(inputs) is ErrorCode.INVALID_INPUT
+
+
+def test_a_computation_past_its_time_stops_as_too_long() -> None:
+    """La garde tient dans le processus du calcul : elle l'arrête sans tuer le processus."""
+    heavy = [(Recipe(f"r{index}", 2, tuple(step(rank, HANDS, 2 + rank % 5) for rank in range(1, 31))), 2)
+             for index in range(4)]  # fmt: skip
+    handler = signal.getsignal(signal.SIGALRM)
+
+    with pytest.raises(JobFailure) as failure:
+        compute_within(inputs_of(heavy, cooks=(1, 2, 3)), 0.05)
+
+    assert failure.value.code is ErrorCode.TOO_LONG
+    assert signal.getsignal(signal.SIGALRM) is handler
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+
+
+def test_a_computation_in_time_leaves_no_timer_behind() -> None:
+    handler = signal.getsignal(signal.SIGALRM)
+    assert compute_within(inputs_of([(curry(), 4)]), 60) == compute(inputs_of([(curry(), 4)]))
+    assert signal.getsignal(signal.SIGALRM) is handler
+    assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
+
+
+def test_a_failure_crosses_the_process_boundary() -> None:
+    """Le travailleur reçoit l'échec par `pickle`, depuis le processus du calcul."""
+    failure = pickle.loads(pickle.dumps(JobFailure(ErrorCode.TOO_BIG)))  # noqa: S301 : notre propre objet
+    assert failure.code is ErrorCode.TOO_BIG

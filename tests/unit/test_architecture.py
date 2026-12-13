@@ -21,6 +21,7 @@
    workflows qui la déploient ne le nomment (seul le jeton réservé à Workers AI l'est).
 10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
    (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
+11. Les signalements de bug ne vont jamais au modèle (I-A8) : aucun fichier de `ia/` ne nomme `bug_report`.
 """
 
 import ast
@@ -64,6 +65,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
+    # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
+    "infra/plan_worker.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -930,9 +934,36 @@ def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
 
 
 # D17 : un repas de la semaine passe à `private.fin_du_repas` (15 h, minuit) ; les 12 h et 19 h de
-# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`.
+# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`, d'une seule façon.
+DATE_EATEN_AT = re.compile(r"\bv_eaten_at\s*:=\s*least\(private\.moment_du_repas\(p_day, p_meal\), v_now\);")
+
+
+def passe_un_repas_a_12_h_ou_19_h(source: str) -> bool:
+    return "moment_du_repas" in DATE_EATEN_AT.sub("", source)
+
+
 def test_les_migrations_de_semaine_et_frigo_ne_passent_pas_un_repas_a_12_h_ou_19_h() -> None:
-    assert [c.name for c in migrations_semaine_et_frigo() if "moment_du_repas" in c.read_text()] == []
+    assert [
+        c.name for c in migrations_semaine_et_frigo() if passe_un_repas_a_12_h_ou_19_h(c.read_text())
+    ] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "attrape"),
+    [
+        ("v_eaten_at := least(private.moment_du_repas(p_day, p_meal), v_now);", False),
+        ("if private.moment_du_repas(p_day, p_meal) <= v_now then", True),
+        (
+            "v_eaten_at := least(private.moment_du_repas(p_day, p_meal), v_now);\n"
+            "v_fin := private.moment_du_repas(p_day, p_meal);",
+            True,
+        ),
+    ],
+)
+def test_le_controle_ne_laisse_passer_les_12_h_et_19_h_que_pour_dater_eaten_at(
+    source: str, attrape: bool
+) -> None:
+    assert passe_un_repas_a_12_h_ou_19_h(source) == attrape
 
 
 # ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
@@ -965,3 +996,32 @@ def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
         "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
     )
     assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
+
+
+# ── 11. Les signalements ne vont jamais au modèle (plan Foyer et réglages, I-A8) ──
+
+# Un texte de signalement est écrit par n'importe qui : lu par un modèle, il deviendrait une consigne. Le
+# pendant en base (aucune fonction `ia_*` ne cite la table) est dans `tests/integration/test_signalements.py`.
+NOMME_LES_SIGNALEMENTS = re.compile(r"bug_report", re.IGNORECASE)
+
+
+def nomment_les_signalements(sources: dict[str, str]) -> list[str]:
+    return sorted(nom for nom, source in sources.items() if NOMME_LES_SIGNALEMENTS.search(source))
+
+
+def test_aucun_fichier_de_l_ia_ne_nomme_les_signalements() -> None:
+    fichiers = [c for c in (SRC / "ia").rglob("*") if c.is_file() and "__pycache__" not in c.parts]
+    assert fichiers, "aucun fichier sous ia/ : le contrôle passerait à vide"
+    assert nomment_les_signalements({str(c.relative_to(SRC)): c.read_text() for c in fichiers}) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from popote_api.domain.bug_reports import lis",
+        'requete = "select text from public.bug_report"',
+        "table: public.BUG_REPORT_MESSAGE",
+    ],
+)
+def test_le_controle_attrape_un_fichier_qui_nomme_les_signalements(source: str) -> None:
+    assert nomment_les_signalements({"ia/x.py": source, "ia/y.py": "import json"}) == ["ia/x.py"]

@@ -241,6 +241,22 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `private.cuisiner_menu_change(session)` | 0335. Après un changement du menu : oublie le plan, avance `inputs_epoch`, note l'activité, recalcule l'état. |
 | `private.cuisiner_recalcule_l_etat(session)` | 0335, sous le verrou de la session. Une session `shopping` ou `ready`, ou au menu validé, devient `ready` si ses besoins sont couverts, sinon `shopping`. |
 | `private.cuisiner_besoins_couverts(session)` | 0335. Vrai s'il ne manque aucun article ; tant que les courses ne l'écrivent pas, vrai seulement pour une session sans recette. |
+| `cuisiner_pose_l_equipage(session, version, cooks, appliances)` | 0340, `security definer`, `authenticated`. Remplace les cuisiniers et les appareils d'une session `menu`, `shopping` ou `ready`, à la version lue : un à quatre cuisiniers, chacun `{person_id}` (un membre du foyer, une fois) ou `{name}` (1 à 40 caractères, espaces du bord retirés), dans l'ordre de l'écran (`rank`) ; des appareils du catalogue, chacun une fois, `{code, places (1 à 8), available}`. Oublie le plan et avance `inputs_epoch` ; l'état ne change pas. Le même équipage est un rejeu, avant la version et l'état. Rend `ok`, `version_perimee` (avec la version courante), `session_etat_incompatible` (avec l'état), `cuisinier_hors_du_foyer`, `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Sous le verrou du foyer, puis de la session. |
+| `private.cuisiner_equipage_lu(cooks, appliances)` | 0340. L'équipage demandé sous sa forme normale (`{cooks: [{person_id, name}], appliances: {code: {places, available}}}`), ou nul s'il est mal formé. |
+| `private.cuisiner_equipage_de(session)` | 0340. L'équipage posé d'une session sous la même forme normale, pour reconnaître un rejeu. |
+| `cuisiner_lance_la_session(session, plan_version, inputs_version)` | 0342, `security definer`, `authenticated`. « C'est parti ! » : une session `ready` passe en cuisine à `maintenant()` (`started_at`), sur son plan courant, si `plan_version` le nomme et que `inputs_version` (la version que l'appelant a recalculée depuis les entrées courantes) est la même ; le plan est copié dans `cook_step_state`, le texte d'une étape de recette lu dans sa première étape d'origine. Une session déjà lancée rend `replay` et son état, avant tout autre contrôle. Rend aussi `session_etat_incompatible` (avec l'état), `autre_session_en_cuisine` (avec l'`id` de la session du foyer en cuisine, en pause ou à ranger), `plan_perime` (aussi quand une étape d'origine a disparu : rien n'est copié), `aucun_plan`, `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Les succès rendent `{status, id, version, state, started_at}` ; les minuteurs des étapes « sans toi » qui n'attendent rien démarrent au départ (0343). Sous le verrou du foyer, puis de la session. |
+| `private.cuisiner_demarre_les_minuteurs(session, at, by)` | 0343, sous la ligne de la session que tient l'appelant. Chaque étape `alone` à faire, sans minuteur en cours, dont toutes les dépendances sont faites reçoit son minuteur `step` (créé par `by`) : il commence à `at`, ou plus tard si une dépendance a été faite après (un geste hors ligne rejoué en retard), et finit `duration_min` plus tard. Un minuteur en cours ne finit pas son étape : ce qui la suit attend « Sorti ». |
+| `private.cuisiner_etapes_finies(session, now)` | 0346, lecture. Les étapes finies et l'heure de leur fin : une étape `done` à son `done_at` ; une étape `alone` à faire que personne ne sort (sans appareil, ou ajoutée par le plan comme le préchauffage) à la fin de son minuteur en cours, si elle est passée. |
+| `private.cuisiner_cartes_en_cours(session, now)` | 0346, lecture. La carte en cours de chaque cuisinier (`cook_index`), dérivée et jamais stockée : sa première étape `todo`, par `rank`, dont toutes les dépendances sont finies ; `given_at`, la plus tardive de `started_at`, de la fin de ses dépendances et du dernier `done_at` du cuisinier. |
+| `private.cuisiner_carte(step)` | 0346, lecture. Une étape en carte : ses champs copiés et `passable` (aucune étape `todo` ne la nomme dans `depends_on`). |
+| `private.cuisiner_cuisine(session, cook, reader, now)` | 0346, lecture. L'écran du cuisinier de rang `cook` (nul : aucune carte) : `current` (avec `given_at`), `waiting_for` (sans carte en cours : les dépendances pas finies de sa prochaine étape, `ready_in_min` jusqu'à la fin de leur minuteur, nul sans minuteur), `ahead` (six étapes `todo` au plus, avec `not_before`), `progress`, `finish_at` (`started_at` + `finish_min` du plan courant + les pauses), `others` (les cuisiniers présents ; `display_name` seulement pour un cuisinier sans compte ajouté par `reader`), `others_todo` (0349 : les étapes `todo` des autres cuisiniers présents dont les dépendances sont finies, sauf leur carte en cours, dans l'ordre du plan : `cook_id`, `step_id`, `label_code`, `text`) et `timers` (en cours, `ringing` dès `ends_at`). |
+| `cuisiner_cuisine(session, cook_id)` | 0346, `security definer`, `authenticated`. La cuisine à `maintenant()`, rendue avec `server_now` : le cuisinier de l'appelant, ou `cook_id` s'il est le sien ou un cuisinier sans compte qu'il a ajouté (sinon `geste_d_un_autre_compte`, aussi pour un cuisinier inconnu ; 0347 lit ce rang par `private.cuisiner_rang_du_cuisinier`). Rend aussi `session_introuvable` (aussi pour un autre foyer) ou `aucun_foyer`. Aucun verrou. |
+| `private.cuisiner_rang_du_cuisinier(session, cook_id, person)` | 0347, lecture. Le rang du cuisinier que `person` fait agir : le sien (`cook_id` nul), ou `cook_id` s'il est le sien ou un cuisinier sans compte qu'elle a ajouté ; nul sinon. |
+| `private.cuisiner_fait(session, cook, step, by, at)` | 0347, sous les verrous de l'appelant. « Fait » : si `step` est la carte en cours du cuisinier de rang `cook` à `at`, l'étape passe `done` (`done_at = at`, `done_by = by`), les minuteurs qu'elle libère démarrent (`cuisiner_demarre_les_minuteurs`), la session avance `inputs_epoch` (un recalcul lu avant ne se pose plus), `last_gesture_at` et `last_activity_at` ; rend `{status: ok, step_id, done_at}`. Sinon rien n'est écrit : `etape_deja_prise` pour une étape d'un autre cuisinier, `plan_perime` pour toute autre (inconnue, sans cuisinier, à lui mais pas en cours, déjà faite). |
+| `cuisiner_fait(session, key, cook_id, step)` | 0347, `security definer`, `authenticated`. Le « Fait » en ligne, à `maintenant()`, sur le cuisinier de l'appelant ou `cook_id` (`private.cuisiner_rang_du_cuisinier`). Une `key` déjà vue dans `cook_gesture`, avant tout autre contrôle : rend son résultat gardé à la même personne, `geste_d_un_autre_compte` à une autre, `identifiant_pris` pour un autre geste. Puis `session_etat_incompatible` (avec `state`) hors de `cooking`, `geste_d_un_autre_compte` pour un cuisinier qui n'est pas le sien, et les refus de `private.cuisiner_fait` ; un succès écrit son geste (`kind = done`, `offline = false`, `result`), un refus n'écrit rien. Rend aussi `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session, puis de toutes ses étapes par `step_id`. |
+| `private.cuisiner_annule_le_fait(session, step, at)` | 0348, sous les verrous de l'appelant. Annule le « Fait » de `step` si l'étape est `done` et qu'aucune étape qui en dépend, même de loin (`depends_on`, de proche en proche), n'est `done`, `skipped` ni la carte en cours d'un cuisinier à `at` (donnée, même pas commencée, critère 31) : l'étape redevient `todo` (`done_at` et `done_by` nuls), les minuteurs en cours de ces étapes passent `cancelled`, la session avance `inputs_epoch` et `last_activity_at` ; rend `{status: ok, step_id, cancelled_at}`. Sinon rien n'est écrit : `annulation_impossible`. |
+| `cuisiner_annule_un_fait(session, key)` | 0348, `security definer`, `authenticated`. L'annulation en ligne, à `maintenant()`, du « Fait » gardé sous `key` (`cook_gesture`, `kind = done`) : `geste_introuvable` sans lui, `geste_d_un_autre_compte` s'il est d'une autre personne ; déjà annulé (`cook_gesture.cancelled_at`, 0348), il rend le même accusé sans rien écrire, avant le contrôle de l'état. Puis `session_etat_incompatible` (avec `state`) hors de `cooking`, et `private.cuisiner_annule_le_fait` ; un succès écrit `cancelled_at`. `annulation_impossible` porte `cook_id`, le cuisinier de l'étape s'il est celui de l'appelant ou un cuisinier sans compte qu'il a ajouté, nul sinon. Rend aussi `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session, puis de toutes ses étapes par `step_id`. |
+| `cuisiner_prend_une_etape(session, step, cook_id, helped_cook_id)` | 0349, `security definer`, `authenticated`. « Aider » : donne `step` au cuisinier de l'appelant ou `cook_id` (`private.cuisiner_rang_du_cuisinier`), à `maintenant()`. `session_etat_incompatible` (avec `state`) hors de `cooking`, `geste_d_un_autre_compte` pour un cuisinier qui n'est pas le sien, `plan_perime` pour un `helped_cook_id` hors de la session. Puis, sur l'étape : `plan_perime` si elle est inconnue, `dropped` ou sans cuisinier ; `{status: ok, step_id}` sans rien écrire si elle est déjà à ce cuisinier ; `etape_deja_prise` si elle n'est plus à `helped_cook_id`, n'est plus `todo` ou est sa carte en cours ; `plan_perime` si ses dépendances ne sont pas finies. Sinon `cook_index` passe au cuisinier, la session avance `inputs_epoch` et `last_activity_at` ; rend `{status: ok, step_id}`. Rend aussi `session_introuvable` (aussi pour un autre foyer), `parametre_invalide` ou `aucun_foyer`. Sous le verrou de la session, puis de toutes ses étapes par `step_id` : de deux prises simultanées, une seule passe (critère 17). |
 | `private.cuisiner_garde_la_session` | 0330, `BEFORE INSERT OR UPDATE` sur `cook_session`. Une session naît au menu, en version 1 ; chaque modification avance `version` de un, quoi qu'elle écrive ; `household_id` et `created_on` ne changent pas ; un changement d'état absent de `cook_session_transition` est refusé (`check_violation`). Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_une_recette_retenue` | 0330, `BEFORE INSERT OR UPDATE OF session_id` sur `cook_session_recipe`. Une recette n'entre que dans une session `menu`, `shopping` ou `ready`, et n'en change pas ; une session qu'elle ne lit pas refuse (`check_violation`) ; la ligne de session prise en partage fait attendre un départ en cuisine en cours. Exécutable par aucun rôle de l'application. |
 | `private.cuisiner_garde_un_cuisinier` | 0330, `BEFORE INSERT OR UPDATE OF person_id, session_id` sur `cook_session_cook`. Un cuisinier ne change pas de session, et une session qu'elle ne lit pas refuse. Sous le verrou du foyer (celui d'un départ) : quatre cuisiniers au plus par session, partis compris, et un cuisinier avec compte est membre du foyer de la session (`check_violation`). Quand la clé étrangère efface la personne, il pose `present = false` et `departed_at`, sans verrou : l'effacement d'un compte n'est jamais refusé. Exécutable par aucun rôle de l'application. |
@@ -660,6 +676,23 @@ qu'une fois, sur une saisie finalisée, avec `version + 1`. Une ligne ne porte q
 **0243** greffe la même section sur la copie de départ (`private.export_de_la_personne`, section `meal_entry`) : les saisies
 partent avec le profil.
 
+**0286** (plan Semaine et Frigo, W13, A-1, A-2, A-8) : `noted_by` (qui a noté : la personne ou un membre de son foyer ; nul quand
+ce profil part, figé sinon), `kind` gagne `nothing` (« rien mangé », un repas noté comme `meal`, annulable ; l'index
+`meal_entry_un_repas_vivant` les compte tous deux), `meal` gagne `collation` (rien n'y écrit encore). La RLS reste par personne :
+qui note pour l'autre ne lit pas ses saisies.
+
+## Noter et annuler pour un membre du foyer (migration 0286, plan Semaine et Frigo W13, A-1, A-2)
+
+`private.ecrit_un_repas(p_for, p_by, …)` est le corps de `note_un_repas` pour la personne visée `p_for`, membre du foyer de
+`p_by` (sinon `introuvable`) : son verrou de repas, ses parts, sa case, son « déjà noté » ; l'habitude reprise est celle de
+`p_by` ; un rejeu exige la même personne et le même auteur. `security invoker`, fermée à tout rôle. A-1 : une part à jeter ne se
+mange pas (`part_non_eligible`) : `planned_dish` la refuse sauf sur le repas passé où elle était prévue, `stock_dish` ne la
+choisit jamais et refuse quand le plat n'a plus qu'elles. `public.note_un_repas` en devient l'enveloppe (`p_for = p_by = moi`) ;
+`public.note_un_repas_pour(p_person, …)` note pour un membre (`security definer`, `authenticated` seul) ; le morceau
+d'« Aujourd'hui » rendu est celui de qui note. `public.annule_une_saisie` annule aussi la saisie d'un membre du foyer ; une
+saisie d'un autre foyer reste `saisie_introuvable`. Le repas mangé se défait par `private.rend_le_repas_mange` (fermée à tout
+rôle), le cœur de `annule_mange` (0129), qui garde sa garde « ma case ».
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
@@ -1019,6 +1052,29 @@ passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni
 I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
 de la migration.
 
+## Les signalements de bug (migration 0299, Foyer et réglages G14a)
+
+Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle
+du foyer ; l'autre membre n'en lit rien, même après un départ. Ce n'est pas `aide_signalement` (0118), lisible par le foyer
+et sans état. `authenticated` lit sous RLS et n'écrit rien : tout passe par les fonctions ci-dessous. Les deux tables sont
+inscrites à `private.efface_registre` (l'effacement du compte les emporte, même si `auth.users` reste) ; `export_my_data`
+(`bug_reports`, `bug_report_messages`) et la copie du départ les rendent à leur auteur.
+
+| Table | Ce qu'elle porte |
+|---|---|
+| `bug_report` | `person_id` (→ `auth.users`, cascade), `text` (5 à 1 000 caractères **après nettoyage**, `null` une fois effacé), `screen` (`^[a-z0-9_/-]{1,60}$`), `app_version` (`^[0-9A-Za-z._+-]{1,30}$`), `error_refs` (au plus trois références de 32 caractères hexadécimaux), `device_os` et `device_browser` (copiés de la session, jamais du corps), `state` (`received`, `seen`, `fixed`, `closed`), `version`, `state_at`, `fixed_seen_at`, `created_at` (horloge de Popote). |
+| `bug_report_message` | Les mots d'un échange : `author` (`person` ou `owner`), `body` (1 à 1 000 caractères), `created_at`. La clé étrangère `(report_id, person_id)` interdit un mot rangé sous une autre personne que celle du signalement. |
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `private.nettoie_le_texte(text)` | Retire séquences ANSI (CSI, OSC, autres échappements), caractères de contrôle sauf la fin de ligne (`\r\n` et `\r` deviennent `\n`), C1, marques de sens d'écriture et espaces de largeur nulle ; garde ZWJ et ZWNJ (écritures et émojis) ; NFC, puis rogne. Le HTML et les phrases d'injection restent tels quels. |
+| `public.cree_un_signalement(p_id, p_text, p_screen, p_app_version, p_error_refs, p_session)` | Sous le verrou de la personne, puis la session vivante : rejeu (`already_done`, ou `identifiant_deja_utilise` si le contenu nettoyé diffère ou si l'identifiant est à un autre), dix par jour de Paris (`quota_signalements`, `o_retry_at` = minuit de Paris), cinq ouverts au plus (`trop_de_signalements_ouverts`), sinon `done`. Rend `(o_status, o_retry_at)`. |
+| `public.mes_signalements(p_limit, p_after_created, p_after_id)` | La liste du plus récent au plus ancien, par pages (1 à 101 lignes) : début du texte (80 caractères), état, dates, point vert (`fixed` pas encore vu). |
+| `public.un_signalement(p_id)` | L'envoi et ses mots dans l'ordre (`o_messages`, `[]` sans mot) ; rien pour un identifiant inconnu ou d'un autre. |
+
+Le déclencheur qui garde les passages d'état, les mots de la personne, la marque « vu » et la purge à 90 jours viennent avec
+G14b. Retour arrière : en tête de la migration.
+
 ## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
 
 Un objectif changé vaut le **lendemain** (jour de Paris) ; le tout premier vaut dès aujourd'hui ; un second changement le
@@ -1037,3 +1093,11 @@ même jour remplace le premier ; un jour d'avant le premier objectif n'est jugé
 Les deux fonctions publiques sont `security definer`, exécutables par `authenticated` seul, et se bornent à `auth.uid()` et
 à son foyer ; l'instant est `public.maintenant()`, jamais un paramètre. Voir `docs/securite.md` § 4.49. Retour arrière : en
 tête de la migration.
+
+**L'autre membre (0302, critère 41)** : `public.objectifs_de_l_autre(p_member)` rend l'objectif courant et celui en attente
+de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour (`day`, `today_energy`,
+`today_protein`) ; une ligne, même vide, pour l'autre membre, aucune ligne sinon. Ses lecteurs (`private.objectif_de_membre`,
+`private.journee_du_membre`) exigent `private.est_l_autre_membre` ; ceux de la personne gardent leur interdit de lire
+l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
+`private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).
+Retour arrière : en tête de la migration.
