@@ -676,6 +676,23 @@ qu'une fois, sur une saisie finalisée, avec `version + 1`. Une ligne ne porte q
 **0243** greffe la même section sur la copie de départ (`private.export_de_la_personne`, section `meal_entry`) : les saisies
 partent avec le profil.
 
+**0286** (plan Semaine et Frigo, W13, A-1, A-2, A-8) : `noted_by` (qui a noté : la personne ou un membre de son foyer ; nul quand
+ce profil part, figé sinon), `kind` gagne `nothing` (« rien mangé », un repas noté comme `meal`, annulable ; l'index
+`meal_entry_un_repas_vivant` les compte tous deux), `meal` gagne `collation` (rien n'y écrit encore). La RLS reste par personne :
+qui note pour l'autre ne lit pas ses saisies.
+
+## Noter et annuler pour un membre du foyer (migration 0286, plan Semaine et Frigo W13, A-1, A-2)
+
+`private.ecrit_un_repas(p_for, p_by, …)` est le corps de `note_un_repas` pour la personne visée `p_for`, membre du foyer de
+`p_by` (sinon `introuvable`) : son verrou de repas, ses parts, sa case, son « déjà noté » ; l'habitude reprise est celle de
+`p_by` ; un rejeu exige la même personne et le même auteur. `security invoker`, fermée à tout rôle. A-1 : une part à jeter ne se
+mange pas (`part_non_eligible`) : `planned_dish` la refuse sauf sur le repas passé où elle était prévue, `stock_dish` ne la
+choisit jamais et refuse quand le plat n'a plus qu'elles. `public.note_un_repas` en devient l'enveloppe (`p_for = p_by = moi`) ;
+`public.note_un_repas_pour(p_person, …)` note pour un membre (`security definer`, `authenticated` seul) ; le morceau
+d'« Aujourd'hui » rendu est celui de qui note. `public.annule_une_saisie` annule aussi la saisie d'un membre du foyer ; une
+saisie d'un autre foyer reste `saisie_introuvable`. Le repas mangé se défait par `private.rend_le_repas_mange` (fermée à tout
+rôle), le cœur de `annule_mange` (0129), qui garde sa garde « ma case ».
+
 ## La journée, la série et le moment d'un repas (migration 0231, parcours « Aujourd'hui » A4)
 
 Trois lectures dans `private`, que seul leur propriétaire exécute (la composition de l'écran, A5) :
@@ -1034,3 +1051,53 @@ passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni
 `user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Projection provisoire :
 I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
 de la migration.
+
+## Les signalements de bug (migration 0299, Foyer et réglages G14a)
+
+Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle
+du foyer ; l'autre membre n'en lit rien, même après un départ. Ce n'est pas `aide_signalement` (0118), lisible par le foyer
+et sans état. `authenticated` lit sous RLS et n'écrit rien : tout passe par les fonctions ci-dessous. Les deux tables sont
+inscrites à `private.efface_registre` (l'effacement du compte les emporte, même si `auth.users` reste) ; `export_my_data`
+(`bug_reports`, `bug_report_messages`) et la copie du départ les rendent à leur auteur.
+
+| Table | Ce qu'elle porte |
+|---|---|
+| `bug_report` | `person_id` (→ `auth.users`, cascade), `text` (5 à 1 000 caractères **après nettoyage**, `null` une fois effacé), `screen` (`^[a-z0-9_/-]{1,60}$`), `app_version` (`^[0-9A-Za-z._+-]{1,30}$`), `error_refs` (au plus trois références de 32 caractères hexadécimaux), `device_os` et `device_browser` (copiés de la session, jamais du corps), `state` (`received`, `seen`, `fixed`, `closed`), `version`, `state_at`, `fixed_seen_at`, `created_at` (horloge de Popote). |
+| `bug_report_message` | Les mots d'un échange : `author` (`person` ou `owner`), `body` (1 à 1 000 caractères), `created_at`. La clé étrangère `(report_id, person_id)` interdit un mot rangé sous une autre personne que celle du signalement. |
+
+| Fonction | Ce qu'elle fait |
+|---|---|
+| `private.nettoie_le_texte(text)` | Retire séquences ANSI (CSI, OSC, autres échappements), caractères de contrôle sauf la fin de ligne (`\r\n` et `\r` deviennent `\n`), C1, marques de sens d'écriture et espaces de largeur nulle ; garde ZWJ et ZWNJ (écritures et émojis) ; NFC, puis rogne. Le HTML et les phrases d'injection restent tels quels. |
+| `public.cree_un_signalement(p_id, p_text, p_screen, p_app_version, p_error_refs, p_session)` | Sous le verrou de la personne, puis la session vivante : rejeu (`already_done`, ou `identifiant_deja_utilise` si le contenu nettoyé diffère ou si l'identifiant est à un autre), dix par jour de Paris (`quota_signalements`, `o_retry_at` = minuit de Paris), cinq ouverts au plus (`trop_de_signalements_ouverts`), sinon `done`. Rend `(o_status, o_retry_at)`. |
+| `public.mes_signalements(p_limit, p_after_created, p_after_id)` | La liste du plus récent au plus ancien, par pages (1 à 101 lignes) : début du texte (80 caractères), état, dates, point vert (`fixed` pas encore vu). |
+| `public.un_signalement(p_id)` | L'envoi et ses mots dans l'ordre (`o_messages`, `[]` sans mot) ; rien pour un identifiant inconnu ou d'un autre. |
+
+Le déclencheur qui garde les passages d'état, les mots de la personne, la marque « vu » et la purge à 90 jours viennent avec
+G14b. Retour arrière : en tête de la migration.
+
+## Les objectifs datés en jours de Paris (migration 0301, Foyer et réglages G2)
+
+Un objectif changé vaut le **lendemain** (jour de Paris) ; le tout premier vaut dès aujourd'hui ; un second changement le
+même jour remplace le premier ; un jour d'avant le premier objectif n'est jugé contre rien. Chaque ligne de
+`nutrition_target` écrite par l'API commence à minuit de Paris.
+
+| Objet | Rôle |
+|---|---|
+| `private.objectif_de(p_person, p_day)` | Le **seul** lecteur de l'objectif d'un jour : la ligne la plus récente qui a pris effet au plus tard ce jour-là. Ne rend rien pour une autre personne que `auth.uid()` ni hors de son foyer courant. `journee_de` (0231) le prend désormais : chaque jour est jugé contre l'objectif de ce jour, plus contre le dernier. |
+| `private.bornes_des_objectifs()`, `private.jour_d_effet(p_instant, p_first_time)` | Les bornes et le pas (énergie 1200–4000 par 50, protéines 40–250 par 5) et le jour d'effet, les mêmes que `popote_api.domain.goals` ; `tests/integration/test_objectifs_alignement.py` les aligne. |
+| `public.goal_change` | Une ligne par appui accepté (`id` = identifiant de l'appui, `effective_on`, les deux valeurs, `replaced_by` quand un appui du même jour l'a remplacé). Aucun droit, RLS forcée : seule `regle_mes_objectifs` l'écrit ; `export_my_data` et la copie du départ la rendent (`goal_changes`). Effacée avec le compte (registre de 0290). |
+| `public.regle_mes_objectifs(p_id, p_energy, p_protein, p_effective_on)` | Écrit un changement ; rend `(outcome, effective_from)` : `ok`, `already_done` (rejeu du même appui, même remplacé), `identifiant_deja_utilise` (même identifiant, autre corps ou autre personne), `hors_bornes`, `date_d_effet_changee` (minuit est passé depuis l'aperçu : rien n'est écrit, la bonne date revient), `aucun_foyer`. Remplace toute ligne future, y compris celles de l'ancienne appli ; fibres, glucides et lipides suivent la ligne d'avant. |
+| `public.mes_objectifs()` | L'objectif courant (`current_*`, `current_from`), celui en attente (`pending_*`, `pending_from`), `first_time`, `effective_from_next` (la date d'effet d'un changement fait maintenant) et `version` (change avec l'une ou l'autre ligne). Aucune ligne sans foyer. |
+| `public.nutrition_target_courante` | La vue de l'ancienne appli ne rend plus une ligne qui n'a pas encore pris effet (`valid_from <= maintenant()`). |
+
+Les deux fonctions publiques sont `security definer`, exécutables par `authenticated` seul, et se bornent à `auth.uid()` et
+à son foyer ; l'instant est `public.maintenant()`, jamais un paramètre. Voir `docs/securite.md` § 4.49. Retour arrière : en
+tête de la migration.
+
+**L'autre membre (0302, critère 41)** : `public.objectifs_de_l_autre(p_member)` rend l'objectif courant et celui en attente
+de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour (`day`, `today_energy`,
+`today_protein`) ; une ligne, même vide, pour l'autre membre, aucune ligne sinon. Ses lecteurs (`private.objectif_de_membre`,
+`private.journee_du_membre`) exigent `private.est_l_autre_membre` ; ceux de la personne gardent leur interdit de lire
+l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
+`private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).
+Retour arrière : en tête de la migration.

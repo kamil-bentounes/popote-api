@@ -80,6 +80,8 @@ describe('RGPD', () => {
       budget_transfer_claim: 'budget_transfer_claims',
       // Les avances (0212) ; leurs lignes suivent l'avance, exportées sous `budget_advance_lines`.
       budget_advance: 'budget_advances',
+      // Les points du mois (0214)
+      budget_review: 'budget_reviews',
       // La cuisine du foyer (0293)
       household_kitchen: 'household_kitchens', household_appliance: 'household_appliances',
       // Les suggestions de charge perso (0218) : on n'exporte que les siennes.

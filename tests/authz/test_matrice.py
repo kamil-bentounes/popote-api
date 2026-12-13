@@ -658,6 +658,13 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _personne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Un membre d'un autre foyer est visé comme une inconnue : rien de lui ni de son foyer dans la réponse.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _jete_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["resolved"], reponse.json()["skipped"]) == (1, 0)
@@ -1148,6 +1155,13 @@ def _budget_rien_a_accepter(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.place) not in reponse.text
 
 
+def _point_sans_place(monde: Monde, reponse: httpx.Response) -> None:
+    # L'autre foyer n'a pas de budget : il n'y a pas de place, et rien du mien ne passe.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "aucune_place"
+    assert str(monde.place) not in reponse.text
+
+
 def _budget_options_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["total"]["amount_cents"] == 6500
@@ -1560,6 +1574,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"entry_version": 1},
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/members/{person_id}/meal-entries"): Cas(
+        lambda monde: f"/api/v1/members/{monde.moi.id}/meal-entries",
+        _repas_note_chez_moi,
+        _personne_introuvable,
+        corps=_yaourt_du_jour,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/me/chore-resolutions"): Cas(
         lambda _: "/api/v1/me/chore-resolutions",
         _jete_chez_moi,
@@ -1830,6 +1851,24 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _geste_sur_l_avance(200, "already_done"),
         _avance_introuvable,
         avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/budget/reviews/{month}"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11", _budget_rien_a_accepter, _point_sans_place
+    ),
+    ("PUT", "/api/v1/budget/reviews/{month}/decision"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11/decision",
+        _budget_rien_a_accepter,
+        _point_sans_place,
+        lambda _: {"choice": "pay_more"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/budget/reviews/{month}/validations"): Cas(
+        lambda _: "/api/v1/budget/reviews/2026-11/validations",
+        _budget_rien_a_accepter,
+        _point_sans_place,
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
     ),
     ("POST", "/api/v1/budget/acceptances"): Cas(
         lambda _: "/api/v1/budget/acceptances",
