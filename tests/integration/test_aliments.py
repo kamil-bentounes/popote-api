@@ -1,4 +1,4 @@
-"""Apprendre un aliment (0240) et lire ceux du foyer : la fonction, puis les routes `/foods`.
+"""Apprendre un aliment (0240), lire, corriger et retirer ceux du foyer : la fonction, puis `/foods`.
 
 `public.apprend_un_aliment` est `security definer` : un identifiant déjà pris par un autre foyer doit se voir
 pour être refusé, sans que rien de cet aliment ne sorte. Ses droits sont dans `test_surface.py`.
@@ -100,6 +100,25 @@ class Foyer:
             ALIMENTS, params=params, headers=self._en_tetes(personne, None) | (en_tetes or {})
         )
 
+    async def corrige(
+        self, personne: UUID, aliment: object, corps: object, *, version: int | None, cle: str | None = None
+    ) -> httpx.Response:
+        return await self.client.patch(
+            f"{ALIMENTS}/{aliment}",
+            json=corps,
+            headers=self._en_tetes(personne, cle or str(uuid4())) | _si_la_version(version),
+        )
+
+    async def retire(self, personne: UUID, aliment: object, *, version: int | None) -> httpx.Response:
+        return await self.client.delete(
+            f"{ALIMENTS}/{aliment}", headers=self._en_tetes(personne, None) | _si_la_version(version)
+        )
+
+    async def choisit_le_complement(self, personne: UUID, aliment: object) -> None:
+        async with self.base.personne(personne) as curseur:
+            await curseur.execute("select etat from public.regle_le_complement(%s, 0)", (aliment,))
+            assert await curseur.fetchone() == {"etat": "ok"}
+
     def ligne(self, aliment: object) -> tuple[Any, ...]:
         ligne = self.fabrique.admin.execute(
             "select household_id, label, kcal_100g, protein_100g, carb_100g, fat_100g, fiber_100g, unite,"
@@ -123,6 +142,10 @@ class Foyer:
             ligne = await curseur.fetchone()
         assert ligne is not None
         return ligne["resultat"]  # type: ignore[no-any-return]
+
+
+def _si_la_version(version: int | None) -> dict[str, str]:
+    return {} if version is None else {"If-Match": f'"v{version}"'}
 
 
 def arguments(corps: dict[str, Any]) -> tuple[Any, ...]:
@@ -499,7 +522,11 @@ async def test_un_aliment_de_lea_se_lit_par_sam_jamais_par_eve(foyer: Foyer) -> 
     d_eve = await foyer.liste(foyer.eve)
 
     assert de_sam.status_code == 200
-    assert de_sam.json() == {"items": [(await foyer.apprend(foyer.lea, corps)).json()], "next_cursor": None}
+    appris = (await foyer.apprend(foyer.lea, corps)).json()
+    assert de_sam.json() == {
+        "items": [appris | {"version": 1, "eligible_as_supplement": True}],
+        "next_cursor": None,
+    }
     assert d_eve.json() == {"items": [], "next_cursor": None}
 
 
@@ -545,3 +572,285 @@ async def test_la_liste_porte_un_etag_qui_rend_304_puis_change_avec_un_aliment_d
     assert changee.status_code == 200
     assert changee.headers["etag"] != etag
     assert len(changee.json()["items"]) == 2
+
+
+async def test_la_liste_dit_la_version_et_si_le_produit_peut_etre_le_complement(foyer: Foyer) -> None:
+    riche = (await foyer.apprend(foyer.sam, granola())).json()
+    sans_proteines = (await foyer.apprend(foyer.sam, granola(name="Sucre", protein_g=0))).json()
+
+    reponse = await foyer.liste(foyer.sam)
+
+    assert reponse.json()["items"] == [
+        riche | {"version": 1, "eligible_as_supplement": True},
+        sans_proteines | {"version": 1, "eligible_as_supplement": False},
+    ]
+
+
+# ── Corriger et retirer ──────────────────────────────────────────────────────
+
+
+async def _appris(foyer: Foyer, corps: dict[str, Any] | None = None) -> str:
+    corps = corps or fromage_blanc()
+    await foyer.apprend(foyer.sam, corps)
+    return str(corps["id"])
+
+
+async def test_corriger_un_produit_rend_le_produit_a_jour_et_sa_nouvelle_version(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+
+    reponse = await foyer.corrige(
+        foyer.lea,
+        aliment,
+        {"name": " Skyr ", "kcal": 62.5, "protein_g": 0.2, "unit": "pot", "unit_g": 150},
+        version=1,
+    )
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.headers["etag"] == '"v2"'
+    assert reponse.json() == {
+        "id": aliment,
+        "name": "Skyr",
+        "per_100g": {"kcal": 62.5, "protein_g": 0.2},
+        "unit": "pot",
+        "unit_g": 150,
+        "source": "manual",
+        "version": 2,
+        "eligible_as_supplement": True,
+    }
+    assert foyer.ligne(aliment) == (foyer.foyer, "Skyr", 62.5, 0.2, 4, 0.2, 0, "pot", 150, "main")
+    assert (await foyer.liste(foyer.sam)).json()["items"] == [reponse.json()]
+
+
+async def test_une_cle_absente_ne_change_rien_et_un_corps_vide_garde_la_version(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+
+    vide = await foyer.corrige(foyer.sam, aliment, {}, version=1)
+    kcal = await foyer.corrige(foyer.sam, aliment, {"kcal": 81}, version=1)
+
+    assert (vide.status_code, vide.headers["etag"], vide.json()["version"]) == (200, '"v1"', 1)
+    assert foyer.ligne(aliment) == (foyer.foyer, "Fromage blanc", 81, 8, 4, 0.2, 0, "pot", 100, "main")
+    assert kcal.json()["version"] == 2
+
+
+async def test_le_gramme_s_ecrit_g_et_pese_un_gramme(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+
+    reponse = await foyer.corrige(foyer.sam, aliment, {"unit": " G ", "unit_g": 1}, version=1)
+
+    assert (reponse.json()["unit"], reponse.json()["unit_g"]) == ("g", 1)
+
+
+async def test_une_version_perimee_rend_412_et_le_produit_a_jour_sans_rien_ecrire(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+    a_jour = (await foyer.corrige(foyer.sam, aliment, {"kcal": 81}, version=1)).json()
+
+    corrige = await foyer.corrige(foyer.lea, aliment, {"kcal": 99}, version=1)
+    retire = await foyer.retire(foyer.lea, aliment, version=1)
+
+    for reponse in (corrige, retire):
+        assert (reponse.status_code, reponse.json()["code"]) == (412, "precondition_echouee")
+        assert reponse.headers["etag"] == '"v2"'
+        assert reponse.json()["current"] == a_jour
+    assert foyer.ligne(aliment)[2] == 81
+
+
+@pytest.mark.parametrize("ecriture", ["corrige", "retire"])
+async def test_sans_if_match_rend_428_sans_rien_ecrire(foyer: Foyer, ecriture: str) -> None:
+    aliment = await _appris(foyer)
+
+    if ecriture == "corrige":
+        reponse = await foyer.corrige(foyer.sam, aliment, {"kcal": 99}, version=None)
+    else:
+        reponse = await foyer.retire(foyer.sam, aliment, version=None)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (428, "precondition_requise")
+    assert foyer.ligne(aliment)[2] == 80
+
+
+@pytest.mark.parametrize("ecriture", ["corrige", "retire"])
+async def test_un_produit_d_un_autre_foyer_rend_le_meme_404_qu_un_inconnu(
+    foyer: Foyer, ecriture: str
+) -> None:
+    aliment = await _appris(foyer)
+
+    async def ecrit(cible: object) -> httpx.Response:
+        if ecriture == "corrige":
+            return await foyer.corrige(foyer.eve, cible, {"kcal": 99}, version=1)
+        return await foyer.retire(foyer.eve, cible, version=1)
+
+    d_ailleurs, inconnu = await ecrit(aliment), await ecrit(uuid4())
+
+    assert (d_ailleurs.status_code, d_ailleurs.json()["code"]) == (404, "produit_introuvable")
+    assert du_probleme(d_ailleurs) == du_probleme(inconnu)
+    assert d_ailleurs.json().keys() == inconnu.json().keys()
+    assert foyer.ligne(aliment)[2] == 80
+
+
+async def test_un_nom_deja_pris_dans_le_foyer_rend_409_sans_rien_ecrire(foyer: Foyer) -> None:
+    await _appris(foyer, granola(name="Céréales"))
+    aliment = await _appris(foyer)
+
+    reponse = await foyer.corrige(foyer.sam, aliment, {"name": "cereales"}, version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "aliment_existe")
+    assert foyer.ligne(aliment)[1] == "Fromage blanc"
+
+
+async def test_le_complement_ne_perd_pas_ses_proteines(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+    await foyer.choisit_le_complement(foyer.sam, aliment)
+
+    reponse = await foyer.corrige(foyer.lea, aliment, {"protein_g": 0}, version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "complement_sans_proteines")
+    assert foyer.ligne(aliment)[3] == 8
+
+
+async def test_des_macros_de_plus_de_105_g_avec_celles_d_avant_rendent_422_sans_rien_ecrire(
+    foyer: Foyer,
+) -> None:
+    aliment = await _appris(foyer, granola(carb_g=60))
+
+    reponse = await foyer.corrige(foyer.sam, aliment, {"protein_g": 50}, version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides")
+    assert foyer.ligne(aliment)[3] == 10
+
+
+@pytest.mark.parametrize(
+    ("corps", "pointeur"),
+    [
+        ({"name": None}, "/name"),
+        ({"name": " \u0007 "}, "/name"),
+        ({"name": "x" * 81}, "/name"),
+        ({"kcal": None}, "/kcal"),
+        ({"kcal": 900.1}, "/kcal"),
+        ({"kcal": "80"}, "/kcal"),
+        ({"kcal": 80.05}, "/kcal"),
+        ({"protein_g": -1}, "/protein_g"),
+        ({"protein_g": 100.1}, "/protein_g"),
+        ({"unit": "pot"}, ""),
+        ({"unit_g": 150}, ""),
+        ({"unit": None, "unit_g": 1}, "/unit"),
+        ({"unit": "pot", "unit_g": None}, "/unit_g"),
+        ({"unit": "x" * 21, "unit_g": 1}, "/unit"),
+        ({"unit": "g", "unit_g": 30}, ""),
+        ({"unit": "pot", "unit_g": 0.5}, "/unit_g"),
+        ({"unit": "pot", "unit_g": 5000.1}, "/unit_g"),
+        ({"carb_g": 10}, "/carb_g"),
+        ({"source": "label"}, "/source"),
+    ],
+    ids=[
+        "nom-nul",
+        "nom-de-controle",
+        "nom-trop-long",
+        "kcal-nulles",
+        "kcal-hors-bornes",
+        "kcal-en-texte",
+        "centieme",
+        "proteines-negatives",
+        "proteines-hors-bornes",
+        "unite-sans-poids",
+        "poids-sans-unite",
+        "unite-nulle",
+        "poids-nul",
+        "unite-trop-longue",
+        "gramme-de-30-g",
+        "poids-trop-petit",
+        "poids-trop-grand",
+        "cle-non-corrigeable",
+        "cle-inconnue",
+    ],
+)
+async def test_une_correction_hors_contrat_rend_422_pointe_sans_rien_ecrire(
+    foyer: Foyer, corps: dict[str, Any], pointeur: str
+) -> None:
+    aliment = await _appris(foyer)
+    avant = foyer.ligne(aliment)
+
+    reponse = await foyer.corrige(foyer.sam, aliment, corps, version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (422, "donnees_invalides"), reponse.text
+    assert pointeur in [erreur["pointer"] for erreur in reponse.json()["errors"]]
+    assert foyer.ligne(aliment) == avant
+
+
+async def test_sans_cle_d_idempotence_rien_n_est_corrige(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+
+    reponse = await foyer.client.patch(
+        f"{ALIMENTS}/{aliment}",
+        json={"kcal": 99},
+        headers=cookie(foyer.fabrique.session(foyer.sam)) | ECRITURE | {"If-Match": '"v1"'},
+    )
+
+    assert (reponse.status_code, reponse.json()["code"]) == (400, "cle_idempotence_manquante")
+    assert foyer.ligne(aliment)[2] == 80
+
+
+async def test_la_meme_cle_rejoue_la_correction_au_lieu_d_un_412(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+    cle = str(uuid4())
+
+    premiere = await foyer.corrige(foyer.sam, aliment, {"kcal": 81}, version=1, cle=cle)
+    rejouee = await foyer.corrige(foyer.sam, aliment, {"kcal": 81}, version=1, cle=cle)
+
+    assert (rejouee.status_code, rejouee.json()) == (200, premiere.json())
+    assert foyer.ligne(aliment)[2] == 81
+
+
+async def test_deux_corrections_de_la_meme_version_ensemble_n_en_ecrivent_qu_une(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+
+    reponses = await asyncio.gather(
+        foyer.corrige(foyer.sam, aliment, {"kcal": 81}, version=1),
+        foyer.corrige(foyer.lea, aliment, {"kcal": 82}, version=1),
+    )
+
+    assert sorted(r.status_code for r in reponses) == [200, 412]
+    gagnante = next(r for r in reponses if r.status_code == 200)
+    assert foyer.ligne(aliment)[2] == gagnante.json()["per_100g"]["kcal"]
+    assert next(r for r in reponses if r.status_code == 412).json()["current"] == gagnante.json()
+
+
+async def test_un_produit_retire_ne_se_lit_plus_et_ne_se_retire_pas_deux_fois(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+    garde = await _appris(foyer, granola())
+
+    reponse = await foyer.retire(foyer.lea, aliment, version=1)
+    encore = await foyer.retire(foyer.lea, aliment, version=1)
+
+    assert (reponse.status_code, reponse.content) == (204, b"")
+    assert [a["id"] for a in (await foyer.liste(foyer.sam)).json()["items"]] == [garde]
+    assert (encore.status_code, encore.json()["code"]) == (404, "produit_introuvable")
+
+
+async def test_le_complement_ne_se_retire_pas(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+    await foyer.choisit_le_complement(foyer.sam, aliment)
+
+    reponse = await foyer.retire(foyer.lea, aliment, version=1)
+
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "produit_complement")
+    assert reponse.json()["detail"] == "C'est ton complément. Choisis-en un autre d'abord."
+    assert foyer.nombre() == 1
+
+
+async def test_retirer_un_produit_garde_l_habitude_qui_ne_le_propose_plus(foyer: Foyer) -> None:
+    aliment = await _appris(foyer)
+    habitude = uuid4()
+    foyer.fabrique.admin.execute(
+        "insert into public.habit (id, household_id, person_id, name) values (%s, %s, %s, 'Goûter')",
+        (habitude, foyer.foyer, foyer.sam),
+    )
+    foyer.fabrique.admin.execute(
+        "insert into public.habit_item (habit_id, position, food_id, name, mode, unit_label, unit_g,"
+        " usual_quantity) values (%s, 0, %s, 'Fromage blanc', 'unit', 'pot', 100, 1)",
+        (habitude, aliment),
+    )
+
+    await foyer.retire(foyer.sam, aliment, version=1)
+    habitudes = await foyer.client.get("/api/v1/me/habits", headers=foyer._en_tetes(foyer.sam, None))
+
+    [ligne] = habitudes.json()["items"][0]["items"]
+    assert (ligne["name"], ligne["food_id"], ligne["available"]) == ("Fromage blanc", None, False)
