@@ -75,7 +75,7 @@ _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
 # L'export de l'assistant est servi par Python (plan 0.5 IA, I11b) : ses fils vivent en partie dans les points
 # de contrôle de LangGraph, que les fonctions SQL de l'export ne lisent pas.
 _ASSISTANT_NOT_YET_EXPORTED: Final = NotExported(
-    "fil de l'assistant ou son usage, servi par les sections `assistant_*` de l'export (plan 0.5 IA, I11b)"
+    "fil, fait ou usage de l'assistant, servi par les sections `assistant_*` de l'export (plan 0.5 IA, I11b)"
 )
 _ASSISTANT_SETTING: Final = NotExported(
     "modèle choisi par tâche pour le foyer, et son journal : à joindre aux sections `assistant_*` (I11b)"
@@ -269,6 +269,7 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.ia_fil": _ASSISTANT_NOT_YET_EXPORTED,
     "public.ia_tour": _ASSISTANT_NOT_YET_EXPORTED,
     "public.ia_bloc": _ASSISTANT_NOT_YET_EXPORTED,
+    "public.ia_fait": _ASSISTANT_NOT_YET_EXPORTED,
     "public.ia_appel": _ASSISTANT_NOT_YET_EXPORTED,
     "public.ia_reglage_modele": _ASSISTANT_SETTING,
     "public.ia_reglage_journal": _ASSISTANT_SETTING,
