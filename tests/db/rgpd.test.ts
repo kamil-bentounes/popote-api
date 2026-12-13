@@ -113,6 +113,8 @@ describe('RGPD', () => {
       portion_gesture: 'portion_gestures',
       // Les habitudes (0241)
       habit: 'habits',
+      // La liste du foyer (0370) ; remplacements et « Je les ai » suivent la session sous leurs propres clés.
+      shopping_line: 'shopping_lines',
     }
 
     const oubliees = (tables as { table_name: string }[])
