@@ -375,6 +375,11 @@ class Settings(BaseSettings):
 
     # Les clés des fournisseurs de modèles (`ia/config.py`), lues sous les mêmes noms `POPOTE_*`.
     ai: AiSettings = Field(default_factory=AiSettings)
+    # Les quotas du mois de Cuisiner, par foyer (`ia/quota_cuisiner.py`, spec § 4.7) : la spec ne donne aucun
+    # chiffre, ceux-ci sont des valeurs de départ à trancher selon le coût du fournisseur. Zéro ferme l'usage.
+    cuisiner_lectures_par_mois: int = Field(default=40, ge=0, le=10000)
+    cuisiner_inventions_par_mois: int = Field(default=20, ge=0, le=10000)
+    cuisiner_tickets_par_mois: int = Field(default=30, ge=0, le=10000)
 
     @field_validator(
         "bank_base_url",
