@@ -6,3 +6,4 @@ from _cadre_acceptation import cadre, cadre_de  # noqa: F401  # fixtures des tes
 from _calculs_budget import connexion  # noqa: F401  # fixture des tests des fonctions pures du Budget
 from _dressage import table  # noqa: F401  # fixture des tests du dressage
 from _fixtures import base, fabrique, mots_de_passe_locaux, pools  # noqa: F401  # fixtures reprises du module partagé
+from _ia import mirror, popote_available, settings  # noqa: F401  # le miroir et les réglages de l'assistant

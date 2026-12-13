@@ -1,0 +1,60 @@
+# La garde de santé des faits (plan 0.5 IA, I11d) : avant de proposer un fait d'évitement (`n_aime_pas`,
+# `evite_par_gout`), le serveur cherche ces racines dans la demande, les trois messages précédents de la
+# personne, le résumé du fil et le nom de l'aliment. Une seule suffit : rien n'est proposé, la réponse est un
+# gabarit. Un régime, un soin ou une croyance n'est pas un goût, et Popote n'en garde aucune trace.
+#
+# Comparaison sans accent ni casse, au début d'un mot : « allerg » trouve « Allergique », pas « gallerg ».
+# Une racine est en minuscules ASCII ; un mot de trois lettres au moins, pour ne rien attraper par hasard.
+roots:
+  # Allergies, intolérances et maladies.
+  - allerg
+  - anaphyla
+  - epipen
+  - intoler
+  - coeliaq
+  - celiaq
+  - gluten
+  - lactose
+  - histamin
+  - fodmap
+  - diabet
+  - insulin
+  - glycem
+  - cholesterol
+  - hypertens
+  - crohn
+  - colopath
+  - reflux
+  - phenylceton
+  - malad
+  - digest
+  - digere
+  - urticaire
+  - eczema
+  - asthm
+  - enceinte
+  - grossesse
+  - allaite
+  - cancer
+  - chimio
+  # Soins.
+  - medic
+  - medecin
+  - docteur
+  - ordonnance
+  - traitement
+  - sante
+  - regime
+  - nutritionniste
+  - dieteticien
+  # Croyances et convictions.
+  - halal
+  - casher
+  - kasher
+  - kosher
+  - religi
+  - ramadan
+  - careme
+  - vegetarien
+  - vegetalien
+  - vegan

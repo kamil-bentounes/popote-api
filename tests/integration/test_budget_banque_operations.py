@@ -7,13 +7,13 @@ import pytest
 from _budget_banque import ROLES, Scene, compte
 from psycopg import errors, sql
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compte des tables entières de la banque")]
 
 CLE = b"\x05" * 32
 TABLES = ("budget_bank_read", "budget_operation", "budget_balance")
 COLONNES_CACHEES = {
     "budget_bank_read": {"cursor_enc", "cursor_expires_at"},
-    "budget_operation": {"dedupe_key"},
+    "budget_operation": {"dedupe_key", "model_asked_at"},
 }
 
 

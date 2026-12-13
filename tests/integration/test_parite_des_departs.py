@@ -17,7 +17,7 @@ from _fabrique import Fabrique
 from _suppression import FoyerSeme, en_tant_que, seme_foyer
 from test_suppression_differentielle import Instantane, instantane
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compare le contenu de toute la base")]
 
 Ligne = tuple[object, ...]
 NOVEMBRE = "2026-11-01"

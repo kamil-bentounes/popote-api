@@ -28,7 +28,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 import designe_le_proprietaire as designe
 import signalements as script
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("le propriétaire est une ligne unique de toute la base"),
+]
 
 Admin = psycopg.Connection[tuple[object, ...]]
 

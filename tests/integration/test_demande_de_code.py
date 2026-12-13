@@ -121,6 +121,7 @@ class TestReponseUniforme:
         assert entetes_stables(connu) == entetes_stables(inconnu)
         assert "set-cookie" not in connu.headers
 
+    @pytest.mark.serie("compare des durées")
     async def test_le_temps_est_du_meme_ordre_de_grandeur(self, moi: Personne) -> None:
         """Garde l'ordre de grandeur (ni parcours de table, ni envoi synchrone). L'écart fin, environ 0,3 ms
         (verrou de la personne et événement), est un risque accepté : docs/securite.md § 4.13."""
@@ -329,6 +330,7 @@ class TestLimites:
         assert moi.essais() == 0  # le compteur `account` de la connexion n'a pas bougé
 
 
+@pytest.mark.serie("ouvre ou lit le coupe-circuit commun des mails")
 class TestCoupeCircuitGlobal:
     def ferme(self, moi: Personne) -> None:
         moi.banc.fabrique.admin.execute(

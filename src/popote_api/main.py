@@ -25,7 +25,12 @@ from popote_api.api import (
 )
 from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
+from popote_api.ia import maillons
+from popote_api.ia.assistant import build_assistant
+from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
 from popote_api.ia.llm_config import load_llm_config
+from popote_api.ia.outils.ecrans import load_catalogue
+from popote_api.ia.routeur import DatabaseStore, Router
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -71,6 +76,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     mails = cree_envoi_mail(settings)
     plan_worker = PlanWorker(base)
     client_push = nouveau_client()
+    catalogue = load_catalogue()
+    assistant = build_assistant(settings.ai, llm_config, catalogue)
 
     @asynccontextmanager
     async def cycle_de_vie(_app: FastAPI) -> AsyncIterator[None]:
@@ -116,10 +123,19 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
             avertissements.warning(
                 "Clé de modèle absente, palier écarté : %s.", ", ".join(settings.ai.absent_tiers)
             )
+        publication = None
         try:
             await base.ouvre()  # sans attendre de connexion : le démarrage ne dépend pas de la base
+            if assistant is not None and settings.database_url is not None:
+                # Les limites des maillons ne se comptent en base qu'une fois le miroir publié.
+                publication = asyncio.create_task(maillons.publish_at_startup(base, llm_config))
             yield
         finally:
+            if publication is not None:
+                publication.cancel()
+                await asyncio.wait([publication])
+            if assistant is not None:
+                await assistant.aclose()
             await retour_banque.laisse_finir_les_echanges()
             await plan_worker.close()
             await client_push.aclose()
@@ -140,6 +156,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     )
     app.state.settings = settings
     app.state.llm_config = llm_config
+    app.state.catalogue = catalogue
+    app.state.assistant = assistant  # `None` sans clé de modèle ; les tests y posent un modèle simulé
     app.state.base = base
     app.state.empreintes = empreintes
     app.state.debit = Debit(horloge)
@@ -153,13 +171,19 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
-    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
-    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
-    # lecteur simulé.
-    app.state.menu_filter_reader = None
+    # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; les tests y
+    # posent un lecteur simulé.
+    # Il partage les clients de l'assistant, qui les ferme à l'arrêt.
+    app.state.menu_filter_reader = (
+        PhraseFilterReader(Router(llm_config, assistant.clients, DatabaseStore(base)))
+        if assistant is not None
+        else None
+    )
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
+    # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.
+    app.state.classeur_des_libelles = None
     app.state.news = latest_news(NEWS_FILE)  # un fichier invalide arrête le démarrage
     app.state.client_push = client_push  # les tests le remplacent par un faux service de push
     app.state.passe_push = asyncio.Lock()
@@ -190,7 +214,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.include_router(connexion.router)
     app.include_router(invitations_publiques.router)
     app.include_router(budget_banque_retour.router)
-    app.include_router(v1.cree_routeur())
+    app.include_router(v1.cree_routeur(), prefix=v1.PREFIXE)
     errors.installe(app)
     erreurs_base.installe(app)
     contrat.installe(app)

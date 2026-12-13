@@ -22,6 +22,7 @@ from popote_api.ia.adaptateurs.base import (
     InvalidOutputError,
     Message,
     ModelError,
+    ModelRemovedError,
     NoBalanceError,
     RefusalError,
     RequestError,
@@ -412,7 +413,7 @@ async def test_une_reponse_a_suivre_n_est_jamais_relancee() -> None:
         (erreur(400, "INVALID_ARGUMENT", CLE_INVALIDE), AccessDeniedError),
         (erreur(402, "PAYMENT_REQUIRED"), NoBalanceError),
         (erreur(400, "INVALID_ARGUMENT"), RequestError),
-        (erreur(404, "NOT_FOUND"), RequestError),
+        (erreur(404, "NOT_FOUND"), ModelRemovedError),
         (erreur(429, "RESOURCE_EXHAUSTED"), TransientError),
         (
             erreur(

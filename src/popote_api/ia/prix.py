@@ -11,7 +11,7 @@ from fractions import Fraction
 from typing import Any, assert_never
 
 from popote_api.ia.adaptateurs.base import Call, Image, InputTooLongError, Text, ToolCall, ToolResult, Usage
-from popote_api.ia.llm_config import ChainEntry, Link, LlmConfig, Prices
+from popote_api.ia.llm_config import ChainEntry, LimitUnit, Link, LlmConfig, Prices
 
 MILLION = 1_000_000
 # Le français compte environ 4 octets par jeton : 3 compte large, sans appel au fournisseur pour compter.
@@ -65,6 +65,31 @@ def worst_case_microusd(config: LlmConfig, task_name: str, entry: ChainEntry) ->
     input_price, cached_price, output_price = _token_prices(prices, batch=entry.batch)
     tokens = shape.max_input_tokens * max(input_price, cached_price) + shape.max_output_tokens * output_price
     return math.ceil(Fraction(tokens, MILLION) + _audio(prices, task.max_audio_seconds or 0))
+
+
+def call_units(link: Link, usage: Usage) -> dict[LimitUnit, int]:
+    """Ce qu'un appel prend aux limites de son maillon."""
+    return {
+        LimitUnit.REQUESTS: 1,
+        LimitUnit.TOKENS: usage.input_tokens
+        + usage.cached_input_tokens
+        + usage.output_tokens
+        + usage.thinking_tokens,
+        LimitUnit.AUDIO_SECONDS: math.ceil(usage.audio_seconds),
+        LimitUnit.NEURONS: neurons_used(link, usage) if link.neurons is not None else 0,
+    }
+
+
+def worst_case_units(config: LlmConfig, task_name: str, entry: ChainEntry) -> dict[LimitUnit, int]:
+    """La réserve d'un appel aux limites de son maillon, de la même forme que `worst_case_microusd`."""
+    task = config.tasks[task_name]
+    shape = task.variants[entry.variant] if entry.variant is not None else task
+    worst = Usage(
+        input_tokens=shape.max_input_tokens,
+        output_tokens=shape.max_output_tokens,
+        audio_seconds=task.max_audio_seconds or 0,
+    )
+    return call_units(config.links[entry.link], worst)
 
 
 def estimate_input_tokens(call: Call) -> int:

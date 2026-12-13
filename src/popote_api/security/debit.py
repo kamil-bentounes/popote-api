@@ -64,6 +64,8 @@ class Politique:
 # Par personne.
 LECTURE = Politique("read", 120, 60)
 ECRITURE = Politique("write", 30, 60)
+# Un tour de l'assistant appelle des modèles : sa limite par personne s'ajoute à celle des écritures.
+TOURS = Politique("turns", 8, 60)
 # Par adresse : plus large, car plusieurs personnes (et leurs téléphones, qui relisent toutes les 3 s)
 # peuvent partager une adresse.
 LECTURE_PAR_ADRESSE = Politique("read", 600, 60)
@@ -240,5 +242,18 @@ async def limite_par_personne(request: Request, personne: str) -> None:
     politique = LECTURE if request.method in METHODES_SURES else ECRITURE
     controle = _controle(request.app.state.debit.personne, politique, personne)
     if isinstance(controle, Probleme):
+        raise controle
+    setattr(request.state, CLE_VERDICT_PERSONNE, controle)
+
+
+async def limite_des_tours(request: Request, personne: str) -> None:
+    """La limite des tours de l'assistant, après celle des écritures : son verdict annonce le quota des tours.
+
+    Au refus, le verdict des écritures est retiré : le `429` porte les en-têtes des tours, que
+    `LimiteParAdresse` remplacerait sinon par ceux de la limite des écritures.
+    """
+    controle = _controle(request.app.state.debit.personne, TOURS, personne)
+    if isinstance(controle, Probleme):
+        setattr(request.state, CLE_VERDICT_PERSONNE, None)
         raise controle
     setattr(request.state, CLE_VERDICT_PERSONNE, controle)

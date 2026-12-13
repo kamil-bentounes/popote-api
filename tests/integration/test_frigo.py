@@ -167,6 +167,7 @@ async def test_le_frigo_rend_la_porte_la_bulle_et_chaque_lieu(frigo: Frigo) -> N
             "products": [
                 {
                     "product_id": str(yaourts),
+                    "version": 1,
                     "label": "Yaourts",
                     "quantity": 4,
                     "unit": "pot",
@@ -206,6 +207,7 @@ async def test_le_frigo_garde_son_etiquette_malgre_l_heure_puis_change_avec_lui(
     assert apres.headers["etag"] != etiquette
 
 
+@pytest.mark.serie("verrouille la table portion")
 async def test_une_lecture_du_frigo_en_echec_rend_503_jamais_un_frigo_vide(frigo: Frigo) -> None:
     frigo.parts(LASAGNES, 2)
     session = frigo.fabrique.session(frigo.sam)

@@ -494,13 +494,16 @@ describe('le frigo en une lecture : public.frigo_etat (§ 8)', () => {
       const huile = await unProduit({ label: 'Huile d’olive', location: 'placard' })
       const { fridge, freezer, pantry } = (await frigo())!.places
       expect(fridge).toEqual({ dishes: [], products: [
-        { product_id: lait, label: 'Lait', quantity: 1, unit: 'L', due_on: AUJOURDHUI, to_check: true },
-        { product_id: epinards, label: 'Épinards', quantity: 800, unit: 'g', due_on: DEMAIN, to_check: false },
-        { product_id: skyr, label: 'Skyr', quantity: 3, unit: 'pots', due_on: '2026-11-21', to_check: false },
-        { product_id: oeufs, label: 'Œufs', quantity: 6, unit: null, due_on: null, to_check: false },
+        { product_id: lait, version: 1, label: 'Lait', quantity: 1, unit: 'L', due_on: AUJOURDHUI,
+          to_check: true },
+        { product_id: epinards, version: 1, label: 'Épinards', quantity: 800, unit: 'g', due_on: DEMAIN,
+          to_check: false },
+        { product_id: skyr, version: 1, label: 'Skyr', quantity: 3, unit: 'pots', due_on: '2026-11-21',
+          to_check: false },
+        { product_id: oeufs, version: 1, label: 'Œufs', quantity: 6, unit: null, due_on: null, to_check: false },
       ] })
-      expect(freezer.products).toEqual([{ product_id: pois, label: 'Petits pois', quantity: null, unit: null,
-        due_on: '2027-01-31', to_check: false }])
+      expect(freezer.products).toEqual([{ product_id: pois, version: 1, label: 'Petits pois', quantity: null,
+        unit: null, due_on: '2027-01-31', to_check: false }])
       expect(pantry.products.map((p: Etat) => p.product_id)).toEqual([huile, riz])
     }))
 

@@ -375,6 +375,11 @@ class Settings(BaseSettings):
 
     # Les clés des fournisseurs de modèles (`ia/config.py`), lues sous les mêmes noms `POPOTE_*`.
     ai: AiSettings = Field(default_factory=AiSettings)
+    # Les quotas du mois de Cuisiner, par foyer (`ia/quota_cuisiner.py`, spec § 4.7) : la spec ne donne aucun
+    # chiffre, ceux-ci sont des valeurs de départ à trancher selon le coût du fournisseur. Zéro ferme l'usage.
+    cuisiner_lectures_par_mois: int = Field(default=40, ge=0, le=10000)
+    cuisiner_inventions_par_mois: int = Field(default=20, ge=0, le=10000)
+    cuisiner_tickets_par_mois: int = Field(default=30, ge=0, le=10000)
 
     @field_validator(
         "bank_base_url",
@@ -441,6 +446,10 @@ class Settings(BaseSettings):
         if self.bank_vault_key_previous_id == self.bank_vault_key_id:
             raise ValueError("bank_vault_key_previous_id : doit différer de bank_vault_key_id.")
         return self
+
+    # Le classement des libellés par un modèle (Budget C6b, `security/classement_modele.py`) : fermé par
+    # défaut, il ne s'ouvre que par décision (AIPD budget-banque § 4.2). Fermé, aucun libellé ne part.
+    budget_classement_par_modele: bool = False
 
     # La clé HMAC du jeton de synchro des gestes hors ligne (`domain/gestures.py`), propre à l'environnement :
     # 32 octets en base64. Sans elle, la cuisine ne signe aucun jeton et tout geste hors ligne est refusé.

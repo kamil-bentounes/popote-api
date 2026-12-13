@@ -1,0 +1,235 @@
+"""`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
+peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
+(I9a), et un tour de l'assistant (I9b). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+
+from datetime import date, datetime
+from typing import Annotated, Any, Final, Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from popote_api.domain.moment import Repas
+from popote_api.formats import Montant
+from popote_api.ia.llm_config import PresetName
+from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.schemas.base import Entree, Sortie
+
+LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrogen`)."
+
+
+class ModelOption(Sortie):
+    id: str = Field(description=LINK_DESCRIPTION)
+    label: str = Field(description="Le fournisseur et le modèle, à montrer tels quels.")
+    where: str = Field(description="Où il tourne (« États-Unis », « n'importe quel pays »).")
+    kept: str = Field(description="Ce que le fournisseur garde des données, ou en fait.")
+    cost_hint_month: Montant | None = Field(
+        description="Un mois d'usage fort de la tâche servi par ce modèle, au centime supérieur ; absent "
+        "quand la tâche n'a pas d'estimation."
+    )
+    free_per_day: int | None = Field(
+        description="Gratuit jusqu'à ce nombre d'appels par jour ; absent sinon."
+    )
+    level: Literal["normal", "reduced"] = Field(
+        description="`reduced` : le mode réduit (des réponses plus courtes, sans les outils)."
+    )
+
+
+class TaskSetting(Sortie):
+    task: str
+    preset: PresetName = Field(description="Le préréglage du foyer.")
+    first: str | None = Field(
+        description="Le modèle passé en tête : le choix du foyer, sinon celui du préréglage ; absent quand "
+        "la tâche suit l'ordre de sa chaîne. La chaîne de repli ne change pas."
+    )
+    options: list[ModelOption] = Field(
+        description="Les modèles que la tâche peut mettre en tête : admis par son évaluation, appelés sans "
+        "attendre, d'un fournisseur ouvert ; une tâche d'exactitude n'a pas le mode réduit."
+    )
+
+
+class PresetOffer(Sortie):
+    id: PresetName
+    cost_hint_month: Montant = Field(description="Un mois d'usage fort du foyer sous ce préréglage.")
+    available: bool = Field(
+        description="Faux quand son coût dépasse le plafond d'un foyer que fixe l'instance : il ne se "
+        "choisit pas."
+    )
+
+
+class ModelSettings(Sortie):
+    """Le réglage de modèle du foyer : son préréglage, ceux qu'il peut choisir, et tâche par tâche le modèle
+    en tête. Seules les tâches qui ont au moins un modèle à proposer sont listées."""
+
+    preset: PresetName
+    presets: list[PresetOffer]
+    tasks: list[TaskSetting]
+
+
+class ChosenFirst(Entree):
+    first: str | None = Field(
+        max_length=160,
+        description=f"{LINK_DESCRIPTION} `null` : la tâche reprend le modèle de son préréglage.",
+    )
+
+
+class ChosenPreset(Entree):
+    preset: PresetName
+
+
+class DataService(Sortie):
+    name: str
+    location: str = Field(description="Où il tourne.")
+    kept: str = Field(description="Ce qu'il garde des données, ou en fait.")
+    may_train: bool = Field(description="Vrai quand il peut s'en servir pour entraîner ses modèles.")
+    human_review: bool = Field(description="Vrai quand une personne peut les relire.")
+    used_for: list[str] = Field(description="Les tâches de l'assistant qui peuvent lui envoyer des données.")
+
+
+class DataServices(Sortie):
+    services: list[DataService]
+
+
+class ScreenOffer(Sortie):
+    id: ScreenId = Field(description="Le chemin de l'écran dans le front ; `$nom` : rempli par `params`.")
+    title: str
+    params: dict[str, str | int] = Field(
+        description="Les paramètres déjà connus : l'autre membre pour un segment `$id`."
+    )
+
+
+class Screens(Sortie):
+    screens: list[ScreenOffer] = Field(description="Dans l'ordre du catalogue.")
+
+
+Percent = Annotated[int, Field(ge=0, le=100)]
+
+
+class AssistantLimit(Sortie):
+    """La limite de l'assistant du foyer (P9) : la même pour ses deux membres, lue de `public.ia_limite()`."""
+
+    available: bool = Field(description="Popote peut répondre : `mode` n'est pas `rest`.")
+    mode: Literal["normal", "reduced", "rest"] = Field(
+        description="`reduced` : seuls des maillons sous le niveau de la tâche peuvent répondre."
+    )
+    cause: Literal["day", "month", "global", "balance", "removed", "off", "outage"] | None = Field(
+        description="Ce qui écarte le premier maillon fermé ; `null` en mode `normal`."
+    )
+    back_at: datetime | None = Field(
+        description="Le plus proche retour : au niveau de la tâche en `reduced`, à une réponse en `rest`. "
+        "`null` si aucune heure n'est connue (coupé, retiré)."
+    )
+    remaining_day_pct: Percent | None = Field(description="Le reste du plafond payant du jour, arrondi bas.")
+    remaining_month_pct: Percent | None = Field(
+        description="Le reste du plafond du foyer du mois, arrondi bas."
+    )
+    day_back_at: datetime | None = Field(description="La fin du jour payant : le prochain 6 h de Paris.")
+    month_back_at: datetime | None = Field(
+        description="La fin du mois payant : le 1er du mois suivant à 6 h."
+    )
+    warn_below_pct: Percent | None = Field(description="Sous ce reste, l'écran prévient ; `null` : jamais.")
+
+
+class CreatedThread(Sortie):
+    id: UUID
+
+
+class ThreadSummary(Sortie):
+    id: UUID
+    last_activity_at: datetime
+    expires_at: datetime = Field(description="Un fil s'efface 30 jours après son dernier tour.")
+    has_pending_block: bool = Field(description="Un bloc attend une validation de la personne.")
+
+
+class Segment(Sortie):
+    t: Literal["txt", "gras"]
+    v: str = Field(description="Du texte inerte : jamais du HTML, un lien ou une image.")
+
+
+class BlockRef(Sortie):
+    id: UUID
+    version: int
+
+
+class ThreadMessage(Sortie):
+    role: Literal["person", "assistant"]
+    at: datetime
+    segments: list[Segment]
+    block_ref: BlockRef | None = Field(description="Le bloc que le message a posé, à sa version d'alors.")
+
+
+class PendingBlock(Sortie):
+    id: UUID
+    version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
+    kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
+    day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
+    expires_at: datetime
+    can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
+    content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
+
+
+TurnState = Literal["running", "finished", "interrupted"]
+
+
+class LastTurn(Sortie):
+    state: TurnState
+    issue: str | None = Field(description="Comment le tour a fini ; `null` tant qu'il tourne.")
+
+
+class Thread(Sortie):
+    id: UUID
+    messages: list[ThreadMessage] = Field(
+        description="Ceux du dernier tour complet : un tour en cours ou coupé n'y paraît pas."
+    )
+    pending_block: PendingBlock | None
+    last_turn: LastTurn | None = Field(description="`null` tant qu'aucun tour n'a commencé.")
+
+
+MAX_MESSAGE_LENGTH: Final = 2000
+
+
+class TurnTarget(Entree):
+    """Le moment que l'écran d'accueil affiche quand la personne parle."""
+
+    day: date
+    meal: Repas
+    portion_id: UUID | None = Field(description="`null` quand aucun plat n'est prévu.")
+
+
+class TurnRequest(Entree):
+    turn_id: UUID = Field(
+        description="Créé par l'écran pour ce tour. Le renvoyer avec le même corps reprend le même tour : "
+        "fini, sa réponse gardée revient en JSON ; coupé, il reprend sans doubler le message."
+    )
+    text: str = Field(
+        min_length=1, description=f"{MAX_MESSAGE_LENGTH} caractères au plus : `422 message_trop_long`."
+    )
+    screen: ScreenId = Field(description="L'écran d'où la personne parle.")
+    target: TurnTarget | None = Field(default=None, description="Absente hors de l'écran d'accueil.")
+
+
+class GoAction(Sortie):
+    type: Literal["go"]
+    screen: str = Field(description="Le chemin de l'écran dans le front, ses `$nom` remplis par `params`.")
+    title: str
+    params: dict[str, str | int]
+
+
+class AskAction(Sortie):
+    type: Literal["ask"]
+    question: str
+    choices: list[GoAction] = Field(description="Deux écrans au plus, le plus probable d'abord.")
+
+
+class TurnReply(Sortie):
+    """La réponse d'un tour : l'événement `fin` du flux, et le corps d'un rejeu du même `turn_id`."""
+
+    turn_id: UUID
+    segments: list[Segment]
+    action: Annotated[GoAction | AskAction, Field(discriminator="type")] | None = Field(
+        description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
+    )
+    mode: Literal["normal", "reduced", "rest"] = Field(
+        description="`reduced` : servi par un modèle plus léger ; `rest` : l'assistant se repose jusqu'à "
+        "`back_at`. Jamais une erreur."
+    )
+    back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")
