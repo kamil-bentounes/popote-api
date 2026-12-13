@@ -1055,6 +1055,26 @@ passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni
 I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
 de la migration.
 
+## Ce que l'assistant lit : le frigo, les courses, les recettes, les aliments (migration 0321, socle 0.5 IA I5b)
+
+Quatre lectures de plus, aux mêmes règles que 0320 (`security invoker`, `authenticated` **seul**, aucun paramètre de
+personne ni de foyer, libellés tronqués à 80 caractères et rendus tels quels). Ces données sont au foyer : la RLS les borne
+et chaque requête filtre en plus le foyer courant. Aucun prix ne sort.
+
+| Fonction | Ce qu'elle rend |
+|---|---|
+| `ia_lit_le_frigo(p_place)` | `place` (`fridge`, `freezer`, `cupboard`, ou nul pour tous ; un autre lieu lève `ia_lieu_inconnu`, `22023`), les 20 premiers `dishes` (parts à manger groupées par plat, lieu, jour et état : `dish`, `place`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 0 ou moins à jeter) et les 30 premiers `products` (`name`, `quantity`, `unit`, `place`, `days_left` ou nul), les plus pressés d'abord, avec `dishes_total` et `products_total`. |
+| `ia_lit_les_courses()` | les 50 premiers `items` à prendre de la liste en cours (cycle vivant et articles hors cycle : `name`, `quantity`, `unit`, `aisle`), `items_total`, et `checked` (le nombre d'articles cochés). |
+| `ia_lit_recettes(p_query)` | les 10 recettes visibles les plus proches (`id`, `title`, `servings`, `total_time`, `plannable`) et `total`. |
+| `ia_lit_aliment(p_query)` | les 5 premiers aliments du foyer (`ours` : `id`, `name`, `energy_100g`, `protein_100g`, `unit`, `unit_grams`) et les 10 premiers de la table de référence (`reference` : `id`, `name`, `state` `raw` ou `cooked`, `energy_100g`, `protein_100g`), avec `ours_total` et `reference_total`. |
+
+Une recherche (1 à 80 caractères, au moins une lettre ou un chiffre, sinon `ia_recherche_invalide`, `22023`) se compare
+sans accents ni majuscules (`nom_comparable`) : texte intégral `french` (pluriels, mots dans le désordre) ou trigrammes
+(`pg_trgm`, dans `extensions` : une faute de frappe, mot le plus proche à 0,6 au moins). Index : `recipe_title_search`,
+`recipe_title_trigram` et `food_name_trigram` (le texte intégral de `food` est `food_name_comparable_search`, 0263). Une
+recette et un aliment rendent leur identifiant, que le code remplace par un alias de tour. Le budget n'a pas de lecture
+ici : ce sont celles du plan Budget (`budget_lit_*`, C12). Retour arrière : en tête de la migration.
+
 ## Les signalements de bug (migration 0299, Foyer et réglages G14a)
 
 Un signalement est **à son auteur seul** : la RLS de lecture est celle de la personne (`person_id = auth.uid()`), pas celle
