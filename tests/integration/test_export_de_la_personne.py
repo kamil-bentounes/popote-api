@@ -69,6 +69,8 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("meal_fill_setting", "person_id"): "meal_fill_setting",
     ("day_not_noted", "person_id"): "day_not_noted",
     ("portion_taken_notice", "owner_id"): "portion_taken_notice",
+    ("bug_report", "person_id"): "bug_report",
+    ("bug_report_message", "person_id"): "bug_report_message",
     ("goal_change", "person_id"): "goal_change",
 }
 
@@ -298,6 +300,7 @@ class Marques:
     charge_perso: str
     virement_cents: int
     habitude: str
+    signalement: str
 
 
 MARQUES_A = Marques(
@@ -312,6 +315,7 @@ MARQUES_A = Marques(
     "Salle d'Alix",
     71_301,
     "Goûter d'Alix",
+    "L'écran d'Alix se fige",
 )
 MARQUES_B = Marques(
     398_702,
@@ -325,6 +329,7 @@ MARQUES_B = Marques(
     "Piscine de Bao",
     69_702,
     "Goûter de Bao",
+    "L'écran de Bao se fige",
 )
 
 
@@ -434,6 +439,7 @@ def seme_les_donnees_de(
     )
     fabrique.recette(foyer, titre=marques.recette, auteur=personne.id)
     seme_la_semaine_de(admin, foyer, personne, place)
+    seme_un_signalement(admin, personne, marques)
 
 
 def seme_la_semaine_de(admin: psycopg.Connection[Ligne], foyer: UUID, personne: Personne, place: int) -> None:
@@ -457,6 +463,22 @@ def seme_la_semaine_de(admin: psycopg.Connection[Ligne], foyer: UUID, personne: 
         " created_at) values (gen_random_uuid(), %s, %s, %s, gen_random_uuid(), make_date(2026, 9, %s),"
         " 'diner', now())",
         (foyer, personne.id, autre[0], place),
+    )
+
+
+def seme_un_signalement(admin: psycopg.Connection[Ligne], personne: Personne, marques: Marques) -> None:
+    """Un signalement de bug et la réponse du propriétaire (0299)."""
+    rapport = admin.execute(
+        "insert into public.bug_report (id, person_id, text, screen, app_version, device_os, device_browser,"
+        " state_at, created_at)"
+        " values (gen_random_uuid(), %s, %s, 'aide', '1.4.2', 'ios', 'safari', now(), now()) returning id",
+        (personne.id, marques.signalement),
+    ).fetchone()
+    assert rapport is not None
+    admin.execute(
+        "insert into public.bug_report_message (id, report_id, person_id, author, body)"
+        " values (gen_random_uuid(), %s, %s, 'owner', 'Réparé.')",
+        (rapport[0], personne.id),
     )
 
 
@@ -561,6 +583,8 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
         ("2026-09-01", "diner", None)
     ]
+    assert [(r["text"], r["state"]) for r in sections["bug_report"]] == [(MARQUES_A.signalement, "received")]
+    assert [(r["author"], r["body"]) for r in sections["bug_report_message"]] == [("owner", "Réparé.")]
     assert [(r["effective_on"], r["energy_kcal"], r["replaced_by"]) for r in sections["goal_change"]] == [
         ("2026-03-29", MARQUES_A.kcal, None)
     ]
