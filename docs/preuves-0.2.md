@@ -379,5 +379,41 @@ montant ou un libellé.
 | 39 | « Mon compte » de Sam lu par Léa sans geste ; ses opérations à ranger ne comptent jamais le perso de Sam | C15a, C15b | `test_budget_mon_compte.py`, `test_budget_perso.py` |
 | 40 | le rappel du soir par personne, rien pour Léa quand seul le perso de Sam attend | C11 | `test_budget_notifications_accords_et_banque.py` |
 
-Reste ouvert : le classement par modèle du critère 15 (C6b) attend le quota de l'assistant (plan IA, I4) ; la
-preuve sur l'essai et le p95 de B1 viennent avec la seconde partie de C14 (`ops/preuve_budget.py`).
+Reste ouvert : le classement par modèle du critère 15 (C6b) attend le quota de l'assistant (plan IA, I4) ; le
+p95 de B1 et ce qui ne se prouve que sur l'essai sont dans la section suivante.
+
+## L'état du Budget (B1) en 100 ms (Budget cœur C5, C14)
+
+Ce qu'il faut prouver : sur l'essai, `public.budget_etat` (la lecture de `GET /api/v1/me/budget`) répond en
+100 ms au plus au p95, côté base, pour un foyer de deux personnes qui a un an de budget avec la banque.
+
+Volume de `ops/mesure_budget.py`, posé par les fonctions du Budget elles-mêmes (démarrage, partage selon les
+revenus, validation, accord de Léa) :
+- dix charges : les huit fixes de l'exemple de la spec (dont la copropriété trimestrielle) et deux postes,
+  Courses et Sorties ;
+- douze mois préparés et ouverts, les virements des mois passés reçus, les points des mois passés validés
+  sauf celui du mois dernier (B1 le calcule : le pire cas) ;
+- la banque jointe branchée, une lecture toutes les 12 heures depuis un an (694 lectures), un solde ;
+- environ 900 opérations (prélèvements, virements, 55 dépenses par mois sur les postes et 10 à ne pas
+  partager), dont les quatre dernières dépenses, à ranger ; puis la même chose avec cinq fois plus de dépenses
+  (environ 3 800 opérations).
+
+La mesure fait 300 appels par volume sous `authenticated`, à l'heure jouée de la mesure, chacun dans
+`explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré** (geste du propriétaire). Les migrations du Budget y passent avant le code (job
+  `migre-essai`). Ensuite : `MESURE_BUDGET_DSN=… uv run python ops/mesure_budget.py`. Sortie non nulle si un
+  des deux p95 dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.12, machine chargée) : un an, p50 14,1 ms, p95 20,5 ms, p99
+  23,5 ms ; cinq fois plus de dépenses, p50 25,3 ms, p95 39,6 ms, p99 46,6 ms. L'appel le plus lent (48,2 ms)
+  lit 2 331 pages, toutes dans le cache. `tests/integration/test_budget_etat_perf.py` rejoue les deux mesures
+  à chaque CI et échoue au-delà de 100 ms.
+
+La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+Deux preuves du plan n'ont pas encore d'outil dans ce dépôt, et restent des gestes du propriétaire :
+- **la charge** : 50 utilisateurs sur `GET /me/budget`, lecture p95 sous 300 ms. Aucun script k6 n'existe
+  encore (les preuves de charge viennent en 0.8) ;
+- **les neuf notifications reçues sur un téléphone** : le contenu de chacune est prouvé sans montant dans
+  `push_outbox` (critère 16) ; leur réception demande un téléphone abonné à l'essai et un déclencheur qui
+  n'existe pas encore (jamais en prod).
