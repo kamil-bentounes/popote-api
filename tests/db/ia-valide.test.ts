@@ -198,7 +198,9 @@ describe('valider un récapitulatif', () => {
         expect(r).toMatchObject({ issue: 'valide', replay: false, conclusion: true,
           bloc: { id: bloc, version: 1, etat: 'valide' } })
         expect(r.bloc!.resultat).toMatchObject({ status: 'ok', replay: false, outcome: 'done',
-          entry: { id: bloc, kind: 'meal', day: AUJOURDHUI, meal: 'dinner' } })
+          entry: { id: bloc, kind: 'meal', day: AUJOURDHUI, meal: 'dinner' },
+          lines: [{ result: 'noted' }, { result: 'noted' }, { result: 'noted' }],
+          today: { journey: { goals_set: expect.any(Boolean) } } })
         expect(await saisies(m.sam)).toEqual([{ id: bloc }])
         expect(await caseDuSoir(m.soir)).toBe('mange')
         const { rows: extras } = await admin.query(
