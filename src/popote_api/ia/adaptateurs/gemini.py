@@ -23,6 +23,7 @@ from popote_api.ia.adaptateurs.base import (
     Block,
     Call,
     DailyQuotaError,
+    Image,
     InvalidOutputError,
     Message,
     ModelError,
@@ -247,6 +248,8 @@ def _part(block: Block, signature: bytes | None) -> types.Part:
             return types.Part(
                 function_response=types.FunctionResponse(name=name, response={"result": content})
             )
+        case Image(data=data, mime_type=mime_type):
+            return types.Part(inline_data=types.Blob(data=data, mime_type=mime_type))
 
 
 class _Answer:

@@ -394,10 +394,16 @@ describe('annuler « mangé » : ce que la base garde', () => {
       connectionString: process.env.SUPABASE_ADMIN_DB_URL ?? 'postgresql://supabase_admin:postgres@127.0.0.1:54322/postgres',
     })
     await c.connect()
+    // Rejouée puis défaite : des migrations suivantes redéfinissent ce qu'elle crée (0239 : le journal des parts),
+    // et la base partagée par les autres fichiers de tests doit garder leur version.
+    await c.query('begin')
     try {
       await c.query(sql)
       await c.query(sql)
-    } finally { await c.end() }
+    } finally {
+      await c.query('rollback')
+      await c.end()
+    }
     // Et elle marche toujours.
     const label = nouveauPlat()
     await parts(label, 1)

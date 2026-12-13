@@ -4,6 +4,7 @@ import pytest
 
 from popote_api.ia.adaptateurs.base import (
     Call,
+    Image,
     InputTooLongError,
     Message,
     Role,
@@ -18,6 +19,7 @@ from popote_api.ia.prix import (
     call_cost_microusd,
     ensure_input_within,
     estimate_input_tokens,
+    neurons_used,
     worst_case_microusd,
 )
 
@@ -71,6 +73,43 @@ def test_un_maillon_gratuit_ne_coute_rien(configuration: LlmConfig) -> None:
     usage = Usage(input_tokens=6_000, output_tokens=1_500)
 
     assert call_cost_microusd(configuration.links["groq/qwen/qwen3.8-27b"], usage) == 0
+
+
+# --- les neurones de Cloudflare ---------------------------------------------------------------------------
+
+QWEN_CLOUDFLARE = "cloudflare/@cf/qwen/qwen3.8-27b"
+WHISPER_CLOUDFLARE = "cloudflare/@cf/openai/whisper-large-v3-turbo"
+
+
+@pytest.mark.parametrize(
+    ("usage", "neurones"),
+    [
+        # C19 : 40 909 neurones le million en entrée, 290 909 en sortie, réflexion comprise.
+        (Usage(input_tokens=1_000_000), 40_909),
+        (Usage(output_tokens=600_000, thinking_tokens=400_000), 290_909),
+        # L'entrée lue du cache n'a pas de taux publié : elle compte plein.
+        (Usage(cached_input_tokens=1_000_000), 40_909),
+        # Un tour `repondre` mince, une passe : environ 265 neurones.
+        (Usage(input_tokens=4_000, cached_input_tokens=1_000, output_tokens=150, thinking_tokens=60), 266),
+        # Arrondi au neurone supérieur : le pool du jour n'est jamais compté sous le réel.
+        (Usage(input_tokens=1), 1),
+        (Usage(), 0),
+    ],
+)
+def test_les_neurones_suivent_les_taux_de_qwen(configuration: LlmConfig, usage: Usage, neurones: int) -> None:
+    assert neurons_used(configuration.links[QWEN_CLOUDFLARE], usage) == neurones
+
+
+@pytest.mark.parametrize(("secondes", "neurones"), [(60, 47), (600, 467), (1, 1)])
+def test_la_dictee_compte_46_63_neurones_la_minute(
+    configuration: LlmConfig, secondes: float, neurones: int
+) -> None:
+    assert neurons_used(configuration.links[WHISPER_CLOUDFLARE], Usage(audio_seconds=secondes)) == neurones
+
+
+def test_un_maillon_sans_taux_de_neurones_n_en_compte_pas(configuration: LlmConfig) -> None:
+    with pytest.raises(ValueError, match="neurones"):
+        neurons_used(configuration.links[PETIT], Usage(input_tokens=10))
 
 
 # --- le pire cas ------------------------------------------------------------------------------------------
@@ -170,6 +209,16 @@ def test_l_estimation_compte_tout_ce_qui_part() -> None:
     )
 
     assert complet > nu + 3 * 40
+
+
+def test_une_photo_compte_le_plafond_de_jetons_d_une_image() -> None:
+    # Gemini prend jusqu'à 1120 jetons par image à sa résolution par défaut, quel que soit son poids.
+    nu = estimate_input_tokens(appel(Message(Role.USER, (Text("bonjour"),))))
+    photo = Image(b"\xff\xd8", "image/jpeg")
+
+    avec_photos = estimate_input_tokens(appel(Message(Role.USER, (Text("bonjour"), photo, photo))))
+
+    assert avec_photos >= nu + 2 * 1120
 
 
 def test_l_estimation_ne_sous_compte_pas_le_francais() -> None:
