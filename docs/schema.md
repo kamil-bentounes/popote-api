@@ -1114,7 +1114,7 @@ arrière : en tête de la migration.
 
 | Objet | Ce qu'il porte |
 |---|---|
-| `habit` | Une habitude : `id` créé par le client, `household_id`, `person_id` (cascade avec le profil), `name` (1 à 80 caractères, sans espace autour ni caractère de contrôle), `times_used`, `last_used_at`, `created_at`. Index unique `habit_nom_unique` : **un nom par personne** (`nom_comparable`). |
+| `habit` | Une habitude : `id` créé par le client, `household_id`, `person_id` (cascade avec le profil), `name` (1 à 80 caractères, sans espace autour ni caractère de contrôle), `times_used`, `last_used_at`, `created_at`, `version` (0304 : la précondition d'une correction, montée par `habit_version` quand le nom change ou que `corrige_une_habitude` l'écrit, jamais par un usage). Index unique `habit_nom_unique` : **un nom par personne** (`nom_comparable`). |
 | `habit_item` | De 1 à 6 lignes (`position` de 0 à 5, dans la clé), chacune un instantané de l'aliment à l'enregistrement : `food_id` (`set null` quand l'aliment est retiré), `name`, `mode` (`gram` si l'unité est « g », casse et espaces ignorés, `unit` sinon), `unit_label`, `unit_g`, et `usual_quantity` dans le domaine du dosage : multiple de 5 de 5 à 200 g, ou 1 à 20 pièces d'au plus 5 000 g en tout (`23514` sinon, quel que soit le rôle). |
 
 **RLS par personne**, comme la saisie : la personne lit ses habitudes et leurs lignes, l'autre membre du foyer rien ;
@@ -1128,6 +1128,16 @@ habitude à moi seulement, la garde dans `meal_entry.habit_id` (sans clé étran
 noté, compte un usage (`times_used + 1`, `last_used_at`). `export_my_data()` rend les habitudes de la personne avec leurs
 lignes (`habits`). Retour arrière : en tête de la migration. **0244** greffe la même section sur la copie de départ
 (`private.export_de_la_personne`, section `habit`) : les habitudes partent avec le profil.
+
+**0304** (Foyer et réglages G10b) : `public.corrige_une_habitude(p_id, p_version, p_name, p_food_ids, p_quantities)` et
+`public.supprime_une_habitude(p_id, p_version)`, `security definer`, exécutables par `authenticated` seul. Toutes deux prennent
+la personne (`private.verrouille_la_personne`), puis l'habitude `for update`, et rendent `habitude_introuvable` (inconnue ou
+d'une autre personne), `version_perimee` avec `version`, `aucun_foyer`, `donnees_invalides`. Corriger : un nom ou des lignes
+nuls ne changent pas ; des lignes envoyées remplacent toutes celles d'avant, jugées comme à l'enregistrement
+(`private.juge_les_lignes_d_une_habitude`, que `enregistre_une_habitude` appelle désormais aussi : mêmes refus, avec
+l'`index`) et recopiées de l'aliment tel qu'il est ; ce qui ne change rien garde la version ; un nom pris par une autre de
+mes habitudes rend `habitude_existe` avec son `habit_id`. Rend `{status: 'ok', version}`. Supprimer : les lignes partent
+avec elle ; `meal_entry.habit_id` garde l'identifiant, qui ne désigne plus rien. Retour arrière : en tête de la migration.
 
 `public.dosage_d_une_habitude(p_habit, p_day)` (0242, A10d) rend ce que le dosage lit, sans rien écrire : `aucun_foyer` ;
 `habitude_introuvable` (inconnue ou d'une autre personne) ; `popote_au_repos` avec `back_at` (`private.popote_disponible`) ;

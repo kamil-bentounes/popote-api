@@ -939,6 +939,19 @@ def _habitude_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert "yaourt" not in reponse.text.casefold()
 
 
+def _habitude_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["name"]) == (str(monde.habitude), "Mon goûter")
+
+
+def _habitude_supprimee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _version_de_l_habitude(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
+
+
 def _budget_regles_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [r["id"] for r in reponse.json()["items"]] == [str(monde.regle)]
@@ -2159,6 +2172,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _aliment_inconnu_chez_un_autre_foyer,
         _mon_yaourt_rejoue,
         avec_cle_d_idempotence=True,
+    ),
+    # Mon habitude est introuvable ailleurs, comme une inconnue, et reste intacte (`test_habitudes.py`).
+    ("PATCH", "/api/v1/me/habits/{habit_id}"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}",
+        _habitude_corrigee_chez_moi,
+        _habitude_introuvable,
+        lambda _: {"name": "Mon goûter"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_de_l_habitude,
+    ),
+    ("DELETE", "/api/v1/me/habits/{habit_id}"): Cas(
+        lambda monde: f"/api/v1/me/habits/{monde.habitude}",
+        _habitude_supprimee_chez_moi,
+        _habitude_introuvable,
+        entetes=_version_de_l_habitude,
     ),
     ("GET", "/api/v1/me/habits/{habit_id}/dosage"): Cas(
         lambda monde: f"/api/v1/me/habits/{monde.habitude}/dosage",

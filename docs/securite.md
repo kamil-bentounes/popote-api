@@ -2272,6 +2272,26 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
 
+### 4.53 Corriger et supprimer une habitude (Foyer et réglages G10b, migration 0304 ; code : `api/habitudes.py`)
+
+- **À la personne** : `corrige_une_habitude` et `supprime_une_habitude` sont `security definer` et ne cherchent l'habitude que
+  parmi celles de `auth.uid()`. Celle de l'autre membre du foyer, ou d'un autre foyer, rend `habitude_introuvable`, le même `404`
+  qu'une inconnue : son existence ne se devine pas. Les lignes corrigées ne prennent que des aliments du foyer courant
+  (`aliment_inconnu` sinon), jugés par la même fonction qu'à l'enregistrement.
+- **Ordre des réponses** : la ressource, puis la précondition (`412` avec l'habitude à jour), puis le contenu ; rien n'est écrit
+  avant le dernier contrôle. Une version périmée n'apprend rien de plus que la lecture de ses propres habitudes.
+- **Version** : `habit.version` ne monte que par le nom (déclencheur générique de 0293, qui ne suit jamais la valeur écrite) ou par
+  la correction ; un repas noté (`times_used`, `last_used_at`) ne la change pas, sinon chaque repas périmerait l'écran ouvert.
+- **Verrous** : la personne (`private.verrouille_la_personne`), puis l'habitude `for update`, puis les aliments `for key share`,
+  puis les lignes. `retire_un_produit` prend le foyer, puis l'aliment `for update`, puis écrit `habit_item.food_id` sans tenir
+  l'habitude : il attend au plus la fin de la correction, sans cycle.
+- **Course sur le nom** : un enregistrement du même nom, pas encore validé, fait attendre la correction sur l'index unique ; elle
+  relit alors, dans un instantané neuf, l'habitude qui a pris le nom et rend `409 habitude_existe` avec elle, la version restée
+  intacte (sous-transaction annulée).
+- **Suppression** : les lignes partent avec l'habitude ; `meal_entry.habit_id`, sans clé étrangère (0241), garde l'identifiant.
+  Une saisie rejouée après la suppression sous son identifiant avec une autre `Idempotency-Key` est refusée
+  (`donnees_invalides`) au lieu d'être rejouée ; avec la même clé, la réponse gardée revient.
+
 ### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
 
 - **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,

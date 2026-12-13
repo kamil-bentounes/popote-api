@@ -799,6 +799,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.enregistre_une_habitude(uuid, text, uuid[], numeric[])": {"authenticated"},
     # Le dosage d'une habitude (0242).
     "public.dosage_d_une_habitude(uuid, date)": {"authenticated"},
+    # Corriger et supprimer une habitude (0304).
+    "private.juge_les_lignes_d_une_habitude(uuid, uuid[], numeric[])": set(),
+    "public.corrige_une_habitude(uuid, integer, text, uuid[], numeric[])": {"authenticated"},
+    "public.supprime_une_habitude(uuid, integer)": {"authenticated"},
     # 0320 : les lectures de l'assistant (`security invoker`) et ce qu'elles appellent.
     "private.ia_nom_du_repas(text)": {"authenticated"},
     "private.ia_jour_lisible(date)": {"authenticated"},
