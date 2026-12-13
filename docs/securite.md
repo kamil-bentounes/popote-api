@@ -919,8 +919,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   invitation qui attendait derrière la suppression, `create_household`, Edge Function de l'appli en ligne. Le `503` de l'acceptation s'ensuit.
   `efface_mes_donnees` relit le foyer après avoir pris les verrous (`40001` s'il a changé). Le prénom que l'hôte avait saisi pour la personne
   part aussi du lien qu'elle a accepté.
-- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) restent attachées à la place vide
-  après le départ, et passent à l'arrivant ; c'est le choix du Budget (`test_un_depart_garde_la_place_et_les_charges`) à trancher avec lui ;
+- **Restes dits** (relevés en revue, hors de S14) : (1) les charges d'une place Budget (`scope = 'seat'`) partent avec le départ depuis
+  C10 (0225, `budget_apres_un_depart`) ; la place reste, vide, pour l'arrivant ;
   (2) la table `public.invitation` de l'appli en ligne (0032) garde l'adresse invitée, dans le foyer qui reste : contraction de 0.8 ;
   (3) la suppression du dernier membre efface le foyer sans supprimer d'abord `budget_transfer_deduction` : latent tant qu'aucun code n'en écrit
   (C16 le prouve par un test) ; (4) `public.mon_identifiant_webauthn` peut créer un identifiant pseudonyme pour une personne qui vient d'être inscrite
@@ -1424,7 +1424,12 @@ connexion est révoquée et le joint perd son donneur. Le libellé bancaire d'un
 virement) : il reste, comme au débranchement, mais plus rien ne relie l'opération à la personne partie. Un seul événement
 `banque_debranchee`, sans donnée, s'il y avait quelque chose à couper.
 `private.budget_apres_un_depart` (I10) efface sa part (D44) : ses consentements perso (lectures en cascade) et toutes ses opérations perso ;
-C10 y ajoute la part du foyer. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
+C10 (0225) y ajoute la part du foyer, si elle avait une place : les propositions ouvertes se ferment (retirées si elle en était l'autrice,
+refusées sinon ; le plan revient au dernier budget accepté, une décision de point non validé est levée, un reste repasse « à décider ») ;
+ses virements à venir qui n'ont rien reçu partent avec leurs retenues ; ses avances partent, sauf celles confirmées dont la retenue reste
+dans un virement gardé ou dont le point du mois est validé, et plus aucune ne se répète ; ses charges « à moi » et les règles de son perso
+partent ; la place se vide (revenu, accord et prénom effacés, revenu nul dans le dernier budget accepté) et un plan posé passe en pause.
+Restent, pour l'histoire du foyer : les virements passés ou déjà en partie reçus, les parts de reste et les attributions de virement. Les deux fonctions de `private` ne sont à personne. Rien ne lève sur un état de la banque : elle ne doit
 jamais empêcher un départ ; une erreur ailleurs dans le départ annule aussi la coupure (une seule transaction). Une lecture qui croise le
 départ attend le verrou du foyer, puis est refusée (`banque_non_branchee`) ; la banque qui répond après le départ n'ouvre rien (la demande a
 expiré, la session reçue part en fermeture) ; celle qui répond pendant le départ écrit sa candidate, que le départ voit et coupe. L'autre
@@ -2277,6 +2282,26 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
+
+### 4.53 Corriger et supprimer une habitude (Foyer et réglages G10b, migration 0304 ; code : `api/habitudes.py`)
+
+- **À la personne** : `corrige_une_habitude` et `supprime_une_habitude` sont `security definer` et ne cherchent l'habitude que
+  parmi celles de `auth.uid()`. Celle de l'autre membre du foyer, ou d'un autre foyer, rend `habitude_introuvable`, le même `404`
+  qu'une inconnue : son existence ne se devine pas. Les lignes corrigées ne prennent que des aliments du foyer courant
+  (`aliment_inconnu` sinon), jugés par la même fonction qu'à l'enregistrement.
+- **Ordre des réponses** : la ressource, puis la précondition (`412` avec l'habitude à jour), puis le contenu ; rien n'est écrit
+  avant le dernier contrôle. Une version périmée n'apprend rien de plus que la lecture de ses propres habitudes.
+- **Version** : `habit.version` ne monte que par le nom (déclencheur générique de 0293, qui ne suit jamais la valeur écrite) ou par
+  la correction ; un repas noté (`times_used`, `last_used_at`) ne la change pas, sinon chaque repas périmerait l'écran ouvert.
+- **Verrous** : la personne (`private.verrouille_la_personne`), puis l'habitude `for update`, puis les aliments `for key share`,
+  puis les lignes. `retire_un_produit` prend le foyer, puis l'aliment `for update`, puis écrit `habit_item.food_id` sans tenir
+  l'habitude : il attend au plus la fin de la correction, sans cycle.
+- **Course sur le nom** : un enregistrement du même nom, pas encore validé, fait attendre la correction sur l'index unique ; elle
+  relit alors, dans un instantané neuf, l'habitude qui a pris le nom et rend `409 habitude_existe` avec elle, la version restée
+  intacte (sous-transaction annulée).
+- **Suppression** : les lignes partent avec l'habitude ; `meal_entry.habit_id`, sans clé étrangère (0241), garde l'identifiant.
+  Une saisie rejouée après la suppression sous son identifiant avec une autre `Idempotency-Key` est refusée
+  (`donnees_invalides`) au lieu d'être rejouée ; avec la même clé, la réponse gardée revient.
 
 ### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
 
