@@ -1292,6 +1292,11 @@ def _reste_sans_question(monde: Monde, reponse: httpx.Response) -> None:
     }
 
 
+def _reglages_de_mon_budget(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert str(monde.place) in [place["seat_id"] for place in reponse.json()["seats"]]
+
+
 def _reste_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "reste_introuvable"
@@ -2055,6 +2060,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"choice": "take", "always": False},
         avec_cle_d_idempotence=True,
         entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("GET", "/api/v1/budget/settings"): Cas(
+        lambda _: "/api/v1/budget/settings", _reglages_de_mon_budget, _point_sans_place
     ),
     ("POST", "/api/v1/budget/settings/leftover-rule-proposals"): Cas(
         lambda _: "/api/v1/budget/settings/leftover-rule-proposals",

@@ -422,6 +422,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.budget_propose_la_regle_du_reste(text)": {"authenticated"},
     "private.budget_reprise_du_reste()": set(),
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
+    "private.budget_ferme_les_propositions(uuid, uuid, timestamp with time zone)": set(),
+    "private.budget_part_en_bps(bigint[], integer)": set(),
+    "public.budget_reglages()": {"authenticated"},
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
     },
