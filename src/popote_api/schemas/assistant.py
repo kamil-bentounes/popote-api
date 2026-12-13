@@ -101,6 +101,34 @@ class Screens(Sortie):
     screens: list[ScreenOffer] = Field(description="Dans l'ordre du catalogue.")
 
 
+Percent = Annotated[int, Field(ge=0, le=100)]
+
+
+class AssistantLimit(Sortie):
+    """La limite de l'assistant du foyer (P9) : la même pour ses deux membres, lue de `public.ia_limite()`."""
+
+    available: bool = Field(description="Popote peut répondre : `mode` n'est pas `rest`.")
+    mode: Literal["normal", "reduced", "rest"] = Field(
+        description="`reduced` : seuls des maillons sous le niveau de la tâche peuvent répondre."
+    )
+    cause: Literal["day", "month", "global", "balance", "removed", "off", "outage"] | None = Field(
+        description="Ce qui écarte le premier maillon fermé ; `null` en mode `normal`."
+    )
+    back_at: datetime | None = Field(
+        description="Le plus proche retour : au niveau de la tâche en `reduced`, à une réponse en `rest`. "
+        "`null` si aucune heure n'est connue (coupé, retiré)."
+    )
+    remaining_day_pct: Percent | None = Field(description="Le reste du plafond payant du jour, arrondi bas.")
+    remaining_month_pct: Percent | None = Field(
+        description="Le reste du plafond du foyer du mois, arrondi bas."
+    )
+    day_back_at: datetime | None = Field(description="La fin du jour payant : le prochain 6 h de Paris.")
+    month_back_at: datetime | None = Field(
+        description="La fin du mois payant : le 1er du mois suivant à 6 h."
+    )
+    warn_below_pct: Percent | None = Field(description="Sous ce reste, l'écran prévient ; `null` : jamais.")
+
+
 class CreatedThread(Sortie):
     id: UUID
 

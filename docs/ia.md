@@ -299,6 +299,39 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   d'un appel qui a touché un modèle, la surveillance du solde et du coût de sa tâche (ci-dessous). Une charge
   refusée reste une ligne du journal à chaque fois (`ia_alert`, `ia_tier`) : c'est un défaut du code.
 
+## La limite de l'assistant
+
+Migration 0323, `ia/limite.py`, `GET /assistant/limite` (P9). Une seule vérité, `private.ia_etat_de_popote(foyer,
+instant)`, lue par X1 (`private.disponibilite_de_popote` : l'écran d'accueil et le dosage), par `public.ia_limite()`
+(P9) et par le pré-contrôle d'un tour. Elle juge la chaîne de `repondre_directe` comme le routeur le ferait avant
+un appel, sans réserver ni rien écrire.
+
+- **Un maillon ne sert pas** s'il n'est pas sélectionnable, s'il attend une ligne datée non posée, si le foyer a
+  une allergie et que le maillon ne reçoit pas la santé (D5), s'il est coupé (`ia_paliers_coupes`), retiré, au
+  repos ou épuisé, si une de ses fenêtres (ou celle de son palier) ne tient plus son pire cas en unités, ou,
+  payant, si le solde, le plafond global, le mois ou le jour du foyer refusent son pire cas, dans l'ordre
+  d'`ia_reserve`. Le garde-fou par personne n'en est pas : c'est un `429 trop_de_requetes`, pas une limite du foyer.
+- **Le mode** : `normal` si un maillon de son niveau sert, `reduced` si seuls des maillons réduits servent,
+  `rest` sinon (et quand l'assistant est éteint). `cause` : l'obstacle du premier maillon bloqué, payant d'abord
+  (`off`, `removed`, `balance`, `global`, `month`, `day`, `outage`) ; nulle en `normal`. `back_at` : le plus
+  proche retour d'un maillon bloqué de son niveau (`reduced`) ou de n'importe lequel (`rest`), nul si aucun n'a
+  d'heure (coupure, retrait, solde, ligne à poser). Les restes du jour et du mois sont ceux du plafond payant du
+  foyer, arrondis bas, avec la fin du jour (6 h de Paris), celle du mois et le seuil jaune
+  (`ia_seuil_jaune_pct`).
+- **Les droits** : `ia_limite()` (`security definer`) à `authenticated` seul, sans paramètre : le foyer est
+  `current_household()`, l'instant `public.maintenant()`. X1 et `ia_etat_de_popote` ne s'ouvrent à aucun rôle :
+  X1 prend un instant, ses appelants (`aujourdhui_etat`, le dosage) sont `security definer` (B19). X1 ne lit que
+  le foyer de la personne connectée. Aucune ne lève : une panne rend « indisponible » (`rest`), jamais
+  « disponible », avec un avertissement qui ne porte que le code d'erreur.
+- **La route** : la même réponse pour les deux membres du foyer, `ETag` et `304`, `403 aucun_foyer` sans foyer.
+- **Le pré-contrôle** : avant un tour (`POST /threads/{id}/messages`), P9 en `rest` rend `429 limite_assistant`
+  avec `Retry-After` (les secondes jusqu'à `back_at`, à l'horloge de la base), `cause` et `back_at`, ou
+  `503 assistant_indisponible` sans heure connue ; aucun tour n'est ouvert. Rejouer un tour gardé pendant un
+  repos rend aussi ce refus.
+- **Ce que la base ne voit pas** : la clé d'un fournisseur absente du processus, et la configuration chargée si
+  elle diffère du miroir publié. Une ligne du miroir publiée par une version d'avant 0322 (colonnes nulles) est
+  jugée par son niveau, une requête, sans ligne datée, sans la santé ; l'API qui démarre la republie.
+
 ## L'état en base
 
 Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la base (migration 0317).
@@ -481,7 +514,8 @@ fait son temps.
 l'assistant, rendu en `text/event-stream`.
 
 - **Avant le flux** : 8 tours par minute et par personne (`TOURS`, `429`, par dépendance) ; un message de plus
-  de 2000 caractères, `422 message_trop_long` ; l'interrupteur coupé ou aucune clé de modèle,
+  de 2000 caractères, `422 message_trop_long` ; Popote au repos, `429 limite_assistant` ou
+  `503 assistant_indisponible` (voir [La limite de l'assistant](#la-limite-de-lassistant)) ; aucune clé de modèle,
   `503 assistant_indisponible`. Le contexte (prénoms, rôle, jour) se lit sous la RLS de la personne, dont la
   transaction se valide avant le premier octet. `fil.open_turn` prend ensuite le bail : un tour en cours,
   `409 fil_occupe` ; le même `turn_id` avec un autre corps (l'empreinte couvre `text`, `screen`, `target`),
@@ -500,7 +534,7 @@ l'assistant, rendu en `text/event-stream`.
   maillons ne se comptent pas. Le cycle de vie publie donc `llm-config.yaml` en tâche de fond (30 s au plus) ;
   un échec se dit au journal sans empêcher l'API de démarrer.
 - **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
-  encore au graphe ; le pré-contrôle `429 limite_assistant` et `remaining_today` viennent avec I4b.
+  encore au graphe ; `remaining_today`, `served_by` et `reduced_reason` viennent avec I17e.
 
 ## Les alertes
 

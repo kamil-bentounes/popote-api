@@ -95,7 +95,10 @@ class Ecran:
 
 
 @pytest.fixture
-async def ecran(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> AsyncIterator[Ecran]:
+async def ecran(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, popote_available: str
+) -> AsyncIterator[Ecran]:
+    del popote_available  # Popote disponible : le miroir le dit (0322, 0323)
     app = application_de_test(base, monkeypatch)
     foyer, autre = fabrique.foyer(), fabrique.foyer()
     sam = fabrique.personne(foyer).id

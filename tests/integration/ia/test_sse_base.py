@@ -57,6 +57,7 @@ REGISTRY = load_registry(CATALOGUE)
 LINK_TABLES = ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat")
 ADMITTED = {"report": "0" * 64, "level": "equivalent", "date": "2026-11-20"}
 REDUCED = {**ADMITTED, "level": "reduit"}
+AN_HOUR = 3600
 TO_ANSWER = '{"route": "repondre", "confidence": 0.95, "difficulty": "directe", "data_needed": []}'
 WITH_TOOLS = '{"route": "repondre", "confidence": 0.95, "difficulty": "outils", "data_needed": []}'
 
@@ -99,6 +100,8 @@ class World:
     household: UUID
     fabrique: Fabrique
     links: Links
+    # Le maillon du miroir d'où la base juge Popote disponible.
+    popote: str
 
     def serve(self, scripts: Mapping[str, list[Step]], config: LlmConfig | None = None) -> SimulatedModel:
         """L'assistant de l'application, servi par un modèle simulé pour chaque palier des maillons écrits."""
@@ -118,6 +121,14 @@ class World:
         ).fetchone()
         assert row is not None
         return UUID(str(row[0]))
+
+    def rest_popote(self, state: str, interval: str | None) -> None:
+        """Toute la chaîne du miroir au repos (ou retirée) dès maintenant, jusqu'à `interval` après."""
+        self.fabrique.admin.execute(
+            "insert into public.ia_maillon_etat (maillon, etat, jusqu_a, motif, depuis)"
+            " values (%s, %s, public.maintenant() + %s::interval, 'essai', public.maintenant())",
+            (self.popote, state, interval),
+        )
 
     def turns(self, thread: UUID) -> list[tuple[str, str | None]]:
         rows = self.fabrique.admin.execute(
@@ -142,9 +153,8 @@ def links(fabrique: Fabrique) -> Iterator[Links]:
 
 @pytest.fixture
 def world(
-    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, settings: Settings, links: Links
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, links: Links, popote_available: str
 ) -> World:
-    del settings  # l'assistant allumé, ses plafonds larges ; un test l'éteint
     app = application_de_test(base, monkeypatch)
     client = client_de(app)
     household = fabrique.foyer()
@@ -153,7 +163,7 @@ def world(
     def actor(person: UUID) -> Acteur:
         return Acteur(person, client, cookie(fabrique.session(person)))
 
-    return World(app, actor(sam.id), actor(lea.id), household, fabrique, links)
+    return World(app, actor(sam.id), actor(lea.id), household, fabrique, links, popote_available)
 
 
 def body(text: str, turn: UUID | None = None, **fields: Any) -> dict[str, Any]:
@@ -380,6 +390,33 @@ async def test_l_assistant_en_pause_ne_commence_aucun_tour(world: World, setting
     settings.set("assistant_actif", {"enabled": False})
 
     assert problem(await send(world.sam, thread, body("Une idée ?"))) == (503, "assistant_indisponible")
+    assert world.turns(thread) == []
+
+
+async def test_toute_la_chaine_au_repos_refuse_le_tour_avec_l_heure_de_retour(world: World) -> None:
+    world.answers(reply("Jamais servie."))
+    thread = world.thread()
+    world.rest_popote("repos", "1 hour")
+    rest = (await world.sam.lit("/api/v1/assistant/limite")).json()
+
+    response = await send(world.sam, thread, body("Une idée ?"))
+
+    assert problem(response) == (429, "limite_assistant")
+    assert rest["back_at"] is not None
+    assert (response.json()["cause"], response.json()["back_at"]) == (rest["cause"], rest["back_at"])
+    assert AN_HOUR - 60 <= int(response.headers["Retry-After"]) <= AN_HOUR
+    assert world.turns(thread) == []
+
+
+async def test_une_chaine_sans_heure_de_retour_refuse_le_tour_par_un_503(world: World) -> None:
+    world.answers(reply("Jamais servie."))
+    thread = world.thread()
+    world.rest_popote("retire", None)
+
+    response = await send(world.sam, thread, body("Une idée ?"))
+
+    assert problem(response) == (503, "assistant_indisponible")
+    assert "Retry-After" not in response.headers
     assert world.turns(thread) == []
 
 

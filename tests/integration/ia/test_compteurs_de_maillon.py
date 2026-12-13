@@ -38,32 +38,9 @@ from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
 
-MIRROR_TABLES = ("ia_config_miroir", "ia_chaine_maillon", "ia_maillon_limite")
-
 
 def select(admin: psycopg.Connection[tuple[Any, ...]], query: LiteralString) -> list[tuple[Any, ...]]:
     return admin.execute(query).fetchall()
-
-
-@pytest.fixture
-def mirror(fabrique: Fabrique) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
-    """Le miroir vidé pour le test, puis remis tel qu'il était : la pile locale sert à d'autres bancs."""
-    admin = fabrique.admin
-    tables = {table: sql.Identifier("public", table) for table in MIRROR_TABLES}
-    saved = {
-        table: admin.execute(sql.SQL("select * from {}").format(name)).fetchall()
-        for table, name in tables.items()
-    }
-    for name in tables.values():
-        admin.execute(sql.SQL("delete from {}").format(name))
-    try:
-        yield admin
-    finally:
-        for table, name in tables.items():
-            admin.execute(sql.SQL("delete from {}").format(name))
-            for row in saved[table]:
-                placeholders = sql.SQL(", ").join([sql.Placeholder()] * len(row))
-                admin.execute(sql.SQL("insert into {} values ({})").format(name, placeholders), row)
 
 
 @pytest.fixture

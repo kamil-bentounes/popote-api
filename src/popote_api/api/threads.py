@@ -21,7 +21,7 @@ from psycopg import sql
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import Probleme, reponses_erreur
-from popote_api.ia import fil, sse
+from popote_api.ia import fil, limite, sse
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.graphes.etat import TurnContext
 from popote_api.ia.memoire import Generation, Memory
@@ -99,6 +99,22 @@ async def _require_the_assistant_on(cursor: Curseur) -> None:
     setting = await cursor.fetchone()
     if setting is None or not setting["enabled"]:
         raise _assistant_unavailable()
+
+
+async def _require_popote_available(cursor: Curseur) -> None:
+    """Le verdict de P9 avant tout tour : la chaîne de réponse entière fermée, le kill switch compris."""
+    reading = await limite.read(cursor)
+    if reading.limit.available:
+        return
+    if reading.seconds_to_back is None:
+        raise _assistant_unavailable()
+    raise Probleme(
+        429,
+        "limite_assistant",
+        "Popote se repose ; elle revient à l'heure dite.",
+        headers={"Retry-After": str(reading.seconds_to_back)},
+        extensions=reading.limit.model_dump(mode="json", include={"cause", "back_at"}),
+    )
 
 
 def _assistant_unavailable() -> Probleme:
@@ -289,9 +305,11 @@ def _fingerprint(body: TurnRequest) -> str:
         "toutes les 15 s. Le même `turn_id` avec le même corps rend la réponse gardée en JSON (`200`), "
         "sans rappeler de modèle ; avec un autre corps : `422 cle_idempotence_reutilisee`. Un tour en "
         f"cours sur le fil : `409 fil_occupe`. Un message de plus de {MAX_MESSAGE_LENGTH} caractères : "
-        "`422 message_trop_long`. 8 tours par minute et par personne : au-delà, `429`. L'assistant en "
-        "pause ou sans modèle : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou "
-        "échu : `404 fil_introuvable`."
+        "`422 message_trop_long`. 8 tours par minute et par personne : au-delà, `429 trop_de_requetes`. "
+        "Toute la chaîne de réponse au repos (`GET /assistant/limite` en `rest`) : `429 limite_assistant`, "
+        "avec `Retry-After`, `cause` et `back_at`. L'assistant en pause, sans modèle ou sans heure de retour "
+        "connue : `503 assistant_indisponible`. Un fil d'un autre, d'un autre foyer ou échu : "
+        "`404 fil_introuvable`."
     ),
     response_model=None,
     responses={
@@ -313,7 +331,7 @@ async def send_message(
         raise Probleme(
             422, "message_trop_long", f"Un message tient en {MAX_MESSAGE_LENGTH} caractères au plus."
         )
-    await _require_the_assistant_on(member.personne.curseur)
+    await _require_popote_available(member.personne.curseur)
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise _assistant_unavailable()
