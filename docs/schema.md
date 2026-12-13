@@ -1074,7 +1074,8 @@ mange pas (`part_non_eligible` avec `parts` : déjà mangée, jetée, ou à jete
 repas prévu, la case reste prévue (`kind = 'addition'`) ; sinon la saisie note le repas. Une part du congélateur sort au
 frigo, la part devient `mangee`, sa question de devenir tombe, et `private.prend_la_part_des_autres` la retire des repas
 qui la portaient : il rend ces repas perdus (`lost_meals`), et `private.offres_de_remplacement` (fermée) propose, pour
-chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, avant sa date. `public.annule_une_saisie`
+chacun encore à venir, une part libre du même plat d'abord, du frigo d'abord, avant sa date ; depuis 0466, chaque offre
+porte le plat de la part offerte (`dish_id`, `short_name` par `private.nom_court`). `public.annule_une_saisie`
 rend chaque part à son état d'avant (« sortie » si elle venait du congélateur), ou refuse `part_plus_disponible` si elle a
 changé depuis ; les repas perdus ne reviennent pas. Retour arrière : en tête de la migration.
 
@@ -1114,8 +1115,9 @@ du lot. Retour arrière : en tête de la migration.
 
 `public.produit_detail(p_product)` rend la feuille d'un produit du foyer (`private.fiche_du_produit` : lieu, quantité,
 unité, date, `to_check` quand elle est passée, `freezable` tant qu'il n'a jamais été décongelé), nulle sinon.
-`public.change_un_produit(p_product, p_version, p_changes)` change, sous verrou et à la version lue, la quantité,
-l'unité, le lieu ou la date (`private.changement_de_produit` lit les clés données, une au moins) : au congélateur,
+`public.change_un_produit(p_product, p_version, p_changes)` change, sous verrou et à la version lue, le nom (depuis
+0467, lu comme au rangement ; le lien à « Nos produits » le suit), la quantité, l'unité, le lieu ou la date
+(`private.changement_de_produit` lit les clés données, une au moins) : au congélateur,
 bon 90 jours ; hors du congélateur, `thawed_on` du jour et à manger le lendemain au plus tard ; un produit décongelé ne
 retourne pas au congélateur (`recongelation_interdite`) ; une date donnée prime. Une version périmée rend la feuille à
 jour (`version_perimee`).

@@ -214,6 +214,13 @@ REPLACEMENT_OFFERS: Final = (
 )
 
 
+class ReplacementOffer(MealOffer):
+    """Une part libre pour un repas qui a perdu la sienne : « Je te mets une part de gratin lundi soir ? »."""
+
+    dish_id: UUID = Field(description="Le plat de la part offerte, pas forcément celui de la part perdue.")
+    short_name: str
+
+
 class PantryProduct(Sortie):
     product_id: UUID
     label: str
@@ -250,7 +257,7 @@ class MealEntryNoted(Sortie):
     lines: list[LineResult] = Field(min_length=1, max_length=LIGNES_MAX)
     release_offer: MealOffer | None = Field(description=RELEASE_OFFER)
     lost_meals: list[ReleasedMeal] = Field(description=LOST_MEALS)
-    replacement_offers: list[MealOffer] = Field(description=REPLACEMENT_OFFERS)
+    replacement_offers: list[ReplacementOffer] = Field(description=REPLACEMENT_OFFERS)
     pantry: Pantry | None = Field(
         description="Ce que les aliments notés ont pris au stock, rendu à l'annulation. Nul au rejeu."
     )
@@ -263,7 +270,7 @@ class PortionsEaten(Sortie):
     )
     release_offer: MealOffer | None = Field(description=RELEASE_OFFER)
     lost_meals: list[ReleasedMeal] = Field(description=LOST_MEALS)
-    replacement_offers: list[MealOffer] = Field(description=REPLACEMENT_OFFERS)
+    replacement_offers: list[ReplacementOffer] = Field(description=REPLACEMENT_OFFERS)
     dish: DishDetail | None = Field(description=DISH_REREAD)
     patch: MealPatchWithOutcome
 
