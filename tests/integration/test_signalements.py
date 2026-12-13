@@ -1011,6 +1011,7 @@ def purge(admin: Admin, maintenant: datetime) -> int:
     return int(ligne[0])  # type: ignore[call-overload]
 
 
+@pytest.mark.serie("lance une purge globale")
 @pytest.mark.parametrize("etat", ["fixed", "closed"])
 @pytest.mark.parametrize(("jours", "efface"), [(89, False), (91, True)])
 def test_le_texte_et_les_mots_s_effacent_90_jours_apres_repare_ou_ferme(
@@ -1032,6 +1033,7 @@ def test_le_texte_et_les_mots_s_effacent_90_jours_apres_repare_ou_ferme(
     assert envoi[2:8] == ("cuisine/minuteur", "1.4.2", [], "autre", "autre", etat)
 
 
+@pytest.mark.serie("lance une purge globale")
 @pytest.mark.parametrize("etat", ["received", "seen"])
 def test_un_signalement_ouvert_ne_s_efface_jamais(
     fabrique: Fabrique, sam: Personne, session: UUID, etat: str
@@ -1045,6 +1047,7 @@ def test_un_signalement_ouvert_ne_s_efface_jamais(
     assert detail(sam.id, rapport)[0][1] is not None
 
 
+@pytest.mark.serie("lance une purge globale")
 def test_la_purge_repassee_n_efface_rien_de_plus(fabrique: Fabrique, rapport: UUID) -> None:
     clos_le = paris(ANCIEN)
     passe(fabrique.admin, rapport, "closed", clos_le)

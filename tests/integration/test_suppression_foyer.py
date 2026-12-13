@@ -24,7 +24,7 @@ from psycopg.rows import dict_row
 from test_quitter_le_foyer_sql import duo, idempotence, lignes_de, quitte
 from test_suppression_compte import nettoie_evenements
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compte toute la file des mails")]
 
 Ligne = tuple[object, ...]
 

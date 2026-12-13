@@ -549,7 +549,10 @@ async def test_une_ecriture_sur_les_objectifs_de_l_autre_ne_trouve_aucune_route(
 
 
 @pytest.mark.parametrize(
-    "url", [MES_OBJECTIFS, f"{APERCU}?energy_kcal=2200&protein_g=160", objectifs_de(uuid4())]
+    "url",
+    [MES_OBJECTIFS, f"{APERCU}?energy_kcal=2200&protein_g=160", objectifs_de(uuid4())],
+    # Des noms fixes : pytest-xdist refuse une collecte qui diffère d'un processus à l'autre.
+    ids=["mes-objectifs", "apercu", "objectifs-d-un-membre"],
 )
 async def test_sans_session_c_est_401(application: httpx.AsyncClient, url: str) -> None:
     assert (await application.get(url)).status_code == 401

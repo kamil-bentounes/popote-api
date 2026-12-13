@@ -13,7 +13,7 @@ from _budget_http import Acteur, Monde, monde  # noqa: F401
 
 from popote_api.infra.banque_fabrique import DispositifBancaire
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("recule toutes les lectures bancaires de la base")]
 
 LECTURES = "/api/v1/budget/bank-readings"
 SANS_EN_TETES = {"User-Agent": ""}

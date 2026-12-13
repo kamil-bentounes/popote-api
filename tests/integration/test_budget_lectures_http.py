@@ -25,7 +25,10 @@ from popote_api.infra.banque import BanqueIndisponible
 from popote_api.infra.banque_fabrique import DispositifBancaire
 from popote_api.security import lectures, signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("la passe du matin lit tous les joints dus de la base, ceux des autres tests compris"),
+]
 
 ROUTE = "/internal/budget/readings"
 SECRET = "i" * 32

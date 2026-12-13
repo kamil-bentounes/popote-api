@@ -29,7 +29,10 @@ from popote_api.infra.auth_admin import AuthAdmin, AuthIndisponible
 from popote_api.infra.mails import BoiteDeTest
 from popote_api.security import signature
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("lit l'état de ses mails, qu'une passe parallèle enverrait"),
+]
 
 ROUTE = "/api/v1/me"
 ROUTE_DU_DEPART = "/api/v1/me/household-departure"

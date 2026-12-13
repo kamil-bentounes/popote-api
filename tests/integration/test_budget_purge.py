@@ -33,7 +33,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
 import efface_la_preuve_banque as script
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("la purge supprime les opérations échues de toute la base"),
+]
 
 Curseur = psycopg.Cursor[tuple[Any, ...]]
 PURGE = "select public.budget_purge_les_operations(%s, %s)"

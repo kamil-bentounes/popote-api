@@ -832,6 +832,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
     "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
     "public.annule_un_jete(uuid, date, text)": {"authenticated"},
+    # Les règlements par les gestes du frigo (0459) ; les deux d'avant partent une version plus tard.
+    "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},
+    "public.annule_un_reglement(uuid, date, text)": {"authenticated"},
     # Apprendre un aliment (0240).
     "public.apprend_un_aliment(uuid, text, text, numeric, numeric, numeric, numeric, numeric, numeric, text,"
     " text)": {"authenticated"},
