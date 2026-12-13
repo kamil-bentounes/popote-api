@@ -28,6 +28,9 @@ from popote_api.infra.db import Base
 # La dictée attend le modèle dans la transaction de la personne, que la base coupe après 15 s d'inactivité :
 # deux essais de 6 s (`transcrire.timeout_seconds`) tiennent dessous.
 DICTATION_DEADLINE_SECONDS: Final = 12.0
+# Une lecture de photo attend le modèle hors de toute transaction, et ses photos déjà préparées : un essai
+# de 15 s (`lire_etiquette.timeout_seconds`) tient dessous, et l'échéance sous le délai de 25 s de la requête.
+PHOTO_DEADLINE_SECONDS: Final = 18.0
 
 
 @runtime_checkable
@@ -63,6 +66,9 @@ class Assistant:
         return Router(
             self.config, self.clients, DatabaseStore(base), deadline_seconds=DICTATION_DEADLINE_SECONDS
         )
+
+    def photo_router(self, base: Base) -> Router:
+        return Router(self.config, self.clients, DatabaseStore(base), deadline_seconds=PHOTO_DEADLINE_SECONDS)
 
     def voice_router(self, base: Base) -> Router:
         """Le délai de chaque phrase est celui que la voix lui laisse (`voix.popote_voice`)."""

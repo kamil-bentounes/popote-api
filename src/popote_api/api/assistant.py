@@ -1,6 +1,6 @@
 """`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
 données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a), la limite du foyer (P9) et
-la dictée et la voix de Popote (socle 0.6, J1 et J2).
+la dictée, la voix de Popote et la lecture d'une étiquette (socle 0.6, J1, J2 et J7).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -20,10 +20,9 @@ from pydantic import TypeAdapter
 
 from popote_api.api.threads import session_facts
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
-from popote_api.errors import Probleme, reponses_erreur
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.formats import Instant, Montant, jour_a_paris
-from popote_api.ia import fil, limite, reglage, routeur, voix
-from popote_api.ia.adaptateurs.base import Result
+from popote_api.ia import etiquette, fil, limite, reglage, routeur, voix
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.llm_config import LlmConfig, PresetName
 from popote_api.ia.outils.ecrans import Catalogue, Viewer
@@ -31,6 +30,7 @@ from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.transcription import WAV_MIME_TYPE, AudioTooLongError, UnreadableAudioError, read_dictation
 from popote_api.ia.vocabulaire import household_vocabulary
 from popote_api.infra.db import Curseur
+from popote_api.infra.photos import read_photo_form
 from popote_api.schemas.assistant import (
     AssistantLimit,
     ChosenFirst,
@@ -38,6 +38,7 @@ from popote_api.schemas.assistant import (
     DataService,
     DataServices,
     DictationResting,
+    LabelReading,
     ModelOption,
     ModelSettings,
     PresetOffer,
@@ -48,14 +49,23 @@ from popote_api.schemas.assistant import (
     TranscriptionUsage,
     VoiceRequest,
 )
-from popote_api.security.debit import limite_des_dictees, limite_des_voix
+from popote_api.security.debit import limite_des_dictees, limite_des_etiquettes, limite_des_voix
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.reauth import EXIGE_UNE_REAUTHENTIFICATION
-from popote_api.security.session import MembreDuFoyer, PersonneDeLaSession, PersonneDuFoyer
+from popote_api.security.session import (
+    MembreDuFoyer,
+    PersonneConnectee,
+    PersonneDeLaSession,
+    PersonneDuFoyer,
+    RouteSansTransaction,
+)
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=RouteIdempotente)
 # La voix n'a pas de clé d'idempotence : la rejouer redirait la même réponse, que le plafond du jour borne.
 voice_router = APIRouter(prefix="/assistant", tags=["assistant"])
+# Une lecture de photo n'a pas de clé d'idempotence : elle n'écrit rien, et les mêmes photos relues sortent
+# du cache. Elle attend le modèle sans tenir de transaction, la session comprise.
+reading_router = APIRouter(prefix="/assistant", tags=["assistant"], route_class=RouteSansTransaction)
 
 READ_DESCRIPTION = (
     "Les coûts sont en euros au taux du jour, au centime supérieur. La liste ne montre que les tâches qui "
@@ -301,7 +311,10 @@ async def _require_popote_awake(cursor: Curseur) -> None:
     )
 
 
-async def _not_served(cursor: Curseur, outcome: routeur.Outcome[Result]) -> Probleme:
+async def _not_served(
+    cursor: Curseur, outcome: routeur.Unavailable | routeur.Declined | routeur.Restart, code: str, detail: str
+) -> Probleme:
+    """`429 limite_assistant` quand la chaîne entière se repose et dit jusqu'à quand ; `503 code` sinon."""
     if (
         isinstance(outcome, routeur.Unavailable)
         and outcome.reason == routeur.UnavailableReason.LIMIT
@@ -317,11 +330,11 @@ async def _not_served(cursor: Curseur, outcome: routeur.Outcome[Result]) -> Prob
         return Probleme(
             429,
             "limite_assistant",
-            CANNOT_HEAR,
+            detail,
             headers={"Retry-After": str(row["seconds"])},
             extensions={"back_at": _INSTANT.dump_python(outcome.back_at, mode="json")},
         )
-    return Probleme(503, "dictee_indisponible", CANNOT_HEAR)
+    return Probleme(503, code, detail)
 
 
 @router.post(
@@ -391,7 +404,7 @@ async def transcribe(
         vocabulary,
     )
     if not isinstance(outcome, routeur.Served):
-        raise await _not_served(cursor, outcome)
+        raise await _not_served(cursor, outcome, "dictee_indisponible", CANNOT_HEAR)
     return Transcription(
         text=outcome.value.text.strip(), usage=TranscriptionUsage(audio_seconds=dictation.seconds)
     )
@@ -479,3 +492,106 @@ async def speak(
             count_spoken_answer=partial(voix.count_spoken_answer, base, member.foyer),
         )
     )
+
+
+CANNOT_READ: Final = "Je ne peux pas lire de photo maintenant. Écris-le, je le note."
+UNREADABLE_LABEL: Final = "Je n'arrive pas à lire cette étiquette."
+LABEL_READER: Final = (
+    "select p.household_id, nullif(btrim(p.display_name), '') as name,"
+    " nullif(btrim(o.display_name), '') as other_name"
+    " from public.user_profile p"
+    " left join public.user_profile o on o.household_id = p.household_id and o.id <> p.id"
+    " where p.id = auth.uid()"
+)
+
+
+async def _label_limit(request: Request, person: PersonneDeLaSession) -> PersonneConnectee:
+    await limite_des_etiquettes(request, str(person.id))
+    return person
+
+
+@reading_router.post(
+    "/etiquettes",
+    operation_id="read_food_label",
+    summary="Lire l'étiquette d'un produit",
+    description=(
+        "Un formulaire `multipart/form-data` : 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune "
+        "au plus), recto et verso d'un même emballage. Rend le produit à la forme de `POST /foods`, sans "
+        "rien enregistrer : les valeurs viennent des seules cases du tableau nutritionnel (pour 100 g, ou "
+        "pour une portion de poids imprimé), une valeur absente ou douteuse est nulle, et le texte de "
+        "l'emballage n'est qu'une donnée. Le client l'envoie avec `source: label` une fois relue. Les "
+        "photos ne sont gardées nulle part ; la lecture des mêmes photos l'est 10 minutes, servie sans "
+        "rappeler de modèle. Sans clé d'idempotence. Un autre type : `415 type_non_supporte` ; plus de "
+        "3 photos : `422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucune "
+        "valeur lisible : `422 etiquette_illisible`. 8 lectures par minute et par personne : au-delà, "
+        "`429 trop_de_requetes`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les modèles de "
+        "vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en "
+        "pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de vision ne répond : "
+        "`503 lecture_indisponible`. `403 aucun_foyer` sans foyer."
+    ),
+    response_model=LabelReading,
+    responses={
+        409: {"model": DictationResting, "description": "Popote se repose (`popote_au_repos`)."},
+        **reponses_erreur(400, 403, 413, 415, 422, 429, 503),
+    },
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["photo"],
+                        "properties": {
+                            "photo": {
+                                "type": "array",
+                                "items": {"type": "string", "format": "binary"},
+                                "minItems": 1,
+                                "maxItems": 3,
+                            }
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+async def read_food_label(
+    request: Request, person: Annotated[PersonneConnectee, Depends(_label_limit, scope="function")]
+) -> LabelReading:
+    base = request.app.state.base
+    async with base.personne(person.id) as cursor:
+        await cursor.execute(LABEL_READER)
+        reader = await cursor.fetchone()
+        if reader is None:
+            raise Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+        await _require_popote_awake(cursor)
+    assistant: Assistant | None = request.app.state.assistant
+    if assistant is None:
+        raise Probleme(503, "assistant_indisponible", "L'assistant est en pause pour le moment.")
+    photos = (await read_photo_form(request, frozenset())).photos
+    outcome = await assistant.photo_router(base).structure(
+        routeur.Request(
+            graph=etiquette.TASK,
+            node=etiquette.TASK,
+            task=etiquette.TASK,
+            household_id=reader["household_id"],
+            person_id=person.id,
+            turn_id=uuid4(),
+            system=etiquette.PROMPT.read_text(encoding="utf-8"),
+            messages=(etiquette.label_message(photos),),
+            member_names=tuple(name for name in (reader["name"], reader["other_name"]) if name is not None),
+        ),
+        etiquette.LabelCells,
+        etiquette.cache_input(photos),
+    )
+    if isinstance(outcome, routeur.Served):
+        reading = etiquette.propose(outcome.value.value)
+    elif isinstance(outcome, routeur.Declined):
+        reading = None
+    else:
+        async with base.personne(person.id) as cursor:
+            raise await _not_served(cursor, outcome, "lecture_indisponible", CANNOT_READ)
+    if reading is None:
+        raise Probleme(422, "etiquette_illisible", UNREADABLE_LABEL)
+    return reading

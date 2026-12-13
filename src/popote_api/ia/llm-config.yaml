@@ -331,7 +331,8 @@ tasks:
     data_class: D2
     exactness: true
     required_capabilities: [vision, json]
-    max_input_tokens: 3000
+    # Trois photos (1 120 jetons chacune) et la consigne.
+    max_input_tokens: 4000
     max_output_tokens: 1000
     thinking: low
     timeout_seconds: 15

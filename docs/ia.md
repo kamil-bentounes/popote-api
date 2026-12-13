@@ -711,6 +711,35 @@ le réveil réel, ce que la personne sentira à la première phrase de la journ�
 - **La passe réelle** se fait par le responsable, sur l'essai ; le rapport se commite avec le choix qu'il
   éclaire.
 
+## La lecture d'une étiquette
+
+`POST /assistant/etiquettes` (socle 0.6, J7, `api/assistant.py`, `ia/etiquette.py`, prompt
+`lire_etiquette/lire.v1.md`) : le corps est un formulaire de 1 à 3 photos (celles de J6 : 4 Mio et
+1600 px chacune au plus, ré-encodées en JPEG sans métadonnées), la réponse `{name, basis, portion_g, unit, kcal,
+protein_g}`, à la forme de `POST /foods` : le client l'y envoie avec `source: label` une fois relue. La route
+n'écrit rien.
+
+- **Le modèle copie, le code calcule** : la tâche `lire_etiquette` (vision, JSON) rend les cases du tableau
+  nutritionnel telles qu'imprimées (`LabelCells`, chaînes bornées) ; `etiquette.propose` en tire les nombres.
+  Une valeur `<`, hors des bornes de `aliments` ou d'une unité inattendue est nulle ; la colonne d'une
+  portion ne sert que si son poids est imprimé en grammes (entre `PORTION_MIN` et `PORTION_MAX`) ;
+  `per_100g` l'emporte à égalité ; une colonne de 100 ml est ignorée. Sans aucune valeur,
+  `422 etiquette_illisible`.
+- **Le texte de l'emballage est une donnée** : le prompt le dit, et rien de ce que le modèle rend n'est une
+  consigne ; au pire, une case fausse, que la personne relit. Les prénoms du foyer passent à la garde comme
+  pour un tour.
+- **Le coût** : 8 lectures par minute et par personne (`ETIQUETTES`, `429 trop_de_requetes`), le quota de
+  dépense du foyer comme toute tâche ; les mêmes photos (leurs empreintes) relues dans les 10 minutes sortent
+  du cache de résultats, sans appel. Pas de clé d'idempotence.
+- **Les délais** : la route lit le foyer et vérifie que Popote est réveillée dans une transaction courte,
+  puis attend le modèle hors de toute transaction (`RouteSansTransaction`) ; le routeur a 18 s
+  (`PHOTO_DEADLINE_SECONDS`), un essai 15 s : un second maillon n'est essayé que si le premier échoue vite.
+- **Les refus** : ceux de la dictée, avec `503 lecture_indisponible` ; du JSON sur ce chemin, `415`.
+- **Choix révisables** : l'énergie et les protéines seules, aucun rapprochement avec les aliments du foyer,
+  le poids d'une portion en grammes seulement.
+- **Pas encore** : la chaîne `*photo` livrée n'a aucune admission (J11) ; d'ici là, la route rend
+  `503 lecture_indisponible`.
+
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,

@@ -22,6 +22,7 @@ DE_LA_CONFIGURATION = "lue de `llm-config.yaml`, la même pour tous : rien du fo
 DES_ECRANS = "les écrans ouverts à la personne : sans foyer, elle a encore les siens (Mon compte)"
 DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit ses notifications et son aide"
 LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
+SANS_TRANSACTION = "attend un modèle hors de la session : dit `aucun_foyer` dans sa transaction courte"
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
 
@@ -126,6 +127,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/budget/bank-connections/{id}"): DU_BUDGET_OU_DES_INVITATIONS,
     ("GET", "/api/v1/assistant/services"): DE_LA_CONFIGURATION,
     ("GET", "/api/v1/assistant/ecrans"): DES_ECRANS,
+    ("POST", "/api/v1/assistant/etiquettes"): SANS_TRANSACTION,
 }
 
 
