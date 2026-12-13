@@ -294,6 +294,12 @@ def test_le_plus_ancien_de_mes_comptes_perso_dit_la_fraicheur(duo: Foyers) -> No
     assert perso_vu(duo, duo.sam)["mine"]["read_state"] == "stale"
 
 
+def test_un_compte_perso_jamais_lu_n_est_pas_cache_par_un_autre_a_jour(duo: Foyers) -> None:
+    branche(duo, duo.sam, usage="personal", lu_il_y_a=timedelta(hours=2))
+    branche(duo, duo.sam, usage="personal", etat_connexion="unreachable", lu_il_y_a=None)
+    assert perso_vu(duo, duo.sam)["mine"]["read_state"] == "none"
+
+
 def test_un_compte_perso_en_choix_n_est_pas_branche(duo: Foyers) -> None:
     branche(duo, duo.sam, usage="personal", etat_connexion="choosing_account", lu_il_y_a=None)
     assert perso_vu(duo, duo.sam) == {
