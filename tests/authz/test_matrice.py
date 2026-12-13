@@ -727,6 +727,27 @@ def _identifiant_pris_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response)
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _produit_corrige_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["name"]) == (str(monde.aliment_du_foyer), "Yaourt grec")
+
+
+def _produit_retire_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 204
+
+
+def _produit_introuvable_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit de mon foyer : introuvable ailleurs, comme un inconnu, et resté intact (`test_aliments.py`).
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "produit_introuvable")
+    assert "current" not in reponse.json()
+    assert "yaourt" not in reponse.text.casefold()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _version_du_produit(_: Monde) -> dict[str, str]:
+    return {"If-Match": '"v1"'}
+
+
 def _habitudes_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert [h["id"] for h in reponse.json()["items"]] == [str(monde.habitude)]
@@ -1614,6 +1635,20 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _identifiant_pris_chez_un_autre_foyer,
         _le_yaourt_rejoue,
         avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/foods/{id}"): Cas(
+        lambda monde: f"/api/v1/foods/{monde.aliment_du_foyer}",
+        _produit_corrige_chez_moi,
+        _produit_introuvable_chez_un_autre_foyer,
+        lambda _: {"name": "Yaourt grec"},
+        avec_cle_d_idempotence=True,
+        entetes=_version_du_produit,
+    ),
+    ("DELETE", "/api/v1/foods/{id}"): Cas(
+        lambda monde: f"/api/v1/foods/{monde.aliment_du_foyer}",
+        _produit_retire_chez_moi,
+        _produit_introuvable_chez_un_autre_foyer,
+        entetes=_version_du_produit,
     ),
     ("GET", "/api/v1/me/habits"): Cas(
         lambda _: "/api/v1/me/habits", _habitudes_chez_moi, _habitudes_chez_un_autre_foyer
