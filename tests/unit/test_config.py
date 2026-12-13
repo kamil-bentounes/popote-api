@@ -3,7 +3,7 @@ from _commun import COURRIER, DSN, SECRET
 from pydantic import ValidationError
 
 import popote_api.main
-from popote_api.config import BreachCheck, Env, Settings
+from popote_api.config import Env, Settings
 from popote_api.main import create_app
 
 
@@ -199,25 +199,13 @@ def test_un_nom_de_cookie_de_session_illegal_echoue(nom: str) -> None:
         Settings.model_validate({"env": "local", "session_cookie_name": nom})
 
 
-@pytest.mark.parametrize("env", ["essai", "prod"])
-def test_hors_local_desactiver_la_liste_de_fuites_echoue(env: str) -> None:
-    with pytest.raises(ValidationError, match="breach_check"):
-        Settings.model_validate(
-            {"env": env, "relay_secret": SECRET, "database_url": DSN, "breach_check": "off", **COURRIER}
-        )
-
-
-def test_en_local_la_liste_de_fuites_peut_etre_desactivee_par_l_environnement(
+def test_l_ancien_reglage_de_la_liste_de_fuites_encore_present_ne_bloque_pas_le_demarrage(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """L'essai et la prod le portent encore le jour du déploiement : il est ignoré, pas refusé."""
     monkeypatch.setenv("POPOTE_ENV", "local")
-    monkeypatch.setenv("POPOTE_BREACH_CHECK", "off")
-    assert Settings().breach_check is BreachCheck.off
-
-
-def test_une_valeur_inconnue_de_breach_check_echoue() -> None:
-    with pytest.raises(ValidationError, match="breach_check"):
-        Settings.model_validate({"env": "local", "breach_check": "hibp2"})
+    monkeypatch.setenv("POPOTE_BREACH_CHECK", "hibp")
+    assert not hasattr(Settings(), "breach_check")
 
 
 def test_la_version_est_lue_dans_l_environnement_de_l_image(monkeypatch: pytest.MonkeyPatch) -> None:

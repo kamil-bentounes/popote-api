@@ -282,7 +282,6 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("login_code", "person_id"): ACCES,
     ("login_session", "person_id"): ACCES
     + " ; sans son jeton, lue par `GET /me/export` (section `sessions`)",
-    ("password_reset", "person_id"): ACCES,
     ("webauthn_user", "person_id"): ACCES,
     (
         "webauthn_credential",

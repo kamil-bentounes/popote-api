@@ -38,7 +38,6 @@ from popote_api.infra.auth_admin import cree_auth_admin
 from popote_api.infra.banque_fabrique import construit_la_banque
 from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
-from popote_api.infra.fuites import fuites_pour
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
 from popote_api.push.envoi import nouveau_client
@@ -66,6 +65,8 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     llm_config = load_llm_config()
     if settings.json_logs:
         journal.configure()
+    else:
+        journal.tait_les_journaux_bavards()
     base = Base.depuis_dsn(
         _secret(settings.database_url),
         _secret(settings.database_url_internal),
@@ -178,7 +179,6 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     router = Router(llm_config, assistant.clients, DatabaseStore(base)) if assistant is not None else None
     app.state.menu_filter_reader = PhraseFilterReader(router) if router is not None else None
     app.state.stock_recap_reader = PhraseReader(router) if router is not None else None
-    app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
     # Le nœud `classe_operations` du plan IA (I21) y pose son classeur ; sans lui, rien ne part au modèle.

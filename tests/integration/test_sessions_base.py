@@ -1,4 +1,4 @@
-"""Spec § 4 ; B2, B3, B18, B19, B22 : créer, faire tourner, fermer, purger une session (migration 0139).
+"""Spec § 4 ; B2, B3, B18, B19, B22 : ouvrir (0149), faire tourner, fermer, purger une session (0139).
 
 Base locale par défaut. Le temps est injecté par les variantes à horloge de `private` (en administrateur) ;
 les fonctions publiques se jouent en `popote_api`. Le droit `execute` : `test_surface.py` (par rôle courant).
@@ -17,14 +17,9 @@ from _connexions import DSN_API, connecte
 from _fabrique import Fabrique
 from psycopg import errors
 
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, Curseur
 from popote_api.security.appareil import NAVIGATEURS, SYSTEMES, Appareil
-from popote_api.security.sessions_base import (
-    cree_session,
-    fait_tourner_session,
-    ferme_session,
-    session_courante,
-)
+from popote_api.security.sessions_base import fait_tourner_session, ferme_session, session_courante
 
 pytestmark = pytest.mark.integration
 
@@ -32,7 +27,7 @@ Ligne = tuple[object, ...]
 T0 = datetime.fromisoformat("2031-03-01T12:00:00+00:00")
 MIN = timedelta(minutes=1)
 JOUR = timedelta(days=1)
-CREE = "select private.cree_session(%s, %s, 'chrome', 'linux', %s, %s)"
+CREE = "select private.ouvre_la_session(%s, %s, 'chrome', 'linux', %s, 'autre', %s)"
 LIT = "select person_id, session_id, reauth_at from private.session_valide(%s, %s)"
 NOTE = "select private.note_l_activite_de_la_session(%s, %s)"
 
@@ -134,7 +129,7 @@ def test_l_appareil_est_borne_par_des_familles(
 ) -> None:
     with pytest.raises(errors.CheckViolation):
         admin.execute(
-            "select private.cree_session(%s, %s, %s, %s, null, %s)",
+            "select private.ouvre_la_session(%s, %s, %s, %s, null, 'autre', %s)",
             (personne, token_bytes(32), navigateur, systeme, T0),
         )
 
@@ -216,7 +211,8 @@ def test_douze_connexions_simultanees_laissent_dix_sessions_actives(
                 depart.wait(timeout=30)
                 with cx.transaction():
                     cx.execute(
-                        "select public.cree_session(%s, %s, 'firefox', 'linux')", (personne, token_bytes(32))
+                        "select public.ouvre_la_session(%s, %s, 'firefox', 'linux')",
+                        (personne, token_bytes(32)),
                     )
         except BaseException as e:  # remonté par le test
             erreurs.append(e)
@@ -510,12 +506,23 @@ def jetons() -> Iterator[None]:
     yield
 
 
-async def test_le_code_python_cree_lit_tourne_reauthentifie_et_ferme(
+async def ouvre(curseur: Curseur, personne: UUID, empreinte: bytes, appareil: Appareil) -> UUID:
+    await curseur.execute(
+        "select public.ouvre_la_session(%s, %s, %s, %s) as id",
+        (personne, empreinte, appareil.navigateur, appareil.systeme),
+    )
+    ligne = await curseur.fetchone()
+    assert ligne is not None
+    identifiant: UUID = ligne["id"]
+    return identifiant
+
+
+async def test_le_code_python_lit_tourne_reauthentifie_et_ferme(
     base: Base, admin: psycopg.Connection[Ligne], personne: UUID
 ) -> None:
     ancienne, nouvelle = token_bytes(32), token_bytes(32)
     async with base.connexion() as curseur:
-        session = await cree_session(curseur, personne, ancienne, Appareil("firefox", "linux"))
+        session = await ouvre(curseur, personne, ancienne, Appareil("firefox", "linux"))
         lue = await session_courante(curseur, ancienne)
         assert lue is not None
         assert (lue.personne, lue.session) == (personne, session)
@@ -532,12 +539,7 @@ async def test_le_code_python_cree_lit_tourne_reauthentifie_et_ferme(
     )
 
 
-async def test_le_contexte_service_peut_creer_une_session(base: Base, personne: UUID) -> None:
-    async with base.service() as curseur:
-        assert await cree_session(curseur, personne, token_bytes(32), Appareil()) is not None
-
-
 async def test_le_contexte_personne_ne_peut_pas_creer_de_session(base: Base, personne: UUID) -> None:
     with pytest.raises(errors.InsufficientPrivilege):
         async with base.personne(personne) as curseur:
-            await cree_session(curseur, personne, token_bytes(32), Appareil())
+            await ouvre(curseur, personne, token_bytes(32), Appareil())

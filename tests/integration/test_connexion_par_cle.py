@@ -18,7 +18,7 @@ import pytest
 from _authentificateur import Authentificateur
 from _client import NOM_DU_COOKIE
 from _connexions import DSN_API, connecte
-from _course import attend_un_verrou
+from _course import attend_un_verrou, ferme_les_autres_appareils_sans_valider
 from _fabrique import Fabrique
 from test_enregistrement_de_cle import Banc as BancDEnregistrement
 from test_enregistrement_de_cle import authentificateur
@@ -648,9 +648,7 @@ class TestCourse:
         credential = cle.signe(await banc.options())
         admin = banc.fabrique.admin
         with connecte(DSN_API) as a:
-            a.execute(
-                "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (banc.moi.id, gardee.id)
-            )
+            ferme_les_autres_appareils_sans_valider(a, banc.moi.id, gardee.id)
             tache = asyncio.create_task(banc.poste(credential))
             try:
                 await attend_un_verrou(admin, "cle_pour_connexion", a.info.backend_pid)

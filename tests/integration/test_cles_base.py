@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 import psycopg
 import pytest
 from _connexions import DSN_API, connecte
-from _course import attend_un_verrou
+from _course import attend_un_verrou, ferme_les_autres_appareils_sans_valider
 from _fabrique import Fabrique, Personne
 from psycopg import errors
 
@@ -543,9 +543,7 @@ class TestEnregistrementEnBase:
 
         async def jeu() -> str:
             with connecte(DSN_API) as a:
-                a.execute(
-                    "select public.confirme_le_changement_de_mot_de_passe(%s, %s, null)", (moi.id, gardee)
-                )
+                ferme_les_autres_appareils_sans_valider(a, moi.id, gardee)
                 tache = asyncio.create_task(asyncio.to_thread(b))
                 try:
                     await attend_un_verrou(admin, "enregistre_une_cle", a.info.backend_pid)
