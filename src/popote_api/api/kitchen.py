@@ -72,7 +72,9 @@ from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"])
 gestures_router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
 
-KITCHEN: Final[LiteralString] = "select public.cuisiner_cuisine(%s, %s) as result"
+KITCHEN: Final[LiteralString] = (
+    "select public.cuisiner_cuisine(%s, %s) as result, public.cuisiner_qui_ecoute(%s, %s) as listener"
+)
 WAITING_REPLANS: Final[LiteralString] = (
     "select j.id from public.cook_job j"
     " where j.session_id = %s and j.kind = 'replan' and (j.state = 'queued' or j.locked_until <= now())"
@@ -616,8 +618,13 @@ async def post_cooking_resumption(
 async def _kitchen(
     request: Request, member: MembreDuFoyer, session_id: UUID, cook_id: UUID | None
 ) -> dict[str, Any]:
-    """La cuisine lue sous la RLS de la personne, avec le jeton de synchro qui signe son `server_now`."""
-    result = await _call(member.personne.curseur, KITCHEN, (session_id, cook_id))
+    """La cuisine lue sous la RLS de la personne, avec qui y écoute et le jeton de synchro qui signe son
+    `server_now`."""
+    cursor = member.personne.curseur
+    await cursor.execute(KITCHEN, (session_id, cook_id, session_id, member.personne.session))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
     if result["status"] != "ok":
         raise _refused(result["status"])
     keys = request.app.state.settings.sync_token_keys
@@ -632,7 +639,8 @@ async def _kitchen(
         else None
     )
     kitchen = CookingKitchen.model_validate(
-        _at_the_servings(result["kitchen"]) | {"server_now": result["server_now"], "sync_token": token}
+        _at_the_servings(result["kitchen"])
+        | {"hands_free": row["listener"], "server_now": result["server_now"], "sync_token": token}
     )
     return kitchen.model_dump(mode="json")
 
