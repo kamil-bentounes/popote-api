@@ -525,17 +525,23 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   exported_at, format_version: 1}` + `Content-Disposition: attachment; filename="popote-mes-donnees-AAAA-MM-JJ.json"` (jour
   à Paris) ; puis `GET /api/v1/me/export/{section}?limit=&cursor=` (`limit` de 1 à 500, 500 par défaut) rend
   `{section, items, next_cursor}`. Sections, dans l'ordre : `donnees` (`{table, data}`, vivantes ou la copie du départ),
-  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte` ; `sortie` et `compte` tiennent en une page (un curseur y
-  est un `400`). Le curseur porte la clé native de la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
+  `sortie`, `sessions`, `evenements`, `cles`, `mails`, `compte`, `reglages` (`{table, data}`), puis `foyer.<table>` pour
+  chaque table rangée au foyer dans le registre (la ligne telle que la personne la lit, aucune sans foyer : G20b) ;
+  `sortie`, `compte` et `reglages` tiennent en une page (un curseur y est un `400`). Le curseur porte la clé native de la dernière ligne (`TriCompose`, plusieurs colonnes, validé comme
   ci-dessus) : une page se redemande au même curseur. `400 curseur_invalide` ; `404 section_introuvable` ; `422` ;
   `403 reauthentification_requise` sur les deux routes (preuve de plus de 5 minutes, E-A1 : la refaire puis reprendre
-  au même curseur). Ouvertes sans foyer. Aucune écriture, aucun événement. Détail : `docs/securite.md` § 4.36.
+  au même curseur). Ouvertes sans foyer. Aucune écriture, aucun événement. Détail : `docs/securite.md` § 4.36 et § 4.61.
 - **Ce que Popote garde** (`GET /api/v1/me/data-retention`, R10) : `{items: [{thing, duration: {unit, value},
   on_account_deletion, in_backups_days}]}`, en codes (`unit` : `until_account_deletion`, `while_household_exists`,
   `days`, `months`, `until_read_end`, `until_closed_plus_days` ; `value` `null` sans nombre ; `on_account_deletion` :
   `erased_now`, `anonymised`, `stays_with_household`, `not_applicable` ; `in_backups_days` : `30` ou `null`). **À
   propos** (`GET /api/v1/about`) : `{api_version, news: [{id, date, text}]}`, trois nouveautés au plus, la plus
   récente d'abord. Les deux : session, ouvertes sans foyer, `ETag` et `304`. Détail : `docs/securite.md` § 4.39.
+- **Ce que contient le téléchargement** (`GET /api/v1/me/data-contents`, E-A2) : `{personal, household, never_other}`,
+  trois listes de codes tirées du registre de l'export (`personal` : `profile`, `email_address`, `settings`, … ;
+  `household` : `household`, `meals`, `goals`, …, `budget` ; `never_other` : les contenus de `personal` que l'autre
+  membre ne lit pas dans l'appli). Session, ouverte sans foyer et sans preuve récente, `ETag` et `304`. Détail :
+  `docs/securite.md` § 4.60.
 - **Les objectifs** (R2, `api/objectifs.py`, session et foyer ; jours de Paris, lus sur l'horloge de la base) :
   `GET /api/v1/me/goals` (`ETag` fort, `304`) : `{bounds: {energy_kcal, protein_g: {min, max, step}}, current,
   pending, latest, per_meal, first_time, effective_from_next, version}`, ceux de la personne seulement ; un objectif
