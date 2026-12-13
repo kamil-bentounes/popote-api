@@ -7,6 +7,7 @@ gardent leur cause (`raise … from`), jamais son texte : celui du fournisseur p
 
 import asyncio
 import logging
+import math
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
@@ -14,7 +15,7 @@ from typing import Any, ClassVar, Protocol
 
 from pydantic import BaseModel, ValidationError
 
-from popote_api.ia.llm_config import ThinkingLevel
+from popote_api.ia.llm_config import LimitUnit, LimitWindow, ThinkingLevel
 
 journal = logging.getLogger("popote_api.ia")
 
@@ -41,7 +42,15 @@ class ToolResult:
     content: str
 
 
-type Block = Text | ToolCall | ToolResult
+@dataclass(frozen=True)
+class Image:
+    """Une photo, pour un modèle qui voit seulement : un adaptateur sans vision refuse de la traduire."""
+
+    data: bytes = field(repr=False)
+    mime_type: str
+
+
+type Block = Text | ToolCall | ToolResult | Image
 
 
 def _check_signatures(blocks: tuple[Block, ...], signatures: tuple[bytes | None, ...]) -> None:
@@ -101,11 +110,22 @@ class Usage:
 
 
 @dataclass(frozen=True)
+class Remaining:
+    """Le reste d'une limite du maillon, tel que le fournisseur le dit : le routeur y recale son compteur."""
+
+    unit: LimitUnit
+    window: LimitWindow
+    remaining: int
+    resets_in_seconds: float | None
+
+
+@dataclass(frozen=True)
 class Result:
     link: str
     blocks: tuple[Block, ...]
     usage: Usage
     signatures: tuple[bytes | None, ...] = field(default=(), repr=False)
+    remaining: tuple[Remaining, ...] = ()
 
     def __post_init__(self) -> None:
         _check_signatures(self.blocks, self.signatures)
@@ -204,6 +224,15 @@ def parse_output[T: BaseModel](schema: type[T], raw: str) -> T:
             f"{'.'.join(map(str, problem['loc'])) or 'racine'} : {problem['msg']}" for problem in problems
         )
         raise InvalidOutputError(feedback) from error
+
+
+def retry_after_seconds(header: str | None) -> float | None:
+    """L'en-tête `retry-after` en secondes ; absent, illisible ou négatif, il ne dit rien."""
+    try:
+        seconds = float(header or "")
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0 else None
 
 
 class ModelClient(Protocol):

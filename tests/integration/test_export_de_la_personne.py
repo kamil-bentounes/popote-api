@@ -61,6 +61,7 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("meal_slot", "user_profile_id"): "meal_slot",
     ("meal_extra", "meal_slot_id"): "meal_extra",
     ("meal_entry", "person_id"): "meal_entry",
+    ("habit", "person_id"): "habit",
     ("rappel_reglage", "user_id"): "rappel_reglage",
     ("rappel_envoye", "user_id"): "rappel_envoye",
     ("aide_signalement", "user_profile_id"): "aide_signalement",
@@ -68,11 +69,16 @@ EXPORTEES: dict[tuple[str, str], str] = {
     ("meal_fill_setting", "person_id"): "meal_fill_setting",
     ("day_not_noted", "person_id"): "day_not_noted",
     ("portion_taken_notice", "owner_id"): "portion_taken_notice",
+    ("goal_change", "person_id"): "goal_change",
 }
 
 TRACE_DU_FOYER = (
     "trace d'un geste sur une donnée du foyer : la ligne est au foyer (exportée avec lui, F10), l'identifiant"
     " passe à null quand le profil part"
+)
+POINT_DU_FOYER = (
+    "qui a décidé ou validé le point du mois : le point est au foyer (exporté avec lui, `budget_reviews`), sa"
+    " place devient anonyme quand le profil part"
 )
 ACCES = "secret ou trace d'accès : rien de lisible pour la personne, effacé avec son compte"
 EXCEPTIONS: dict[tuple[str, str], str] = {
@@ -158,10 +164,17 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "opération du compte joint rangée comme le virement d'une place : la ligne est au foyer, le virement"
     " lui-même est dans `budget_transfer`",
     ("budget_operation", "validated_by"): TRACE_DU_FOYER,
+    ("budget_review", "decided_by_seat_id"): POINT_DU_FOYER,
+    ("budget_review", "validated_by_seat_id"): POINT_DU_FOYER,
     (
         "budget_label_rule",
         "owner_person_id",
     ): "règle perso qui range les opérations de son compte perso : effacée au départ (D44), jamais copiée",
+    (
+        "budget_personal_charge_suggestion",
+        "owner_person_id",
+    ): "suggestion de charge sur une opération de son perso : effacée au départ avec elle (D44), jamais"
+    " copiée",
     (
         "budget_advance",
         "payer_seat_id",
@@ -193,6 +206,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "person_id",
     ): "réglage des notifications, lié au compte Auth et non au profil : il survit au départ, effacé avec le"
     " compte",
+    (
+        "person_setting",
+        "person_id",
+    ): "préférence de la voix, liée au compte Auth et non au profil : elle survit au départ, effacée avec le"
+    " compte",
     ("push_subscription", "person_id"): ACCES,
     (
         "security_event",
@@ -221,6 +239,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "part_fate_pending",
         "person_id",
     ): "question en attente sur une part du foyer : la part y reste, la question part avec le profil",
+    (
+        "portion_gesture",
+        "person_id",
+    ): "geste annulable 30 s et purgé à 24 h : il ne survit pas au délai du départ ; effacé avec le profil",
 }
 
 
@@ -272,6 +294,7 @@ class Marques:
     extra: str
     charge_perso: str
     virement_cents: int
+    habitude: str
 
 
 MARQUES_A = Marques(
@@ -285,6 +308,7 @@ MARQUES_A = Marques(
     "Noix d'Alix",
     "Salle d'Alix",
     71_301,
+    "Goûter d'Alix",
 )
 MARQUES_B = Marques(
     398_702,
@@ -297,6 +321,7 @@ MARQUES_B = Marques(
     "Datte de Bao",
     "Piscine de Bao",
     69_702,
+    "Goûter de Bao",
 )
 
 
@@ -314,6 +339,11 @@ def seme_les_donnees_de(
         "insert into public.nutrition_target (household_id, user_profile_id, kcal, protein_g, fiber_g,"
         " carb_g, fat_g, valid_from) values (%s, %s, %s, 90, 30, 250, 70, '2026-03-28 23:30:00+00')",
         (foyer, personne.id, marques.kcal),
+    )
+    admin.execute(
+        "insert into public.goal_change (id, person_id, effective_on, energy_kcal, protein_g)"
+        " values (gen_random_uuid(), %s, '2026-03-29', %s, 90)",
+        (personne.id, marques.kcal),
     )
     siege = admin.execute(
         "insert into public.budget_seat (household_id, slot, person_id, display_name, income_cents)"
@@ -362,8 +392,20 @@ def seme_les_donnees_de(
     ).fetchone()
     assert saisie is not None
     admin.execute(
-        "insert into public.meal_entry_line (entry_id, extra_id, estimated) values (%s, %s, true)",
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, estimated)"
+        " values (%s, %s, 0, true)",
         (saisie[0], extra[0]),
+    )
+    habitude = admin.execute(
+        "insert into public.habit (id, household_id, person_id, name) values (gen_random_uuid(), %s, %s, %s)"
+        " returning id",
+        (foyer, personne.id, marques.habitude),
+    ).fetchone()
+    assert habitude is not None
+    admin.execute(
+        "insert into public.habit_item (habit_id, position, food_id, name, mode, unit_label, unit_g,"
+        " usual_quantity) values (%s, 0, null, 'Granola', 'gram', 'g', 1, 40)",
+        (habitude[0],),
     )
     admin.execute(
         "insert into public.rappel_reglage (user_id, type, actif) values (%s, 'cloturer_le_mois', false)",
@@ -490,6 +532,22 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [(r["id"], r["kind"], r["lines"]) for r in sections["meal_entry"]] == [
         (str(saisie[0]), "addition", [{"extra_id": str(saisie[1]), "estimated": True}])
     ]
+    assert [(r["name"], r["items"]) for r in sections["habit"]] == [
+        (
+            MARQUES_A.habitude,
+            [
+                {
+                    "position": 0,
+                    "food_id": None,
+                    "name": "Granola",
+                    "mode": "gram",
+                    "unit_label": "g",
+                    "unit_g": 1,
+                    "usual_quantity": 40,
+                }
+            ],
+        )
+    ]
     assert [r["label"] for r in sections["budget_charge"]] == [MARQUES_A.charge_perso]
     assert [r["amount_cents"] for r in sections["budget_transfer"]] == [MARQUES_A.virement_cents]
     assert [r["amount_cents"] for r in sections["budget_transfer_deduction"]] == [
@@ -499,6 +557,9 @@ def test_chaque_section_exportee_sort_avec_les_lignes_de_la_personne(
     assert [r["day"] for r in sections["day_not_noted"]] == ["2026-09-01"]
     assert [(r["day"], r["meal"], r["read_at"]) for r in sections["portion_taken_notice"]] == [
         ("2026-09-01", "diner", None)
+    ]
+    assert [(r["effective_on"], r["energy_kcal"], r["replaced_by"]) for r in sections["goal_change"]] == [
+        ("2026-03-29", MARQUES_A.kcal, None)
     ]
 
 
