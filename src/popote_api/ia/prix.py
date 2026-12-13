@@ -1,4 +1,5 @@
-"""Le coût d'un appel en micro-dollars, son pire cas pour la réservation, et le plafond d'entrée.
+"""Le coût d'un appel en micro-dollars, son pire cas pour la réservation, ses neurones chez Cloudflare, et le
+plafond d'entrée.
 
 Les prix sont ceux de `llm-config.yaml`, par million de jetons ou par minute d'audio. Tout s'arrondit au
 micro-dollar supérieur : un coût n'est jamais compté sous le réel, une réserve jamais sous le pire cas.
@@ -7,14 +8,16 @@ micro-dollar supérieur : un coût n'est jamais compté sous le réel, une rése
 import json
 import math
 from fractions import Fraction
-from typing import Any
+from typing import Any, assert_never
 
-from popote_api.ia.adaptateurs.base import Call, InputTooLongError, Text, ToolCall, ToolResult, Usage
+from popote_api.ia.adaptateurs.base import Call, Image, InputTooLongError, Text, ToolCall, ToolResult, Usage
 from popote_api.ia.llm_config import ChainEntry, Link, LlmConfig, Prices
 
 MILLION = 1_000_000
 # Le français compte environ 4 octets par jeton : 3 compte large, sans appel au fournisseur pour compter.
 BYTES_PER_TOKEN = 3
+# Le plafond d'une image chez Gemini, à sa résolution par défaut, quel que soit le poids de la photo.
+IMAGE_TOKENS = 1120
 
 
 def _token_prices(prices: Prices, *, batch: bool) -> tuple[int, int, int]:
@@ -40,6 +43,19 @@ def call_cost_microusd(link: Link, usage: Usage, *, batch: bool = False) -> int:
     return math.ceil(Fraction(tokens, MILLION) + _audio(link.prices, usage.audio_seconds))
 
 
+def neurons_used(link: Link, usage: Usage) -> int:
+    """Les neurones de Cloudflare qu'un appel a pris au pool du jour, que la réponse ne dit pas.
+    L'entrée lue du cache compte plein : son taux n'est pas publié."""
+    rates = link.neurons
+    if rates is None:
+        raise ValueError("ce maillon ne compte pas de neurones")
+    tokens = (usage.input_tokens + usage.cached_input_tokens) * Fraction(rates.input or 0) + (
+        usage.output_tokens + usage.thinking_tokens
+    ) * Fraction(rates.output or 0)
+    audio = Fraction(usage.audio_seconds) * Fraction(rates.audio_minute or 0) / 60
+    return math.ceil(tokens / MILLION + audio)
+
+
 def worst_case_microusd(config: LlmConfig, task_name: str, entry: ChainEntry) -> int:
     """La réserve d'un appel : l'entrée et la sortie maximales de la tâche, ou de sa variante, jamais une
     estimation ; l'entrée au plus cher de ses deux prix, lue ou non du cache."""
@@ -54,6 +70,7 @@ def worst_case_microusd(config: LlmConfig, task_name: str, entry: ChainEntry) ->
 def estimate_input_tokens(call: Call) -> int:
     """Compte tout ce qui part : consignes, messages, appels et résultats d'outils, outils déclarés."""
     parts: list[Any] = [call.system]
+    image_tokens = 0
     for message in call.messages:
         for block in message.blocks:
             match block:
@@ -63,8 +80,12 @@ def estimate_input_tokens(call: Call) -> int:
                     parts.append([name, arguments])
                 case ToolResult(name, content):
                     parts.append([name, content])
+                case Image():
+                    image_tokens += IMAGE_TOKENS
+                case _:
+                    assert_never(block)
     parts += [[tool.name, tool.description, tool.parameters] for tool in call.tools]
-    return math.ceil(len(json.dumps(parts, ensure_ascii=False).encode()) / BYTES_PER_TOKEN)
+    return math.ceil(len(json.dumps(parts, ensure_ascii=False).encode()) / BYTES_PER_TOKEN) + image_tokens
 
 
 def ensure_input_within(call: Call, max_input_tokens: int) -> None:
