@@ -72,6 +72,11 @@ _COOKING_NOT_YET_REGISTERED: Final = NotExported(
 _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
     "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
+# Celles que les migrations 0398 à 0412 ont ajoutées : aucune section `foyer.<table>` ne les sert encore.
+_COOKING_TO_REGISTER: Final = NotExported(
+    "table de la cuisine du foyer, pas encore inscrite à l'export du foyer (`private.inscrit_a_export`) : "
+    "son inscription revient à une migration du plan Cuisiner"
+)
 _INVITATION: Final = NotExported(
     "invitation du foyer : porte le jeton et l'adresse de l'invité, un secret et la donnée d'un autre"
 )
@@ -248,6 +253,15 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.cook_plan": _COOKING_NOT_YET_REGISTERED,
     "public.cook_need_override": _COOKING_NOT_YET_REGISTERED,
     "public.cook_substitution": _COOKING_NOT_YET_REGISTERED,
+    "public.cook_duration_sample": _COOKING_TO_REGISTER,
+    "public.household_step_duration": _COOKING_TO_REGISTER,
+    "public.cook_menu_proposal": _COOKING_TO_REGISTER,
+    "public.recipe_step_ingredient": _COOKING_TO_REGISTER,
+    "public.cook_extension": _COOKING_TO_REGISTER,
+    "public.cook_extension_decision": _COOKING_TO_REGISTER,
+    "public.cook_dressing_recipe": _COOKING_TO_REGISTER,
+    "public.cook_storage": _COOKING_TO_REGISTER,
+    "public.cook_pantry_debit": _COOKING_TO_REGISTER,
     "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,

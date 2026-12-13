@@ -319,7 +319,7 @@ class TestStoringEverything:
         body = await as_proposed(application, sam, session)
         changed = await application.put(
             f"/api/v1/cooking-sessions/{session}/dressing",
-            headers=lea.headers | WRITE | {"If-Match": '"v1"'},
+            headers=lea.headers | WRITE | {"If-Match": '"v1"', "Idempotency-Key": f'"{uuid4()}"'},
             json={"recipes": [{"recipe_id": str(recipe), "containers": 2, "split": None}]},
         )
         assert changed.status_code == 200, changed.text

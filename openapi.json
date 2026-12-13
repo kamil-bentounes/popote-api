@@ -48860,7 +48860,7 @@
     },
     "/api/v1/cooking-sessions/{id}/recipes/{recipe_id}": {
       "delete": {
-        "description": "Le menu change : le plan est oublié et la version avance ; la réponse rend la session et son `ETag`. Avant la cuisine seulement (`409 session_etat_incompatible` avec `state`). `If-Match: \"v<version>\"` porte la version de la session : `428` sans lui, `412` si elle est périmée. Une recette absente du menu, ou déjà retirée, est un `404 recette_introuvable`.",
+        "description": "Le menu change : le plan est oublié et la version avance ; la réponse rend la session et son `ETag`. Avant la cuisine, ou en cuisine tant qu'aucune étape de la recette n'est commencée (finie, en main ou au minuteur : `409 recette_commencee`) : ses étapes sont laissées tombées et le plan est recalculé ; hors de là `409 session_etat_incompatible` avec `state`. `If-Match: \"v<version>\"` porte la version de la session : `428` sans lui, `412` si elle est périmée. Une recette absente du menu, ou déjà retirée, est un `404 recette_introuvable`.",
         "operationId": "drop_cooking_session_recipe",
         "parameters": [
           {
