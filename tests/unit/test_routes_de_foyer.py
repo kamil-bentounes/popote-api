@@ -19,6 +19,7 @@ DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Aut
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
 DE_LA_CONFIGURATION = "lue de `llm-config.yaml`, la même pour tous : rien du foyer n'y entre"
 DES_ECRANS = "les écrans ouverts à la personne : sans foyer, elle a encore les siens (Mon compte)"
+DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit ses notifications et son aide"
 LE_MEME_POUR_TOUS = "ce que contient l'export : le registre est le même pour tous, avec ou sans foyer"
 DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
@@ -53,6 +54,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/me/push-subscriptions/{id}/test-notifications"): DE_L_APPAREIL,
     ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
     ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
+    ("GET", "/api/v1/me/settings"): DE_L_ECRAN_DES_REGLAGES,
     ("GET", "/api/v1/me/notification-settings"): DES_REGLAGES_PUSH,
     ("GET", "/api/v1/me/push-subscriptions/{id}/deliveries"): DE_L_APPAREIL,
     ("POST", "/api/v1/me/bug-reports"): DES_SIGNALEMENTS,
