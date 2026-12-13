@@ -18,6 +18,7 @@ DES_PREFERENCES = "préférence de la personne ou de sa session : une personne p
 DES_REGLAGES_PUSH = "réglage du compte : l'interrupteur push suit le compte Auth, pas le foyer (0180)"
 DE_SES_DONNEES = "export de ses données : une personne partie y lit la copie faite à son départ"
 DE_L_ECRAN_DES_REGLAGES = "écran des réglages : sans foyer, une personne y lit ses notifications et son aide"
+DES_SIGNALEMENTS = "signalements de bug : privés à la personne, foyer ou pas (critère 38 : Léa partie)"
 LA_MEME_POUR_TOUS = "réglages, données : le registre et À propos sont les mêmes pour tous, avec ou sans foyer"
 
 # Une route de foyer ne s'ajoute JAMAIS ici : elle prend `PersonneDuFoyer`.
@@ -50,6 +51,13 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("GET", "/api/v1/me/push-settings"): DES_REGLAGES_PUSH,
     ("PUT", "/api/v1/me/push-settings/{world}"): DES_REGLAGES_PUSH,
     ("GET", "/api/v1/me/settings"): DE_L_ECRAN_DES_REGLAGES,
+    ("POST", "/api/v1/me/bug-reports"): DES_SIGNALEMENTS,
+    ("GET", "/api/v1/me/bug-reports"): DES_SIGNALEMENTS,
+    ("GET", "/api/v1/me/bug-reports/{id}"): DES_SIGNALEMENTS,
+    ("POST", "/api/v1/me/bug-reports/{id}/words"): DES_SIGNALEMENTS,
+    ("PUT", "/api/v1/me/bug-reports/{id}/image"): DES_SIGNALEMENTS,
+    ("GET", "/api/v1/me/bug-reports/{id}/image"): DES_SIGNALEMENTS,
+    ("POST", "/api/v1/me/bug-report-views"): DES_SIGNALEMENTS,
     ("POST", "/api/v1/me/invitations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/me/invitations/{id}/deliveries"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/me/invitations/{id}/links"): DU_BUDGET_OU_DES_INVITATIONS,
@@ -80,6 +88,8 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/budget/advances/{avance_id}/cancellations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("POST", "/api/v1/budget/advances/{avance_id}/reimbursements"): DU_BUDGET_OU_DES_INVITATIONS,
     ("GET", "/api/v1/budget/reviews/{month}"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("PUT", "/api/v1/budget/reviews/{month}/decision"): DU_BUDGET_OU_DES_INVITATIONS,
+    ("POST", "/api/v1/budget/reviews/{month}/validations"): DU_BUDGET_OU_DES_INVITATIONS,
     ("GET", "/api/v1/budget/label-rules"): DU_BUDGET_OU_DES_INVITATIONS,
     ("DELETE", "/api/v1/budget/label-rules/{regle_id}"): DU_BUDGET_OU_DES_INVITATIONS,
     ("GET", "/api/v1/budget/operations"): DU_BUDGET_OU_DES_INVITATIONS,

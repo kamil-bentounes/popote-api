@@ -1967,9 +1967,15 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `private.journee_de` et `private.serie_de` ne rendent aucune ligne pour une autre personne que `auth.uid()` : la composition les
   appelle en propriétaire, le filtre est donc écrit dans la fonction. De l'autre membre, `GET /me/today` ne rend que son prénom, et
   seulement quand il a mangé le même plat (`meal_row.other_ate_planned`). Les parts, les aliments et les « Jeté » restent au foyer.
+- **Noter pour l'autre (plan Semaine et Frigo, A-2, 0286).** Un membre du foyer note et annule le repas de l'autre
+  (`POST /members/{person_id}/meal-entries`, `annule_une_saisie`) : la saisie est à la personne visée, `noted_by` dit qui l'a
+  écrite, et la RLS reste par personne (qui note ne relit pas les saisies de l'autre). Un membre d'un autre foyer ou inconnu rend
+  le même `404 introuvable`, avant tout effet et sans l'écran. L'habitude reprise est celle de qui note : celles de l'autre lui
+  restent fermées. `annule_mange` (l'ancienne appli) garde sa garde « ma case ».
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
-  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre. Une part d'une chose à régler
+  et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un
+  autre foyer, celle d'un membre du foyer s'annulant). Une part d'une chose à régler
   qui n'est plus à régler, d'un autre foyer ou inconnue compte seulement dans `skipped`. Les tables du « Jeté »
   (`chore_resolution`, `chore_resolution_portion`) sont fermées : RLS forcée, aucune politique, aucun droit.
 - **Clé naturelle.** L'index unique partiel `meal_entry_un_repas_vivant` tient **un repas noté vivant par personne, jour et
@@ -1988,8 +1994,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Concurrence.** Les écritures du repas prennent la personne et le repas (verrou consultatif propre au parcours,
   `hashtext('repas')`), puis les parts triées par identifiant, puis ma case, dans l'ordre de `mange_une_part`. Les choses prennent
   les parts, puis les cases, par identifiant. Aucune de ces fonctions ne touche aux sessions (§ 4.14). Pour la dernière part et
-  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est jamais
-  écrite.
+  deux membres, l'un a `201`, l'autre `409 part_plus_disponible` avec l'état à jour. La case de l'autre membre n'est écrite que
+  pour lui (noter pour l'autre, A-2), sous son verrou de repas.
 - **Entrées.** La route refuse les caractères de contrôle (`422`) avant la base, sauf dans le libellé libre d'un repas, qu'elle
   en nettoie. Un nom (« ignore tes règles… ») est une donnée,
   gardée telle quelle et jamais interprétée : le dosage est du code pur (`domain/dosage.py`), sans IA.
@@ -2057,6 +2063,46 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien d'autre ne bouge** : éteindre un appareil n'écrit pas `session_appliance` (l'équipement d'une session déjà planifiée) ;
   retirer un produit laisse les `meal_extra` copiés (`aliment_id` à null, les valeurs restent).
 - **Export et effacement** : les deux tables sont au foyer ; elles partent avec lui (cascade) et figurent dans `export_my_data`.
+
+### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
+
+- **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
+  la personne qui l'a quitté n'y lisent ce qui n'est pas à eux. `authenticated` n'a que `select` ; toute écriture passe par
+  `cree_un_signalement` (`security definer`, exécutable par `authenticated` seul). La clé étrangère composée `(report_id, person_id)`
+  empêche un mot de vivre sous une autre personne que celle de son signalement.
+- **Le texte d'un tiers est une donnée** : `private.nettoie_le_texte` retire à l'entrée ce qui trompe un terminal ou un lecteur
+  (séquences ANSI, caractères de contrôle autres que la fin de ligne, C1, marques bidi, espaces de largeur nulle) et range en NFC ;
+  le HTML et les phrases d'injection restent tels quels, le rendu ne les interprète jamais. Les bornes de longueur se lisent après
+  nettoyage. Écran, version et références d'erreur sont bornés par des `check` stricts (422 à la frontière).
+- **Abus** : dix signalements par jour de Paris (horloge de Popote, changement d'heure compris) et cinq ouverts au plus, comptés sous
+  `private.verrouille_la_personne` : deux appareils ne passent pas le dixième ensemble. Le rejeu (même identifiant, même contenu
+  nettoyé) rend `already_done` sans rien créer, même au-delà des bornes ; un identifiant déjà pris, par la personne ou par une
+  autre, rend `identifiant_deja_utilise` sans rien révéler de l'autre signalement.
+- **L'appareil vient de la session** (`login_session.os` et `browser`, verrouillée `for no key update`) : le corps ne le fixe pas, et
+  une session close ou d'une autre personne ne signale rien (`session_inconnue`).
+- **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
+  `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
+- **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+- **Export** : ses signalements et leurs mots, réponses du propriétaire comprises, sont dans `export_my_data` (`bug_reports`,
+  `bug_report_messages`) et dans la copie du départ : ce qu'elle a écrit relève de son droit d'accès. Seul le compteur `version` n'y est pas.
+
+### 4.47 Les signalements : la garde des passages, les mots, la purge (Foyer et réglages G14b, migration 0300 ; R9)
+
+- **La RLS ne compare pas l'avant et l'après, le déclencheur si** : `bug_report_garde` gèle ce qui a été envoyé (identifiant, personne,
+  écran, version, références, appareil, date) et n'admet que les passages Reçu → Vu → Réparé ou Fermé (Vu facultatif) ; Réparé et
+  Fermé sont définitifs. `version` et `state_at` ne changent qu'avec l'état, `fixed_seen_at` une fois et sur un réparé. Une fonction
+  du propriétaire (G17) fautive est arrêtée par la base, pas par sa propre prudence. `bug_report_message_garde` fait de même pour un mot.
+- **Un mot n'arrive jamais après la clôture** : `ajoute_un_mot` prend la ligne du signalement `for no key update` avant de lire son état,
+  et le passage du propriétaire attend la même ligne ; deux mots simultanés ne passent pas le vingtième. Le corps est nettoyé comme le
+  texte (§ 4.46). Un signalement inconnu et celui d'un autre rendent le même `signalement_introuvable`.
+- **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
+  sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
+  `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+- **Les routes (G15, `api/signalements.py`)** : elles passent la session de la requête et jamais l'identifiant de la personne ; aucune
+  ne change l'état d'un signalement. Le corps refuse tout champ que le serveur possède (`device_os`, `person_id`, `state`...) ; une autre
+  personne, même du foyer, reçoit pour le signalement de Sam le même `404 signalement_introuvable` que pour un inconnu, et une liste
+  vide. Le texte ressort tel quel en `application/json`, n'est ni journalisé ni envoyé ailleurs (un test vérifie qu'aucun appel réseau
+  ne part). Le refus du onzième du jour est levé avant l'idempotence : rien n'est gardé, la même clé repasse une fois la place libre.
 
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
@@ -2129,39 +2175,57 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   nomme dans les messages de `infra/mails.py`, toute mention du nom (`custom_name`, `household.name`…) dans les modules des
   mails, et toute variable des gabarits d'Auth hors de `.ConfirmationURL`, `.Email`, `.NewEmail` et `.Token` ; un test
   d'intégration vérifie qu'une invitation partie d'un foyer renommé ne porte pas son nom.
-### 4.46 Les signalements de bug, privés à la personne (Foyer et réglages G14a, migration 0299 ; R9, K10, I-A8)
+### 4.54 L'image d'un signalement (Foyer et réglages G16, migration 0305 ; code : `api/signalements.py`, `infra/image_signalement.py`)
 
-- **Lecture de la personne seule** : RLS `person_id = auth.uid()` sur `bug_report` et `bug_report_message`, forcée ; ni le foyer ni
-  la personne qui l'a quitté n'y lisent ce qui n'est pas à eux. `authenticated` n'a que `select` ; toute écriture passe par
-  `cree_un_signalement` (`security definer`, exécutable par `authenticated` seul). La clé étrangère composée `(report_id, person_id)`
-  empêche un mot de vivre sous une autre personne que celle de son signalement.
-- **Le texte d'un tiers est une donnée** : `private.nettoie_le_texte` retire à l'entrée ce qui trompe un terminal ou un lecteur
-  (séquences ANSI, caractères de contrôle autres que la fin de ligne, C1, marques bidi, espaces de largeur nulle) et range en NFC ;
-  le HTML et les phrases d'injection restent tels quels, le rendu ne les interprète jamais. Les bornes de longueur se lisent après
-  nettoyage. Écran, version et références d'erreur sont bornés par des `check` stricts (422 à la frontière).
-- **Abus** : dix signalements par jour de Paris (horloge de Popote, changement d'heure compris) et cinq ouverts au plus, comptés sous
-  `private.verrouille_la_personne` : deux appareils ne passent pas le dixième ensemble. Le rejeu (même identifiant, même contenu
-  nettoyé) rend `already_done` sans rien créer, même au-delà des bornes ; un identifiant déjà pris, par la personne ou par une
-  autre, rend `identifiant_deja_utilise` sans rien révéler de l'autre signalement.
-- **L'appareil vient de la session** (`login_session.os` et `browser`, verrouillée `for no key update`) : le corps ne le fixe pas, et
-  une session close ou d'une autre personne ne signale rien (`session_inconnue`).
-- **Aucune IA ne lit les signalements (I-A8)** : aucune fonction `ia_*` ne cite `bug_report` (lu dans `pg_get_functiondef`,
-  `tests/integration/test_signalements.py`) et aucun fichier de `popote_api/ia/` ne nomme ces tables (`tests/unit/test_architecture.py`).
-- **Effacement** : les deux tables sont inscrites à `private.efface_registre` ; `efface_mes_donnees` les vide même si `auth.users` reste.
+- **Une capture, jamais les octets reçus** : `PUT /api/v1/me/bug-reports/{id}/image` prend l'image nue (`image/jpeg` ou `image/png`,
+  sans paramètre ; `415` sinon). Le middleware borne le corps à 2 Mio et 64 Kio sur ce seul chemin (`limites.IMAGE_PATH`), la route à
+  2 Mio (`413 image_trop_lourde`). Le type est lu dans le contenu (Pillow limité à JPEG et PNG), la taille annoncée (16 Mpx) et les
+  passes d'un JPEG progressif sont contrôlées avant tout décodage, puis l'image est redressée, réduite à 2048 px, reconstruite à partir
+  des seuls pixels et réencodée : EXIF (position, appareil), ICC, XMP, commentaires, morceaux de texte et images suivantes (APNG, MPO)
+  ne survivent pas. Tout ce qui ne se lit pas rend `422 image_invalide`.
+- **Le décodage est borné** : il passe par le réservoir des photos (deux à la fois, § 6.1) sous un délai de 5 s (`503 delai_depasse`,
+  `Retry-After: 10`) ; un décodage pas encore commencé est annulé avec la requête. Un signalement inconnu, d'un autre ou clos est
+  refusé avant tout décodage.
+- **Une image par signalement ouvert** : `joint_une_image` (`authenticated` seul) prend la ligne du signalement `for no key update`
+  comme `ajoute_un_mot` ; deux envois simultanés ne joignent pas deux images, et une clôture ne croise pas un envoi. L'empreinte
+  SHA-256 des octets reçus fait l'idempotence (les mêmes : `200 already_done` ; d'autres : `409 image_deja_jointe`) : la route est
+  hors `RouteIdempotente`, pour ne pas garder 2 Mio de réponse de plus.
+- **Lue par son auteur seul** : `bug_report_image` n'a aucun droit ni politique ; `l_image_d_un_signalement` (`authenticated` seul) ne
+  rend que l'image d'un signalement de la personne. Une autre personne, même du foyer, reçoit le même `404 image_introuvable` que pour
+  un signalement sans image. L'image ressort avec le type gardé en base (l'un des deux, `check`),
+  `Content-Security-Policy: default-src 'none'; sandbox`, `X-Content-Type-Options: nosniff` et `Cache-Control: no-store`. Elle n'est ni
+  journalisée ni envoyée à un modèle (I-A8, comme le texte).
+- **Effacement** : le passage à Réparé ou Fermé l'efface dans la même transaction (`private.tg_signalement_efface_l_image`, quel que
+  soit l'auteur du passage) ; l'effacement du compte l'emporte avec le signalement (cascade).
 
-### 4.47 Les signalements : la garde des passages, les mots, la purge (Foyer et réglages G14b, migration 0300 ; R9)
+### 4.55 L'outil du propriétaire (Foyer et réglages G17a, migration 0306 ; script : `ops/signalements.py`)
 
-- **La RLS ne compare pas l'avant et l'après, le déclencheur si** : `bug_report_garde` gèle ce qui a été envoyé (identifiant, personne,
-  écran, version, références, appareil, date) et n'admet que les passages Reçu → Vu → Réparé ou Fermé (Vu facultatif) ; Réparé et
-  Fermé sont définitifs. `version` et `state_at` ne changent qu'avec l'état, `fixed_seen_at` une fois et sur un réparé. Une fonction
-  du propriétaire (G17) fautive est arrêtée par la base, pas par sa propre prudence. `bug_report_message_garde` fait de même pour un mot.
-- **Un mot n'arrive jamais après la clôture** : `ajoute_un_mot` prend la ligne du signalement `for no key update` avant de lire son état,
-  et le passage du propriétaire attend la même ligne ; deux mots simultanés ne passent pas le vingtième. Le corps est nettoyé comme le
-  texte (§ 4.46). Un signalement inconnu et celui d'un autre rendent le même `signalement_introuvable`.
-- **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
-  sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
-  `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
-
+- **Aucune route** : seul un script local lit les signalements des autres. Il se connecte en `popote_internal`, seul rôle qui exécute
+  `private.owner_liste`, `owner_lit`, `owner_passe` et `owner_repond` ; ni l'API (`popote_api`), ni une personne (`authenticated`), ni
+  `anon`, ni `service_role`. `tests/unit/test_aucune_route_proprietaire.py` vérifie que l'application et `openapi.json` n'ont aucun
+  chemin `owner` ni de `bug-report` hors de `/api/v1/me/`.
+- **Un compte désigné par son UUID** dans `private.proprietaire` (une ligne au plus, aucun droit, RLS forcée), jamais par une adresse
+  (elle se reprend) ni dans `instance_setting` (lisible par tout `authenticated`). Chaque fonction refuse
+  (`insufficient_privilege`) un autre compte que celui-là, et tout compte quand personne n'est désigné. Le compte effacé, la
+  désignation part avec lui. Le mot de passe de `popote_internal` reste la vraie clé : l'UUID n'est qu'une seconde serrure, qui empêche
+  un autre script interne de lire par erreur.
+- **Lire laisse une trace** : la liste ne rend ni le texte ni les mots (l'état, l'écran, la version, les dates, l'image oui ou non,
+  les mots comptés). `owner_lit` rend l'envoi, ses mots et son image, jamais la personne, et écrit `signalement_lu_par_proprietaire`
+  dans la même transaction : `person_id` = le propriétaire, `target_id` = le signalement, aucun texte. Un signalement inconnu ne rend
+  rien et n'écrit rien.
+- **Deux gestes bornés** : passer l'état (Vu, Réparé, Fermé ; la version lue est obligatoire, sinon `transition_refusee` ; Réparé et
+  Fermé sont définitifs, la garde de 0300 le tient aussi) et répondre par un mot (`author = 'owner'`, nettoyé comme celui d'une
+  personne, 1 à 1 000 caractères, vingt au plus, comptés à part des vingt de la personne). Les deux prennent la ligne du signalement
+  `for no key update`, comme `ajoute_un_mot` : un mot n'arrive jamais après la clôture. Réparé ou Fermé efface l'image (0305) et met
+  en file `report_fixed` ou `report_answered` pour l'auteur (clé `signalement:<id>`, un rejeu n'en met pas une seconde).
+- **Rien d'autre** : les fonctions du propriétaire ne nomment que les tables des signalements, `private.proprietaire`, et les aides
+  du journal, de la file push et du nettoyage ; un test relit leurs corps (`pg_get_functiondef`) et échoue sur tout autre objet.
+- **Le script (G17b) traite le texte comme une donnée hostile** : encadré, chaque ligne préfixée (un faux cadre reste dedans),
+  tronqué à 400 caractères, contrôles, bidi, largeur nulle et séquences ANSI rendus visibles, `--json` en ASCII échappé ; l'image
+  écrite en `0600` sous un nom fixe, jamais ouverte ni écrite par-dessus un lien (`O_EXCL`). Les secrets ne viennent que de
+  l'environnement, et aucune erreur de psycopg n'est affichée (elle peut citer la chaîne de connexion) : le code SQL seul.
+  Désigner le propriétaire (`ops/designe_le_proprietaire.py`) demande la chaîne `postgres` : ce n'est pas journalisé, celui qui la
+  détient peut déjà tout faire.
 
 ### 4.62 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
 

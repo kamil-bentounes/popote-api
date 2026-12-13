@@ -67,6 +67,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # La session et l'identité des comptes proposés sont réservées à `popote_api` ; la banque est appelée
     # après cette transaction, le choix rangé dans une autre (K4c).
     "api/budget_banque_choix.py",
+    # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
+    # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
+    "infra/plan_worker.py",
 }
 
 SET_DE_SESSION = re.compile(r"(?is)^\s*set\s+(?!local\b)")  # `set x = …` sans `local`, en tête d'instruction
@@ -933,9 +936,36 @@ def test_le_controle_laisse_passer_l_horloge_de_popote() -> None:
 
 
 # D17 : un repas de la semaine passe à `private.fin_du_repas` (15 h, minuit) ; les 12 h et 19 h de
-# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`.
+# `private.moment_du_repas` (« Aujourd'hui ») ne servent qu'à dater `eaten_at`, d'une seule façon.
+DATE_EATEN_AT = re.compile(r"\bv_eaten_at\s*:=\s*least\(private\.moment_du_repas\(p_day, p_meal\), v_now\);")
+
+
+def passe_un_repas_a_12_h_ou_19_h(source: str) -> bool:
+    return "moment_du_repas" in DATE_EATEN_AT.sub("", source)
+
+
 def test_les_migrations_de_semaine_et_frigo_ne_passent_pas_un_repas_a_12_h_ou_19_h() -> None:
-    assert [c.name for c in migrations_semaine_et_frigo() if "moment_du_repas" in c.read_text()] == []
+    assert [
+        c.name for c in migrations_semaine_et_frigo() if passe_un_repas_a_12_h_ou_19_h(c.read_text())
+    ] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "attrape"),
+    [
+        ("v_eaten_at := least(private.moment_du_repas(p_day, p_meal), v_now);", False),
+        ("if private.moment_du_repas(p_day, p_meal) <= v_now then", True),
+        (
+            "v_eaten_at := least(private.moment_du_repas(p_day, p_meal), v_now);\n"
+            "v_fin := private.moment_du_repas(p_day, p_meal);",
+            True,
+        ),
+    ],
+)
+def test_le_controle_ne_laisse_passer_les_12_h_et_19_h_que_pour_dater_eaten_at(
+    source: str, attrape: bool
+) -> None:
+    assert passe_un_repas_a_12_h_ou_19_h(source) == attrape
 
 
 # ── Les types du journal (0.4ter F3b, migration 0185) ───────────────────────
