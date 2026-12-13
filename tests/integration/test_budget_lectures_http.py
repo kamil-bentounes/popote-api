@@ -2,13 +2,14 @@
 """`POST /internal/budget/readings` de bout en bout : la passe signée, la base et un faux Enable Banking."""
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from datetime import time as heure
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -342,3 +343,157 @@ async def test_aucune_session_ni_operation_dans_le_journal(
         str(fermee.connexion),
     ]
     assert not [texte for texte in interdits if texte in caplog.text]
+
+
+# ── La vérification des fermetures chez la banque (K9, `POST /internal/budget/closure-checks`) ──────────
+
+VERIFIE = "/internal/budget/closure-checks"
+RIEN_VERIFIE = {"closed": 0, "open": 0, "unverified": 0, "unchecked": 0}
+
+
+async def verifie(application: FastAPI, fermetures: list[UUID]) -> httpx.Response:
+    corps = json.dumps({"closures": [str(f) for f in fermetures]}).encode()
+    en_tete = signature.signe(SECRET.encode(), "POST", VERIFIE.encode(), corps, int(time.time()))
+    async with client_de(application) as client:
+        return await client.post(
+            VERIFIE, content=corps, headers={signature.EN_TETE: en_tete, "Content-Type": "application/json"}
+        )
+
+
+def statut_chez_la_banque(banque: Banque, statut: str) -> None:
+    for session in banque.faux.etat.sessions.values():
+        session.statut = statut
+
+
+@pytest.mark.parametrize(
+    ("statut", "attendu"),
+    [("CLOSED", "closed"), ("REVOKED", "closed"), ("EXPIRED", "closed"), ("AUTHORIZED", "open")],
+)
+async def test_la_verification_lit_l_etat_de_la_session_chez_la_banque(
+    monde: Monde, banque: Banque, application: FastAPI, fermetures: list[UUID], statut: str, attendu: str
+) -> None:
+    branchement = await branche(monde, banque, monde.sam)
+    identifiant = met_en_fermeture(monde, branchement, fermetures)
+    statut_chez_la_banque(banque, statut)
+
+    reponse = await verifie(application, [identifiant])
+
+    assert reponse.status_code == 200, reponse.text
+    assert reponse.json() == RIEN_VERIFIE | {attendu: 1}
+    # Vérifier n'écrit rien : ni la file, ni la banque.
+    assert fermeture(monde, identifiant)[:2] == (0, None)
+    assert [s.statut for s in banque.faux.etat.sessions.values()] == [statut]
+
+
+async def test_une_session_que_la_banque_ne_connait_plus_est_fermee(
+    monde: Monde, banque: Banque, application: FastAPI, fermetures: list[UUID]
+) -> None:
+    branchement = await branche(monde, banque, monde.sam)
+    identifiant = met_en_fermeture(monde, branchement, fermetures)
+    banque.faux.etat.sessions.clear()
+
+    reponse = await verifie(application, [identifiant])
+
+    assert reponse.json() == RIEN_VERIFIE | {"closed": 1}
+
+
+@pytest.mark.parametrize("panne", ["banque", "delai", "secret", "inconnue"])
+async def test_ce_qui_ne_se_verifie_pas_n_est_jamais_ferme(
+    monde: Monde,
+    banque: Banque,
+    espion: Espion,
+    application: FastAPI,
+    fermetures: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    panne: str,
+) -> None:
+    branchement = await branche(monde, banque, monde.sam)
+    identifiant = met_en_fermeture(
+        monde,
+        branchement,
+        fermetures,
+        **({"aad": "budget_bank_secret|session|autre"} if panne == "secret" else {}),
+    )
+    statut_chez_la_banque(banque, "CLOSED")
+
+    async def en_panne(session_id: str) -> None:
+        raise BanqueIndisponible("panne")
+
+    async def trop_lente(session_id: str) -> None:
+        await asyncio.sleep(1)
+
+    if panne == "banque":
+        monkeypatch.setattr(espion, "session", en_panne)
+    elif panne == "delai":
+        monkeypatch.setattr(lectures, "DUREE_MAX_D_UNE_FERMETURE_S", 0.05)
+        monkeypatch.setattr(espion, "session", trop_lente)
+
+    reponse = await verifie(application, [uuid4() if panne == "inconnue" else identifiant])
+
+    assert reponse.json() == RIEN_VERIFIE | {"unverified": 1}
+
+
+async def test_hors_du_temps_le_reste_n_est_pas_verifie(
+    monde: Monde,
+    banque: Banque,
+    application: FastAPI,
+    fermetures: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    branchement = await branche(monde, banque, monde.sam)
+    identifiants = [met_en_fermeture(monde, branchement, fermetures) for _ in range(2)]
+    monkeypatch.setattr(lectures, "DELAI_DU_TRAVAIL_S", 0.0)
+
+    reponse = await verifie(application, identifiants)
+
+    assert reponse.json() == RIEN_VERIFIE | {"unchecked": 2}
+
+
+@pytest.mark.parametrize("nombre", [0, 21])
+async def test_la_liste_a_verifier_compte_de_1_a_20_fermetures(
+    monde: Monde, banque: Banque, application: FastAPI, nombre: int
+) -> None:
+    reponse = await verifie(application, [uuid4() for _ in range(nombre)])
+
+    assert reponse.status_code == 422
+
+
+async def test_la_verification_exige_la_signature_et_la_banque(
+    monde: Monde, banque: Banque, application: FastAPI, fermetures: list[UUID]
+) -> None:
+    branchement = await branche(monde, banque, monde.sam)
+    identifiant = met_en_fermeture(monde, branchement, fermetures)
+    async with client_de(application) as client:
+        sans_signature = await client.post(VERIFIE, json={"closures": [str(identifiant)]})
+    application.state.banque_configuree = DispositifBancaire(banque.client, None, None)
+
+    sans_banque = await verifie(application, [identifiant])
+
+    assert sans_signature.status_code == 404
+    assert sans_banque.status_code == 503 and sans_banque.json()["code"] == "banque_indisponible"
+
+
+async def test_la_verification_ne_journalise_ni_session_ni_fermeture(
+    monde: Monde,
+    banque: Banque,
+    espion: Espion,
+    application: FastAPI,
+    fermetures: list[UUID],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    branchement = await branche(monde, banque, monde.sam)
+    identifiant = met_en_fermeture(monde, branchement, fermetures)
+
+    async def en_panne(session_id: str) -> None:
+        raise BanqueIndisponible("panne")
+
+    monkeypatch.setattr(espion, "session", en_panne)
+    caplog.set_level(logging.DEBUG)
+
+    await verifie(application, [identifiant])
+
+    secrets = [s.session_id for s in banque.faux.etat.sessions.values()]
+    assert not [
+        texte for texte in [*secrets, str(identifiant), str(branchement.connexion)] if texte in caplog.text
+    ]

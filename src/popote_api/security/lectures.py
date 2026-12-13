@@ -6,6 +6,9 @@ ou `ops/lit_le_budget.py`. La base dit ce qui est dû et réserve chaque lecture
 plus. Comme « Actualiser », la banque est appelée entre deux transactions, jamais dans l'une d'elles ; elle
 ne reçoit jamais les en-têtes `Psu-*` : personne n'est là.
 
+La même route interne vérifie aussi, pour l'effacement de la preuve (K9), que des sessions de la file de
+fermeture sont bien fermées chez la banque : elle lit leur état sans rien écrire, ni en base ni chez elle.
+
 Le travail s'arrête à `DELAI_DU_TRAVAIL_S`, sous les 25 s de `limites.Delai` : une lecture ne commence que
 s'il reste de quoi la finir et la ranger, une fermeture que s'il reste de quoi l'attendre. Ce qui reste
 attend la passe suivante, et le bilan le compte (`remaining`). Ni session, ni `uid`, ni identifiant n'entre
@@ -22,7 +25,8 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from popote_api.infra.banque import Banque, BanqueError
+from popote_api.infra.banque import AccesPerdu, Banque, BanqueError
+from popote_api.infra.banque_enable import SESSIONS_DEJA_FINIES
 from popote_api.infra.banque_lecture import DUREE_MAX_S, Resultat, lit_la_reservation
 from popote_api.infra.db import Base
 from popote_api.infra.secrets_banque import Coffre, SecretIllisible
@@ -35,6 +39,8 @@ DELAI_DU_TRAVAIL_S: Final = 18.0
 # Le rangement d'une lecture tient dans ce délai, une fois la banque lue (au plus `DUREE_MAX_S`).
 MARGE_DU_RANGEMENT_S: Final = 3.0
 DUREE_MAX_D_UNE_FERMETURE_S: Final = 5.0
+# Une session dans l'un de ces états ne lit plus rien : `ferme` tient les mêmes pour déjà fermées.
+STATUTS_FERMES: Final = frozenset({"CLOSED", "REVOKED", "EXPIRED"})
 # Les états de `budget_etat_du_reveil` (0204) où le réveil fait son travail.
 REVEIL_SAIN: Final = frozenset({"inactif_sans_travail", "ok"})
 
@@ -216,3 +222,59 @@ async def _ferme(base: Base, lecteur: Lecteur, fermeture: UUID, a_fermer: dict[s
     async with base.service() as curseur:
         await curseur.execute(NOTE_LA_FERMETURE, (fermeture, fermee, lecteur.horloge()))
     return fermee
+
+
+@dataclass(slots=True)
+class BilanDesFermetures:
+    """`unverified` : rien ne prouve la fermeture (secret absent ou illisible, banque muette) ; `unchecked` :
+    pas lue, faute de temps."""
+
+    closed: int = 0
+    open: int = 0
+    unverified: int = 0
+    unchecked: int = 0
+
+
+async def verifie_les_fermetures(base: Base, lecteur: Lecteur, fermetures: list[UUID]) -> BilanDesFermetures:
+    boucle = asyncio.get_running_loop()
+    fin = boucle.time() + DELAI_DU_TRAVAIL_S
+    bilan = BilanDesFermetures()
+    for rang, fermeture in enumerate(fermetures):
+        if fin - boucle.time() < DUREE_MAX_D_UNE_FERMETURE_S:
+            bilan.unchecked = len(fermetures) - rang
+            break
+        match await _etat_de_la_fermeture(base, lecteur, fermeture):
+            case True:
+                bilan.closed += 1
+            case False:
+                bilan.open += 1
+            case None:
+                bilan.unverified += 1
+    journal.info(
+        "Vérification des fermetures : %s fermée(s), %s ouverte(s), %s non vérifiée(s), %s non lue(s).",
+        bilan.closed,
+        bilan.open,
+        bilan.unverified,
+        bilan.unchecked,
+    )
+    return bilan
+
+
+async def _etat_de_la_fermeture(base: Base, lecteur: Lecteur, fermeture: UUID) -> bool | None:
+    """Fermée chez la banque, ouverte, ou `None` si rien ne permet de le dire."""
+    async with base.service() as curseur:
+        await curseur.execute(LIT_LA_SESSION_A_FERMER, (fermeture,))
+        a_fermer = await curseur.fetchone()
+    if a_fermer is None:
+        return None
+    try:
+        session = lecteur.coffre.dechiffre(bytes(a_fermer["session_enc"]), a_fermer["aad"].encode()).decode()
+        async with asyncio.timeout(DUREE_MAX_D_UNE_FERMETURE_S):
+            detail = await lecteur.banque.session(session)
+    except AccesPerdu as erreur:
+        # La banque ne connaît plus la session, ou la dit finie : c'est la fermeture.
+        return True if erreur.code in SESSIONS_DEJA_FINIES else None
+    except (SecretIllisible, UnicodeDecodeError, BanqueError, TimeoutError) as erreur:
+        journal.warning("Vérification d'une fermeture impossible (%s).", type(erreur).__name__)
+        return None
+    return detail.status in STATUTS_FERMES
