@@ -1139,6 +1139,8 @@ async def test_le_lien_refuse_l_autre_un_credit_et_une_reponse_hors_liste(foyer:
         (reponses(uuid4()), {"answer": "no"}),
         (liens(uuid4()), {"answer": "no"}),
     ],
+    # Des noms fixes : pytest-xdist refuse une collecte qui diffère d'un processus à l'autre.
+    ids=["suggestion", "validation", "rejet", "reponse", "lien"],
 )
 async def test_les_suggestions_sans_foyer_rendent_403(foyer: Foyer, chemin: str, corps: Any) -> None:
     refus = await foyer.monde.orpheline.ecrit("POST", chemin, corps)

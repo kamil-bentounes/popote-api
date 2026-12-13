@@ -1,5 +1,8 @@
+from typing import Any
+
 import pytest
 from _commun import RELAIS, appeler, reglages
+from fastapi import routing
 
 from popote_api.main import create_app
 
@@ -38,3 +41,21 @@ async def test_une_barre_finale_manquante_ne_redirige_pas() -> None:
     retour = await appeler(app, "GET", "/api/_test/dossier")
     assert retour.status == 404
     assert "location" not in retour.en_tetes
+
+
+def test_la_construction_ne_prepare_aucune_route(monkeypatch: pytest.MonkeyPatch) -> None:
+    """FastAPI prépare chaque route à la première requête, une fois par application ; chaque test HTTP en
+    construit une. Une préparation faite dès l'inclusion serait refaite à la première requête : le double."""
+    preparees = 0
+    prepare = routing._EffectiveRouteContext.from_api_route
+
+    def compte(cls: type, **arguments: Any) -> Any:
+        nonlocal preparees
+        preparees += 1
+        return prepare(**arguments)
+
+    monkeypatch.setattr(routing._EffectiveRouteContext, "from_api_route", classmethod(compte))
+
+    create_app(reglages("local"))
+
+    assert preparees == 0

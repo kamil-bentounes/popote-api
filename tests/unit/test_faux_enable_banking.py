@@ -245,6 +245,43 @@ async def test_un_compte_bloque_est_decrit_mais_jamais_lisible(
     assert len((await banque.session(session.session_id)).comptes) == 2
 
 
+async def test_un_second_compte_perso_est_propose_et_lisible(
+    faux: FauxEnableBanking, signataire: SignataireBanque, brut: Callable[..., Any]
+) -> None:
+    faux.avec_un_second_perso = True
+    banque = EnableBanking(signataire, transport=httpx.ASGITransport(app=faux.app))
+    session = await _session(banque, faux, brut)
+    assert [c.last4 for c in session.comptes] == ["0189", "0912", "0246"]
+    assert len((await banque.session(session.session_id)).comptes) == 3
+    assert await banque.soldes(session.comptes[2].uid, PSU)
+
+
+async def test_une_operation_ajoutee_se_lit_a_sa_date_sur_son_seul_compte(
+    banque: EnableBanking, faux: FauxEnableBanking, brut: Callable[..., Any], horloge: Horloge
+) -> None:
+    session = await _session(banque, faux, brut)
+    jour = datetime.fromtimestamp(horloge(), UTC).date() - timedelta(days=30)
+    faux.ajoute_une_operation("personnel", jour, -69100, "VIREMENT VERS LE JOINT")
+
+    async def libelles(uid: str, depart: date) -> list[tuple[Any, ...]]:
+        lues, cle = [], None
+        while True:
+            page = await banque.operations(uid, depart, cle, PSU)
+            lues += [(o.status, o.date, o.amount_cents, o.label, o.entry_reference) for o in page.operations]
+            if not (cle := page.continuation_key):
+                return lues
+
+    perso, joint = session.comptes[1].uid, session.comptes[0].uid
+    lues = await libelles(perso, jour)
+    assert [o[:4] for o in lues if o[3] == "VIREMENT VERS LE JOINT"] == [
+        ("BOOK", jour, -69100, "VIREMENT VERS LE JOINT")
+    ]
+    assert len({o[4] for o in lues}) == len(lues)
+    assert lues[-1][1] == jour
+    assert all(o[3] != "VIREMENT VERS LE JOINT" for o in await libelles(joint, jour))
+    assert all(o[3] != "VIREMENT VERS LE JOINT" for o in await libelles(perso, jour + timedelta(days=1)))
+
+
 async def test_les_types_de_solde_suivent_le_scenario(
     faux: FauxEnableBanking, signataire: SignataireBanque, brut: Callable[..., Any]
 ) -> None:
