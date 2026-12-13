@@ -332,6 +332,7 @@ class TestCreationEtEnvoi:
         assert gardee[0] != brute.hexdigest()
         assert re.fullmatch(r"[0-9a-f]{64}", gardee[0])
 
+    @pytest.mark.serie("ouvre le coupe-circuit commun des mails")
     async def test_le_coupe_circuit_global_ouvert_jette_le_mail(
         self, app: FastAPI, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:

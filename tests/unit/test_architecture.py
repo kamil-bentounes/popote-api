@@ -22,7 +22,9 @@
 10. Les fonctions des migrations de Semaine et Frigo (0270 à 0289) ne lisent que l'horloge de Popote
    (`public.maintenant()`, `p_now`) : ni `now()`, ni `current_date`, ni une autre horloge.
 11. Les signalements de bug ne vont jamais au modèle (I-A8) : aucun fichier de `ia/` ne nomme `bug_report`.
-12. Le pool des points de contrôle (`Base.graphe()`, sans identité) n'est pris que par `ia/memoire.py` ;
+12. Le nom du foyer n'entre dans aucun mail : ni les modules qui les composent ni les gabarits d'Auth ne le
+   citent, et aucun message n'a de champ qui le porte (E-A4).
+13. Le pool des points de contrôle (`Base.graphe()`, sans identité) n'est pris que par `ia/memoire.py` ;
     l'élagage (`aprune`) ne part que de l'ouverture d'un tour qui suit un tour complet, jamais d'un
     `finally` ni d'un `except`.
 13. Les outils de l'assistant (`ia/outils/`) n'agissent que sous la session de la personne : ils ne nomment ni
@@ -47,6 +49,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/departs.py",
     # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
     "security/lectures.py",
+    # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
+    "security/classement_modele.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
@@ -103,6 +107,18 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",
+    # Un geste hors ligne prend l'heure de l'appui, qu'aucun rôle de personne ne peut donner : la fonction
+    # est réservée à `popote_api`, et la personne qu'on lui passe est celle de la session (S10b).
+    "api/kitchen.py",
+    # Les objectifs des membres ne vont qu'au calcul du dressage : leur lecture est réservée à `popote_api`
+    # (A22), dans une connexion courte ouverte pendant la transaction de la personne, qui ne l'attend pas.
+    "api/dressing.py",
+    # Ranger est réservé à `popote_api` (C7) : la personne vient de la session, les barquettes et les retraits
+    # du placard sont recalculés ici ; l'écriture, toute ou rien, a sa propre transaction et sa clé de rejeu.
+    "api/rangement.py",
+    # Arrêter la session débite le placard comme ranger (S12a2) : réservé à `popote_api`, la personne vient de
+    # la session, les recettes à débiter et leurs retraits sont recalculés ici et revérifiés sous verrou.
+    "api/kitchen_stop.py",
 }
 
 # Le pool des points de contrôle n'emprunte aucune identité : seule la mémoire de l'assistant le prend.
@@ -1198,3 +1214,73 @@ def test_aucun_fichier_de_l_ia_ne_nomme_les_signalements() -> None:
 )
 def test_le_controle_attrape_un_fichier_qui_nomme_les_signalements(source: str) -> None:
     assert nomment_les_signalements({"ia/x.py": source, "ia/y.py": "import json"}) == ["ia/x.py"]
+
+
+# ── 12. Le nom du foyer n'entre dans aucun mail (plan Foyer et réglages, E-A4) ──
+
+# E-A4 (arbitrage I6) : le nom du foyer n'entre dans aucun mail, ni objet ni corps. Un membre le choisit,
+# l'autre le reçoit : dans un mail, ce texte libre (un hameçon) parlerait au nom de Popote. Les mails de l'API
+# se composent dans ces modules, à partir des seuls champs des messages ; ceux d'Auth, dans les gabarits.
+MODULES_DES_MAILS = (
+    "infra/mails.py",
+    "infra/mails_textes.py",
+    "infra/mails_gabarit.py",
+    "infra/file_d_envoi.py",
+)
+GABARITS_D_AUTH = RACINE / "supabase" / "templates"
+CITE_LE_NOM_DU_FOYER = re.compile(
+    r"custom_name|household_name|household\.name|nom_du_foyer|nom_de_foyer", re.IGNORECASE
+)
+MOTS_DU_NOM_DU_FOYER = frozenset({"household", "foyer", "name", "nom"})
+# Les seules variables d'un gabarit d'Auth : `.Data` (les métadonnées du compte) porterait n'importe quoi.
+VARIABLES_DES_GABARITS = frozenset({".ConfirmationURL", ".Email", ".NewEmail", ".Token"})
+
+
+def champs_qui_nomment_le_foyer(source: str) -> list[str]:
+    """Les champs des messages (`Message…`) dont un mot dirait le foyer ou un nom (`prenom_…` est admis)."""
+    return [
+        champ.target.id
+        for classe in ast.walk(ast.parse(source))
+        if isinstance(classe, ast.ClassDef) and classe.name.startswith("Message")
+        for champ in classe.body
+        if isinstance(champ, ast.AnnAssign) and isinstance(champ.target, ast.Name)
+        if MOTS_DU_NOM_DU_FOYER & set(champ.target.id.lower().split("_"))
+    ]
+
+
+def variables_de_gabarit(gabarit: str) -> set[str]:
+    return {variable.split()[0] for variable in re.findall(r"\{\{-?\s*([^}]*?)\s*-?\}\}", gabarit)}
+
+
+def test_aucun_module_des_mails_ne_cite_le_nom_du_foyer() -> None:
+    sources = {module: (SRC / module).read_text() for module in MODULES_DES_MAILS}
+    assert {module: CITE_LE_NOM_DU_FOYER.findall(source) for module, source in sources.items()} == {
+        module: [] for module in MODULES_DES_MAILS
+    }
+    assert champs_qui_nomment_le_foyer(sources["infra/mails.py"]) == []
+
+
+def test_les_messages_ont_bien_des_champs_et_ceux_d_auth_des_gabarits() -> None:
+    # Sans eux, les deux contrôles passeraient à vide.
+    assert len(re.findall(r"^class Message", (SRC / "infra/mails.py").read_text(), re.M)) >= 6
+    assert len(list(GABARITS_D_AUTH.glob("*.html"))) == 6
+
+
+@pytest.mark.parametrize("gabarit", sorted(GABARITS_D_AUTH.glob("*.html")), ids=lambda chemin: chemin.name)
+def test_aucun_gabarit_d_auth_ne_cite_le_nom_du_foyer(gabarit: Path) -> None:
+    texte = gabarit.read_text()
+    assert CITE_LE_NOM_DU_FOYER.findall(texte) == []
+    assert variables_de_gabarit(texte) <= VARIABLES_DES_GABARITS
+
+
+def test_le_controle_attrape_un_nom_du_foyer_dans_un_mail() -> None:
+    assert CITE_LE_NOM_DU_FOYER.findall("f'Bienvenue chez {ligne[\"custom_name\"]}'") == ["custom_name"]
+    assert champs_qui_nomment_le_foyer("class MessageInvitation:\n    nom_du_foyer: str\n    lien: str") == [
+        "nom_du_foyer"
+    ]
+    assert champs_qui_nomment_le_foyer("class MessageRetrait:\n    household: str") == ["household"]
+    assert champs_qui_nomment_le_foyer("class MessageRetrait:\n    prenom_reste: str") == []
+    assert variables_de_gabarit("<p>{{ .Data.household_name }} {{- .Token -}}</p>") == {
+        ".Data.household_name",
+        ".Token",
+    }

@@ -6,6 +6,9 @@ fiche a donnée, tout ou rien : `public.jette_des_parts` (0283), `public.sort_de
 état d'avant, dans les 30 s à l'heure de la base. Chaque fonction prend ses verrous dans l'ordre de 0272 :
 deux téléphones du même foyer ne prennent jamais deux fois la même part et ne se bloquent jamais.
 
+« Et ta part de lasagnes ? » (`public.repond_a_une_part`, 0288, D20) dit plus tard le devenir d'une part
+prévue qu'on n'a pas mangée et qui attend sa réponse ; n'importe quel membre du foyer répond.
+
 « Corriger » (`public.corrige_des_parts`, 0285) et « Retirer » (`public.retire_des_parts`, 0285) réparent une
 saisie : ni identifiant de geste ni « Annuler » ; un envoi répété se rejoue par `Idempotency-Key`. Un retrait
 efface la part, qui n'est jamais comptée comme jetée.
@@ -33,6 +36,8 @@ from popote_api.schemas.plats import (
     GestureCancelled,
     GestureReleasingMeals,
     IneligiblePortion,
+    PortionFateAnswer,
+    PortionFateDone,
     PortionGesture,
     ProblemeDuGeste,
     Removal,
@@ -50,6 +55,7 @@ WRITE_FREEZE: Final[LiteralString] = "select public.congele_des_parts(%s, %s, %s
 WRITE_CANCEL: Final[LiteralString] = "select public.annule_un_geste(%s) as result"
 WRITE_CORRECTION: Final[LiteralString] = "select public.corrige_des_parts(%s, %s, %s) as result"
 WRITE_REMOVAL: Final[LiteralString] = "select public.retire_des_parts(%s, %s, %s) as result"
+WRITE_FATE: Final[LiteralString] = "select public.repond_a_une_part(%s, %s, %s, %s) as result"
 # Le statut rendu par la base : le statut HTTP, le texte. Le code est le statut.
 REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "aucun_foyer": (403, AUCUN_FOYER),
@@ -62,6 +68,12 @@ REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "annulation_trop_tard": (409, "Il est trop tard pour annuler."),
     "cible_impossible": (422, "Ce jour est dans le futur."),
     "correction_non_prudente": (422, "Cette correction éloignerait la date à manger."),
+}
+FATE_REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
+    **REFUSALS,
+    "introuvable": (404, "Cette part n'existe pas."),
+    "parts_changees": (409, "Cette part a changé. Voici la fiche à jour."),
+    "part_non_eligible": (409, "Ce devenir ne s'applique pas à cette part."),
 }
 GESTURE_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
     409: {
@@ -228,15 +240,48 @@ async def remove_portions(dish_id: UUID, body: Removal, member: PersonneDuFoyer)
     return RemovalDone.model_validate(await _with_week(member, result))
 
 
+@router.post(
+    "/parts/{portion_id}/fates",
+    operation_id="answer_portion_fate",
+    summary="Dire le devenir d'une part prévue qu'on n'a pas mangée",
+    description=(
+        "« Et ta part de lasagnes ? » : la part prévue d'un repas noté autrement attend sa réponse ; un "
+        "membre du foyer la donne, à la version lue de la part. « Au frigo » la laisse libre, sa date "
+        "inchangée, et offre le prochain repas vide de la personne (`offer`) ; « Au congélateur » la "
+        "congèle ; « À la poubelle » la jette. Le même `id` renvoyé ne refait rien (`200`, `already_done`). "
+        "La réponse porte la semaine relue (`week_patch`). Les `409` portent la fiche relue (`dish`) : "
+        "`parts_changees` (la part a changé, ou n'attend plus de réponse), `part_non_eligible` (`parts` dit "
+        "pourquoi : `taken_out`, `not_freezable`, `freeze_too_late`...). Une part d'un autre foyer : `404`."
+    ),
+    status_code=201,
+    response_model=PortionFateDone,
+    responses={
+        201: {"description": "Le devenir est dit."},
+        200: {"model": PortionFateDone, "description": "Déjà fait : rien n'a changé."},
+        **GESTURE_RESPONSES,
+    },
+)
+async def answer_portion_fate(
+    portion_id: UUID, body: PortionFateAnswer, response: Response, member: PersonneDuFoyer
+) -> PortionFateDone:
+    params = (body.id, portion_id, body.version, body.fate)
+    result = await _gesture(member, WRITE_FATE, params, response, FATE_REFUSALS)
+    return PortionFateDone.model_validate(result)
+
+
 def _portions(body: ChosenPortions) -> Jsonb:
     return Jsonb([part.model_dump(mode="json") for part in body.parts])
 
 
 async def _gesture(
-    member: MembreDuFoyer, query: LiteralString, params: tuple[object, ...], response: Response
+    member: MembreDuFoyer,
+    query: LiteralString,
+    params: tuple[object, ...],
+    response: Response,
+    refusals: Mapping[str, tuple[int, str]] = REFUSALS,
 ) -> dict[str, Any]:
     """Appelle le geste ; rend son résultat avec la semaine relue après lui, ou lève son refus."""
-    result = await _call(member, query, params)
+    result = await _call(member, query, params, refusals)
     if result["outcome"] == "already_done":
         response.status_code = 200
     return await _with_week(member, result)
@@ -251,23 +296,28 @@ async def _with_week(member: MembreDuFoyer, result: dict[str, Any]) -> dict[str,
     return result | {"week_patch": week_patch_of(week_of(row["week"]))}
 
 
-async def _call(member: MembreDuFoyer, query: LiteralString, params: tuple[object, ...]) -> dict[str, Any]:
+async def _call(
+    member: MembreDuFoyer,
+    query: LiteralString,
+    params: tuple[object, ...],
+    refusals: Mapping[str, tuple[int, str]] = REFUSALS,
+) -> dict[str, Any]:
     cursor = member.personne.curseur
     await cursor.execute(query, params)
     row = await cursor.fetchone()
     assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
     result: dict[str, Any] = row["result"]
     if result["status"] != "ok":
-        raise _refusal(result)
+        raise _refusal(result, refusals)
     return result
 
 
-def _refusal(result: Mapping[str, Any]) -> Probleme:
+def _refusal(result: Mapping[str, Any], refusals: Mapping[str, tuple[int, str]]) -> Probleme:
     status = result["status"]
-    if status not in REFUSALS:
+    if status not in refusals:
         msg = f"Statut inattendu de la base : {status}."
         raise RuntimeError(msg)
-    http, detail = REFUSALS[status]
+    http, detail = refusals[status]
     extensions: dict[str, Any] = {}
     if "dish" in result:
         dish = result["dish"]

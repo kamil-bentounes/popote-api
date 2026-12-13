@@ -8,7 +8,7 @@ route refuse d'abord, pour qu'un corps hors contrat soit un `422` lisible.
 """
 
 from datetime import date, datetime
-from typing import Final, Literal, Self
+from typing import Annotated, Final, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -21,6 +21,13 @@ from popote_api.schemas.semaine import WeekPatch
 
 PORTIONS_MAX: Final = 50
 DISH_REREAD: Final = "La fiche relue ; nulle si le plat n'a plus aucune part vivante."
+
+# « Et ta part de lasagnes ? » (D20) : le devenir d'une part prévue qu'on ne mange pas.
+PortionFate = Literal["fridge", "freezer", "trash"]
+FATE_DESCRIPTION: Final = (
+    "Le devenir de la part prévue qu'on ne mange pas : « Au frigo » (`fridge`, libre, avec une offre de "
+    "repas vide), « Au congélateur » (`freezer`), « À la poubelle » (`trash`)."
+)
 
 
 class ChosenPortion(Entree):
@@ -88,13 +95,31 @@ class ReleasedMeal(Sortie):
 
 
 class MealOffer(Sortie):
-    """« Sortie ! Je la mets à demain soir ? » : un repas vide de demain pour une part sortie sans repas."""
+    """Un repas vide où poser une part libre : « Sortie ! Je la mets à demain soir ? », « Au frigo » (D20)."""
 
     portion_id: UUID
     day: date
     meal: Repas
-    person_id: UUID = Field(description="Celui qui a sorti la part : c'est son repas.")
+    person_id: UUID = Field(
+        description="C'est son repas : qui a sorti la part, ou dont le repas prévu la portait."
+    )
     slot_version: int = Field(ge=0, description="À rendre telle quelle pour y poser la part.")
+
+
+class PortionFateAnswer(Entree):
+    id: UUID = Field(description="Créé par le client : le même `id` renvoyé ne refait rien.")
+    # `p_version` est un `integer` de la base : au-delà, l'appel ne trouverait plus la fonction.
+    version: Annotated[int, Field(ge=1, le=2**31 - 1)] = Field(description="Celle de la part lue.")
+    fate: PortionFate = Field(description=FATE_DESCRIPTION)
+
+
+class PortionFateDone(Sortie):
+    outcome: Literal["done", "already_done"] = Field(description="`already_done` : le même `id` renvoyé.")
+    offer: MealOffer | None = Field(
+        description="Pour `fridge` : le prochain repas vide de la personne avant la date de la part, s'il y "
+        "en a un ; nulle sinon, et pour `already_done`."
+    )
+    week_patch: WeekPatch = Field(description="La semaine relue après la réponse.")
 
 
 class GestureDone(Sortie):

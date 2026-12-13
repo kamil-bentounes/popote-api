@@ -164,6 +164,7 @@ async def test_sans_adresse_interne_service_leve_une_erreur_typee(pools: tuple[P
             pass
 
 
+@pytest.mark.serie("mesure une durée")
 async def test_un_pool_epuise_leve_pooltimeout_sans_attendre_longtemps() -> None:
     api = cree_pool(DSN_API, 1, attente_s=0.3)
     await api.open(wait=False)
@@ -225,6 +226,7 @@ async def test_le_contexte_service_coupe_la_requete_avant_le_delai_de_l_api(base
         assert await curseur.fetchone() == {"borne": True, "avant_l_api": True}
 
 
+@pytest.mark.serie("mesure une durée")
 async def test_le_delai_de_la_base_coupe_une_requete_longue_en_sqlstate_57014(
     base: Base, pools: tuple[Pool, Pool]
 ) -> None:

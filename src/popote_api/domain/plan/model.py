@@ -7,6 +7,8 @@ texte. Deux sortes de contraintes d'ordre relient ses étapes :
   cuisson mise en route par le geste d'avant) a un écart nul ; une étape enchaînée ou un geste de
   sortie, l'écart permis par la session.
 Une étape a au plus un lien entrant : les liens forment des arbres, que le générateur pose d'un bloc.
+Une épingle tient une étape en cours quand le plan est recalculé : elle commence à l'instant 0, avec son
+cuisinier, et ne fusionne pas.
 """
 
 from collections import defaultdict
@@ -52,6 +54,12 @@ class Dependency:
 
 
 @dataclass(frozen=True, slots=True)
+class Pin:
+    step: str
+    cook: int | None  # nul pour une étape « sans toi »
+
+
+@dataclass(frozen=True, slots=True)
 class Instance:
     steps: tuple[Step, ...]
     links: tuple[Link, ...]
@@ -59,6 +67,7 @@ class Instance:
     cooks: tuple[int, ...]  # les rangs des cuisiniers présents
     appliances: dict[str, int] = field(hash=False)  # appareil allumé -> places
     chain_gap: int
+    pins: tuple[Pin, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -10,7 +10,7 @@ import pytest
 from _connexions import DSN_ADMIN, connecte
 from psycopg import errors, sql
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("modifie la table security_event elle-même")]
 
 MIGRATIONS = Path(__file__).parents[2] / "supabase" / "migrations"
 BLOC_DU_JOURNAL = re.compile(r"do \$migration\$.*?security_event_kind_check.*?end \$migration\$;", re.DOTALL)

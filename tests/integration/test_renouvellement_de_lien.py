@@ -28,7 +28,10 @@ from test_demande_de_code import entetes_stables
 from popote_api.infra.db import Base
 from popote_api.infra.file_d_envoi import PRISE_PAR_DEFAUT, vide_la_file
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("une passe de la file prend les mails de tous les tests"),
+]
 
 ROUTE = "/api/v1/invitations/renewal-requests"
 MESSAGE = "Si ce lien existe, la personne qui t'a invité le sait."

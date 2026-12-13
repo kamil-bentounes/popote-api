@@ -1,9 +1,9 @@
 """Les modèles de `GET /me/today` : l'écran « Aujourd'hui » (spec #57, plan API « Aujourd'hui », P1).
 
-Aucun texte rédigé : des codes, des nombres, des jours, et seulement trois sortes de chaînes libres (le nom
-d'un plat, le prénom de la personne et, s'il a mangé le même plat, celui de l'autre membre). Le front compose
-les phrases. Un monde dont les champs changent selon son état est une union discriminée par `state` ; les
-autres gardent un seul modèle et une énumération d'états.
+Aucun texte rédigé : des codes, des nombres, des jours, et seulement quatre sortes de chaînes libres (le nom
+d'un plat, le libellé d'un repas prévu hors plat comme « Resto », le prénom de la personne et, s'il a mangé le
+même plat, celui de l'autre membre). Le front compose les phrases. Un monde dont les champs changent selon son
+état est une union discriminée par `state` ; les autres gardent un seul modèle et une énumération d'états.
 """
 
 from datetime import date, datetime
@@ -16,12 +16,13 @@ from popote_api.domain.moment import Repas, Salutation
 from popote_api.schemas.base import Sortie
 from popote_api.schemas.budget_etat import Tuile
 
+Freezable = Literal["yes", "check", "no"]
+FREEZABLE = "`check` : la recette ne dit pas si elle se congèle, à vérifier."
+
 
 class Person(Sortie):
     first_name: str
-    color_slot: int = Field(
-        ge=1, description="Le rang d'ancienneté dans le foyer : 1 pour le premier membre."
-    )
+    color_slot: int = Field(ge=1, le=6, description="La couleur choisie, unique entre les membres du foyer.")
 
 
 class Streak(Sortie):
@@ -41,7 +42,7 @@ class LastEntry(Sortie):
 
     id: UUID
     version: int = Field(ge=1)
-    kind: Literal["meal", "addition"]
+    kind: Literal["meal", "addition", "nothing"]
     estimated: bool
 
 
@@ -50,10 +51,12 @@ class OtherMember(Sortie):
 
 
 class MealRow(Sortie):
-    state: Literal["planned", "eaten", "other_noted", "nothing_planned"] = Field(
-        description="Lu sur la case de la personne, jamais sur une saisie."
+    state: Literal["planned", "eaten", "other_noted", "nothing_planned", "away", "other_planned"] = Field(
+        description="Lu sur la case de la personne, jamais sur une saisie. `away` : « pas là » ; "
+        "`other_planned` : autre chose de prévu, comme « Resto »."
     )
-    dish: Dish | None = Field(description="Nul pour `nothing_planned`.")
+    dish: Dish | None = Field(description="Nul pour `nothing_planned`, `away` et `other_planned`.")
+    label: str | None = Field(description="Le libellé de `other_planned` (« Resto ») ; nul sinon.")
     last_entry: LastEntry | None = Field(description="Nul si rien n'a été noté par l'API pour ce repas.")
     other_ate_planned: OtherMember | None = Field(
         description="L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu ; nul sinon."
@@ -71,32 +74,60 @@ class Journey(Sortie):
     protein: Gauge = Field(description="En grammes.")
 
 
-class DiscardThawed(Sortie):
-    kind: Literal["discard_thawed"]
-    dish_short_name: str
-    portion_ids: list[UUID] = Field(min_length=1, max_length=50)
-    thawed_on: date
-
-
 class MealMoment(Sortie):
     day: date
     meal: Repas
 
 
-class TakeOut(Sortie):
-    kind: Literal["take_out"]
+class ChoreBase(Sortie):
+    dish_id: UUID
     dish_short_name: str
     portion_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class AskEaten(ChoreBase):
+    kind: Literal["ask_eaten"]
+    meal: MealMoment = Field(description="Le repas passé, pas noté, auquel la part à jeter est encore liée.")
+    person_id: UUID
+    slot_version: int = Field(ge=1)
+
+
+class DiscardChore(ChoreBase):
+    kind: Literal["discard"]
+    origin: Literal["fridge", "freezer", "taken_out"]
+    due_on: date = Field(description="Le jour où la plus ancienne a cessé d'être bonne.")
+    taken_out_on: date | None = Field(description="Pour des parts sorties : le jour de leur sortie.")
+
+
+class TakeOutChore(ChoreBase):
+    kind: Literal["take_out"]
     for_: MealMoment = Field(alias="for", description="Le repas pour lequel sortir ces parts.")
 
 
-Chore = Annotated[DiscardThawed | TakeOut, Field(discriminator="kind")]
+class AskFate(ChoreBase):
+    kind: Literal["ask_fate"]
+    portion_version: int = Field(ge=1)
+    meal: MealMoment = Field(description="Le repas qui ne l'a pas mangée.")
+    person_id: UUID
+    noted: Literal["eaten_other", "nothing_eaten"] | None = Field(
+        description="Ce qui a été noté à ce repas ; nul si rien n'y est noté."
+    )
+    freeze: Freezable = Field(description=FREEZABLE)
+    freeze_refusal: (
+        Literal["to_discard", "already_frozen", "taken_out", "not_freezable", "freeze_too_late"] | None
+    ) = Field(description="Pourquoi « Au congélateur » est éteint ; nul s'il ne l'est pas.")
+
+
+Chore = Annotated[AskEaten | DiscardChore | TakeOutChore | AskFate, Field(discriminator="kind")]
 
 
 class NextMeal(Sortie):
     day: date
     meal: Repas
-    short_name: str
+    kind: Literal["portion", "other", "away"] = Field(
+        description="Une part, autre chose de prévu (« Resto ») ou « pas là »."
+    )
+    short_name: str | None = Field(description="Le nom court du plat ou le libellé ; nul pour `away`.")
 
 
 class WeekUpcoming(Sortie):

@@ -257,6 +257,7 @@ class TestFailures:
 
 
 class TestComputationProcess:
+    @pytest.mark.serie("mesure une durée")
     async def test_the_event_loop_keeps_answering_during_a_computation(
         self, fabrique: Fabrique, worker: PlanWorker
     ) -> None:
