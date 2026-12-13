@@ -215,6 +215,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
         "Tu ne réponds pas à ta propre proposition : tu peux la retirer.",
     ),
     "seul_l_auteur_retire": (403, "seul_l_auteur_retire", "Seul l'auteur retire sa proposition."),
+    "point_valide": (409, "point_valide", "Le point de ce mois est validé : sa décision ne change plus."),
     "genre_non_pris_en_charge": (
         409,
         "proposition_non_prise_en_charge",
@@ -256,7 +257,7 @@ REFUS: Final[Mapping[str, tuple[int, str, str]]] = {
 }
 # Ce que les routes ne peuvent pas provoquer : un statut de plus serait une faute de programmation.
 IMPOSSIBLES: Final = frozenset(
-    {"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant", "reponse_invalide"}
+    {"sans_plan", "id_invalide", "champ_inconnu", "bloc_manquant", "reponse_invalide", "choix_invalide"}
 )
 
 
