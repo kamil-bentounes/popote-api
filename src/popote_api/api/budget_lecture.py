@@ -2,30 +2,26 @@
 
 La route enchaîne quatre temps et n'en tient aucun à la fois : (1) la base réserve la lecture sous le
 verrou du foyer et refuse selon la pause, le quota et le blocage ; (2) la base rend la session et les
-`uid` chiffrés, la route les déchiffre ; (3) la banque est appelée HORS de toute transaction ; (4) la
-base range tout ou rien. La route ne décide d'aucune règle de quota : elle lit des statuts.
+`uid` chiffrés, que `infra.banque_lecture` déchiffre ; (3) la banque est appelée HORS de toute
+transaction ; (4) la base range tout ou rien. La route ne décide d'aucune règle de quota : elle lit des
+statuts.
 """
 
 import asyncio
-import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any, Final, LiteralString
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.banque import EnTetesPsu
-from popote_api.infra.banque_lecture import CompteALire, Demande, en_tetes_fournissables, lit
-from popote_api.infra.secrets_banque import Coffre, SecretIllisible
+from popote_api.infra.banque_lecture import en_tetes_fournissables, lit_la_reservation
 from popote_api.relais import ip_de
 from popote_api.schemas.budget_lecture import LectureDemandee, LectureRendue
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDeLaSession
-
-journal = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/budget", tags=["budget"], route_class=RouteIdempotente)
 
@@ -41,7 +37,6 @@ LIT_LA_LECTURE: Final[LiteralString] = (
 LIT_LES_EN_TETES: Final[LiteralString] = (
     "select required_psu_headers from public.budget_bank_connection where id = %s"
 )
-PARIS = ZoneInfo("Europe/Paris")
 
 REFUS: Final[dict[str, tuple[int, str, str]]] = {
     "aucun_foyer": (403, "aucun_foyer", "Vous n'avez pas de foyer."),
@@ -84,47 +79,12 @@ def _en_tetes_de_la_personne(request: Request) -> EnTetesPsu | None:
     )
 
 
-def _comptes_a_lire(
-    lignes: list[dict[str, Any]], ordre: list[str], coffre: Coffre
-) -> tuple[str | None, list[CompteALire]]:
-    """La session et les comptes déchiffrés, dans l'ordre de la rotation ; un illisible n'est jamais lu."""
-    if not lignes:
-        return None, []
-    connexion = lignes[0]["connection_id"]
-    try:
-        session = coffre.dechiffre(
-            bytes(lignes[0]["session_enc"]), f"budget_bank_secret|session|{connexion}".encode()
-        ).decode()
-    except (SecretIllisible, UnicodeDecodeError):
-        journal.warning("Session de la banque illisible pour une connexion.")
-        return None, []
-    par_id = {str(ligne["account_id"]): ligne for ligne in lignes}
-    comptes: list[CompteALire] = []
-    for identifiant in ordre:
-        ligne = par_id.get(identifiant)
-        if ligne is None or ligne["uid_enc"] is None:
-            continue
-        try:
-            uid = coffre.dechiffre(
-                bytes(ligne["uid_enc"]), f"budget_bank_account|uid|{identifiant}".encode()
-            ).decode()
-        except (SecretIllisible, UnicodeDecodeError):
-            journal.warning("Identifiant de compte illisible : le compte n'est pas lu.")
-            continue
-        comptes.append(CompteALire(identifiant, uid, ligne["identity_hex"], ligne["account_use"] == "joint"))
-    return session, comptes
-
-
 async def _range(base: Any, parametres: tuple[Any, ...]) -> dict[str, Any] | None:
     """Le rangement va au bout même si la requête est annulée : sinon la lecture resterait `running`."""
     async with base.connexion() as curseur:
         await curseur.execute(RANGE, parametres)
         ligne: dict[str, Any] | None = await curseur.fetchone()
         return ligne
-
-
-def _jour(instant: datetime) -> date:
-    return instant.astimezone(PARIS).date()
 
 
 def _rendue(ligne: dict[str, Any]) -> LectureRendue:
@@ -197,33 +157,18 @@ async def lance_une_lecture(
     async with base.connexion() as curseur:
         await curseur.execute(LIT_LE_SECRET, (personne.id, corps.id))
         lignes = await curseur.fetchall()
-    session, comptes = _comptes_a_lire(lignes, [c["id"] for c in reservation["accounts"]], dispositif.coffre)
     maintenant: datetime = request.app.state.horloge().astimezone(UTC)
-    if session is None or not comptes:
-        resultat_issue, comptes_lus, requetes, chargements, pages, avec_psu = "failed", [], 0, 0, 0, False
-        pending = 0
-    else:
-        psu = en_tetes_fournissables(tuple(reservation["required_psu_headers"]), psu_possible)
-        # Sans la personne, la banque compte chaque requête : une page et un solde par compte, pas davantage.
-        requetes_max = None if psu is not None else len(comptes) + sum(c.joint for c in comptes)
-        derniere = lignes[0]["last_complete_read_at"]
-        lue = await lit(
-            dispositif.banque,
-            Demande(
-                session=session,
-                comptes=tuple(comptes),
-                psu=psu,
-                jour=_jour(maintenant),
-                derniere_lecture_complete=None if derniere is None else _jour(derniere),
-                cle_de_dedoublonnage=dispositif.cle_de_dedoublonnage,
-                requetes_max=requetes_max,
-            ),
-        )
-        resultat_issue, comptes_lus, requetes = lue.issue, lue.comptes, lue.requetes
-        chargements, pages, avec_psu = lue.chargements, lue.pages, lue.avec_psu
-        if resultat_issue == "ok" and len(comptes) < len(reservation["accounts"]):
-            resultat_issue = "partial"  # un compte écarté ne doit pas avancer le jour d'où l'on relit
-        pending = sum(compte["pending_count"] for compte in comptes_lus)
+    lue = await lit_la_reservation(
+        dispositif.banque,
+        dispositif.coffre,
+        dispositif.cle_de_dedoublonnage,
+        lignes,
+        [c["id"] for c in reservation["accounts"]],
+        en_tetes_fournissables(tuple(reservation["required_psu_headers"]), psu_possible),
+        maintenant,
+    )
+    resultat_issue = lue.issue
+    pending = sum(compte["pending_count"] for compte in lue.comptes)
 
     ligne = await asyncio.shield(
         _range(
@@ -231,13 +176,13 @@ async def lance_une_lecture(
             (
                 personne.id,
                 corps.id,
-                Jsonb(comptes_lus),
-                requetes,
-                chargements,
-                pages,
+                Jsonb(lue.comptes),
+                lue.requetes,
+                lue.chargements,
+                lue.pages,
                 resultat_issue,
                 maintenant,
-                avec_psu,
+                lue.avec_psu,
             ),
         )
     )
@@ -256,8 +201,8 @@ async def lance_une_lecture(
         finished_at=maintenant,
         new_operations=len(rangement["new_operation_ids"]),
         pending=pending,
-        pages=pages,
-        with_person=avec_psu,
+        pages=lue.pages,
+        with_person=lue.avec_psu,
     )
 
 
