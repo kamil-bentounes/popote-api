@@ -393,7 +393,7 @@ async def test_lea_completes_the_rice_the_menu_asked_more_of_after_she_took_it(
     rice = shop.food("Riz", None)
     shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
     url = _taken_url(f"food:{rice}")
-    await application.put(url, json=RICE_300, headers=lea.headers | WRITE | {"If-Match": '"v0"'})
+    await application.put(url, json=RICE_300, headers=lea.headers | _once() | {"If-Match": '"v0"'})
     shop.menu(sam.household, "Riz cantonais", {rice: (200, "g")})
     _, partly = _lines((await application.get(URL, headers=sam.headers)).json())[f"food:{rice}"]
     assert (partly["state"], partly["to_buy"], partly["version"]) == (
@@ -403,7 +403,7 @@ async def test_lea_completes_the_rice_the_menu_asked_more_of_after_she_took_it(
     )
 
     response = await application.put(
-        url, json={"taken": partly["to_buy"]}, headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+        url, json={"taken": partly["to_buy"]}, headers=sam.headers | _once() | {"If-Match": '"v1"'}
     )
 
     assert response.status_code == 200, response.text
@@ -428,7 +428,7 @@ async def test_sam_checks_the_sopalin_he_added_without_saying_how_much(
     response = await application.put(
         _taken_url("label:essuie-tout"),
         json={"taken": []},
-        headers=sam.headers | WRITE | {"If-Match": '"v1"'},
+        headers=sam.headers | _once() | {"If-Match": '"v1"'},
     )
 
     assert response.status_code == 200, response.text
@@ -445,7 +445,7 @@ async def test_taking_nothing_of_a_line_that_says_how_much_answers_409_with_the_
     shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
 
     response = await application.put(
-        _taken_url(f"food:{rice}"), json={"taken": []}, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+        _taken_url(f"food:{rice}"), json={"taken": []}, headers=sam.headers | _once() | {"If-Match": '"v0"'}
     )
 
     assert response.status_code == 409, response.text
