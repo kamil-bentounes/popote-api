@@ -17,6 +17,7 @@ from popote_api.schemas.budget_etat import PersonneNommee
 from popote_api.schemas.budget_lecture import IssueDeLecture
 
 Usage = Literal["joint", "personal"]
+EtatDuConsentement = Literal["choosing_account", "reading", "connected", "unreachable", "expired"]
 # Le `state` fait 80 caractères (`<uuid>.<secret en base64url>`) ; les bornes laissent de la marge sans
 # laisser passer un corps démesuré.
 # La borne de `budget_choisit_les_comptes`.
@@ -136,7 +137,7 @@ class ConnexionBancaire(Sortie):
     account_use: Usage
     owner: PersonneNommee = Field(description="Qui a donné l'accès à sa banque.")
     can_manage: bool = Field(description="Vrai pour le donneur seul : il choisit, renouvelle, débranche.")
-    state: Literal["choosing_account", "reading", "connected", "unreachable", "expired"] = Field(
+    state: EtatDuConsentement = Field(
         description="`choosing_account` : les comptes attendent leur choix ; `expired` : à renouveler."
     )
     valid_until: datetime | None = Field(description="La fin de l'accord donné à la banque.")

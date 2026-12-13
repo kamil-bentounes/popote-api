@@ -13,7 +13,7 @@ from uuid import UUID
 
 import pytest
 
-from popote_api.domain.dosage import LigneHabitude, dose
+from popote_api.domain.dosage import ENERGIE_MAX, LigneHabitude, dose
 
 VECTEURS = json.loads((Path(__file__).parent / "vecteurs_dosage.json").read_text())["vecteurs"]
 
@@ -102,6 +102,19 @@ def test_une_habitude_a_de_une_a_six_lignes(nombre: int) -> None:
         dose([GRANOLA] * nombre, 280)
 
 
+@pytest.mark.parametrize(("kcal_100g", "accepte"), [("200", True), ("200.02", False)])
+def test_une_habitude_de_plus_de_10_000_kcal_est_hors_du_domaine(kcal_100g: str, accepte: bool) -> None:
+    # Deux plats de 2,5 kg : 10 000 kcal, puis 10 001 ; au-delà, le calcul n'a plus de durée bornée.
+    gratin = replace(
+        FROMAGE_BLANC, usual_quantity=Decimal(2), unit_g=Decimal(2500), kcal_100g=Decimal(kcal_100g)
+    )
+    if accepte:
+        assert dose([gratin], 4999).mode == "minimum"
+    else:
+        with pytest.raises(ValueError, match="10 000 kcal"):
+            dose([gratin], 4999)
+
+
 def _energie(lignes: list[LigneHabitude], pas: tuple[int, ...]) -> int:
     return sum(ligne.valeurs(k)[0] for ligne, k in zip(lignes, pas, strict=True))
 
@@ -143,10 +156,20 @@ def _ligne_au_hasard(tirage: random.Random, numero: int, pas_max: int) -> LigneH
     )
 
 
+def _habitude_au_hasard(tirage: random.Random, pas_max: int, lignes_max: int) -> list[LigneHabitude]:
+    """Une habitude que l'enregistrement accepterait : tirée de nouveau tant qu'elle passe 10 000 kcal."""
+    while True:
+        lignes = [
+            _ligne_au_hasard(tirage, numero, pas_max) for numero in range(tirage.randint(1, lignes_max))
+        ]
+        if _energie(lignes, tuple(ligne.usual_steps for ligne in lignes)) <= ENERGIE_MAX:
+            return lignes
+
+
 def test_la_solution_est_celle_de_la_regle_ecrite_sur_des_tirages() -> None:
     tirage = random.Random(20261113)
     for _ in range(300):
-        lignes = [_ligne_au_hasard(tirage, numero, pas_max=6) for numero in range(tirage.randint(1, 3))]
+        lignes = _habitude_au_hasard(tirage, pas_max=6, lignes_max=3)
         minimum = _energie(lignes, (1,) * len(lignes))
         habituel = _energie(lignes, tuple(ligne.usual_steps for ligne in lignes))
         if habituel <= minimum:
@@ -162,7 +185,7 @@ def test_la_solution_est_celle_de_la_regle_ecrite_sur_des_tirages() -> None:
 def test_proprietes_sur_des_tirages() -> None:
     tirage = random.Random(13112026)
     for _ in range(200):
-        lignes = [_ligne_au_hasard(tirage, numero, pas_max=40) for numero in range(tirage.randint(1, 6))]
+        lignes = _habitude_au_hasard(tirage, pas_max=40, lignes_max=6)
         reste = tirage.randint(-500, 3000)
         dosage = dose(lignes, reste)
         pas = [int(item.quantity / item.line.step) for item in dosage.items]
