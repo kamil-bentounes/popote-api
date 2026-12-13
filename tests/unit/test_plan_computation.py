@@ -61,6 +61,7 @@ def read_step(recipe_step: RecipeStep) -> dict[str, Any]:
         "food": recipe_step.food,
         "gesture": recipe_step.gesture,
         "cut": recipe_step.cut,
+        "household_minutes": None,
     }
 
 
@@ -132,6 +133,11 @@ def test_the_plan_is_the_search_on_the_menu_the_session_retained() -> None:
               "places_plus_one": found.places_plus_one, "gain_minutes": found.gain_minutes}
     )  # fmt: skip
     steps = {s.id: s for s in result.plan.instance.steps}
+    links = {
+        link.after: {"before": link.before, "kind": link.kind.value, "max_gap": link.max_gap}
+        for link in result.plan.instance.links
+    }
+    assert links
     assert posed["steps"] == [
         {
             "id": placement.step,
@@ -146,6 +152,8 @@ def test_the_plan_is_the_search_on_the_menu_the_session_retained() -> None:
             "cook": placement.cook,
             "start": placement.start,
             "duration": placement.end - placement.start,
+            "places": steps[placement.step].places,
+            "link": links.get(placement.step),
             "depends_on": sorted(
                 {before for before, after in precedences(result.plan.instance) if after == placement.step}
             ),
@@ -185,6 +193,19 @@ def test_a_decimal_duration_keeps_its_half_minute() -> None:
     inputs = inputs_of([(Recipe("salad", 2, (step(1, HANDS, 1),)), 6)], cooks=(1,))
     inputs["menu"][0]["recipe"]["steps"][0]["minutes"] = 7.5
     assert compute(inputs)["steps"][0]["duration"] == 23
+
+
+def test_a_household_duration_replaces_the_written_one_at_the_session_servings() -> None:
+    """Le curry écrit pour 4, cuisiné pour 8 : l'émincé appris en 5 min dure 10 min ; l'autre étape garde la
+    sienne, et la version change avec la durée."""
+    written = inputs_of([(curry(), 8)])
+    inputs = inputs_of([(curry(), 8)])
+    inputs["menu"][0]["recipe"]["steps"][0]["household_minutes"] = 5
+
+    durations = {step["id"]: step["duration"] for step in compute(inputs)["steps"]}
+
+    assert (durations["curry:1"], durations["curry:2"]) == (10, 20)
+    assert plan_version(inputs) != plan_version(written)
 
 
 def test_a_menu_without_a_plan_says_why() -> None:
@@ -387,7 +408,7 @@ def test_a_computation_past_its_time_stops_as_too_long() -> None:
     handler = signal.getsignal(signal.SIGALRM)
 
     with pytest.raises(JobFailure) as failure:
-        compute_within(inputs_of(heavy, cooks=(1, 2, 3)), 0.05)
+        compute_within(compute, inputs_of(heavy, cooks=(1, 2, 3)), 0.05)
 
     assert failure.value.code is ErrorCode.TOO_LONG
     assert signal.getsignal(signal.SIGALRM) is handler
@@ -396,7 +417,7 @@ def test_a_computation_past_its_time_stops_as_too_long() -> None:
 
 def test_a_computation_in_time_leaves_no_timer_behind() -> None:
     handler = signal.getsignal(signal.SIGALRM)
-    assert compute_within(inputs_of([(curry(), 4)]), 60) == compute(inputs_of([(curry(), 4)]))
+    assert compute_within(compute, inputs_of([(curry(), 4)]), 60) == compute(inputs_of([(curry(), 4)]))
     assert signal.getsignal(signal.SIGALRM) is handler
     assert signal.getitimer(signal.ITIMER_REAL) == (0.0, 0.0)
 

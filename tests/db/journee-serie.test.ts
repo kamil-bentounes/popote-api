@@ -227,11 +227,15 @@ describe('la série : les jours d’affilée où la personne a mangé au moins u
     expect(await serie(await personneAvec([0, 1, 2, 4, 5]), AUJOURDHUI)).toEqual([{ days: 3, counts_today: true }])
   })
 
-  it('ne compte ni une case sautée ni une case prévue', async () => {
+  it('compte un repas noté « rien », jamais une case prévue (A-9)', async () => {
     const personne = await personneAvec([0, 2, 3])
     await poseLesJours(personne, [1], 'saute')
     await poseLesJours(personne, [1], 'prevu', 'diner')
-    expect(await serie(personne, AUJOURDHUI)).toEqual([{ days: 1, counts_today: true }])
+    expect(await serie(personne, AUJOURDHUI)).toEqual([{ days: 4, counts_today: true }])
+
+    const rienAujourdhui = await personneAvec([1])
+    await poseLesJours(rienAujourdhui, [0], 'saute')
+    expect(await serie(rienAujourdhui, AUJOURDHUI)).toEqual([{ days: 2, counts_today: true }])
 
     const prevue = await personneAvec([1, 2])
     await poseLesJours(prevue, [0], 'prevu')

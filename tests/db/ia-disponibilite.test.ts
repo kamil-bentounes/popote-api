@@ -75,7 +75,13 @@ function chaine(...maillons: Maillon[]): string {
 const reglage = (cle: string, valeur: unknown) => `
   insert into public.instance_setting (key, value) values ('${cle}', '${JSON.stringify(valeur)}')
   on conflict (key) do update set value = excluded.value;`
-const SOLDE = reglage('ia_solde_prepaye_microusd', { amount: 50_000_000 })
+// Le payant ouvert : un solde, et le plafond global du mois tenu ici, que d'autres bancs (`ia-quota`) posent bas
+// pendant que ceux-ci tournent.
+const PAYANT_OUVERT = reglage('ia_solde_prepaye_microusd', { amount: 50_000_000 })
+  + reglage('llm_global_monthly_cap_eur', { amount: 1000 }) + `
+  update public.ia_quota q set consomme_microusd = 0, reserve_microusd = 0
+    from private.ia_fenetres('${SOIR}') f
+   where q.portee = 'global_mois' and q.household_id is null and q.debut = f.debut_mois;`
 
 const quota = (portee: 'foyer_jour' | 'foyer_mois' | 'global_mois', foyerId: string, consomme: number, instant = SOIR) => `
   insert into public.ia_quota (portee, household_id, debut, consomme_microusd)
@@ -184,7 +190,7 @@ describe('les neuf cas', () => {
   ])('réduit par le plafond %s : le gratuit réduit répond, `back_at` dit quand le payant revient, comme ia_reserve',
     async (cause, plafond, retour) => {
       const { sam } = await foyer()
-      const decor = SOLDE + reglage('llm_global_monthly_cap_eur', { amount: 1000 }) + plafond(sam.foyer)
+      const decor = PAYANT_OUVERT + plafond(sam.foyer)
         + chaine({ maillon: PAYE, payant: true }, { maillon: REDUIT, reduit: true })
       const { limite, x1 } = await lis(sam.id, decor)
       expect(limite).toMatchObject({ available: true, mode: 'reduced', cause })
@@ -198,13 +204,13 @@ describe('les neuf cas', () => {
   it('réduit par un retrait : le payant retiré ne revient à aucune heure', async () => {
     const { sam } = await foyer()
     const { limite } = await lis(sam.id,
-      SOLDE + etat(PAYE, 'retire') + chaine({ maillon: PAYE, payant: true }, { maillon: REDUIT, reduit: true }))
+      PAYANT_OUVERT + etat(PAYE, 'retire') + chaine({ maillon: PAYE, payant: true }, { maillon: REDUIT, reduit: true }))
     expect(limite).toMatchObject({ available: true, mode: 'reduced', cause: 'removed', back_at: null })
   })
 
   it('repos : plus aucun maillon ; Popote revient au plus proche retour, et X1 le dit', async () => {
     const { sam } = await foyer()
-    const { limite, x1 } = await lis(sam.id, SOLDE
+    const { limite, x1 } = await lis(sam.id, PAYANT_OUVERT
       + etat(GRATUIT, 'epuise', '2027-03-11T00:00:00Z') + etat(PAYE, 'repos', '2027-03-10T18:05:00Z')
       + chaine({ maillon: GRATUIT }, { maillon: PAYE, payant: true }))
     expect(limite).toMatchObject({ available: false, mode: 'rest', cause: 'outage' })
@@ -226,7 +232,7 @@ describe('les neuf cas', () => {
   ])('coupé par %s : repos, cause off, aucune heure', async (_cas, coupure) => {
     const { sam } = await foyer()
     const { limite, x1 } = await lis(sam.id,
-      SOLDE + coupure + chaine({ maillon: GRATUIT }, { maillon: PAYE, payant: true }))
+      PAYANT_OUVERT + coupure + chaine({ maillon: GRATUIT }, { maillon: PAYE, payant: true }))
     expect(limite).toMatchObject({ available: false, mode: 'rest', cause: 'off', back_at: null })
     expect(x1).toEqual({ available: false, back_at: null })
   })
@@ -357,7 +363,7 @@ describe('les restes et la fenêtre de 6 h', () => {
   it('05:59 de Paris compte encore la veille, 06:00 ouvre le jour suivant', async () => {
     const { sam } = await foyer()
     const veille = '2027-03-11T05:59:00+01:00'
-    const decor = SOLDE + reglage('llm_global_monthly_cap_eur', { amount: 1000 })
+    const decor = PAYANT_OUVERT
       + quota('foyer_jour', sam.foyer, 1_000_000, veille) + chaine({ maillon: PAYE, payant: true })
     const avant = await lis(sam.id, decor, { instant: veille })
     expect(avant.limite).toMatchObject({ mode: 'rest', cause: 'day', back_at: new Date(FIN_DU_JOUR) })
@@ -394,7 +400,7 @@ describe('qui lit quoi', () => {
     const { sam } = await foyer()
     await admin.query('begin')
     try {
-      await admin.query(SOLDE + etat(PAYE, 'repos', '2027-03-10T18:30:00Z') + chaine({ maillon: PAYE, payant: true }))
+      await admin.query(PAYANT_OUVERT + etat(PAYE, 'repos', '2027-03-10T18:30:00Z') + chaine({ maillon: PAYE, payant: true }))
       await admin.query(`select set_config('request.jwt.claims', $1, true), set_config('popote.maintenant', $2, true)`,
         [JSON.stringify({ sub: sam.id, role: 'authenticated' }), SOIR])
       await admin.query('set local role authenticated')

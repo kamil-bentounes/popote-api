@@ -1,0 +1,233 @@
+"""Où ranger les barquettes et ce que la session a pris au placard (spec Cuisiner § 12.2 à § 12.4 ;
+plan C7a).
+
+`propose` place les barquettes : au frigo, pour chacun, les repas prévus avant la limite du frigo
+(deux sans rien de prévu), en alternant les recettes ; au congélateur, le reste. Une recette qui ne se
+congèle pas, ou dont on ne le sait pas, reste au frigo, et un avertissement le dit quand il y en a plus
+que de repas pour les manger à temps.
+
+`pantry_card` dit ce que la session a pris au placard, aliment par aliment : seul ce qui se compte dans
+la mesure du placard (grammes, ou pièces arrondies vers le bas sur la somme de la session) ; le reste
+est laissé et compté. `debits` en tire les retraits que la base borne sous verrou (T5).
+"""
+
+import math
+from collections import defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any, Final, Literal
+from uuid import UUID
+
+# Les délais de `tg_portion_peremption`, que la base applique à l'insertion : le test du rangement compare.
+FRIDGE_DAYS: Final = 4
+FREEZER_DAYS: Final = 90
+DAYS_BACK: Final = 3
+FRIDGE_WITHOUT_PLAN: Final = 2
+
+MASS_UNITS: Final = frozenset({"g", "ml"})
+PIECE_UNITS: Final = frozenset({None, "u"})
+
+Measure = Literal["mass", "count"]
+
+
+@dataclass(frozen=True, slots=True)
+class Batch:
+    """Les barquettes d'une recette pour une personne, dans l'ordre du menu puis du foyer."""
+
+    recipe_id: UUID
+    person_id: UUID
+    count: int
+    freezable: bool | None
+
+
+@dataclass(frozen=True, slots=True)
+class Placement:
+    recipe_id: UUID
+    person_id: UUID
+    fridge: int
+    freezer: int
+
+
+@dataclass(frozen=True, slots=True)
+class NotFreezable:
+    recipe_id: UUID
+    count: int
+
+
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    placements: tuple[Placement, ...]
+    warnings: tuple[NotFreezable, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Need:
+    """Une ligne d'une recette cuite, aux parts cuisinées : son poids cru, ou ses pièces."""
+
+    food_id: UUID
+    grams: Decimal | None
+    pieces: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class Stock:
+    food_id: UUID
+    label: str
+    quantity: Decimal | None
+    unit: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PantryLine:
+    food_id: UUID
+    label: str
+    measure: Measure
+    before: Decimal
+    after: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class PantryCard:
+    lines: tuple[PantryLine, ...]
+    uncountable: int
+
+
+@dataclass(frozen=True, slots=True)
+class Consume:
+    food_id: UUID
+    measure: Measure
+    remove: Decimal
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "kind": "consume",
+            "food_id": str(self.food_id),
+            "measure": self.measure,
+            "remove": str(self.remove),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class SetTo:
+    food_id: UUID
+    measure: Measure
+    remaining: Decimal
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "kind": "set_to",
+            "food_id": str(self.food_id),
+            "measure": self.measure,
+            "remaining": str(self.remaining),
+        }
+
+
+def cooked_on_allowed(cooked_on: date, today: date) -> bool:
+    return today - timedelta(days=DAYS_BACK) <= cooked_on <= today
+
+
+def fridge_until(cooked_on: date) -> date:
+    return cooked_on + timedelta(days=FRIDGE_DAYS)
+
+
+def freezer_until(cooked_on: date) -> date:
+    return cooked_on + timedelta(days=FREEZER_DAYS)
+
+
+def meal_days(cooked_on: date, today: date) -> tuple[date, date]:
+    """Les jours dont les repas se mangent au frigo : d'aujourd'hui à la veille de la limite."""
+    return max(cooked_on, today), fridge_until(cooked_on) - timedelta(days=1)
+
+
+def propose(batches: Sequence[Batch], planned: Mapping[UUID, int]) -> Proposal:
+    fridge = [0 if batch.freezable is True else batch.count for batch in batches]
+    warned: set[UUID] = set()
+    for person in dict.fromkeys(batch.person_id for batch in batches):
+        own = [index for index, batch in enumerate(batches) if batch.person_id == person]
+        room = (planned.get(person) or FRIDGE_WITHOUT_PLAN) - sum(fridge[index] for index in own)
+        if room < 0:
+            warned.update(batches[index].recipe_id for index in own if batches[index].freezable is not True)
+        _alternate(batches, [index for index in own if batches[index].freezable is True], fridge, room)
+    return Proposal(
+        placements=tuple(
+            Placement(batch.recipe_id, batch.person_id, kept, batch.count - kept)
+            for batch, kept in zip(batches, fridge, strict=True)
+        ),
+        warnings=tuple(
+            NotFreezable(recipe, sum(batch.count for batch in batches if batch.recipe_id == recipe))
+            for recipe in dict.fromkeys(batch.recipe_id for batch in batches)
+            if recipe in warned
+        ),
+    )
+
+
+def _alternate(batches: Sequence[Batch], freezable: Sequence[int], fridge: list[int], room: int) -> None:
+    """Une barquette de chaque recette à tour de rôle, tant qu'il reste des repas et des barquettes."""
+    while room > 0 and any(fridge[index] < batches[index].count for index in freezable):
+        for index in freezable:
+            if room > 0 and fridge[index] < batches[index].count:
+                fridge[index] += 1
+                room -= 1
+
+
+def pantry_card(needs: Iterable[Need], stock: Iterable[Stock]) -> PantryCard:
+    needed: defaultdict[UUID, list[Need]] = defaultdict(list)
+    for need in needs:
+        needed[need.food_id].append(need)
+    held: defaultdict[UUID, list[Stock]] = defaultdict(list)
+    for item in stock:
+        if item.food_id in needed:
+            held[item.food_id].append(item)
+
+    lines: list[PantryLine] = []
+    for food, items in held.items():
+        line = _line(needed[food], items)
+        if line is not None:
+            lines.append(line)
+    return PantryCard(tuple(lines), uncountable=len(held) - len(lines))
+
+
+def _line(needs: Sequence[Need], items: Sequence[Stock]) -> PantryLine | None:
+    counted = [item for item in items if item.quantity is not None]
+    measures = {_measure(item.unit) for item in counted}
+    if len(measures) != 1:
+        return None
+    (measure,) = measures
+    if measure == "mass" and all(need.grams is not None for need in needs):
+        taken = sum((need.grams for need in needs if need.grams is not None), Decimal(0))
+    elif measure == "count" and all(need.pieces is not None for need in needs):
+        taken = Decimal(
+            math.floor(sum((need.pieces for need in needs if need.pieces is not None), Decimal(0)))
+        )
+    else:
+        return None
+    before = sum((item.quantity for item in counted if item.quantity is not None), Decimal(0))
+    return PantryLine(counted[0].food_id, counted[0].label, measure, before, max(Decimal(0), before - taken))
+
+
+def _measure(unit: str | None) -> Measure | None:
+    if unit in MASS_UNITS:
+        return "mass"
+    if unit in PIECE_UNITS:
+        return "count"
+    return None
+
+
+def debits(card: PantryCard, corrections: Mapping[UUID, Decimal]) -> list[Consume | SetTo]:
+    """Ce que la session retire : ce qu'elle a pris, ou ce qu'il reste selon la personne.
+
+    Une correction hors de la carte est refusée : la personne n'a pas vu cet aliment.
+    """
+    lines = {line.food_id: line for line in card.lines}
+    if not corrections.keys() <= lines.keys():
+        msg = "Une correction porte sur un aliment absent de la carte du placard."
+        raise ValueError(msg)
+    result: list[Consume | SetTo] = []
+    for food, line in lines.items():
+        if food in corrections:
+            result.append(SetTo(food, line.measure, corrections[food]))
+        elif line.after < line.before:
+            result.append(Consume(food, line.measure, line.before - line.after))
+    return result
