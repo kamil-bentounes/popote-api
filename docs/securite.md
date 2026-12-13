@@ -2131,6 +2131,19 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Export** : ses signalements et leurs mots, réponses du propriétaire comprises, sont dans `export_my_data` (`bug_reports`,
   `bug_report_messages`) et dans la copie du départ : ce qu'elle a écrit relève de son droit d'accès. Seul le compteur `version` n'y est pas.
 
+### 4.47 Les signalements : la garde des passages, les mots, la purge (Foyer et réglages G14b, migration 0300 ; R9)
+
+- **La RLS ne compare pas l'avant et l'après, le déclencheur si** : `bug_report_garde` gèle ce qui a été envoyé (identifiant, personne,
+  écran, version, références, appareil, date) et n'admet que les passages Reçu → Vu → Réparé ou Fermé (Vu facultatif) ; Réparé et
+  Fermé sont définitifs. `version` et `state_at` ne changent qu'avec l'état, `fixed_seen_at` une fois et sur un réparé. Une fonction
+  du propriétaire (G17) fautive est arrêtée par la base, pas par sa propre prudence. `bug_report_message_garde` fait de même pour un mot.
+- **Un mot n'arrive jamais après la clôture** : `ajoute_un_mot` prend la ligne du signalement `for no key update` avant de lire son état,
+  et le passage du propriétaire attend la même ligne ; deux mots simultanés ne passent pas le vingtième. Le corps est nettoyé comme le
+  texte (§ 4.46). Un signalement inconnu et celui d'un autre rendent le même `signalement_introuvable`.
+- **Rétention** : `private.purge_signalements()` efface le texte et les mots 90 jours après Réparé ou Fermé (`pg_cron`, 03 h 23 UTC ;
+  sans l'extension, la migration le dit en avertissement) ; un signalement ouvert n'est jamais purgé. `ajoute_un_mot` et
+  `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
+
 ### 4.49 Les objectifs datés : qui écrit, qui lit, dans quel ordre (Foyer et réglages G2, migration 0301)
 
 - **Sa personne, son foyer, rien d'autre** : `regle_mes_objectifs` et `mes_objectifs` (`security definer`, `authenticated`
@@ -2158,3 +2171,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Limite connue** : `public.maintenant()` suit le réglage `popote.maintenant`, que tout rôle peut poser par `set_config`
   (l'horloge des tests). Une personne qui le poserait sur sa propre connexion ne toucherait que ses objectifs ; ni l'API ni
   PostgREST ne laissent un client poser un réglage.
+### 4.52 « Nos produits » : corriger et retirer (Foyer et réglages G8b ; code : `api/aliments.py`, `schemas/aliments.py`)
+
+- **Le foyer, jamais un paramètre** : `PATCH` et `DELETE /foods/{id}` appellent `corrige_un_produit` et `retire_un_produit`
+  (§ 4.45) sous la personne ; un produit d'un autre foyer rend le même `404 produit_introuvable` qu'un inconnu, sans `current` ni
+  rien de lui (matrice d'autorisation). Le `412` ne relit le produit qu'une fois que la fonction l'a trouvé dans le foyer, sous verrou.
+- **Ce qui entre** : `FoodChange` refuse toute clé hors des cinq champs (`additionalProperties: false`), donc ni `household_id`,
+  ni `version`, ni `source` ; la fonction refuse de même toute autre colonne. Les bornes de 0124 sont vérifiées avant l'appel
+  (`422` pointé) ; la somme des macros, qui compte les valeurs non corrigées, reste à la contrainte.
+- **Mise à jour perdue** : `If-Match` obligatoire (`428`), comparé par la fonction sous verrou ; deux corrections de la même version
+  en même temps : une seule passe, l'autre reçoit `412` et le produit écrit par la première (`test_aliments.py`). Une même
+  `Idempotency-Key` rejoue la correction au lieu d'un `412`.
+- **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
+  l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
+  protéines (`422 complement_sans_proteines`).
