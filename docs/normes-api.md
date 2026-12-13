@@ -133,6 +133,12 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
     le front l'envoie sans clé, et sans `If-Match` poser deux fois la même valeur rend la même réponse. La liste
     `PUT_SANS_CLE` du garde est fermée.
   - **Un secret rendu une fois (`champs_secrets`, 0.4 T12a)** : `route_class=RouteIdempotente.avec(champs_secrets=("token",))`. Les champs nommés sont remis à `null` dans le corps AVANT l'écriture dans `idempotency_key` ; le client les reçoit à la première réponse, un rejeu rend le même statut et le même corps avec `null`. Une réponse qui n'est pas un objet JSON portant ces champs est une faute de programmation (`500`, effet annulé).
+  - **Un appel extérieur (`RouteSansTransaction`, `security/session.py`)** : la session est lue, puis sa connexion
+    revient au pool AVANT la route, qui ouvre ses transactions courtes par `base.personne(id)` et n'en tient aucune
+    pendant l'appel (cinq connexions par instance : en tenir une le temps d'une banque affame les autres, `503`).
+    Sans transaction de la session, la réponse ne se garde pas : l'idempotence vient de l'effet.
+    `POST /budget/bank-readings` (« Actualiser ») en est : l'`id` tiré par le client rejoue sa lecture, une
+    `Idempotency-Key` envoyée est ignorée ; il est dans la liste blanche du garde.
   - **Hors champ** : les `POST` sans session (connexion, acceptation d'invitation) n'ont pas de personne à qui
     rattacher une clé ; leur jeton à usage unique les protège du double envoi. Les effets longs (appel au modèle)
     sont des travaux asynchrones (§ 3.7) dont le `POST` de création est court, donc idempotent comme ci-dessus.
@@ -353,7 +359,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `404 autorisation_introuvable` ; un `state` mal formé aussi, sans toucher la base. Recharger la page rend la même issue sans second échange pendant les 15 minutes de la demande.
   `422` ; `429` (débit par adresse) ; `503 banque_indisponible`. Sans `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py` : sans personne, pas de clé ;
   la demande rejoue son issue). Détail : `docs/securite.md`, « La banque : revenir de la banque ».
-- **Les banques branchées** (voie Banque K4c, `api/budget_banque_choix.py`) : `GET /api/v1/budget/bank-connections` (page, `no-store`) : le joint d'abord, puis
+- **Les banques branchées** (voie Banque K4c, `api/budget_banque_choix.py`) : `GET /api/v1/budget/bank-connections` (page, `no-store`, sans les
+  consentements révoqués ni les échus dont le remplaçant a repris les comptes) : le joint d'abord, puis
   les perso de la personne, puis ceux de l'autre membre ; par consentement `id`, `account_use`, `owner {first_name, is_me}`, `can_manage` (le donneur seul), `state`,
   `valid_until`, `read_state` (issue de la dernière lecture, nulle sans lecture), `version`, `accounts [{id, last4, kind, chosen}]` ; jamais un secret. `PUT
   /budget/bank-connections/{id}/accounts` `{account_ids, confirmation: confirm_joint | confirm_personal}` (`If-Match: "v<version>"`) : `200` + `ETag` avec le
