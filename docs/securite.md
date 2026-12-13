@@ -2127,3 +2127,17 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Rien de noté ne change** : retirer un produit laisse leurs copies aux repas et aux habitudes (clés `on delete set null`) ;
   l'habitude ne le propose plus (`available: false`). Le complément ne se retire pas (`409 produit_complement`) et garde des
   protéines (`422 complement_sans_proteines`).
+
+### 4.59 Le monde Cuisiner : ce qui part avec une personne, ce que la nuit efface (voie Cuisiner C10, migration 0385)
+
+- **Le départ** : `quitte_le_foyer` (0185) supprime le profil, et les clés étrangères font le reste. Les brouillons de
+  lecture (`recipe_draft.person_id`, `on delete cascade`) partent avec lui : sept jours au plus, ils ne s'archivent pas.
+  Chaque trace laissée au foyer (qui a créé la session ou ajouté un cuisinier, le cuisinier lui-même, un geste, une ligne
+  cochée ou ajoutée, une opération rattachée ou refusée) passe à nul (`on delete set null`) ; la ligne reste au foyer et
+  sort avec lui (F10). Un cuisinier parti garde sa place, `present = false` et `departed_at` posés par le déclencheur de
+  `cook_session_cook`. Le garde-fou de l'export (`test_export_de_la_personne.py`) échoue sur une colonne neuve qui
+  désigne une personne sans y être classée. Preuve : `tests/db/depart-cuisiner.test.ts`.
+- **La conservation** : `private.cuisiner_purge_la_cuisine()` retire chaque nuit les gestes et les minuteurs de plus de
+  90 jours et les sessions finies depuis plus de 2 ans (une session en cours n'est jamais retirée, si vieille soit-elle).
+  Une barquette n'est jamais effacée : `portion.cook_session_id` passe à nul. Exécutable par aucun rôle de l'application,
+  seul `pg_cron` l'appelle ; elle rend et journalise des nombres, jamais un contenu.

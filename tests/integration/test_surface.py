@@ -666,6 +666,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
+    "private.cuisiner_purge_la_cuisine()": set(),
     "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
     "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
     "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
