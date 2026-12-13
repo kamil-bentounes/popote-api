@@ -50,18 +50,28 @@ class Assistant:
         )
 
     async def aclose(self) -> None:
-        for client in self.clients.values():
-            if isinstance(client, _Closable):
-                await client.aclose()
+        await close_clients(self.clients)
 
 
-def build_assistant(settings: AiSettings, config: LlmConfig, catalogue: Catalogue) -> Assistant | None:
-    """`None` sans aucune clé d'un fournisseur que l'API sait appeler : aucun tour ne commence."""
+def model_clients(settings: AiSettings, config: LlmConfig) -> dict[ProviderTier, ModelClient]:
+    """Un client par palier dont la clé existe."""
     clients: dict[ProviderTier, ModelClient] = dict(gemini_clients(settings))
     if (groq := groq_client(settings)) is not None:
         clients[ProviderTier.GROQ] = groq
     if (cloudflare := cloudflare_client(settings, config)) is not None:
         clients[ProviderTier.CLOUDFLARE] = cloudflare
+    return clients
+
+
+async def close_clients(clients: Mapping[ProviderTier, ModelClient]) -> None:
+    for client in clients.values():
+        if isinstance(client, _Closable):
+            await client.aclose()
+
+
+def build_assistant(settings: AiSettings, config: LlmConfig, catalogue: Catalogue) -> Assistant | None:
+    """`None` sans aucune clé d'un fournisseur que l'API sait appeler : aucun tour ne commence."""
+    clients = model_clients(settings, config)
     if not clients:
         return None
     return Assistant(config, clients, catalogue, load_registry(catalogue))

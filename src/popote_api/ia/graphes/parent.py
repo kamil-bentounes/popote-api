@@ -108,13 +108,37 @@ class RouteChoice(BaseModel):
     data_needed: list[NeededData]
 
 
-def _route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
+def route_schema(routes: tuple[Route, ...]) -> type[RouteChoice]:
     """Le modèle ne voit que les routes dont la branche est prête."""
     return create_model(
         "RouteChoice",
         __base__=RouteChoice,
         route=(Literal[routes], ...),  # type: ignore[arg-type]  # un `Literal` construit à l'exécution
     )
+
+
+def routing_prompt(routes: tuple[Route, ...], path: Path = PROMPT_PATH) -> str:
+    return Template(path.read_text(encoding="utf-8")).substitute(
+        routes="\n".join(f"- `{route}` : {ROUTE_SUMMARIES[route]}" for route in routes)
+    )
+
+
+def routing_message(demand: str, member_names: tuple[str, ...]) -> Message:
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, Pseudonyms(member_names).mask(demand))),))
+
+
+def model_routing(choice: RouteChoice | None) -> ThreadState:
+    """Ce que le tour retient du choix du modèle : sous le plancher de confiance, `repondre`."""
+    route = choice.route if choice is not None and choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
+    # Le niveau et les données ne valent que pour la route que le modèle a dite ; sans eux, `repondre`
+    # part en `directe` sans rien lire d'avance, et son escalade rattrape un besoin d'outils.
+    if choice is None or choice.route != route:
+        return {"route": route, "difficulty": "directe", "data_needed": []}
+    return {
+        "route": route,
+        "difficulty": choice.difficulty,
+        "data_needed": list(dict.fromkeys(choice.data_needed)),
+    }
 
 
 def _text(value: str) -> list[Segment]:
@@ -170,10 +194,8 @@ def build_thread_graph(
     if FALLBACK not in branches:
         raise ValueError("le graphe parent répond toujours : la branche `repondre` est requise")
     routes = tuple(route for route in get_args(Route) if route in branches)
-    schema = _route_schema(routes)
-    system = Template(PROMPT_PATH.read_text(encoding="utf-8")).substitute(
-        routes="\n".join(f"- `{route}` : {ROUTE_SUMMARIES[route]}" for route in routes)
-    )
+    schema = route_schema(routes)
+    system = routing_prompt(routes)
 
     def open_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         turn = runtime.context
@@ -214,12 +236,7 @@ def build_thread_graph(
             person_id=turn.person,
             turn_id=turn.turn,
             system=system,
-            messages=(
-                Message(
-                    Role.USER,
-                    (Text(delimit(Provenance.MINE, Pseudonyms(turn.member_names).mask(demand))),),
-                ),
-            ),
+            messages=(routing_message(demand, turn.member_names),),
             member_names=turn.member_names,
         )
         outcome = await router.structure(request, schema)
@@ -227,22 +244,11 @@ def build_thread_graph(
 
     async def route_turn(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         demand = state["demand"]
-        choice = None
         route = by_rules(demand)
         if route is None:
-            choice = await by_model(demand, runtime.context)
-            route = choice.route if choice is not None and choice.confidence >= CONFIDENCE_FLOOR else FALLBACK
-        if route not in branches:
-            route = FALLBACK
-        # Le niveau et les données ne valent que pour la route que le modèle a dite ; sans eux, `repondre`
-        # part en `directe` sans rien lire d'avance, et son escalade rattrape un besoin d'outils.
-        if choice is None or choice.route != route:
-            return {"route": route, "difficulty": "directe", "data_needed": []}
-        return {
-            "route": route,
-            "difficulty": choice.difficulty,
-            "data_needed": list(dict.fromkeys(choice.data_needed)),
-        }
+            # Le schéma ne propose au modèle que les routes prêtes.
+            return model_routing(await by_model(demand, runtime.context))
+        return {"route": route if route in branches else FALLBACK, "difficulty": "directe", "data_needed": []}
 
     def dispatch(state: ThreadState) -> ThreadState:
         return {}

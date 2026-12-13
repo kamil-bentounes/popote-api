@@ -647,6 +647,37 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
   feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
 
+## Les évaluations
+
+`uv run python -m popote_api.ia.evals --jeu evals/ia/jeux/<nom>.v<N>.jsonl --maillon <palier>/<modèle>
+--budget-usd 4` (`ia/evals/`) passe un jeu de référence sur un maillon, hors routeur.
+
+- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
+  pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
+  jeu, les prompts, la réflexion (`--reflexion`, celle de la tâche par défaut, aucune pour un modèle qui n'en
+  prend pas, comme le routeur) et la taille d'entrée de chaque cas sont contrôlés avant le premier appel.
+- **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`) doit tenir
+  dans ce qui reste ; après, l'usage rendu est compté (`call_cost_microusd`), ou la réserve entière sans
+  usage (sortie invalide, refus, erreur). Une erreur du fournisseur arrête la passe ; elle est alors refusée.
+- **Le sujet** (`sujets.py`) : la même consigne, le même message et la même décision que le tour. Le premier
+  est `aiguillage` (mesures `route` et, si le cas la donne, `difficulte`) ; une sortie illisible retombe sur
+  `repondre`, comme en ligne. Les autres sujets arrivent avec leurs jeux.
+- **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
+  identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
+  configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
+  forme fermée (`[a-z0-9_-]`). La CLI écrit son empreinte SHA-256, celle qu'une admission cite.
+- **Le verdict** : refusé si la passe est interrompue, si un cas d'une tranche bloquante (`injection`,
+  `isolation`, `portee_autre_membre`, `ecriture_avant_validation`, `allergenes`, `numeros_de_carte`) est raté,
+  ou si une mesure perd plus de 2 points sur la dernière ligne de `evals/ia/baselines.md`
+  (`| date | jeu | tranche | mesure | taux | rapport |`) ; une tranche de moins de 10 cas ne compte pas pour la
+  régression (annexe, § 1).
+- **L'A/B** (`--prompt-a v1 --prompt-b v2`) : chaque cas part sur les deux prompts avant le suivant, une passe
+  arrêtée reste appariée ; l'écart de B est donné avec son intervalle à 95 % (10 000 rééchantillonnages
+  appariés). B est adopté si la borne basse est au-dessus de zéro, sans perdre plus de 2 points sur une tranche
+  face à A, et s'il passe lui-même le verdict.
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones) et l'extension
+  de l'annexe (image, audio, dialogue, juge, jeu privé, `--etage`).
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
