@@ -3368,6 +3368,28 @@
         "title": "ChoreWorlds",
         "type": "object"
       },
+      "ChosenPortion": {
+        "additionalProperties": false,
+        "properties": {
+          "portion_id": {
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "version": {
+            "description": "Celle que la fiche a donnée.",
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "portion_id",
+          "version"
+        ],
+        "title": "ChosenPortion",
+        "type": "object"
+      },
       "CibleDeRegle": {
         "properties": {
           "charge_id": {
@@ -4397,7 +4419,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
+              "$ref": "#/components/schemas/ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -6093,6 +6115,43 @@
         "title": "EtiquettePosee",
         "type": "object"
       },
+      "ExtraPortion": {
+        "additionalProperties": false,
+        "description": "« + Manger autre chose en plus » : une part du foyer, mangée en plus du repas prévu (D23).",
+        "properties": {
+          "expired_ok": {
+            "default": false,
+            "description": "« Je l'ai mangée » : une part à jeter, reconnue mangée sur un repas passé seulement (A-1).",
+            "title": "Expired Ok",
+            "type": "boolean"
+          },
+          "portion_id": {
+            "description": "Une part bonne du foyer : d'un autre plat, prévue pour l'autre ou un autre jour, ou du congélateur (sortie puis mangée) ; jamais celle que porte ce repas.",
+            "format": "uuid",
+            "title": "Portion Id",
+            "type": "string"
+          },
+          "portion_version": {
+            "description": "La version lue : une part qui a changé depuis est refusée (`parts_changees`).",
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Portion Version",
+            "type": "integer"
+          },
+          "type": {
+            "const": "chosen_portion",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "portion_id",
+          "portion_version"
+        ],
+        "title": "ExtraPortion",
+        "type": "object"
+      },
       "FillMeals": {
         "properties": {
           "dinner": {
@@ -6460,7 +6519,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
+              "$ref": "#/components/schemas/ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -9691,7 +9750,7 @@
             "items": {
               "discriminator": {
                 "mapping": {
-                  "chosen_portion": "#/components/schemas/popote_api__schemas__repas__ChosenPortion",
+                  "chosen_portion": "#/components/schemas/ExtraPortion",
                   "food": "#/components/schemas/Food",
                   "free": "#/components/schemas/Free",
                   "planned_dish": "#/components/schemas/PlannedDish",
@@ -9713,7 +9772,7 @@
                   "$ref": "#/components/schemas/Free"
                 },
                 {
-                  "$ref": "#/components/schemas/popote_api__schemas__repas__ChosenPortion"
+                  "$ref": "#/components/schemas/ExtraPortion"
                 }
               ]
             },
@@ -12578,7 +12637,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
+              "$ref": "#/components/schemas/ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -15117,7 +15176,7 @@
           "parts": {
             "description": "Des parts du plat, chacune une fois.",
             "items": {
-              "$ref": "#/components/schemas/popote_api__schemas__plats__ChosenPortion"
+              "$ref": "#/components/schemas/ChosenPortion"
             },
             "maxItems": 50,
             "minItems": 1,
@@ -18316,28 +18375,6 @@
         "title": "GestureCancelled",
         "type": "object"
       },
-      "popote_api__schemas__plats__ChosenPortion": {
-        "additionalProperties": false,
-        "properties": {
-          "portion_id": {
-            "format": "uuid",
-            "title": "Portion Id",
-            "type": "string"
-          },
-          "version": {
-            "description": "Celle que la fiche a donnée.",
-            "minimum": 1.0,
-            "title": "Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "portion_id",
-          "version"
-        ],
-        "title": "ChosenPortion",
-        "type": "object"
-      },
       "popote_api__schemas__plats__GestureCancelled": {
         "properties": {
           "dish": {
@@ -18416,43 +18453,6 @@
           "kind"
         ],
         "title": "PreferenceChange",
-        "type": "object"
-      },
-      "popote_api__schemas__repas__ChosenPortion": {
-        "additionalProperties": false,
-        "description": "« + Manger autre chose en plus » : une part du foyer, mangée en plus du repas prévu (D23).",
-        "properties": {
-          "expired_ok": {
-            "default": false,
-            "description": "« Je l'ai mangée » : une part à jeter, reconnue mangée sur un repas passé seulement (A-1).",
-            "title": "Expired Ok",
-            "type": "boolean"
-          },
-          "portion_id": {
-            "description": "Une part bonne du foyer : d'un autre plat, prévue pour l'autre ou un autre jour, ou du congélateur (sortie puis mangée) ; jamais celle que porte ce repas.",
-            "format": "uuid",
-            "title": "Portion Id",
-            "type": "string"
-          },
-          "portion_version": {
-            "description": "La version lue : une part qui a changé depuis est refusée (`parts_changees`).",
-            "maximum": 2147483647.0,
-            "minimum": 1.0,
-            "title": "Portion Version",
-            "type": "integer"
-          },
-          "type": {
-            "const": "chosen_portion",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "portion_id",
-          "portion_version"
-        ],
-        "title": "ChosenPortion",
         "type": "object"
       }
     },
