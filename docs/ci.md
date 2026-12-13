@@ -106,12 +106,15 @@ pile, démarrée avec la première par `ops/pile-vitest.sh` : même `supabase/`,
 arrière-plan pendant les tests d'intégration, et une dernière étape attend sa fin, affiche son journal et rend
 son code. En local, la même commande sert à jouer vitest sans toucher la pile partagée :
 `bash ops/pile-vitest.sh npx supabase start`, puis `bash ops/pile-vitest.sh bash ops/env-local.sh <fichier>`.
+Les ports des deux piles (5432x, 5532x) sont dans la plage éphémère de Linux : le job les réserve
+(`net.ipv4.ip_local_reserved_ports`) pour qu'une connexion sortante des téléchargements d'images ne prenne pas
+un port que Docker doit lier.
 
 | Étape de `base` (minutes) | Avant (13/12, en série) | Après |
 |---|---|---|
-| tests d'intégration | 16 à 35 | 10 (8 en parallèle, puis 2 en série) |
+| tests d'intégration | 16 à 35 | 10 à 17 (8 à 14 en parallèle, puis 2 à 3 en série) |
 | Vitest | 4 à 6, avant les tests d'intégration | 6 à 9, pendant eux |
-| `base` en entier | 25 à 43 | 11 |
+| `base` en entier | 25 à 43 | 11 à 18 (selon le runner) |
 
 Le délai de `base` repasse de 60 à 30 minutes.
 

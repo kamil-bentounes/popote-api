@@ -161,6 +161,9 @@ jobs:
       # edge-runtime reste : les tests appellent des fonctions Edge.
       - name: Démarrer les deux piles Supabase (3 essais chacune)
         run: |
+          # Les ports des piles sont dans la plage éphémère : une connexion sortante des téléchargements d'images
+          # peut en prendre un, et Docker ne le lie plus (« address already in use » sur 54322, run 49093184300).
+          sudo sysctl -qw net.ipv4.ip_local_reserved_ports=54320-54329,55320-55329
           demarre() {
             for essai in 1 2 3; do
               "$@" npx supabase start -x studio,imgproxy,logflare,vector,supavisor && return 0
