@@ -36,7 +36,7 @@ from test_push_file import abonne
 
 from popote_api.domain.gestures import read_sync_token, sign_sync_token
 from popote_api.domain.menu_filters import FilterReading
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, Pool
 from popote_api.infra.plan_worker import PlanWorker
 
 pytestmark = pytest.mark.integration
@@ -124,8 +124,8 @@ class Home:
 
 
 @pytest.fixture
-def reader() -> SimulatedReader:
-    return SimulatedReader()
+def reader(pools: tuple[Pool, Pool]) -> SimulatedReader:
+    return SimulatedReader(pools[0])
 
 
 @pytest.fixture
