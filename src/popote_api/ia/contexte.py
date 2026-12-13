@@ -111,6 +111,7 @@ class KnownFacts(Projection):
 
 
 def household_context(data: Data) -> HouseholdContext:
+    """La projection de `ia_lit_contexte()`, telle que le modèle la lit."""
     rest = fit(
         lambda rows: (Day.of(data["today"], rows), Expiring.of(data, rows), KnownFacts.of(data, rows)),
         CONTEXT_LIMITS,

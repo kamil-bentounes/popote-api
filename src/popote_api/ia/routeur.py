@@ -45,7 +45,6 @@ from popote_api.ia.adaptateurs.base import (
     Tool,
     ToolCall,
     TransientError,
-    Usage,
     journal,
     log_call,
 )
@@ -853,7 +852,7 @@ class _Routing[R]:
             # Le repos était échu : le disjoncteur se referme, le prochain repartira de 60 s.
             await self.store.restore(candidate.link)
         self.cost_microusd += cost
-        self.usage = _sum(self.usage, result.usage)
+        self.usage += result.usage
 
     async def _settle_failure(
         self,
@@ -979,16 +978,6 @@ class _Routing[R]:
 
 def _nothing() -> dict[LimitUnit, int]:
     return dict.fromkeys(LimitUnit, 0)
-
-
-def _sum(first: Usage, second: Usage) -> Usage:
-    return Usage(
-        input_tokens=first.input_tokens + second.input_tokens,
-        cached_input_tokens=first.cached_input_tokens + second.cached_input_tokens,
-        output_tokens=first.output_tokens + second.output_tokens,
-        thinking_tokens=first.thinking_tokens + second.thinking_tokens,
-        audio_seconds=first.audio_seconds + second.audio_seconds,
-    )
 
 
 def _payload_refused(tier: ProviderTier) -> None:
