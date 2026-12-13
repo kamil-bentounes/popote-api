@@ -389,6 +389,17 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `provenance`, `quantity`, ses valeurs, `entry_id` et `line_version` quand elle vient d'une saisie, et `editable` ; `gauges` contre
   l'objectif valable ce jour-là (nulles pour un jour à venir), `complete`, `marked` (de l'autre aussi, comme au bilan), `editable`
   (jusqu'à 7 jours en arrière), `future`. Une personne d'un autre foyer ou inconnue : le même `404 introuvable`. Aucun texte rédigé.
+- **Changer ou retirer une ligne du jour** (plan « Semaine et Frigo » W14, `api/jour.py`) : `PATCH /api/v1/meal-lines/{line_id}`
+  `{quantity: {amount, unit}}` (`If-Match: "v<line_version>"`, absent `428`, périmée `412 precondition_echouee` avec `current`,
+  la ligne à jour ; `Idempotency-Key`) : une ligne d'une saisie, pour moi ou l'autre membre, en grammes ou dans l'unité de la
+  ligne (`422 donnees_invalides` sinon, 5 kg au plus) ; ses valeurs suivent ses grammes depuis la copie de la saisie, le stock
+  la différence ; rend `{line, gauges, patch}` et l'`ETag` de la nouvelle version. `POST /api/v1/meal-lines/{line_id}/removals`
+  `{line_version}` (`Idempotency-Key`) : la seule ligne d'une saisie, ou la part mangée du repas, annule la saisie comme
+  `…/cancellations` (`removed: entry`, `409 saisie_non_derniere`) ; une autre part seule (`removed: line`) ; rend
+  `{removed, restored_portion, ask_discarded, patch}`. Une part ou une ligne sans quantité ne se change pas, une ligne de
+  l'ancienne appli ni ne se change ni ne se retire : `409 ligne_non_modifiable` ; plus de 7 jours : `422 cible_impossible` ;
+  une ligne d'un autre foyer ou inconnue : `404 introuvable`. Un `409` porte `today` (`public.change_une_ligne`,
+  `public.retire_une_ligne`, 0457).
 - **Les repas que je remplis** (plan « Semaine et Frigo » W11a, `api/placement.py`) : `GET /api/v1/me/placement-settings`
   (`ETag` fort, `304`, `no-store`, `403 aucun_foyer`) rend `fill_meals: {lunch, dinner}`, nul tant que rien n'est réglé (le
   placement compte alors les soirs, sans rien écrire) ; `PUT` le même corps (booléens stricts, ni midi ni soir permis) l'écrit

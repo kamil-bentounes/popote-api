@@ -1980,6 +1980,11 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   (§ 6) les montre. La RLS ne change pas : seule `public.jour_detail` (`security definer`, `authenticated` seul) les lit, après
   `current_household()` et `private.peut_voir_les_valeurs_de` ; un membre d'un autre foyer ou inconnu rend le même
   `404 introuvable`. L'export, la notification et la lecture de Popote ne passent jamais par elle.
+- **Changer ou retirer la ligne de l'autre (plan Semaine et Frigo W14, 0457).** `PATCH /meal-lines/{id}` et
+  `POST /meal-lines/{id}/removals` écrivent une ligne d'une saisie de soi ou de l'autre membre (D13) : seules
+  `public.change_une_ligne` et `public.retire_une_ligne` (`security definer`, `authenticated` seul) le font, pour une ligne de
+  `current_household()` ; une ligne d'un autre foyer ou inconnue rend le même `404 introuvable`. Leurs verrous sont ceux de
+  l'annulation (le repas, la part, la case, puis les produits dans l'ordre de leurs identifiants).
 - **Aucun oracle d'existence.** Un identifiant pris ailleurs rend `identifiant_deja_utilise`, le même statut pour un autre foyer, une
   autre personne ou un autre contenu (saisie, aliment, habitude), avant tout effet. `saisie_introuvable`, `reglement_introuvable`
   et `habitude_introuvable` ont le même corps pour l'inconnu et pour ce qui est à quelqu'un d'autre (pour une saisie : d'un

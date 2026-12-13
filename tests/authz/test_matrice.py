@@ -91,6 +91,7 @@ class Monde:
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
     aliment_du_foyer: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
+    ligne: UUID  # la ligne de 100 g d'un ajout de `moi` au dîner d'avant-hier (version 1)
     a_jeter: UUID  # une part décongelée échue du foyer de `moi`
     plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
@@ -675,6 +676,25 @@ def _saisie_annulee(monde: Monde, reponse: httpx.Response) -> None:
 def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une saisie désignée par son identifiant : introuvable, sans dire qu'elle existe ni rien du foyer.
     assert (reponse.status_code, reponse.json()["code"]) == (404, "saisie_introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _ligne_changee(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.headers["etag"]) == (200, '"v2"')
+    assert (reponse.json()["line"]["line_id"], reponse.json()["line"]["quantity"]["amount"]) == (
+        str(monde.ligne),
+        150,
+    )
+
+
+def _ligne_retiree(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["removed"]) == (200, "entry")
+
+
+def _ligne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une ligne désignée par son identifiant : introuvable, sans dire qu'elle existe ni rien du foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
     assert "today" not in reponse.json()
     assert str(monde.moi.foyer_id) not in reponse.text
 
@@ -1686,6 +1706,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         lambda _: {"entry_version": 1},
         avec_cle_d_idempotence=True,
     ),
+    ("PATCH", "/api/v1/meal-lines/{line_id}"): Cas(
+        lambda monde: f"/api/v1/meal-lines/{monde.ligne}",
+        _ligne_changee,
+        _ligne_introuvable,
+        lambda _: {"quantity": {"amount": 150, "unit": "g"}},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/meal-lines/{line_id}/removals"): Cas(
+        lambda monde: f"/api/v1/meal-lines/{monde.ligne}/removals",
+        _ligne_retiree,
+        _ligne_introuvable,
+        lambda _: {"line_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/members/{person_id}/meal-entries"): Cas(
         lambda monde: f"/api/v1/members/{monde.moi.id}/meal-entries",
         _repas_note_chez_moi,
@@ -2461,6 +2496,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         " values (%s, %s, %s, %s, 'dejeuner', 'addition', true, %s)",
         (saisie, moi.foyer_id, moi.id, datetime.now(PARIS).date(), bytes(32)),
     )
+    ligne = _ligne_de(fabrique, moi)
     a_jeter, jetee = (
         fabrique.admin.execute(
             "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
@@ -2568,6 +2604,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         version_du_dejeuner=version_du_dejeuner[0],
         geste=geste,
         saisie=saisie,
+        ligne=ligne,
         a_jeter=a_jeter[0],
         plat_a_jeter=a_jeter[1],
         jete=jete[0],
@@ -2575,6 +2612,31 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         prise=prise,
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
+
+
+def _ligne_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un ajout finalisé de `moi` au dîner d'avant-hier, d'une ligne libre de 100 g ; rend la ligne."""
+    avant_hier = datetime.now(PARIS).date() - timedelta(days=2)
+    saisie = uuid4()
+    fabrique.admin.execute(
+        "insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)"
+        " values (%s, %s, %s, %s, 'diner', 'addition', true, %s)",
+        (saisie, moi.foyer_id, moi.id, avant_hier, bytes(32)),
+    )
+    ligne = fabrique.admin.execute(
+        "with c as (insert into public.meal_slot (household_id, user_profile_id, day, meal, state)"
+        " values (%s, %s, %s, 'diner', 'prevu') returning id)"
+        " insert into public.meal_extra (household_id, meal_slot_id, label, grams, kcal, protein_g)"
+        " select %s, c.id, 'Pain', 100, 250, 8 from c returning id",
+        (moi.foyer_id, moi.id, avant_hier, moi.foyer_id),
+    ).fetchone()
+    assert ligne is not None
+    fabrique.admin.execute(
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, amount, unit, unit_g)"
+        " values (%s, %s, 0, 100, 'g', 1)",
+        (saisie, ligne[0]),
+    )
+    return ligne[0]  # type: ignore[no-any-return]
 
 
 def _cas(methode: str, chemin: str) -> Cas:

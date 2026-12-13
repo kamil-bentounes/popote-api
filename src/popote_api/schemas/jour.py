@@ -1,16 +1,19 @@
-"""Les modèles de `GET /days/{day}` : le détail d'un jour (spec § 6 ; plan « Semaine et Frigo », W10).
+"""Les modèles du détail d'un jour (`GET /days/{day}`, W10) et de ses lignes (`/meal-lines`, W14) ; spec § 6,
+plan « Semaine et Frigo ».
 
 Des codes et des nombres : le front compose les phrases. Le repas d'un bloc a la forme d'une case de la
 semaine ; chaque ligne dit d'où viennent ses valeurs et, quand elle vient d'une saisie, de quoi la changer.
 """
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, StrictInt
 
-from popote_api.schemas.base import Sortie
+from popote_api.errors import ProblemDetails
+from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.repas import MealPatch, Quantity
 from popote_api.schemas.semaine import MealSlot
 
 
@@ -33,6 +36,13 @@ class DayLine(Sortie):
     entry_id: UUID | None = Field(description="La saisie qui a noté la ligne ; nulle pour l'ancienne appli.")
     line_version: int | None = Field(ge=1, description="À rendre à tout changement de la ligne.")
     editable: bool = Field(description="La ligne vient d'une saisie et le jour se change encore.")
+
+
+class NotedLine(DayLine):
+    """Une ligne notée par une saisie : elle a sa saisie et sa version."""
+
+    entry_id: UUID
+    line_version: int = Field(ge=1, description="À rendre à tout changement de la ligne.")
 
 
 class DayGoal(Sortie):
@@ -75,3 +85,51 @@ class Day(Sortie):
     gauges: DayGauges | None = Field(description="Nulles pour un jour à venir.")
     blocks: DayBlocks
     server_now: datetime
+
+
+class LineChange(Entree):
+    quantity: Quantity = Field(
+        description="En grammes, ou dans l'unité de la ligne (`quantity.unit`) ; 5 kg au plus en tout."
+    )
+
+
+class LineChanged(Sortie):
+    line: NotedLine
+    gauges: DayGauges = Field(description="Les jauges du jour de la ligne.")
+    patch: MealPatch = Field(description="Le morceau d'« Aujourd'hui » à jour, au moment de la réponse.")
+
+
+class ProblemeDeLignePerimee(ProblemDetails, Sortie):
+    """Le `412` d'une ligne : la ligne à jour est dans `current`."""
+
+    current: NotedLine | None = Field(None, description="La ligne à jour.")
+
+
+class LineRemoval(Entree):
+    # `p_line_version` est un `integer` de la base : au-delà, la base refuserait la valeur.
+    line_version: Annotated[StrictInt, Field(ge=1, le=2**31 - 1)] = Field(
+        description="La version lue : `line_version` de la ligne dans `GET /days/{day}`."
+    )
+
+
+class RestoredPortion(Sortie):
+    portion_id: UUID
+    dish_id: UUID
+    version: int = Field(ge=1)
+
+
+class LineRemoved(Sortie):
+    removed: Literal["line", "entry"] = Field(
+        description="`entry` : c'était la seule ligne de sa saisie, ou la part mangée du repas, et la saisie "
+        "est annulée ; `line` : la ligne seule est partie."
+    )
+    restored_portion: RestoredPortion | None = Field(
+        description="La part mangée qui revient au frigo, à son état d'avant ; nulle sinon."
+    )
+    ask_discarded: bool = Field(
+        description=(
+            "La date de la part revenue est passée : « Tu l'as jetée ? » "
+            "(Oui : `POST /dishes/{dish_id}/discards`)."
+        )
+    )
+    patch: MealPatch = Field(description="Le morceau d'« Aujourd'hui » à jour, au moment de la réponse.")
