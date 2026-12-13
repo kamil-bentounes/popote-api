@@ -1,0 +1,129 @@
+"""Les blocs de l'assistant (plan 0.5 IA, I13c) : ce que le serveur compose et que la personne valide.
+
+Un bloc vit dans `ia_bloc` (0317), un seul en attente par fil : le nouveau remplace l'ancien. Sa charge est
+écrite par le serveur, jamais par le client, et la validation (`public.ia_valide_le_bloc`, I13b) la relit
+pour écrire : la cible et les lignes qui s'écrivent sont celles que la personne a vues. Les fonctions qui
+font bouger un bloc sont réservées à `popote_api` (`base.connexion()`), avec la personne et le foyer de la
+session ; le résultat d'une validation se lit sous la RLS de la personne.
+"""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Annotated, Any, Final, Literal, LiteralString
+from uuid import UUID
+
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel, ConfigDict, Field
+
+from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
+from popote_api.infra.db import Base
+
+Unit = Literal["g", "piece", "portion"]
+# `compris` : des valeurs de la personne, d'un aliment ou du plat prévu ; `estime` : une valeur au moins
+# vient d'un modèle ; `a_preciser` : il manque la quantité, la ligne pose sa question.
+Mark = Literal["compris", "estime", "a_preciser"]
+Source = Literal["dit", "foyer", "plat_prevu", "ciqual", "modele"]
+
+MAX_LINES: Final = 20
+MAX_ANSWERS: Final = 4
+MEAL_QUESTION: Final = "C'était à quel repas ?"
+
+CREATE: Final[LiteralString] = "select private.ia_cree_le_bloc(%s, %s, %s, %s, %s, %s, %s) as bloc"
+# Un bloc qui n'est pas `valide` n'a rien écrit : son résultat n'est pas une conclusion.
+RESULT: Final[LiteralString] = (
+    "select resultat from public.ia_bloc where id = %s and fil_id = %s and person_id = %s and etat = 'valide'"
+)
+
+
+class _Closed(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# Des nombres JSON, pas des chaînes : `float`, arrondis par le serveur avant d'entrer ici.
+class Quantity(_Closed):
+    value: Annotated[float, Field(gt=0, le=5000, allow_inf_nan=False)]
+    unit: Unit
+
+
+class Question(_Closed):
+    text: str
+    answers: Annotated[list[str], Field(max_length=MAX_ANSWERS)]
+
+
+class RecapLine(_Closed):
+    """`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel."""
+
+    id: UUID
+    mark: Mark
+    label: Annotated[str, Field(min_length=1, max_length=80)]
+    quantity: Quantity | None
+    kcal: Annotated[int, Field(ge=0, le=5000)] | None
+    protein_g: Annotated[float, Field(ge=0, le=500, allow_inf_nan=False)] | None
+    source: Source | None
+    food_id: UUID | None
+    question: Question | None
+    already_noted: bool
+
+
+class Total(_Closed):
+    kcal: int
+    protein_g: float
+    estimated: bool
+
+
+class MealRecap(_Closed):
+    """La charge d'un bloc `recapitulatif`. `question` : le repas à préciser, quand rien ne le dit."""
+
+    target: MealTarget | None
+    lines: Annotated[list[RecapLine], Field(min_length=1, max_length=MAX_LINES)]
+    total: Total
+    missing: int
+    can_validate: bool
+    question: Question | None
+
+
+def compose_recap(target: MealTarget | None, lines: list[RecapLine]) -> MealRecap:
+    """Le total, ce qui manque, et si le bloc se valide : décidés ici, jamais par le front."""
+    missing = sum(line.mark == "a_preciser" for line in lines) + (target is None)
+    return MealRecap(
+        target=target,
+        lines=lines,
+        total=Total(
+            kcal=sum(line.kcal or 0 for line in lines),
+            # Au dixième, sans l'erreur d'une somme de flottants.
+            protein_g=float(sum((Decimal(str(line.protein_g or 0)) for line in lines), Decimal(0))),
+            estimated=any(line.mark == "estime" for line in lines),
+        ),
+        missing=missing,
+        can_validate=missing == 0,
+        question=Question(text=MEAL_QUESTION, answers=["Déjeuner", "Dîner"]) if target is None else None,
+    )
+
+
+class StaleTurnError(Exception):
+    """Le jeton du tour n'est plus celui du fil : un autre tour l'a repris, aucun bloc ne s'écrit."""
+
+
+@dataclass(frozen=True, slots=True)
+class DatabaseBlocks:
+    base: Base
+
+    async def create(self, turn: TurnContext, recap: MealRecap) -> BlockRef:
+        """Un bloc `recapitulatif` en attente, à la version 1 ; celui qui attendait est abandonné."""
+        content = recap.model_dump(mode="json")
+        parameters = (turn.household, turn.person, turn.thread, turn.token, "recapitulatif", Jsonb(content))
+        async with self.base.connexion() as cursor:
+            await cursor.execute(CREATE, (*parameters, recap.can_validate))
+            row = await cursor.fetchone()
+        block: Mapping[str, Any] | None = None if row is None else row["bloc"]
+        if block is None:
+            raise StaleTurnError
+        return BlockRef(id=str(block["id"]), version=block["version"])
+
+    async def result(self, turn: TurnContext, block: UUID) -> Mapping[str, Any] | None:
+        """Ce que la validation a écrit, ou `None` si le bloc n'a pas été validé."""
+        async with self.base.personne(turn.person) as cursor:
+            await cursor.execute(RESULT, (block, turn.thread, turn.person))
+            row = await cursor.fetchone()
+        return None if row is None else row["resultat"]

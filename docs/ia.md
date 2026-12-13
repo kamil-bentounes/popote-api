@@ -424,12 +424,43 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   membre du foyer », et un résumé qui porte un identifiant, une adresse ou un prénom est écarté (le journal
   n'en dit que le genre). Une panne, un refus ou un délai dépassé laissent `earlier` tel quel, essayé au tour
   suivant ; `earlier` garde 24 messages au plus. Le résumé vit dans l'état du fil et expire avec lui.
-- **Les sous-graphes** (`naviguer`, `repondre`) sont compilés avec `checkpointer=False` : ils
+- **L'attente d'une validation** (I13c) : une branche qui propose un bloc le pose dans `pending_block` ;
+  `conclure_tour` met sa référence au message de l'assistant, puis `valider` s'arrête (`interrupt`). Le tour
+  est fini pour la base (`ia_ferme_le_tour` passe le fil `attente_validation`) : l'arrêt est dans le graphe
+  parent, pas dans la branche. La reprise (`Command(resume={"action", "block_id"})`, après que
+  `ia_valide_le_bloc` a écrit) relit `ia_bloc.resultat` (`enregistrer_effet`) et le dit par un gabarit
+  (`conclure_effet`, sans modèle) ; une reprise qui parle d'un autre bloc, ou un bloc validé sans résultat,
+  est une panne. Un nouveau message pendant l'attente joue un tour neuf ; le bloc reste à valider en base.
+- **Les sous-graphes** (`naviguer`, `repondre`, `noter_repas`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
   filtré.
 - **Les segments** (`ia/segments.py`) : un texte en flux devient des segments `txt` et `gras` ; `**` ouvre et
   ferme le gras, même coupé entre deux morceaux.
+
+## Le graphe `noter_repas`
+
+`ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
+repas avant la validation.
+
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v1.md`) : le repas que la phrase
+  nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
+  en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
+  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc.
+- **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
+  celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
+  prévu de l'écran n'est gardé que si la personne le voit (RLS).
+- **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
+  (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
+  son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
+  `a_preciser` et pose sa question.
+- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
+  Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
+  la ligne `a_preciser`.
+- **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
+  serveur ; `private.ia_cree_le_bloc` (par `base.connexion()`, avec le jeton du tour) remplace le bloc qui
+  attendait. Un jeton périmé n'écrit rien et le tour tombe en panne. Le client lit le bloc par
+  `GET /threads/{id}` (`pending_block`).
 
 ## Le graphe `repondre`
 

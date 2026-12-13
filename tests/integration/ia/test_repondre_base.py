@@ -123,6 +123,8 @@ async def stage(
         other_member_name="Léa",
         today=today,
         started_at=datetime.now(UTC),
+        token=uuid4(),
+        target=None,
     )
     return Household(context, thread_state)
 

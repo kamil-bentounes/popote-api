@@ -7,11 +7,13 @@ contexte du tour (`TurnContext`) entre par `context=` : hors de l'état, il n'es
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Annotated, Final, Literal, TypedDict
+from typing import Annotated, Any, Final, Literal, TypedDict
 from uuid import UUID
 
 from langgraph.channels.untracked_value import UntrackedValue
+from pydantic import BaseModel, ConfigDict
 
+from popote_api.domain.moment import Repas
 from popote_api.ia.graphes.naviguer import Ask, Go
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
@@ -22,6 +24,7 @@ Difficulty = Literal["directe", "outils"]
 # Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
 NeededData = Literal["journee", "semaine", "frigo", "courses", "budget", "recettes", "foyer"]
 Issue = Literal["repondu", "panne"]
+Decision = Literal["valider", "abandonner"]
 # La fenêtre des derniers messages, celle que `GET /threads/{id}` relit ; les plus anciens passent dans
 # `earlier`, que le modèle lit encore jusqu'à ce que la tâche `resumer` les replie (`parent.py`).
 MAX_MESSAGES: Final = 12
@@ -86,14 +89,31 @@ class ThreadState(TypedDict, total=False):
     difficulty: Difficulty | None
     data_needed: list[NeededData]
     answer: Answer | None
+    # Le bloc que la réponse propose : le tour s'arrête sur sa validation (`parent.py`).
+    pending_block: BlockRef | None
+    decision: Decision | None
+    # Ce que la validation a écrit (`ia_bloc.resultat`), relu pour conclure.
+    effect: dict[str, Any] | None
     issue: Annotated[Issue | None, latest_issue]
+
+
+class MealTarget(BaseModel):
+    """Un repas : celui que l'écran d'accueil montre, ou celui que la phrase nomme ; jamais celui de
+    l'horloge. `portion_id` : le plat prévu de ce repas, nul sans plat prévu."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    day: date
+    meal: Repas
+    portion_id: UUID | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class TurnContext:
     """Ce que la session sait du tour. `started_at` date les messages du tour ; `other_member_name` : le
     prénom de l'autre membre du foyer, l'un des `member_names`, qui remplace le jeton `⟦autre⟧` à
-    l'affichage."""
+    l'affichage ; `token` : le jeton du fil que tient le tour, sans lequel aucun bloc ne s'écrit ;
+    `target` : le repas de l'écran d'accueil, nul ailleurs."""
 
     thread: UUID
     turn: UUID
@@ -104,3 +124,5 @@ class TurnContext:
     other_member_name: str | None
     today: date
     started_at: datetime
+    token: UUID
+    target: MealTarget | None

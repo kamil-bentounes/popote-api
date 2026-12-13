@@ -12,6 +12,7 @@ par la base (`ia_tour`), d'où un routeur sans `RouteIdempotente`.
 
 import hashlib
 import json
+from collections.abc import Mapping
 from typing import Annotated, Any, Final
 from uuid import UUID
 
@@ -23,7 +24,7 @@ from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.ia import fil, limite, sse
 from popote_api.ia.assistant import Assistant
-from popote_api.ia.graphes.etat import TurnContext
+from popote_api.ia.graphes.etat import MealTarget, TurnContext
 from popote_api.ia.memoire import Generation, Memory
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.infra.db import Curseur
@@ -259,8 +260,9 @@ async def _turn_limit(request: Request, member: PersonneDuFoyer) -> MembreDuFoye
     return member
 
 
-async def _turn_context(request: Request, member: MembreDuFoyer, thread: UUID, turn: UUID) -> TurnContext:
-    """Ce que la session sait du tour, lu sous la RLS de la personne. Un prénom vide n'est pas un prénom."""
+async def _session_facts(member: MembreDuFoyer) -> Mapping[str, Any]:
+    """Les prénoms et le jour, lus sous la RLS de la personne avant d'ouvrir le tour. Un prénom vide n'est
+    pas un prénom."""
     await member.personne.curseur.execute(
         "select nullif(btrim(p.display_name), '') as name, o.id as other_member,"
         " nullif(btrim(o.display_name), '') as other_name, public.aujourdhui() as today"
@@ -272,18 +274,35 @@ async def _turn_context(request: Request, member: MembreDuFoyer, thread: UUID, t
     row = await member.personne.curseur.fetchone()
     if row is None:
         raise RuntimeError("la personne d'une session du foyer a toujours son profil")
+    return row
+
+
+def _turn_context(
+    request: Request,
+    member: MembreDuFoyer,
+    facts: Mapping[str, Any],
+    body: TurnRequest,
+    thread: UUID,
+    opened: fil.Turn,
+) -> TurnContext:
+    """Le repas de l'écran, dit par le client : la lecture du plat prévu et la validation le vérifient."""
+    target = body.target
     return TurnContext(
         thread=thread,
-        turn=turn,
+        turn=opened.turn,
         person=member.personne.id,
         household=member.foyer,
         viewer=Viewer(
-            household=member.foyer, is_owner=member.role == "owner", other_member=row["other_member"]
+            household=member.foyer, is_owner=member.role == "owner", other_member=facts["other_member"]
         ),
-        member_names=tuple(name for name in (row["name"], row["other_name"]) if name is not None),
-        other_member_name=row["other_name"],
-        today=row["today"],
+        member_names=tuple(name for name in (facts["name"], facts["other_name"]) if name is not None),
+        other_member_name=facts["other_name"],
+        today=facts["today"],
         started_at=request.app.state.horloge(),
+        token=opened.token,
+        target=None
+        if target is None
+        else MealTarget(day=target.day, meal=target.meal, portion_id=target.portion_id),
     )
 
 
@@ -335,7 +354,7 @@ async def send_message(
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise _assistant_unavailable()
-    context = await _turn_context(request, member, id, body.turn_id)
+    facts = await _session_facts(member)
     base = request.app.state.base
     memory = Memory.of(base)
     opened = await fil.open_turn(
@@ -350,6 +369,7 @@ async def send_message(
     )
     if isinstance(opened, fil.Replay):
         return JSONResponse(opened.response)
+    context = _turn_context(request, member, facts, body, id, opened)
     return sse.TurnStream(
         sse.TurnRun(
             base=base,

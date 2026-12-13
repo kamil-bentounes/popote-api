@@ -92,6 +92,10 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # prouvent que le fil est à la personne et au foyer de la session ; seuls le jeton, la génération, le
     # message d'un tour interrompu et la réponse gardée en sortent, pour cette personne (I7a).
     "ia/fil.py",
+    # Créer un bloc en attente : `ia_cree_le_bloc` est réservée à `popote_api` et prouve, par le jeton du
+    # tour, que le fil est à la personne et au foyer de la session ; seuls l'identifiant et la version du
+    # bloc en sortent (I13c).
+    "ia/blocs.py",
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.
     "infra/plan_worker.py",

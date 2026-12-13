@@ -81,6 +81,10 @@ class Branch:
         }
 
 
+async def no_effect(turn: TurnContext, block: UUID) -> None:
+    return None
+
+
 async def no_context(person: UUID) -> str:
     return '<donnee origine="moi">contexte</donnee>'
 
@@ -98,6 +102,7 @@ class Thread:
             router=self.router,
             catalogue=CATALOGUE,
             read_context=no_context,
+            read_effect=no_effect,
             branches={"repondre": self.branch, "noter_repas": self.branch},
             checkpointer=self.saver,
             summary_timeout=self.summary_timeout,
@@ -112,6 +117,8 @@ class Thread:
             other_member_name="Léa",
             today=date(2026, 11, 20),
             started_at=datetime(2026, 11, 20, 11, 30, tzinfo=UTC),
+            token=uuid4(),
+            target=None,
         )
         config: RunnableConfig = {"configurable": {"thread_id": f"{thread}.0"}}
         async for event in graph.astream(

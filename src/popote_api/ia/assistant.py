@@ -10,15 +10,18 @@ from popote_api.ia.adaptateurs.base import ModelClient
 from popote_api.ia.adaptateurs.cloudflare import cloudflare_client
 from popote_api.ia.adaptateurs.gemini import gemini_clients
 from popote_api.ia.adaptateurs.groq import groq_client
+from popote_api.ia.blocs import DatabaseBlocks
 from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.contexte import read_household_context
 from popote_api.ia.graphes.naviguer import build_navigate_graph
+from popote_api.ia.graphes.noter_repas import build_meal_graph, meal_branch
 from popote_api.ia.graphes.parent import build_thread_graph, navigation_branch
 from popote_api.ia.graphes.repondre import build_answer_branch
 from popote_api.ia.llm_config import LlmConfig
 from popote_api.ia.memoire import Memory
 from popote_api.ia.outils.ecrans import Catalogue
 from popote_api.ia.outils.registre import Registry, load_registry
+from popote_api.ia.rapprochement import DatabaseFoodFinder
 from popote_api.ia.routeur import DatabaseStore, Router
 from popote_api.infra.db import Base
 
@@ -38,13 +41,16 @@ class Assistant:
 
     def thread_graph(self, base: Base, memory: Memory) -> Any:
         router = Router(self.config, self.clients, DatabaseStore(base))
+        blocks = DatabaseBlocks(base)
         return build_thread_graph(
             router=router,
             catalogue=self.catalogue,
             read_context=partial(read_household_context, base),
+            read_effect=blocks.result,
             branches={
                 "repondre": build_answer_branch(router=router, registry=self.registry, base=base),
                 "naviguer": navigation_branch(build_navigate_graph(router, self.catalogue)),
+                "noter_repas": meal_branch(build_meal_graph(router, DatabaseFoodFinder(base), blocks)),
             },
             checkpointer=memory.saver,
         )

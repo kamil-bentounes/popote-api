@@ -179,6 +179,8 @@ class Turn:
             other_member_name="Léa",
             today=TODAY,
             started_at=datetime(2026, 11, 20, 11, 30, tzinfo=UTC),
+            token=uuid4(),
+            target=None,
         )
         update = await branch(state, runtime=Runtime(context=context))
         answer = update["answer"]
