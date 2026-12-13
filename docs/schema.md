@@ -1673,8 +1673,8 @@ Un bloc validé deux fois n'agit qu'une fois : l'identifiant du bloc est celui d
 
 ## « Ranger » en une phrase (migrations 0464 et 0465, plan Semaine et Frigo W18b)
 
-`POST /stock-recaps` tient la base deux fois, brièvement, autour de la lecture du modèle ; ni l'une ni l'autre fonction
-n'écrit. Les deux sont `security definer`, à `authenticated` seul, et bornées à `auth.uid()` et son foyer.
+`POST /stock-recaps`, comme `POST /stock-photo-recaps` (« Ranger » en photo, S11), tient la base deux fois, brièvement,
+autour de la lecture du modèle ; ni l'une ni l'autre fonction n'écrit. Les deux sont `security definer`, à `authenticated` seul, et bornées à `auth.uid()` et son foyer.
 
 | Fonction | Ce qu'elle fait |
 |---|---|
@@ -1806,7 +1806,7 @@ dans `private`, sans aucun droit : seule la validation du bloc (`security define
 | `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
 | `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
 
-Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.70.
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.71.
 
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 
@@ -1820,7 +1820,7 @@ cadre lui-même `auth.uid()` et `public.current_household()` (aucun ne reçoit l
 | `private.carte_notifications(p_session)` | Les abonnements des sessions actives de la personne, à l'horloge réelle (le critère de `mon_etat_d_appareil`) : `this_device` si la session donnée en a un, `other_device` sinon s'il en reste, `off` ; `devices_activated` les compte. |
 | `private.carte_cuisine()` | `set` dès que `household_kitchen` a sa ligne : les codes des appareils dans l'ordre du code, le complément par son nom. |
 | `private.carte_foyer()` | `alone` tant que le foyer a moins de `places_du_foyer()` membres. |
-| `private.carte_popote(p_now)` | Provisoire, nulle : la limite de l'IA (G18) la remplacera. |
+| `private.carte_popote(p_now)` | Depuis 0543 (G23), le compte de `private.ia_etat_de_popote` pour le foyer : `remaining_pct`, le plus bas des restes du jour et du mois ; `state` `full` quand Popote ne répond plus (`rest`), sinon `warn` sous `ia_seuil_jaune_pct` (à la borne, pas encore ; sans seuil, jamais), sinon `ok` (en `reduced`, un maillon plus léger répond : pas `full`) ; `blocking` : `day`, `month`, `global` ou `off` en `rest`, nul sinon (solde, maillon retiré ou en panne). Nulle sans foyer, et quand le compte ne se lit pas (un avertissement avec le seul code d'erreur ; l'écran des réglages ne tombe pas). |
 | `private.carte_aide()` | `open_reports` (reçus ou vus) et `fixed_unseen` (réparés, `fixed_seen_at` nul) de la personne, avec ou sans foyer. |
 
 Retour arrière : en tête de la migration.
