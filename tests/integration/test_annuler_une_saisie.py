@@ -288,19 +288,23 @@ async def test_une_version_perimee_rend_409_avec_l_etat_a_jour_sans_rien_changer
     assert foyer.etat(lasagnes) == "mangee"
 
 
-async def test_la_saisie_d_une_autre_personne_rend_le_404_d_une_saisie_inconnue(foyer: Foyer) -> None:
+async def test_sam_annule_la_saisie_de_lea_un_autre_foyer_a_le_404_d_une_saisie_inconnue(
+    foyer: Foyer,
+) -> None:
     de_lea = await foyer.note(foyer.lea, KEBAB)
 
     inconnue = await foyer.annule(foyer.sam, uuid4(), {"entry_version": 1})
-    du_foyer = await foyer.annule(foyer.sam, de_lea)
     d_ailleurs = await foyer.annule(foyer.eve, de_lea)
+    du_foyer = await foyer.annule(foyer.sam, de_lea)
 
     assert (inconnue.status_code, inconnue.json()["code"]) == (404, "saisie_introuvable")
     assert "today" not in inconnue.json()
-    assert du_probleme(du_foyer) == du_probleme(inconnue)
     assert du_probleme(d_ailleurs) == du_probleme(inconnue)
-    assert du_foyer.json().keys() == d_ailleurs.json().keys() == inconnue.json().keys()
-    assert foyer.saisie(de_lea) == (1, False, None)
+    assert d_ailleurs.json().keys() == inconnue.json().keys()
+    assert du_foyer.status_code == 200, du_foyer.text
+    assert du_foyer.json()["entry"] == de_lea | {"version": 2, "cancelled": True}
+    assert foyer.saisie(de_lea) == (2, True, False)
+    assert foyer.case_de(foyer.lea) is None
 
 
 async def test_une_part_reprise_par_lea_rend_409_et_laisse_la_saisie_et_la_case(foyer: Foyer) -> None:

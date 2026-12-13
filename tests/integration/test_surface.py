@@ -401,6 +401,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_ouvre_le_point(uuid, date, timestamp with time zone)": set(),
     "private.budget_parts_du_manque(public.budget_month, bigint, uuid)": set(),
     "public.budget_lit_le_point(date)": {"authenticated"},
+    "private.budget_hausse_engagee(uuid)": set(),
+    "private.budget_leve_la_decision(uuid, uuid, timestamp with time zone)": set(),
+    "public.budget_decide_le_manque(date, text, integer)": {"authenticated"},
+    "public.budget_valide_le_point(date, integer)": {"authenticated"},
     "private.budget_refus_de_charge(text, text, smallint, bigint, text, smallint, text)": set(),
     "public.budget_pose_une_charge(uuid, text, uuid, text, text, smallint, bigint, text, smallint, text)": {
         "authenticated"
@@ -667,6 +671,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
     "public.aujourdhui_etat(date, text)": {"authenticated"},
+    "private.nettoie_le_texte(text)": set(),
+    "public.cree_un_signalement(uuid, text, text, text, text[], uuid)": {"authenticated"},
+    "public.mes_signalements(integer, timestamptz, uuid)": {"authenticated"},
+    "public.un_signalement(uuid)": {"authenticated"},
     "private.morceau_d_aujourdhui(date, text)": set(),
     "private.ligne_de_repas(jsonb)": set(),
     "private.extra_d_un_aliment(jsonb, aliment)": set(),
@@ -678,7 +686,20 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.objectif_de(uuid, date)": set(),
     "public.mes_objectifs()": {"authenticated"},
     "public.regle_mes_objectifs(uuid, integer, integer, date)": {"authenticated"},
+    # L'autre membre (0302) : une lecture seule, gardée par le foyer ; les calculs sans garde restent fermés.
+    "private.objectif_en_vigueur(uuid, uuid, date)": set(),
+    "private.objectif_en_attente(uuid, uuid, date)": set(),
+    "private.journee_calculee(uuid, uuid, date)": set(),
+    "private.est_l_autre_membre(uuid)": set(),
+    "private.objectif_de_membre(uuid, date)": set(),
+    "private.journee_du_membre(uuid, date)": set(),
+    "public.objectifs_de_l_autre(uuid)": {"authenticated"},
     "public.annule_une_saisie(uuid, integer, date, text)": {"authenticated"},
+    # Noter et annuler pour un membre du foyer (0286) : les cœurs sont appelés par les fonctions `definer`.
+    "private.ecrit_un_repas(uuid, uuid, uuid, date, text, uuid, jsonb)": set(),
+    "public.note_un_repas_pour(uuid, uuid, date, text, date, text, uuid, jsonb)": {"authenticated"},
+    "private.rend_le_repas_mange(uuid)": set(),
+    "public.annule_mange(uuid)": {"authenticated"},
     # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
     "private.oublie_le_jete()": set(),
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
@@ -697,6 +718,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_ma_journee(date)": {"authenticated"},
     "public.ia_lit_la_semaine(date)": {"authenticated"},
     "public.ia_lit_contexte()": {"authenticated"},
+    "public.cuisiner_etat()": {"authenticated"},
+    "private.cuisiner_etat(uuid, timestamp with time zone)": set(),
+    "private.cuisiner_articles_a_prendre(uuid)": set(),
+    "private.cuisiner_barquettes_a_ranger(uuid)": set(),
+    "private.cuisiner_pause_les_oubliees(timestamp with time zone)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
