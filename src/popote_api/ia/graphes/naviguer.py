@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 from string import Template
-from typing import Any, Final, Literal, Protocol, TypedDict
+from typing import Any, Final, Literal, TypedDict
 from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
@@ -21,21 +21,17 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
-from popote_api.ia.adaptateurs.base import Message, Role, Structured, Text
+from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.outils.ecrans import Catalogue, DateParam, IntegerParam, ModelParam, Screen, Viewer
 from popote_api.ia.outils.ecrans_ids import ScreenId
-from popote_api.ia.routeur import Outcome, Request, Served
+from popote_api.ia.routeur import Request, Served, Structurer
 
 # En dessous, le modèle hésite : deux boutons plutôt qu'une supposition.
 CONFIDENCE_FLOOR: Final = 0.6
 QUESTION: Final = "Tu veux aller où ?"
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "naviguer" / "choisir.v1.md"
-_WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
-
-
-class Structurer(Protocol):
-    async def structure[T: BaseModel](self, request: Request, schema: type[T]) -> Outcome[Structured[T]]: ...
+WEEKDAYS: Final = ("lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -117,7 +113,7 @@ def _system(prompt: Template, catalogue: Catalogue, viewer: Viewer, today: date)
             line += " Paramètres : " + ", ".join(map(_describe, screen.model_params)) + "."
         lines.append(line)
     return prompt.substitute(
-        today=f"{_WEEKDAYS[today.weekday()]} {today.isoformat()}", screens="\n".join(lines)
+        today=f"{WEEKDAYS[today.weekday()]} {today.isoformat()}", screens="\n".join(lines)
     )
 
 
@@ -199,4 +195,5 @@ def build_navigate_graph(
     graph.add_conditional_edges("resolve", after_resolve)
     graph.add_edge("choose", "validate")
     graph.add_edge("validate", END)
-    return graph.compile(name="naviguer")
+    # Sans interruption, rien à reprendre : appelé depuis le graphe parent, il hériterait sinon de son saver.
+    return graph.compile(checkpointer=False, name="naviguer")

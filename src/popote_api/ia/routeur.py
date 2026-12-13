@@ -11,7 +11,6 @@ n'appelle aucun modèle et ne lit ni ne réserve rien d'autre.
 import asyncio
 import hashlib
 import itertools
-import math
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -68,7 +67,13 @@ from popote_api.ia.llm_config import (
     tier_of,
 )
 from popote_api.ia.maillons import LinkState, LinkStatus, RecalibrationSource, RouteState
-from popote_api.ia.prix import call_cost_microusd, estimate_input_tokens, neurons_used, worst_case_microusd
+from popote_api.ia.prix import (
+    call_cost_microusd,
+    call_units,
+    estimate_input_tokens,
+    worst_case_microusd,
+    worst_case_units,
+)
 from popote_api.ia.trace import CallTrace, Mode
 from popote_api.infra.db import Base
 
@@ -94,7 +99,9 @@ class Request:
     """Un appel d'un nœud : `task` le nomme quand le nœud n'est pas dans `nodes:` de la configuration.
 
     `member_names` : les prénoms du foyer, que la charge ne porte jamais. `carries_health_data` : la charge
-    porte une contrainte de santé, l'appel passe en D5. `keep_link` : un tour d'outils garde son maillon."""
+    porte une contrainte de santé, l'appel passe en D5. `keep_link` : un tour d'outils garde son maillon.
+    `reason` : pourquoi le nœud relance un appel (`escalade`, `chiffre_retire`) ; il est le motif de la
+    trace, avant celui d'un repli."""
 
     graph: str
     node: str
@@ -108,6 +115,7 @@ class Request:
     member_names: tuple[str, ...]
     carries_health_data: bool = False
     keep_link: str | None = None
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,6 +163,12 @@ class Restart:
 
 
 type Outcome[R] = Served[R] | Unavailable | Declined | Restart
+
+
+class Structurer(Protocol):
+    """Ce qu'un graphe demande au routeur : une sortie structurée, ou ce qui l'empêche."""
+
+    async def structure[T: BaseModel](self, request: Request, schema: type[T]) -> Outcome[Structured[T]]: ...
 
 
 class RouterStore(Protocol):
@@ -447,7 +461,7 @@ class _Routing[R]:
         self.started = time.monotonic()
         self.attempts = 0
         self.skips: list[_Skip] = []
-        self.fallback_reason: str | None = None
+        self.fallback_reason = request.reason
         self.outages: list[str] = []
         self.closed_tiers: set[ProviderTier] = set()
         self.paid_closed = False
@@ -700,31 +714,12 @@ class _Routing[R]:
             case _:
                 assert_never(status.state)
 
-    def _worst_units(self, candidate: _Candidate) -> dict[LimitUnit, int]:
-        audio = self.task.max_audio_seconds or 0
-        worst = Usage(
-            input_tokens=candidate.max_input_tokens,
-            output_tokens=candidate.max_output_tokens,
-            audio_seconds=audio,
-        )
-        return self._units(candidate, worst)
-
-    def _units(self, candidate: _Candidate, usage: Usage) -> dict[LimitUnit, int]:
-        link = self.config.links[candidate.link]
-        return {
-            LimitUnit.REQUESTS: 1,
-            LimitUnit.TOKENS: usage.input_tokens
-            + usage.cached_input_tokens
-            + usage.output_tokens
-            + usage.thinking_tokens,
-            LimitUnit.AUDIO_SECONDS: math.ceil(usage.audio_seconds),
-            LimitUnit.NEURONS: neurons_used(link, usage) if link.neurons is not None else 0,
-        }
-
     async def _reserve(self, candidate: _Candidate) -> tuple[UUID | None, UUID | None] | None:
         """Le maillon, puis la dépense ; la réservation de maillon est rendue si la dépense refuse. `None` :
         sauté sans appel."""
-        granted = await self.store.reserve_link(candidate.link, self._worst_units(candidate))
+        granted = await self.store.reserve_link(
+            candidate.link, worst_case_units(self.config, self.task_name, candidate.entry)
+        )
         if isinstance(granted, maillons.Refused):
             outage = granted.cause in (maillons.RefusalCause.RETIRED, maillons.RefusalCause.REST)
             self._skip(
@@ -840,7 +835,7 @@ class _Routing[R]:
         cost = call_cost_microusd(self.config.links[candidate.link], result.usage)
         if link_reservation is not None:
             await self.store.settle_link(
-                candidate.link, link_reservation, self._units(candidate, result.usage)
+                candidate.link, link_reservation, call_units(self.config.links[candidate.link], result.usage)
             )
         if spend_reservation is not None:
             await self.store.settle_spend(spend_reservation, cost)

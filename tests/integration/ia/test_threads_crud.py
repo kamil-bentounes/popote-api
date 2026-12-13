@@ -22,7 +22,7 @@ from _client import application_de_test, client_de, cookie
 from _connexions import DSN_ADMIN, connecte
 from _fabrique import Fabrique, Personne
 from _ia import Settings
-from _tour_d_essai import open_turn
+from _tour_d_essai import Session, open_turn
 from langgraph.graph import END, START, StateGraph
 
 from popote_api.ia import fil
@@ -148,13 +148,13 @@ async def play(
     async def reply(_state: State) -> State:
         return {"messages": said[1:], "resume": PROVIDER_TEXT}
 
-    graph = StateGraph(State)
+    graph = StateGraph(State, context_schema=Session)
     graph.add_node("reply", reply)
     graph.add_edge(START, "reply")
     graph.add_edge("reply", END)
     compiled = graph.compile(checkpointer=memory.saver)
     stream = memory.stream(
-        compiled, {"messages": said[:1]}, opened.generation, person=person.id, household=person.foyer_id
+        compiled, {"messages": said[:1]}, opened.generation, context=Session(person.id, person.foyer_id)
     )
     async for _ in stream:
         pass

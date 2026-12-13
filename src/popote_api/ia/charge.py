@@ -226,6 +226,9 @@ def _name_spans(pattern: re.Pattern[str] | None, text: str) -> list[tuple[int, i
 
 
 _MARKER = re.compile(r"⟦n\d+⟧")
+# Le modèle écrit ce jeton pour l'autre membre du foyer, dont le prénom ne part jamais (plan 0.5 IA,
+# § Arbitrages 3).
+OTHER_MEMBER = "⟦autre⟧"
 # Un marqueur déjà écrit (par un membre, ou dans le contenu d'autrui) se confondrait avec un prénom.
 _MARKER_BRACKETS = str.maketrans("⟦⟧", "[]")
 
@@ -235,14 +238,18 @@ class Pseudonyms:
     """Les prénoms des membres partent sous un marqueur `⟦n1⟧` et reviennent tels qu'ils étaient écrits.
 
     Un marqueur par graphie : « rosé » et « Rose » en ont chacun un, pour que le texte rendu ne soit jamais
-    déformé, même quand un prénom est aussi un nom commun.
+    déformé, même quand un prénom est aussi un nom commun. Le jeton `⟦autre⟧` redevient `other_member_name`,
+    ou « l'autre » dans un foyer d'une seule personne.
     """
 
     member_names: tuple[str, ...]
+    other_member_name: str | None = None
     _markers: dict[str, str] = field(default_factory=dict)
     _pattern: re.Pattern[str] | None = field(init=False)
 
     def __post_init__(self) -> None:
+        if self.other_member_name is not None and self.other_member_name not in self.member_names:
+            raise ValueError("Le prénom de l'autre membre doit être parmi les prénoms masqués.")
         self._pattern = _names_pattern(self.member_names)
 
     def mask(self, text: str) -> str:
@@ -258,6 +265,7 @@ class Pseudonyms:
 
     def unmask(self, text: str) -> str:
         surfaces = {marker: surface for surface, marker in self._markers.items()}
+        text = text.replace(OTHER_MEMBER, self.other_member_name or "l'autre")
         return _MARKER.sub(lambda match: surfaces.get(match.group(0), match.group(0)), text)
 
     def _mask_value(self, value: Any) -> Any:

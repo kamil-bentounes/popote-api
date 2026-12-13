@@ -232,7 +232,10 @@ saute sans appel un maillon qui ne tient plus, au lieu de provoquer un `429`.
   (`ia_config_miroir`, `ia_chaine_maillon`, `ia_maillon_limite`), remplacés d'un coup. La même empreinte rend
   `deja`. Le dernier processus qui démarre publie, même une version plus ancienne : un retour arrière remet la
   configuration de l'image remise en service. Les plafonds viennent du miroir, jamais de l'appelant : ce sont les `maximum` du YAML, déjà pris à 60 %
-  de la mesure là où l'ancienne appli partage la clé.
+  de la mesure là où l'ancienne appli partage la clé. Chaque maillon d'une chaîne porte aussi ce que la limite du
+  foyer juge sans le YAML (0322, `maillons.chain_rows`) : `selectionnable`, `reduit` (sous son niveau, ou une
+  variante privée d'une capacité de la tâche), `pire_cas_unites` (requêtes, jetons, secondes, neurones d'un appel),
+  `lignes_requises` et `lignes_sante` (les lignes datées qui ouvrent son palier et sa classe, puis D5).
 - **Les fenêtres sont fixes**, à l'heure du fournisseur : minute et heure en UTC ; le jour de Gemini (gratuit et
   payant) de minuit à minuit du Pacifique (23 ou 25 h aux changements d'heure), celui de Groq et de Cloudflare
   de 00:00 UTC. Le pool de neurones de Cloudflare est compté sous le nom du palier, commun à ses maillons.
@@ -302,6 +305,39 @@ requête invalide, une charge qui porte un prénom et une entrée trop longue l�
   d'un appel qui a touché un modèle, la surveillance du solde et du coût de sa tâche (ci-dessous). Une charge
   refusée reste une ligne du journal à chaque fois (`ia_alert`, `ia_tier`) : c'est un défaut du code.
 
+## La limite de l'assistant
+
+Migration 0323, `ia/limite.py`, `GET /assistant/limite` (P9). Une seule vérité, `private.ia_etat_de_popote(foyer,
+instant)`, lue par X1 (`private.disponibilite_de_popote` : l'écran d'accueil et le dosage), par `public.ia_limite()`
+(P9) et par le pré-contrôle d'un tour. Elle juge la chaîne de `repondre_directe` comme le routeur le ferait avant
+un appel, sans réserver ni rien écrire.
+
+- **Un maillon ne sert pas** s'il n'est pas sélectionnable, s'il attend une ligne datée non posée, si le foyer a
+  une allergie et que le maillon ne reçoit pas la santé (D5), s'il est coupé (`ia_paliers_coupes`), retiré, au
+  repos ou épuisé, si une de ses fenêtres (ou celle de son palier) ne tient plus son pire cas en unités, ou,
+  payant, si le solde, le plafond global, le mois ou le jour du foyer refusent son pire cas, dans l'ordre
+  d'`ia_reserve`. Le garde-fou par personne n'en est pas : c'est un `429 trop_de_requetes`, pas une limite du foyer.
+- **Le mode** : `normal` si un maillon de son niveau sert, `reduced` si seuls des maillons réduits servent,
+  `rest` sinon (et quand l'assistant est éteint). `cause` : l'obstacle du premier maillon bloqué, payant d'abord
+  (`off`, `removed`, `balance`, `global`, `month`, `day`, `outage`) ; nulle en `normal`. `back_at` : le plus
+  proche retour d'un maillon bloqué de son niveau (`reduced`) ou de n'importe lequel (`rest`), nul si aucun n'a
+  d'heure (coupure, retrait, solde, ligne à poser). Les restes du jour et du mois sont ceux du plafond payant du
+  foyer, arrondis bas, avec la fin du jour (6 h de Paris), celle du mois et le seuil jaune
+  (`ia_seuil_jaune_pct`).
+- **Les droits** : `ia_limite()` (`security definer`) à `authenticated` seul, sans paramètre : le foyer est
+  `current_household()`, l'instant `public.maintenant()`. X1 et `ia_etat_de_popote` ne s'ouvrent à aucun rôle :
+  X1 prend un instant, ses appelants (`aujourdhui_etat`, le dosage) sont `security definer` (B19). X1 ne lit que
+  le foyer de la personne connectée. Aucune ne lève : une panne rend « indisponible » (`rest`), jamais
+  « disponible », avec un avertissement qui ne porte que le code d'erreur.
+- **La route** : la même réponse pour les deux membres du foyer, `ETag` et `304`, `403 aucun_foyer` sans foyer.
+- **Le pré-contrôle** : avant un tour (`POST /threads/{id}/messages`), P9 en `rest` rend `429 limite_assistant`
+  avec `Retry-After` (les secondes jusqu'à `back_at`, à l'horloge de la base), `cause` et `back_at`, ou
+  `503 assistant_indisponible` sans heure connue ; aucun tour n'est ouvert. Rejouer un tour gardé pendant un
+  repos rend aussi ce refus.
+- **Ce que la base ne voit pas** : la clé d'un fournisseur absente du processus, et la configuration chargée si
+  elle diffère du miroir publié. Une ligne du miroir publiée par une version d'avant 0322 (colonnes nulles) est
+  jugée par son niveau, une requête, sans ligne datée, sans la santé ; l'API qui démarre la republie.
+
 ## L'état en base
 
 Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la base (migration 0317).
@@ -339,9 +375,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   (`ia_fil_du_membre` : la personne et le foyer de la session, un fil non échu). Une lecture préalable sous
   `base.personne()` n'ajouterait rien qu'une transaction. Un fil d'un autre est `404 fil_introuvable`, un fil
   tenu `409 fil_occupe`, un `turn_id` réutilisé avec un autre message `422 cle_idempotence_reutilisee`.
-- **L'identité dans le graphe** : sous les clés `__personne` et `__foyer` de la configuration, que LangGraph ne
-  recopie pas dans `checkpoints.metadata`. La sérialisation est stricte (`allowed_msgpack_modules=None`) : un
-  type hors de la liste blanche revient en dictionnaire, jamais en objet.
+- **L'identité dans le graphe** : `Memory.stream(…, context=…)`, le contexte d'exécution de LangGraph, que ni
+  l'état ni `checkpoints.metadata` ne gardent. La sérialisation est stricte (`allowed_msgpack_modules=None`) :
+  un type hors de la liste blanche revient en dictionnaire, jamais en objet.
 - **La durabilité** : `durability="sync"`, chaque pas est en base avant le suivant ; un conteneur tué en plein
   nœud laisse le pas précédent.
 - **Le bail** : `holding_the_lease` le renouvelle toutes les 30 secondes ; un renouvellement refusé annule le
@@ -353,6 +389,88 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   il ne garde que le dernier point de la génération (`keep_latest`) et efface les générations antérieures.
   Élaguer juste après la fermeture laisserait un autre tour écrire entre les deux ; élaguer après un tour
   coupé effacerait le point dont la génération suivante repart. Un conflit de sérialisation se rejoue 3 fois.
+
+## Le graphe parent
+
+`ia/graphes/parent.py` (I7b) joue un tour : `ouvrir_tour`, puis `contexte` et `aiguillage` en parallèle,
+`brancher` qui attend les deux, la branche, et `conclure_tour`.
+
+- **Les copies de contrôle** : l'état garde le fil et la personne du premier tour ; un tour dont la session
+  dit autre chose lève une alerte critique (`ia_alert=copie_de_controle`, sans identifiant) et tombe en panne.
+  L'identité d'exécution reste celle de `TurnContext`, passé par `context=`.
+- **Le contexte du foyer** (`ia/contexte.py`) : `public.ia_lit_contexte()` sous la session de la personne, à
+  chaque tour (aucun cache : un changement de foyer se voit au tour suivant), projeté en liste blanche et tenu
+  dans environ 700 jetons. Il vit dans un canal `UntrackedValue` : aucun point de contrôle ne le garde, mais le
+  flux `updates` le porte ; le pilote ne relaie au client que les événements `custom`.
+- **L'aiguillage** : des règles sans modèle d'abord (un écran du catalogue, « ouvre … », « emmène-moi … » vont
+  à `naviguer` ; « j'ai mangé … » à `noter_repas`), puis la tâche `aiguillage`, qui ne voit que les routes
+  dont la branche est prête, la demande masquée et délimitée. Un modèle indisponible, qui refuse ou hésite
+  (confiance sous 0,6), et une route sans branche reviennent à `repondre`. Le modèle dit aussi (I18,
+  `prompts/fil/aiguillage.v2.md`) le niveau, `directe` ou `outils`, et les données à lire d'avance, dans une
+  liste fermée (`journee`, `semaine`, `frigo`, `courses`, `budget`, `recettes`, `foyer`), dédoublonnée. Ils ne
+  valent que pour la route qu'il a choisie : un repli, une route par règles ou une route sans branche partent
+  en `directe`, sans rien lire d'avance.
+- **La panne** : une exception ou un délai dépassé (20 s pour l'aiguillage, 60 s pour une branche) passe par
+  le gestionnaire d'erreur par défaut. Il écrit `issue = "panne"`, émet `{"event": "erreur", "issue":
+  "panne"}` et arrête le tour ; le journal ne garde que le nœud et le type de l'exception, dont le message
+  peut porter le texte d'un fournisseur. `brancher` empêche une branche de partir quand le contexte ou
+  l'aiguillage est tombé.
+- **Les messages** : `conclure_tour` ajoute le texte repris d'un tour mort, la demande et la réponse, datés du
+  début du tour, au format que relit `GET /threads/{id}` ; l'état n'en garde que les 12 derniers.
+- **Les sous-graphes** (`naviguer`, `repondre`) sont compilés avec `checkpointer=False` : ils
+  n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
+  qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
+  filtré.
+- **Les segments** (`ia/segments.py`) : un texte en flux devient des segments `txt` et `gras` ; `**` ouvre et
+  ferme le gras, même coupé entre deux morceaux.
+
+## Le graphe `repondre`
+
+`ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran proposé.
+
+- **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
+  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation`, ou à qui deux
+  nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
+  léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
+  `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
+- **Le préchargement** (`ia/precharge.py`) : avant le premier appel, les données que l'aiguillage dit utiles
+  sont lues, deux à la fois, par les outils sans argument (`journee`, `semaine`, `frigo`, `courses`), qui
+  lisent la personne de la transaction ; `budget`, `recettes` et `foyer` demandent un argument et restent à la
+  boucle d'outils. Chaque résultat entre, masqué, avant la demande (« Résultat de `lire_le_frigo`, lu
+  d'avance : »). Il ne compte pas dans les 6 outils ; l'échéance du tour le compte.
+- **La retenue des chiffres** (`ia/retenue_chiffres.py`, annexe § 4) : chaque nombre du texte du modèle
+  (chiffres, groupés ou décimaux, ordinaux, en lettres jusqu'à 999 999, « demi », « tiers », « douzaine »…,
+  avec son unité) doit être dans l'ensemble du tour : ce que le modèle a lu (contexte, fil, lectures d'avance,
+  demande, date) et les résultats de ses outils, `calculer` compris ; jamais ce qu'il a écrit lui-même. Sinon
+  il devient « (je te l'affiche) », et le journal le dit (`ia_outcome=chiffre_retire`, sans le nombre). « un »
+  et « une » restent des articles. Un texte en flux ne lâche un nombre qu'une fois décidé (`NumberGuard`).
+- **La reprise** : une réponse finie avec un nombre retiré est renvoyée au modèle, sur le même maillon, avec
+  la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
+  n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
+  lâche, la réponse reste sans le nombre.
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v2.md`) et les outils d'abord ; puis le contexte
+  du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
+  repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
+  de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
+  délimité, jamais placé dans un résultat d'outil ; les prénoms partent sous leurs marqueurs (`Pseudonyms`, un
+  par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
+  membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
+- **Les outils** : ceux que le registre donne à `repondre`, des lectures et `proposer_navigation`, aucun
+  d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+  transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
+  résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
+  listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
+  s'il lâche (`Restart`), le tour repart de son début sur toute la chaîne.
+- **Les plafonds** : 4 appels au modèle, 6 outils, et aucun appel qui ne tiendrait pas, avec son échéance de
+  23 s, dans les 60 s de la branche (au-delà, le fil la couperait en panne). Un plafond atteint garde ce qui
+  est déjà dit et ajoute « Je n'ai pas fini de chercher : demande-moi de continuer. » ; un outil de trop
+  n'est pas lancé.
+- **Les issues** : `ok`, `limite_du_tour`, `quota` (le routeur dit `limite`), `refus_modele`, `panne` (aucun
+  maillon) ; chacune a sa phrase, ajoutée à ce qui est déjà dit.
+- **Les prompts** (`prompts/<graphe>/<nom>.v<N>.md`) ne changent jamais une fois fusionnés : `prompts.lock`
+  garde l'empreinte SHA-256 de chacun, et `tests/unit/ia/test_prompts.py` échoue sur un fichier modifié ou
+  absent du verrou. Un changement est un nouveau fichier `v<N+1>`.
 
 ## L'effacement et la purge
 
@@ -395,6 +513,34 @@ fait son temps.
   purge de la nuit l'efface.
 - **Les écrans** (`GET /assistant/ecrans?q=`) : la recherche du catalogue (`ecrans.yaml`) sans modèle, pour
   la palette ; une personne sans foyer y a les écrans de son compte. L'autre membre remplit `$id`.
+
+## Le flux des messages
+
+`POST /threads/{id}/messages` (I9b, `api/threads.py`, `ia/sse.py`, `ia/assistant.py`) : un tour de
+l'assistant, rendu en `text/event-stream`.
+
+- **Avant le flux** : 8 tours par minute et par personne (`TOURS`, `429`, par dépendance) ; un message de plus
+  de 2000 caractères, `422 message_trop_long` ; Popote au repos, `429 limite_assistant` ou
+  `503 assistant_indisponible` (voir [La limite de l'assistant](#la-limite-de-lassistant)) ; aucune clé de modèle,
+  `503 assistant_indisponible`. Le contexte (prénoms, rôle, jour) se lit sous la RLS de la personne, dont la
+  transaction se valide avant le premier octet. `fil.open_turn` prend ensuite le bail : un tour en cours,
+  `409 fil_occupe` ; le même `turn_id` avec un autre corps (l'empreinte couvre `text`, `screen`, `target`),
+  `422 cle_idempotence_reutilisee` ; avec le même corps après la fin, la réponse gardée en JSON, sans modèle.
+- **Les événements** : `fil` (`turn_id`), `etat` `pense`, `etat` `outil` (les noms des outils lus), `texte`
+  (les segments de la réponse), `limite` (`back_at`) quand l'assistant passe au repos, puis `fin` (le
+  `TurnReply` gardé). `erreur` clôt un tour sans réponse, une seule fois, avec un code seulement (`panne`,
+  `delai`, `fil_perdu`) : ni le texte d'un fournisseur ni le message d'une exception, dont seul le
+  type va au journal. Le message d'un tour coupé est repris par le tour suivant.
+- **Les délais** : un commentaire `: battement` toutes les 15 s tient la connexion ; le tour a 70 s
+  (`delai`), sous le délai de 75 s de cette route (`limites.py`), lui-même sous le relais de 90 s du front.
+- **La coupure** : le graphe tourne dans une tâche à part, que le flux lit par une file. Un client qui part
+  (ou le délai de la route) annule cette tâche ; la réponse l'attend à l'abri de l'annulation, et le tour se
+  ferme `coupure`. Si la fermeture échoue, le bail expire seul en 90 s.
+- **Le miroir publié au démarrage** : sans `ia_chaine_maillon` ni `ia_maillon_limite`, les limites des
+  maillons ne se comptent pas. Le cycle de vie publie donc `llm-config.yaml` en tâche de fond (30 s au plus) ;
+  un échec se dit au journal sans empêcher l'API de démarrer.
+- **Pas encore** : la réponse part en un seul `texte`, pas jeton par jeton ; `screen` et `target` ne vont pas
+  encore au graphe ; `remaining_today`, `served_by` et `reduced_reason` viennent avec I17e.
 
 ## Les alertes
 
@@ -451,6 +597,22 @@ cache pour l'une d'elles lève avant toute lecture).
   `efface_l_ia_de` l'appelle à tout départ) ; la suppression du foyer les emporte en cascade ;
   `private.ia_cache_purge` (pg_cron, chaque heure) retire les expirées.
 
+## Lire un ticket
+
+`ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
+une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
+receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+
+- **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
+  quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
+  CB ou un « n° », ou qui porte un numéro Luhn de 13 à 19 chiffres ou un code-barres (EAN-8, UPC-A, EAN-13,
+  GTIN-14), et retire des autres toute suite de 8 chiffres ou plus, masqués compris (`4970 12•• …`). Une
+  lecture n'existe que nettoyée : ni le cache ni la réponse n'en voient une autre. Les nombres sont bornés
+  (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
+- **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
+  permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+
 ## Le réglage de modèle par tâche
 
 Le foyer choisit un **préréglage** (`presets` de `llm-config.yaml`) et, s'il le veut, le **premier maillon**
@@ -479,6 +641,31 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   ils sont, ce qu'ils gardent, s'ils entraînent, s'ils relisent, et les tâches qui peuvent y partir (l'écran
   « Où vont mes données »).
 
+## Les outils
+
+- **Le registre** (`ia/outils/registre.yaml`, chargé en échec fermé par `registre.py`) couvre les 91 actions
+  de l'inventaire transverse (§ 8 ; T61 et T65 scindées en une part réversible et une part grave) : leur
+  niveau (L lire, N emmener, R écrire réversible, G écrire grave), leur statut (`actif`, `reserve`,
+  `ecran_seul`) et l'outil qui les sert. Une action oubliée ou en double, un outil donné à une écriture ou une
+  action grave hors de l'écran empêchent l'API de démarrer. Un graphe ne voit que ses outils
+  (`Registry.tools_for`) ; aujourd'hui, seul `repondre` en a.
+- **Les lectures** (`lire_ma_journee`, `lire_la_semaine`, `lire_le_frigo`, `lire_les_courses`,
+  `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320, 0321) sous la session
+  de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
+  appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
+  tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
+  de la lecture reste dit). `qui: l_autre` est refusé tant que la journée de l'autre membre ne se lit pas (I22).
+- **`calculer`** fait en décimal exact une somme, une différence, un produit, un quotient ou un arrondi
+  (arrondi au plus proche, demi vers le haut) ; un résultat au-delà de 18 chiffres avant la virgule est refusé.
+- **`proposer_navigation`** propose un écran du catalogue ouvert à la personne, avec le libellé du catalogue et
+  les paramètres qui tiennent (`settle_params`). Un écran `sensitive` (supprimer son compte, partir, retirer
+  l'autre membre, la banque) n'est pas dans son schéma : l'assistant ne le propose jamais, on y va en le
+  demandant (graphe `naviguer`).
+- **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
+  délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
+- **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les
+  feuilles (T26) ; les écritures R viendront avec leur aperçu à valider.
+
 ## Ce qui ne sort pas
 
 - **La charge** (`ia/charge.py`) : un outil rend au modèle une `Projection`, des champs en liste blanche
@@ -487,11 +674,12 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   qui déclare un UUID, un `dict` ou un modèle libre ne se définit pas. Les identifiants partent sous un alias
   de tour (`r1`, `r2`…), le contenu d'autrui dans un bloc `<donnee origine="…">` où chaque chevron devient `‹`
   (après NFKC, tronqué à 2000 caractères), les prénoms des membres sous un marqueur `⟦n1⟧` que le serveur
-  remet dans la réponse (un marqueur déjà écrit devient `[n1]`). Puis `GuardedClient`, le seul client que
-  tient le routeur, relit tout l'appel (consignes, messages, outils, leurs résultats et le schéma de réponse)
-  et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y trouve un UUID, même collé ou autrement
-  séparé, une adresse e-mail, un prénom de membre (accents, casse, tirets et invisibles ôtés ; un prénom d'une
-  lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son de la dictée n'a pas de texte à relire.
+  remet dans la réponse (un marqueur déjà écrit devient `[n1]`, et `⟦autre⟧`, `[autre]`). Puis
+  `GuardedClient`, le seul client que tient le routeur, relit tout l'appel (consignes, messages, outils, leurs
+  résultats et le schéma de réponse) et le refuse sans le faire (`charge_refusee`, sans la valeur) s'il y
+  trouve un UUID, même collé ou autrement séparé, une adresse e-mail, un prénom de membre (accents, casse,
+  tirets et invisibles ôtés ; un prénom d'une lettre est ignoré) ou une valeur qu'il ne sait pas lire. Le son
+  de la dictée n'a pas de texte à relire.
 - **La voix** (`ia/parlable.py`) : la réponse est coupée en phrases dès qu'elles sont finies, et une phrase
   qui a l'air de porter une somme n'est jamais dite : elle devient « Je te l'affiche. », une seule fois pour
   une suite de montants. Une somme, c'est (après NFKC, caractères invisibles ôtés) un symbole monétaire

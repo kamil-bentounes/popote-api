@@ -7,8 +7,10 @@ courte. La réservation de maillon et celle de dépense (`quota.py`) ne sont jam
 dépense refuse, l'appelant rend la réservation de maillon en la réglant à zéro.
 """
 
+import asyncio
 import hashlib
 import json
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -19,8 +21,9 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from popote_api.ia.llm_config import LimitUnit, LimitWindow, LlmConfig
-from popote_api.ia.prix import worst_case_microusd
+from popote_api.ia.config import ProviderTier
+from popote_api.ia.llm_config import ChainEntry, DataClass, LimitUnit, LimitWindow, LlmConfig, tier_of
+from popote_api.ia.prix import worst_case_microusd, worst_case_units
 from popote_api.infra.db import Base
 
 PUBLISH = "select private.ia_publie_les_chaines(%s, %s, %s, %s) as outcome"
@@ -33,6 +36,11 @@ select maillon, etat, jusqu_a, depuis, motif, marge, fin_du_jour, maintenant, co
   from private.ia_route_etat(%s, %s)
 """
 RESTORE = "select private.ia_maillon_retablit(%s) as restored"
+
+# Le démarrage n'attend pas la publication : elle a ce délai pour aboutir, en tâche de fond.
+PUBLISH_SECONDS = 30.0
+
+logger = logging.getLogger(__name__)
 
 
 class PublishOutcome(StrEnum):
@@ -99,19 +107,47 @@ class RouteState:
     posed: frozenset[str]
 
 
-def _chain_rows(config: LlmConfig) -> list[dict[str, Any]]:
-    return [
-        {
-            "tache": task,
-            "rang": rank,
-            "maillon": entry.link,
-            "niveau": None if entry.admission is None else str(entry.admission.level),
-            "variante": entry.variant,
-            "pire_cas_microusd": worst_case_microusd(config, task, entry),
-        }
-        for task, chain in sorted(config.chains.items())
-        for rank, entry in enumerate(chain, start=1)
-    ]
+def _dated_lines(config: LlmConfig, task: str, entry: ChainEntry) -> tuple[list[str], list[str] | None]:
+    """Les lignes datées que le maillon attend pour la tâche, et celles qui lui ouvrent la santé (D5) : vide
+    s'il la reçoit déjà, `None` s'il ne la recevra jamais. Les mêmes règles que le routeur avant un appel."""
+    provider = config.providers[ProviderTier(tier_of(entry.link))]
+    data_class = config.tasks[task].data_class
+    required = [] if provider.active or provider.activated_by is None else [str(provider.activated_by)]
+    if data_class not in provider.data_classes:
+        required.append(str(provider.dated_classes[data_class]))
+    if DataClass.D5 in provider.data_classes:
+        return required, []
+    health = provider.dated_classes.get(DataClass.D5)
+    return required, None if health is None else [str(health)]
+
+
+def chain_rows(config: LlmConfig) -> list[dict[str, Any]]:
+    """Chaque maillon de chaque chaîne, et ce qu'il faut à la base pour juger sans le YAML si Popote peut
+    répondre (X1, 0323) : s'il peut servir, s'il est réduit, ce qu'un appel prend au pire, ses lignes."""
+    rows = []
+    for task, chain in sorted(config.chains.items()):
+        selectable = config.selectable_chain(task)
+        for rank, entry in enumerate(chain, start=1):
+            required, health = _dated_lines(config, task, entry)
+            rows.append(
+                {
+                    "tache": task,
+                    "rang": rank,
+                    "maillon": entry.link,
+                    "niveau": None if entry.admission is None else str(entry.admission.level),
+                    "variante": entry.variant,
+                    "pire_cas_microusd": worst_case_microusd(config, task, entry),
+                    "selectionnable": entry in selectable,
+                    "reduit": config.is_reduced(task, entry),
+                    "pire_cas_unites": {
+                        str(unit): quantity
+                        for unit, quantity in worst_case_units(config, task, entry).items()
+                    },
+                    "lignes_requises": required,
+                    "lignes_sante": health,
+                }
+            )
+    return rows
 
 
 def _limit_rows(config: LlmConfig) -> list[dict[str, Any]]:
@@ -138,7 +174,7 @@ def fingerprint(config: LlmConfig) -> str:
     """L'empreinte de ce que le miroir publie, version comprise : X1 compare celle du miroir à la sienne."""
     published = {
         "version": config.config_version,
-        "chains": _chain_rows(config),
+        "chains": chain_rows(config),
         "limits": _limit_rows(config),
     }
     canonical = json.dumps(published, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -164,9 +200,19 @@ async def publish(base: Base, config: LlmConfig) -> PublishOutcome:
     row = await _call(
         base,
         PUBLISH,
-        (config.config_version, fingerprint(config), Jsonb(_chain_rows(config)), Jsonb(_limit_rows(config))),
+        (config.config_version, fingerprint(config), Jsonb(chain_rows(config)), Jsonb(_limit_rows(config))),
     )
     return PublishOutcome(row["outcome"])
+
+
+async def publish_at_startup(base: Base, config: LlmConfig) -> None:
+    """Le démarrage ne dépend pas de la base : un échec se dit au journal, et le miroir publié par le
+    processus précédent reste en place jusqu'au démarrage suivant."""
+    try:
+        async with asyncio.timeout(PUBLISH_SECONDS):
+            await publish(base, config)
+    except Exception:
+        logger.warning("Le miroir des chaînes de l'assistant n'est pas publié.", exc_info=True)
 
 
 async def reserve(base: Base, link: str, units: Mapping[LimitUnit, int]) -> Granted | Refused:
