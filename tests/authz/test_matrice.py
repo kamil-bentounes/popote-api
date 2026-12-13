@@ -1725,8 +1725,12 @@ def _version_de_la_cuisine(_: Monde) -> dict[str, str]:
 def _retenu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json() == {
-        "total": 1,
-        "genres": [{"genre": "aisle_order", "scope": "household", "count": 1, "can_forget_all": True}],
+        "total": 3,
+        "genres": [
+            {"genre": "aisle_order", "scope": "household", "count": 1, "can_forget_all": True},
+            {"genre": "fact", "scope": "person", "count": 1, "can_forget_all": True},
+            {"genre": "habit", "scope": "person", "count": 1, "can_forget_all": True},
+        ],
     }
 
 
@@ -1755,6 +1759,18 @@ def _oubli_fait(monde: Monde, reponse: httpx.Response) -> None:
 def _rayons_introuvables(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "element_introuvable"
+
+
+def _tout_oublie_de_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon fait et mon habitude.
+    assert reponse.status_code == 201
+    assert reponse.json()["count"] == 2
+
+
+def _rien_oublie_de_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Route « de soi » : l'autre n'oublie que ce que Popote sait de lui, rien de moi.
+    assert reponse.status_code == 201
+    assert reponse.json()["count"] == 0
 
 
 def _oubli_annule(monde: Monde, reponse: httpx.Response) -> None:
@@ -2957,6 +2973,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _oubli_fait,
         _rayons_introuvables,
         lambda monde: {"id": str(uuid4()), "genre": "aisle_order", "item_id": str(monde.magasin)},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/me/forgettings/about-me"): Cas(
+        lambda _: "/api/v1/me/forgettings/about-me",
+        _tout_oublie_de_moi,
+        _rien_oublie_de_moi,
+        lambda _: {"id": str(uuid4())},
         avec_cle_d_idempotence=True,
     ),
     ("DELETE", "/api/v1/me/forgettings/{forgetting_id}"): Cas(

@@ -1,9 +1,10 @@
-"""`/api/v1/me/remembered` et `/api/v1/me/forgettings` : ce que Popote a retenu du foyer (R5, G10a).
+"""`/api/v1/me/remembered` et `/api/v1/me/forgettings` : ce que Popote a retenu du foyer et de la personne
+(R5, G10a, G9b).
 
-Contexte « foyer » : les fonctions SQL (0294) lisent `auth.uid()` et tiennent le foyer de
-`current_household()`. L'API ne rend que les genres qu'elle sait décrire : une migration peut en déclarer
-un avant le code qui le montre. Oublier exige `Idempotency-Key` ; annuler est idempotent par nature (un
-oubli annulé le reste).
+Contexte « foyer » : les fonctions SQL (0294, 0540) lisent `auth.uid()` et tiennent le foyer de
+`current_household()` ; un genre de portée `person` ne rend et n'oublie que ce qui est à la personne.
+L'API ne rend que les genres qu'elle sait décrire : une migration peut en déclarer un avant le code qui le
+montre. Oublier exige `Idempotency-Key` ; annuler est idempotent par nature (un oubli annulé le reste).
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -14,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.ia import faits
 from popote_api.infra.db import Curseur
 from popote_api.pagination import (
     Parametres,
@@ -24,9 +26,13 @@ from popote_api.pagination import (
     parametres_de_page,
 )
 from popote_api.schemas.remembered import (
+    FACT_GENRES,
     GENRE_PATTERN,
     ITEM_BY_GENRE,
+    SCOPE_BY_GENRE,
+    AnyItem,
     Forgetting,
+    ForgettingAboutMeRequest,
     ForgettingRequest,
     Remembered,
     RememberedGenre,
@@ -41,6 +47,9 @@ writing_router = APIRouter(prefix="/me", tags=["remembered"], route_class=RouteI
 SUMMARY: Final[LiteralString] = "select public.retenu_resume() as summary"
 PAGE: Final[LiteralString] = "select etat, items, suivant from public.retenu_page(%s, %s, %s)"
 FORGET: Final[LiteralString] = "select etat, count, undo_until from public.retenu_oublie(%s, %s, %s, %s)"
+FORGET_ABOUT_ME: Final[LiteralString] = (
+    "select etat, count, undo_until from public.retenu_oublie_tout_de_moi(%s)"
+)
 UNDO: Final[LiteralString] = "select public.retenu_annule_l_oubli(%s) as etat"
 
 REFUSALS: Final[dict[str, tuple[int, str]]] = {
@@ -88,6 +97,20 @@ async def _row(cursor: Curseur, query: LiteralString, parameters: tuple[Any, ...
     return row
 
 
+def _item(genre: str, item: dict[str, Any]) -> AnyItem:
+    fields = {**item, "genre": genre, "scope": SCOPE_BY_GENRE[genre]}
+    if genre in FACT_GENRES:
+        fields["label"] = faits.label(item["category"], item["food_name"] or item["value"])
+    return ITEM_BY_GENRE[genre].model_validate(fields)
+
+
+def _forgotten(forgetting: UUID, row: dict[str, Any], response: Response) -> Forgetting:
+    if row["etat"] != "ok":
+        raise _refuse(row["etat"])
+    response.headers["Location"] = f"/api/v1/me/forgettings/{forgetting}"
+    return Forgetting(id=forgetting, count=row["count"], undo_until=row["undo_until"])
+
+
 def _respond(request: Request, body: dict[str, Any]) -> Response:
     return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
 
@@ -95,8 +118,11 @@ def _respond(request: Request, body: dict[str, Any]) -> Response:
 @router.get(
     "/remembered",
     operation_id="get_my_remembered",
-    summary="Ce que Popote a retenu du foyer",
-    description="Les genres non vides et leur nombre, dans l'ordre d'affichage. L'`ETag` est un condensé.",
+    summary="Ce que Popote a retenu du foyer et de moi",
+    description=(
+        "Les genres non vides et leur nombre, dans l'ordre d'affichage : ceux du foyer (`household`), puis "
+        "ceux de la personne (`person`), qu'elle seule voit. L'`ETag` est un condensé."
+    ),
     response_model=Remembered,
     dependencies=[EN_TETES_CONDITIONNELS],
     responses={200: {"headers": ETAG}, 304: REPONSE_304, **reponses_erreur(400, 403, 412)},
@@ -107,7 +133,7 @@ async def read_my_remembered(request: Request, member: PersonneDuFoyer) -> Respo
         # Parti du foyer entre la garde de la route et cette lecture.
         raise _refuse("aucun_foyer")
     genres = [
-        RememberedGenre(**genre, scope="household")
+        RememberedGenre(**genre, scope=SCOPE_BY_GENRE[genre["genre"]])
         for genre in summary["genres"]
         if genre["genre"] in ITEM_BY_GENRE
     ]
@@ -140,8 +166,7 @@ async def list_my_remembered(
     )
     if row["etat"] != "ok":
         raise _refuse(row["etat"])
-    model = ITEM_BY_GENRE[genre]
-    items = [model.model_validate({**item, "genre": genre, "scope": "household"}) for item in row["items"]]
+    items = [_item(genre, item) for item in row["items"]]
     next_cursor = (
         None if row["suivant"] is None else encode_curseur(order, Position(row["suivant"], items[-1].id))
     )
@@ -175,10 +200,35 @@ async def create_my_forgetting(
     genre = _known(forgetting.genre)
     item = forgetting.item_id
     row = await _row(member.personne.curseur, FORGET, (forgetting.id, genre, item, item is None))
-    if row["etat"] != "ok":
-        raise _refuse(row["etat"])
-    response.headers["Location"] = f"/api/v1/me/forgettings/{forgetting.id}"
-    return Forgetting(id=forgetting.id, count=row["count"], undo_until=row["undo_until"])
+    return _forgotten(forgetting.id, row, response)
+
+
+@writing_router.post(
+    "/forgettings/about-me",
+    operation_id="forget_all_about_me",
+    summary="Tout oublier de moi",
+    description=(
+        "Oublie d'un coup tout ce que Popote a retenu de la personne seule (les genres `person` : ses faits "
+        "et ses habitudes), rien de ce qui est au foyer ; tout ou rien. Rien à oublier : `count: 0`. "
+        "L'oubli s'annule pendant 10 s par `DELETE` sur son `Location`, tout ou rien aussi "
+        "(`409 deja_reappris` si une seule chose a été réapprise). `id` est choisi par le client ; pris par "
+        "un autre oubli, `409 identifiant_pris`."
+    ),
+    status_code=201,
+    response_model=Forgetting,
+    responses={
+        201: {
+            "description": "C'est oublié.",
+            "headers": {"Location": {"description": "L'oubli, à annuler.", "schema": {"type": "string"}}},
+        },
+        **reponses_erreur(403, 409, 422),
+    },
+)
+async def forget_all_about_me(
+    forgetting: ForgettingAboutMeRequest, response: Response, member: PersonneDuFoyer
+) -> Forgetting:
+    row = await _row(member.personne.curseur, FORGET_ABOUT_ME, (forgetting.id,))
+    return _forgotten(forgetting.id, row, response)
 
 
 @router.delete(
