@@ -43,15 +43,16 @@ ENTRE_FOYERS = {"foyer_ami", "session_convive"}
 
 MARQUES_SAM = Marques(
     412_301, 1_877, "Question de Sam", "Tarte de Sam", "Livret de Sam", "Club de Sam", "Sam",
-    "Noix de Sam", "Salle de Sam", 71_301,
+    "Noix de Sam", "Salle de Sam", 71_301, "Goûter de Sam", "L'écran de Sam se fige",
 )  # fmt: skip
 MARQUES_LEA = Marques(
     398_702, 2_111, "Question de Léa", "Soupe de Léa", "Livret de Léa", "Club de Léa", "Léa",
-    "Datte de Léa", "Piscine de Léa", 69_702,
+    "Datte de Léa", "Piscine de Léa", 69_702, "Goûter de Léa", "L'écran de Léa se fige",
 )  # fmt: skip
 MARQUES_DEHORS = Marques(
     301_903, 1_733, "Question d'ailleurs", "Gratin d'ailleurs", "Livret d'ailleurs", "Club d'ailleurs",
-    "Ailleurs", "Figue d'ailleurs", "Gymnase d'ailleurs", 55_903,
+    "Ailleurs", "Figue d'ailleurs", "Gymnase d'ailleurs", 55_903, "Goûter d'ailleurs",
+    "L'écran d'ailleurs se fige",
 )  # fmt: skip
 
 
@@ -78,7 +79,8 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
     sam, lea = seme.a, seme.b
     seme_les_donnees_de(fabrique, sam.foyer_id, sam, MARQUES_SAM, 1)
     seme_les_donnees_de(fabrique, sam.foyer_id, lea, MARQUES_LEA, 2)
-    dehors = seme_foyer(fabrique, a_deux=False).a
+    # À deux : le semis d'une personne note une part prise par l'autre membre (0271).
+    dehors = seme_foyer(fabrique, a_deux=True).a
     seme_les_donnees_de(fabrique, dehors.foyer_id, dehors, MARQUES_DEHORS, 1)
     with admin.transaction():
         en_tant_que(admin, dehors.id)
@@ -331,7 +333,8 @@ async def test_sam_recoit_les_repas_et_les_objectifs_de_lea_et_rien_de_personnel
     assert email is not None and sessions
     for absent in [email[0], *(valeur for ligne in sessions for valeur in ligne)]:
         assert str(absent) not in texte
-    for absent in [*textes_d_ailleurs(), OPERATION_CACHEE]:
+    # Ses habitudes et ses signalements sont à elle seule (critère 29).
+    for absent in [*textes_d_ailleurs(), OPERATION_CACHEE, MARQUES_LEA.habitude, MARQUES_LEA.signalement]:
         assert absent not in texte
     jeton = admin.execute(
         "select jeton::text from public.foyer_ami where invite_par = %s", (monde.sam.foyer_id,)
