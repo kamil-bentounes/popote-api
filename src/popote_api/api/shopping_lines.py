@@ -1,20 +1,25 @@
 """Les gestes sur une ligne de la liste de courses (spec Cuisiner § 9.2, § 9.3).
 
 `PUT /api/v1/shopping-lines/{line_key}/taken` coche : la base pose la quantité prise, range l'article et dit
-les sessions devenues prêtes (`public.cuisiner_coche`, 0374). `DELETE` décoche : la base sort l'article du
+les sessions devenues prêtes (`public.cuisiner_coche`, 0374) ; elle complète une ligne prise en partie et
+coche d'une prise vide une ligne sans quantité (0381). `DELETE` décoche : la base sort l'article du
 placard, sans jamais en retirer plus qu'il n'en reste (`public.cuisiner_decoche`, 0375). `PUT …/aisle` range
 la ligne dans un autre rayon (`public.cuisiner_change_le_rayon`, 0376). Un geste pose un état, il n'a pas de
 clé d'idempotence : le rejouer rend `already_done`. La réponse porte la liste, que l'écran affiche sans la
 relire.
 
 `DELETE /api/v1/shopping-lines/{line_key}` retire la ligne (`public.cuisiner_retire_une_ligne`, 0377) ; un
-article qu'une recette demande ne se retire pas, la réponse nomme ces recettes. `PUT …/recurring` pose ou
-enlève « Le remettre à chaque fois » (`public.cuisiner_remet_a_chaque_fois`, 0377).
+article qu'une recette demande ne se retire pas, la réponse nomme ces recettes, et l'écran demande de les
+retirer du menu ou, sinon, dit « Non, j'en ai » par `PUT …/at-home` (`public.cuisiner_en_ai`, 0380).
+`PUT …/recurring` pose ou enlève « Le remettre à chaque fois » (`public.cuisiner_remet_a_chaque_fois`, 0377).
 
 `POST /api/v1/shopping-lines` ajoute un article (`public.cuisiner_ajoute_un_article`, 0376) et
 `POST …/at-home-outs` dit « Je n'en ai plus » d'une ligne de « Déjà chez toi »
 (`public.cuisiner_sort_du_placard`, 0378) : en `POST`, ils portent une clé d'idempotence et rendent un accusé
-(la réponse gardée est bornée), pas la liste.
+(la réponse gardée est bornée), pas la liste. De même `POST …/not-found` (« Pas trouvé » :
+`public.cuisiner_pas_trouve`, 0379), qui propose un remplaçant sans rien écrire, marque la ligne « à
+reprendre » ou fait sans un ingrédient mineur, et `POST …/substitutions` (« D'accord » :
+`public.cuisiner_remplace`, 0379).
 """
 
 from typing import Annotated, Any, Final, LiteralString
@@ -29,15 +34,21 @@ from popote_api.schemas.shopping_list import (
     LINE_KEY_PATTERN,
     AddedLine,
     AisleChange,
+    AtHomeLine,
     AtHomeOut,
     CheckedLine,
     MovedLine,
     NewItem,
+    NotFoundChoice,
+    NotFoundLine,
+    NotFoundOutcome,
     RecurringChange,
     RecurringLine,
     Removal,
     RemovedLine,
     StaleLine,
+    SubstitutedLine,
+    SubstitutionChoice,
     TakenChange,
     UncheckedLine,
 )
@@ -51,16 +62,29 @@ CHECK: Final[LiteralString] = "select public.cuisiner_coche(%s, %s, %s) as resul
 UNCHECK: Final[LiteralString] = "select public.cuisiner_decoche(%s, %s) as result"
 MOVE: Final[LiteralString] = "select public.cuisiner_change_le_rayon(%s, %s, %s) as result"
 REMOVE: Final[LiteralString] = "select public.cuisiner_retire_une_ligne(%s, %s) as result"
+HAVE_IT: Final[LiteralString] = "select public.cuisiner_en_ai(%s, %s) as result"
 MARK_RECURRING: Final[LiteralString] = "select public.cuisiner_remet_a_chaque_fois(%s, %s, %s) as result"
 TAKE_OUT: Final[LiteralString] = "select public.cuisiner_sort_du_placard(%s, %s) as result"
+NOT_FOUND: Final[LiteralString] = "select public.cuisiner_pas_trouve(%s, %s, %s) as result"
+SUBSTITUTE: Final[LiteralString] = "select public.cuisiner_remplace(%s, %s, %s) as result"
 REMOVAL_OUTCOMES: Final[dict[str, Removal]] = {
     "ok": "removed",
     "already_done": "already_done",
     "remove_recipe": "remove_recipe",
 }
+NOT_FOUND_OUTCOMES: Final[dict[tuple[str, str], NotFoundOutcome]] = {
+    ("replace", "ok"): "proposed",
+    ("later", "ok"): "resume_later",
+    ("later", "already_done"): "already_done",
+    ("without", "ok"): "removed",
+    ("without", "already_done"): "already_done",
+    ("without", "remove_recipe"): "remove_recipe",
+}
 REFUSALS: Final = {
     "ligne_changee": "Cette ligne a changé depuis que tu as lu la liste : voici la liste à jour.",
     "pas_a_la_main": "Seul un article ajouté à la main revient à chaque fois : voici la liste à jour.",
+    "remplacant_refuse": "Ce remplaçant ne convient plus : voici la liste à jour.",
+    "pas_une_recette": "Aucune recette ne demande cet article : voici la liste à jour.",
 }
 VERSION_HEADER: Final = {"ETag": {"description": "La version de la ligne.", "schema": {"type": "string"}}}
 
@@ -73,7 +97,9 @@ LineKey = Annotated[str, Path(pattern=LINE_KEY_PATTERN, description="La `line_ke
     summary="Cocher une ligne de la liste",
     description=(
         "La quantité prise est celle que la personne avait sous les yeux ; l'article entre au placard au "
-        "lieu que dit son rayon (l'entretien et l'hygiène n'y entrent pas). "
+        "lieu que dit son rayon (l'entretien et l'hygiène n'y entrent pas). Une ligne sans quantité se "
+        "coche d'une prise vide, rien n'entre au placard ; une ligne `partly` se complète de son reste, à "
+        "sa version : la prise devient la somme. "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
         "Recocher de la même quantité rend `200` `already_done` quelle que soit la version ; une autre "
         "quantité, une version périmée ou une ligne qui n'est plus sur la liste : `409 ligne_changee` "
@@ -225,6 +251,42 @@ async def remove_shopping_line(request: Request, member: PersonneDuFoyer, line_k
 
 
 @router.put(
+    "/{line_key}/at-home",
+    operation_id="have_shopping_line_at_home",
+    summary="Dire « Non, j'en ai » d'un article qu'une recette demande",
+    description=(
+        "Au lieu de retirer les recettes qui le demandent : l'article passe dans « Déjà chez toi » pour "
+        "les sessions que la ligne ne couvre pas encore, sans rien ajouter au placard. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "Une ligne déjà dans « Déjà chez toi » rend `200` `already_done` quelle que soit la version ; un "
+        "article qu'aucune recette ne demande : `409 pas_une_recette` ; une version périmée ou une ligne "
+        "qui n'est plus à acheter : `409 ligne_changee` ; les deux avec la liste à jour."
+    ),
+    response_model=AtHomeLine,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": VERSION_HEADER},
+        409: {
+            "model": StaleLine,
+            "description": "La ligne a changé (`ligne_changee`) ou aucune recette ne la demande "
+            "(`pas_une_recette`) ; la liste à jour dans `shopping_list`.",
+        },
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def have_shopping_line_at_home(
+    request: Request, response: Response, member: PersonneDuFoyer, line_key: LineKey
+) -> AtHomeLine:
+    result = await _gesture(member, HAVE_IT, (line_key, exige_une_version(request)))
+    response.headers["ETag"] = etag_de_version(result["version"])
+    return AtHomeLine(
+        outcome="at_home" if result["status"] == "ok" else "already_done",
+        ready_sessions=result.get("ready", []),
+        shopping_list=await read_shopping_list(member),
+    )
+
+
+@router.put(
     "/{line_key}/recurring",
     operation_id="mark_shopping_line_recurring",
     summary="Remettre un article à chaque fois",
@@ -291,6 +353,77 @@ async def report_at_home_out(
     )
 
 
+@router.post(
+    "/{line_key}/not-found",
+    operation_id="report_shopping_line_not_found",
+    summary="Dire « Pas trouvé » d'une ligne à acheter",
+    description=(
+        "Pour les sessions que la ligne ne couvre pas encore. `replace` propose un aliment voisin (le même "
+        "sous une autre présentation : surgelé, nature, bio), autant qu'il en fallait, et qui respecte les "
+        "allergies du foyer quand elles sont connues ; il n'écrit rien. `later` (« Je repasserai ») "
+        "marque la ligne « à reprendre » : la session ne devient pas prête. `without` (« On fait sans ») : "
+        "un ingrédient qui compte (poids inconnu, ou au moins 5 % du poids du plat) rend `remove_recipe` "
+        "et ces recettes, sans rien écrire ; un ingrédient mineur quitte la liste et la recette le note ; "
+        "un article ajouté à la main est retiré. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "`later` redit, ou `without` sur une ligne qui n'est plus sur la liste : `200` `already_done`, "
+        "quelle que soit la version ; une version périmée ou une ligne qui n'est plus à acheter : "
+        "`409 ligne_changee` avec la liste à jour."
+    ),
+    response_model=NotFoundLine,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        409: {"model": StaleLine, "description": "La ligne a changé (`shopping_list`)."},
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def report_shopping_line_not_found(
+    request: Request, member: PersonneDuFoyer, line_key: LineKey, choice: NotFoundChoice
+) -> NotFoundLine:
+    result = await _gesture(member, NOT_FOUND, (line_key, choice.choice, exige_une_version(request)))
+    return NotFoundLine(
+        outcome=NOT_FOUND_OUTCOMES[choice.choice, result["status"]],
+        proposal=result.get("proposal"),
+        allergies_known=result.get("allergies_known"),
+        recipes=result.get("recipes", []),
+        ready_sessions=result.get("ready", []),
+    )
+
+
+@router.post(
+    "/{line_key}/substitutions",
+    operation_id="substitute_shopping_line",
+    summary="Dire « D'accord » au remplaçant proposé",
+    description=(
+        "Chaque recette des sessions que la ligne ne couvre pas note le remplacement, autant qu'il en "
+        "fallait ; la ligne de l'aliment laisse place à celle du remplaçant, dans son rayon, et le plan de "
+        "ces sessions est à refaire. Remplacer un remplaçant garde l'aliment d'origine ; revenir à lui "
+        "efface le remplacement. "
+        '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
+        "Un aliment qui n'est pas, ou plus, un remplaçant sûr de la ligne : `409 remplacant_refuse` ; une "
+        "version périmée ou une ligne qui n'est plus à acheter : `409 ligne_changee` ; les deux avec la "
+        "liste à jour."
+    ),
+    response_model=SubstitutedLine,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        409: {
+            "model": StaleLine,
+            "description": "La ligne a changé (`ligne_changee`) ou l'aliment n'est pas un remplaçant sûr "
+            "(`remplacant_refuse`) ; la liste à jour dans `shopping_list`.",
+        },
+        **reponses_erreur(400, 403, 422, 428),
+    },
+)
+async def substitute_shopping_line(
+    request: Request, member: PersonneDuFoyer, line_key: LineKey, choice: SubstitutionChoice
+) -> SubstitutedLine:
+    result = await _gesture(member, SUBSTITUTE, (line_key, choice.food_id, exige_une_version(request)))
+    return SubstitutedLine(
+        outcome="replaced", line_key=result["line_key"], ready_sessions=result.get("ready", [])
+    )
+
+
 async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[object, ...]) -> dict[str, Any]:
     """Joue le geste en base ; rend son résultat s'il a eu lieu (`ok`, ou `replay` : le même geste renvoyé),
     l'était déjà (`already_done`) ou revient à retirer des recettes (`remove_recipe`).
@@ -303,7 +436,7 @@ async def _gesture(member: MembreDuFoyer, query: LiteralString, params: tuple[ob
     match result["status"]:
         case "ok" | "replay" | "already_done" | "remove_recipe":
             return result
-        case "ligne_changee" | "pas_a_la_main" as refusal:
+        case "ligne_changee" | "pas_a_la_main" | "remplacant_refuse" | "pas_une_recette" as refusal:
             shopping_list = await read_shopping_list(member)
             raise Probleme(
                 409,

@@ -230,14 +230,15 @@ describe('la quantité prise', () => {
     [[{ amount: 300, unit: 'g' }]],
     [[{ amount: 0.5, unit: 'cl' }]],
     [[{ amount: 300, unit: 'g' }, { amount: 2, unit: 'piece' }]],
+    // Une ligne cochée sans quantité, et une ligne complétée dans une troisième unité (0381).
+    [[]],
+    [[{ amount: 1, unit: 'g' }, { amount: 1, unit: 'cl' }, { amount: 1, unit: 'piece' }]],
   ])('%j est acceptée', async taken => {
     expect(await check(taken)).toBeNull()
   })
 
   it.each([
     [{ amount: 300, unit: 'g' }, 'un objet seul'],
-    [[], 'un tableau vide'],
-    [[{ amount: 1, unit: 'g' }, { amount: 1, unit: 'cl' }, { amount: 1, unit: 'piece' }], 'trois quantités'],
     [[{ amount: 0, unit: 'g' }], 'une quantité nulle'],
     [[{ amount: -50, unit: 'g' }], 'une quantité négative'],
     [[{ amount: '300', unit: 'g' }], 'une quantité en texte'],
