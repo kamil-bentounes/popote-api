@@ -137,6 +137,7 @@ class BankProvider(StrEnum):
 # Une valeur que le coffre de secrets n'a pas résolue reste la référence : elle ne doit jamais servir de clé.
 MARQUE_D_UNE_REFERENCE_NON_RESOLUE = "@Microsoft.KeyVault("
 OCTETS_D_UNE_CLE_DE_BANQUE = 32
+OCTETS_D_UNE_CLE_DE_SYNCHRO = 32
 
 
 @dataclass(frozen=True)
@@ -440,6 +441,46 @@ class Settings(BaseSettings):
         if self.bank_vault_key_previous_id == self.bank_vault_key_id:
             raise ValueError("bank_vault_key_previous_id : doit différer de bank_vault_key_id.")
         return self
+
+    # Le classement des libellés par un modèle (Budget C6b, `security/classement_modele.py`) : fermé par
+    # défaut, il ne s'ouvre que par décision (AIPD budget-banque § 4.2). Fermé, aucun libellé ne part.
+    budget_classement_par_modele: bool = False
+
+    # La clé HMAC du jeton de synchro des gestes hors ligne (`domain/gestures.py`), propre à l'environnement :
+    # 32 octets en base64. Sans elle, la cuisine ne signe aucun jeton et tout geste hors ligne est refusé.
+    # Après une rotation, l'ancienne reste 24 h en `_previous` : aucun jeton ne sert plus longtemps.
+    sync_token_key: SecretStr | None = None
+    sync_token_key_previous: SecretStr | None = None
+
+    @field_validator("sync_token_key", "sync_token_key_previous", mode="before")
+    @classmethod
+    def _cle_de_synchro_vide_vaut_absente(cls, valeur: object, info: ValidationInfo) -> object:
+        if isinstance(valeur, str) and MARQUE_D_UNE_REFERENCE_NON_RESOLUE in valeur:
+            raise ValueError(f"{info.field_name} : référence de secret non résolue.")
+        return None if valeur == "" else valeur
+
+    @field_validator("sync_token_key", "sync_token_key_previous")
+    @classmethod
+    def _cle_de_synchro_de_32_octets(cls, secret: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
+        nom = str(info.field_name)
+        if secret is not None and len(_decode_une_cle_de_banque(secret, nom)) != OCTETS_D_UNE_CLE_DE_SYNCHRO:
+            raise ValueError(f"{nom} : {OCTETS_D_UNE_CLE_DE_SYNCHRO} octets en base64 sont attendus.")
+        return secret
+
+    @model_validator(mode="after")
+    def _la_cle_de_synchro_precedente_suit_la_cle(self) -> Self:
+        if self.sync_token_key_previous is not None and self.sync_token_key is None:
+            raise ValueError("sync_token_key_previous : ne se pose qu'avec sync_token_key.")
+        return self
+
+    @property
+    def sync_token_keys(self) -> tuple[bytes, ...]:
+        """Les clés qui lisent un jeton de synchro ; la première signe."""
+        return tuple(
+            _decode_une_cle_de_banque(secret, nom)
+            for nom in ("sync_token_key", "sync_token_key_previous")
+            if (secret := getattr(self, nom)) is not None
+        )
 
     # Les notifications push (`push/`). Les clés VAPID vont ensemble ou pas du tout ; sans elles le push est
     # désactivé. La privée est le scalaire P-256 de 32 octets en base64url, la publique le point de 65 octets.
