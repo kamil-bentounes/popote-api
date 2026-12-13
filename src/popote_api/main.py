@@ -182,6 +182,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     )
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
+    app.state.recipe_inventor = None if assistant is None else assistant.recipe_inventor(base)
     app.state.page_reader = read_page
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire

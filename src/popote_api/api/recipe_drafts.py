@@ -136,7 +136,7 @@ ECRITE: Final[dict[str, Any]] = {
 DraftId = Annotated[UUID, Path(alias="id", description="Choisi par le client à l'ouverture.")]
 
 
-class _References:
+class References:
     """Les aliments nommés par un brouillon et ce que le foyer en a appris."""
 
     def __init__(
@@ -177,7 +177,7 @@ class _References:
         return None if food_id is None or name is None else IngredientFood(id=food_id, name=name)
 
 
-async def _references(cursor: Curseur, household: UUID, content: DraftContent) -> _References:
+async def load_references(cursor: Curseur, household: UUID, content: DraftContent) -> References:
     foods = sorted(
         {line.food_id for line in content.ingredients if line.food_id is not None}
         | {candidate for line in content.ingredients for candidate in line.candidates}
@@ -189,10 +189,10 @@ async def _references(cursor: Curseur, household: UUID, content: DraftContent) -
     await cursor.execute(CONTAINERS, parameters)
     containers = await cursor.fetchall()
     await cursor.execute(MEASURES, parameters)
-    return _References(food_rows, containers, await cursor.fetchall())
+    return References(food_rows, containers, await cursor.fetchall())
 
 
-def _assess(content: DraftContent, references: _References) -> Assessment:
+def assess_content(content: DraftContent, references: References) -> Assessment:
     return assess(
         servings=content.servings,
         servings_origin=content.servings_origin,
@@ -228,7 +228,7 @@ def _question(
     question: Question,
     content: DraftContent,
     checks: Mapping[UUID, Sequence[CheckCode]],
-    references: _References,
+    references: References,
 ) -> DraftQuestion:
     if question.kind is QuestionKind.SERVINGS:
         return ServingsQuestion(id=question.id, choices=list(SERVINGS_CHOICES))
@@ -283,7 +283,7 @@ def _missing(content: DraftContent) -> list[Missing]:
     return missing
 
 
-def _ingredient(line: StoredIngredient, weight: Weight, references: _References) -> DraftIngredient:
+def _ingredient(line: StoredIngredient, weight: Weight, references: References) -> DraftIngredient:
     return DraftIngredient(
         id=line.id,
         text=line.text,
@@ -320,8 +320,8 @@ async def _view(
         case "kept":
             return KeptDraft(**head, recipe_id=row["kept_recipe_id"])
     content = DraftContent.model_validate(row["content"])
-    references = await _references(member.personne.curseur, member.foyer, content)
-    assessment = _assess(content, references)
+    references = await load_references(member.personne.curseur, member.foyer, content)
+    assessment = assess_content(content, references)
     checks = {step.id: codes for step, codes in zip(content.steps, assessment.checks, strict=True)}
     return ReadyDraft(
         **head,

@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from io import BytesIO
-from typing import Any
+from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
 import httpx
@@ -1278,6 +1278,14 @@ def _lecture_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
     # Le brouillon de `moi` est lu d'un texte : un lien sous son identifiant est refusé avant toute lecture,
     # chez moi comme chez l'autre foyer, par la même réponse. Le reste est éprouvé de bout en bout dans
     # `tests/integration/test_recipe_readings_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _invention_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : une invention sous son identifiant est refusée avant
+    # d'inventer (`InventeurInterdit`). Le reste est éprouvé dans `test_recipe_inventions_http.py`.
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "identifiant_pris"
     assert str(monde.moi.foyer_id) not in reponse.text
@@ -3161,6 +3169,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _lecture_d_un_brouillon_pris,
         lambda monde: {"id": str(monde.brouillon), "kind": "link", "url": "https://exemple.fr/tarte"},
     ),
+    ("POST", "/api/v1/recipe-inventions"): Cas(
+        lambda _: "/api/v1/recipe-inventions",
+        _invention_d_un_brouillon_pris,
+        _invention_d_un_brouillon_pris,
+        lambda monde: {"id": str(monde.brouillon), "scope": "free", "wish": "Une soupe"},
+    ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
         _equipage_par_defaut,
@@ -3568,6 +3582,13 @@ def test_une_route_sans_cas_est_vue_par_l_enumeration(monkeypatch: pytest.Monkey
 class AuthSansEffet:
     async def supprime_compte(self, identifiant: UUID) -> None:
         return None
+
+
+class InventeurInterdit:
+    """Un modèle présent, que la matrice ne doit jamais atteindre : l'autorisation refuse avant."""
+
+    async def invent(self, *_: object, **__: object) -> NoReturn:
+        raise AssertionError("l'autorisation aurait dû refuser avant d'inventer")
 
 
 def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID]:
@@ -4029,6 +4050,7 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )
+    app.state.recipe_inventor = InventeurInterdit()
     return client_de(app)
 
 

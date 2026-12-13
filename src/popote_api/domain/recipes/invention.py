@@ -9,7 +9,7 @@ four trop chaud) ne refuse pas l'invention : elle se montre, et empêche de la g
 pas relue.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -107,19 +107,22 @@ def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Hel
     )
     if isinstance(verdict, Blocked | Unverifiable):
         return NotHeld(Why.ALLERGEN, verdict.ingredient.food_id)
-    to_buy = tuple(
-        dict.fromkeys(
-            food.id
-            for food in foods
-            if food.subgroup not in AT_HAND_SUBGROUPS and food.id not in household.pantry
-        )
-    )
+    to_buy = missing_from_pantry(foods, household.pantry)
     allowed = MISSING_AT_MOST.get(scope)
     if allowed is not None and len(to_buy) > allowed:
         return NotHeld(Why.NEEDS_INGREDIENT, to_buy[0])
     if KCAL_PER_SERVING.excludes(values.kcal.value) or GRAMS_PER_SERVING.excludes(values.grams.value):
         return NotHeld(Why.IMPLAUSIBLE)
     return Held(to_buy)
+
+
+def missing_from_pantry(foods: Iterable[Food], pantry: frozenset[UUID]) -> tuple[UUID, ...]:
+    """Les aliments à acheter, dans l'ordre de la recette : ni ceux du placard, ni ceux toujours à portée."""
+    return tuple(
+        dict.fromkeys(
+            food.id for food in foods if food.subgroup not in AT_HAND_SUBGROUPS and food.id not in pantry
+        )
+    )
 
 
 def _foods(invention: Invention) -> list[Food] | None:

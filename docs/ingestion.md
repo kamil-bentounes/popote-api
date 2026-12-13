@@ -276,3 +276,12 @@ durée, une température hors borne) ; ce qui ne tiendrait qu'en tronquant rend
 `422 recette_trop_grande`. Toute lecture arrêtée, quota épuisé ou délai de la
 requête compris, écrit le brouillon `failed` avec sa raison : la même demande le
 relit aussitôt, sans attendre la fin du bail. Le texte source n'est pas gardé.
+
+`POST /api/v1/recipe-inventions` (`api/recipe_inventions.py`) ouvre, paie et
+écrit son brouillon de la même façon. Le modèle écrit une recette pour l'envie,
+avec le nom des aliments de la cuisine ; le serveur la lit comme une recette
+collée, puis la juge (`domain/recipes/invention.py`) : tout lu, aucun allergène
+du foyer, pas plus de courses que le périmètre n'en permet, des parts
+vraisemblables. Ce qui ne tient pas est redemandé une fois avec sa raison et
+l'aliment en cause, puis refusé (`409 invention_non_tenue`). Les allergies ne
+partent jamais au modèle : seul l'aliment écarté est nommé.
