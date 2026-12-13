@@ -3,14 +3,27 @@
 Tout est calculé par le serveur ; l'écran n'en dérive rien. Des codes et le texte des recettes tel quel.
 """
 
-from datetime import datetime
-from typing import Literal
+from datetime import datetime, timedelta
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from popote_api.domain.gestures import MAX_OFFLINE
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.plans import StepLabelCode
+from popote_api.schemas.rangement import PantryAnswer, PantryCard
+from popote_api.schemas.recipes import IngredientFood
+
+
+class CardIngredient(Sortie):
+    recipe_id: UUID
+    text: str = Field(description="La ligne de la recette copiée à « C'est parti ! », brute : à afficher.")
+    quantity: float | None = Field(
+        description="Aux parts de la session, arrondie au centième ; nulle si la ligne n'en dit pas."
+    )
+    unit: str | None
+    food: IngredientFood | None = Field(description="L'aliment reconnu ; nul sinon.")
 
 
 class Card(Sortie):
@@ -26,6 +39,10 @@ class Card(Sortie):
     appliance: str | None
     temperature: int | None = Field(description="En degrés Celsius.")
     recipe_ids: list[UUID] = Field(description="Ses recettes : plusieurs pour une étape fusionnée.")
+    ingredients: list[CardIngredient] = Field(
+        description="Le dos de la carte : les lignes que l'étape demande, recette par recette, dans l'ordre "
+        "de la recette ; vide pour une étape que le plan ajoute ou que la recette ne lie à aucune ligne."
+    )
     passable: bool = Field(description="« Passer » est permis : aucune étape à faire ne l'attend.")
 
 
@@ -85,12 +102,41 @@ class KitchenTimer(Sortie):
     )
 
 
+class DurationProposal(Sortie):
+    recipe_id: UUID
+    step_rank: int = Field(description="Le rang de l'étape dans la recette écrite.")
+    new_minutes: int = Field(description="La durée proposée pour la prochaine fois, aux parts écrites.")
+
+
 class CookingEnd(Sortie):
     real_min: int = Field(
-        description="La durée réelle, du départ à la dernière étape finie, sans les pauses."
+        description=(
+            "La durée réelle, sans les pauses, du départ à la dernière étape finie ou à « Terminer quand "
+            "même »."
+        )
     )
     planned_min: int = Field(description="La durée que le plan courant prévoyait.")
     delta_min: int = Field(description="L'écart au plan : positif si la cuisine a duré plus longtemps.")
+    proposals: list[DurationProposal] = Field(
+        description=(
+            "Les cuissons que le foyer a rallongées (« + 5 min ») à ses trois dernières sessions qui les ont "
+            "faites, dans l'ordre du menu : « Les lasagnes : 25 min au four la prochaine fois ? ». Rien ne "
+            "change sans réponse (`POST …/duration-proposals`)."
+        )
+    )
+
+
+class StepLeft(OtherCookCard):
+    recipe_ids: list[UUID]
+
+
+class ForcedFinishOffer(Sortie):
+    steps: list[StepLeft] = Field(
+        description="Les étapes non finies, passées comprises, dans l'ordre du plan."
+    )
+    recipe_ids: list[UUID] = Field(
+        description="Les recettes encore au menu qu'elles touchent, dans l'ordre du menu : « il est cuit ? »."
+    )
 
 
 class CookingKitchen(Sortie):
@@ -116,26 +162,146 @@ class CookingKitchen(Sortie):
     finished: CookingEnd | None = Field(
         description="« C'est cuit ! » : le bilan, une fois la dernière étape finie ; nul avant."
     )
+    forced_finish: ForcedFinishOffer | None = Field(
+        description=(
+            "« Terminer quand même » : offert quand il reste des étapes non finies et que plus aucune n'est "
+            "en cours, ni carte d'un cuisinier ni plat au four ; nul sinon."
+        )
+    )
     server_now: datetime = Field(description="L'heure du serveur, pour décompter les minuteurs.")
+    sync_token: str | None = Field(
+        description=(
+            "Le jeton de synchro : il signe `server_now` pour cette personne et cette session. Un geste fait "
+            "sans réseau le renvoie avec le temps écoulé depuis (`elapsed_ms`). Nul si le serveur n'a pas de "
+            "clé de synchro : les gestes hors ligne sont alors refusés."
+        )
+    )
 
 
-class Gesture(Entree):
+class _Gesture(Entree):
     key: UUID = Field(
         description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
     )
-    kind: Literal["done"] = Field(description="« Fait » sur la carte en cours.")
-    target_id: str = Field(min_length=1, max_length=200, description="L'étape de la carte en cours.")
+    sync_token: str | None = Field(
+        default=None,
+        max_length=300,
+        description=(
+            "Hors ligne : le `sync_token` de la dernière cuisine lue. Avec `elapsed_ms`, ou aucun des deux."
+        ),
+    )
+    elapsed_ms: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_OFFLINE // timedelta(milliseconds=1),
+        description=(
+            "Hors ligne : les millisecondes écoulées entre la lecture du jeton et l'appui, mesurées par "
+            "l'horloge monotone de l'appareil, jamais par son heure. Avec `sync_token`, ou aucun des deux."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _offline_goes_whole(self) -> Self:
+        if (self.sync_token is None) != (self.elapsed_ms is None):
+            raise ValueError("sync_token et elapsed_ms vont ensemble.")
+        return self
+
+
+class StepGesture(_Gesture):
+    kind: Literal["done", "skip"] = Field(
+        description="« Fait » sur la carte en cours ; « Passer » remet à plus tard une étape du cuisinier."
+    )
+    target_id: str = Field(min_length=1, max_length=200, description="L'étape.")
     cook_id: UUID | None = Field(
         default=None, description="Un cuisinier sans compte ajouté par la personne ; nul pour elle-même."
     )
 
 
+class TimerGesture(_Gesture):
+    kind: Literal["out", "plus5"] = Field(
+        description="« Sorti » arrête le minuteur et finit son étape ; « + 5 min » le rallonge."
+    )
+    target_id: UUID = Field(description="Le minuteur, de `timers`.")
+
+
+class PauseGesture(_Gesture):
+    kind: Literal["pause"] = Field(description="« Pause » : la session s'arrête pour tout le monde.")
+
+
+Gesture = Annotated[StepGesture | TimerGesture | PauseGesture, Field(discriminator="kind")]
+
+
 class StepDone(Sortie):
+    kind: Literal["done"]
     step_id: str
-    done_at: datetime = Field(description="L'heure du serveur au geste.")
+    done_at: datetime = Field(
+        description="L'heure du serveur au geste ; hors ligne, l'heure de l'appui recalculée du jeton."
+    )
     finished: CookingEnd | None = Field(
         default=None, description="Le bilan, si ce « Fait » a fini la dernière étape (« C'est cuit ! »)."
     )
+
+
+class TimerOut(Sortie):
+    kind: Literal["out"]
+    timer_id: UUID
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le minuteur était déjà arrêté, le geste est sans effet."
+    )
+    step_id: str | None = Field(description="L'étape finie avec lui ; nulle pour un minuteur à la demande.")
+    done_at: datetime | None = Field(
+        description="La fin de l'étape : l'heure du serveur au geste (hors ligne, celle de l'appui), ou la "
+        "fin du minuteur d'une étape qui se fait seule et qu'il a déjà finie."
+    )
+    finished: CookingEnd | None = Field(
+        description="Le bilan, si ce « Sorti » a fini la dernière étape (« C'est cuit ! »)."
+    )
+
+
+class TimerExtended(Sortie):
+    kind: Literal["plus5"]
+    timer_id: UUID
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le minuteur était déjà arrêté ou son étape finie, rien n'est rallongé."
+    )
+    ends_at: datetime | None = Field(description="La nouvelle fin du minuteur ; nulle sans effet.")
+
+
+class StepSkipped(Sortie):
+    kind: Literal["skip"]
+    step_id: str
+
+
+class SessionPaused(Sortie):
+    kind: Literal["pause"]
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : la session était déjà en pause, le geste est sans effet."
+    )
+    paused_at: datetime = Field(description="Le début de la pause en cours.")
+
+
+GestureAcknowledgement = Annotated[
+    StepDone | StepSkipped | TimerOut | TimerExtended | SessionPaused, Field(discriminator="kind")
+]
+
+
+class CustomTimer(Entree):
+    id: UUID = Field(
+        description="L'identifiant du minuteur, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    minutes: int = Field(ge=1, le=600)
+    label_code: str | None = Field(
+        default=None,
+        pattern=r"^[a-z][a-z_]{0,39}$",
+        description="Un code de libellé choisi par l'écran (« eggs ») ; nul sans libellé.",
+    )
+
+
+class CustomTimerStarted(Sortie):
+    id: UUID
+    minutes: int
+    label_code: str | None
+    started_at: datetime = Field(description="L'heure du serveur au lancement.")
+    ends_at: datetime
 
 
 class GestureCancellation(Entree):
@@ -156,3 +322,149 @@ class StepClaim(Entree):
 
 class StepClaimed(Sortie):
     step_id: str = Field(description="L'étape, désormais au cuisinier.")
+
+
+class ForcedFinish(Entree):
+    cooked: dict[UUID, bool] = Field(
+        max_length=8,
+        description=(
+            "Pour chaque recette de `forced_finish.recipe_ids`, ni plus ni moins : est-elle cuite ? Le menu "
+            "en a 8 au plus."
+        ),
+    )
+
+
+class SessionEnded(Sortie):
+    state: Literal["to_store", "stopped"] = Field(
+        description="`to_store` si une recette est cuite, `stopped` si aucune ne l'est."
+    )
+    finished: CookingEnd | None = Field(
+        description="Le bilan d'une session cuite ; nul pour une session arrêtée."
+    )
+
+
+class StopQuestion(Sortie):
+    recipe_id: UUID
+    started: bool = Field(
+        description="Commencée : une de ses étapes est finie, en cours, ou au four. Pas cuite, elle montre "
+        "la carte du placard ; pas commencée, elle laisse ses ingrédients au placard."
+    )
+
+
+class StopPreview(Sortie):
+    recipes: list[StopQuestion] = Field(
+        description="Les recettes pas finies, dans l'ordre du menu : « il est cuit ? »."
+    )
+    pantry: PantryCard = Field(
+        description="Ce que les recettes commencées parmi `not_cooked` ont pris au placard, retiré à l'arrêt."
+    )
+
+
+class SessionStop(PantryAnswer):
+    cooked: dict[UUID, bool] = Field(
+        max_length=8,
+        description=(
+            "Pour chaque recette de `recipes`, ni plus ni moins : est-elle cuite ? Le menu en a 8 au plus."
+        ),
+    )
+
+
+class SessionResumed(Sortie):
+    state: Literal["cooking", "to_store"] = Field(
+        description="`to_store` si la dernière étape a fini pendant la pause : la cuisine est finie."
+    )
+    finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
+
+
+class CookPresence(Sortie):
+    cook_id: UUID
+    present: bool = Field(description="Le cuisinier est en cuisine : le plan compte avec lui.")
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le cuisinier était déjà parti, ou déjà là ; rien n'a changé."
+    )
+    state: Literal["cooking", "paused"] = Field(
+        description="`paused` si personne ne reste en cuisine : le dernier départ met la session en pause."
+    )
+
+
+class ApplianceOutage(Entree):
+    appliance: str = Field(min_length=1, max_length=40, description="Le code d'un appareil de la session.")
+
+
+class ApplianceDown(Sortie):
+    appliance: str
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : l'appareil était déjà indisponible ; rien n'a changé."
+    )
+
+
+class FailedStep(Entree):
+    key: UUID = Field(
+        description="L'identifiant du geste, créé par l'écran ; renvoyé tel quel pour le rejouer."
+    )
+    kind: Literal["failed"] = Field(description="« Raté » : l'étape est à refaire, ou son plat à laisser.")
+    step_id: str = Field(min_length=1, max_length=200, description="L'étape ratée, commencée.")
+    choice: Literal["redo", "drop"] = Field(
+        description="`redo` : la refaire ; `drop` : laisser tomber ses recettes, qui ne seront pas dressées."
+    )
+
+
+class StepFailed(Sortie):
+    step_id: str
+    choice: Literal["redo", "drop"]
+    redo: list[StepLeft] = Field(
+        description=(
+            "`redo` : l'étape ratée, puis celles qui en dépendent et étaient finies, en main ou au minuteur, "
+            "toutes à refaire, dans l'ordre du plan. Vide pour `drop`."
+        )
+    )
+    dropped_recipe_ids: list[UUID] = Field(
+        description="`drop` : les recettes retirées du menu, dans l'ordre du menu. Vide pour `redo`."
+    )
+    state: Literal["cooking", "to_store", "stopped"] = Field(
+        description=(
+            "`to_store` si plus rien ne reste à faire pour les recettes gardées ; `stopped` si aucune "
+            "ne reste."
+        )
+    )
+    finished: CookingEnd | None = Field(description="Le bilan, si la cuisine est finie (« C'est cuit ! »).")
+
+
+class DurationDecisionRequest(Entree):
+    recipe_id: UUID
+    step_rank: int = Field(
+        ge=0, le=2_147_483_647, description="Le rang de l'étape proposée dans la recette écrite."
+    )
+    accept: bool = Field(description="« Oui » : la nouvelle durée ; « Non » : rien ne change.")
+
+
+class DurationDecision(Sortie):
+    recipe_id: UUID
+    step_rank: int
+    accepted: bool = Field(description="La réponse gardée : la première, si une autre l'a devancée.")
+    minutes: int = Field(description="La durée que le prochain plan lira pour l'étape, aux parts écrites.")
+    outcome: Literal["applied", "already_done"] = Field(
+        description="`already_done` : le foyer avait déjà répondu depuis la fin de cette session."
+    )
+
+
+class ThumbRequest(Entree):
+    recipe_id: UUID
+    kind: Literal["up", "down"]
+    reason: Literal["never", "not_now"] | None = Field(
+        default=None,
+        description="Pour un pouce baissé seulement : « Plus jamais » ou « juste pas tout de suite ».",
+    )
+
+    @model_validator(mode="after")
+    def _down_says_why(self) -> Self:
+        if (self.kind == "down") != (self.reason is not None):
+            raise ValueError("Un pouce baissé dit pourquoi ; un pouce levé, non.")
+        return self
+
+
+class ThumbGiven(Sortie):
+    recipe_id: UUID
+    preference: Literal["like", "never"] | None = Field(
+        description="La préférence du foyer pour la recette après le pouce : nulle s'il n'en a pas."
+    )

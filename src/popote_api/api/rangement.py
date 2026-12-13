@@ -12,7 +12,7 @@ validée dans sa propre transaction).
 """
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Final, LiteralString
@@ -37,6 +37,7 @@ from popote_api.formats import Jour, aujourdhui_a_paris
 from popote_api.infra.db import Base, Curseur
 from popote_api.schemas.rangement import (
     NotFreezableWarning,
+    PantryAnswer,
     PantryCard,
     PantryItem,
     Placement,
@@ -129,7 +130,7 @@ async def get_cooking_storage_preview(
     proposal = rangement.propose(
         await _batches(cursor, read), await _planned(cursor, *rangement.meal_days(cooked_on, today))
     )
-    card = await _pantry_card(cursor, read)
+    card = await pantry_card(cursor, read.rows, read.lines)
     return StoragePreview(
         version=read.version,
         cooked_on=cooked_on,
@@ -154,19 +155,7 @@ async def get_cooking_storage_preview(
             )
             for warning in proposal.warnings
         ],
-        pantry=PantryCard(
-            items=[
-                PantryItem(
-                    food_id=line.food_id,
-                    label=line.label,
-                    measure=line.measure,
-                    before=float(line.before),
-                    after=float(line.after),
-                )
-                for line in card.lines
-            ],
-            uncountable=card.uncountable,
-        ),
+        pantry=pantry_view(card),
     )
 
 
@@ -205,7 +194,7 @@ async def post_cooking_storage(
         _require_weights(read)
         lots = _lots(read, _placements(read, storage.placements))
         if storage.touch_pantry:
-            debits = await _debits(member.personne.curseur, read, storage)
+            debits = pantry_debits(await pantry_card(member.personne.curseur, read.rows, read.lines), storage)
     async with base.connexion() as cursor:
         await cursor.execute(
             STORE,
@@ -331,12 +320,16 @@ def _margin(amount: nutrition.Amount | None, share: Decimal) -> str | None:
     return str(((amount.high - amount.low) / 2 * share).quantize(TENTH, ROUND_HALF_UP))
 
 
-async def _pantry_card(cursor: Curseur, read: DressingRead) -> rangement.PantryCard:
+async def pantry_card(
+    cursor: Curseur, rows: Iterable[Mapping[str, Any]], lines: Mapping[UUID, Sequence[Mapping[str, Any]]]
+) -> rangement.PantryCard:
+    """Ce que les recettes de `rows` (`recipe_id`, `servings`, `recipe_servings`) prennent au placard, d'après
+    leurs lignes, sous la forme de `recipes.INGREDIENTS`."""
     needs = []
-    for row in read.rows:
-        lines = read.lines[row["recipe_id"]]
+    for row in rows:
+        recipe_lines = lines[row["recipe_id"]]
         factor = recipe_factor(row)
-        for weight, line in zip(scaled_weights(row, lines), lines, strict=True):
+        for weight, line in zip(scaled_weights(row, recipe_lines), recipe_lines, strict=True):
             if line["food_id"] is None:
                 continue
             counted = line["qty"] is not None and line["unit"] in rangement.PIECE_UNITS
@@ -350,9 +343,24 @@ async def _pantry_card(cursor: Curseur, read: DressingRead) -> rangement.PantryC
     return rangement.pantry_card(needs, stock)
 
 
-async def _debits(cursor: Curseur, read: DressingRead, storage: Storage) -> list[dict[str, Any]]:
-    card = await _pantry_card(cursor, read)
-    corrections = {correction.food_id: correction.remaining for correction in storage.pantry_corrections}
+def pantry_view(card: rangement.PantryCard) -> PantryCard:
+    return PantryCard(
+        items=[
+            PantryItem(
+                food_id=line.food_id,
+                label=line.label,
+                measure=line.measure,
+                before=float(line.before),
+                after=float(line.after),
+            )
+            for line in card.lines
+        ],
+        uncountable=card.uncountable,
+    )
+
+
+def pantry_debits(card: rangement.PantryCard, answer: PantryAnswer) -> list[dict[str, Any]]:
+    corrections = {correction.food_id: correction.remaining for correction in answer.pantry_corrections}
     try:
         return [debit.as_json() for debit in rangement.debits(card, corrections)]
     except ValueError as error:

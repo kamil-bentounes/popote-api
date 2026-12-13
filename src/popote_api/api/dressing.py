@@ -5,9 +5,9 @@ les valeurs de chaque recette se calculent comme la fiche (R1), aux parts cuisin
 membres, lus par `public.cuisiner_cibles_du_dressage` (réservée à `popote_api`, d'où une connexion à part),
 ne vont qu'au calcul : la réponse est la vue de l'appelant, `Dressing.for_member`.
 
-`PUT …/dressing` (`If-Match`) pose le nombre de barquettes et leur partage ; `POST …/dressing/weighings`
-pose le poids pesé, confirmé hors de la moitié au double de l'estimation. Chaque écriture incrémente la
-version du dressage sous le verrou de la session.
+`PUT …/dressing` (`If-Match`, `Idempotency-Key`) pose le nombre de barquettes et leur partage ;
+`POST …/dressing/weighings` pose le poids pesé, confirmé hors de la moitié au double de l'estimation. Chaque
+écriture incrémente la version du dressage sous le verrou de la session.
 """
 
 from collections import defaultdict

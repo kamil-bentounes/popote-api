@@ -75,14 +75,8 @@ class PantryCorrection(Entree):
     )
 
 
-class Storage(Entree):
-    key: UUID = Field(
-        description="Tirée une fois par « Tout ranger » : un renvoi après une réponse perdue, même sous une "
-        "autre `Idempotency-Key`, rend les mêmes barquettes."
-    )
-    dressing_version: int
-    cooked_on: Jour
-    placements: list[Placement] = Field(max_length=MAX_PLACEMENTS)
+# La réponse à la carte du placard, à « Tout ranger » comme à l'arrêt de la session.
+class PantryAnswer(Entree):
     pantry_corrections: list[PantryCorrection] = Field(default=[], max_length=MAX_CORRECTIONS)
     touch_pantry: bool = Field(default=True, description="Faux : « Ne touche pas au placard ».")
 
@@ -95,6 +89,16 @@ class Storage(Entree):
         ):
             raise ValueError("chaque aliment une fois")
         return self
+
+
+class Storage(PantryAnswer):
+    key: UUID = Field(
+        description="Tirée une fois par « Tout ranger » : un renvoi après une réponse perdue, même sous une "
+        "autre `Idempotency-Key`, rend les mêmes barquettes."
+    )
+    dressing_version: int
+    cooked_on: Jour
+    placements: list[Placement] = Field(max_length=MAX_PLACEMENTS)
 
 
 class Stored(Sortie):

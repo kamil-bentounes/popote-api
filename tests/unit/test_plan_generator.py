@@ -10,7 +10,7 @@ from hypothesis import strategies as st
 
 from popote_api.domain.plan import generator
 from popote_api.domain.plan.generator import Budget, generate
-from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Placement, Plan, Step
+from popote_api.domain.plan.model import Dependency, Instance, Link, LinkKind, Pin, Placement, Plan, Step
 from popote_api.domain.plan.scaling import Recipe, retain
 from popote_api.domain.plan.validation import validate
 
@@ -349,3 +349,45 @@ def test_with_nothing_scarce_there_is_always_a_plan(menu: list[tuple[Recipe, int
 def test_an_empty_menu_gives_an_empty_plan() -> None:
     instance = retain([], cooks=(0,), appliances=KITCHEN)
     assert generate(instance, []) == Plan(instance, ())
+
+
+def three_gestures(*pins: Pin) -> Instance:
+    """Trois gestes de 10 minutes sans ordre, deux cuisiniers, et deux plats de 20 minutes pour un four
+    d'une place."""
+    instance = retain(
+        [
+            (Recipe("a", 2, (step(1, HANDS, 10),)), 2),
+            (Recipe("b", 2, (step(1, HANDS, 10),)), 2),
+            (Recipe("c", 2, (step(1, HANDS, 10),)), 2),
+            (Recipe("d", 2, (step(1, ALONE, 20, appliance="four"),)), 2),
+            (Recipe("e", 2, (step(1, ALONE, 20, appliance="four"),)), 2),
+        ],
+        cooks=(0, 1),
+        appliances={"four": 1},
+    )
+    return replace(instance, pins=pins)
+
+
+def test_a_pinned_step_starts_now_with_its_cook_whatever_the_priority() -> None:
+    instance = three_gestures(Pin("c:1", 1))
+    placements = generated(instance, ["a:1", "b:1", "c:1", "d:1", "e:1"])
+    assert placements["c:1"] == Placement("c:1", 1, 0, 10)
+    assert {placements["a:1"].cook, placements["b:1"].cook} == {0}
+
+
+def test_a_pinned_cooking_holds_its_appliance_from_now() -> None:
+    instance = three_gestures(Pin("e:1", None))
+    placements = generated(instance, ["d:1", "e:1", "a:1", "b:1", "c:1"])
+    assert (placements["e:1"].start, placements["d:1"].start) == (0, 20)
+
+
+def test_a_plan_for_one_cook_keeps_the_step_pinned_on_another() -> None:
+    instance = three_gestures(Pin("c:1", 1))
+    placements = generated(instance, restricted_to=frozenset({0}))
+    assert placements["c:1"] == Placement("c:1", 1, 0, 10)
+    assert {placements["a:1"].cook, placements["b:1"].cook} == {0}
+
+
+def test_no_plan_when_a_pinned_step_cannot_start_now() -> None:
+    instance = three_gestures(Pin("d:1", None), Pin("e:1", None))
+    assert generate(instance, in_menu_order(instance)) is None
