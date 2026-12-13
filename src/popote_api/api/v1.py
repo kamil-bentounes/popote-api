@@ -182,6 +182,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cles.routeur_de_gestion,
     assistant.router,
     threads.router,
+    threads.turn_router,
     food_references.router,
 )
 

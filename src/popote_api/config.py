@@ -442,6 +442,10 @@ class Settings(BaseSettings):
             raise ValueError("bank_vault_key_previous_id : doit différer de bank_vault_key_id.")
         return self
 
+    # Le classement des libellés par un modèle (Budget C6b, `security/classement_modele.py`) : fermé par
+    # défaut, il ne s'ouvre que par décision (AIPD budget-banque § 4.2). Fermé, aucun libellé ne part.
+    budget_classement_par_modele: bool = False
+
     # La clé HMAC du jeton de synchro des gestes hors ligne (`domain/gestures.py`), propre à l'environnement :
     # 32 octets en base64. Sans elle, la cuisine ne signe aucun jeton et tout geste hors ligne est refusé.
     # Après une rotation, l'ancienne reste 24 h en `_previous` : aucun jeton ne sert plus longtemps.

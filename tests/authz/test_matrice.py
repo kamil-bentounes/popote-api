@@ -2103,6 +2103,21 @@ def _fil_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fil) not in reponse.text
 
 
+def _limite_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Chaque foyer lit la limite de son assistant : rien de l'autre n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json()["mode"] in {"normal", "reduced", "rest"}
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _assistant_indisponible(monde: Monde, reponse: httpx.Response) -> None:
+    # Sans modèle, aucun tour ne s'ouvre, chez moi ni ailleurs ; l'isolation d'un vrai tour est dans
+    # `tests/integration/ia/test_sse_base.py`.
+    assert reponse.status_code == 503
+    assert reponse.json()["code"] == "assistant_indisponible"
+    assert str(monde.fil) not in reponse.text
+
+
 def _ecrans(_: Monde, reponse: httpx.Response) -> None:
     # Le catalogue, filtré par ce que la personne peut ouvrir : rien d'un autre foyer n'y entre.
     assert reponse.status_code == 200
@@ -3039,6 +3054,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/assistant/services"): Cas(
         lambda _: "/api/v1/assistant/services", _services_des_donnees, _services_des_donnees
     ),
+    ("GET", "/api/v1/assistant/limite"): Cas(
+        lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
+    ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
@@ -3049,6 +3067,12 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("DELETE", "/api/v1/threads/{id}"): Cas(
         lambda monde: f"/api/v1/threads/{monde.fil}", _fil_efface_chez_moi, _fil_introuvable
+    ),
+    ("POST", "/api/v1/threads/{id}/messages"): Cas(
+        lambda monde: f"/api/v1/threads/{monde.fil}/messages",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        lambda _: {"turn_id": str(uuid4()), "text": "J'ai mangé une pomme", "screen": "/"},
     ),
     ("GET", "/api/v1/me/remembered"): Cas(
         lambda _: "/api/v1/me/remembered", _retenu_chez_moi, _retenu_chez_un_autre_foyer
@@ -3649,7 +3673,8 @@ def _fini_de(fabrique: Fabrique, moi: Personne) -> UUID:
 
 
 @pytest.fixture
-def monde(fabrique: Fabrique) -> Iterator[Monde]:
+def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
+    del popote_available  # Popote disponible (0322, 0323) : le dosage et l'accueil répondent en entier
     moi = fabrique.personne(fabrique.foyer())
     lien = fabrique.admin.execute(
         "select id from private.cree_invitation_par_mail(%s, %s, 'Léa', 'lea@invites.test', now())",

@@ -142,7 +142,10 @@ class Journee:
 
 
 @pytest.fixture
-async def journee(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> AsyncIterator[Journee]:
+async def journee(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, popote_available: str
+) -> AsyncIterator[Journee]:
+    del popote_available  # Popote disponible (0322, 0323) : l'écran le dit
     app = application_de_test(base, monkeypatch)
     foyer = fabrique.foyer()
     sam, lea = fabrique.personne(foyer).id, fabrique.personne(foyer).id

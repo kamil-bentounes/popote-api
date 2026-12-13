@@ -91,7 +91,10 @@ class Foyer:
 
 
 @pytest.fixture
-async def foyer(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> AsyncIterator[Foyer]:
+async def foyer(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, popote_available: str
+) -> AsyncIterator[Foyer]:
+    del popote_available  # Popote disponible : le miroir le dit (0322, 0323)
     app = application_de_test(base, monkeypatch)
     jour = datetime.now(PARIS).date() - timedelta(days=3)
     instant = datetime.combine(jour, time(20), PARIS)
