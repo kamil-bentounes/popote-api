@@ -34,6 +34,7 @@ from test_export_de_la_personne import (
 )
 from test_quitter_le_foyer_sql import quitte
 
+from popote_api.domain.export_registry import HOUSEHOLD_TABLES
 from popote_api.formats import jour_a_paris
 from popote_api.infra.db import Base
 
@@ -42,7 +43,7 @@ pytestmark = pytest.mark.integration
 Ligne = tuple[object, ...]
 
 ROUTE = "/api/v1/me/export"
-SECTIONS = ["donnees", "sortie", "sessions", "evenements", "cles", "mails", "compte"]
+SECTIONS = ["donnees", "sortie", "sessions", "evenements", "cles", "mails", "compte", "reglages"]
 # Les champs exacts de chaque élément : un champ de plus (une empreinte, une clé, une IP) fait échouer.
 CHAMPS = {
     "donnees": {"table", "data"},
@@ -69,6 +70,7 @@ CHAMPS = {
     "cles": {"id", "name", "created_at", "last_used_at", "device_type", "backed_up", "transports"},
     "mails": {"id", "kind", "state", "created_at", "sent_at", "abandoned_at", "provider_id"},
     "compte": {"email"},
+    "reglages": {"table", "data"},
 }
 
 
@@ -88,6 +90,9 @@ def foyer_de_deux(fabrique: Fabrique) -> Iterator[tuple[Personne, Personne]]:
         fabrique.session(personne.id, vue_il_y_a=timedelta(days=3))
         fabrique.cle(personne.id, nom=f"Clé {marques.place}")
         seme_les_traces_de(fabrique.admin, personne.id, marques)
+        fabrique.admin.execute(
+            "insert into public.person_setting (person_id, speak_replies) values (%s, true)", (personne.id,)
+        )
     yield seme.a, seme.b
 
 
@@ -187,9 +192,9 @@ async def test_l_index_compte_chaque_section_et_se_telecharge_en_piece_jointe(
     corps = reponse.json()
     assert set(corps) == {"sections", "exported_at", "format_version"}
     assert corps["format_version"] == 1
-    assert [s["name"] for s in corps["sections"]] == SECTIONS
+    assert [s["name"] for s in corps["sections"]] == [*SECTIONS, *(f"foyer.{t}" for t in HOUSEHOLD_TABLES)]
     sections = await tout(client, session)
-    for entree in corps["sections"]:
+    for entree in corps["sections"][: len(SECTIONS)]:
         assert entree == {
             "name": entree["name"],
             "count": len(sections[entree["name"]]),
@@ -233,6 +238,7 @@ async def test_chacun_recoit_ses_donnees_et_rien_de_l_autre(
     assert {m["id"] for m in sections["mails"]} == ids_de(admin, "mail_outbox", moi.id)
     assert [e["kind"] for e in sections["evenements"]] == ["code_demande"]
     assert sections["compte"] == [{"email": prenom_et_email(admin, moi.id)[1]}]
+    assert [r["table"] for r in sections["reglages"]] == ["person_setting"]
 
     texte = json.dumps(sections, ensure_ascii=False)
     assert all(marque in texte for marque in textes_de(mes_marques))
@@ -584,6 +590,7 @@ FONCTIONS = [
     "select * from public.mon_export_evenements(null, %s)",
     "select * from public.mon_export_cles(null, null, %s)",
     "select * from public.mon_export_mails(null, null, %s)",
+    "select * from public.mon_export_table('meal_slot', null, %s)",
 ]
 
 
@@ -592,6 +599,8 @@ TOUTES = [
     "select * from public.mon_export_sortie()",
     "select * from public.mon_export_compte()",
     "select * from public.mon_export_index()",
+    "select * from public.mon_export_reglages()",
+    "select * from public.mon_export_index_du_foyer()",
 ]
 
 
