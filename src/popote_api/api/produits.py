@@ -1,4 +1,4 @@
-"""Ranger des produits (plan « Semaine et Frigo », W16a, S10 à S12 ; spec § 4.7, § 11).
+"""Ranger des produits ; la feuille d'un produit (« Semaine et Frigo », W16a, W16b, S10 à S12 ; § 4.7, § 11).
 
 `POST /stock-batches` écrit un lot validé, tout ou rien, par `public.range_des_produits` (0452) : des plats
 tout prêts (des parts achetées), des produits, et des changements de stock dont la base recalcule l'avant et
@@ -8,29 +8,65 @@ l'après. C'est la même route pour « Ranger » à la main (S10), après une ph
 Le lot se rejoue à trois niveaux : la même `Idempotency-Key` rend la même réponse (`RouteIdempotente`), le
 même `id` ne range rien de plus (`already_done`), un plat ou un produit dont l'identifiant existe déjà refuse
 le lot. Un produit d'un autre foyer se lit comme un produit changé, sans rien en révéler.
+
+La feuille d'un produit le lit (`public.produit_detail`, 0453), le change à la version lue
+(`public.change_un_produit`, `If-Match`), le dit « Fini » (`public.fini_un_produit` : il quitte le stock,
+gardé 24 h dans `product_finish`) et annule ce « Fini » dans les 30 s (`public.annule_un_fini` : il revient
+avec son identifiant). Le produit ou le « Fini » d'un autre foyer se lit comme un inconnu : `404`, sans rien
+révéler.
 """
 
-from collections.abc import Mapping
-from typing import Final, LiteralString
+from collections.abc import Collection, Mapping
+from typing import Any, Final, LiteralString
+from uuid import UUID
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Request, Response
+from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
+from popote_api.api.frigo import ETAG_200
+from popote_api.conditionnel import (
+    EN_TETES_CONDITIONNELS,
+    etag_de_contenu,
+    etag_de_version,
+    exige_une_version,
+    repond_ou_304,
+)
 from popote_api.errors import AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.frigo import Places
-from popote_api.schemas.produits import ProblemeDeStock, StockBatch, StockBatchDone
+from popote_api.schemas.produits import (
+    ProblemeDeProduitPerime,
+    ProblemeDeStock,
+    ProductChange,
+    ProductChanged,
+    ProductDetail,
+    ProductFinish,
+    ProductFinishCancelled,
+    ProductFinished,
+    StockBatch,
+    StockBatchDone,
+)
 from popote_api.security.idempotence import RouteIdempotente
-from popote_api.security.session import PersonneDuFoyer
+from popote_api.security.session import MembreDuFoyer, PersonneDuFoyer
 
 router = APIRouter(tags=["frigo"], route_class=RouteIdempotente)
 
 WRITE_BATCH: Final[LiteralString] = "select public.range_des_produits(%s, %s) as result"
+READ_PRODUCT: Final[LiteralString] = "select public.produit_detail(%s) as result"
+WRITE_CHANGE: Final[LiteralString] = "select public.change_un_produit(%s, %s, %s) as result"
+WRITE_FINISH: Final[LiteralString] = "select public.fini_un_produit(%s, %s) as result"
+WRITE_CANCEL: Final[LiteralString] = "select public.annule_un_fini(%s) as result"
+UNKNOWN_PRODUCT: Final = "Ce produit n'existe pas."
 # Le statut rendu par la base : le statut HTTP, le texte. Le code est le statut.
 REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
     "aucun_foyer": (403, AUCUN_FOYER),
     "donnees_invalides": (422, "Certaines données ne sont pas valides."),
     "identifiant_deja_utilise": (409, "Cet identifiant est déjà pris."),
     "produit_change": (409, "Un produit a changé entre-temps. Voici le frigo à jour."),
+    "produit_introuvable": (404, UNKNOWN_PRODUCT),
+    "recongelation_interdite": (409, "Un produit décongelé ne retourne pas au congélateur."),
+    "reglement_introuvable": (404, "Ce « Fini » n'existe pas."),
+    "annulation_trop_tard": (409, "Il est trop tard pour annuler."),
 }
 
 
@@ -63,16 +99,136 @@ REFUSALS: Final[Mapping[str, tuple[int, str]]] = {
 )
 async def store_stock_batch(body: StockBatch, response: Response, member: PersonneDuFoyer) -> StockBatchDone:
     items = Jsonb([item.model_dump(mode="json") for item in body.items])
-    cursor = member.personne.curseur
-    await cursor.execute(WRITE_BATCH, (body.id, items))
-    row = await cursor.fetchone()
-    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
-    result = row["result"]
-    if result["status"] != "ok":
-        raise _refusal(result)
+    result = await _call(member, WRITE_BATCH, (body.id, items))
     if result["outcome"] == "already_done":
         response.status_code = 200
     return StockBatchDone.model_validate(result)
+
+
+@router.get(
+    "/products/{product_id}",
+    operation_id="get_product",
+    summary="La feuille d'un produit",
+    description=(
+        "Le produit du frigo, du congélateur ou du placard : quantité, unité, date, « à vérifier » "
+        "(`to_check` : sa date est passée, jamais « à jeter ») et s'il peut aller au congélateur "
+        "(`freezable`). `version` est celle que `PATCH` demande dans `If-Match`. `404` pour un produit "
+        "inconnu ou d'un autre foyer."
+    ),
+    response_model=ProductDetail,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={**ETAG_200, **reponses_erreur(400, 403, 404, 412, 422)},
+)
+async def read_product(request: Request, member: PersonneDuFoyer, product_id: UUID) -> Response:
+    cursor = member.personne.curseur
+    await cursor.execute(READ_PRODUCT, (product_id,))
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    if row["result"] is None:
+        raise Probleme(404, "produit_introuvable", UNKNOWN_PRODUCT)
+    # `to_check` change avec le jour, pas la version : l'étiquette est celle du contenu.
+    body = ProductDetail.model_validate(row["result"]).model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
+
+
+@router.patch(
+    "/products/{product_id}",
+    operation_id="update_product",
+    summary="Changer la quantité, l'unité, le lieu ou la date d'un produit",
+    description=(
+        "Seuls les champs donnés changent ; `null` efface la quantité, l'unité ou la date. "
+        '`If-Match: "v<version>"` (la `version` de la feuille ou du frigo) ; version périmée : `412` avec '
+        "le produit à jour (`current`). Un produit décongelé ne retourne pas au congélateur "
+        "(`409 recongelation_interdite`) ; une unité sans quantité : `422 donnees_invalides`. La réponse "
+        "porte la feuille, les trois lieux et la porte relus."
+    ),
+    response_model=ProductChanged,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {"headers": {"ETag": {"description": "La nouvelle version.", "schema": {"type": "string"}}}},
+        412: {"model": ProblemeDeProduitPerime, "description": "Le produit a changé (`current`)."},
+        **reponses_erreur(400, 403, 404, 409, 422, 428),
+    },
+)
+async def update_product(
+    product_id: UUID, body: ProductChange, request: Request, response: Response, member: PersonneDuFoyer
+) -> ProductChanged:
+    version = exige_une_version(request)
+    changes = Jsonb(body.model_dump(mode="json", include=body.model_fields_set))
+    result = await _call(member, WRITE_CHANGE, (product_id, version, changes), answered={"version_perimee"})
+    if result["status"] == "version_perimee":
+        current = ProductDetail.model_validate(result["product"])
+        raise Probleme(
+            412,
+            "precondition_echouee",
+            "Ce produit a changé depuis que tu l'as lu : relis-le avant de réessayer.",
+            headers={"ETag": etag_de_version(current.version)},
+            extensions={"current": current.model_dump(mode="json")},
+        )
+    changed = ProductChanged.model_validate(result)
+    response.headers["ETag"] = etag_de_version(changed.product.version)
+    return changed
+
+
+@router.post(
+    "/products/{product_id}/finishes",
+    operation_id="finish_product",
+    summary="« Fini » : le produit quitte le stock",
+    description=(
+        "Le produit quitte le frigo, le congélateur ou le placard ; « Annuler » le remet jusqu'à "
+        "`undo_until` (30 s). La réponse propose la liste de courses (`shopping_offer`) et porte les trois "
+        "lieux et la porte relus. Le même `id` renvoyé ne refait rien (`200`, `already_done`) ; pris pour "
+        "un autre produit : `409 identifiant_deja_utilise`."
+    ),
+    status_code=201,
+    response_model=ProductFinished,
+    responses={
+        201: {"description": "Le produit est fini."},
+        200: {"model": ProductFinished, "description": "Déjà fait : rien n'a changé."},
+        **reponses_erreur(403, 404, 409, 422),
+    },
+)
+async def finish_product(
+    product_id: UUID, body: ProductFinish, response: Response, member: PersonneDuFoyer
+) -> ProductFinished:
+    result = await _call(member, WRITE_FINISH, (body.id, product_id))
+    if result["outcome"] == "already_done":
+        response.status_code = 200
+    return ProductFinished.model_validate(result)
+
+
+@router.post(
+    "/product-finishes/{finish_id}/cancellations",
+    operation_id="cancel_product_finish",
+    summary="Annuler un « Fini »",
+    description=(
+        "Jusqu'à son `undo_until` (30 s à l'heure de la base), le produit revient tel qu'il était, avec son "
+        "identifiant et une version de plus. Rejouée : la même réponse. Au-delà : "
+        "`409 annulation_trop_tard` ; le « Fini » d'un autre foyer : `404 reglement_introuvable`."
+    ),
+    response_model=ProductFinishCancelled,
+    responses=reponses_erreur(403, 404, 409),
+)
+async def cancel_product_finish(finish_id: UUID, member: PersonneDuFoyer) -> ProductFinishCancelled:
+    return ProductFinishCancelled.model_validate(await _call(member, WRITE_CANCEL, (finish_id,)))
+
+
+async def _call(
+    member: MembreDuFoyer,
+    query: LiteralString,
+    params: tuple[object, ...],
+    *,
+    answered: Collection[str] = (),
+) -> dict[str, Any]:
+    """Le résultat de la fonction ; un refus est levé, sauf ceux que la route rend elle-même (`answered`)."""
+    cursor = member.personne.curseur
+    await cursor.execute(query, params)
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    if result["status"] != "ok" and result["status"] not in answered:
+        raise _refusal(result)
+    return result
 
 
 def _refusal(result: Mapping[str, object]) -> Probleme:

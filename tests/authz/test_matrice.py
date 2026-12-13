@@ -98,6 +98,7 @@ class Monde:
     prise: UUID  # un avis non lu à `moi` : on a mangé sa part du chili
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
     produit: UUID  # un produit du placard du foyer de `moi` (version 1)
+    fin: UUID  # un « Fini » de `moi`, encore annulable, d'un café du placard
 
 
 @dataclass(frozen=True)
@@ -539,6 +540,41 @@ def _produit_d_un_autre_foyer_change(monde: Monde, reponse: httpx.Response) -> N
     assert (reponse.status_code, reponse.json()["code"]) == (409, "produit_change")
     for trace in (monde.produit, monde.moi.foyer_id):
         assert str(trace) not in reponse.text
+
+
+def _feuille_du_produit_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["product_id"], reponse.json()["version"]) == (str(monde.produit), 1)
+
+
+def _produit_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["product"]["quantity"], reponse.json()["product"]["version"]) == (2, 2)
+
+
+def _mon_produit_dit_fini(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    assert reponse.json()["shopping_offer"]["product_id"] == str(monde.produit)
+
+
+def _produit_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit d'un autre foyer se lit comme un produit inconnu : rien de lui, ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "produit_introuvable")
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+    assert "Riz" not in reponse.text
+
+
+def _fini_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["product"]["label"], reponse.json()["product"]["version"]) == ("Café", 2)
+
+
+def _fini_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le « Fini » d'un autre foyer se lit comme un « Fini » inconnu : rien du produit, ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
+    assert "Café" not in reponse.text
 
 
 def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1623,6 +1659,33 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_mon_produit_fini,
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/products/{product_id}"): Cas(
+        lambda monde: f"/api/v1/products/{monde.produit}",
+        _feuille_du_produit_chez_moi,
+        _produit_d_un_autre_foyer_introuvable,
+    ),
+    ("PATCH", "/api/v1/products/{product_id}"): Cas(
+        lambda monde: f"/api/v1/products/{monde.produit}",
+        _produit_change_chez_moi,
+        _produit_d_un_autre_foyer_introuvable,
+        lambda _: {"quantity": 2},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/products/{product_id}/finishes"): Cas(
+        lambda monde: f"/api/v1/products/{monde.produit}/finishes",
+        _mon_produit_dit_fini,
+        _produit_d_un_autre_foyer_introuvable,
+        lambda _: {"id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/product-finishes/{finish_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/product-finishes/{monde.fin}/cancellations",
+        _fini_annule_chez_moi,
+        _fini_introuvable,
+        corps=lambda _: {},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/dishes/{dish_id}/discards"): Cas(
         lambda monde: f"/api/v1/dishes/{monde.plat}/discards",
         _part_jetee_chez_moi,
@@ -2426,6 +2489,25 @@ def _calcul_echoue_de(fabrique: Fabrique, session: UUID) -> UUID:
     return job
 
 
+def _fini_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un café du placard de `moi`, dit « Fini » à l'instant : annulable."""
+    fin = uuid4()
+    cafe = fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, quantity, unit, location)"
+        " values (%s, 'Café', 250, 'g', 'placard') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert cafe is not None
+    fabrique.admin.execute(
+        "insert into public.product_finish (id, household_id, person_id, product_id, product, created_at)"
+        " select %s, s.household_id, %s, s.id, to_jsonb(s), public.maintenant()"
+        " from public.stock_item s where s.id = %s",
+        (fin, moi.id, cafe[0]),
+    )
+    fabrique.admin.execute("delete from public.stock_item where id = %s", (cafe[0],))
+    return fin
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique) -> Iterator[Monde]:
     moi = fabrique.personne(fabrique.foyer())
@@ -2545,6 +2627,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         (moi.foyer_id,),
     ).fetchone()
     assert produit is not None
+    fin = _fini_de(fabrique, moi)
     yield Monde(
         moi=moi,
         autre=fabrique.personne(fabrique.foyer()),
@@ -2580,6 +2663,7 @@ def monde(fabrique: Fabrique) -> Iterator[Monde]:
         habitude=habitude,
         prise=prise,
         produit=produit[0],
+        fin=fin,
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
 
