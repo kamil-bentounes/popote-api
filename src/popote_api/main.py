@@ -102,6 +102,11 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
                 "POPOTE_PUBLIC_BASE_URL n'est pas l'une des origines du front de l'environnement : "
                 "les liens d'invitation seront refusés à l'envoi."
             )
+        if not settings.sync_token_keys:
+            avertissements.warning(
+                "POPOTE_SYNC_TOKEN_KEY absente : la cuisine ne signe aucun jeton de synchro, et tout geste "
+                "hors ligne est refusé (422)."
+            )
         if not settings.secrets_internes:
             avertissements.warning(
                 "POPOTE_INTERNAL_SECRET absente : toute route /internal/* répond 404 (fermée par défaut)."
@@ -153,6 +158,10 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     # « Ranger » en une phrase répond `503 lecture_indisponible` tant que Popote n'a pas de lecteur : le
     # graphe qui lit la phrase (`PhraseReader`) se branche avec le routeur du modèle (plan IA, I13).
     app.state.stock_recap_reader = None
+    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
+    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
+    # lecteur simulé.
+    app.state.menu_filter_reader = None
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()
