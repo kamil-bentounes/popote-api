@@ -18,7 +18,10 @@ from _connexions import DSN_ADMIN, DSN_API, connecte
 from _fabrique import Fabrique, Personne
 from psycopg import errors
 
-pytestmark = pytest.mark.integration
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("inscrit des conditions au registre commun des pushs"),
+]
 
 LOT = "Z" * 87
 AUTH = "A" * 22

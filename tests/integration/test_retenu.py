@@ -665,6 +665,7 @@ def test_ce_qu_a_appris_un_autre_foyer_est_introuvable(fabrique: Fabrique, sam: 
     )
 
 
+@pytest.mark.serie("lance une purge globale")
 def test_chaque_appel_de_la_personne_efface_ses_instantanes_de_plus_de_quinze_secondes(
     fabrique: Fabrique, sam: Personne, lea: Personne
 ) -> None:

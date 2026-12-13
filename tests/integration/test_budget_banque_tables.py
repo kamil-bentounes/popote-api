@@ -284,15 +284,17 @@ def test_ce_qui_ne_change_jamais_dans_une_connexion(monde: Monde, colonne: str, 
 def test_le_donneur_ne_passe_qu_a_nul_et_la_version_ne_saute_pas(monde: Monde) -> None:
     c = connexion(monde, monde.sam)
     with pytest.raises(errors.CheckViolation), comme(monde.admin, None) as curseur:
-        curseur.execute("update public.budget_bank_connection set granted_by = %s", (monde.lea,))
+        curseur.execute(
+            "update public.budget_bank_connection set granted_by = %s where id = %s", (monde.lea, c)
+        )
     with pytest.raises(errors.CheckViolation), comme(monde.admin, None) as curseur:
-        curseur.execute("update public.budget_bank_connection set version = 3")
+        curseur.execute("update public.budget_bank_connection set version = 3 where id = %s", (c,))
     with comme(monde.admin, None) as curseur:
         curseur.execute(
             "update public.budget_bank_connection set version = 2, granted_by = null where id = %s", (c,)
         )
         assert curseur.execute(
-            "select version, granted_by from public.budget_bank_connection"
+            "select version, granted_by from public.budget_bank_connection where id = %s", (c,)
         ).fetchone() == (2, None)
 
 
