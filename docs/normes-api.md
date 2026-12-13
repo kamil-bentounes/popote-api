@@ -546,7 +546,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   Popote). `notifications.state` vaut `this_device` quand l'appareil de la requête reçoit, `other_device` quand un
   autre seulement, sinon `off`. `dots.to_set` liste `goals` puis `kitchen` « À régler » ; `dots.green`, `help` quand
   un bug réparé n'a pas été vu. Aucune heure dans le corps (l'en-tête `Date` la donne) : l'`ETag` ne change qu'avec
-  l'écran. p95 mesuré sous 100 ms (`ops/mesure_reglages.py`). Détail : `docs/securite.md` § 4.58.
+  l'écran. p95 mesuré sous 100 ms (`ops/mesure_reglages.py`). Détail : `docs/securite.md` § 4.62.
 - **Les appareils** (`/api/v1/me/sessions`, 0.4 T9) : `GET` liste paginée (§ 3.4) ; `DELETE /me/sessions/{id}` (UUID ou
   `current`) : `204`, `404 session_introuvable` pour une session d'une autre personne ou inconnue, `204` si déjà fermée,
   `401` si `current` est déjà fermée ; `DELETE /me/sessions?scope=others` : `scope` obligatoire (`others`), sinon

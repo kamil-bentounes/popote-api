@@ -2163,7 +2163,7 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `marque_les_signalements_vus` : `authenticated` seul ; la purge et les déclencheurs : à personne.
 
 
-### 4.58 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
+### 4.62 L'état des réglages en une lecture (Foyer et réglages G23a, migration 0307 ; R1)
 
 - **`security definer` pour l'assemblage seul** : `push_subscription`, `login_session` et `bug_report` ne se lisent pas par
   `authenticated`. Les six fournisseurs `private.carte_*` sont `invoker`, sans aucun droit : ils ne s'exécutent que sous le
