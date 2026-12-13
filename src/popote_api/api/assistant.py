@@ -384,6 +384,7 @@ async def read_facts(member: PersonneDuFoyer) -> Facts:
         "`If-Match` : `428` ; version périmée : `412` avec le fait à jour."
     ),
     response_model=Fact,
+    dependencies=[EN_TETES_CONDITIONNELS],
     responses={
         412: {"model": ProblemeDuFait, "description": "Le fait a changé (`current`)."},
         **reponses_erreur(400, 403, 404, 409, 422, 428),

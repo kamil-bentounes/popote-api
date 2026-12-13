@@ -10,7 +10,7 @@ from _budget_foyers import Foyers, appelle, change_l_etat
 from _course import course
 from _fabrique import Fabrique
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.serie("compte la table entière des charges")]
 
 POSE = (
     "select public.budget_pose_une_charge(%s, %s, %s, %s, %s, %s::smallint, %s::bigint, %s, %s::smallint, %s)"
