@@ -12,6 +12,7 @@ import operator
 import os
 import signal
 import sys
+from dataclasses import dataclass
 from typing import Annotated, Any, TypedDict
 from uuid import UUID
 
@@ -28,6 +29,14 @@ class State(TypedDict):
     messages: Annotated[list[str], operator.add]
 
 
+@dataclass(frozen=True, slots=True)
+class Session:
+    """L'identité du tour, telle que la session la donne : hors de l'état."""
+
+    person: UUID
+    household: UUID
+
+
 def build_graph(memory: Memory, *, dies: bool = False) -> Any:
     async def note(_state: State) -> State:
         return {"messages": ["noté"]}
@@ -37,7 +46,7 @@ def build_graph(memory: Memory, *, dies: bool = False) -> Any:
             os.kill(os.getpid(), signal.SIGKILL)
         return {"messages": [f"réponse {len(state['messages'])}"]}
 
-    graph = StateGraph(State)
+    graph = StateGraph(State, context_schema=Session)
     graph.add_node("note", note)
     graph.add_node("reply", reply)
     graph.add_edge(START, "note")
@@ -74,8 +83,7 @@ async def run(memory: Memory, opened: fil.Turn, text: str, *, dies: bool = False
         graph,
         {"messages": [*resumed, text]},
         opened.generation,
-        person=opened.person,
-        household=opened.household,
+        context=Session(opened.person, opened.household),
     )
     async for _ in stream:
         pass

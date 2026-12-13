@@ -10,7 +10,7 @@ import io
 import json
 import logging
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -442,6 +442,15 @@ async def test_un_maillon_dont_le_repos_est_echu_se_retablit_apres_un_succes() -
 
 
 # --- § 6 : une ligne par erreur ------------------------------------------------------------------------
+
+
+async def test_le_motif_d_un_appel_relance_par_son_noeud_passe_avant_celui_d_un_repli() -> None:
+    modele = simule(gratuit=[TransientError()], petit=[reply(PLAT)])
+    magasin = Magasin()
+
+    servi(await routeur(modele, magasin).structure(replace(demande(), reason="escalade"), Plat))
+
+    assert magasin.trace.fallback_reason == "escalade"
 
 
 async def test_un_429_de_minute_met_le_maillon_au_repos_60_s_et_passe_au_suivant() -> None:
