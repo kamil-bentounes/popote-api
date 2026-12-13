@@ -3,8 +3,8 @@
 Sam a un foyer ; Eve, un autre. Le modèle est remplacé par un lecteur qui rend un brouillon écrit d'avance :
 ici, ce que le serveur en fait (« connu », le stock d'avant, la coupe à 30 lignes, rien hors du foyer, rien
 d'écrit). Les bornes du brouillon et du récapitulatif sont éprouvées par
-`tests/unit/test_rangement_schema.py` ; `popote_au_repos`, que ce banc ne peut provoquer sans déranger les
-autres, par `tests/unit/test_rangement_statuts.py`.
+`tests/unit/test_recapitulatif_schema.py` ; `popote_au_repos`, que ce banc ne peut provoquer sans déranger les
+autres, par `tests/unit/test_recapitulatif_statuts.py`.
 """
 
 from collections.abc import AsyncIterator
@@ -19,7 +19,7 @@ from _fabrique import Fabrique
 from fastapi import FastAPI
 
 from popote_api.infra.db import Base
-from popote_api.schemas.rangement import RecapDraft
+from popote_api.schemas.recapitulatif import RecapDraft
 
 pytestmark = pytest.mark.integration
 

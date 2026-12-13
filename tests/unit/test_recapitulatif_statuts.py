@@ -14,9 +14,9 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI, Request
 
-from popote_api.api.rangement import create_stock_recap
+from popote_api.api.recapitulatif import create_stock_recap
 from popote_api.errors import Probleme
-from popote_api.schemas.rangement import RecapDraft, StockRecapRequest
+from popote_api.schemas.recapitulatif import RecapDraft, StockRecapRequest
 
 
 class CurseurFaux:

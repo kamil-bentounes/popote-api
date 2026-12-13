@@ -108,13 +108,15 @@ select i.ordinal, i.raw_text, i.qty, i.unit, i.state, i.grams_reference, i.confi
 STEPS: Final[LiteralString] = """
 select s.ordinal, s.text, s.load_type, s.duration_min, s.duration_source, s.time_origin, s.scale_rule,
        s.appliance_type, s.temperature_c, s.needs_check,
+       h.minutes as household_minutes, h.origin as household_origin, h.learned_from,
        array(select b.ordinal
                from public.recipe_step_dependency d
                join public.recipe_step b on b.id = d.before_id and b.recipe_id = s.recipe_id
               where d.after_id = s.id
               order by b.ordinal) as depends_on
   from public.recipe_step s
- where s.recipe_id = %s
+  left join public.household_step_duration h on h.recipe_step_id = s.id and h.household_id = %(household)s
+ where s.recipe_id = %(recipe)s
  order by s.ordinal
 """
 
@@ -276,7 +278,8 @@ def _ingredient(row: Mapping[str, Any], factor: Fraction, state: LineState) -> S
     )
 
 
-def _weight_of(row: Mapping[str, Any]) -> Weight:
+def weight_of(row: Mapping[str, Any]) -> Weight:
+    """Le poids d'une ligne lue par `INGREDIENTS`, ou de la même ligne gelée dans l'instantané du dressage."""
     derived = catalogue_weight(
         food_id=row["food_id"],
         subgroup=row["ciqual_subgroup"],
@@ -292,14 +295,14 @@ def _sheet_step(row: Mapping[str, Any]) -> SheetStep:
     return SheetStep(
         rank=row["ordinal"],
         nature=nature_from_load_type(row["load_type"]),
-        minutes=row["duration_min"],
+        minutes=row["duration_min"] if row["household_minutes"] is None else row["household_minutes"],
         scale_rule=None if row["scale_rule"] is None else ScaleRule(row["scale_rule"]),
         depends_on=tuple(row["depends_on"]),
     )
 
 
 def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeStep:
-    origin = row["time_origin"]
+    origin = row["household_origin"] or row["time_origin"]
     return RecipeStep(
         rank=step.rank,
         text=row["text"],
@@ -311,6 +314,7 @@ def _step(row: Mapping[str, Any], step: SheetStep, factor: Fraction) -> RecipeSt
         appliance_type=row["appliance_type"],
         temperature_c=row["temperature_c"],
         needs_check=row["needs_check"],
+        learned_from=row["learned_from"],
     )
 
 
@@ -349,7 +353,8 @@ def _values(
     summary="La fiche d'une recette, à l'échelle",
     description=(
         "Ingrédients et étapes pour `servings` parts (de 1 à 20 ; absent : les parts de la recette) : les "
-        "quantités suivent les parts, chaque durée la règle de son étape. Les valeurs sont par part de la "
+        "quantités suivent les parts, chaque durée la règle de son étape ; la durée apprise ou dite par le "
+        "foyer (`time_origin` `learned` ou `said`) remplace la durée écrite. Les valeurs sont par part de la "
         "recette, ou `values_unknown` dit ce qui manque pour les calculer. `422 recette_sans_parts` : la "
         "recette n'écrit pas ses parts, `servings` n'a pas de sens. Une recette d'un autre foyer, même "
         "publique, est un `404`."
@@ -376,10 +381,10 @@ async def get_recipe(
     factor = Fraction(1) if written is None else scale_factor(servings=chosen, recipe_servings=written)
     await curseur.execute(INGREDIENTS, (recipe_id,))
     ingredient_rows = await curseur.fetchall()
-    await curseur.execute(STEPS, (recipe_id,))
+    await curseur.execute(STEPS, {"recipe": recipe_id, "household": member.foyer})
     step_rows = await curseur.fetchall()
 
-    weights = [_weight_of(row) for row in ingredient_rows]
+    weights = [weight_of(row) for row in ingredient_rows]
     values, values_unknown = _values(weights, ingredient_rows, written)
     steps = [_sheet_step(row) for row in step_rows]
     times = recipe_times(steps, factor)
