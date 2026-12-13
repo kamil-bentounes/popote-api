@@ -128,7 +128,9 @@ end $$;
 /* `p_lots` : une barquette par élément, `{recipe_id, for_user_id, location: frigo | congelateur, grams, kcal,
    protein_g, fiber_g, carb_g, fat_g, kcal_margin, protein_g_margin}`, calculées par l'API au dressage de
    `p_dressing_version`. Statuts : `ok` et `replay` (avec `portion_ids`), `dressage_change` (avec `version`),
-   `session_etat_incompatible` (avec `state`), `cuit_le_invalide`, `session_introuvable`, `aucun_foyer`. */
+   `session_etat_incompatible` (avec `state`), `cuit_le_invalide`, `barquette_invraisemblable` (hors des bornes
+   de 0120), `session_introuvable`, `aucun_foyer`. Une barquette mal formée lève : seul le code de l'API
+   l'appelle. */
 create function public.cuisiner_range_la_session(
   p_person uuid, p_session uuid, p_key uuid, p_dressing_version int, p_cooked_on date, p_lots jsonb, p_debits jsonb
 )
@@ -174,6 +176,25 @@ begin
   end if;
   if p_cooked_on not between v_today - 3 and v_today then
     return jsonb_build_object('status', 'cuit_le_invalide');
+  end if;
+  if exists (select 1 from jsonb_to_recordset(p_lots) as l(recipe_id uuid, for_user_id uuid, location text, kcal numeric,
+                                                          protein_g numeric, fiber_g numeric, carb_g numeric,
+                                                          fat_g numeric)
+              where l.recipe_id is null or l.for_user_id is null or l.location is null
+                 or l.location not in ('frigo', 'congelateur') or l.kcal is null or l.protein_g is null
+                 or l.fiber_g is null or l.carb_g is null or l.fat_g is null) then
+    raise exception 'barquette mal formée' using errcode = 'invalid_parameter_value';
+  end if;
+  -- Les bornes de 0120 : un plat pesé lourd partagé en trop peu de barquettes les dépasse.
+  if exists (select 1 from jsonb_to_recordset(p_lots) as l(grams numeric, kcal numeric, protein_g numeric,
+                                                          fiber_g numeric, carb_g numeric, fat_g numeric,
+                                                          kcal_margin numeric, protein_g_margin numeric)
+              where l.grams is null or l.grams <= 0 or l.grams > 5000 or l.kcal < 0 or l.kcal > 6000
+                 or l.protein_g < 0 or l.protein_g > 1000 or l.fiber_g < 0 or l.fiber_g > 1000
+                 or l.carb_g < 0 or l.carb_g > 1000 or l.fat_g < 0 or l.fat_g > 1000
+                 or l.kcal_margin < 0 or l.kcal_margin > 6000
+                 or l.protein_g_margin < 0 or l.protein_g_margin > 1000) then
+    return jsonb_build_object('status', 'barquette_invraisemblable');
   end if;
   -- Un membre parti, ou une recette qui n'est plus à dresser, depuis la lecture : le dressage a changé.
   if exists (select 1 from jsonb_to_recordset(p_lots) as l(recipe_id uuid, for_user_id uuid)

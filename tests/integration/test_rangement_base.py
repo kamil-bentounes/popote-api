@@ -260,6 +260,32 @@ class TestRefusals:
 
         assert result["status"] == "dressage_change"
 
+    @pytest.mark.parametrize(
+        ("column", "value"), [("grams", 0), ("grams", 5001), ("kcal", 6001), ("fat_g", 1001)]
+    )
+    def test_an_implausible_container_is_refused_as_in_0120(
+        self, table: Table, column: str, value: int
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+
+        result = store(table, sam, session, [lot(recipe, sam), {**lot(recipe, sam), column: value}])
+
+        assert result == {"status": "barquette_invraisemblable"}
+        assert (portions_of(table, session), state_of(table, session)) == ([], "to_store")
+
+    @pytest.mark.parametrize(("column", "value"), [("location", "cave"), ("kcal", None), ("recipe_id", None)])
+    def test_a_malformed_container_is_a_fault_of_the_caller(
+        self, table: Table, column: str, value: object
+    ) -> None:
+        sam = table.eater()
+        recipe = table.rice_and_chicken()
+        session = table.to_store(recipe)
+
+        with pytest.raises(psycopg.errors.InvalidParameterValue):
+            store(table, sam, session, [{**lot(recipe, sam), column: value}])
+
     @pytest.mark.parametrize("removes", [[-1], [100, 100]], ids=["negative", "twice"])
     def test_a_malformed_debit_leaves_everything_as_it_was(self, table: Table, removes: list[int]) -> None:
         sam = table.eater()
