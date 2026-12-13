@@ -705,6 +705,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # personne (la validation, `security definer`, l'appelle en propriétaire).
     "public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)": {"authenticated"},
     "private.ia_lignes_du_recapitulatif(jsonb)": set(),
+    # 0470 (I20) : le brouillon des charges, lu sous la session ; la pose des charges, à personne (la
+    # validation l'appelle en propriétaire).
+    "public.ia_lit_le_brouillon()": {"authenticated"},
+    "private.ia_charge_de_la_ligne(uuid, bigint)": set(),
+    "private.ia_pose_les_charges(uuid, jsonb)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
