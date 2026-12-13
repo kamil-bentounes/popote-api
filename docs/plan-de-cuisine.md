@@ -253,6 +253,11 @@ bout :
 4. `cuisiner_pose_le_plan` pose le plan ; si les entrées ont changé pendant le calcul, le travail est
    `superseded` et rien n'est posé.
 
+Le temps d'un menu proposé (« 1 h 50 à deux », 0402) suit le même chemin dans un travail `preview` : ses
+entrées sont le menu proposé (`menu_hash`), avec les cuisiniers et les appareils de la session, sinon de la
+dernière, sinon du foyer (`private.cuisiner_entrees_d_un_apercu`) ; la pose garde `finish_min` dans
+`preview_minutes`, sans toucher à la session.
+
 Un échec connu abandonne le travail avec son code (`cuisiner_abandonne_le_travail`) : `trop_gros` au-delà de
 `MAX_PLAN_STEPS`, `entree_invalide` pour une recette disparue, une durée ou une nature manquante, un appareil
 absent ou trop petit, une boucle, aucun cuisinier ; `calcul_trop_long` au-delà de `JOB_MAX_S` (60 s), une

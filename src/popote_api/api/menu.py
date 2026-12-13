@@ -7,14 +7,16 @@ ici ; la base garde le menu proposé sous l'empreinte qu'elle calcule, sans touc
 sécurité des lignes du foyer. « Ça me va » relit le menu par son empreinte et le retient en une écriture
 (`cuisiner_valide_un_menu`). Un menu proposé sur des entrées que la session a dépassées depuis est refusé.
 
-`minutes_two` attend le calcul d'un plan d'essai, et `estimate_cents` l'estimation des courses : nuls pour
-l'instant, ce que le contrat permet (« affichée seulement quand elle est connue »).
+`minutes_two` est le temps du vrai plan du menu : la base met en file son calcul (`preview`), lancé une fois
+la transaction validée (`BackgroundTasks`), comme un plan ; le client le suit par `minutes_job_id`. Le même
+menu reprend le même calcul, et rend son temps une fois fini. `estimate_cents` attend l'estimation des
+courses : nul pour l'instant, ce que le contrat permet (« affichée seulement quand elle est connue »).
 """
 
 from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
-from fastapi import APIRouter, Path, Response
+from fastapi import APIRouter, BackgroundTasks, Path, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.conditionnel import etag_de_version
@@ -85,8 +87,9 @@ CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'e
         "suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les "
         "recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées "
         "redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas "
-        "retenu : `menu_hash` le désigne une heure pour « Ça me va ». `reduced_to` quand la cible ne se fait "
-        "pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 "
+        "retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule "
+        "à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se "
+        "fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 "
         "plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une "
         "recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de "
         "plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 "
@@ -96,7 +99,11 @@ CARD_NOT_IN_MENU: Final = Probleme(422, "carte_hors_du_menu", "Cette recette n'e
     responses=reponses_erreur(403, 404, 409, 422),
 )
 async def propose_cooking_menu(
-    member: PersonneDuFoyer, session_id: Annotated[UUID, Path(alias="id")], demand: MenuDemand
+    request: Request,
+    background: BackgroundTasks,
+    member: PersonneDuFoyer,
+    session_id: Annotated[UUID, Path(alias="id")],
+    demand: MenuDemand,
 ) -> MenuProposal:
     curseur = member.personne.curseur
     inputs = read_inputs(_checked(await _call(curseur, INPUTS, session_id)))
@@ -118,7 +125,10 @@ async def propose_cooking_menu(
         menu = menus[rank]
     lines = [{"recipe_id": str(item.recipe_id), "servings": item.servings} for item in menu.recipes]
     proposed = _checked(await _call(curseur, PROPOSE, session_id, inputs.epoch, Jsonb(lines)))
-    return _proposal(proposed["hash"], rank, menu, inputs)
+    preview = proposed["preview"]
+    if preview is not None and preview["to_start"]:
+        background.add_task(request.app.state.plan_worker.start, UUID(preview["id"]))
+    return _proposal(proposed["hash"], rank, menu, inputs, preview)
 
 
 @router.post(
@@ -192,7 +202,9 @@ def _checked(result: dict[str, Any]) -> dict[str, Any]:
     raise RuntimeError(msg)
 
 
-def _proposal(menu_hash: str, rank: int | None, menu: Menu, inputs: MenuInputs) -> MenuProposal:
+def _proposal(
+    menu_hash: str, rank: int | None, menu: Menu, inputs: MenuInputs, preview: dict[str, Any] | None
+) -> MenuProposal:
     return MenuProposal(
         menu_hash=menu_hash,
         rank=rank,
@@ -206,7 +218,12 @@ def _proposal(menu_hash: str, rank: int | None, menu: Menu, inputs: MenuInputs) 
             )
             for item in menu.recipes
         ],
-        summary=MenuSummary(servings=menu.servings, minutes_two=None, estimate_cents=None),
+        summary=MenuSummary(
+            servings=menu.servings,
+            minutes_two=None if preview is None else preview["minutes"],
+            minutes_job_id=None if preview is None else preview["id"],
+            estimate_cents=None,
+        ),
         reduced_to=menu.servings if menu.servings < inputs.target else None,
         all_freeze=menu.all_freeze,
         allergy_notice="unknown" if inputs.context.allergies is None else None,

@@ -5068,6 +5068,19 @@
             "description": "L'estimation de ce qu'il faut acheter ; nulle quand un prix manque.",
             "title": "Estimate Cents"
           },
+          "minutes_job_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le calcul de `minutes_two`, que `GET …/plan-jobs/{id}` suit jusqu'à `done` ; nul quand la session a changé pendant la proposition.",
+            "title": "Minutes Job Id"
+          },
           "minutes_two": {
             "anyOf": [
               {
@@ -5077,7 +5090,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le temps du plan avec les cuisiniers de la dernière session ; nul tant qu'il manque.",
+            "description": "Le temps du plan de ce menu, en minutes, avec les cuisiniers et les appareils de la session, sinon ceux de la dernière, sinon les membres et tout le catalogue ; nul tant que son calcul n'est pas fini, ou si aucun plan ne tient.",
             "title": "Minutes Two"
           },
           "servings": {
@@ -5088,6 +5101,7 @@
         "required": [
           "servings",
           "minutes_two",
+          "minutes_job_id",
           "estimate_cents"
         ],
         "title": "MenuSummary",
@@ -6691,6 +6705,18 @@
             "title": "Id",
             "type": "string"
           },
+          "minutes_two": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le temps du menu proposé, en minutes, quand le calcul `minutes_job_id` d'une proposition est `done` ; nul pour le calcul d'un plan, ou si aucun plan ne tient.",
+            "title": "Minutes Two"
+          },
           "plan_version": {
             "anyOf": [
               {
@@ -6704,7 +6730,7 @@
             "title": "Plan Version"
           },
           "state": {
-            "description": "`superseded` : le menu ou l'équipage a changé pendant le calcul ; une nouvelle demande le refait.",
+            "description": "`superseded` : le menu ou l'équipage a changé pendant le calcul, ou un autre menu proposé a pris la place de celui dont il calculait le temps ; une nouvelle demande le refait.",
             "enum": [
               "queued",
               "running",
@@ -6720,7 +6746,8 @@
           "id",
           "state",
           "error_code",
-          "plan_version"
+          "plan_version",
+          "minutes_two"
         ],
         "title": "PlanJob",
         "type": "object"
@@ -22966,7 +22993,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-proposals": {
       "post": {
-        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
+        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session ; `422 carte_hors_du_menu` ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
         "operationId": "propose_cooking_menu",
         "parameters": [
           {
@@ -23263,7 +23290,7 @@
     },
     "/api/v1/cooking-sessions/{id}/plan-jobs/{job_id}": {
       "get": {
-        "description": "L'état du calcul, à relire chaque seconde ou deux jusqu'à `done` (avec `plan_version`), `failed` (avec `error_code`) ou `superseded` (les entrées ont changé : redemander le plan). La lecture relance un calcul resté en file ou interrompu.",
+        "description": "L'état du calcul, à relire chaque seconde ou deux jusqu'à `done` (avec `plan_version`, ou `minutes_two` pour le temps d'un menu proposé), `failed` (avec `error_code`) ou `superseded` (les entrées ont changé : redemander le plan, ou le menu). La lecture relance un calcul resté en file ou interrompu.",
         "operationId": "get_cooking_plan_job",
         "parameters": [
           {

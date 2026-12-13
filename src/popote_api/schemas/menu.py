@@ -102,7 +102,17 @@ class MenuItem(Sortie):
 class MenuSummary(Sortie):
     servings: int
     minutes_two: int | None = Field(
-        description="Le temps du plan avec les cuisiniers de la dernière session ; nul tant qu'il manque."
+        description=(
+            "Le temps du plan de ce menu, en minutes, avec les cuisiniers et les appareils de la session, "
+            "sinon ceux de la dernière, sinon les membres et tout le catalogue ; nul tant que son calcul "
+            "n'est pas fini, ou si aucun plan ne tient."
+        )
+    )
+    minutes_job_id: UUID | None = Field(
+        description=(
+            "Le calcul de `minutes_two`, que `GET …/plan-jobs/{id}` suit jusqu'à `done` ; nul quand la "
+            "session a changé pendant la proposition."
+        )
     )
     estimate_cents: int | None = Field(
         description="L'estimation de ce qu'il faut acheter ; nulle quand un prix manque."

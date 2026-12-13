@@ -16,6 +16,7 @@ import httpx
 import pytest
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
+from test_plan_jobs_http import StartedJobs
 
 from popote_api.infra.db import Base
 
@@ -26,8 +27,10 @@ REASONS = {"with_stock", "protein", "never_tried", "liked", "quick", "freezes_we
 
 
 @pytest.fixture
-def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
-    return client_de(application_de_test(base, monkeypatch))
+def application(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> httpx.AsyncClient:
+    app = application_de_test(base, monkeypatch)
+    app.state.plan_worker = StartedJobs(fabrique)
+    return client_de(app)
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,7 @@ async def test_ten_servings_make_a_menu_of_ten_with_a_reason_from_the_closed_lis
     assert sum(item["servings"] for item in menu["menu"]) == 10
     assert {item["recipe_id"] for item in menu["menu"]} <= recipes
     assert all(item["reason"]["code"] in REASONS for item in menu["menu"])
+    assert UUID(menu["summary"].pop("minutes_job_id"))
     assert menu["summary"] == {"servings": 10, "minutes_two": None, "estimate_cents": None}
     assert menu["reduced_to"] is None
     assert menu["allergy_notice"] == "unknown"

@@ -512,6 +512,7 @@ def _calcul_echoue(monde: Monde, reponse: httpx.Response) -> None:
         "state": "failed",
         "error_code": "trop_gros",
         "plan_version": None,
+        "minutes_two": None,
     }
 
 
