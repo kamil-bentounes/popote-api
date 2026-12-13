@@ -35,10 +35,10 @@ from popote_api.ia.graphes.etat import (
     ThreadState,
     TurnContext,
 )
-from popote_api.ia.graphes.naviguer import WEEKDAYS, Structurer
+from popote_api.ia.graphes.naviguer import WEEKDAYS
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
-from popote_api.ia.routeur import Request, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment
 from popote_api.schemas.valeurs import sans_controle
 

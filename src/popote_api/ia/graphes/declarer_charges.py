@@ -49,11 +49,10 @@ from popote_api.ia.graphes.etat import (
     ThreadState,
     TurnContext,
 )
-from popote_api.ia.graphes.naviguer import Structurer
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.outils.ecrans import Catalogue, fold
 from popote_api.ia.retenue_chiffres import allowed_numbers
-from popote_api.ia.routeur import Request, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment
 from popote_api.infra.db import Base
 from popote_api.schemas.valeurs import sans_controle

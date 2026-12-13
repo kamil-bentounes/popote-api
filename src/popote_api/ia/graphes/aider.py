@@ -18,13 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.graphes.etat import ANSWER_MODES, Answer, AnswerMode, ThreadState, TurnContext
-from popote_api.ia.graphes.naviguer import Go, Structurer
+from popote_api.ia.graphes.naviguer import Go
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.manuel import SECTION_SEPARATOR, Manual, Section
 from popote_api.ia.outils.ecrans import Catalogue, Screen, Viewer
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
-from popote_api.ia.routeur import Request, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment, SegmentParser, merge
 
 NOT_IN_APP: Final = "Ça n'existe pas dans l'appli pour l'instant."
