@@ -483,6 +483,18 @@ def _semaine_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _bilan_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert reponse.json()["person_id"] == str(monde.moi.id)
+
+
+def _bilan_introuvable_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon bilan, demandé par l'autre foyer : le même `404` qu'une personne inconnue.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _reglage_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     # « De soi » : la même réponse dans les deux foyers, chacun pour soi.
     assert (reponse.status_code, reponse.json()) == (200, {"fill_meals": None})
@@ -2127,6 +2139,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("GET", "/api/v1/me/week"): Cas(
         lambda _: "/api/v1/me/week", _semaine_chez_moi, _semaine_chez_un_autre_foyer
+    ),
+    ("GET", "/api/v1/me/review"): Cas(
+        lambda monde: f"/api/v1/me/review?person_id={monde.moi.id}",
+        _bilan_chez_moi,
+        _bilan_introuvable_chez_un_autre_foyer,
     ),
     ("GET", "/api/v1/me/placement-settings"): Cas(
         lambda _: "/api/v1/me/placement-settings", _reglage_chez_moi, _reglage_chez_moi

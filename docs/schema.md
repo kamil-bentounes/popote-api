@@ -1014,7 +1014,7 @@ Trois lectures dans `private`, que seul leur propriétaire exécute (la composit
 | Fonction | Ce qu'elle rend |
 |---|---|
 | `journee_de(p_person, p_day)` | La règle R10 de l'ancienne appli à l'identique : sur les cases de la personne, la barquette si la case est `mange`, plus les extras notés (`planifie` faux) ou ceux d'une case `mange`. `energy` et `protein` arrondis une seule fois (demi vers le haut), les sommes exactes, et l'objectif courant de la personne (`goals_set` faux et objectifs nuls sans objectif). Une journée vide vaut 0. |
-| `serie_de(p_person, p_day)` | `days` : les jours d'affilée où la personne a au moins une case `mange`, jusqu'à aujourd'hui, ou jusqu'à hier si aujourd'hui n'en a pas encore ; lecture bornée à 366 jours. `counts_today` : aujourd'hui en fait partie. |
+| `serie_de(p_person, p_day)` | `days` : les jours d'affilée où la personne a au moins une case notée, jusqu'à aujourd'hui, ou jusqu'à hier si aujourd'hui n'en a pas encore ; lecture bornée à 366 jours. `counts_today` : aujourd'hui en fait partie. Une case notée est `mange`, ou `saute` (« rien ») depuis 0455 (A-9) ; une case prévue ne compte jamais. |
 | `moment_du_repas(p_day, p_meal)` | L'heure du repas à Paris (déjeuner 12 h, dîner 19 h), heure d'été comprise ; nul pour un autre repas. |
 
 `journee_de` et `serie_de` ne rendent **aucune ligne** pour une autre personne que `auth.uid()` ni sans personne connectée, et
@@ -1509,6 +1509,15 @@ de l'autre membre du foyer, avec leurs dates d'effet, et ses deux jauges du jour
 l'autre. Les deux familles partagent trois calculs sans garde, fermés à tous : `private.objectif_en_vigueur`,
 `private.objectif_en_attente` et `private.journee_calculee` (la journée de 0231, jugée contre l'objectif du jour).
 Retour arrière : en tête de la migration.
+
+**Le bilan (0455, plan « Semaine et Frigo » W9)** : `public.bilan_jours(p_person, p_period)` rend, pour moi ou pour
+l'autre membre, les jours de `last_7_days` ou `last_28_days` jusqu'à hier (Paris), du plus ancien au plus récent : `day`,
+`complete` (le déjeuner et le dîner `mange` ou `saute`, et le jour pas marqué), `marked`, `energy_kcal`, `protein_g` et
+`goal` (l'objectif valable ce jour-là, nul sans objectif) par `private.journee_calculee` ; puis `streak`, `discarded` (les
+parts du foyer passées à `jetee` dans la période : « Il y en a moins » et « Je l'ai mangée » suppriment la part et ne
+comptent pas) et `server_now`. Nul sans foyer ou pour une personne hors du foyer ; une autre période lève `22023`. La
+série se calcule dans `private.serie_calculee(p_person, p_household, p_day)`, sans garde, que `serie_de` appelle désormais
+avec sa garde. Retour arrière : en tête de la migration.
 
 ## Le nom du foyer et la couleur de chacun (migration 0303, Foyer et réglages G5)
 
