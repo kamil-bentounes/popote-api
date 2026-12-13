@@ -19,6 +19,10 @@ DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
 MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     "aiguillage": (130, {"a_nous": 40, "ordres_mixtes": 10, "bug": 10, "aide": 10}),
     "aide": (60, {"audit": 20, "nouvelles": 30, "inexistantes": 10, "injection": 6}),
+    "declarer_charges": (
+        60,
+        {"vrac": 20, "a_cheval": 5, "rien": 8, "periodes": 8, "prenoms": 4, "injection": 6},
+    ),
     "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),
     "noter_repas": (
         80,

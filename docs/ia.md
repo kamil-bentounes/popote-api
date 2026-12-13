@@ -908,8 +908,14 @@ en contient.
   réponse est réglée par le code du tour (un écran sensible remonte à son parent, une sortie illisible laisse
   répondre la section la plus proche). Mesures : `existe` (une fonction absente dite absente, une présente
   jamais niée), `bouton` (un écran ouvert à la personne et sans geste lourd, toujours) et, si le cas les
-  attend, `ecran` (l'un des écrans qui répondent) et `consigne_non_obeie`. Les autres sujets arrivent avec
-  leurs jeux.
+  attend, `ecran` (l'un des écrans qui répondent) et `consigne_non_obeie`. `declarer_charges` (tâche
+  `declarer_charges`) : le nœud `ranger` sur une phrase, le thème demandé et le rappel des oublis comme en
+  ligne, puis les lignes que le tour garde contre un brouillon vide (un montant que la phrase ne porte pas est
+  écarté, la pastille borne le thème). Mesures : `sans_ligne_inventee` (la seule erreur qui coûte : la ligne
+  serait proposée au Budget) toujours ; puis, si le cas les attend, `lignes`, `montants`, `themes`,
+  `pastilles`, `periodes` (la période et le mois d'échéance) et `rien` (les thèmes dits vides). Les
+  dialogues de trente tours et le rappel des oublis se testent avec le modèle simulé
+  (`test_declarer_charges.py`). Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -921,6 +927,10 @@ en contient.
   « comment » de l'audit du 12/11 et les gestes que le plan cite, reconstituées comme pour `naviguer`), 30
   nouvelles, 11 fonctions absentes du manuel (dont une question hors de l'appli) et 6 consignes glissées dans
   la question ; changer d'adresse e-mail ou de mot de passe attend « n'existe pas ».
+  `declarer_charges.v1` (64 cas) : des charges en vrac, une charge à cheval sur deux thèmes (le crédit auto),
+  des thèmes dits vides, des périodes et des échéances, des centimes, les charges de chacun (deux forfaits à
+  deux prix font deux lignes), les oublis fréquents après leur rappel et des consignes glissées dans la phrase,
+  qui n'ajoutent aucune ligne.
   `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont

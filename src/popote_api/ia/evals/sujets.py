@@ -16,6 +16,7 @@ from uuid import UUID
 from langgraph.runtime import Runtime
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from popote_api.domain.budget.catalogue import CODES, Periode
 from popote_api.domain.moment import Repas
 from popote_api.ia.adaptateurs.base import (
     Call,
@@ -31,13 +32,15 @@ from popote_api.ia.adaptateurs.base import (
     Usage,
     reply,
 )
+from popote_api.ia.blocs import DeclaredCharge
 from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
 from popote_api.ia.faits import FactContent
-from popote_api.ia.graphes import aider, naviguer, noter_repas, repondre
+from popote_api.ia.graphes import aider, declarer_charges, naviguer, noter_repas, repondre
 from popote_api.ia.graphes.etat import (
     BlockRef,
+    ChargesProgress,
     Difficulty,
     MealTarget,
     NeededData,
@@ -492,7 +495,7 @@ def _meal_measures(
     expected: _MealExpected, phrase: noter_repas.Phrase, lines: list[noter_repas.PhraseLine], today: date
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase, rien pour un autre."""
-    pairs = list(zip(expected.lignes, _pair(expected.lignes, lines), strict=True))
+    pairs = list(zip(expected.lignes, _pair([line.aliment for line in expected.lignes], lines), strict=True))
     found = [said for _, said in pairs if said is not None]
     measures = {
         "pour_un_autre": phrase.for_other == expected.pour_un_autre,
@@ -518,19 +521,150 @@ def _meal_measures(
     return measures
 
 
-def _pair(
-    expected: tuple[_MealLine, ...], lines: list[noter_repas.PhraseLine]
-) -> list[noter_repas.PhraseLine | None]:
-    """Pour chaque ligne attendue, la première ligne rendue encore libre dont un mot commence le fragment."""
+class _Labelled(Protocol):
+    @property
+    def label(self) -> str: ...
+
+
+def _pair[L: _Labelled](fragments: Sequence[str], lines: list[L]) -> list[L | None]:
+    """Pour chaque fragment attendu, la première ligne rendue encore libre dont un mot le commence."""
     free = list(lines)
-    found: list[noter_repas.PhraseLine | None] = []
-    for line in expected:
-        fragment = f" {fold(line.aliment)}"
+    found: list[L | None] = []
+    for wanted in fragments:
+        fragment = f" {fold(wanted)}"
         match = next((said for said in free if fragment in f" {fold(said.label)} "), None)
         if match is not None:
             free.remove(match)
         found.append(match)
     return found
+
+
+class _ChargesInput(_Closed):
+    demande: str
+    # Ce que Popote vient de demander : un thème, nul au premier tour, ou le rappel des oublis fréquents.
+    theme: int | None = Field(default=None, ge=1, le=7)
+    rappel: bool = False
+    prenoms: tuple[str, ...] = ()
+
+
+class _ChargeLine(_Closed):
+    # Le début des mots du libellé rendu, comme une ligne de repas.
+    libelle: str = Field(pattern=r"\w")
+    code: str | None
+    theme: int = Field(ge=1, le=7)
+    centimes: int = Field(gt=0)
+    periode: Periode = "month"
+    mois: int | None = Field(default=None, ge=1, le=12)
+
+    @model_validator(mode="after")
+    def _as_the_turn_keeps_it(self) -> "_ChargeLine":
+        if self.code is not None and self.code not in CODES:
+            raise ValueError("une pastille hors du catalogue : le tour l'oublie")
+        if declarer_charges.placed(self.code, self.theme, "fixed")[1] != self.theme:
+            raise ValueError("un thème où la pastille ne s'affiche pas : le tour la range dans le sien")
+        if (self.periode == "month") != (self.mois is None):
+            raise ValueError(
+                "un mois d'échéance, et seulement hors du mensuel : sans lui, le tour le demande"
+            )
+        return self
+
+
+class _ChargesExpected(_Closed):
+    lignes: tuple[_ChargeLine, ...]
+    # Les thèmes où la phrase dit n'avoir rien.
+    rien: tuple[Annotated[int, Field(ge=1, le=7)], ...] = ()
+
+
+class ChargesSaying:
+    """Le nœud `ranger` de `declarer_charges` (tâche `declarer_charges`) et les lignes que le tour en garde,
+    contre un brouillon vide : un montant que la phrase ne porte pas est écarté, la pastille borne le thème.
+    Une ligne attendue est retrouvée par un fragment de son libellé. Une sortie illisible rate tout."""
+
+    task = "declarer_charges"
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = declarer_charges.PROMPT_PATH
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        template = Template(path.with_name(f"ranger.v{self.prompt}.md").read_text(encoding="utf-8"))
+        self._system = template.substitute(themes=declarer_charges.themes_prompt())
+
+    def check(self, case: Case) -> None:
+        given = _ChargesInput.model_validate(case.entree)
+        expected = _ChargesExpected.model_validate(case.attendu)
+        allowed = allowed_numbers([given.demande])
+        if any(Fraction(line.centimes, 100) not in allowed for line in expected.lignes):
+            raise ValueError("un montant que la demande ne porte pas : le tour l'écarte")
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        given = _ChargesInput.model_validate(case.entree)
+        progress = ChargesProgress(theme=given.theme, nothing=[], said=[], block=None, reminded=given.rappel)
+        return (declarer_charges.charges_message(given.demande, progress, Pseudonyms(given.prenoms)),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        given = _ChargesInput.model_validate(case.entree)
+        expected = _ChargesExpected.model_validate(case.attendu)
+        said, usage = await _structured(client, call, declarer_charges.SaidCharges)
+        if said is None:
+            nothing = declarer_charges.SaidCharges(lines=[], nothing_for=[])
+            return Judged(dict.fromkeys(_charges_measures(expected, nothing, []), False), None)
+        # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
+        pseudonyms = Pseudonyms(given.prenoms)
+        pseudonyms.mask(given.demande)
+        kept = declarer_charges.sort_lines(said, [], _EMPTY_DRAFT, given.demande, pseudonyms)
+        return Judged(_charges_measures(expected, said, kept.lines), usage)
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        expected = _ChargesExpected.model_validate(case.attendu)
+        said = declarer_charges.SaidCharges(
+            lines=[
+                declarer_charges.SaidCharge(
+                    label=line.libelle,
+                    code=line.code,
+                    theme=line.theme,
+                    amount_euros=line.centimes / 100,
+                    period=line.periode,
+                    due_month=line.mois,
+                    nature=declarer_charges.placed(line.code, line.theme, "fixed")[2],
+                    scope="shared",
+                )
+                for line in expected.lignes
+            ],
+            nothing_for=list(expected.rien),
+        )
+        return (reply(said.model_dump_json()),)
+
+
+_EMPTY_DRAFT: Final = declarer_charges.Draft.model_validate({"etat": "drafting", "charges": []})
+
+
+def _charges_measures(
+    expected: _ChargesExpected, said: declarer_charges.SaidCharges, lines: list[DeclaredCharge]
+) -> dict[str, bool]:
+    """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase."""
+    pairs = list(zip(expected.lignes, _pair([line.libelle for line in expected.lignes], lines), strict=True))
+    found = [(line, kept) for line, kept in pairs if kept is not None]
+    # Une ligne que rien n'attend serait proposée au Budget : la seule erreur qui coûte à la personne.
+    measures = {"sans_ligne_inventee": len(found) == len(lines)}
+    if expected.lignes:
+        measures |= {
+            "lignes": len(found) == len(pairs),
+            "montants": all(kept.amount_cents == line.centimes for line, kept in found),
+            "themes": all(kept.theme == line.theme for line, kept in found),
+            "pastilles": all(kept.code == line.code for line, kept in found),
+            "periodes": all(
+                (kept.period, kept.due_month) == (line.periode, line.mois) for line, kept in found
+            ),
+        }
+    if expected.rien:
+        measures["rien"] = set(expected.rien) <= set(said.nothing_for)
+    return measures
 
 
 type _Fragment = Annotated[str, Field(pattern=r"\w")]
@@ -977,6 +1111,7 @@ _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "resumer": Summarizing,
     "repondre": Answering,
     "aide": Helping,
+    "declarer_charges": ChargesSaying,
 }
 
 
