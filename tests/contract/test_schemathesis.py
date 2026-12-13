@@ -38,7 +38,7 @@ CONFIGURATION = SchemathesisConfig.from_dict(
 
 
 def _schema(verifie: Callable[[], Awaitable[bool]]) -> OpenApiSchema:
-    app = create_app(Settings.model_validate({"env": "local"}))
+    app = create_app(Settings.model_validate({"env": "local", "json_logs": False}))
     app.state.sonde = SondeBase(verifie)
     return schemathesis.openapi.from_asgi("/api/openapi.json", app, config=CONFIGURATION)
 
