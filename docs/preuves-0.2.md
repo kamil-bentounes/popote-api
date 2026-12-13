@@ -228,6 +228,50 @@ trois passages, pour un seuil de 15 s sous le délai de 20 s de sa transaction. 
 Rejouer : `uv run pytest tests/integration/test_quitter_le_foyer_sql.py -k quinze --durations=1` (la durée affichée
 compte aussi la graine).
 
+## Preuve 0.4ter F11 : la vie d'un foyer de deux, de bout en bout, et les mutations de F2 à F9
+
+Date : 13/12/2026, sur une pile Supabase locale (toutes les migrations de `main`), boîte de test et vrai Auth local.
+
+**Les trois parcours** (`tests/integration/test_parcours_foyer.py`, par les seules routes de l'API, codes lus dans la
+boîte de test, tâche quotidienne appelée signée, seule l'horloge d'un départ avancée en base) :
+
+1. Sam invite Léa par mail, elle accepte depuis le lien et lit le foyer ; elle part (preuve par code), Sam reçoit
+   l'avis, elle lit `/me` sans foyer et télécharge la copie de son départ ; à J-7 la tâche quotidienne lui écrit une
+   fois ; Sam la réinvite, elle accepte avec sa session et son effacement est annulé ; Sam la retire (preuve), ses
+   sessions tombent et elle reçoit le mail du retrait ; elle se reconnecte par code et ne lit plus rien du foyer ;
+   Sam, seul, supprime son compte : le foyer part avec lui, le compte de Léa reste.
+2. Sam supprime son compte avec Léa dans le foyer : elle devient responsable et reçoit l'avis.
+3. Le lien expire, l'invitée redemande un lien (Sam reçoit le mail et le voit dans sa liste), Sam renvoie, l'ancien
+   lien reste mort, le nouveau la fait entrer.
+
+Rejouer : `uv run pytest tests/integration/test_parcours_foyer.py` (`.env` local requis). Rien ne reste après la
+course (comptes, liens, mails en file, événements) : la relancer deux fois de suite passe.
+
+**L'acteur « sans foyer » de la matrice** (`tests/authz/test_matrice.py::TestMatriceParRoute::test_sans_foyer`) : un
+compte sans profil appelle chaque route de `/api/v1`. Les routes de compte (`ROUTES_DE_COMPTE`, tirées de la liste
+fermée `SANS_FOYER` de `tests/unit/test_routes_de_foyer.py`) marchent sans `aucun_foyer` ; douze routes répondent
+comme à une personne d'un autre foyer (`COMME_A_UN_AUTRE_FOYER`, chacune avec sa raison) ; toutes les autres rendent
+`403 aucun_foyer`. Aucune réponse ne cite la personne du foyer semé.
+
+**Les mutations** : chacune appliquée seule sur la pile locale (fonction SQL réécrite par `pg_get_functiondef`,
+déclencheur désactivé ou ligne de Python retirée), puis les tests de sa tâche lancés, puis l'original remis.
+Chacune casse au moins un test :
+
+| Tâche | Mutation | Le test qui casse |
+|---|---|---|
+| F2 | désactiver `user_profile_garde_le_role` | `test_role_du_foyer_base.py::TestLaGardeDuRole::test_un_membre_ne_se_promeut_pas_et_l_erreur_est_42501` |
+| F3 | ne plus refuser le profil d'une personne de `compte_a_supprimer` (`tg_profil_avant_insertion`) | `test_role_du_foyer_base.py::…::test_une_personne_inscrite_pour_suppression_n_a_pas_de_profil` |
+| F4 | quitter le foyer sans preuve récente (`EXIGE_UNE_REAUTHENTIFICATION` retiré) | `test_depart_http.py::TestGardes::test_la_preuve_a_moins_de_cinq_minutes[301-403]` |
+| F5 | retirer un membre sans fermer ses sessions (`retire_un_membre`) | `test_retrait_http.py::TestRetrait::test_le_responsable_retire_le_membre_deconnecte_partout` |
+| F6 | effacer un compte sans supprimer sa ligne de départ (`efface_le_compte`) | `test_suppression_route.py::TestLAvisDeDepart::test_partie_du_foyer_puis_auth_en_panne_sa_copie_part_quand_meme` |
+| F7 | revenir dans un foyer sans effacer la ligne de départ (`tg_profil_avant_insertion`) | `test_parcours_foyer.py::test_inviter_partir_revenir_etre_retiree_puis_le_dernier_compte_emporte_le_foyer` |
+| F8 | rappeler à J-8 au lieu de J-7 (`departs_a_traiter`) | `test_departs_sql.py::TestCeQuiEstATraiter::test_a_j_moins_huit_rien` |
+| F9 | ignorer la grâce de sept jours d'un lien échu (`demande_un_renouvellement`) | `test_renouvellement_de_lien.py::test_tout_autre_jeton_rend_la_meme_reponse_sans_mail_ni_evenement[echu depuis plus de sept jours]` |
+
+**Reste à faire sur l'essai** (geste de Kamil, `gestes-kamil.md`) : le parcours avec de vrais mails HTML, la tâche
+quotidienne appelée par sa planification, les p95 et le nettoyage garanti, par `ops/parcours_foyer.py` (livré avec
+les outils de preuve). La revue adverse des deux dépôts sur tout 0.4ter reste à mener.
+
 ## L'écran « Aujourd'hui » en 100 ms (plan « Aujourd'hui », A6d)
 
 Ce qu'il faut prouver : sur l'essai, `public.aujourdhui_etat` (la lecture de `GET /api/v1/me/today`) répond en

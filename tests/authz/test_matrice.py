@@ -35,6 +35,13 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from test_routes_de_foyer import (
+    DU_BUDGET_OU_DES_INVITATIONS,
+    DU_MENU_LU_PAR_LE_MODELE,
+    HORS_TRANSACTION,
+    SANS_FOYER,
+    SANS_TRANSACTION,
+)
 
 from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
@@ -3652,6 +3659,32 @@ def routes_de_v1(app: FastAPI) -> list[tuple[str, str]]:
 
 ROUTES = routes_de_v1(create_app(reglages("local")))
 
+# Parmi les routes sans `PersonneDuFoyer`, celles dont la fonction SQL dit `aucun_foyer` elle-même ; les
+# autres sont les routes de compte, qui marchent sans foyer (0.4ter F11).
+DISENT_AUCUN_FOYER = {
+    DU_BUDGET_OU_DES_INVITATIONS,
+    DU_MENU_LU_PAR_LE_MODELE,
+    HORS_TRANSACTION,
+    SANS_TRANSACTION,
+}
+ROUTES_DE_COMPTE = {route for route, raison in SANS_FOYER.items() if raison not in DISENT_AUCUN_FOYER}
+# Parmi celles-là, ces routes ne disent pas `aucun_foyer` : elles répondent à la personne sans foyer comme à
+# celle d'un autre foyer, sans rien du foyer de `moi` (le cas `chez_un_autre_foyer` de la route le vérifie).
+COMME_A_UN_AUTRE_FOYER = {
+    ("GET", "/api/v1/budget/catalog"): "le catalogue des pastilles est le même pour tous",
+    ("GET", "/api/v1/budget/banks"): "la liste des banques est la même pour tous (sans banque : 503)",
+    ("POST", "/api/v1/budget/bank-authorizations"): "sans banque, 503 ; avec elle : test_budget_banque_http",
+    ("POST", "/api/v1/budget/bank-readings"): "sans banque, 503 ; avec elle : test_budget_lecture_http",
+    ("GET", "/api/v1/budget/bank-readings/{reading_id}"): "une lecture est celle de la personne : 404 sinon",
+    ("GET", "/api/v1/budget/bank-connections"): "ses consentements : la personne n'y lit que les siens",
+    ("PUT", "/api/v1/budget/bank-connections/{id}/accounts"): "le consentement d'une autre personne : 404",
+    ("DELETE", "/api/v1/budget/bank-connections/{id}"): "le consentement d'une autre personne : 404",
+    ("GET", "/api/v1/me/invitations"): "ses invitations : la personne n'y lit que celles de son foyer",
+    ("DELETE", "/api/v1/me/invitations/{id}"): "l'invitation d'un autre foyer : 404",
+    ("POST", "/api/v1/me/invitations/{id}/deliveries"): "l'invitation d'un autre foyer : 404",
+    ("POST", "/api/v1/me/invitations/{id}/links"): "l'invitation d'un autre foyer : 404",
+}
+
 
 def test_l_enumeration_trouve_des_routes() -> None:
     assert ("GET", "/api/v1/me") in ROUTES
@@ -3659,6 +3692,11 @@ def test_l_enumeration_trouve_des_routes() -> None:
 
 def test_la_matrice_ne_garde_que_des_routes_qui_existent() -> None:
     assert set(MATRICE) <= set(ROUTES)
+
+
+def test_une_route_comme_a_un_autre_foyer_est_une_route_sans_foyer_qui_dit_aucun_foyer() -> None:
+    assert set(COMME_A_UN_AUTRE_FOYER) <= set(SANS_FOYER) - ROUTES_DE_COMPTE
+    assert all(raison.strip() for raison in COMME_A_UN_AUTRE_FOYER.values())
 
 
 def test_une_route_sans_cas_est_vue_par_l_enumeration(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -4172,6 +4210,28 @@ class TestMatriceParRoute:
             content=cas.octets,
         )
         cas.chez_un_autre_foyer(monde, reponse)
+
+    async def test_sans_foyer(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, monde: Monde, methode: str, chemin: str
+    ) -> None:
+        cas = _cas(methode, chemin)
+        reponse = await client.request(
+            methode,
+            cas.chemin(monde),
+            headers=cookie(fabrique.session(fabrique.compte())) | _entetes(methode, cas, monde),
+            json=cas.corps(monde) if cas.corps else None,
+            content=cas.octets,
+        )
+        assert str(monde.moi.id) not in reponse.text
+        if (methode, chemin) in ROUTES_DE_COMPTE:
+            assert reponse.status_code < 500, reponse.text
+            probleme = reponse.headers.get("content-type", "").startswith("application/problem+json")
+            assert not probleme or reponse.json()["code"] != "aucun_foyer"
+        elif (methode, chemin) in COMME_A_UN_AUTRE_FOYER:
+            cas.chez_un_autre_foyer(monde, reponse)
+        else:
+            assert reponse.status_code == 403, reponse.text
+            assert reponse.json()["code"] == "aucun_foyer"
 
     async def test_sans_session(
         self, client: httpx.AsyncClient, monde: Monde, methode: str, chemin: str
