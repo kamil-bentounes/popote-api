@@ -455,6 +455,7 @@ LONG_READING_PATHS = [
     "/api/v1/receipt-readings",
     "/api/v1/recipe-inventions",
     "/api/v1/recipe-drafts/5d0c1f9e-3b8a-4f43-9a51-2f1f3c7d8e01/adjustments",
+    "/api/v1/threads/5d0c1f9e-3b8a-4f43-9a51-2f1f3c7d8e01/messages",
 ]
 
 
@@ -472,7 +473,15 @@ async def test_a_long_reading_gets_the_long_delay(path: str) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [*NEAR_MISSES, "/api/v1/recipe-drafts/a/b/adjustments", "/api/v1/recipe-drafts//adjustments"],
+    [
+        *NEAR_MISSES,
+        "/api/v1/recipe-drafts/a/b/adjustments",
+        "/api/v1/recipe-drafts//adjustments",
+        "/api/v1/threads/a",
+        "/api/v1/threads/a/blocks/b/validations",
+        "/api/v1/threads/a/b/messages",
+        "/api/v1/threads//messages",
+    ],
 )
 async def test_any_other_path_keeps_the_short_delay(path: str) -> None:
     app = Delai(dort_un_peu, secondes=0.05, long_reading_seconds=5)

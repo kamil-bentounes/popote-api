@@ -1,5 +1,5 @@
 """`/api/v1/assistant` : le réglage de modèle du foyer (plan socle 0.5 IA, § 11), les services où ses
-données peuvent partir (§ 13) et les écrans que la palette propose sans modèle (I9a).
+données peuvent partir (§ 13), les écrans que la palette propose sans modèle (I9a) et la limite du foyer (P9).
 
 La liste fermée est celle de `llm-config.yaml` (`reglage.options`) : la route la vérifie avant d'écrire, la
 base n'en connaît que la forme. Changer le réglage demande la preuve récente : il décide où partent les
@@ -11,16 +11,19 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 
+from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.formats import Montant, jour_a_paris
-from popote_api.ia import reglage
+from popote_api.ia import limite, reglage
 from popote_api.ia.llm_config import LlmConfig, PresetName
 from popote_api.ia.outils.ecrans import Catalogue, Viewer
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.infra.db import Curseur
 from popote_api.schemas.assistant import (
+    AssistantLimit,
     ChosenFirst,
     ChosenPreset,
     DataService,
@@ -185,6 +188,33 @@ async def read_data_services(request: Request) -> DataServices:
             for service in reglage.services(request.app.state.llm_config)
         ]
     )
+
+
+@router.get(
+    "/limite",
+    operation_id="get_assistant_limit",
+    summary="La limite de l'assistant du foyer",
+    description=(
+        "La même pour les deux membres du foyer. `normal` : Popote répond à son niveau ; `reduced` : un "
+        "plafond payant atteint ou un maillon fermé, un maillon plus léger répond ; `rest` : plus aucun ne "
+        "peut, un tour rend `429 limite_assistant` jusqu'à `back_at`, ou `503` sans heure connue. Les restes "
+        "du jour et du mois sont ceux du plafond payant. Non mis en cache ; `ETag` pour les lectures "
+        "conditionnelles. `403 aucun_foyer` sans foyer."
+    ),
+    response_model=AssistantLimit,
+    dependencies=[EN_TETES_CONDITIONNELS],
+    responses={
+        200: {
+            "headers": {"ETag": {"description": "Empreinte du contenu (fort).", "schema": {"type": "string"}}}
+        },
+        304: REPONSE_304,
+        **reponses_erreur(400, 403, 412),
+    },
+)
+async def read_limit(request: Request, member: PersonneDuFoyer) -> Response:
+    reading = await limite.read(member.personne.curseur)
+    body = reading.limit.model_dump(mode="json")
+    return repond_ou_304(request, etag_de_contenu(bytes(JSONResponse(body).body)), body)
 
 
 async def _viewer(cursor: Curseur) -> Viewer:

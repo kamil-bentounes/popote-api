@@ -54,8 +54,6 @@ TABLES = [
     "private.retenu_genre",
     "private.retenu_oubli",
     "private.export_tables",
-    "public.chore_resolution",
-    "public.chore_resolution_portion",
     "private.push_passe",
     # 0283 (Semaine et Frigo, W15a) : les gestes de la fiche d'un plat, lus et écrits par leurs fonctions.
     "public.portion_gesture",
@@ -677,6 +675,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_purge()": set(),
     # L'effacement d'un fil demandé par la personne (0319, I9a) : par l'API, avec la personne de la session.
     "private.ia_efface_le_fil(uuid, uuid, uuid)": {"popote_api"},
+    # La limite de l'assistant (0323, I4b) : les membres lisent la leur (P9) ; l'état du foyer et le reste en
+    # pourcentage, à personne (X1, plus bas, non plus : ses appelants sont `security definer`).
+    "public.ia_limite()": {"authenticated"},
+    "private.ia_etat_de_popote(uuid, timestamptz)": set(),
+    "private.ia_reste_en_pourcentage(bigint, bigint)": set(),
     "private.inscrit_a_efface(regclass, name)": set(),
     "private.efface_les_donnees_reglages(uuid)": set(),
     "public.mes_preferences(uuid)": {"authenticated"},
@@ -751,6 +754,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.repas_vides(uuid, date, integer, timestamptz)": set(),
     # 0274 (Semaine et Frigo, MS4a2) : la semaine en une lecture.
     "public.semaine_etat()": {"authenticated"},
+    # 0455 (Semaine et Frigo, MS9) : le bilan, de soi ou de l'autre membre.
+    "public.bilan_jours(uuid, text)": {"authenticated"},
     # 0275 (Semaine et Frigo, MS4b1) : la porte du frigo, la chose à faire du foyer, le refus de congeler.
     "private.etat_du_frigo(uuid, timestamptz)": set(),
     "private.refus_de_congeler(text, text, date, uuid, date, date)": set(),
@@ -830,6 +835,19 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_retire_une_ligne(text, integer)": {"authenticated"},
     "public.cuisiner_remet_a_chaque_fois(text, boolean, integer)": {"authenticated"},
     "public.cuisiner_sort_du_placard(text, integer)": {"authenticated"},
+    "public.cuisiner_pas_trouve(text, text, integer)": {"authenticated"},
+    "public.cuisiner_remplace(text, uuid, integer)": {"authenticated"},
+    "public.cuisiner_finit_les_courses(uuid, text)": {"authenticated"},
+    "public.cuisiner_en_ai(text, integer)": {"authenticated"},
+    "private.operations_de_courses_candidates(uuid, timestamp with time zone, integer)": set(),
+    "private.operation_de_courses_existe(uuid, uuid)": set(),
+    "private.cuisiner_aliments_de_la_session(uuid)": set(),
+    "private.cuisiner_sessions_du_jour(uuid, date)": set(),
+    "private.cuisiner_cout(uuid)": set(),
+    "public.cuisiner_candidats_au_cout(uuid)": {"authenticated"},
+    "public.cuisiner_rattache_une_operation(uuid, uuid, uuid)": {"authenticated"},
+    "public.cuisiner_refuse_une_operation(uuid, uuid)": {"authenticated"},
+    "public.cuisiner_cout_de_la_session(uuid)": {"authenticated"},
     "private.cuisiner_garde_la_session()": set(),
     "private.cuisiner_garde_une_recette_retenue()": set(),
     "private.cuisiner_garde_un_cuisinier()": set(),
@@ -878,6 +896,9 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
+    "private.cuisiner_purge_la_cuisine()": set(),
+    "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
+    "private.cuisiner_rend_un_quota(uuid, text, date)": {"popote_api"},
     "public.cuisiner_apprend_un_contenant(uuid, text, numeric)": {"authenticated"},
     "public.cuisiner_dit_le_poids_d_une_piece(uuid, numeric)": {"authenticated"},
     "public.cuisiner_choisit_un_aliment(text, uuid)": {"authenticated"},
@@ -888,18 +909,16 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # La journée, la série et le moment d'un repas (0231) : la composition de l'écran les lit en propriétaire.
     "private.journee_de(uuid, date)": set(),
     "private.serie_de(uuid, date)": set(),
+    "private.serie_calculee(uuid, uuid, date)": set(),
     "private.moment_du_repas(date, text)": set(),
     # L'état des mondes (0232) : la composition de l'écran les lit en propriétaire.
     "private.repas_de_l_api(text)": set(),
     "private.repas_de_la_base(text)": set(),
     "private.nom_court(text)": set(),
-    "private.seuils_du_frigo()": set(),
-    "private.parts_du_frigo(uuid, timestamptz, date)": set(),
     "private.etat_monde_semaine(uuid, uuid, timestamptz, date, text)": set(),
     "private.etat_monde_frigo(uuid, uuid, timestamptz, date, text)": set(),
     "private.chose_a_faire(uuid, uuid, timestamptz, date, text)": set(),
     "private.etats_de_session_en_cours()": set(),
-    "private.case_du_repas(uuid, uuid, date, text)": set(),
     "private.etat_monde_cuisine(uuid, uuid, timestamptz, date, text)": set(),
     "private.disponibilite_de_popote(uuid, timestamptz)": set(),
     "private.popote_disponible(uuid, timestamptz)": set(),
@@ -995,12 +1014,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0464 (W18b) : « Ranger » en une phrase, avant et après la lecture du modèle.
     "public.popote_disponible_pour_moi()": {"authenticated"},
     "public.rapproche_un_rangement(text[])": {"authenticated"},
-    # Régler une chose à faire (0239) : le lien d'un « Jeté » s'oublie par un déclencheur.
-    "private.oublie_le_jete()": set(),
+    # Régler une chose : le morceau d'écran rendu (0239), les règlements par les gestes du frigo (0459).
     "private.morceau_des_choses(uuid, uuid, timestamptz, date, text)": set(),
-    "public.regle_une_chose(text, uuid[], date, text)": {"authenticated"},
-    "public.annule_un_jete(uuid, date, text)": {"authenticated"},
-    # Les règlements par les gestes du frigo (0459) ; les deux d'avant partent une version plus tard.
     "public.regle_une_chose(text, uuid[], boolean, date, text)": {"authenticated"},
     "public.annule_un_reglement(uuid, date, text)": {"authenticated"},
     # Apprendre un aliment (0240).
@@ -1062,6 +1077,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_repartit(jsonb, jsonb, jsonb, jsonb, jsonb, jsonb)": set(),
     "private.cuisiner_liste(uuid)": set(),
     "private.cuisiner_estimation(uuid, jsonb)": set(),
+    "private.cuisiner_estimation_du_menu(uuid, uuid, jsonb)": set(),
+    "public.cuisiner_estime_un_menu(uuid, text)": {"authenticated"},
     "private.cuisiner_quantite_prise(jsonb)": set(),
     "private.cuisiner_devine_l_article(text)": set(),
     "private.cuisiner_cle_d_un_libelle(text)": set(),
@@ -1086,6 +1103,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_signale_une_panne(uuid, text)": {"authenticated"},
     "private.cuisiner_rate(uuid, text, text, uuid, timestamp with time zone)": set(),
     "public.cuisiner_signale_un_rate(uuid, uuid, text, text)": {"authenticated"},
+    "public.cuisiner_signale_un_manque(uuid, uuid, text, uuid, text, uuid)": {"authenticated"},
     "public.cuisiner_geste_hors_ligne(uuid, uuid, uuid, text, text, uuid, timestamp with time zone)": {
         "popote_api"
     },
@@ -1112,6 +1130,15 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_duree_du_foyer(uuid, uuid)": set(),
     "public.cuisiner_decide_d_une_duree(uuid, uuid, integer, boolean)": {"authenticated"},
     "public.cuisiner_donne_un_pouce(uuid, uuid, text, text)": {"authenticated"},
+    "private.cuisiner_voisins()": set(),
+    "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
+    "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_remplacants(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_ingredient_mineur(uuid, uuid)": set(),
+    "private.cuisiner_prise_n_est_plus_a_reprendre()": set(),
+    "private.apprend_le_rayon(uuid, text, integer)": set(),
+    "private.cuisiner_magasin_du_foyer(uuid)": set(),
+    "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
@@ -1337,3 +1364,33 @@ def test_aucune_fonction_ouverte_a_authenticated_n_a_de_parametre_d_horloge(
         """
     ).fetchall()
     assert fautives == []
+
+
+# 0460 retire l'ancien règlement des choses (0239) et les lectures du frigo d'avant 0275 (0232, 0233) : une
+# fonction encore exécutable par `authenticated` contournerait les gestes du frigo.
+RETIRES = [
+    ("function", "public.regle_une_chose(text, uuid[], date, text)"),
+    ("function", "public.annule_un_jete(uuid, date, text)"),
+    ("function", "private.oublie_le_jete()"),
+    ("function", "private.case_du_repas(uuid, uuid, date, text)"),
+    ("function", "private.parts_du_frigo(uuid, timestamptz, date)"),
+    ("function", "private.seuils_du_frigo()"),
+    ("table", "public.chore_resolution"),
+    ("table", "public.chore_resolution_portion"),
+]
+
+
+@pytest.mark.parametrize(("genre", "objet"), RETIRES)
+def test_un_objet_retire_n_existe_plus(genre: str, objet: str, admin: psycopg.Connection[Ligne]) -> None:
+    resolution = "to_regprocedure" if genre == "function" else "to_regclass"
+    assert vrai(admin, f"select {resolution}(%s) is null", objet)
+
+
+def test_une_part_qui_quitte_jetee_ne_declenche_plus_l_oubli_d_un_jete(
+    admin: psycopg.Connection[Ligne],
+) -> None:
+    assert not vrai(
+        admin,
+        "select exists (select 1 from pg_trigger where tgrelid = 'public.portion'::regclass"
+        " and tgname = 'portion_quitte_jetee')",
+    )

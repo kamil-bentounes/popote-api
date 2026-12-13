@@ -11,16 +11,28 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from _commun import CLES_DES_MODELES, reglages
 from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, Image, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
+from popote_api.ia.config import AiSettings
 from popote_api.ia.graphes.lire_une_photo import TASKS, PhotoReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.prix import ensure_input_within
-from popote_api.ia.routeur import Declined, Outcome, Request, Restart, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import (
+    Declined,
+    Outcome,
+    Request,
+    Restart,
+    Router,
+    Served,
+    Unavailable,
+    UnavailableReason,
+)
 from popote_api.ia.trace import Mode
 from popote_api.infra.photos import MAX_PHOTOS, PreparedPhoto
+from popote_api.main import create_app
 from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind
 
 FORT = "gemini_payant/gemini-4-hydrogen"
@@ -140,3 +152,18 @@ async def test_trois_photos_et_la_consigne_tiennent_dans_l_entree_de_chaque_tach
     requete = routeur.requetes[0]
     call = Call(FORT, requete.system, requete.messages, max_output_tokens=1000, timeout_seconds=10)
     ensure_input_within(call, load_llm_config().tasks[TASKS[kind]].max_input_tokens)
+
+
+def test_sans_cle_de_modele_ranger_en_photo_n_a_pas_de_lecteur() -> None:
+    app = create_app(reglages("local", ai=AiSettings()))
+
+    assert app.state.stock_photo_reader is None
+
+
+def test_avec_une_cle_de_modele_ranger_en_photo_lit_par_le_routeur_avec_les_clients_de_l_assistant() -> None:
+    app = create_app(reglages("local", ai=AiSettings.model_validate(CLES_DES_MODELES)))
+    reader = app.state.stock_photo_reader
+
+    assert isinstance(reader, PhotoReader)
+    assert isinstance(reader.router, Router)
+    assert reader.router.clients is app.state.assistant.clients

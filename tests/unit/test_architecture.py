@@ -27,6 +27,9 @@
 13. Le pool des points de contrôle (`Base.graphe()`, sans identité) n'est pris que par `ia/memoire.py` ;
     l'élagage (`aprune`) ne part que de l'ouverture d'un tour qui suit un tour complet, jamais d'un
     `finally` ni d'un `except`.
+13. Les outils de l'assistant (`ia/outils/`) n'agissent que sous la session de la personne : ils ne nomment ni
+    `service`, ni `connexion`, ni `graphe`, et leur seul SQL est l'appel d'une lecture `public.ia_lit_…`,
+    dont la projection est imposée par la base (plan 0.5 IA, X3).
 """
 
 import ast
@@ -46,6 +49,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/departs.py",
     # La passe planifiée de la banque : les fonctions de 0177, 0200 et 0204 sont à `service_role` seul (K6).
     "security/lectures.py",
+    # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
+    "security/classement_modele.py",
 }
 # Idem pour `connexion()` : la connexion, les limites, les sessions et la vérification du mot de passe ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
@@ -73,6 +78,9 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Réserver et régler le quota de l'assistant : des fonctions réservées à `popote_api`, qui ne
     # rendent aucune donnée d'un membre (I4a).
     "ia/quota.py",
+    # Prendre et rendre un quota du mois de Cuisiner : le foyer vient de la session, seuls des compteurs en
+    # sortent ; chaque écriture est une courte transaction, jamais autour de l'appel au modèle (R7).
+    "ia/quota_cuisiner.py",
     # Tracer un appel de l'assistant : des identifiants et des nombres, aucun contenu (I4d).
     "ia/trace.py",
     # Lever une alerte de l'assistant, surveiller le solde et le coût : des types, des noms de maillon et de
@@ -920,6 +928,35 @@ def test_aucun_module_n_importe_langchain() -> None:
     assert fautes == {}
 
 
+# « Fait », les minuteurs et la pause marchent quota du mois épuisé et assistant coupé (spec § 8.6, plan R7) :
+# les routes de la cuisine n'importent ni le modèle ni ses quotas.
+ROUTES_DE_LA_CUISINE = ("api/cuisine.py", "api/cooking_*.py", "api/kitchen*.py")
+L_ASSISTANT = re.compile(r"^popote_api\.ia(\.|$)")
+
+
+def test_les_routes_de_la_cuisine_n_importent_ni_le_modele_ni_ses_quotas() -> None:
+    chemins = [chemin for motif in ROUTES_DE_LA_CUISINE for chemin in SRC.glob(motif)]
+    fautes = {
+        str(chemin.relative_to(SRC)): imports
+        for chemin in chemins
+        if (imports := imports_interdits(chemin.read_text(), L_ASSISTANT))
+    }
+    assert len(chemins) >= 8
+    assert fautes == {}
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["from popote_api.ia.quota_cuisiner import spend", "from popote_api import ia", "import popote_api.ia"],
+)
+def test_le_controle_attrape_un_import_de_l_assistant(source: str) -> None:
+    assert imports_interdits(source, L_ASSISTANT) != []
+
+
+def test_le_controle_laisse_passer_un_module_dont_le_nom_commence_par_ia() -> None:
+    assert imports_interdits("from popote_api.identifiant import uuid7", L_ASSISTANT) == []
+
+
 @pytest.mark.parametrize(
     "source",
     [
@@ -1094,6 +1131,84 @@ def test_le_controle_attrape_une_liste_du_journal_reecrite() -> None:
         "alter table public.security_event add constraint security_event_kind_check check (kind in ('a'))"
     )
     assert reecrivent_le_journal({"0999_x.sql": reecriture, "0182_y.sql": reecriture}) == ["0999_x.sql"]
+
+
+# ── Les outils de l'assistant (plan 0.5 IA, I6 et X3) ───────────────────────
+
+OUTILS = SRC / "ia" / "outils"
+ACCES_INTERDITS_AUX_OUTILS = frozenset({"service", "connexion", "graphe"})
+DEBUT_DE_SQL = re.compile(r"(?is)^\s*(select|insert|update|delete|with|merge|call|do)\b")
+LECTURE_DE_L_ASSISTANT = re.compile(r"^select public\.ia_lit_[a-z_]+\((?:%s(?:, %s)*)?\) as result$")
+
+
+def acces_interdits_a_un_outil(source: str) -> list[str]:
+    """Nommer la méthode suffit : la passer à un autre code contournerait la session de la personne."""
+    return [
+        noeud.attr
+        for noeud in ast.walk(ast.parse(source))
+        if isinstance(noeud, ast.Attribute) and noeud.attr in ACCES_INTERDITS_AUX_OUTILS
+    ]
+
+
+def sql_hors_des_lectures(source: str) -> list[str]:
+    return [
+        texte
+        for texte in chaines(ast.parse(source))
+        if DEBUT_DE_SQL.match(texte) and not LECTURE_DE_L_ASSISTANT.match(texte)
+    ]
+
+
+def sources_des_outils() -> dict[str, str]:
+    return {chemin.name: chemin.read_text() for chemin in sorted(OUTILS.glob("*.py"))}
+
+
+def test_un_outil_n_agit_que_sous_la_session_de_la_personne() -> None:
+    sources = sources_des_outils()
+
+    assert {"lecture.py", "registre.py"} <= sources.keys()  # le contrôle ne passe pas à vide
+    assert {
+        nom: fautes for nom, source in sources.items() if (fautes := acces_interdits_a_un_outil(source))
+    } == {}
+
+
+def test_le_controle_attrape_un_outil_qui_contourne_la_session() -> None:
+    assert acces_interdits_a_un_outil("async def f(base):\n    async with base.service() as c:\n        pass")
+    assert acces_interdits_a_un_outil("def f(base):\n    return base.connexion")
+    assert acces_interdits_a_un_outil("def f(base):\n    return g(base.graphe)")
+    assert not acces_interdits_a_un_outil(
+        "async def f(base, p):\n    async with base.personne(p) as c:\n        pass"
+    )
+
+
+def test_le_seul_sql_d_un_outil_est_une_lecture_de_l_assistant() -> None:
+    sources = sources_des_outils()
+
+    assert any(LECTURE_DE_L_ASSISTANT.match(texte) for texte in chaines(ast.parse(sources["lecture.py"])))
+    assert {nom: fautes for nom, source in sources.items() if (fautes := sql_hors_des_lectures(source))} == {}
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select * from public.meal_slot where user_profile_id = %s",
+        "select public.ia_lit_ma_journee(%s) as result; delete from public.portion",
+        "select private.ia_jour_lisible(%s) as result",
+        "  with x as (select 1) select * from x",
+        "update public.portion set state = 'mange'",
+        "SELECT public.ia_lit_le_frigo(%s) as result",
+    ],
+)
+def test_le_controle_attrape_un_sql_libre_dans_un_outil(sql: str) -> None:
+    assert sql_hors_des_lectures(f"QUERY = {sql!r}") == [sql]
+
+
+def test_le_controle_laisse_passer_une_lecture_et_le_texte_courant() -> None:
+    source = (
+        'A = "select public.ia_lit_les_courses() as result"\n'
+        'B = "select public.ia_lit_la_semaine(%s, %s) as result"\n'
+        'C = "Sélectionne un écran parmi ceux du catalogue."\n'
+    )
+    assert sql_hors_des_lectures(source) == []
 
 
 # ── 11. Les signalements ne vont jamais au modèle (plan Foyer et réglages, I-A8) ──

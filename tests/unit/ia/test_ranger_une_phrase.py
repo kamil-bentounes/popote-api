@@ -11,15 +11,27 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+from _commun import CLES_DES_MODELES, reglages
 from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
+from popote_api.ia.config import AiSettings
 from popote_api.ia.graphes.ranger_une_phrase import PhraseReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.prix import ensure_input_within
-from popote_api.ia.routeur import Declined, Outcome, Request, Restart, Served, Unavailable, UnavailableReason
+from popote_api.ia.routeur import (
+    Declined,
+    Outcome,
+    Request,
+    Restart,
+    Router,
+    Served,
+    Unavailable,
+    UnavailableReason,
+)
 from popote_api.ia.trace import Mode
+from popote_api.main import create_app
 from popote_api.schemas.recapitulatif import RECAP_TEXT_MAX, RecapDraft
 
 QWEN = "groq/qwen/qwen3.8-27b"
@@ -93,6 +105,7 @@ async def test_la_phrase_part_comme_une_donnee_dans_la_tache_des_repas_dits() ->
     assert (requete.graph, requete.node, requete.task) == ("ranger_une_phrase", "lire", "repas_dit")
     assert (requete.household_id, requete.person_id, requete.turn_id) == (FOYER, PERSONNE, LECTURE)
     assert requete.member_names == PRENOMS
+    assert requete.carries_health_data is False
     assert texte_envoye(requete) == '<donnee origine="moi">J\'ai rangé 4 yaourts</donnee>'
     assert routeur.schemas == [RecapDraft]
 
@@ -136,6 +149,14 @@ async def test_une_consigne_dans_la_phrase_ne_donne_qu_un_brouillon_sans_aucun_o
     assert set(lignes) == {"dish", "product", "stock_change"}
 
 
+async def test_une_phrase_qui_parle_de_sante_ecarte_le_palier_gratuit() -> None:
+    routeur = Routeur([brouillon(produit(name="Lait sans lactose", quantity=2, unit="l"))])
+
+    await lire("Deux litres de lait sans lactose pour mon intolérance", routeur)
+
+    assert routeur.requetes[0].carries_health_data is True
+
+
 async def test_une_balise_dans_la_phrase_ne_ferme_pas_le_bloc_de_donnee() -> None:
     routeur = Routeur([brouillon()])
 
@@ -169,3 +190,19 @@ async def test_la_plus_longue_phrase_tient_dans_l_entree_de_la_tache() -> None:
     requete = routeur.requetes[0]
     call = Call(QWEN, requete.system, requete.messages, max_output_tokens=1000, timeout_seconds=10)
     ensure_input_within(call, load_llm_config().tasks["repas_dit"].max_input_tokens)
+
+
+def test_sans_cle_de_modele_ranger_n_a_pas_de_lecteur() -> None:
+    app = create_app(reglages("local", ai=AiSettings()))
+
+    assert app.state.stock_recap_reader is None
+
+
+def test_avec_une_cle_de_modele_ranger_lit_par_le_routeur_avec_les_clients_de_l_assistant() -> None:
+    app = create_app(reglages("local", ai=AiSettings.model_validate(CLES_DES_MODELES)))
+    reader = app.state.stock_recap_reader
+
+    assert isinstance(reader, PhraseReader)
+    assert isinstance(reader.router, Router)
+    # L'assistant ferme ces clients à l'arrêt : le lecteur n'en ouvre aucun.
+    assert reader.router.clients is app.state.assistant.clients

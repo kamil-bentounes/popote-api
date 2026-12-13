@@ -20,6 +20,8 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/invitations/acceptances": "acceptation d'un lien : publique ; le lien n'entre pas en base",
     "/api/v1/invitations/renewal-requests": "nouveau lien : public ; rejouer ne met aucun mail de plus",
     "/api/v1/me/reauthentication": "réauthentification : effet naturellement idempotent",
+    "/api/v1/cooking-sessions/{id}/menu-proposals": "proposer un menu : la même demande garde le même menu"
+    " sous la même empreinte ; garder la réponse tiendrait la transaction pendant la lecture de la phrase",
     "/api/v1/me/household-departure": "quitter le foyer : le départ efface les réponses gardées (C6) ;"
     " rejouer rend 403 aucun_foyer",
     "/api/v1/me/reauthentication-codes": "demande de code : comptée et limitée par personne",
@@ -28,6 +30,8 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/me/bug-reports/{id}/image": "image d'un signalement : 2 Mio qu'on ne garde pas deux fois ;"
     " l'empreinte des octets reçus fait l'idempotence",
     "/api/v1/budget/bank-authorizations/returns": "retour de banque : public ; la demande rejoue son issue",
+    "/api/v1/threads/{id}/messages": "tour de l'assistant : un flux, sans corps connu d'avance ; le `turn_id`"
+    " le rend idempotent en base (`ia_tour`)",
     "/api/v1/budget/bank-readings": "« Actualiser » : l'`id` du client rejoue sa lecture ; garder la réponse"
     " tiendrait la transaction de la session pendant l'appel à la banque",
     "/api/v1/stock-recaps": "« Ranger » en une phrase : un récapitulatif sans écriture ; garder la réponse"
