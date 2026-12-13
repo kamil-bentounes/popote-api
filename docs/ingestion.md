@@ -250,3 +250,19 @@ référentiels (`default_duration`, `verbe_alias`, `non_action_pattern`). Le jeu
 `worker/src/etape.ts`) garde les deux lectures d'accord ; les écarts voulus
 sont écrits en tête du module. Toucher à l'une, c'est régénérer le jeu et
 corriger l'autre.
+
+Le modèle ne recopie jamais la recette : `domain/recipes/reading.py` coupe la
+source en segments numérotés (une ligne, ou les phrases d'une ligne de plus de
+300 caractères), et le nœud `cuisiner_lire`
+(`ia/graphes/lire_une_recette.py`) rend des pointeurs : pour chaque ingrédient,
+son segment et ses mots ; pour chaque étape, une plage de segments. Le serveur ne
+garde un ingrédient que si ses mots sont dans son segment, à des frontières de
+mots ; un modèle qui obéit à une consigne cachée n'ajoute donc ni aliment, ni
+quantité, ni étape. Des parts que la source n'écrit pas sont « supposées ». Une
+page qui publie sa recette en JSON-LD se lit sans modèle. Quantités, aliments
+(un mot que le foyer a rattaché à un aliment d'abord), durées et appareils se
+lisent ensuite par le serveur, comme pour une recette écrite à la main.
+
+Limite connue : un texte injecté qui écrit lui-même « 1 kg de caviar » peut être
+désigné, puisque c'est dans la source ; la garantie est « rien hors de la
+source », et la personne relit le brouillon avant de le garder.

@@ -295,7 +295,9 @@ tasks:
     data_class: D1
     exactness: true
     required_capabilities: [json]
-    max_input_tokens: 8000
+    # Une recette de 24 000 caractères en lignes courtes, numérotées, et la consigne : la lecture ne tronque
+    # jamais, au-delà elle est « trop grande ».
+    max_input_tokens: 12000
     max_output_tokens: 2500
     thinking: low
     timeout_seconds: 20

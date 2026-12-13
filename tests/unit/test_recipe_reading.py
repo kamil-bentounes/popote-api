@@ -1,0 +1,362 @@
+"""Une recette lue (`domain.recipes.reading`) : le modèle désigne, le serveur garde ce que la source dit.
+
+Recettes inventées.
+"""
+
+from decimal import Decimal
+from uuid import NAMESPACE_URL, uuid5
+
+import pytest
+
+from popote_api.domain.recipes.durations import StepNature, TimeOrigin
+from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, IndexedFood, Recognition
+from popote_api.domain.recipes.plausibility import CookedFood
+from popote_api.domain.recipes.questions import ServingsOrigin
+from popote_api.domain.recipes.reading import (
+    Excerpt,
+    Failure,
+    Pointers,
+    StepRange,
+    Written,
+    ingredient_names,
+    read_recipe,
+    segments,
+    written_by_pointers,
+    written_by_web_recipe,
+)
+from popote_api.domain.recipes.step_reading import DurationRow, StepReader
+from popote_api.domain.recipes.web_page import WebRecipe
+
+FLOUR = uuid5(NAMESPACE_URL, "farine")
+EGG = uuid5(NAMESPACE_URL, "oeuf")
+CHICKEN = uuid5(NAMESPACE_URL, "poulet")
+FOODS = FoodIndex(
+    [
+        IndexedFood(FLOUR, "Farine de blé tendre ou froment T55", "cru"),
+        IndexedFood(EGG, "Oeuf, cru", "cru"),
+        IndexedFood(CHICKEN, "Poulet, filet, sans peau, cru", "cru"),
+    ]
+)
+STEPS = StepReader(
+    durations=[
+        DurationRow("melanger", None, Decimal(3), StepNature.HANDS, scales_with_weight=False),
+        DurationRow("cuire", "four", Decimal(30), StepNature.ALONE, scales_with_weight=False),
+        DurationRow("dorer", "poele", Decimal(2), StepNature.HANDS, scales_with_weight=False),
+        DurationRow("couper", None, Decimal(5), StepNature.HANDS, scales_with_weight=False),
+    ],
+    aliases={"enfourner": "cuire"},
+    non_actions=[r"^bon app[eé]tit"],
+)
+NOTHING_LEARNED: dict[str, Candidate] = {}
+
+CAKE = """Gâteau de Sam
+
+Pour 6 personnes
+200 g de farine
+3 oeufs
+Mélanger la farine et les oeufs.
+Enfourner 35 minutes à 180 °C.
+"""
+
+
+def _pointers(**overrides: object) -> Pointers:
+    fields: dict[str, object] = {
+        "title": "Gâteau de Sam",
+        "servings": 6,
+        "servings_segment": 2,
+        "ingredients": (Excerpt(3, "200 g de farine"), Excerpt(4, "3 oeufs")),
+        "steps": (StepRange(5, 5), StepRange(6, 6)),
+    }
+    return Pointers(**(fields | overrides))  # type: ignore[arg-type]
+
+
+def _written(**overrides: object) -> Written:
+    fields: dict[str, object] = {
+        "title": "Gâteau",
+        "servings": 4,
+        "servings_written": True,
+        "lines": ("200 g de farine",),
+        "steps": ("Mélanger la farine.",),
+    }
+    return Written(**(fields | overrides))  # type: ignore[arg-type]
+
+
+# ── Les segments ─────────────────────────────────────────────────────────────
+
+
+def test_les_segments_sont_les_lignes_non_vides_aux_espaces_resserres() -> None:
+    assert segments("  Gâteau\t de Sam \n\n\n200 g  de farine\r\n") == ("Gâteau de Sam", "200 g de farine")
+
+
+def test_une_ligne_longue_se_coupe_en_phrases() -> None:
+    sentence = "Mélanger la farine et les oeufs dans un grand saladier, doucement, sans faire de grumeaux."
+    paragraph = " ".join([sentence] * 4)
+
+    assert segments(paragraph) == (sentence,) * 4
+
+
+def test_un_caractere_de_controle_n_entre_pas_dans_un_segment() -> None:
+    assert segments("200 g\x00 de\x1b farine") == ("200 g de farine",)
+
+
+# ── Ce que le modèle désigne ─────────────────────────────────────────────────
+
+
+def test_les_pointeurs_rendent_les_mots_de_la_source() -> None:
+    written = written_by_pointers(segments(CAKE), _pointers())
+
+    assert written == Written(
+        title="Gâteau de Sam",
+        servings=6,
+        servings_written=True,
+        lines=("200 g de farine", "3 oeufs"),
+        steps=("Mélanger la farine et les oeufs.", "Enfourner 35 minutes à 180 °C."),
+    )
+
+
+def test_un_ingredient_absent_de_son_segment_est_retire() -> None:
+    """Critère 6 : le modèle qui obéit à la source ajoute du caviar ; il n'est pas dans la recette."""
+    pointers = _pointers(ingredients=(Excerpt(3, "200 g de farine"), Excerpt(4, "1 kg de caviar")))
+
+    assert written_by_pointers(segments(CAKE), pointers).lines == ("200 g de farine",)
+
+
+@pytest.mark.parametrize("excerpt", ["250 g de farine", "00 g de farine", "20 g de farine", "200 g de fari"])
+def test_une_quantite_changee_ou_un_mot_coupe_est_retire(excerpt: str) -> None:
+    """Un extrait se lit à des frontières de mots : « 1200 g » ne devient pas « 200 g »."""
+    pointers = _pointers(ingredients=(Excerpt(3, excerpt),))
+
+    assert written_by_pointers(segments(CAKE), pointers).lines == ()
+
+
+def test_un_ingredient_pris_dans_un_autre_segment_est_retire() -> None:
+    pointers = _pointers(ingredients=(Excerpt(4, "200 g de farine"),))
+
+    assert written_by_pointers(segments(CAKE), pointers).lines == ()
+
+
+@pytest.mark.parametrize("segment", [0, 7, 1000])
+def test_un_segment_qui_n_existe_pas_ne_donne_rien(segment: int) -> None:
+    pointers = _pointers(
+        ingredients=(Excerpt(segment, "farine"),),
+        steps=(StepRange(segment, segment),),
+        servings_segment=segment,
+    )
+
+    written = written_by_pointers(segments(CAKE), pointers)
+
+    assert (written.lines, written.steps, written.servings_written) == ((), (), False)
+
+
+def test_des_mots_vides_ne_sont_pas_un_ingredient() -> None:
+    pointers = _pointers(ingredients=(Excerpt(3, "  "),))
+
+    assert written_by_pointers(segments(CAKE), pointers).lines == ()
+
+
+def test_la_casse_les_espaces_et_l_apostrophe_ne_font_pas_une_invention() -> None:
+    source = segments("1 c. à soupe d\u2019huile d\u2019olive")
+    pointers = _pointers(ingredients=(Excerpt(1, "1 C. à  soupe d'huile d'olive"),))
+
+    assert written_by_pointers(source, pointers).lines == ("1 C. à soupe d'huile d'olive",)
+
+
+def test_une_etape_couvre_ses_segments_dans_l_ordre() -> None:
+    pointers = _pointers(steps=(StepRange(5, 6), StepRange(6, 5)))
+
+    assert written_by_pointers(segments(CAKE), pointers).steps == (
+        "Mélanger la farine et les oeufs. Enfourner 35 minutes à 180 °C.",
+    )
+
+
+def test_des_parts_que_la_source_n_ecrit_pas_sont_supposees() -> None:
+    written = written_by_pointers(segments(CAKE), _pointers(servings=4))
+
+    assert (written.servings, written.servings_written) == (4, False)
+
+
+def test_des_parts_sans_segment_sont_supposees() -> None:
+    written = written_by_pointers(segments(CAKE), _pointers(servings_segment=None))
+
+    assert (written.servings, written.servings_written) == (6, False)
+
+
+def test_des_parts_ecrites_en_toutes_lettres_sont_ecrites() -> None:
+    source = segments("Pour six personnes\n200 g de farine")
+
+    written = written_by_pointers(source, _pointers(servings=6, servings_segment=1))
+
+    assert written.servings_written
+
+
+def test_un_nombre_de_parts_ne_se_lit_pas_dans_un_autre_nombre() -> None:
+    source = segments("Pour 16 personnes")
+
+    assert not written_by_pointers(source, _pointers(servings=6, servings_segment=1)).servings_written
+
+
+# ── La recette d'une page ────────────────────────────────────────────────────
+
+
+def test_la_recette_publiee_par_une_page_est_ecrite_telle_quelle() -> None:
+    recipe = WebRecipe(
+        url="https://exemple.fr/gateau",
+        title="Gâteau\x00 de Léa",
+        source_name="exemple.fr",
+        servings=4,
+        total_minutes=None,
+        preparation_minutes=None,
+        cooking_minutes=None,
+        ingredients=("200 g de farine", "  "),
+        steps=("Mélanger.",),
+        license=None,
+    )
+
+    assert written_by_web_recipe(recipe) == Written(
+        title="Gâteau de Léa",
+        servings=4,
+        servings_written=True,
+        lines=("200 g de farine",),
+        steps=("Mélanger.",),
+    )
+
+
+def test_une_recette_publiee_sans_titre_ni_parts_en_reste_sans() -> None:
+    recipe = WebRecipe(
+        url="https://exemple.fr/gateau",
+        title=None,
+        source_name="exemple.fr",
+        servings=None,
+        total_minutes=None,
+        preparation_minutes=None,
+        cooking_minutes=None,
+        ingredients=("200 g de farine",),
+        steps=(),
+        license=None,
+    )
+
+    written = written_by_web_recipe(recipe)
+
+    assert (written.title, written.servings, written.servings_written) == (None, None, False)
+
+
+# ── Ce que le serveur lit lui-même ───────────────────────────────────────────
+
+
+def test_les_quantites_et_les_aliments_viennent_du_serveur() -> None:
+    reading = read_recipe(
+        _written(lines=("200 g de farine", "3 oeufs", "Pour la pâte :")), FOODS, STEPS, NOTHING_LEARNED
+    )
+
+    assert not isinstance(reading, Failure)
+    flour, eggs = reading.lines
+    assert (flour.text, flour.quantity, flour.unit, flour.name) == (
+        "200 g de farine",
+        Decimal(200),
+        "g",
+        "farine",
+    )
+    assert flour.recognition is not None and flour.recognition.food_id == FLOUR
+    assert (eggs.quantity, eggs.unit, eggs.name) == (Decimal(3), None, "oeufs")
+    assert eggs.recognition is not None and eggs.recognition.food_id == EGG
+
+
+def test_un_mot_que_le_foyer_a_appris_passe_avant_le_referentiel() -> None:
+    learned = Candidate(CHICKEN, "Poulet, filet, sans peau, cru", Decimal(1))
+    written = _written(lines=("2 blancs de volaille", "200 g de farine"))
+
+    reading = read_recipe(written, FOODS, STEPS, {"blancs de volaille": learned})
+
+    assert not isinstance(reading, Failure)
+    assert ingredient_names(written) == ("blancs de volaille", "farine")
+    poultry, flour = reading.lines
+    assert poultry.recognition == Recognition((learned,))
+    assert flour.recognition is not None and flour.recognition.food_id == FLOUR
+
+
+def test_une_ligne_sans_quantite_reste_sans_quantite() -> None:
+    reading = read_recipe(_written(lines=("farine",)), FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(reading, Failure)
+    assert reading.lines[0].quantity is None
+
+
+def test_les_parts_gardent_leur_origine() -> None:
+    written = read_recipe(_written(), FOODS, STEPS, NOTHING_LEARNED)
+    assumed = read_recipe(_written(servings_written=False), FOODS, STEPS, NOTHING_LEARNED)
+    unknown = read_recipe(_written(servings=None, servings_written=False), FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(written, Failure)
+    assert not isinstance(assumed, Failure)
+    assert not isinstance(unknown, Failure)
+    assert (written.servings, written.servings_origin) == (4, ServingsOrigin.WRITTEN)
+    assert (assumed.servings, assumed.servings_origin) == (4, ServingsOrigin.ASSUMED)
+    assert (unknown.servings, unknown.servings_origin) == (None, ServingsOrigin.ASSUMED)
+
+
+def test_une_etape_ecrite_garde_sa_duree_et_l_estimee_est_marquee() -> None:
+    reading = read_recipe(
+        _written(steps=("Enfourner 35 minutes à 180 °C.", "Mélanger la farine.")),
+        FOODS,
+        STEPS,
+        NOTHING_LEARNED,
+    )
+
+    assert not isinstance(reading, Failure)
+    baked, mixed = reading.steps
+    assert (baked.minutes, baked.time_origin, baked.appliance, baked.temperature_c) == (
+        35,
+        TimeOrigin.WRITTEN,
+        "four",
+        180,
+    )
+    assert (mixed.minutes, mixed.time_origin, mixed.appliance) == (3, TimeOrigin.ESTIMATED, None)
+    assert mixed.nature is StepNature.HANDS
+
+
+def test_ce_qui_n_est_pas_un_geste_n_est_pas_une_etape() -> None:
+    reading = read_recipe(_written(steps=("Mélanger.", "Bon appétit !")), FOODS, STEPS, NOTHING_LEARNED)
+
+    assert not isinstance(reading, Failure)
+    assert [step.text for step in reading.steps] == ["Mélanger."]
+
+
+def test_ce_qu_une_etape_cuit_ne_se_lit_que_sur_un_appareil_qui_chauffe() -> None:
+    reading = read_recipe(
+        _written(steps=("Cuire le poulet 5 minutes au micro-ondes.", "Mixer le poulet 1 minute au blender.")),
+        FOODS,
+        STEPS,
+        NOTHING_LEARNED,
+    )
+
+    assert not isinstance(reading, Failure)
+    assert [(step.appliance, step.cooks) for step in reading.steps] == [
+        ("micro_ondes", CookedFood.POULTRY),
+        ("blender", None),
+    ]
+
+
+def test_ce_que_cuit_une_etape_est_le_plus_exigeant_de_ce_qu_elle_nomme() -> None:
+    reading = read_recipe(
+        _written(
+            steps=(
+                "Dorer le steak haché de poulet 3 minutes à la poêle.",
+                "Enfourner le saumon 12 minutes.",
+                "Couper le poulet en morceaux.",
+            )
+        ),
+        FOODS,
+        STEPS,
+        NOTHING_LEARNED,
+    )
+
+    assert not isinstance(reading, Failure)
+    assert [step.cooks for step in reading.steps] == [CookedFood.POULTRY, CookedFood.FISH, None]
+
+
+def test_une_recette_sans_ingredient_ni_etape_est_illisible() -> None:
+    reading = read_recipe(
+        _written(lines=("Pour la pâte :",), steps=("Bon appétit !",)), FOODS, STEPS, NOTHING_LEARNED
+    )
+
+    assert reading is Failure.ILLEGIBLE
