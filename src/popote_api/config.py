@@ -14,6 +14,8 @@ from py_vapid import Vapid02
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from popote_api.ia.config import AiSettings
+
 LONGUEUR_MINIMALE_DU_SECRET = 32
 LONGUEUR_MINIMALE_DU_POIVRE = 32
 HOTES_LOCAUX = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -369,6 +371,9 @@ class Settings(BaseSettings):
     bank_vault_key_previous_id: int | None = Field(default=None, ge=0, le=255)
     # Clé HMAC des clés de dédoublonnage : elle ne se tourne jamais sans migration des clés existantes.
     bank_dedupe_key: SecretStr | None = None
+
+    # Les clés des fournisseurs de modèles (`ia/config.py`), lues sous les mêmes noms `POPOTE_*`.
+    ai: AiSettings = Field(default_factory=AiSettings)
 
     @field_validator(
         "bank_base_url",
