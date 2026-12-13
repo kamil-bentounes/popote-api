@@ -26,6 +26,8 @@ class TypeDePush(StrEnum):
     ESSAI = "test"
     FOYER_ARRIVEE = "household_member_joined"
     RELANCE_DES_JOURNEES = "day_reminder"
+    SIGNALEMENT_REPARE = "report_fixed"
+    SIGNALEMENT_REPONDU = "report_answered"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
@@ -112,5 +114,28 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         une_par_jour=True,
         sujet_des_envois="week",
         condition="relance_des_journees",
+    ),
+    # Mises en file par le propriétaire (`owner_passe`, 0306) pour l'auteur du signalement.
+    TypeDePush.SIGNALEMENT_REPARE: DefinitionDePush(
+        type=TypeDePush.SIGNALEMENT_REPARE,
+        texte="Un bug que tu as signalé est réparé.",
+        chemin="/reglages/aide",
+        ttl_s=86400,
+        urgence="normal",
+        monde=Monde.FOYER,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="household",
+    ),
+    TypeDePush.SIGNALEMENT_REPONDU: DefinitionDePush(
+        type=TypeDePush.SIGNALEMENT_REPONDU,
+        texte="Ton signalement a une réponse.",
+        chemin="/reglages/aide",
+        ttl_s=86400,
+        urgence="normal",
+        monde=Monde.FOYER,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="household",
     ),
 }

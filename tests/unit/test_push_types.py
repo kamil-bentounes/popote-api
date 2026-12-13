@@ -197,3 +197,25 @@ def test_la_relance_des_journees_est_de_la_semaine_une_par_jour_et_abandonnee_la
 )
 def test_la_relance_des_journees_a_trois_formes(parametres: dict[str, object], attendu: str) -> None:
     assert forme_le_texte(DEFINITIONS[TypeDePush.RELANCE_DES_JOURNEES].texte, parametres) == attendu
+
+
+@pytest.mark.parametrize(
+    ("type_", "texte"),
+    [
+        ("report_fixed", "Un bug que tu as signalé est réparé."),
+        ("report_answered", "Ton signalement a une réponse."),
+    ],
+)
+def test_les_nouvelles_d_un_signalement_attendent_le_matin_sous_le_sujet_du_foyer(
+    type_: str, texte: str
+) -> None:
+    definition = DEFINITIONS[TypeDePush(type_)]
+    assert (definition.texte, definition.chemin) == (texte, "/reglages/aide")
+    # La durée de vie qu'en donne la mise en file (`owner_passe`, 0306) : un jour.
+    assert definition.ttl_s == 86400
+    assert (definition.monde, definition.sujet_des_envois) == (Monde.FOYER, "household")
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "differer",
+        False,
+        None,
+    )
