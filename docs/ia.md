@@ -122,6 +122,10 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
 - **Une photo** part en données en ligne (`inline_data`), jamais par un fichier déposé chez Google.
 - **La dictée** : en français (`audioTranscriptionConfig.language_codes` `fr-FR`), avec le vocabulaire du
   foyer en `custom_vocabulary` ; Groq et Cloudflare n'en prennent pas.
+- **La voix** (`speak`) : `response_modalities` `AUDIO`, la voix écrite dans la chaîne (`speech_config`),
+  jamais une autre ; seul `audio/L16` à 24 kHz est accepté, tout autre format est `sortie_invalide`. Arrêtée
+  par `MAX_TOKENS`, la phrase est coupée (`voix_coupee`) ; chaque morceau part dès qu'il arrive. Groq et
+  Cloudflare n'ont aucune voix : un appel lève, la configuration ne leur en donne pas.
 
 ## L'adaptateur Groq
 

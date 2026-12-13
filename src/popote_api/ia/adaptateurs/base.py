@@ -8,7 +8,7 @@ gardent leur cause (`raise … from`), jamais son texte : celui du fournisseur p
 import asyncio
 import logging
 import math
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, ClassVar, Protocol
@@ -89,6 +89,8 @@ class Call:
     timeout_seconds: float
     thinking: ThinkingLevel | None = None
     tools: tuple[Tool, ...] = ()
+    # La voix d'un maillon qui parle, écrite dans sa chaîne ; jamais celle que le fournisseur choisirait.
+    voice: str | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +146,13 @@ class Result:
 @dataclass(frozen=True)
 class TextDelta:
     text: str
+
+
+@dataclass(frozen=True)
+class AudioChunk:
+    """Un morceau du son d'une phrase : PCM 16 bits signé, petit-boutiste, 24 kHz, mono."""
+
+    pcm: bytes = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -219,6 +228,13 @@ class InvalidOutputError(ModelError):
         self.feedback = feedback
 
 
+class SpeechCutError(ModelError):
+    """Le son s'est arrêté au milieu d'une phrase : repris ailleurs, son début s'entendrait deux fois."""
+
+    code = "voix_coupee"
+    message = "La voix s'est arrêtée au milieu d'une phrase."
+
+
 class InputTooLongError(ModelError):
     code = "entree_trop_longue"
     message = "L'entrée dépasse le plafond de la tâche."
@@ -252,6 +268,10 @@ class ModelClient(Protocol):
     async def structure[T: BaseModel](self, call: Call, schema: type[T]) -> Structured[T]: ...
 
     async def transcribe(self, call: TranscriptionCall) -> Result: ...
+
+    def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        """Le son du texte de `call`, morceau par morceau, puis un seul `Result`, en dernier."""
+        ...
 
 
 NO_USAGE = Usage()
@@ -320,6 +340,14 @@ class SimulatedModel:
 
     async def transcribe(self, call: TranscriptionCall) -> Result:
         return await self._play(call)
+
+    async def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        """Le texte de la réponse écrite tient lieu de son."""
+        result = await self._play(call)
+        pcm = result.text.encode()
+        for start in range(0, len(pcm), _CHUNK):
+            yield AudioChunk(pcm[start : start + _CHUNK])
+        yield Result(call.link, (), result.usage, remaining=result.remaining)
 
 
 def log_call(

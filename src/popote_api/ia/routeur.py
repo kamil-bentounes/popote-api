@@ -13,6 +13,7 @@ import hashlib
 import itertools
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -26,6 +27,7 @@ from popote_api.ia import alertes, cache, maillons, quota, reglage, trace
 from popote_api.ia.adaptateurs.base import (
     NO_USAGE,
     AccessDeniedError,
+    AudioChunk,
     Call,
     DailyQuotaError,
     Image,
@@ -39,6 +41,7 @@ from popote_api.ia.adaptateurs.base import (
     RefusalError,
     Result,
     Role,
+    SpeechCutError,
     Structured,
     Text,
     TextDelta,
@@ -376,6 +379,40 @@ class Router:
 
         return await _Routing(self, request, invoke).run()
 
+    async def speak(
+        self, request: Request, text: str, on_audio: Callable[[AudioChunk], None]
+    ) -> Outcome[Result]:
+        """`text` dit par la voix du maillon, chaque morceau de son passé à `on_audio` dès qu'il arrive. Un
+        son commencé ne se reprend sur aucun autre maillon : une panne après le premier morceau lève
+        `SpeechCutError`, et la personne n'entend jamais deux fois le début d'une phrase."""
+        heard = False
+
+        async def invoke(client: ModelClient, call: Call) -> tuple[Result, Result]:
+            nonlocal heard
+            result = None
+            try:
+                async with aclosing(client.speak(call)) as events:
+                    async for event in events:
+                        if isinstance(event, AudioChunk):
+                            heard = True
+                            on_audio(event)
+                        else:
+                            result = event
+            except ModelError as error:
+                if heard:
+                    raise SpeechCutError() from error
+                raise
+            if result is None or not heard:
+                # Un flux coupé avant son résultat, ou une réponse sans son : une coupure.
+                raise SpeechCutError() if heard else TransientError()
+            return result, result
+
+        def timed_out() -> ModelError:
+            return SpeechCutError() if heard else TransientError()
+
+        spoken = replace(request, messages=(Message(Role.USER, (Text(text),)),))
+        return await _Routing(self, spoken, invoke, timed_out).run()
+
     async def _record_cached(
         self, request: Request, task_name: str, kept: CachedReading, started: float
     ) -> None:
@@ -460,11 +497,14 @@ class _Routing[R]:
         router: Router,
         request: Request,
         invoke: Callable[[ModelClient, Call], Awaitable[tuple[R, Result]]],
+        timed_out: Callable[[], ModelError] = TransientError,
     ) -> None:
         self.router = router
         self.config = router.config
         self.request = request
         self.invoke = invoke
+        # L'erreur d'un appel qui dépasse son délai : une coupure, sauf si ce qu'il a déjà rendu l'interdit.
+        self.timed_out = timed_out
         self.task_name = request.task or self.config.nodes[request.node]
         self.task: Task = self.config.tasks[self.task_name]
         self.started = time.monotonic()
@@ -502,6 +542,7 @@ class _Routing[R]:
             timeout_seconds=self.task.timeout_seconds,
             thinking=candidate.thinking,
             tools=candidate.tools,
+            voice=candidate.entry.voice,
         )
 
     def _input_tokens(self, tools: tuple[Tool, ...]) -> int:
@@ -805,6 +846,8 @@ class _Routing[R]:
                     and not retried
                     and self.attempts < MAX_ATTEMPTS
                     and self._fits()
+                    # Une voix lirait la correction à voix haute.
+                    and Capability.VOICE not in self.task.required_capabilities
                 ):
                     # Ce qui n'allait pas, sans les valeurs : une reprise, sur le même maillon.
                     correction = Text(f"Ta réponse n'était pas valide : {error.feedback}.")
@@ -835,7 +878,7 @@ class _Routing[R]:
             async with asyncio.timeout(call.timeout_seconds):
                 return await self.invoke(client, call)
         except TimeoutError as error:
-            raise TransientError() from error
+            raise self.timed_out() from error
 
     async def _settle_success(
         self, candidate: _Candidate, reservations: tuple[UUID | None, UUID | None], result: Result
@@ -888,7 +931,7 @@ class _Routing[R]:
                 else _nothing()
             )
             await self.store.settle_link(candidate.link, link_reservation, actual)
-        billed = isinstance(error, TransientError | InvalidOutputError | RefusalError)
+        billed = isinstance(error, TransientError | InvalidOutputError | RefusalError | SpeechCutError)
         cost = candidate.worst_case_microusd if billed else 0
         if spend_reservation is not None:
             await self.store.settle_spend(spend_reservation, cost)

@@ -16,6 +16,7 @@ from pydantic import BaseModel, SecretStr
 
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
+    AudioChunk,
     Call,
     DailyQuotaError,
     Image,
@@ -28,6 +29,7 @@ from popote_api.ia.adaptateurs.base import (
     RequestError,
     Result,
     Role,
+    SpeechCutError,
     Text,
     TextDelta,
     Tool,
@@ -483,11 +485,11 @@ class FluxLent(httpx.AsyncByteStream):
 
     def __init__(self) -> None:
         self.ferme = False
+        self.morceaux = [candidat({"text": texte}, fin=None) for texte in ("Des ", "pâtes.")]
 
     async def __aiter__(self) -> AsyncIterator[bytes]:
-        for texte in ("Des ", "pâtes."):
-            morceau = {"candidates": [candidat({"text": texte}, fin=None)]}
-            yield f"data: {json.dumps(morceau)}\r\n\r\n".encode()
+        for candidate in self.morceaux:
+            yield f"data: {json.dumps({'candidates': [candidate]})}\r\n\r\n".encode()
             await asyncio.sleep(1)
 
     async def aclose(self) -> None:
@@ -608,3 +610,132 @@ async def test_une_dictee_sans_vocabulaire_n_en_envoie_aucun() -> None:
     )
 
     assert transport.body["generationConfig"]["audioTranscriptionConfig"] == {"language_codes": ["fr-FR"]}
+
+
+class FluxRefuse(httpx.AsyncByteStream):
+    """Un refus, puis un flux qui ne finit pas : seule la fermeture par l'adaptateur l'arrête."""
+
+    def __init__(self) -> None:
+        self.ferme = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield f"data: {json.dumps({'candidates': [candidat(fin='SAFETY')]})}\r\n\r\n".encode()
+        await asyncio.sleep(3_600)
+
+    async def aclose(self) -> None:
+        self.ferme = True
+
+
+async def test_un_refus_en_plein_flux_ferme_sa_reponse_sans_attendre() -> None:
+    flux_refuse = FluxRefuse()
+    transport = Transport(
+        httpx.Response(200, stream=flux_refuse, headers={"content-type": "text/event-stream"})
+    )
+
+    with pytest.raises(RefusalError):
+        await tout(client(transport), appel())
+
+    assert flux_refuse.ferme
+
+
+# --- la voix ----------------------------------------------------------------------------------------------
+
+VOIX = "gemini_payant/gemini-3.8-flash-lite-tts"
+PCM = "audio/L16;codec=pcm;rate=24000"
+
+
+def son(octets: bytes, mime_type: str = PCM) -> dict[str, Any]:
+    return {"inlineData": {"mimeType": mime_type, "data": base64.b64encode(octets).decode()}}
+
+
+def phrase(texte: str = "Ce soir, des pâtes.", voix: str | None = "Sulafat") -> Call:
+    return Call(
+        link=VOIX,
+        system="",
+        messages=(Message(Role.USER, (Text(texte),)),),
+        max_output_tokens=1500,
+        timeout_seconds=5,
+        voice=voix,
+    )
+
+
+async def parle(client: GeminiClient, call: Call) -> list[AudioChunk | Result]:
+    return [evenement async for evenement in client.speak(call)]
+
+
+async def test_la_voix_demande_du_son_a_la_voix_ecrite_et_rend_chaque_morceau() -> None:
+    transport = Transport(
+        flux(
+            {"candidates": [candidat(son(b"\x01\x02"), fin=None)]},
+            {"candidates": [candidat(son(b"\x03\x04"))], "usageMetadata": {"candidatesTokenCount": 25}},
+        )
+    )
+
+    evenements = await parle(client(transport), phrase())
+
+    assert evenements[:2] == [AudioChunk(b"\x01\x02"), AudioChunk(b"\x03\x04")]
+    resultat = evenements[-1]
+    assert isinstance(resultat, Result)
+    assert (resultat.link, resultat.blocks, resultat.usage.output_tokens) == (VOIX, (), 25)
+    requete = transport.requests[0]
+    assert requete.url.path == "/v1beta/models/gemini-3.8-flash-lite-tts:streamGenerateContent"
+    corps = transport.body
+    assert corps["contents"] == [{"role": "user", "parts": [{"text": "Ce soir, des pâtes."}]}]
+    assert "systemInstruction" not in corps
+    generation = corps["generationConfig"]
+    assert generation["responseModalities"] == ["AUDIO"]
+    assert generation["speechConfig"] == {
+        "voice_config": {"prebuilt_voice_config": {"voice_name": "Sulafat"}}
+    }
+    assert generation["maxOutputTokens"] == 1500
+
+
+async def test_le_premier_morceau_de_son_arrive_avant_la_fin_de_la_synthese() -> None:
+    flux_lent = FluxLent()
+    flux_lent.morceaux = [candidat(son(b"\x01\x02"), fin=None), candidat(son(b"\x03\x04"))]
+    evenements = client(lent(flux_lent)).speak(phrase())
+
+    async with asyncio.timeout(0.5):
+        assert await anext(evenements) == AudioChunk(b"\x01\x02")
+    await evenements.aclose()  # type: ignore[attr-defined]
+
+    assert flux_lent.ferme
+
+
+@pytest.mark.parametrize("mime_type", ["audio/mpeg", "audio/L16;codec=pcm;rate=16000", "audio/L16"])
+async def test_un_son_qui_n_est_pas_du_pcm_a_24_khz_ne_part_pas(mime_type: str) -> None:
+    transport = Transport(flux({"candidates": [candidat(son(b"\x01\x02", mime_type))]}))
+
+    with pytest.raises(InvalidOutputError):
+        await parle(client(transport), phrase())
+
+
+async def test_le_type_du_son_se_lit_sans_egard_a_la_casse_ni_a_l_ordre_des_parametres() -> None:
+    transport = Transport(
+        flux({"candidates": [candidat(son(b"\x01\x02", "audio/l16; rate=24000; codec=pcm"))]})
+    )
+
+    assert (await parle(client(transport), phrase()))[0] == AudioChunk(b"\x01\x02")
+
+
+async def test_un_son_coupe_par_le_plafond_de_sortie_est_une_voix_coupee() -> None:
+    transport = Transport(flux({"candidates": [candidat(son(b"\x01\x02"), fin="MAX_TOKENS")]}))
+    evenements: list[AudioChunk | Result] = []
+
+    with pytest.raises(SpeechCutError):
+        async for evenement in client(transport).speak(phrase()):
+            evenements.append(evenement)
+
+    assert evenements == [AudioChunk(b"\x01\x02")]
+
+
+async def test_une_voix_refusee_est_un_refus() -> None:
+    transport = Transport(flux({"candidates": [candidat(fin="SAFETY")]}))
+
+    with pytest.raises(RefusalError):
+        await parle(client(transport), phrase())
+
+
+async def test_une_voix_sans_voix_ecrite_est_une_erreur_de_programmation() -> None:
+    with pytest.raises(ValueError, match="sans voix"):
+        await parle(client(Transport()), phrase(voix=None))
