@@ -229,15 +229,20 @@ describe('les droits', () => {
   })
 
   it('aucune fonction `private.ia_*` n’est exécutable par `anon`, `authenticated`, `service_role` ni `public`', async () => {
+    // Sauf les gardes des lectures de la personne (0320, 0321) : `security invoker`, elles ne lisent aucune table et
+    // les `public.ia_lit_*` de `authenticated` les appellent.
+    const gardes = ['private.ia_jour_lisible(date)', 'private.ia_lieu_lisible(text)', 'private.ia_nom_du_repas(text)',
+      'private.ia_recherche_lisible(text)']
     const { rows } = await admin.query(
-      `select p.oid::regprocedure::text as fonction, r.role
+      `select p.oid::regprocedure::text as fonction, r.role, p.prosecdef as definer
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
          cross join (values ('anon'), ('authenticated'), ('service_role')) as r (role)
         where n.nspname = 'private' and p.proname like 'ia\\_%'
           and (has_function_privilege(r.role, p.oid, 'execute')
                or exists (select from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-                           where a.grantee = 0))`)
-    expect(rows).toEqual([])
+                           where a.grantee = 0))
+        order by 1, 2`)
+    expect(rows).toEqual(gardes.map(fonction => ({ fonction, role: 'authenticated', definer: false })))
   })
 
   it('`checkpoint_migrations` porte les versions 0 à 9 de LangGraph', async () => {

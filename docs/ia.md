@@ -226,7 +226,10 @@ saute sans appel un maillon qui ne tient plus, au lieu de provoquer un `429`.
   (`ia_config_miroir`, `ia_chaine_maillon`, `ia_maillon_limite`), remplacés d'un coup. La même empreinte rend
   `deja`. Le dernier processus qui démarre publie, même une version plus ancienne : un retour arrière remet la
   configuration de l'image remise en service. Les plafonds viennent du miroir, jamais de l'appelant : ce sont les `maximum` du YAML, déjà pris à 60 %
-  de la mesure là où l'ancienne appli partage la clé.
+  de la mesure là où l'ancienne appli partage la clé. Chaque maillon d'une chaîne porte aussi ce que la limite du
+  foyer juge sans le YAML (0322, `maillons.chain_rows`) : `selectionnable`, `reduit` (sous son niveau, ou une
+  variante privée d'une capacité de la tâche), `pire_cas_unites` (requêtes, jetons, secondes, neurones d'un appel),
+  `lignes_requises` et `lignes_sante` (les lignes datées qui ouvrent son palier et sa classe, puis D5).
 - **Les fenêtres sont fixes**, à l'heure du fournisseur : minute et heure en UTC ; le jour de Gemini (gratuit et
   payant) de minuit à minuit du Pacifique (23 ou 25 h aux changements d'heure), celui de Groq et de Cloudflare
   de 00:00 UTC. Le pool de neurones de Cloudflare est compté sous le nom du palier, commun à ses maillons.

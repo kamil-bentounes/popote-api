@@ -702,6 +702,12 @@ l'effacement de l'assistant. `private.ia_purge()` (cron `ia-purge`, 03:41 UTC) p
 de contrôle orphelins, les blocs à 7 jours, le message des tours à 2 jours et le journal. Toutes ces fonctions,
 à personne. Le détail : [ia.md](ia.md#leffacement-et-la-purge).
 
+## Le jugement des maillons de l'assistant (migration 0322, plan 0.5 IA I4b)
+
+`ia_chaine_maillon` gagne `selectionnable`, `reduit`, `pire_cas_unites`, `lignes_requises` et `lignes_sante`
+(nullables : la publication d'avant reste acceptée, sans jugement), publiés par `private.ia_publie_les_chaines`.
+Le détail : [ia.md](ia.md#les-compteurs-de-maillon).
+
 ## La saisie d'un repas (migration 0230, parcours « Aujourd'hui » A3)
 
 | Objet | Ce qu'il porte |

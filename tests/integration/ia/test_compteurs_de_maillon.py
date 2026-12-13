@@ -15,7 +15,16 @@ from _fabrique import Fabrique
 from psycopg import sql
 
 from popote_api.ia import maillons
-from popote_api.ia.llm_config import LimitUnit, LimitWindow, LlmConfig, load_llm_config
+from popote_api.ia.config import ProviderTier
+from popote_api.ia.llm_config import (
+    ChainEntry,
+    DataClass,
+    LimitUnit,
+    LimitWindow,
+    LlmConfig,
+    load_llm_config,
+    tier_of,
+)
 from popote_api.ia.maillons import (
     Granted,
     LinkState,
@@ -24,7 +33,7 @@ from popote_api.ia.maillons import (
     RefusalCause,
     Refused,
 )
-from popote_api.ia.prix import worst_case_microusd
+from popote_api.ia.prix import worst_case_microusd, worst_case_units
 from popote_api.infra.db import Base
 
 pytestmark = pytest.mark.integration
@@ -76,6 +85,18 @@ def link(fabrique: Fabrique) -> Iterator[str]:
 
 def expected_chains(config: LlmConfig) -> list[tuple[Any, ...]]:
     """Écrit d'après le YAML, sans passer par `maillons.py` : c'est ce que le miroir doit dire."""
+
+    def lines(task: str, entry: ChainEntry) -> tuple[list[str], list[str] | None]:
+        provider = config.providers[ProviderTier(tier_of(entry.link))]
+        data_class = config.tasks[task].data_class
+        required = [] if provider.active or provider.activated_by is None else [str(provider.activated_by)]
+        if data_class not in provider.data_classes:
+            required.append(str(provider.dated_classes[data_class]))
+        if DataClass.D5 in provider.data_classes:
+            return required, []
+        health = provider.dated_classes.get(DataClass.D5)
+        return required, None if health is None else [str(health)]
+
     return sorted(
         (
             task,
@@ -84,6 +105,10 @@ def expected_chains(config: LlmConfig) -> list[tuple[Any, ...]]:
             None if entry.admission is None else str(entry.admission.level),
             entry.variant,
             worst_case_microusd(config, task, entry),
+            entry in config.selectable_chain(task),
+            config.is_reduced(task, entry),
+            {str(unit): quantity for unit, quantity in worst_case_units(config, task, entry).items()},
+            *lines(task, entry),
         )
         for task, chain in config.chains.items()
         for rank, entry in enumerate(chain, start=1)
@@ -111,8 +136,8 @@ async def test_le_miroir_publie_egale_les_chaines_et_les_limites_du_yaml(
     ]
     assert select(
         mirror,
-        "select tache, rang, maillon, niveau, variante, pire_cas_microusd from public.ia_chaine_maillon"
-        " order by tache, rang",
+        "select tache, rang, maillon, niveau, variante, pire_cas_microusd, selectionnable, reduit,"
+        " pire_cas_unites, lignes_requises, lignes_sante from public.ia_chaine_maillon order by tache, rang",
     ) == expected_chains(config)
     assert select(
         mirror,
