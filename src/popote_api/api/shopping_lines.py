@@ -1,7 +1,8 @@
 """Les gestes sur une ligne de la liste de courses (spec Cuisiner § 9.2, § 9.3).
 
 `PUT /api/v1/shopping-lines/{line_key}/taken` coche : la base pose la quantité prise, range l'article et dit
-les sessions devenues prêtes (`public.cuisiner_coche`, 0374). `DELETE` décoche : la base sort l'article du
+les sessions devenues prêtes (`public.cuisiner_coche`, 0374) ; elle complète une ligne prise en partie et
+coche d'une prise vide une ligne sans quantité (0381). `DELETE` décoche : la base sort l'article du
 placard, sans jamais en retirer plus qu'il n'en reste (`public.cuisiner_decoche`, 0375). `PUT …/aisle` range
 la ligne dans un autre rayon (`public.cuisiner_change_le_rayon`, 0376). Un geste pose un état, il n'a pas de
 clé d'idempotence : le rejouer rend `already_done`. La réponse porte la liste, que l'écran affiche sans la
@@ -97,7 +98,9 @@ LineKey = Annotated[str, Path(pattern=LINE_KEY_PATTERN, description="La `line_ke
     summary="Cocher une ligne de la liste",
     description=(
         "La quantité prise est celle que la personne avait sous les yeux ; l'article entre au placard au "
-        "lieu que dit son rayon (l'entretien et l'hygiène n'y entrent pas). "
+        "lieu que dit son rayon (l'entretien et l'hygiène n'y entrent pas). Une ligne sans quantité se "
+        "coche d'une prise vide, rien n'entre au placard ; une ligne `partly` se complète de son reste, à "
+        "sa version : la prise devient la somme. "
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
         "Recocher de la même quantité rend `200` `already_done` quelle que soit la version ; une autre "
         "quantité, une version périmée ou une ligne qui n'est plus sur la liste : `409 ligne_changee` "

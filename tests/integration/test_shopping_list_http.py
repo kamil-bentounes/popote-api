@@ -213,6 +213,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "at_home": [{"amount": 2.0, "unit": "piece"}],
                         "at_home_unknown": False,
                         "checked_by": str(lea.person),
+                        "added_by": None,
                         "needs": [{"session_id": str(session), "amount": 2.0, "unit": "piece"}],
                         "for": for_risotto,
                         "recurring": False,
@@ -232,6 +233,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
                         "at_home": [],
                         "at_home_unknown": False,
                         "checked_by": None,
+                        "added_by": None,
                         "needs": [{"session_id": str(session), "amount": 300.0, "unit": "g"}],
                         "for": for_risotto,
                         "recurring": False,
@@ -244,6 +246,7 @@ async def test_the_household_reads_its_list_with_its_estimate(
         "counts": {"done": 1, "total": 2},
         "estimate_cents": 72,
         "checked_by": {str(lea.person): {"name": _name(fabrique, lea.person)}},
+        "added_by": {},
     }
 
 
@@ -283,6 +286,7 @@ async def test_another_household_reads_none_of_it(
         "counts": {"done": 0, "total": 0},
         "estimate_cents": None,
         "checked_by": {},
+        "added_by": {},
         "last_aisle_of_other": None,
     }
 
@@ -381,6 +385,73 @@ async def test_a_line_that_changed_answers_409_with_the_list(
     assert (line["checked_by"], line["version"]) == (str(lea.person), 1)
 
 
+async def test_lea_completes_the_rice_the_menu_asked_more_of_after_she_took_it(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    lea = _member(fabrique, sam.household)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+    url = _taken_url(f"food:{rice}")
+    await application.put(url, json=RICE_300, headers=lea.headers | WRITE | {"If-Match": '"v0"'})
+    shop.menu(sam.household, "Riz cantonais", {rice: (200, "g")})
+    _, partly = _lines((await application.get(URL, headers=sam.headers)).json())[f"food:{rice}"]
+    assert (partly["state"], partly["to_buy"], partly["version"]) == (
+        "partly",
+        [{"amount": 200.0, "unit": "g"}],
+        1,
+    )
+
+    response = await application.put(
+        url, json={"taken": partly["to_buy"]}, headers=sam.headers | WRITE | {"If-Match": '"v1"'}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.headers["ETag"] == '"v2"'
+    assert response.json()["outcome"] == "checked"
+    _, line = _lines(response.json()["shopping_list"])[f"food:{rice}"]
+    assert (line["state"], line["taken"], line["checked_by"]) == (
+        "checked",
+        [{"amount": 500.0, "unit": "g"}],
+        str(sam.person),
+    )
+
+
+async def test_sam_checks_the_sopalin_he_added_without_saying_how_much(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    await application.post(
+        ADD_URL, json={"id": str(uuid4()), "name": "sopalin"}, headers=sam.headers | _once()
+    )
+
+    response = await application.put(
+        _taken_url("label:essuie-tout"),
+        json={"taken": []},
+        headers=sam.headers | WRITE | {"If-Match": '"v1"'},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["outcome"] == "checked"
+    _, line = _lines(response.json()["shopping_list"])["label:essuie-tout"]
+    assert (line["state"], line["taken"]) == ("checked", [])
+
+
+async def test_taking_nothing_of_a_line_that_says_how_much_answers_409_with_the_list(
+    application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
+) -> None:
+    sam = _member(fabrique)
+    rice = shop.food("Riz", None)
+    shop.menu(sam.household, "Riz blanc", {rice: (300, "g")})
+
+    response = await application.put(
+        _taken_url(f"food:{rice}"), json={"taken": []}, headers=sam.headers | WRITE | {"If-Match": '"v0"'}
+    )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "ligne_changee"
+
+
 async def test_another_household_cannot_check_the_line(
     application: httpx.AsyncClient, fabrique: Fabrique, shop: Shop
 ) -> None:
@@ -424,7 +495,6 @@ async def test_a_gesture_needs_the_version_read(
         [{"amount": 300, "unit": "g", "note": "bio"}],
         [{"amount": 300, "unit": "g"}, {"amount": 1, "unit": "g"}],
         [{"amount": 1, "unit": "g"}, {"amount": 1, "unit": "cl"}, {"amount": 1, "unit": "piece"}],
-        [],
     ],
 )
 async def test_a_taken_quantity_out_of_bounds_is_422(
@@ -563,14 +633,17 @@ async def test_sam_adds_sopalin_and_lea_sees_it_under_cleaning(
     assert response.status_code == 201, response.text
     assert response.headers["ETag"] == '"v1"'
     assert response.json() == {"outcome": "added", "line_key": "label:essuie-tout", "version": 1}
-    aisle, line = _lines((await application.get(URL, headers=lea.headers)).json())["label:essuie-tout"]
-    assert (aisle, line["name"], line["state"], line["to_buy"], line["for"]) == (
+    seen_by_lea = (await application.get(URL, headers=lea.headers)).json()
+    aisle, line = _lines(seen_by_lea)["label:essuie-tout"]
+    assert (aisle, line["name"], line["state"], line["to_buy"], line["for"], line["added_by"]) == (
         "cleaning",
         "Essuie-tout",
         "to_buy",
         [],
         {"recipes": [], "manual": True},
+        str(sam.person),
     )
+    assert seen_by_lea["added_by"] == {str(sam.person): {"name": _name(fabrique, sam.person)}}
 
 
 async def test_an_added_item_keeps_its_quantity_and_its_words(
