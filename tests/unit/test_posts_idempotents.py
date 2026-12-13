@@ -40,6 +40,8 @@ LISTE_BLANCHE: dict[str, str] = {
     " même réponse, que le plafond du jour du foyer borne",
     "/api/v1/budget/bank-readings": "« Actualiser » : l'`id` du client rejoue sa lecture ; garder la réponse"
     " tiendrait la transaction de la session pendant l'appel à la banque",
+    "/api/v1/recipe-readings": "lire une recette : l'`id` du brouillon tiré par le client rejoue sa lecture ;"
+    " garder la réponse tiendrait la transaction de la session pendant l'appel au modèle",
     "/api/v1/assistant/etiquettes": "lecture d'une étiquette : elle n'écrit rien, et les mêmes photos"
     " relues sortent du cache sans modèle ; garder la réponse tiendrait la session pendant l'appel",
     "/api/v1/stock-recaps": "« Ranger » en une phrase : un récapitulatif sans écriture ; garder la réponse"

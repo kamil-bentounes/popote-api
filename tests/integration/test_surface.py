@@ -918,6 +918,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_finit_les_cuissons(timestamp with time zone)": set(),
     "public.cuisiner_ouvre_un_brouillon(uuid, text)": {"authenticated"},
     "public.cuisiner_ecrit_un_brouillon(uuid, integer, text, jsonb)": {"authenticated"},
+    "public.cuisiner_allergies_du_foyer()": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
     "private.cuisiner_purge_la_cuisine()": set(),
     "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
