@@ -110,6 +110,8 @@ class FauxEnableBanking:
         types_de_solde: tuple[str, ...] = ("CLBD", "ITAV"),
         avec_un_compte_bloque: bool = False,
         avec_un_second_perso: bool = False,
+        operations_generees: int = OPERATIONS_PAR_COMPTE,
+        validite_max_s: int = VALIDITE_MAX_S,
     ) -> None:
         self._cle_publique = cle_publique
         self._application_id = application_id
@@ -118,6 +120,8 @@ class FauxEnableBanking:
         self.types_de_solde = types_de_solde
         self.avec_un_compte_bloque = avec_un_compte_bloque
         self.avec_un_second_perso = avec_un_second_perso
+        self.operations_generees = operations_generees
+        self.validite_max_s = validite_max_s
         self.etat = _Etat()
         self._ajoutees: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self.app = Starlette(
@@ -256,7 +260,7 @@ class FauxEnableBanking:
                                 "hidden_method": False,
                             }
                         ],
-                        "maximum_consent_validity": VALIDITE_MAX_S,
+                        "maximum_consent_validity": self.validite_max_s,
                         "beta": False,
                         "required_psu_headers": list(EN_TETES_REQUIS),
                         **({"group": groupe} if groupe else {}),
@@ -291,7 +295,7 @@ class FauxEnableBanking:
             return self._erreur(422, "WRONG_ASPSP_PROVIDED")
         if not redirection.startswith(self._redirections):
             return self._erreur(422, "REDIRECT_URI_NOT_ALLOWED")
-        plafond = self._maintenant() + timedelta(seconds=VALIDITE_MAX_S)
+        plafond = self._maintenant() + timedelta(seconds=self.validite_max_s)
         identifiant = str(uuid.uuid4())
         self.etat.autorisations[identifiant] = _Autorisation(
             authorization_id=identifiant,
@@ -505,7 +509,7 @@ class FauxEnableBanking:
             decalage = lien[2]
         if refus := self._presence(requete, str(compte.uid)):
             return refus
-        generees = [self._operation(compte, rang, aujourd_hui) for rang in range(OPERATIONS_PAR_COMPTE)]
+        generees = [self._operation(compte, rang, aujourd_hui) for rang in range(self.operations_generees)]
         toutes = sorted(
             (
                 o

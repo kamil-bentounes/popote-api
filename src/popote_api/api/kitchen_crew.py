@@ -1,0 +1,128 @@
+"""Qui cuisine, et avec quoi, pendant la cuisine (spec § 11.4) : les départs, les arrivées et les pannes.
+
+`POST …/cooks/{cook_id}/departures` et `…/arrivals` sortent un cuisinier de la cuisine ou l'y remettent, dans
+`public.cuisiner_change_de_presence` ; `POST …/appliance-outages` éteint un appareil, dans
+`public.cuisiner_signale_une_panne`. Ni étape ni minuteur ne changent : les entrées du plan changent, et le
+recalcul les relit. Un geste déjà fait rend `already_done` : le renvoi d'une réponse perdue se rejoue.
+"""
+
+from typing import Annotated, Any, Final, LiteralString
+from uuid import UUID
+
+from fastapi import APIRouter, Path
+
+from popote_api.api.plans import NOT_FOUND
+from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
+from popote_api.infra.db import Curseur
+from popote_api.schemas.kitchen import ApplianceDown, ApplianceOutage, CookPresence
+from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.session import PersonneDuFoyer
+
+router = APIRouter(prefix="/cooking-sessions", tags=["cuisiner"], route_class=RouteIdempotente)
+
+PRESENCE: Final[LiteralString] = "select public.cuisiner_change_de_presence(%s, %s, %s) as result"
+OUTAGE: Final[LiteralString] = "select public.cuisiner_signale_une_panne(%s, %s) as result"
+
+OUT_OF_THE_COOKING: Final = "Les cuisiniers et les appareils changent pendant la cuisson ou la pause."
+
+SessionId = Annotated[UUID, Path(alias="id")]
+
+
+@router.post(
+    "/{id}/cooks/{cook_id}/departures",
+    operation_id="post_cook_departure",
+    summary="« Je m'en vais »",
+    description=(
+        "Sort un cuisinier de la cuisine : le plan ne compte plus avec lui. Tout membre du foyer peut le "
+        "dire pour tout cuisinier de la session. Le dernier qui part met la session en pause (`state: "
+        "paused`). Un cuisinier déjà parti rend `outcome: already_done`. `404 cuisinier_introuvable` pour "
+        "un cuisinier d'une autre session ; `409 session_etat_incompatible` (avec `state`) hors de la "
+        "cuisson et de la pause ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=CookPresence,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cook_departure(member: PersonneDuFoyer, session_id: SessionId, cook_id: UUID) -> CookPresence:
+    return await _change_presence(member.personne.curseur, session_id, cook_id, present=False)
+
+
+@router.post(
+    "/{id}/cooks/{cook_id}/arrivals",
+    operation_id="post_cook_arrival",
+    summary="Un cuisinier arrive",
+    description=(
+        "Remet en cuisine un cuisinier de la session, parti plus tôt ou décoché au départ : le plan compte "
+        "de nouveau avec lui. L'arrivée ne reprend pas une pause. Un cuisinier déjà là rend `outcome: "
+        "already_done`. `409 cuisinier_hors_du_foyer` pour un compte qui a quitté le foyer ou été supprimé ; "
+        "`404 cuisinier_introuvable` pour un cuisinier d'une autre session ; `409 session_etat_incompatible` "
+        "(avec `state`) hors de la cuisson et de la pause ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=CookPresence,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_cook_arrival(member: PersonneDuFoyer, session_id: SessionId, cook_id: UUID) -> CookPresence:
+    return await _change_presence(member.personne.curseur, session_id, cook_id, present=True)
+
+
+@router.post(
+    "/{id}/appliance-outages",
+    operation_id="post_appliance_outage",
+    summary="« Le four est pris »",
+    description=(
+        "Rend indisponible un appareil de la session : le plan ne l'utilise plus. Un appareil déjà "
+        "indisponible rend `outcome: already_done`. `404 appareil_introuvable` pour un appareil que la "
+        "session n'a pas ; `409 session_etat_incompatible` (avec `state`) hors de la cuisson et de la "
+        "pause ; `404 session_introuvable` hors du foyer."
+    ),
+    response_model=ApplianceDown,
+    responses=reponses_erreur(403, 404, 409, 422),
+)
+async def post_appliance_outage(
+    member: PersonneDuFoyer, session_id: SessionId, outage: ApplianceOutage
+) -> ApplianceDown:
+    result = await _call(member.personne.curseur, OUTAGE, (session_id, outage.appliance))
+    match result["status"]:
+        case "ok":
+            return ApplianceDown(appliance=result["appliance"], outcome=result["outcome"])
+        case "appareil_introuvable":
+            raise Probleme(404, "appareil_introuvable", "Cette session n'a pas cet appareil.")
+        case status:
+            raise _refused(status, result)
+
+
+async def _change_presence(
+    cursor: Curseur, session_id: UUID, cook_id: UUID, *, present: bool
+) -> CookPresence:
+    result = await _call(cursor, PRESENCE, (session_id, cook_id, present))
+    match result["status"]:
+        case "ok":
+            return CookPresence.model_validate(result)
+        case "cuisinier_hors_du_foyer":
+            raise Probleme(409, "cuisinier_hors_du_foyer", "Ce cuisinier n'est plus membre du foyer.")
+        case status:
+            raise _refused(status, result)
+
+
+async def _call(cursor: Curseur, sql: LiteralString, parameters: tuple[Any, ...]) -> dict[str, Any]:
+    await cursor.execute(sql, parameters)
+    row = await cursor.fetchone()
+    assert row is not None  # noqa: S101  # un `select` de fonction rend toujours une ligne
+    result: dict[str, Any] = row["result"]
+    return result
+
+
+def _refused(status: str, result: dict[str, Any]) -> Exception:
+    match status:
+        case "session_introuvable":
+            return NOT_FOUND
+        case "cuisinier_introuvable":
+            return Probleme(404, "cuisinier_introuvable", "Ce cuisinier n'est pas de cette session.")
+        case "session_etat_incompatible":
+            return Probleme(
+                409, "session_etat_incompatible", OUT_OF_THE_COOKING, extensions={"state": result["state"]}
+            )
+        case "aucun_foyer":
+            # La personne a quitté le foyer depuis le contrôle de sa session.
+            return Probleme(403, CODE_AUCUN_FOYER, AUCUN_FOYER)
+        case _:
+            return RuntimeError(f"Statut inattendu de la base : {status}.")

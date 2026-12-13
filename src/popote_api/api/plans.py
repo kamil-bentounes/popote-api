@@ -110,7 +110,7 @@ INPUTS: Final[LiteralString] = "select public.cuisiner_entrees_de_la_session(%s)
 START: Final[LiteralString] = "select public.cuisiner_lance_la_session(%s, %s, %s) as result"
 # `locked_until` n'est posé que pendant le calcul : un bail échu est celui d'un calcul mort ou endormi.
 JOB: Final[LiteralString] = """
-select j.id, j.state, j.error_code, p.version as plan_version,
+select j.id, j.state, j.error_code, p.version as plan_version, j.preview_minutes as minutes_two,
        (j.state = 'queued' or j.locked_until <= now()) is true as to_start
   from public.cook_job j
   left join public.cook_plan p on p.id = j.result_plan_id
@@ -352,9 +352,10 @@ async def request_cooking_plan(
     operation_id="get_cooking_plan_job",
     summary="Suivre le calcul du plan",
     description=(
-        "L'état du calcul, à relire chaque seconde ou deux jusqu'à `done` (avec `plan_version`), `failed` "
-        "(avec `error_code`) ou `superseded` (les entrées ont changé : redemander le plan). La lecture "
-        "relance un calcul resté en file ou interrompu."
+        "L'état du calcul, à relire chaque seconde ou deux jusqu'à `done` (avec `plan_version`, ou "
+        "`minutes_two` pour le temps d'un menu proposé), `failed` (avec `error_code`) ou `superseded` (les "
+        "entrées ont changé : redemander le plan, ou le menu). La lecture relance un calcul resté en file "
+        "ou interrompu."
     ),
     response_model=PlanJob,
     responses=reponses_erreur(403, 404, 422),
