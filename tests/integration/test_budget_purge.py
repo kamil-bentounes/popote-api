@@ -5,9 +5,11 @@ La purge vise toute la base : chaque passe joue dans une transaction annulée (l
 """
 
 import re
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -26,6 +28,10 @@ from _budget_point import (
 )
 from _connexions import DSN_ADMIN
 from _course import course
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
+
+import efface_la_preuve_banque as script
 
 pytestmark = pytest.mark.integration
 
@@ -481,6 +487,101 @@ class TestLEffacementDuFoyerDEssai:
     def test_un_foyer_inconnu_est_introuvable(self, duo: Foyers) -> None:
         with transaction_annulee(duo) as curseur:
             assert curseur.execute(self.EFFACE, (uuid4(),)).fetchone() == ({"status": "introuvable"},)
+
+
+class TestLesRequetesDuScriptDEffacement:
+    """Le SQL de `ops/efface_la_preuve_banque.py` sur la vraie base ; la base partagée garde des fermetures
+    d'autres bancs : les listes se vérifient par appartenance."""
+
+    def fermeture(self, curseur: Curseur, connexion_id: UUID, *, faite: bool, purgee: bool = False) -> UUID:
+        ligne = curseur.execute(
+            "insert into public.budget_bank_closure (key_id, session_enc, aad, done_at, purge_at)"
+            " values (1, 'chiffre', %s, case when %s then now() end,"
+            " now() + case when %s then interval '-1 day' else interval '7 days' end) returning id",
+            (f"budget_bank_secret|session|{connexion_id}", faite, purgee),
+        ).fetchone()
+        assert ligne is not None
+        identifiant: UUID = ligne[0]
+        return identifiant
+
+    def test_un_acces_ouvert_est_un_etat_vivant_ou_un_secret_qui_reste(self, foyers: Foyers) -> None:
+        with transaction_annulee(foyers) as curseur:
+            base = script.BasePsycopg(foyers.admin)
+            coupee = connexion(foyers, etat="revoked", cree_le=MAINTENANT)
+            assert base.acces_ouverts(foyers.a) == 0
+
+            compte_et_secret(foyers, coupee)
+            assert base.acces_ouverts(foyers.a) == 1
+            curseur.execute("delete from public.budget_bank_secret where connection_id = %s", (coupee,))
+            connexion(foyers, etat="unreachable", cree_le=MAINTENANT, usage="personal")
+            assert base.acces_ouverts(foyers.a) == 1
+            assert base.acces_ouverts(foyers.b) == 0
+
+    def test_les_fermetures_du_foyer_et_les_orphelines_jamais_celles_d_un_autre(self, foyers: Foyers) -> None:
+        with transaction_annulee(foyers) as curseur:
+            base = script.BasePsycopg(foyers.admin)
+            faite = self.fermeture(curseur, connexion(foyers, etat="revoked", cree_le=MAINTENANT), faite=True)
+            en_cours = self.fermeture(
+                curseur, connexion(foyers, etat="expired", cree_le=MAINTENANT), faite=False
+            )
+            purgee = self.fermeture(
+                curseur, connexion(foyers, etat="revoked", cree_le=MAINTENANT), faite=True, purgee=True
+            )
+            orpheline = self.fermeture(curseur, uuid4(), faite=False)
+            ailleurs = uuid4()
+            curseur.execute(
+                "insert into public.budget_bank_connection (id, household_id, granted_by, account_use,"
+                " aspsp_name, aspsp_country, state, valid_until, revoked_at)"
+                " values (%s, %s, %s, 'joint', 'Banque d''exemple', 'FR', 'revoked', now(), now())",
+                (ailleurs, foyers.b, foyers.eve),
+            )
+            d_un_autre = self.fermeture(curseur, ailleurs, faite=False)
+
+            lues = dict(base.fermetures(foyers.a))
+
+            assert lues[faite] is True and lues[en_cours] is False and lues[orpheline] is False
+            assert purgee not in lues and d_un_autre not in lues
+            assert orpheline in dict(base.fermetures(foyers.b))
+
+    def test_l_effacement_par_le_role_de_service_puis_le_compte_de_ce_qui_reste(self, duo: Foyers) -> None:
+        with transaction_annulee(duo) as curseur:
+            base = script.BasePsycopg(duo.admin)
+            coupee = connexion(duo, etat="revoked", cree_le=MAINTENANT)
+            compte_et_secret(duo, coupee)
+            curseur.execute("delete from public.budget_bank_secret where connection_id = %s", (coupee,))
+            self.fermeture(curseur, coupee, faite=True)
+            lecture_finie(duo, coupee, MAINTENANT)
+            operation(duo, -1000, ONZE_MOIS, genre="other")
+
+            assert base.efface(duo.a) == {
+                "status": "ok",
+                "operations": 1,
+                "balances": 0,
+                "accounts": 1,
+                "authorizations": 0,
+            }
+            assert curseur.execute("select current_user").fetchone() == ("service_role",)
+            # Dans le script, la transaction de l'effacement finit là ; ici, c'est un point de reprise.
+            curseur.execute("reset role")
+            restes = base.restes(duo.a)
+
+            assert {table: restes[table] for table in script.DOIVENT_ETRE_VIDES} == dict.fromkeys(
+                script.DOIVENT_ETRE_VIDES, 0
+            )
+            assert restes["budget_bank_connection"] == 1 and restes["budget_bank_closure"] == 1
+            assert restes["budget_bank_read"] == 1
+
+    def test_un_curseur_de_lecture_qui_reste_est_compte(self, duo: Foyers) -> None:
+        with transaction_annulee(duo) as curseur:
+            coupee = connexion(duo, etat="revoked", cree_le=MAINTENANT)
+            lecture = lecture_finie(duo, coupee, MAINTENANT)
+            curseur.execute(
+                "update public.budget_bank_read set cursor_enc = 'chiffre',"
+                " cursor_expires_at = now() + interval '1 hour' where id = %s",
+                (lecture,),
+            )
+
+            assert script.BasePsycopg(duo.admin).restes(duo.a)["budget_bank_read.cursor_enc"] == 1
 
 
 def test_la_purge_est_planifiee_chaque_nuit(duo: Foyers) -> None:
