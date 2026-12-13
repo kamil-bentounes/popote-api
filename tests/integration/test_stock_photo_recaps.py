@@ -138,7 +138,12 @@ class Foyer:
 
 
 @pytest.fixture
-async def foyer(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> AsyncIterator[Foyer]:
+async def foyer(
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, popote_available: str
+) -> AsyncIterator[Foyer]:
+    # Comme pour la phrase : sans les réglages de l'assistant ni le miroir, qu'un autre banc peut retirer
+    # pendant ce test, Popote se reposerait.
+    del popote_available
     app = application_de_test(base, monkeypatch)
     lecteur = LecteurEcrit()
     app.state.stock_photo_reader = lecteur
