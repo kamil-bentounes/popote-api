@@ -5626,7 +5626,7 @@
         "description": "« La crème : laquelle ? »",
         "properties": {
           "choices": {
-            "description": "Les aliments les plus proches ; « Autre » : une recherche.",
+            "description": "L'aliment de la ligne, puis les plus proches lus ; « Autre » : une recherche.",
             "items": {
               "$ref": "#/components/schemas/IngredientFood"
             },
@@ -26064,7 +26064,7 @@
                 "type": "null"
               }
             ],
-            "description": "`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres."
+            "description": "`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres. Nul avec `values` : rien à peser encore (aucun ingrédient, ou des assaisonnements seuls)."
           },
           "version": {
             "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
@@ -27189,7 +27189,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Nul avec `values` : rien à peser (aucun ingrédient, ou des assaisonnements seuls)."
           },
           "version": {
             "title": "Version",

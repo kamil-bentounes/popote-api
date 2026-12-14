@@ -310,11 +310,13 @@ def _question(
     line = next(line for line in content.ingredients if line.id == subject)
     match question.kind:
         case QuestionKind.CONFIRM_FOOD:
-            candidates = (references.named(candidate) for candidate in line.candidates)
+            # L'aliment de la ligne d'abord : une correction n'a que lui, sans les candidats d'une lecture.
+            held = [line.food_id, *line.candidates]
+            choices = (references.named(food_id) for food_id in dict.fromkeys(held))
             return ConfirmFoodQuestion(
                 id=question.id,
                 ingredient_id=subject,
-                choices=[candidate for candidate in candidates if candidate is not None],
+                choices=[choice for choice in choices if choice is not None],
             )
         case QuestionKind.QUANTITY:
             return QuantityQuestion(id=question.id, ingredient_id=subject, choices=list(QUANTITY_CHOICES))
@@ -331,10 +333,14 @@ def _question(
     )
 
 
-def _values(values: nutrition.ServingValues | nutrition.UnknownValues | None) -> dict[str, Any]:
+def _values(
+    values: nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh | None,
+) -> dict[str, Any]:
     match values:
         case None:
             return {"values": None, "values_unknown": ValuesUnknown(reason="no_servings", count=0)}
+        case nutrition.NothingToWeigh():
+            return {"values": None, "values_unknown": None}
         case nutrition.UnknownValues():
             return {"values": None, "values_unknown": ValuesUnknown(reason=values.reason, count=values.count)}
     return {"values": ServingValues.of(values), "values_unknown": None}
@@ -622,7 +628,9 @@ def recipe_to_keep(
     }
 
 
-def _kept_values(values: nutrition.ServingValues | nutrition.UnknownValues | None) -> dict[str, float] | None:
+def _kept_values(
+    values: nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh | None,
+) -> dict[str, float] | None:
     if not isinstance(values, nutrition.ServingValues) or values.grams.value <= 0:
         return None
     return {

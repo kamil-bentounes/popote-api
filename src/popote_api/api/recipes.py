@@ -330,8 +330,11 @@ def _values(
         ],
         written,
     )
-    if isinstance(computed, nutrition.UnknownValues):
-        return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+    match computed:
+        case nutrition.UnknownValues():
+            return None, ValuesUnknown(reason=computed.reason, count=computed.count)
+        case nutrition.NothingToWeigh():
+            return None, None
     return ServingValues.of(computed), None
 
 
