@@ -23,7 +23,9 @@ from popote_api.ia.llm_config import load_llm_config
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ops"))
 
+import _semaine as semaine
 import ia_rapport_hebdo as rapport
+from ia_banque_mesure import BankMeasure
 
 pytestmark = pytest.mark.integration
 
@@ -126,7 +128,7 @@ class Seeder:
 def seeder(fabrique: Fabrique) -> Iterator[Seeder]:
     first = date(2200, 1, 1)
     monday = first + timedelta(days=(7 - first.weekday()) % 7, weeks=random.randrange(40_000))
-    start, end = rapport.week_bounds(monday)
+    start, end = semaine.week_bounds(monday)
     yield Seeder(fabrique.admin, monday, start, end)
     for table in ("ia_appel", "ia_trace", "ia_retour"):
         fabrique.admin.execute(
@@ -209,6 +211,7 @@ def test_la_lecture_compte_la_semaine_et_rien_d_autre(seeder: Seeder, fabrique: 
     assert (week.answers, week.strong_answers, week.strong_model) == (4, 1, "gemini-4-hydrogen")
     assert week.global_cap_microusd is not None
     assert week.households_over_cap == 1
+    assert week.bank == BankMeasure(kept=0, corrected=0)
 
 
 class TestLesAlertesDuRapport:

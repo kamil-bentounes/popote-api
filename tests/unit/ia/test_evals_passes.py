@@ -3,7 +3,8 @@ candidats sous un seul plafond, le coût par jeu et par modèle, les étages 2 e
 ne sort que des comptes. Données inventées."""
 
 import json
-from collections.abc import Sequence
+import math
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -12,12 +13,12 @@ import pytest
 from popote_api.ia.adaptateurs.base import Reply, SimulatedModel, Usage, reply
 from popote_api.ia.evals import __main__ as evals_main
 from popote_api.ia.evals.__main__ import main
-from popote_api.ia.evals.execution import CaseResult, Run
+from popote_api.ia.evals.execution import CaseResult, Run, estimate_microusd
 from popote_api.ia.evals.jeux import Case, Dataset, load_dataset, sample
 from popote_api.ia.evals.rapport import private_reasons
-from popote_api.ia.evals.sujets import Routing, Subject
+from popote_api.ia.evals.sujets import Answering, Routing, Subject
 from popote_api.ia.llm_config import ChainEntry, ThinkingLevel, load_llm_config
-from popote_api.ia.prix import worst_case_microusd
+from popote_api.ia.prix import call_cost_microusd, worst_case_microusd
 
 LINK: Final = "gemini_payant/gemini-3.5-flash-lite"
 WITNESS: Final = "TEMOIN-9c2e"
@@ -47,9 +48,9 @@ def _routing(directory: Path, count: int, version: int = 1, **case: Any) -> Path
     )
 
 
-def _arguments(tmp_path: Path, *extra: str) -> list[str]:
+def _arguments(tmp_path: Path, *extra: str, simulated: bool = True) -> list[str]:
     return [
-        "--simule",
+        *(["--simule"] if simulated else []),
         "--rapports",
         str(tmp_path / "rapports"),
         "--baselines",
@@ -178,22 +179,38 @@ def test_un_cas_illisible_d_un_jeu_suivant_arrete_tout_avant_la_premiere_passe(t
 # Le plafond commun
 
 
-def _expensive(dataset: Dataset, subjects: Sequence[Subject], link: str) -> SimulatedModel:
-    # Chaque réponse prend tout ce que la tâche permet : 2 000 jetons d'entrée et 200 de sortie, 1 100 µ$.
-    usage = Usage(input_tokens=2_000, output_tokens=200)
+def _estimate(path: Path, subject: Subject, thinking: ThinkingLevel | None = ThinkingLevel.LOW) -> int:
+    return estimate_microusd(
+        load_dataset(path), (subject,), config=load_llm_config(), link=LINK, thinking=thinking
+    )
+
+
+def _output_usage(microusd: int) -> Usage:
+    """Un usage qui coûte `microusd` µ$ (au jeton près), tout en jetons de sortie."""
+    return Usage(output_tokens=math.ceil(microusd * 1_000_000 / load_llm_config().links[LINK].prices.output))
+
+
+def _costing(usage: Usage) -> Callable[[Dataset, Sequence[Subject], str], SimulatedModel]:
     choice = json.dumps({"route": "naviguer", "confidence": 0.9, "difficulty": "directe", "data_needed": []})
-    return SimulatedModel({link: [Reply(reply(choice).blocks, usage) for _ in dataset.cases]})
+
+    def build(dataset: Dataset, subjects: Sequence[Subject], link: str) -> SimulatedModel:
+        return SimulatedModel({link: [Reply(reply(choice).blocks, usage) for _ in dataset.cases]})
+
+    return build
 
 
 def test_le_plafond_est_commun_a_toutes_les_passes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(evals_main, "_simulated", _expensive)
     jeu = _routing(tmp_path / "jeux", 3)
     config = load_llm_config()
+    # Chaque cas coûte à peu près son estimation : seul le plafond arrête l'exécution.
+    usage = _output_usage(_estimate(jeu, Routing()) // 3)
+    monkeypatch.setattr(evals_main, "_simulated", _costing(usage))
+    per_case = call_cost_microusd(config.links[LINK], usage)
     medium = worst_case_microusd(config, Routing.task, ChainEntry(link=LINK, thinking=ThinkingLevel.MEDIUM))
     # Le premier candidat joue ses trois cas ; il reste au second de quoi n'en jouer qu'un.
-    budget = 3 * 1_100 + medium + 100
+    budget = 3 * per_case + medium + 100
 
     code = main(
         [
@@ -214,9 +231,161 @@ def test_le_plafond_est_commun_a_toutes_les_passes(
         ("low", 3, None),
         ("medium", 1, "plafond"),
     ]
-    assert costs["cout_microusd"] == 4 * 1_100 <= costs["budget_microusd"] == budget
+    assert costs["cout_microusd"] == 4 * per_case <= costs["budget_microusd"] == budget
     assert len(_reports(tmp_path)) == 2
-    assert "coût total : 0.0044 $" in capsys.readouterr().out
+    assert f"coût total : {evals_main.usd(4 * per_case)}" in capsys.readouterr().out
+
+
+# L'estimation affichée avant de partir, et la règle du 1,3 fois l'estimation
+
+
+def _answer(index: int, **expected: Any) -> dict[str, Any]:
+    return {
+        "id": f"rpd-{index:03d}",
+        "tranche": "chiffres",
+        "entree": {"demande": "combien de kcal j'ai mangé aujourd'hui ?", "lectures": {}},
+        "attendu": {"dits": [["kcal"]], **expected},
+    }
+
+
+def test_l_estimation_compte_chaque_appel_prevu_et_aucun_pour_ce_que_les_regles_tranchent(
+    tmp_path: Path,
+) -> None:
+    one = _estimate(_write(tmp_path / "un" / "aiguillage.v1.jsonl", [_case(1)]), Routing())
+    with_rules = _estimate(
+        _write(tmp_path / "regles" / "aiguillage.v1.jsonl", [_case(1), _case(2, demand="ouvre le frigo")]),
+        Routing(),
+    )
+    direct = _estimate(_write(tmp_path / "direct" / "repondre.v1.jsonl", [_answer(1)]), Answering())
+    with_tools = _estimate(
+        _write(tmp_path / "outils" / "repondre.v1.jsonl", [_answer(1, outils={"lire_ma_journee": {}})]),
+        Answering(),
+    )
+
+    assert with_rules == one
+    # La sortie prévue de la tâche, pas son plafond : l'estimation n'est pas la réserve.
+    worst = worst_case_microusd(
+        load_llm_config(), Routing.task, ChainEntry(link=LINK, thinking=ThinkingLevel.LOW)
+    )
+    assert 0 < one < worst
+    assert with_tools == 2 * direct
+
+
+def test_l_estimation_ne_compte_la_reflexion_que_d_un_modele_qui_reflechit(tmp_path: Path) -> None:
+    jeu = _write(tmp_path / "repondre.v1.jsonl", [_answer(1)])
+
+    assert _estimate(jeu, Answering(), thinking=None) < _estimate(jeu, Answering())
+
+
+def test_l_estimation_s_affiche_avant_le_refus_d_une_passe_reelle_et_rien_ne_part(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 3)
+    low, medium = (
+        _estimate(jeu, Routing(), thinking) for thinking in (ThinkingLevel.LOW, ThinkingLevel.MEDIUM)
+    )
+
+    code = main(
+        [
+            "--jeu",
+            str(jeu),
+            "--candidats",
+            f"{LINK}:low,{LINK}:medium",
+            "--budget-usd",
+            "1",
+            *_arguments(tmp_path, simulated=False),
+        ],
+        {},
+    )
+
+    assert code == 2
+    output = capsys.readouterr()
+    assert f"estimé aiguillage {LINK} low : {evals_main.usd(low)}" in output.out
+    assert f"estimé aiguillage {LINK} medium : {evals_main.usd(medium)}" in output.out
+    total = low + medium
+    assert (
+        f"coût estimé : {evals_main.usd(total)}, arrêt au-delà de {evals_main.usd(-(-13 * total // 10))}"
+        f", plafond 1.0000 $" in output.out
+    )
+    assert "POPOTE_EVAL_REEL=1" in output.err
+    assert not (tmp_path / "rapports").exists()
+
+
+def test_un_plafond_sous_l_estimation_est_refuse_avant_toute_cle(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 3)
+
+    code = main(
+        [
+            "--jeu",
+            str(jeu),
+            "--maillon",
+            LINK,
+            "--budget-usd",
+            "0.000001",
+            *_arguments(tmp_path, simulated=False),
+        ],
+        {"POPOTE_EVAL_REEL": "1"},
+    )
+
+    assert code == 2
+    assert "dépasse le plafond" in capsys.readouterr().err
+    assert not (tmp_path / "rapports").exists()
+
+
+def test_une_depense_au_dela_de_1_3_fois_l_estimation_arrete_la_passe_et_les_suivantes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 3)
+    per_case = _estimate(jeu, Routing()) // 3
+    monkeypatch.setattr(evals_main, "_simulated", _costing(_output_usage(2 * per_case)))
+
+    code = main(["--jeu", str(jeu), "--candidats", f"{LINK}:low,{LINK}:medium", *_arguments(tmp_path)], {})
+
+    assert code == 1
+    costs = _costs(tmp_path)
+    # Chaque cas coûte le double du sien : au deuxième, la dépense passe 1,3 fois l'estimation de la passe.
+    assert [(entry["reflexion"], entry["cas_joues"], entry["arret"]) for entry in costs["passes"]] == [
+        ("low", 2, "estimation_depassee")
+    ]
+    assert costs["estimation_microusd"] == costs["passes"][0]["estimation_microusd"] * 2 > 0
+    assert "estimation dépassée" in capsys.readouterr().out
+
+
+def test_une_passe_finie_au_dela_de_1_3_fois_l_estimation_arrete_les_suivantes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 1)
+    monkeypatch.setattr(evals_main, "_simulated", _costing(_output_usage(2 * _estimate(jeu, Routing()))))
+
+    code = main(["--jeu", str(jeu), "--candidats", f"{LINK}:low,{LINK}:medium", *_arguments(tmp_path)], {})
+
+    assert code == 1
+    assert [(entry["cas_joues"], entry["arret"]) for entry in _costs(tmp_path)["passes"]] == [(1, None)]
+    assert "estimation dépassée" in capsys.readouterr().out
+
+
+def test_une_derniere_passe_au_dela_de_1_3_fois_l_estimation_ne_vaut_pas_acceptation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 1)
+    monkeypatch.setattr(evals_main, "_simulated", _costing(_output_usage(2 * _estimate(jeu, Routing()))))
+
+    assert main(["--jeu", str(jeu), "--maillon", LINK, *_arguments(tmp_path)], {}) == 1
+
+
+def test_une_depense_sous_1_3_fois_l_estimation_joue_tout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jeu = _routing(tmp_path / "jeux", 3)
+    per_case = _estimate(jeu, Routing()) // 3
+    monkeypatch.setattr(evals_main, "_simulated", _costing(_output_usage(per_case * 12 // 10)))
+
+    code = main(["--jeu", str(jeu), "--candidats", f"{LINK}:low,{LINK}:medium", *_arguments(tmp_path)], {})
+
+    assert code == 0
+    assert [entry["cas_joues"] for entry in _costs(tmp_path)["passes"]] == [3, 3]
 
 
 # Les étages
