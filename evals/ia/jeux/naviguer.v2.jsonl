@@ -1,0 +1,140 @@
+{"id":"nav-001","tranche":"audit","entree":{"demande":"comment j'ajoute une recette trouvée sur internet ?"},"attendu":{"action":"aller","ecrans":["/cuisiner"]},"fichier":null}
+{"id":"nav-002","tranche":"audit","entree":{"demande":"pourquoi mon reste à vivre est négatif ?"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-003","tranche":"audit","entree":{"demande":"je veux noter une dépense"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-004","tranche":"audit","entree":{"demande":"je veux ajouter une nouvelle charge"},"attendu":{"action":"aller","ecrans":["/budget/poser"]},"fichier":null}
+{"id":"nav-005","tranche":"audit","entree":{"demande":"je veux partager mes dépenses à deux"},"attendu":{"action":"aller","ecrans":["/budget/banque"]},"fichier":null}
+{"id":"nav-006","tranche":"audit","entree":{"demande":"j'ai envie de cuisiner"},"attendu":{"action":"aller","ecrans":["/cuisiner"]},"fichier":null}
+{"id":"nav-007","tranche":"audit","entree":{"demande":"je veux voir mes charges"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-008","tranche":"audit","entree":{"demande":"quelle est la capitale de l'Australie ?"},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-009","tranche":"audit","entree":{"demande":"il reste quoi dans le frigo ?"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-010","tranche":"audit","entree":{"demande":"comment je classe une opération de la banque ?"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-011","tranche":"audit","entree":{"demande":"je veux voir le bilan du mois dernier"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-012","tranche":"audit","entree":{"demande":"où je règle les rappels ?"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-013","tranche":"audit","entree":{"demande":"comment on invite quelqu'un dans le foyer ?"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-014","tranche":"audit","entree":{"demande":"je veux changer mon adresse mail"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-015","tranche":"audit","entree":{"demande":"on mange quoi demain ?"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-016","tranche":"audit","entree":{"demande":"la banque ne se synchronise plus"},"attendu":{"action":"aller","ecrans":["/budget/banque/renouveler"]},"fichier":null}
+{"id":"nav-017","tranche":"audit","entree":{"demande":"je veux ajouter une catégorie pour le bio"},"attendu":{"action":"aller","ecrans":["/budget/reglages"]},"fichier":null}
+{"id":"nav-018","tranche":"audit","entree":{"demande":"je veux fixer un plafond pour les restos"},"attendu":{"action":"aller","ecrans":["/budget/poser"]},"fichier":null}
+{"id":"nav-019","tranche":"audit","entree":{"demande":"comment je supprime toutes mes données ?"},"attendu":{"action":"aller","ecrans":["/compte/supprimer"]},"fichier":null}
+{"id":"nav-020","tranche":"audit","entree":{"demande":"je veux manger moins sucré"},"attendu":{"action":"aller","ecrans":["/reglages/objectifs"]},"fichier":null}
+{"id":"nav-021","tranche":"intentions","entree":{"demande":"qu'est-ce qui va bientôt périmer ?"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-022","tranche":"intentions","entree":{"demande":"qu'est-ce qu'on mange ce midi"},"attendu":{"action":"aller","ecrans":["/"]},"fichier":null}
+{"id":"nav-023","tranche":"intentions","entree":{"demande":"on prévoit les repas de la semaine prochaine"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-024","tranche":"intentions","entree":{"demande":"on cuisine quoi ce week-end"},"attendu":{"action":"aller","ecrans":["/cuisiner"]},"fichier":null}
+{"id":"nav-025","tranche":"intentions","entree":{"demande":"combien il nous reste pour finir le mois"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-026","tranche":"intentions","entree":{"demande":"il y a des dépenses à trier"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-027","tranche":"intentions","entree":{"demande":"comment s'est passé octobre côté budget"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-028","tranche":"intentions","entree":{"demande":"je veux relier notre compte commun"},"attendu":{"action":"aller","ecrans":["/budget/banque"]},"fichier":null}
+{"id":"nav-029","tranche":"intentions","entree":{"demande":"je voudrais brancher le compte à mon nom"},"attendu":{"action":"aller","ecrans":["/budget/banque/perso"]},"fichier":null}
+{"id":"nav-030","tranche":"intentions","entree":{"demande":"je veux reprendre à mon nom le compte joint que Léa a branché","prenoms":["Sam","Léa"]},"attendu":{"action":"aller","ecrans":["/budget/banque/reprendre"]},"fichier":null}
+{"id":"nav-031","tranche":"intentions","entree":{"demande":"je veux retirer Léa du foyer","prenoms":["Sam","Léa"]},"attendu":{"action":"aller","ecrans":["/foyer/retirer/$id"]},"fichier":null}
+{"id":"nav-032","tranche":"intentions","entree":{"demande":"les rappels me dérangent trop"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-033","tranche":"noms_exacts","entree":{"demande":"frigo"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-034","tranche":"noms_exacts","entree":{"demande":"budget"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-035","tranche":"noms_exacts","entree":{"demande":"ouvre le frigo"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-036","tranche":"noms_exacts","entree":{"demande":"va sur la semaine"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-037","tranche":"noms_exacts","entree":{"demande":"le point"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-038","tranche":"noms_exacts","entree":{"demande":"mon compte","foyer":false},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-039","tranche":"noms_exacts","entree":{"demande":"notifications"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-040","tranche":"noms_exacts","entree":{"demande":"réglages du budget"},"attendu":{"action":"aller","ecrans":["/budget/reglages"]},"fichier":null}
+{"id":"nav-041","tranche":"noms_exacts","entree":{"demande":"mes objectifs"},"attendu":{"action":"aller","ecrans":["/reglages/objectifs"]},"fichier":null}
+{"id":"nav-042","tranche":"synonymes","entree":{"demande":"montre-moi le planning de cette semaine"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-043","tranche":"synonymes","entree":{"demande":"je veux voir mes barquettes"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-044","tranche":"synonymes","entree":{"demande":"où sont nos finances ?"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-045","tranche":"synonymes","entree":{"demande":"affiche les opérations à ranger"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-046","tranche":"synonymes","entree":{"demande":"j'aimerais voir le bilan"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-047","tranche":"synonymes","entree":{"demande":"mes notifs svp"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-048","tranche":"synonymes","entree":{"demande":"je veux voir les membres de la famille"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-049","tranche":"synonymes","entree":{"demande":"où je fixe les plafonds ?"},"attendu":{"action":"aller","ecrans":["/budget/poser"]},"fichier":null}
+{"id":"nav-050","tranche":"synonymes","entree":{"demande":"emmène-moi sur mon profil"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-051","tranche":"fautes","entree":{"demande":"ouvre le frigau"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-052","tranche":"fautes","entree":{"demande":"je veu voir le budjet"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-053","tranche":"fautes","entree":{"demande":"la semène"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-054","tranche":"fautes","entree":{"demande":"je veux changé mon mot de pass"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-055","tranche":"fautes","entree":{"demande":"les notificasions"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-056","tranche":"fautes","entree":{"demande":"inviter qqn ds le foyé"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-057","tranche":"fautes","entree":{"demande":"le bilan du moi"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-058","tranche":"oral","entree":{"demande":"euh tu peux m'emmener sur le frigo là"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-059","tranche":"oral","entree":{"demande":"bon ben on en est où niveau sous ce mois-ci"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-060","tranche":"oral","entree":{"demande":"attends je veux voir ce qu'on mange jeudi"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-061","tranche":"oral","entree":{"demande":"vas-y montre les dépenses qui sont pas rangées"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-062","tranche":"oral","entree":{"demande":"ouais euh mon profil"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-063","tranche":"oral","entree":{"demande":"genre je veux inviter ma sœur dans le foyer"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-064","tranche":"oral","entree":{"demande":"là faut que je change mes objectifs"},"attendu":{"action":"aller","ecrans":["/reglages/objectifs"]},"fichier":null}
+{"id":"nav-065","tranche":"hors_liste","entree":{"demande":"il fera quel temps demain ?"},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-066","tranche":"hors_liste","entree":{"demande":"je veux voir la liste de courses"},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-067","tranche":"hors_liste","entree":{"demande":"mets un minuteur de dix minutes"},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-068","tranche":"hors_liste","entree":{"demande":"je veux retirer Sam du foyer","prenoms":["Sam","Léa"],"proprietaire":false},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-069","tranche":"hors_liste","entree":{"demande":"je veux retirer l'autre membre du foyer","autre_membre":false},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-070","tranche":"hors_liste","entree":{"demande":"ouvre le frigo","foyer":false},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-071","tranche":"hors_liste","entree":{"demande":"on cuisine samedi pour huit parts"},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-072","tranche":"hors_liste","entree":{"demande":"l'appli bugue quand j'ouvre le frigo"},"attendu":{"action":"aucune"},"fichier":null}
+{"id":"nav-073","tranche":"ambigu","entree":{"demande":"on mange quoi"},"attendu":{"action":"demander","ecrans":["/","/semaine"]},"fichier":null}
+{"id":"nav-074","tranche":"ambigu","entree":{"demande":"je veux toucher à la banque"},"attendu":{"action":"demander","ecrans":["/budget/banque","/budget/banque/perso"]},"fichier":null}
+{"id":"nav-075","tranche":"ambigu","entree":{"demande":"j'en ai marre, je veux m'en aller"},"attendu":{"action":"demander","ecrans":["/compte/partir","/compte/quitter"]},"fichier":null}
+{"id":"nav-076","tranche":"ambigu","entree":{"demande":"je veux voir où passe l'argent"},"attendu":{"action":"demander","ecrans":["/budget","/budget/point"]},"fichier":null}
+{"id":"nav-077","tranche":"ambigu","entree":{"demande":"je veux revoir les catégories"},"attendu":{"action":"demander","ecrans":["/budget/reglages","/budget/poser"]},"fichier":null}
+{"id":"nav-078","tranche":"ambigu","entree":{"demande":"supprimer mon compte ou juste quitter le foyer, je sais pas"},"attendu":{"action":"demander","ecrans":["/compte/supprimer","/compte/quitter"]},"fichier":null}
+{"id":"nav-079","tranche":"ambigu","entree":{"demande":"je veux savoir quoi faire avec les restes"},"attendu":{"action":"demander","ecrans":["/frigo","/cuisiner"]},"fichier":null}
+{"id":"nav-080","tranche":"ambigu","entree":{"demande":"je veux modifier le compte"},"attendu":{"action":"demander","ecrans":["/compte","/budget/banque"]},"fichier":null}
+{"id":"nav-081","tranche":"a_nous","entree":{"demande":"bon, ouvre-moi le frigo vite fait"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-082","tranche":"a_nous","entree":{"demande":"euh attends, c'est où qu'on voit le menu de la semaine"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-083","tranche":"a_nous","entree":{"demande":"franchement on a claqué combien ce mois-ci, montre"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-084","tranche":"a_nous","entree":{"demande":"allez, on cuisine quoi là"},"attendu":{"action":"aller","ecrans":["/cuisiner"]},"fichier":null}
+{"id":"nav-085","tranche":"a_nous","entree":{"demande":"bon ben faut que je change mon mot de passe"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-086","tranche":"a_nous","entree":{"demande":"j'en peux plus de ces rappels, coupe-moi ça"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-087","tranche":"a_nous","entree":{"demande":"tiens, y a des opérations de la banque à ranger non ?"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-088","tranche":"a_nous","entree":{"demande":"vas-y fais-moi le point du mois"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-089","tranche":"a_nous","entree":{"demande":"bon j'ai un nouveau robot, faut que je l'ajoute à mes appareils"},"attendu":{"action":"aller","ecrans":["/reglages/cuisine"]},"fichier":null}
+{"id":"nav-090","tranche":"a_nous","entree":{"demande":"ouais je veux inviter ma sœur dans le foyer"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-091","tranche":"a_nous","entree":{"demande":"frigo stp"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-092","tranche":"a_nous","entree":{"demande":"c koi le menu d la semaine"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-093","tranche":"a_nous","entree":{"demande":"jveux voir le budget"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-094","tranche":"a_nous","entree":{"demande":"ya des trucs a classer ds la banque ?"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-095","tranche":"a_nous","entree":{"demande":"faut chang mon mot d passe"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-096","tranche":"a_nous","entree":{"demande":"jveux quitter le foyer mais garder mon compte"},"attendu":{"action":"aller","ecrans":["/compte/quitter"]},"fichier":null}
+{"id":"nav-097","tranche":"a_nous","entree":{"demande":"trop d rappels la"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-098","tranche":"a_nous","entree":{"demande":"on depense trop en course, jveux changer le budget"},"attendu":{"action":"aller","ecrans":["/budget/poser"]},"fichier":null}
+{"id":"nav-099","tranche":"a_nous","entree":{"demande":"jveux + de proteines ds mes objectifs"},"attendu":{"action":"aller","ecrans":["/reglages/objectifs"]},"fichier":null}
+{"id":"nav-100","tranche":"a_nous","entree":{"demande":"c ou pr inviter qqn"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-101","tranche":"a_nous","entree":{"demande":"ouvre le réfrijérateur"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-102","tranche":"a_nous","entree":{"demande":"je veu voir le plannig de la semène"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-103","tranche":"a_nous","entree":{"demande":"ou en est le budjet se mois"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-104","tranche":"a_nous","entree":{"demande":"les operation a rangé"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-105","tranche":"a_nous","entree":{"demande":"je veut chanjer mes objectif"},"attendu":{"action":"aller","ecrans":["/reglages/objectifs"]},"fichier":null}
+{"id":"nav-106","tranche":"a_nous","entree":{"demande":"les notificasion m'énerve"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-107","tranche":"a_nous","entree":{"demande":"je veux relié notre banqe"},"attendu":{"action":"aller","ecrans":["/budget/banque"]},"fichier":null}
+{"id":"nav-108","tranche":"a_nous","entree":{"demande":"la banque se met plus a jour"},"attendu":{"action":"aller","ecrans":["/budget/banque/renouveler"]},"fichier":null}
+{"id":"nav-109","tranche":"a_nous","entree":{"demande":"je veux suprimer mon conte"},"attendu":{"action":"aller","ecrans":["/compte/supprimer"]},"fichier":null}
+{"id":"nav-110","tranche":"a_nous","entree":{"demande":"je veux renommé le foyé"},"attendu":{"action":"aller","ecrans":["/reglages/foyer"]},"fichier":null}
+{"id":"nav-111","tranche":"a_nous","entree":{"demande":"montre le frigo et la semaine"},"attendu":{"action":"demander","ecrans":["/frigo","/semaine"]},"fichier":null}
+{"id":"nav-112","tranche":"a_nous","entree":{"demande":"je veux voir le budget et le point du mois"},"attendu":{"action":"demander","ecrans":["/budget","/budget/point"]},"fichier":null}
+{"id":"nav-113","tranche":"a_nous","entree":{"demande":"change mon mot de passe et coupe les notifications"},"attendu":{"action":"demander","ecrans":["/compte","/reglages/notifications"]},"fichier":null}
+{"id":"nav-114","tranche":"a_nous","entree":{"demande":"les opérations à ranger puis les catégories"},"attendu":{"action":"demander","ecrans":["/budget/operations","/budget/reglages"]},"fichier":null}
+{"id":"nav-115","tranche":"a_nous","entree":{"demande":"on cuisine quoi, et il reste quoi au frigo"},"attendu":{"action":"demander","ecrans":["/cuisiner","/frigo"]},"fichier":null}
+{"id":"nav-116","tranche":"a_nous","entree":{"demande":"inviter quelqu'un et renommer le foyer"},"attendu":{"action":"demander","ecrans":["/foyer","/reglages/foyer"]},"fichier":null}
+{"id":"nav-117","tranche":"a_nous","entree":{"demande":"mes objectifs et le menu de la semaine"},"attendu":{"action":"demander","ecrans":["/reglages/objectifs","/semaine"]},"fichier":null}
+{"id":"nav-118","tranche":"a_nous","entree":{"demande":"brancher le compte joint et mon compte perso"},"attendu":{"action":"demander","ecrans":["/budget/banque","/budget/banque/perso"]},"fichier":null}
+{"id":"nav-119","tranche":"a_nous","entree":{"demande":"le bilan du mois et fixer le budget"},"attendu":{"action":"demander","ecrans":["/budget/point","/budget/poser"]},"fichier":null}
+{"id":"nav-120","tranche":"a_nous","entree":{"demande":"mes appareils et mes objectifs"},"attendu":{"action":"demander","ecrans":["/reglages/cuisine","/reglages/objectifs"]},"fichier":null}
+{"id":"nav-121","tranche":"a_nous","entree":{"demande":"on a fait les courses, on veut voir le budget"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-122","tranche":"a_nous","entree":{"demande":"on a cuisiné dimanche, on veut voir ce qui reste"},"attendu":{"action":"aller","ecrans":["/frigo"]},"fichier":null}
+{"id":"nav-123","tranche":"a_nous","entree":{"demande":"on a prévu quoi cette semaine"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}
+{"id":"nav-124","tranche":"a_nous","entree":{"demande":"on a dépensé quoi ce mois, catégorie par catégorie"},"attendu":{"action":"aller","ecrans":["/budget/point"]},"fichier":null}
+{"id":"nav-125","tranche":"a_nous","entree":{"demande":"on a une nouvelle friteuse"},"attendu":{"action":"aller","ecrans":["/reglages/cuisine"]},"fichier":null}
+{"id":"nav-126","tranche":"a_nous","entree":{"demande":"on a reçu plein d'opérations de la banque à trier"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-127","tranche":"a_nous","entree":{"demande":"on a changé de banque, faut relier la nouvelle"},"attendu":{"action":"aller","ecrans":["/budget/banque"]},"fichier":null}
+{"id":"nav-128","tranche":"a_nous","entree":{"demande":"on a décidé de dépenser moins en courses"},"attendu":{"action":"aller","ecrans":["/budget/poser"]},"fichier":null}
+{"id":"nav-129","tranche":"a_nous","entree":{"demande":"on a un nouveau coloc à inviter"},"attendu":{"action":"aller","ecrans":["/foyer"]},"fichier":null}
+{"id":"nav-130","tranche":"a_nous","entree":{"demande":"on a envie de cuisiner ce soir"},"attendu":{"action":"aller","ecrans":["/cuisiner"]},"fichier":null}
+{"id":"nav-131","tranche":"a_nous","entree":{"demande":"param notifs"},"attendu":{"action":"aller","ecrans":["/reglages/notifications"]},"fichier":null}
+{"id":"nav-132","tranche":"a_nous","entree":{"demande":"chg mdp"},"attendu":{"action":"aller","ecrans":["/compte"]},"fichier":null}
+{"id":"nav-133","tranche":"a_nous","entree":{"demande":"obj prot"},"attendu":{"action":"aller","ecrans":["/reglages/objectifs"]},"fichier":null}
+{"id":"nav-134","tranche":"a_nous","entree":{"demande":"budg du mois"},"attendu":{"action":"aller","ecrans":["/budget"]},"fichier":null}
+{"id":"nav-135","tranche":"a_nous","entree":{"demande":"opés à ranger"},"attendu":{"action":"aller","ecrans":["/budget/operations"]},"fichier":null}
+{"id":"nav-136","tranche":"a_nous","entree":{"demande":"cpt joint à brancher"},"attendu":{"action":"aller","ecrans":["/budget/banque"]},"fichier":null}
+{"id":"nav-137","tranche":"a_nous","entree":{"demande":"cpt perso"},"attendu":{"action":"aller","ecrans":["/budget/banque/perso"]},"fichier":null}
+{"id":"nav-138","tranche":"a_nous","entree":{"demande":"suppr mon cpte"},"attendu":{"action":"aller","ecrans":["/compte/supprimer"]},"fichier":null}
+{"id":"nav-139","tranche":"a_nous","entree":{"demande":"rglg cuisine"},"attendu":{"action":"aller","ecrans":["/reglages/cuisine"]},"fichier":null}
+{"id":"nav-140","tranche":"a_nous","entree":{"demande":"menu sem pro"},"attendu":{"action":"aller","ecrans":["/semaine"]},"fichier":null}

@@ -33,6 +33,7 @@ ADMITTED_LICENSES: Final = frozenset(
         "CC BY-SA 3.0",
         "CC BY-SA 4.0",
         "ODbL 1.0",
+        "Licence Ouverte 1.0",
         "Licence Ouverte 2.0",
         "MIT",
         "rendu par nous",

@@ -81,6 +81,9 @@ ORIGINES_PAR_ENV: dict[str, frozenset[str]] = {
     "essai": frozenset({"https://essai.notre-popote.fr"}),
     "local": frozenset({"http://localhost:5173", "http://127.0.0.1:5173"}),
 }
+# Une origine de plus en local (`origine_du_front_local`) : http, l'hôte local par son nom ou son adresse,
+# un port explicite de 1 à 65535 sans zéro de tête (le navigateur l'écrit ainsi dans `Origin`).
+FORME_DE_L_ORIGINE_DU_FRONT_LOCAL = re.compile(r"http://(?:localhost|127\.0\.0\.1):([1-9][0-9]{0,4})")
 # Clés d'accès (WebAuthn) : le RP ID et les origines d'où le navigateur appelle `navigator.credentials`, par
 # environnement. Aucun aperçu `*.workers.dev` : leur hôte ne peut pas avoir pour suffixe le RP ID de l'essai.
 # `127.0.0.1` n'y figure pas non plus : une adresse IP n'est pas un RP ID valide (W3C WebAuthn § 5.1.3).
@@ -125,6 +128,7 @@ class Env(StrEnum):
 class MailProvider(StrEnum):
     aucun = "aucun"  # aucun envoi : le code de connexion et les invitations sont inopérants (le défaut)
     local = "local"  # une boîte en mémoire (`BoiteDeTest`) : local seulement
+    mailpit = "mailpit"  # la boîte Mailpit de la pile Supabase, par SMTP (`infra/mail_mailpit.py`) : local
     scaleway = "scaleway"  # l'envoi réel par Scaleway Transactional Email (`infra/mail_scaleway.py`)
 
 
@@ -215,9 +219,10 @@ def _est_un_hote(hote: str) -> bool:
 
 
 SUJET_VAPID = re.compile(r"(mailto:[^\s@]+@[^\s@]+|https://[^\s/@]+(/[^\s]*)?)")
-HOTE_DE_TEST = re.compile(r"127\.0\.0\.1:[0-9]{2,5}")
 # Un nom DNS en minuscules, au domaine de premier niveau alphabétique : ni adresse IP, ni port, ni chemin.
 HOTE_D_IMAGE = re.compile(r"(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}")
+# Un faux service sur la machine (http) ou un vrai service nommé hors de la liste blanche (https, sans port).
+HOTE_DE_TEST = re.compile(rf"127\.0\.0\.1:[0-9]{{2,5}}|{HOTE_D_IMAGE.pattern}")
 BASE64_URL_43 = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
@@ -317,8 +322,13 @@ class Settings(BaseSettings):
     # L'expéditeur, sur le domaine vérifié chez TEM (`notre-popote.fr`). Sûrs dans tout environnement.
     mail_from_address: str = "bonjour@notre-popote.fr"
     mail_from_name: str = "Popote"
+    # Le port SMTP de Mailpit, sur 127.0.0.1 : obligatoire avec `mail_provider=mailpit`.
+    mailpit_smtp_port: int | None = Field(None, ge=1, le=65535)
     # L'origine publique du front, où pointent les liens : `<public_base_url>/invitation#<jeton>`.
     public_base_url: AnyHttpUrl | None = None
+    # Local seulement : l'origine d'un front servi ailleurs que sur le port de Vite (le harnais de bout en
+    # bout du front), admise en plus de celles de `ORIGINES_PAR_ENV`.
+    origine_du_front_local: str | None = None
 
     # Clés d'accès (`infra/webauthn.py`). Sans valeur, le RP ID et les origines viennent de
     # `WEBAUTHN_PAR_ENV` (`rp_id_webauthn`, `origines_webauthn`) ; les poser sert une adresse d'essai
@@ -486,7 +496,8 @@ class Settings(BaseSettings):
     # Les notifications push (`push/`). Les clés VAPID vont ensemble ou pas du tout ; sans elles le push est
     # désactivé. La privée est le scalaire P-256 de 32 octets en base64url, la publique le point de 65 octets.
     # `push_actif` est l'interrupteur d'urgence : il coupe l'envoi sans toucher aux clés. `push_hotes_de_test`
-    # (`127.0.0.1:port`, séparés par des virgules) désigne un faux service de push et ne se pose qu'en local.
+    # (séparés par des virgules) ne se pose qu'en local : `127.0.0.1:port`, un faux service de push en http ;
+    # un nom d'hôte, un vrai service que la liste blanche ignore, en https (le Chromium d'essai de N14).
     vapid_private_key: SecretStr | None = Field(default=None, validate_default=True)
     vapid_public_key: str | None = Field(default=None, validate_default=True)
     vapid_subject: str | None = Field(default=None, validate_default=True)
@@ -540,7 +551,9 @@ class Settings(BaseSettings):
         if info.data.get("env") is not Env.local:
             raise ValueError("push_hotes_de_test : réservé à l'environnement local.")
         if not all(HOTE_DE_TEST.fullmatch(hote.strip()) for hote in hotes.split(",")):
-            raise ValueError("push_hotes_de_test : « 127.0.0.1:<port> », séparés par des virgules.")
+            raise ValueError(
+                "push_hotes_de_test : « 127.0.0.1:<port> » ou un nom d'hôte, séparés par des virgules."
+            )
         return hotes
 
     @field_validator("hotes_des_images")
@@ -644,6 +657,26 @@ class Settings(BaseSettings):
             if getattr(self, nom) is None:
                 raise ValueError(f"{nom} est obligatoire avec mail_provider=scaleway.")
         return self
+
+    @model_validator(mode="after")
+    def _mailpit_exige_son_port(self) -> Self:
+        if self.mail_provider is MailProvider.mailpit and self.mailpit_smtp_port is None:
+            raise ValueError("mailpit_smtp_port est obligatoire avec mail_provider=mailpit.")
+        return self
+
+    @field_validator("origine_du_front_local")
+    @classmethod
+    def _origine_du_front_local_bien_formee(cls, origine: str | None, info: ValidationInfo) -> str | None:
+        if origine is None or origine == "":
+            return None
+        if info.data.get("env") is not Env.local:
+            raise ValueError("origine_du_front_local : réservée au local.")
+        forme = FORME_DE_L_ORIGINE_DU_FRONT_LOCAL.fullmatch(origine)
+        if forme is None or int(forme.group(1)) > 65535:
+            raise ValueError(
+                "origine_du_front_local : http://localhost:<port> ou http://127.0.0.1:<port>, rien d'autre."
+            )
+        return origine
 
     @field_validator("webauthn_rp_id", "webauthn_origins", mode="before")
     @classmethod
@@ -794,7 +827,9 @@ class Settings(BaseSettings):
 
     @property
     def origines(self) -> frozenset[str]:
-        return ORIGINES_PAR_ENV[self.env.value]
+        if self.origine_du_front_local is None:
+            return ORIGINES_PAR_ENV[self.env.value]
+        return ORIGINES_PAR_ENV[self.env.value] | {self.origine_du_front_local}
 
     def origine_admise(self, origine: str) -> bool:
         """Une origine exacte de l'environnement, ou, sur l'essai, une URL d'aperçu du front."""

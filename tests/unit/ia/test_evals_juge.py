@@ -1,8 +1,9 @@
 """Le juge de l'exécuteur (plan des évaluations, § 1 et § 7, I14 étendue) : le plus fort de Gemini note une
 recette inventée de 1 à 5, et ne sert qu'après l'accord mesuré sur nos notes, borne basse comprise. Recettes
-et notes inventées."""
+et notes inventées, puis le jeu `juge` que sa fabrique rend."""
 
 import json
+import sys
 from pathlib import Path
 from typing import Any, Final
 
@@ -15,6 +16,11 @@ from popote_api.ia.evals.jeux import Case
 from popote_api.ia.evals.juge import Grading
 from popote_api.ia.evals.metriques import wilson
 from popote_api.ia.evals.rapport import verdict
+
+ROOT: Final = Path(__file__).parents[3]
+sys.path.insert(0, str(ROOT / "evals" / "ia" / "fabrique"))
+
+import notes  # noqa: E402
 
 ARGON: Final = "gemini_payant/gemini-4-argon"
 RECIPE: Final = {
@@ -126,3 +132,30 @@ def test_une_passe_simulee_du_juge_rend_son_intervalle(tmp_path: Path) -> None:
     assert content["passes"][0]["seuils"] == {
         "accord": {"taux": 100.0, "bas": 88.6, "haut": 100.0, "seuil": 85.0, "borne_basse": 75.0}
     }
+
+
+# ---------------------------------------------------------------------------
+# Le jeu et sa fabrique
+
+
+def test_le_jeu_juge_commis_est_celui_que_la_fabrique_rend() -> None:
+    committed = ROOT / "evals" / "ia" / "jeux" / "juge.v1.jsonl"
+
+    assert committed.read_text(encoding="utf-8") == notes.dataset(notes.fabricate())
+
+
+@pytest.mark.parametrize("score", [1, 5])
+async def test_un_juge_qui_rend_toujours_la_meme_note_n_est_pas_admis(score: int) -> None:
+    subject = Grading()
+    results = []
+    for case in notes.fabricate():
+        subject.check(case)
+        call = Call(
+            ARGON, subject.system(case), subject.messages(case), max_output_tokens=500, timeout_seconds=20
+        )
+        model = SimulatedModel({ARGON: [reply(json.dumps({"score": score}))]})
+        results.append(CaseResult(case, (await subject.judge(model, call, case)).measures, 0, 0))
+
+    admitted, _ = verdict(Run(tuple(results), 0, None), {})
+
+    assert not admitted

@@ -142,7 +142,7 @@ async def _allergens(cursor: Curseur, foods: list[UUID]) -> dict[UUID, AllergenC
     }
 
 
-def _invention(content: DraftContent, references: References) -> Invention:
+def invention(content: DraftContent, references: References) -> Invention:
     assessment = assess_content(content, references)
     return Invention(
         lines=tuple(
@@ -225,7 +225,7 @@ class Inventing:
             allergens = await _allergens(cursor, [*references.foods, *(food.food_id for food in named)])
         limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens)
         read = dataclasses.replace(
-            _invention(content, references), named=tuple(food.food_id for food in named)
+            invention(content, references), named=tuple(food.food_id for food in named)
         )
         names = {food.food_id: food.name for food in named} | references.names
         match judge(read, self._brief.scope, limits):
