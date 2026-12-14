@@ -321,6 +321,7 @@ class DataCategory(StrEnum):
     FRIDGE = "fridge"
     SHOPPING = "shopping"
     RECIPES = "recipes"
+    FACTS = "facts"
     ALLERGIES = "allergies"
     PHOTOS = "photos"
     VOICE = "voice"
@@ -336,6 +337,7 @@ READ_IN_APP: Final = (
     DataCategory.FRIDGE,
     DataCategory.SHOPPING,
     DataCategory.RECIPES,
+    DataCategory.FACTS,
     DataCategory.ALLERGIES,
 )
 # Ce qu'une projection, une photo (ticket, étiquette, prix) ou une dictée peut porter jusqu'au fournisseur, en
@@ -347,6 +349,7 @@ SENT: Final = (
     DataCategory.FRIDGE,
     DataCategory.SHOPPING,
     DataCategory.RECIPES,
+    DataCategory.FACTS,
     DataCategory.PHOTOS,
     DataCategory.VOICE,
 )
