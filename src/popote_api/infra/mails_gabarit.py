@@ -57,6 +57,8 @@ TEXTE_DE_LA_MARMITE: Final = "Popote, la petite marmite"
 COTE_DE_LA_MARMITE: Final = 120
 LARGEUR_DU_TEXTE: Final = 72
 CHEMINS_DES_BOUTONS: Final = frozenset({"/compte", "/foyer", "/sans-foyer"})
+# Un client de messagerie peut casser le bouton (lien réécrit, tableau aplati) : le lien reste à copier.
+PHRASE_DU_LIEN_EN_CLAIR: Final = "Le bouton ne marche pas ? Copie ce lien :"
 
 # Entre apostrophes : la liste s'écrit dans un attribut `style="…"`.
 _POLICES: Final = "'Nunito', 'Trebuchet MS', 'Segoe UI', Arial, sans-serif"
@@ -145,8 +147,8 @@ def rend_le_html(contenu: Contenu, origine: str | None) -> str:
             f'box-shadow:0 5px 0 {ENCRE};"><a href="{lien}" style="display:block;padding:14px 28px;'
             f'font:800 19px/1.2 {_POLICES};color:{ENCRE};text-decoration:none;">'
             f"{_echappe(contenu.bouton.libelle)}</a></td></tr></table>"
-            f'<p style="margin:0 0 14px 0;font:600 13px/1.4 {_POLICES};color:{GRIS};text-align:center;'
-            f'word-break:break-all;" class="gris">{lien}</p>'
+            f'<p style="margin:0 0 14px 0;font:600 12px/1.4 {_POLICES};color:{GRIS};text-align:center;'
+            f'word-break:break-all;" class="gris">{_echappe(PHRASE_DU_LIEN_EN_CLAIR)}<br>{lien}</p>'
         )
     if contenu.note is not None:
         corps.append(
