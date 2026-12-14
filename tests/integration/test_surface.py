@@ -46,6 +46,13 @@ TABLES = [
     "public.ia_reglage_journal",
     # Les alertes de l'assistant (0316, I17g) : par des fonctions, sous la connexion de l'API ou de l'admin.
     "public.ia_alerte",
+    # Le chemin d'un tour (0560, I14c) : écrit par sa fonction, lu par la vue sous la connexion de l'admin.
+    "public.ia_trace",
+    # « Ce n'est pas ça » (0561, I14c) : écrit par sa fonction, sous la connexion de l'API.
+    "public.ia_retour",
+    "public.ia_retour_phrase",
+    # Le registre du jeu privé (0562, I14c) : écrit par ses fonctions, sous l'API ou l'admin.
+    "public.ia_phrase_sortie",
     "public.person_setting",
     # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
     "public.person_food_preference",
@@ -226,6 +233,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_assistant_fils(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_faits(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_usage(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_retours(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_phrases(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_index()": {"authenticated"},
     "private.inscrit_a_export(regclass, text, name[], text)": set(),
     "private.requete_d_export(text, integer)": {"authenticated"},
@@ -602,6 +611,19 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     " integer, integer, integer, bigint, bigint, bigint, integer, text)": {"popote_api"},
     "private.efface_ia_appel(uuid)": set(),
     "private.ia_appel_purge()": set(),
+    # Le chemin d'un tour (0560, I14c) : la trace qui nomme son tour et chaque pas, à `popote_api` seul.
+    "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
+    " integer, integer, integer, bigint, bigint, bigint, integer, text, uuid)": {"popote_api"},
+    "private.ia_trace_le_pas(uuid, text, text, integer, integer, integer)": {"popote_api"},
+    # « Ce n'est pas ça » (0561, I14c) : noter à `popote_api` seul ; la purge, à personne.
+    "private.ia_note_un_retour(uuid, uuid, uuid, uuid, text, boolean, text, text)": {"popote_api"},
+    "private.ia_purge_les_retours()": set(),
+    # Le jeu privé (0562, I14c) : retirer son accord à `popote_api` seul ; la sortie et le ménage, à personne.
+    "private.ia_retire_mon_accord(uuid, uuid)": {"popote_api"},
+    "private.ia_verrouille_le_jeu_prive()": set(),
+    "private.ia_sort_les_phrases(integer)": set(),
+    "private.ia_retire_les_phrases()": set(),
+    "private.ia_phrase_gardee(uuid, uuid)": set(),
     # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
     # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
     "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},
@@ -641,6 +663,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_cout_evalue(text)": set(),
     "private.ia_recharge(bigint)": set(),
     "private.ia_remet_le_maillon(text)": set(),
+    # Le rapport de la semaine (0563, I14c) : le compte administrateur seul ouvre et résout ses alertes.
+    "private.ia_alertes_de_la_semaine(boolean, boolean, text[])": set(),
     # L'état de l'assistant (0317, I2a) : le fil, ses tours et ses blocs ne s'écrivent que par l'API, avec la
     # personne et le foyer de la session ; l'aide qui tient le fil, à personne.
     "private.ia_fil_du_membre(uuid, uuid, uuid)": set(),

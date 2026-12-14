@@ -1023,6 +1023,42 @@ dernier point complet et sa génération, d'où l'API lit les messages et le ré
 aliment ; un appel sans identifiant. Fonctions neuves : compatible avec l'appli en ligne. Retour arrière : en tête de
 la migration. Le détail : [ia.md](ia.md#lexport).
 
+## « Ce n'est pas ça » (migration 0561, plan des évaluations de l'IA I14c)
+
+`ia_retour` (un retour par tour : cause, accord, nœud et maillon retrouvés dans le chemin du tour, sans texte ni
+clé vers le tour, qu'il survit) et `ia_retour_phrase` (la phrase et la réponse masquées, avec l'accord seulement ;
+clés vers le retour et vers le tour, elle part avec l'un ou l'autre) : RLS forcée, aucun droit.
+`private.ia_note_un_retour` à `popote_api` seul ; `private.ia_purge_les_retours()` (cron `ia-retours-purge`,
+04:27 UTC : la phrase à 30 jours, le retour à 90) à personne ; `efface_l_ia_de` efface aussi ses retours.
+`mon_export_assistant_retours` (clé `(cree_le, id)`) et la colonne `assistant_retours` de
+`mon_export_assistant_index()`, aux règles de 0325. Tables et fonctions neuves, une colonne de plus à l'index :
+compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Le détail :
+[ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les phrases gardées sortent vers le jeu privé (migration 0562, plan des évaluations de l'IA I14c)
+
+`ia_phrase_sortie` : le registre, sans texte, des phrases que `ops/ia_exporte_les_retours.py` a sorties vers le
+dossier du jeu privé (le fil, le tour, la personne, mise à null avec son profil, `sortie_le`, `a_retirer_le`) ;
+sans clé vers le tour ni le retour, auxquels elle survit. RLS forcée, aucun droit. `private.ia_sort_les_phrases`
+(inscrit et efface, rend les phrases au script) et `private.ia_retire_les_phrases()` (oublie ce qui doit quitter
+le dossier, rend ce qui y reste) : à personne, sous le verrou consultatif `popote.ia_jeu_prive`.
+`private.ia_retire_mon_accord` (`DELETE /assistant/retours/phrases`) à `popote_api` seul ; `ia_note_un_retour` et
+`efface_l_ia_de` inscrivent la ligne à retirer. `mon_export_assistant_phrases` (clé `(sortie_le, tour_id)`) et la
+colonne `assistant_phrases` de `mon_export_assistant_index()`, aux règles de 0325. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Ce n'est pas ça ».
+
+## Les alertes du rapport de la semaine (migration 0563, plan des évaluations de l'IA I14c)
+
+`ia_alerte` gagne `noeud` (un nom de nœud, l'objet de `retours_eleves` et de lui seul) et trois types que seul
+le rapport de la semaine ouvre : `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part` (sans objet) et
+`retours_eleves`. La contrainte de l'objet (`ia_alerte_objet_check`, qui remplace `ia_alerte_check1`) et l'index
+unique partiel `ia_alerte_ouverte` comptent le nœud ; `private.ia_alerte_leve` est récrite sur la nouvelle clé
+(même signature, mêmes droits). `private.ia_alertes_de_la_semaine(p_cout, p_fort, p_noeuds)` résout celles des
+trois types que la semaine ne justifie plus, ouvre les autres et rend `(ouverte, objet)` pour celles qui viennent
+de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_hebdo.py`). Compatible avec
+l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
+semaine ».
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à

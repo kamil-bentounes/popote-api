@@ -213,6 +213,7 @@ async def calls(base: Base, task: str, count: int, cost: int, target: int = 100)
             base,
             CallTrace(
                 person_id=None,
+                turn_id=uuid4(),
                 graph="essai",
                 node="repondre",
                 task=task,
