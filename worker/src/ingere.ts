@@ -144,6 +144,10 @@ export function seCongele(titre: string | null, ingredients: IngredientPret[]): 
 /** Un millilitre d'eau pèse un gramme. Faute de densité, c'est le moins faux. */
 const DENSITE_PAR_DEFAUT = 1
 
+/** Un filet de viande ou de poisson est une pièce ; d'autre chose, un trait (`unit_conversion`). */
+const FILET = /^filets?$/i
+const SOUS_GROUPES_EN_FILETS = new Set(['viandes crues', 'viandes cuites', 'poissons crus', 'poissons cuits'])
+
 function enGrammes(
   ligne: ReturnType<typeof analyser>,
   foodId: string | null,
@@ -151,7 +155,17 @@ function enGrammes(
 ): number | null {
   if (ligne.qte === null) return null
   const sousGroupe = foodId ? ctx.sousGroupes.get(foodId) ?? null : null
+  const piece = ligne.forme === 'compte'
+    || (FILET.test(ligne.unite ?? '') && SOUS_GROUPES_EN_FILETS.has(sousGroupe ?? ''))
 
+  // « 2 oignons » : c'est `unit_weight` qui répond, quand il connaît
+  // l'aliment. Sinon `null` plutôt qu'un chiffre inventé — les macros
+  // s'afficheront en fourchette, et c'est exactement ce qu'il faut (D18).
+  if (piece) {
+    if (!foodId) return null
+    const unitaire = ctx.poidsUnitaires?.get(foodId)
+    return unitaire === undefined ? null : Math.round(ligne.qte * unitaire * 10) / 10
+  }
   switch (ligne.forme) {
     case 'masse': {
       const u = (ligne.unite ?? 'g').toLowerCase()
@@ -179,14 +193,8 @@ function enGrammes(
       const g = precise?.grams ?? generale?.grams
       return g === undefined ? null : Math.round(ligne.qte * g * 10) / 10
     }
-    // « 2 oignons » : c'est `unit_weight` qui répond, quand il connaît
-    // l'aliment. Sinon `null` plutôt qu'un chiffre inventé — les macros
-    // s'afficheront en fourchette, et c'est exactement ce qu'il faut (D18).
-    default: {
-      if (!foodId) return null
-      const unitaire = ctx.poidsUnitaires?.get(foodId)
-      return unitaire === undefined ? null : Math.round(ligne.qte * unitaire * 10) / 10
-    }
+    default:
+      return null
   }
 }
 

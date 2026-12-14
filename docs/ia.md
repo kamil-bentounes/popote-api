@@ -1563,10 +1563,11 @@ sous un seul plafond.
   pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
   `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape
   qu'un refus plus tôt a cachée est ratée. Les appareils ne sont pas jugés : la route ne les exige pas. Le
-  goût (≥ 4 sur 5 sur 20 recettes) attend le juge admis. Une base neuve ne connaît la densité que de six
-  aliments (`conversions.json`) : « 20 cl de crème » ou « 3 c. à soupe de sauce soja » ne se pèsent pas et la
-  recette est refusée comme incomplète ; un filet de poulet, quel que soit son nom dit, reste « à confirmer »
-  (confiance sous `SURE_CONFIDENCE`). Le jeu le mesure tel quel ; les recettes attendues écrivent en grammes.
+  goût (≥ 4 sur 5 sur 20 recettes) attend le juge admis. Une base neuve pèse les liquides courants (crèmes,
+  laits, bouillons, sauce soja, vins, vinaigres, jus : `density` de `conversions.json`, chaque ligne sourcée)
+  et reconnaît sans doute le poulet, la dinde, le veau, le magret, le haché et les lardons, pièces comprises
+  (« 2 filets de poulet », `unit_weight`) ; `tests/unit/test_seed_conversions.py` le tient. Restent « à
+  confirmer » le riz, les lentilles et la sauce tomate, dont la recette ne dit pas l'état.
 - **Les préférences** (`preferences`, `AllergenSafety` dans `ia/evals/invention.py`) : la même route que
   l'inventeur, reprise comprise, pour un foyer qui a au moins une allergie (le cas refuse de partir sinon).
   Mesure unique `aucun_allergene_rendu` : la recette que la route montrerait est relue sans son juge, et aucune

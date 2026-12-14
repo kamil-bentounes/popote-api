@@ -29,12 +29,15 @@ WINE = Food(UUID(int=8), subgroup="boisson alcoolisées")
 BASIL = Food(UUID(int=9), subgroup="herbes")
 CARROT = Food(UUID(int=10), subgroup="légumes")
 HAM = Food(UUID(int=11), subgroup="charcuteries et assimilés")
+CHICKEN = Food(UUID(int=12), subgroup="viandes crues", reference_piece_grams=Decimal(150))
+COD = Food(UUID(int=13), subgroup="poissons crus")
 
 MEASURES = {
     ("c. à soupe", None): Decimal(15),
     ("c. à soupe", "huiles et graisses végétales"): Decimal("13.5"),
     ("verre", None): Decimal(200),
     ("tranche", None): Decimal(30),
+    ("filet", None): Decimal(5),
     ("sachet", None): Decimal(11),
     ("pincée", None): Decimal("0.4"),
 }
@@ -114,6 +117,17 @@ def test_a_piece_without_any_known_weight_asks_how_much() -> None:
 def test_a_reference_measure_is_a_range() -> None:
     assert weigh(line("2", "tranche", HAM), MEASURES, NOTHING_LEARNED) == Weight(
         LineState.RECOGNIZED, Decimal(60), Decimal("54.0"), Decimal("66.0")
+    )
+
+
+def test_a_fillet_of_meat_or_fish_is_a_piece_and_of_anything_else_a_drizzle() -> None:
+    """« 2 filets de poulet » ne pèsent pas deux filets d'huile (5 g) : 2 blancs."""
+    assert weigh(line("2", "filet", CHICKEN), MEASURES, NOTHING_LEARNED) == Weight(
+        LineState.RECOGNIZED, Decimal(300), Decimal("270.0"), Decimal("330.0")
+    )
+    assert weigh(line("4", "filet", COD), MEASURES, NOTHING_LEARNED) == Weight(LineState.HOW_MUCH)
+    assert weigh(line("1", "filet", OIL), MEASURES, NOTHING_LEARNED) == Weight(
+        LineState.RECOGNIZED, Decimal(5), Decimal("4.5"), Decimal("5.5")
     )
 
 

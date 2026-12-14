@@ -85,14 +85,32 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "vergeoise": "sucre roux",
     "butternut": "courge butternut",
     "potimarron": "courge potimarron",
-    "creme fraiche": "creme fraiche epaisse",
     "gruyere": "emmental",
-    "blanc de poulet": "poulet filet sans peau cru",
-    "filet de poulet": "poulet filet sans peau cru",
-    "escalope de poulet": "poulet filet sans peau cru",
-    "poulet": "poulet filet sans peau cru",
-    "lardons": "lard fume",
     "pomme de terre": "pomme de terre chair ferme",
+    # Mesure du 14/12/2026 sur une base neuve (#1074) : une cible qui répète les qualificatifs de CIQUAL
+    # rattache le bon aliment sans en être sûre (« poulet filet sans peau cru » : 0,734), et la ligne restait
+    # à confirmer quoi qu'on écrive. Une clé écrite sans mots vides, « cuisse poulet », vaut aussi pour
+    # « cuisses de poulet ». Le bouillon d'une recette est le liquide, jamais la poudre.
+    "poulet": "poulet filet",
+    "blanc poulet": "poulet filet",
+    "filet poulet": "poulet filet",
+    "escalope poulet": "poulet filet",
+    "cuisse poulet": "poulet cuisse peau",
+    "pilon poulet": "poulet pilon",
+    "escalope dinde": "dinde escalope",
+    "escalope veau": "veau escalope",
+    "magret": "canard magret",
+    "magret canard": "canard magret",
+    "steak hache": "boeuf hache 15",
+    "viande hachee": "boeuf hache 15",
+    "boeuf hache": "boeuf hache 15",
+    "lardon": "lardon fume cru",
+    "creme fraiche": "creme de lait 30 mg epaisse rayon frais",
+    "creme epaisse": "creme de lait 30 mg epaisse rayon frais",
+    "creme legere": "creme de lait 15 a 20 mg legere fluide",
+    "bouillon volaille": "bouillon de volaille deshydrate reconstitue",
+    "bouillon boeuf": "bouillon de boeuf deshydrate reconstitue",
+    "bouillon legume": "bouillon de legumes deshydrate reconstitue",
     # Mesure du 18/09/2026 sur trente ingrédients courants : « beurre » rendait « Haricot beurre », « pâtes »
     # « Pâté breton », « crème fraîche » « Crème de cassis ».
     "beurre": "beurre 82 mg doux",
