@@ -266,8 +266,9 @@ describe('ce qui ne garde rien', () => {
     const corrected = await keep(sam, await readyDraft(sam), 2, recipeOf('Corrigée'))
     const draft = crypto.randomUUID()
     await owner.query(
-      `insert into public.recipe_draft (id, household_id, person_id, state, source_kind, version, replaces_recipe_id)
-       values ($1, $2, $3, 'ready', 'correction', 2, $4)`, [draft, sam.householdId, sam.userId, corrected.recipe_id])
+      `insert into public.recipe_draft
+         (id, household_id, person_id, state, source_kind, version, replaces_recipe_id, replaces_version)
+       values ($1, $2, $3, 'ready', 'correction', 2, $4, 1)`, [draft, sam.householdId, sam.userId, corrected.recipe_id])
     expect(await keep(sam, draft, 2, recipeOf('Correction'))).toEqual({
       status: 'transition_refusee', state: 'ready', version: 2,
     })
