@@ -26,6 +26,14 @@ Aujourd'hui, Semaine et Frigo, Cuisiner, Budget (cœur et banque), réglages du 
 ont leurs routes ; leurs preuves de bout en bout et en 100 ms sont dans [`preuves-0.2.md`](preuves-0.2.md), leurs
 règles dans [`budget.md`](budget.md), [`ia.md`](ia.md) et [`securite.md`](securite.md).
 
+## « Foyer et réglages » (plan api-foyer-reglages)
+
+Fait : les réglages et leur état en une lecture (`GET /me/settings`), la cuisine, les objectifs et ceux de l'autre, la
+couleur, les signalements, l'export et l'effacement, appliquer un réglage validé et régler en parlant, la carte
+« Popote et moi », « Ce que j'ai retenu » avec les faits et les habitudes, « Tout oublier de moi », et « Ce que je sais
+de toi » (`GET /me/popote-knows`). Preuves : la matrice (`tests/authz/`), les interblocages, les sorties préfixées, et
+les critères qui passent par l'assistant ([`preuves-0.2.md`](preuves-0.2.md), « Foyer et réglages » G24).
+
 ## Le parcours « Entrer » (popote-web)
 
 Revue « œil frais » faite (E8) : ses corrections sont dans popote-web #523. Deux points attendent une décision. Le
@@ -37,7 +45,9 @@ distinguer, par un `code` de la `401`, une session fermée ailleurs d'une sessio
 1. **D4**, le suivi des erreurs : `suivi.signale` reste une prise sans effet.
 2. Le jeton de gestion de Supabase pour la preuve 1, puis la clé TEM de la prod avant la bascule (sans mail, plus de
    première connexion).
-3. Rejouer dans Playwright, au premier domaine de 0.5, la connexion par code, par clé, l'invitation par mail et les
+3. Sur l'essai, le p95 de l'écran des réglages avec la carte « Popote et moi » (`ops/mesure_reglages.py`) ; sur une
+   copie de la prod, la répétition de l'index de la couleur (0303).
+4. Rejouer dans Playwright, au premier domaine de 0.5, la connexion par code, par clé, l'invitation par mail et les
    appareils, sur l'essai (`ops/parcours_sans_mot_de_passe.py` en donne la version API).
 
 ## Après la bascule

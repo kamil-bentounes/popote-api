@@ -69,6 +69,12 @@ même sur les recettes du catalogue (`tg_recipe_source`) : le crawler de photos 
 `source_url`, la changer ferait écrire par le service la photo de la page de son choix.
 Une recette de foyer garde sa source modifiable par son foyer.
 
+`recipe.image_path` (0269, 200 caractères au plus) : le chemin de l'image dans le stockage,
+`<foyer>/<fichier>` (la photo du plat, seau `photos-des-plats`) ou `catalogue/<fichier>`
+(l'image d'un site, seau privé `images-des-sites`). Hors rôle de service, `tg_recipe_image_path`
+ne laisse poser ou retirer que la photo d'une recette de son foyer, dans son dossier ; une
+nouvelle photo remplit aussi `image_url` pour l'ancienne appli (`securite.md` § 6.2).
+
 Les colonnes du monde Cuisiner (0260), toutes nulles ou à défaut : l'appli en ligne
 écrit sans les connaître. `recipe_ingredient.state` (`recognized` · `to_confirm` ·
 `how_much` · `seasoning` · `no_quantity` · `not_recognized`) et `container_g` (le poids
@@ -139,7 +145,10 @@ Dans l'export, les brouillons de la personne seule. Une correction (`source_kind
 (`replaces_version`) ; gardée, elle met à jour la recette du foyer
 (`cuisiner_garde_une_correction`), ou crée sa copie d'une recette du catalogue et la
 remplace pour le foyer (`household_recipe_override`). Une étape dont la durée écrite change
-perd ses durées apprises, ses mesures et ses rallonges.
+perd ses durées apprises, ses mesures et ses rallonges. Une recette inventée (0501) garde
+son périmètre (`invention_scope`), pour que l'ajustement se juge comme elle, et
+l'identifiant du dernier ajustement écrit (`adjusted_by`), pour qu'il se rejoue sans
+réinventer : `cuisiner_ouvre_une_invention` et `cuisiner_ajuste_une_invention` l'écrivent.
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
@@ -321,6 +330,7 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | `tables_de_foyer()` | Introspection, rôle de service. Ne liste que des `BASE TABLE` — sinon la vue `price_knowledge` réclamerait un export en plus de la table qu'elle lit. Sert au test qui empêche `export_my_data` de prendre du retard sur le schéma. |
 | `tg_recipe_agrege` | `AFTER INSERT/UPDATE/DELETE` sur `recipe_step` : recalcule temps actif (chaque étape compte au moins ses gestes, 0092), appareils et nombre d'étapes. **Un trigger ne rattrape pas le passé** — `scripts/recalcule.mjs` existe pour cela. |
 | `tg_recipe_photo` | `BEFORE INSERT OR UPDATE OF image_url` sur `recipe` : hors rôle de service, poser ou changer la photo est refusé (`check_violation`). Une adresse posée par un compte ferait charger à tous une image de son choix, et lui dirait qui regarde et quand. Pas `security definer` : `is_service_role()` suffit, et la porte ne disparaît pas en silence le jour où elle le deviendrait. |
+| `tg_recipe_image_path` | `BEFORE INSERT OR UPDATE OF image_path` sur `recipe` (0269) : hors rôle de service, poser ou retirer l'image n'est permis que sur une recette de son foyer, et dans le dossier de son foyer (`check_violation` sinon). Une insertion sans image passe. Le catalogue (`catalogue/…`) reste au service. |
 | `tg_recipe_source` | `BEFORE UPDATE OF source_url, source_name` sur `recipe` : hors rôle de service, changer la source d'une recette du catalogue (`owner_household_id is null`) est refusé (`check_violation`) ; le titre, les ingrédients et les étapes restent corrigeables. `scripts/relis-photos.mjs` (rôle de service) se fie à `source_url` : sans cette garde, un foyer la redirigerait et ferait poser sa photo dans le catalogue, au mépris de `tg_recipe_photo`. Les recettes de foyer gardent leur source modifiable. Même porte : `is_service_role()`. |
 | `private.tg_recette_nouvelle_version` / `_version_par_ses_lignes` / `_version_par_ses_arcs` | 0260. `recipe.version` : `BEFORE INSERT OR UPDATE` sur `recipe`, 1 à la création, un de plus à chaque modification, quoi que le client envoie ; `AFTER INSERT/UPDATE/DELETE` sur `recipe_ingredient` et `recipe_step_dependency` (`security definer`, comme `tg_recipe_agrege`, qui fait déjà avancer la version quand une étape change). La recette se verrouille après la ligne, comme dans `tg_recipe_agrege` : deux écritures concurrentes de la même recette, dont l'une touche plusieurs lignes en plusieurs instructions, peuvent s'interbloquer (`40P01`) ; une fonction qui écrit une recette et ses lignes verrouille la recette d'abord. Exécutables par aucun rôle de l'application. |
 | `cuisiner_prefere_une_recette(recipe, kind, version)` | 0261, `security definer`, `authenticated`. Pose « On aime » ou « Plus jamais » sur une recette du catalogue ou du foyer, ou la retire (`kind` nul) ; `set_by` est l'appelant. Rend `ok`, `version_perimee` (avec la sorte et la version courantes), `recette_introuvable` (une recette d'un autre foyer, même publique, répond comme une inconnue), `parametre_invalide` ou `aucun_foyer`. Redemander ce qui est déjà posé est un rejeu, avant la version. Sous le verrou du foyer. |
@@ -1023,6 +1033,18 @@ Verrous de 0317 (foyer et personne `for key share`, fil, puis bloc `for update`)
 `valide` avec `resultat` après l'écriture ; un repas qui a changé le fait passer à la version suivante avec
 `a_recomposer`. Le fil libre ou en attente passe `conclusion_due`. Fonctions neuves : compatible avec l'appli en
 ligne. Retour arrière : en tête de la migration. Le détail : [ia.md](ia.md#létat-en-base).
+
+## Régler en parlant (migration 0542, plan Foyer et réglages G22)
+
+Le genre de bloc `reglage` (`ia_bloc_genre_check`) : sa charge porte l'une des quatre actions de 0541, et `de`,
+`a`, `effet` tels que la base les a rendus. `public.ia_recapitule_un_reglage(demande)` (`security definer`,
+`execute` à `authenticated` seul) rend, pour `auth.uid()`, l'action complète avec `de`, `a` et `effet` : une
+valeur que la personne n'a pas dite (un objectif, un repas) et le jour d'effet sont repris du réglage du moment ;
+nul pour un objectif dont une valeur manque ou serait reprise hors des bornes ; `22023` pour une demande mal
+formée. `ia_valide_le_bloc` applique un bloc `reglage` par `private.applique_un_reglage` avec l'identifiant du
+bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_change` et `couleur_prise` le font
+passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
+fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
 
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 
@@ -1780,6 +1802,20 @@ avec sa garde. Retour arrière : en tête de la migration.
 `aujourdhui_etat` (P1) rend la couleur choisie (A-A1). Les deux fonctions publiques sont `security definer`, exécutables
 par `authenticated` seul, et se bornent à `current_household()`. Voir `docs/securite.md` § 4.50. Retour arrière : en tête
 de la migration.
+
+## Appliquer un réglage validé (migration 0541, Foyer et réglages G21 ; I-A1, I-A2)
+
+Un bloc de l'assistant propose un réglage ; il ne s'écrit qu'à sa validation, par les fonctions des écrans. Tout est
+dans `private`, sans aucun droit : seule la validation du bloc (`security definer`, G22) les appelle.
+
+| Objet | Rôle |
+|---|---|
+| `private.reglage_applique` | `(op uuid pk, person_id → auth.users on delete cascade, action jsonb, applied_at)` : l'action appliquée, par identifiant de bloc. RLS forcée, aucun droit, inscrite au registre de l'effacement. |
+| `private.reglage_bien_forme(p_action)` | La liste fermée : `set_goals {energy_kcal, protein_g, effective_from}`, `set_notification_subject {subject ∈ fridge, week, budget, household ; enabled}`, `set_meals_to_fill {lunch, dinner}`, `set_color {color_slot}`, avec leurs clés exactes et leurs types. Aucune n'a de champ de personne. |
+| `private.recapitule_un_reglage(p_person, p_action)` | `{de, a, effet}` en codes et en nombres : `de` la valeur d'aujourd'hui (les objectifs en attente d'abord, nuls avant le premier ; un monde sans choix allumé ; sans réglage, les soirs), `a` celle demandée ; `effet` : `{effective_from, first_time}` pour un objectif, `{taken}` pour une couleur, nul sinon. |
+| `private.applique_un_reglage(p_op, p_action, p_de)` | Pour `auth.uid()`. Rend `{status}` : `ok` ; `already_done` (la même action rejouée) ; `identifiant_deja_utilise` (une autre action, ou une autre personne) ; `action_hors_liste` ; `aucun_foyer` (tout sauf les notifications) ; `reglage_change` (`de` n'est plus vrai, ou minuit a déplacé le jour d'effet) ; `hors_bornes` ; `couleur_prise`. Rien d'écrit sauf sur `ok`. Verrous : le foyer pour une couleur, puis la personne, puis les lignes. |
+
+Retour arrière : en tête de la migration. Voir `docs/securite.md` § 4.72.
 
 ## L'état des réglages en une lecture (migration 0307, Foyer et réglages G23a ; R1)
 

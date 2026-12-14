@@ -593,13 +593,40 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
 ### 6.2 Images des recettes
 
 - `recipe.image_url` contient aujourd'hui des URL publiques du seau ou des sites d'origine, et le déclencheur
-  `tg_recipe_photo` n'accepte que ce format. Une migration compatible ajoute `image_path` (chemin d'objet),
-  rempli à côté d'`image_url` ; le déclencheur accepte les deux. La nouvelle appli ne lit que `image_path`,
-  mais remplit encore les deux pour toute nouvelle photo jusqu'à la fermeture ; `image_url` n'est retirée
-  qu'après (§ 11), pour que l'ancienne appli reste entière pendant la fenêtre de retour arrière.
-- L'API sert les images par un relais `GET /api/v1/images/{id}` : photos du seau privé, et images des sites
-  d'origine copiées une fois dans le seau, depuis une liste blanche d'hôtes (le relais n'est pas un SSRF
-  ouvert). Cache côté navigateur par `ETag`, pas de cache disque dans le conteneur.
+  `tg_recipe_photo` n'accepte que ce format. La migration 0269 ajoute `image_path` (chemin d'objet,
+  `<foyer>/<fichier>` ou `catalogue/<fichier>`, sans sous-dossier ni `..`), gardé par `tg_recipe_image_path` :
+  hors rôle de service, seulement sur une recette de son foyer et dans son dossier. La nouvelle appli ne lit
+  que `image_path`, mais remplit encore les deux pour toute nouvelle photo jusqu'à la fermeture ; `image_url`
+  n'est retirée qu'après (§ 11), pour que l'ancienne appli reste entière pendant la fenêtre de retour arrière.
+- **La photo d'un plat reste dans le seau public `photos-des-plats`** (0121), sous un nom tiré au hasard
+  (`<foyer>/<recette>-<16 hex>.jpg`) : l'ancienne appli la charge par son adresse publique tant qu'elle tourne.
+  Elle passe au seau privé quand `image_url` est retirée. `PUT /api/v1/recipes/{id}/photo` la décode et la
+  ré-encode en JPEG sans métadonnées (`infra/photos.py`, comme § 6.1), la pose sous un nom neuf, l'écrit sur
+  la recette sous verrou de la ligne, puis retire l'ancienne ; si l'écriture échoue, la neuve est retirée.
+- **L'image d'un site** est copiée une fois dans le seau privé `images-des-sites` (0269, 2 Mio, JPEG, PNG,
+  WEBP), sous `catalogue/<recette>-<16 hex>.<ext>`, au premier accès du relais à une recette **du catalogue**
+  qui n'a que `image_url` (R13b). Elle n'est lue que chez un hôte de la liste blanche `POPOTE_HOTES_DES_IMAGES`
+  (vide par défaut : aucune image de site ne se lit), **à chaque saut** de redirection, par le client épinglé
+  de § 6.3 (adresses publiques, `robots.txt`, 10 s, 2 Mio) : le relais n'est pas un SSRF ouvert. Le corps
+  doit commencer par la signature du type annoncé (JPEG, PNG ou WEBP), sinon rien n'est gardé. La copie est
+  écrite par le rôle de service (seul admis sous `catalogue/`), et seulement si la recette montre encore cette
+  adresse sans copie : de deux premiers accès ensemble, l'un écrit, l'autre retire la sienne. Une adresse
+  refusée n'est pas relue pendant une heure (mémoire du processus, 1 000 adresses au plus). Aucune donnée de
+  la personne ne part au site : la requête ne porte que l'adresse du catalogue.
+- **La photo de plat posée par l'ancienne appli** (`image_url` publique de `photos-des-plats`, `image_path`
+  nulle) se sert depuis son chemin, sans copie ni écriture, si ce chemin est dans le dossier du foyer de la
+  recette ; une recette du foyer qui ne montre qu'une image de site n'a pas d'image (seul le catalogue est
+  copié).
+- L'API sert les deux par un relais `GET /api/v1/images/{id}` (`id` : la recette), lu sous la RLS de la
+  personne : une recette d'un autre foyer n'a pas d'image pour elle. Réponse sans exécution possible
+  (`Content-Security-Policy: default-src 'none'; sandbox`, `nosniff`, type pris dans une liste fermée),
+  cache du navigateur par `ETag` (le nom de l'objet : un `304` ne lit pas le stockage), aucun cache disque
+  dans le conteneur. Le client du stockage (`infra/storage.py`) envoie la clé secrète dans `apikey` seul,
+  sans suivre de redirection ni de mandataire du poste, avec des délais finis et une réponse bornée ;
+  injoignable, il rend `503 stockage_indisponible`.
+- **Restes connus** : une recette ou un foyer supprimés laissent leurs objets dans le seau, comme les photos
+  que l'ancienne appli a posées (nommées par `image_url` seule) quand une nouvelle les remplace. La liste
+  blanche se relève sur la prod (requête en lecture seule de `exploitation.md`, « Les hôtes des images »).
 
 ### 6.3 Lecture du lien d'une recette
 
@@ -2815,3 +2842,44 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   à F9, chacune cassant un test).
 - **Reste** : le parcours sur l'essai, avec de vrais mails (`ops/parcours_foyer.py`, geste de Kamil), et la revue
   adverse des deux dépôts sur tout 0.4ter.
+
+### 4.72 Appliquer un réglage validé : la liste fermée (plan Foyer et réglages G21, migration 0541)
+
+- **Menace** : un bloc de réglage porte une action écrite d'après la parole de la personne, que le modèle a lue. Une
+  consigne glissée dans une recette ou un libellé, ou un modèle qui se trompe, pourrait viser l'autre membre, le
+  foyer (nom, appareils, départ) ou un réglage que la personne n'a pas vu ; un double appui écrirait deux fois.
+- **Parade** : `private.applique_un_reglage` n'écrit que quatre actions, chacune avec ses clés exactes et leurs types
+  (`private.reglage_bien_forme`) ; aucune n'a de champ de personne, et l'écriture passe par les fonctions des écrans,
+  qui lisent `auth.uid()` et gardent leurs bornes. Le reste rend `action_hors_liste`. `de`, ce que la personne a vu,
+  est la précondition : un réglage changé depuis (ou un jour d'effet déplacé par minuit) rend `reglage_change` sans
+  rien écrire. L'identifiant du bloc est pris dans `private.reglage_applique` sous le verrou de la personne : un
+  rejeu rend `already_done`, l'identifiant d'un autre `identifiant_deja_utilise`, la même réponse quel que soit son
+  propriétaire. Les fonctions sont dans `private`, sans aucun droit : une route ne peut les appeler qu'à travers la
+  validation d'un bloc.
+- **Limite connue** : `de` se relit sans verrou de ligne. Un `PUT` des repas ou des notifications par un autre
+  appareil de la même personne, dans la même milliseconde, peut passer entre la relecture et l'écriture ; le
+  dernier écrit l'emporte, comme entre deux écrans.
+- **Preuves** : `tests/integration/test_reglage_applique.py` (les quatre actions, le rejeu et le double appui
+  simultané, la précondition par action et à minuit, 21 actions hors liste, les bornes, la couleur prise, sans
+  foyer, rien chez l'autre, aucun droit pour `authenticated`, l'effacement) ;
+  `tests/integration/test_effacement_foyer.py` (le journal part même Auth en panne).
+
+### 4.73 Régler en parlant : le modèle propose, la personne valide (plan Foyer et réglages G22, migration 0542)
+
+- **Menace** : une consigne glissée dans une donnée lue (une recette, un libellé), ou un modèle qui se trompe,
+  ferait changer un réglage sans que la personne l'ait vu, viserait l'autre membre ou le foyer, ou habillerait un
+  changement d'un récapitulatif trompeur ; un « oui » écrit vaudrait validation ; les objectifs de l'autre ou le
+  nom du foyer partiraient au modèle.
+- **Parade** : `proposer_reglage` n'écrit rien. Son schéma est fermé à quatre réglages de la personne qui parle,
+  sans champ de personne ni de foyer, et ses bornes sont vérifiées avant la base. Le serveur relit le réglage
+  sous `auth.uid()` (`ia_recapitule_un_reglage`) et écrit le récapitulatif par un gabarit : la prose du modèle
+  n'atteint jamais la réponse d'un tour qui propose un réglage. Seule la route de validation applique le bloc,
+  par son identifiant et son `de` (§ 4.72) : un message, quel qu'il soit, n'est qu'un message. Le bloc est celui
+  de la personne (un autre le voit `404`). Rien de l'autre ne se lit : le récapitulatif ne parle que de soi, et
+  une couleur prise ne dit que `⟦autre⟧`, rendu après le modèle.
+- **Limite connue** : le modèle choisit l'action d'après la phrase ; un modèle qui se trompe propose un mauvais
+  réglage, que le récapitulatif montre tel qu'il s'écrira avant le toucher.
+- **Preuves** : `tests/integration/ia/test_regler_en_parlant.py` (prose et consigne ignorées, rien de l'autre ni
+  du foyer au modèle, « oui » ne valide pas, hors liste vers l'écran, double appui, `404` pour l'autre, repos,
+  `reglage_change` et `couleur_prise` recomposés sans modèle) ; `tests/unit/ia/test_bloc_reglage.py` (schéma
+  fermé, gabarits).

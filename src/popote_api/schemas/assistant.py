@@ -23,7 +23,9 @@ from popote_api.ia.blocs import (
     MealRecap,
     Unit,
 )
+from popote_api.ia.charge import DataCategory
 from popote_api.ia.faits import Category, FactContent, Scope, Value
+from popote_api.ia.gabarits_reglage import SettingContent
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.trace import LimitCause
@@ -104,6 +106,25 @@ class DataService(Sortie):
 
 class DataServices(Sortie):
     services: list[DataService]
+
+
+class SentToProvider(Sortie):
+    data: list[DataCategory] = Field(description="Les données de l'appli qui peuvent partir au fournisseur.")
+    free_text: Literal[True] = Field(
+        description="Toute phrase écrite ou dite à Popote part au fournisseur, les prénoms du foyer masqués."
+    )
+    never: list[DataCategory] = Field(
+        description=(
+            "Ce qui ne part jamais : le pare-feu de charge refuse tout appel qui porte un prénom ou une "
+            "adresse ; le reste, aucune donnée envoyée ne le porte."
+        )
+    )
+
+
+class PopoteKnows(Sortie):
+    read_in_app: list[DataCategory] = Field(description="Ce que Popote lit dans l'appli pour répondre.")
+    sent_to_provider: SentToProvider
+    services: list[DataService] = Field(description="Les mêmes que `GET /assistant/services`.")
 
 
 class ScreenOffer(Sortie):
@@ -215,6 +236,8 @@ RecomposeReason = Literal[
     "aucun_plat_prevu",
     "part_non_eligible",
     "repas_deja_note",
+    "reglage_change",
+    "couleur_prise",
 ]
 
 
@@ -226,8 +249,8 @@ class _Block(Sortie):
     state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
     can_validate: bool = Field(description="Faux s'il manque une donnée au bloc ou s'il est à recomposer.")
     recompose_reason: RecomposeReason | None = Field(
-        description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
-        "bloc ne se valide pas d'ici là. `null` sinon."
+        description="Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le "
+        "serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon."
     )
 
 
@@ -246,13 +269,18 @@ class ChargesBlock(_Block):
     content: DeclaredCharges
 
 
+class SettingBlock(_Block):
+    kind: Literal["reglage"]
+    content: SettingContent
+
+
 # Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
 # ajoutera `dosage` avec ce qui le produit.
-Block = Annotated[RecapBlock | FactBlock | ChargesBlock, Field(discriminator="kind")]
-_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock](Block)
+Block = Annotated[RecapBlock | FactBlock | ChargesBlock | SettingBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock | SettingBlock](Block)
 
 
-def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock:
+def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock | SettingBlock:
     """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
     est une erreur du serveur."""
     return _BLOCK.validate_python(

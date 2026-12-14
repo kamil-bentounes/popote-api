@@ -214,19 +214,21 @@ async def choose_task_model(
     response_model=DataServices,
 )
 async def read_data_services(request: Request) -> DataServices:
-    return DataServices(
-        services=[
-            DataService(
-                name=service.name,
-                location=service.location,
-                kept=service.keeps,
-                may_train=service.trains,
-                human_review=service.human_review,
-                used_for=list(service.used_for),
-            )
-            for service in reglage.services(request.app.state.llm_config)
-        ]
-    )
+    return DataServices(services=data_services(request.app.state.llm_config))
+
+
+def data_services(config: LlmConfig) -> list[DataService]:
+    return [
+        DataService(
+            name=service.name,
+            location=service.location,
+            kept=service.keeps,
+            may_train=service.trains,
+            human_review=service.human_review,
+            used_for=list(service.used_for),
+        )
+        for service in reglage.services(config)
+    ]
 
 
 @router.get(

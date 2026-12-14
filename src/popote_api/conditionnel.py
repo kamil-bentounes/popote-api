@@ -272,12 +272,25 @@ def repond_ou_304(
     if intrus:
         raise ValueError(f"En-têtes non repris sur un 304 : {sorted(intrus)}")
     communs = {**(en_tetes or {}), "ETag": etag, "Cache-Control": cache_control}
+    return _non_modifiee(request, etag, communs) or JSONResponse(corps, headers=communs)
+
+
+def reponse_non_modifiee(request: Request, etag: str, *, cache_control: str) -> Response | None:
+    """Le `304` d'une lecture dont le corps coûte à produire, `None` s'il faut le produire.
+
+    À appeler avant d'aller chercher le corps ; le `200` porte ensuite le même `ETag` et le même
+    `Cache-Control`. Un `If-Match` qui ne correspond pas rend `412` (§ 13.2.2).
+    """
+    return _non_modifiee(request, etag, {"ETag": etag, "Cache-Control": cache_control})
+
+
+def _non_modifiee(request: Request, etag: str, en_tetes: Mapping[str, str]) -> Response | None:
     verdict = _evalue(request, etag)
     match verdict:
         case Verdict.CONTINUER:
-            return JSONResponse(corps, headers=communs)
+            return None
         case Verdict.NON_MODIFIEE:
-            return Response(status_code=304, headers=communs)
+            return Response(status_code=304, headers=dict(en_tetes))
         case Verdict.ECHOUEE:
             raise _precondition_echouee(etag)
         case _:

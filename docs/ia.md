@@ -374,7 +374,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
   session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
   `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
-  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  un `fait` par `ia_enregistre_le_fait`, un `reglage` par `applique_un_reglage` (0542), une `navigation` sans
+  rien. Le bloc ne passe `valide`, avec la réponse
   de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
   changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
   rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
@@ -499,7 +500,7 @@ repas avant la validation.
 
 `ia/graphes/aider.py` (I19) dit comment se servir de l'appli ; il n'écrit rien.
 
-- **Le manuel** (`prompts/aider/manuel.v1.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
+- **Le manuel** (`prompts/aider/manuel.v2.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
   `ecrans.yaml`, une section `## Titre` par écran et par geste, avec la ligne `écran: <id>` qui la porte. Il
   est rangé avec les prompts : une version fusionnée ne change pas, et son empreinte est dans `prompts.lock`.
   Le chargement échoue fermé : un écran du catalogue sans section, une section qui nomme un écran inconnu,
@@ -569,11 +570,11 @@ ne s'y pose avant la validation d'un bloc `charges`.
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un fait
-proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran, un fait ou
+un réglage proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation` ou `proposer_fait`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre qu'une proposition, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -600,7 +601,7 @@ proposé.
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
-  `proposer_fait`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+  `proposer_fait` et `proposer_reglage`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -933,6 +934,14 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
 - `GET /api/v1/assistant/services` liste les fournisseurs en service dans une chaîne : leur nom affiché, où
   ils sont, ce qu'ils gardent, s'ils entraînent, s'ils relisent, et les tâches qui peuvent y partir (l'écran
   « Où vont mes données »).
+- `GET /api/v1/me/popote-knows` (« Ce que je sais de toi », spec Foyer § 9.3) rend ces mêmes services et trois
+  listes de codes tenues dans `ia/charge.py`, à côté du pare-feu : ce que Popote lit dans l'appli
+  (`READ_IN_APP`), ce qui peut partir au fournisseur (`SENT`, plus le texte libre, `free_text: true`) et ce
+  qui ne part jamais (`NEVER_SENT`). Les faits retenus (`facts`) y sont : le contexte du tour en porte les 10
+  plus récents, et la journée de l'autre membre (`other_member_day`, décision n° 22) aussi. Le pare-feu refuse
+  le prénom et l'adresse de `NEVER_SENT` ; le nom du foyer, aucune projection ne le porte, et le serveur ne
+  tient aucun poids.
+  Ouverte à toute session, avec ou sans foyer.
 
 ## Les outils
 
@@ -965,6 +974,15 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
   qui en tient 60. Le fait l'emporte sur un
   écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
+- **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
+  parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
+  (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
+  réglage (`ia_recapitule_un_reglage`, 0542) et écrit le récapitulatif par un gabarit (`ia/gabarits_reglage.py`) ;
+  le tour finit sans rappeler le modèle, sur un bloc `reglage` en attente, ou sur la phrase du serveur qui le
+  remplace (quel sujet de notifications, une couleur déjà prise, un réglage déjà en place). La prose du modèle,
+  un fait et un écran proposés dans le même tour tombent. Le bloc ne s'applique qu'au toucher de validation (« oui »
+  écrit n'est qu'un message) : « C'est réglé. » ; s'il a changé depuis (`409 reglage_change`) ou si la couleur
+  vient d'être prise (`409 couleur_prise`), il se recompose sans modèle.
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les

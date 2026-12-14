@@ -2,7 +2,8 @@
 
 Une avance se dit dans un bloc du chat (C12) ; ces routes la confirment, l'annulent, la font rembourser
 plutôt que déduire, ou la répètent chaque mois. Chaque geste est une fonction SQL (0212) qui rend un statut ;
-ce module le traduit en HTTP et rend l'avance telle que le foyer la lit, sous sa RLS.
+ce module le traduit en HTTP et rend l'avance telle que le foyer la lit, sous sa RLS. La liste du mois
+(« Les dernières opérations ») se lit directement, sous la même RLS.
 """
 
 from typing import Any, Final, LiteralString
@@ -17,12 +18,15 @@ from popote_api.formats import Montant
 from popote_api.infra.db import Curseur
 from popote_api.schemas.budget_avances import (
     Avance,
+    AvanceDuMois,
+    AvancesDuMois,
     GesteSurLAvance,
     ProblemeAvancePerimee,
     RepetitionDAvance,
 )
 from popote_api.schemas.budget_etat import LigneDAvance, PersonneNommee
 from popote_api.security.idempotence import RouteIdempotente
+from popote_api.security.session import PersonneDuFoyer
 
 router = APIRouter(prefix="/budget/advances", tags=["budget"], route_class=RouteIdempotente)
 
@@ -64,6 +68,27 @@ LIT_UNE_AVANCE: Final[LiteralString] = """
       left join public.user_profile p on p.id = s.person_id
       left join public.user_profile d on d.id = a.created_by
      where a.id = %s
+"""
+DERNIERES_AVANCES: Final = 50
+# `can_cancel` reprend la règle de `budget_annule_une_avance` (0212) : payeur ou auteur, point non validé.
+LIT_LES_AVANCES_DU_MOIS: Final[LiteralString] = """
+    select a.id, a.version, a.state, a.incurred_on, a.total_cents, lignes.postes_seulement, lignes.libelle,
+           coalesce(p.display_name, s.display_name) as payer_name,
+           coalesce(s.person_id = auth.uid(), false) as payer_is_me,
+           coalesce(a.created_by = auth.uid() or s.person_id = auth.uid(), false)
+             and not exists (select 1 from public.budget_review r
+                              where r.household_id = a.household_id and r.month = a.counted_month
+                                and r.validated_at is not null) as can_cancel
+      from public.budget_advance a
+      join public.budget_seat s on s.id = a.payer_seat_id
+      left join public.user_profile p on p.id = s.person_id
+      cross join lateral (
+        select bool_and(l.kind = 'post') as postes_seulement,
+               string_agg(l.label, ', ' order by l.position) as libelle
+          from public.budget_advance_line l where l.advance_id = a.id) as lignes
+     where a.household_id = %s and a.counted_month = public.budget_mois_courant() and a.state <> 'cancelled'
+     order by a.incurred_on desc, a.created_at desc, a.id desc
+     limit %s
 """
 CONFIRME: Final[LiteralString] = "select public.budget_confirme_une_avance(%s::uuid) as resultat"
 ANNULE: Final[LiteralString] = "select public.budget_annule_une_avance(%s::uuid) as resultat"
@@ -129,6 +154,39 @@ async def _geste(
     return GesteSurLAvance(
         outcome="already_done" if rejoue else "done",
         advance=await _lit_l_avance(personne.curseur, avance_id),
+    )
+
+
+@router.get(
+    "",
+    operation_id="list_budget_advances",
+    summary="Les avances et dépenses à la main du mois",
+    description=(
+        "Celles qui comptent dans le mois courant, confirmées ou à confirmer (jamais une annulée), la plus "
+        "récente d'abord, 50 au plus. `can_cancel` dit si la personne peut l'annuler : elle l'a payée ou "
+        "l'a dite, et le point du mois n'est pas validé. Rien d'un autre foyer. `403 aucun_foyer` sans foyer."
+    ),
+    response_model=AvancesDuMois,
+    responses=reponses_erreur(403),
+)
+async def liste_les_avances_du_mois(membre: PersonneDuFoyer) -> AvancesDuMois:
+    curseur = membre.personne.curseur
+    await curseur.execute(LIT_LES_AVANCES_DU_MOIS, (membre.foyer, DERNIERES_AVANCES))
+    return AvancesDuMois(
+        advances=[
+            AvanceDuMois(
+                id=ligne["id"],
+                version=ligne["version"],
+                kind="expense" if ligne["postes_seulement"] else "advance",
+                label=ligne["libelle"],
+                amount=_euros(ligne["total_cents"]),
+                payer=PersonneNommee(first_name=ligne["payer_name"], is_me=ligne["payer_is_me"]),
+                incurred_on=ligne["incurred_on"],
+                state=ligne["state"],
+                can_cancel=ligne["can_cancel"],
+            )
+            for ligne in await curseur.fetchall()
+        ]
     )
 
 

@@ -249,6 +249,34 @@ def mesure(connexion: psycopg.Connection[Any], facteur: int, maintenant: datetim
 
     La base ressort telle qu'elle était entrée.
     """
+    with connexion.transaction(force_rollback=True):
+        connexion.execute("set local statement_timeout = '60s'; set local lock_timeout = '5s'")
+        parametres = pose_un_an_de_budget(connexion, facteur, maintenant)
+        compte = connexion.execute(COMPTE_LE_VOLUME, parametres).fetchone()
+        assert compte is not None  # noqa: S101  # un `select` sans `from` rend une ligne
+        volume = Volume(*compte)
+        _comme(connexion, parametres["sam"])
+        etat = connexion.execute(LIT_L_ETAT).fetchone()
+        if etat is None or etat[0] is None:
+            raise EtatVide("l'état du budget de Sam est vide : la mesure ne mesurerait rien")
+        plans = [_explique(connexion) for _ in range(APPELS)]
+    _, plan_le_plus_lent = max(plans, key=lambda plan: plan[0])
+    return Resultat(
+        foyer=parametres["foyer"],
+        volume=volume,
+        etat=etat[0],
+        durees_ms=tuple(duree for duree, _ in plans),
+        plan_le_plus_lent=plan_le_plus_lent,
+    )
+
+
+def pose_un_an_de_budget(
+    connexion: psycopg.Connection[Any], facteur: int, maintenant: datetime
+) -> dict[str, Any]:
+    """Un foyer et l'année de budget qu'il a vécue jusqu'à `maintenant`, dans la transaction ouverte.
+
+    Rend les paramètres du chargement : le foyer, Sam et Léa y sont.
+    """
     foyer, sam, lea = uuid4(), uuid4(), uuid4()
     aujourd_hui = maintenant.astimezone(PARIS).date()
     fin = aujourd_hui.replace(day=1)
@@ -259,32 +287,15 @@ def mesure(connexion: psycopg.Connection[Any], facteur: int, maintenant: datetim
         "a_ranger": A_RANGER,
         "postes": DEPENSES_SUR_LES_POSTES * facteur, "a_soi": DEPENSES_A_NE_PAS_PARTAGER * facteur,
     }  # fmt: skip
-    with connexion.transaction(force_rollback=True):
-        connexion.execute("set local statement_timeout = '60s'; set local lock_timeout = '5s'")
-        for instruction in FOYER_ET_PERSONNES:
-            connexion.execute(instruction, parametres)
-        _pose_le_budget(connexion, parametres, pose_le=_a_paris(_mois_plus(debut, -1), 10))
-        _ouvre_les_mois(connexion, foyer, debut, fin, aujourd_hui)
-        connexion.execute(A_L_HEURE, (maintenant.isoformat(),))
-        for instruction in BANQUE:
-            connexion.execute(instruction, parametres)
-        _valide_les_points(connexion, foyer, debut, fin)
-        compte = connexion.execute(COMPTE_LE_VOLUME, parametres).fetchone()
-        assert compte is not None  # noqa: S101  # un `select` sans `from` rend une ligne
-        volume = Volume(*compte)
-        _comme(connexion, sam)
-        etat = connexion.execute(LIT_L_ETAT).fetchone()
-        if etat is None or etat[0] is None:
-            raise EtatVide("l'état du budget de Sam est vide : la mesure ne mesurerait rien")
-        plans = [_explique(connexion) for _ in range(APPELS)]
-    _, plan_le_plus_lent = max(plans, key=lambda plan: plan[0])
-    return Resultat(
-        foyer=foyer,
-        volume=volume,
-        etat=etat[0],
-        durees_ms=tuple(duree for duree, _ in plans),
-        plan_le_plus_lent=plan_le_plus_lent,
-    )
+    for instruction in FOYER_ET_PERSONNES:
+        connexion.execute(instruction, parametres)
+    _pose_le_budget(connexion, parametres, pose_le=_a_paris(_mois_plus(debut, -1), 10))
+    _ouvre_les_mois(connexion, foyer, debut, fin, aujourd_hui)
+    connexion.execute(A_L_HEURE, (maintenant.isoformat(),))
+    for instruction in BANQUE:
+        connexion.execute(instruction, parametres)
+    _valide_les_points(connexion, foyer, debut, fin)
+    return parametres
 
 
 def _pose_le_budget(

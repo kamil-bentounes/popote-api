@@ -19,6 +19,7 @@ from popote_api.domain.recipes.invention import (
     Scope,
     Why,
     judge,
+    missing_from_pantry,
 )
 from popote_api.domain.recipes.nutrition import Amount, ServingValues, UnknownValues
 from popote_api.domain.recipes.quantity import Food, LineState
@@ -123,6 +124,11 @@ def test_plus_trois_refuse_une_quatrieme_course_et_nomme_la_premiere() -> None:
 def test_libre_tient_sans_rien_au_frigo_et_dit_tout_ce_qu_il_faut_acheter() -> None:
     verdict = judge(GRATIN, Scope.FREE, _household(pantry=()))
     assert verdict == Held(to_buy=(SPINACH.id, HAM.id, CREAM.id, GRUYERE.id))
+
+
+def test_ce_qu_il_faut_acheter_se_relit_sans_juger_dans_l_ordre_sans_doublon_ni_ce_qui_est_a_portee() -> None:
+    foods = (SPINACH, SALT, GRUYERE, WATER, HAM, GRUYERE)
+    assert missing_from_pantry(foods, frozenset({SPINACH.id})) == (GRUYERE.id, HAM.id)
 
 
 def test_un_allergene_du_foyer_ne_tient_jamais_meme_en_libre() -> None:
