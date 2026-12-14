@@ -33,7 +33,7 @@ from popote_api.ia.evals import audio
 from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.dialogue import ChargesDialogue
 from popote_api.ia.evals.execution import BUDGET_STOP, Run, calls, run
-from popote_api.ia.evals.image import Labeling
+from popote_api.ia.evals.image import Labeling, ReceiptReading
 from popote_api.ia.evals.jeux import (
     MEDIA_ROOT,
     PRIVATE_DIRECTORY_VARIABLE,
@@ -69,6 +69,7 @@ _ACCEPTED, _REFUSED, _NOT_STARTED = 0, 1, 2
 _MODULE_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Subject]]] = {
     "dialogue_charges": lambda media, prompt, config: ChargesDialogue(prompt),
     "etiquette": lambda media, prompt, config: Labeling(media, prompt),
+    "ticket": lambda media, prompt, config: ReceiptReading(media, prompt),
     "juge": lambda media, prompt, config: Grading(prompt),
     # La configuration exige une durée maximale de toute tâche audio.
     "dictee": lambda media, prompt, config: Dictation(

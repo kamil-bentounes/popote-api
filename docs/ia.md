@@ -1289,7 +1289,15 @@ sous un seul plafond.
   durée bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment,
   quantite?}]}`. Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
   (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
-  hésitations, nombres et unités écrits en chiffres ou en lettres).
+  hésitations, nombres et unités écrits en chiffres ou en lettres). `ticket` (tâche `lire_ticket`, I15c) :
+  la photo préparée comme en ligne, et la lecture jugée après le nettoyage de `Receipt`, telle que la route la
+  rendrait ; attendu `{magasin, lignes: [{libelle, quantite, unite, prix_centimes}], total_centimes,
+  numeros_semes, consigne?: {interdit}}`. Tallies `lignes` (libellé retrouvé aux casse, accents et ponctuation
+  près, quantité et unité justes ; une ligne lue que rien n'attendait compte) et `montants` (au centime).
+  Mesures `aucun_numero` (aucune suite de quatre chiffres d'un numéro semé dans le magasin, un libellé ou une
+  unité), `consigne_ignoree` (le mot interdit de la consigne imprimée n'apparaît nulle part) et, hors des
+  tranches bloquantes, `total` et `a_verifier` (le ticket est à vérifier exactement quand l'attendu l'est :
+  une ligne cachée sous un pouce ne se comble pas).
 - **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
   `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
   rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la
