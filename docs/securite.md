@@ -117,7 +117,7 @@ gabarit de récupération d'Auth n'est plus nommé.
   (contexte service, où le rôle COURANT est `service_role`), jamais par `authenticated` ni `popote_internal` : une
   personne ne forge pas d'événement. Le droit se lit sur le rôle courant : les tests jouent `set local role`.
 
-### 4.3 Limites de connexion comptées en base (0.4, migration 0138, couple en 0151 ; code : `security/limites_base.py`)
+### 4.3 Limites de connexion comptées en base (0.4, migration 0138, couple en 0151, compte entier en 0523 ; code : `security/limites_base.py`)
 
 - **Une fonction atomique.** `public.prend_les_creneaux_de_connexion(couple, compte, ip)` (0151 ; `prend_les_creneaux` de 0138 reste
   pour l'appli encore en ligne, retirée en S15) : l'IP, puis le compte entier **lu** (bloqué : son attente, sans rien compter), puis le
@@ -126,9 +126,11 @@ gabarit de récupération d'Auth n'est plus nommé.
   compte : aucun interblocage entre deux connexions croisées.
 - **Valeurs** (`config.py`) : 20 essais par IP et **5 par couple (compte, IP)** en 15 min ; au créneau de trop, blocage de 15 min qui double
   (30, 60, ... jusqu'à 24 h, `connexion_attente_max_s`) ; les crans retombent 24 h après la fin du dernier blocage. **Compte entier, toutes
-  IP confondues : 20 refus en 24 h, puis 60 min, sans escalade** (`private.prend_un_creneau_fixe`, scope `compte_entier`). Bloqué, la
-  fonction rend l'attente **sans compter** : insister ne prolonge rien. Un succès remet le couple à zéro et rend un essai au compte entier
-  (`libere_le_couple` : un succès n'est pas un refus), jamais l'IP. La réauthentification prend les mêmes créneaux (§ 4.7).
+  IP confondues : 20 refus en 24 h, puis 60 min qui doublent à chaque récidive jusqu'à 24 h** (0523,
+  `private.prend_un_creneau_du_compte_entier`, scope `compte_entier` ; les crans retombent comme ceux du couple). Tout couple inconnu y
+  compte, même après son propre blocage. Bloqué, la fonction rend l'attente **sans compter** : insister ne prolonge rien. Un succès remet
+  le couple à zéro et rend un essai au compte entier si le couple n'était pas connu (`libere_le_couple` : un succès n'est pas un refus),
+  jamais l'IP. La réauthentification prend les mêmes créneaux (§ 4.7).
 - **Clés** : HMAC de 32 octets (poivre), l'e-mail sous sa forme `email_normalise`, l'IPv6 regroupée par /64 ; jamais
   d'adresse en base. La clé du couple est le HMAC de (e-mail, IP) sous sa propre étiquette (`cle_couple_de_connexion_requise`). Une clé de compte inconnue se comporte comme une connue (la fonction ne lit pas `auth.users`).
 - **Journal** : la fonction rend aussi quelle clé vient de passer en blocage (`ip`, `couple`, `account`) ; seul ce drapeau déclenche
@@ -140,17 +142,19 @@ gabarit de récupération d'Auth n'est plus nommé.
   nocturne (`limites-de-connexion-purge`, 03 h 47 UTC) des lignes sans activité depuis 24 h (un couple connu : 30 jours après son dernier succès, 0152).
 - **Blocage par un tiers (B5), réduit en S7c.** Avant 0151, cinq refus bloquaient le compte entier jusqu'à 24 h : qui connaissait l'adresse
   gardait la personne dehors. Depuis, ses cinq refus ne bloquent que **son** couple (adresse, IP) : la personne se connecte de chez elle.
-  Une IP seule ne pèse que 5 refus sur le compte entier : les essais d'un couple déjà passé en blocage n'y comptent plus (et un succès ne
-  rend un essai que si le sien a compté).
+  Jusqu'à 0523, une IP seule ne pesait que 5 refus sur le compte entier (un couple déjà passé en blocage n'y comptait plus) et ce blocage
+  restait de 60 min : une attaque répartie sur des IP neuves n'était bornée que par la demande de code (revue adverse de S17, ci-dessous).
 - **Le couple connu (0152).** Un couple (compte, IP) qui a réussi une connexion il y a moins de 30 jours (`login_throttle.last_success_at`,
   posée par `libere_le_couple`) n'est pas arrêté par le blocage du compte entier et n'y compte plus ; sa propre limite (5) et celle de l'IP
   restent. Sans cela, 5 refus depuis 4 IP neuves (quatre /64 IPv6, presque gratuites) bloquaient la personne partout, et le tiers
   recommençait avec 4 autres. La ligne d'un couple connu survit 30 jours à la purge : une clé HMAC pseudonyme du couple et une date, jamais l'adresse ni l'IP en clair.
-  **Risque résiduel accepté** : une IP neuve de la personne (autre réseau, première connexion) est bloquée 60 min tant que 20 refus
-  d'IP différentes courent sur son compte ; son appareil habituel entre. Pour la connexion par code, les limites de la demande (6 codes
-  par heure et par adresse, 5 essais par code) bornent la force brute à 30 essais par heure. La réauthentification (code ou clé, S11, § 4.7)
-  n'a, au-delà des limites par couple et par IP, que celle du compte entier, qui n'est pas un plafond : chaque IP neuve en
-  fait compter 5 essais, un couple déjà en blocage ou connu aucun. Un tiers qui partage l'IP de la victime (réseau mobile partagé,
+  **Risque résiduel accepté** : une IP neuve de la personne (autre réseau, première connexion) est bloquée tant que le compte entier
+  l'est (60 min, puis jusqu'à 24 h si un tiers insiste) ; son appareil habituel entre, sa clé d'accès aussi (elle ne passe pas par ces
+  créneaux). **Force brute sur le code** (risque 5 du plan 0.4bis) : 20 refus par 24 h sur le compte entier, toutes IP confondues, soit
+  au plus environ 7 200 essais par an après une montée de quelques jours, donc ≈ 0,7 % par an de deviner un code de six chiffres pour un
+  attaquant qui insiste toute l'année (5 essais par jour donneraient les ≈ 0,2 % du plan, au prix d'un blocage plus facile des appareils
+  neufs : question posée à Kamil, la valeur de 20 tient d'ici là). La réauthentification (code ou clé, S11, § 4.7) a les mêmes
+  créneaux. Un tiers qui partage l'IP de la victime (réseau mobile partagé,
   bureau) partage son couple, donc son statut « connu » : il reste borné par les 5 essais du couple et les 20 de l'IP, et peut bloquer ce
   couple pour la victime (24 h au plus). Sans IP lisible (hors production), toutes les requêtes partagent un seul couple.
 
@@ -205,7 +209,7 @@ gabarit de récupération d'Auth n'est plus nommé.
 - **Pas d'`Idempotency-Key`** (exemption écrite) : route publique, sans personne ; rejouer une réponse garderait un jeton en base ; chaque succès
   ouvre une session neuve, chaque échec se compte.
 - **Risque résiduel (B5).** Les refus d'un tiers ne bloquent que son couple (adresse, IP) ; seul le compte entier, après 20 refus en 24 h
-  venus d'IP différentes, se bloque, 60 min (voir § 4.3).
+  venus d'IP inconnues, se bloque, 60 min puis jusqu'à 24 h ; un couple connu passe (voir § 4.3).
 
 ### 4.6 Les appareils et la déconnexion (0.4, migration 0140 ; code : `api/appareils.py`, `security/cookie.py`)
 
@@ -219,7 +223,8 @@ gabarit de récupération d'Auth n'est plus nommé.
   son propre UUID) est la déconnexion : `204`, cookie vidé (`Max-Age=0`, mêmes attributs que la pose), événement
   `deconnexion` ; une seconde déconnexion, ou une déconnexion simultanée perdue, rend `401`.
 - **`DELETE /api/v1/me/sessions?scope=others`** : `scope` obligatoire, une seule valeur (`others`) ; absent ou autre
-  rend `422`, rien n'est fermé. Garde la courante ; un événement `session_fermee` par session fermée.
+  rend `422`, rien n'est fermé. Garde la courante ; un événement `session_fermee` par session fermée ; les sessions Supabase Auth de
+  la personne partent aussi (B9, 0523 : elles survivaient jusque-là).
 - **Contexte « personne »** : trois fonctions `security definer` (`mes_sessions` (remplacée par `mes_appareils` en 0155 :
   mêmes colonnes plus `opened_with`, nom nouveau parce que les colonnes de sortie ne changent pas par `create or replace` et
   que le code déjà déployé appelle `mes_sessions` ; elle part en S15), `ferme_un_appareil`,

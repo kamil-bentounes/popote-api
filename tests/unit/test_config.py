@@ -454,3 +454,11 @@ def test_les_limites_de_connexion_par_defaut_visent_le_couple_puis_le_compte_ent
         86400,
     )
     assert reglages.connexion_blocage_compte_entier_s == 3600
+
+
+def test_un_blocage_du_compte_entier_au_dela_du_plafond_est_refuse_au_demarrage() -> None:
+    """La base (0523) refuse un premier blocage du compte entier plus long que le plafond qu'il double."""
+    reglages = {"env": "local", "connexion_attente_max_s": 3600}
+    assert Settings.model_validate({**reglages, "connexion_blocage_compte_entier_s": 3600})
+    with pytest.raises(ValidationError, match="connexion_blocage_compte_entier_s"):
+        Settings.model_validate({**reglages, "connexion_blocage_compte_entier_s": 3601})
