@@ -14,8 +14,7 @@ ensuite. Une adresse inconnue prend un créneau, une vérification et un événe
 dit si le compte existe. Le jeton est tiré ici, jamais lu du client.
 
 La réauthentification (`security/reauth_preuves.py`) partage les créneaux (`prend_ou_bloque`) et
-le blocage unique par fenêtre (B21) ; `ouvre_une_session` est la partie « succès » de l'acceptation d'une
-invitation (jeton neuf, session, événements).
+le blocage unique par fenêtre (B21).
 """
 
 from dataclasses import dataclass
@@ -26,9 +25,9 @@ from popote_api.infra.db import Base, Curseur
 from popote_api.security.appareil import resume_agent
 from popote_api.security.empreintes import Empreintes
 from popote_api.security.jeton import JetonMalFormeError, empreinte_du_jeton, jeton_neuf
-from popote_api.security.journal_securite import Evenement, journalise, journalise_sans_lever
+from popote_api.security.journal_securite import Evenement, journalise_sans_lever
 from popote_api.security.limites_base import CleBloquee, liberer_le_couple, prendre_les_creneaux
-from popote_api.security.sessions_base import cree_session, ouvre_une_session_par_code
+from popote_api.security.sessions_base import ouvre_une_session_par_code
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,27 +56,6 @@ class Reauthentifiee:
 
 
 ResultatDeReauthentification = Reauthentifiee | Bloquee | Refusee
-
-
-async def ouvre_une_session(
-    curseur: Curseur,
-    personne: UUID,
-    *,
-    agent: str | None,
-    jeton_presente: str | None,
-    request_id: str | None,
-) -> Ouverte:
-    """Jeton neuf, session, et révocation de la session PRÉSENTÉE si elle est valide (B22)."""
-    presentee = empreinte_presentee(jeton_presente)
-    jeton, empreinte = jeton_neuf()
-    # La base révoque la session présentée si elle est valide et écrit elle-même `session_fermee` (0139).
-    session = await cree_session(
-        curseur, personne, empreinte, resume_agent(agent), session_presentee=presentee
-    )
-    await journalise(
-        curseur, Evenement.connexion_reussie, personne=personne, session=session, request_id=request_id
-    )
-    return Ouverte(jeton, session, personne)
 
 
 async def tente_la_connexion_par_code(

@@ -271,7 +271,7 @@ def gestionnaires_du_journal(logger: logging.Logger) -> list[logging.Handler]:
 
 @pytest.fixture
 def journal_httpx_remis_a_zero() -> Iterator[None]:
-    """`infra.fuites` pose le niveau de `httpx` à l'import : on l'efface, puis on le rend."""
+    """Un module importé plus tôt a pu poser le niveau de `httpx` : on l'efface, puis on le rend."""
     logger = logging.getLogger("httpx")
     niveau = logger.level
     logger.setLevel(logging.NOTSET)
@@ -279,7 +279,7 @@ def journal_httpx_remis_a_zero() -> Iterator[None]:
     logger.setLevel(niveau)
 
 
-def test_configure_tait_le_journal_de_httpx_sans_que_fuites_soit_importe(
+def test_configure_tait_le_journal_de_httpx_sans_qu_un_module_l_ait_pose(
     etat_du_journal: None, journal_httpx_remis_a_zero: None
 ) -> None:
     journal.configure()
@@ -402,6 +402,13 @@ def test_create_app_configure_le_journal_si_le_reglage_est_actif(etat_du_journal
 def test_create_app_ne_touche_pas_au_journal_si_le_reglage_est_coupe(etat_du_journal: None) -> None:
     create_app(reglages("local", json_logs=False))
     assert gestionnaires_du_journal(logging.getLogger()) == []
+
+
+def test_create_app_tait_les_journaux_bavards_meme_sans_le_journal_json(etat_du_journal: None) -> None:
+    for nom in journal.JOURNAUX_REDUITS:
+        logging.getLogger(nom).setLevel(logging.NOTSET)
+    create_app(reglages("local", json_logs=False))
+    assert {logging.getLogger(nom).level for nom in journal.JOURNAUX_REDUITS} == {logging.WARNING}
 
 
 # --- le journal d'accès et les erreurs, de bout en bout --------------------------------------------

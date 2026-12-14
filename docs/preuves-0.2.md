@@ -611,6 +611,45 @@ chaque fois, sous le rôle propriétaire (la fonction n'est ouverte qu'à `popot
   (100 000) : si l'essai a le JIT, chaque appel peut payer sa compilation. À vérifier au premier passage sur
   l'essai ; le remède serait `set jit = off` sur la fonction.
 
+## La liste des recettes et la fiche en 100 ms (Cuisiner, voie recettes, R3 et R12)
+
+Ce qu'il faut prouver : sur l'essai, la liste des recettes (`public.cuisiner_recettes`, la lecture de
+`GET /api/v1/recipes`) et la fiche (les trois lectures de `GET /api/v1/recipes/{id}`) répondent chacune en
+100 ms au plus au p95, côté base, sur 1 426 recettes (la taille du catalogue de la prod).
+
+Volume de `ops/mesure_recettes.py` :
+- un foyer de deux personnes : 100 recettes à lui, de 8 étapes et 10 lignes reconnues ;
+- 1 326 recettes du catalogue de 10 lignes, sans état ni étape, comme en prod ;
+- 30 recettes aimées, 20 « Plus jamais », 40 déjà cuisinées ; 40 aliments sur 60 au frigo, en grammes.
+
+Quatre lectures : la première page ; « Avec mon frigo » (chaque ligne de chaque recette contre le stock) ; une
+recherche qu'aucun titre ne contient (chaque ligne de chaque recette est lue) ; la fiche, la durée d'un appel
+étant la somme de ses trois lectures. 200 appels de chacune sous `authenticated`, dans
+`explain (analyze, buffers)`, dans une transaction annulée : rien ne reste sur la base.
+
+- **Essai : pas encore mesuré.** La liste n'y sera qu'après la fusion de 0331 et de 0503. Ensuite :
+  `MESURE_RECETTES_DSN=… uv run python ops/mesure_recettes.py`. Sortie non nulle si un p95 dépasse 100 ms.
+- Base locale (14/12/2026, PostgreSQL 17.12, machine chargée, charge moyenne 4 à 7), avant 0503 : la
+  recherche p95 159 ms, « Avec mon frigo » p95 98 ms. Après 0503 :
+
+  | Lecture | p50 | p95 | p99 |
+  |---|---|---|---|
+  | Première page | 13,5 ms | 19,9 ms | 24,7 ms |
+  | Avec mon frigo | 51,7 ms | 72,0 ms | 85,1 ms |
+  | Recherche | 30,1 ms | 44,1 ms | 59,3 ms |
+  | Fiche | 2,6 ms | 5,0 ms | 6,5 ms |
+
+  `tests/integration/test_recettes_perf.py` (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI
+  et échoue au-delà de 100 ms.
+- Charge k6 sur l'essai : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms) : pas encore faite.
+
+À surveiller :
+- « Avec mon frigo » est la lecture la plus lourde : elle compte les lignes de toutes les recettes lisibles, y
+  compris celles qu'un autre filtre écarte ensuite (avec `quick`, environ 40 ms au lieu de 16 avant 0503).
+- La liste garde un plan générique (`plan_cache_mode` sur la fonction) : un plan neuf à chaque appel coûtait
+  environ 20 ms et ne faisait pas mieux. Un filtre ajouté à la fonction se mesure avec ce plan.
+- JIT : comme pour la liste de courses, à vérifier au premier passage sur l'essai.
+
 ## La voie Session de bout en bout (Cuisiner S14)
 
 Ce qu'il faut prouver : la voie, de la session neuve à l'arrêt, par HTTP, dans le monde où le menu, les
