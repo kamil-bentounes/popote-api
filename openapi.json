@@ -24612,7 +24612,7 @@
             "type": "string"
           },
           "quantities": {
-            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment remplacé.",
+            "description": "Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment remplacé, ou son poids au rendement de cuisson pour le sec et le cuit.",
             "items": {
               "$ref": "#/components/schemas/Quantity-Output"
             },

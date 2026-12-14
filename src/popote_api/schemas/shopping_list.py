@@ -284,7 +284,7 @@ class Proposal(Sortie):
     aisle: Aisle
     quantities: list[Quantity] = Field(
         description="Ce que les recettes en demanderont, en g, cl puis pièces : autant que l'aliment "
-        "remplacé."
+        "remplacé, ou son poids au rendement de cuisson pour le sec et le cuit."
     )
 
 
