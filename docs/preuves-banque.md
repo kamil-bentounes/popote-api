@@ -7,13 +7,14 @@ ni un `state`. Les sections « Relevé » sont écrites par `ops/banque_essai.py
 
 ## Produire les relevés
 
-La clé privée de l'application se copie dans le presse-papiers de Windows ; le script le vide ensuite. Les
+La clé privée de l'application se copie dans le presse-papiers de Windows ; le script le vide ensuite. Si elle
+est enregistrée sur le poste, `--cle <fichier>` la lit à la place (fichier à soi, `chmod 600` exigé). Les
 identifiants d'application sont des UUID, pas des secrets.
 
 ```bash
 uv run python ops/banque_essai.py --a-blanc --bac-a-sable --application-id <uuid>   # dit ce qu'il ferait
 uv run python ops/banque_essai.py --bac-a-sable --application-id <uuid> [--avec-refus]
-uv run python ops/banque_essai.py --reel --application-id <uuid>
+uv run python ops/banque_essai.py --reel --application-id <uuid> [--cle ~/.config/popote/banque/<uuid>.pem]
 ```
 
 `--bac-a-sable` demande de coller l'adresse où le navigateur atterrit après l'accord chez le « Mock ASPSP ».
@@ -95,8 +96,39 @@ Ce que le relevé du 14/12 apprend :
 ## Relevé : application de production restreinte
 
 <!-- essai:reel:debut -->
-Pas encore relevé : `ops/banque_essai.py --reel` n'a pas été lancé (geste du propriétaire G1, G2 b ou c, G3).
+Relevé le 2026-12-14.
+
+| Inconnue | Relevé | Valeur |
+|---|---|---|
+| contrat | `champs_de_l_application` | active, countries, description, environment, kid, name, redirect_urls, services |
+| contrat | `application_active` | oui |
+| contrat | `adresses_de_retour_enregistrees` | 1 |
+| contrat | `pays_de_l_application` | AT, BE, BG, CY, DE, DK, EE, ES, FI, FR, GR, HR, HU, IE, IS, IT, LI, LT, LU, LV, MT, NL, NO, PL, PT, RO, SE, SI, SK |
+| contrat | `services_de_l_application` | AIS |
+| contrat | `octets_de_la_liste_fr` | 49076 |
+| N1 | `banques_de_france` | 132 |
+| N3 | `banques_avec_en_tetes_psu_requis` | 8 |
+| N3 | `en_tetes_psu_vus` | psu-ip-address, psu-user-agent |
+| contrat | `validite_maximale_du_consentement_min_s` | 7776000 |
+| contrat | `validite_maximale_du_consentement_max_s` | 15552000 |
+| N1 | `entrees_credit_agricole` | 40 |
+| N1 | `groupes_distincts_credit_agricole` | 0 |
+| N1 | `entrees_caisse_d_epargne` | 15 |
+| N1 | `groupes_distincts_caisse_d_epargne` | 0 |
+| N1 | `entrees_banque_populaire` | 13 |
+| N1 | `groupes_distincts_banque_populaire` | 0 |
 <!-- essai:reel:fin -->
+
+Ce que le relevé réel du 14/12 apprend (application « Popote essai », clé lue par `--cle`) :
+
+- **N1** : une entrée par caisse (40 pour le Crédit Agricole, dont « Crédit Agricole de Provence Côtes
+  d'Azur » ; 15 Caisse d'Épargne ; 13 Banque Populaire), et **aucune n'a de `group`**. L'annuaire montre donc
+  chaque caisse à la racine, sans l'étape « Et ta caisse ? » (`entities_count` vaut 1) ; la recherche
+  (« provence ») la trouve. C'est le repli prévu par le plan, sans code à changer ;
+- **N3** : 8 banques sur 132 exigent `psu-ip-address` et `psu-user-agent` ; aucune caisse de ces trois groupes.
+  Les lectures en présence de la personne les transmettent déjà ;
+- **contrat** : consentement de 90 jours au moins et 180 au plus ; la liste de France pèse 49 076 octets, loin
+  de la borne de l'appli (8 Mio) ; une seule adresse de retour enregistrée, service `AIS` seul.
 
 ## La preuve de bout en bout (K9)
 

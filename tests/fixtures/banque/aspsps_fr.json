@@ -1,0 +1,942 @@
+[
+  {
+    "name": "AXA Banque",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Airwallex",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Allianz Banque",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "American Express",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Arkea Banking Services",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Arkea Banque Entreprises",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Arkea Banque Privee",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "BBVA",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "BNP Paribas",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Chalus",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Européenne du Crédit Mutuel",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Palatine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Alsace Lorraine Champagne",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Aquitaine Centre Atlantique",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Auvergne Rhône Alpes",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Banque de Savoie",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Bourgogne Franche Comté",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Grand Ouest",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Méditerranée",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Occitane",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Rives de Paris",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire Val de France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire du Nord",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Populaire du Sud",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Banque Transatlantique",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Boursorama Banque",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Bred Banque Populaire",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "CIC",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "CIC Banque Privée",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Aquitaine Poitou-Charentes",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Auvergne et Limousin",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Bourgogne Franche-Comté",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Bretagne-Pays De Loire",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Côte d'Azur",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Grand Est Europe",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Hauts de France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Ile De France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Languedoc-Roussillon",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Loire Drôme Ardèche",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Loire-Centre",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Midi-Pyrénées",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Normandie",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Provence Alpes Corse",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caisse d'Epargne Rhône Alpes",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Caixa Geral de Depósitos France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Creatis",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Credit Agricole Indosuez",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Alpes Provence",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Alsace Vosges",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Atlantique Vendée",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Brie Picardie",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Champagne-Bourgogne",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Charente Périgord",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Charente-Maritime Deux-Sèvres",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Nord Midi-Pyrénées",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Nord de France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Pyrénées Gascogne",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Sud Méditerranée",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Sud Rhône-Alpes",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Toulouse 31",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole Val de France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole d'Aquitaine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole d'Ille et Vilaine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Centre France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Centre Loire",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Centre-Est",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Franche-Comté",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Guadeloupe",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Loire Haute-Loire",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Lorraine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Normandie",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Normandie Seine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Paris et d'Ile de France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de Provence Côtes d'Azur",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de l'Anjou et du Maine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de la Corse",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de la Martinique et de la Guyane",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de la Réunion",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole de la Touraine et du Poitou",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole des Côtes d'Armor",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole des Savoie",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole du Centre Ouest",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole du Finistère",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole du Languedoc",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole du Morbihan",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Agricole du Nord Est",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Commercial de France",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Coopératif",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Municipal",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "Crédit Mutuel",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Mutuel de Bretagne",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit Mutuel du Sud-Ouest",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Crédit maritime Mutuel Grand Ouest",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "DiPocket",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Ferratum Bank",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Finductive",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Finom",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Fortuneo",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Genome",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "HSBC",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Hello Bank",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "ING Wholesale Banking",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "Juni",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Klarna",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "LCL",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "La Banque Postale",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Lazard Frères Banque",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "Louvre Banque Privée",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Milleis Banque",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "Monabanq",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "N26",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Neuflize OBC",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "PayPal",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Payoneer",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Pleo",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Qonto",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Revolut",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Shine",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Société Générale",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Société Générale Entreprises",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Société Générale Global Cash",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "Société Générale Professionnels",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "SumUp",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Swan",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Trade Republic",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 7776000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "UBS",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-ip-address"
+    ]
+  },
+  {
+    "name": "Viva.com",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Vivid Money",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Wamo",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "Wise",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  },
+  {
+    "name": "bunq",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": [
+      "psu-user-agent"
+    ]
+  },
+  {
+    "name": "iBanFirst",
+    "country": "FR",
+    "group": null,
+    "maximum_consent_validity": 15552000,
+    "required_psu_headers": []
+  }
+]
