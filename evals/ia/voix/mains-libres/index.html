@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'" />
+    <title>Essai des mains libres</title>
+    <style>
+      body { font: 1.05rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 1rem; }
+      fieldset { border: 1px solid #ccc; border-radius: 0.5rem; margin: 1rem 0; }
+      button { font: inherit; min-height: 2.75rem; padding: 0 1rem; }
+      label { min-height: 2.75rem; display: inline-flex; align-items: center; margin-right: 1rem; }
+      #etape { font-weight: bold; }
+      textarea { font: 0.85rem monospace; width: 100%; }
+    </style>
+  </head>
+  <body>
+    <h1>Essai des mains libres</h1>
+    <p>
+      Popote ne proposera d'écouter en continu, en cuisine, que si les deux téléphones réussissent cet essai.
+      Compte un quart d'heure, dans une pièce calme, le son du téléphone allumé et sans écouteurs. Le micro reste
+      dans le téléphone : rien n'est envoyé, rien n'est gardé.
+    </p>
+    <fieldset>
+      <legend>Quel téléphone ?</legend>
+      <label><input type="radio" name="telephone" value="premier" /> Le premier</label>
+      <label><input type="radio" name="telephone" value="second" /> Le second</label>
+    </fieldset>
+    <button id="commencer" type="button">Commencer l'essai</button>
+    <p id="etape" role="status" aria-live="polite"></p>
+    <p id="consigne" aria-live="polite"></p>
+    <ul id="mesures"></ul>
+    <button id="finir" type="button" hidden>Finir avant les dix minutes</button>
+    <textarea id="resultat" rows="5" readonly hidden aria-label="Ton résultat"></textarea>
+    <button id="copier" type="button" hidden>Copier</button>
+    <script type="module" src="essai.js"></script>
+  </body>
+</html>
