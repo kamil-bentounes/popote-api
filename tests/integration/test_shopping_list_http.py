@@ -494,7 +494,9 @@ async def test_another_household_cannot_check_the_line(
 
 
 @pytest.mark.parametrize("method", ["PUT", "DELETE"])
-@pytest.mark.parametrize(("if_match", "status"), [(None, 428), ('"3"', 400), ("*", 400), ('W/"v0"', 400)])
+@pytest.mark.parametrize(
+    ("if_match", "status"), [(None, 428), ('"3"', 409), ("*", 428), ('W/"v0"', 409), ('"v0" "v1"', 400)]
+)
 async def test_a_gesture_needs_the_version_read(
     application: httpx.AsyncClient, fabrique: Fabrique, method: str, if_match: str | None, status: int
 ) -> None:
@@ -876,7 +878,7 @@ async def test_moving_a_stale_line_answers_409_with_the_list(
     ("body", "if_match", "status"),
     [
         ({"aisle": "frozen"}, None, 428),
-        ({"aisle": "frozen"}, '"1"', 400),
+        ({"aisle": "frozen"}, '"v1" "v2"', 400),
         ({"aisle": "freezer"}, '"v1"', 422),
         ({"aisle": "frozen", "by": "Léa"}, '"v1"', 422),
         ({}, '"v1"', 422),
@@ -1031,7 +1033,7 @@ async def test_marking_a_stale_line_answers_409_with_the_list(
     ("method", "path", "body", "if_match", "status"),
     [
         ("DELETE", "label:piles", None, None, 428),
-        ("DELETE", "label:piles", None, '"1"', 400),
+        ("DELETE", "label:piles", None, '"v1" "v2"', 400),
         ("DELETE", "label:Piles", None, '"v1"', 422),
         ("PUT", "label:piles", {"recurring": True}, None, 428),
         ("PUT", "label:piles", {"recurring": "oui"}, '"v1"', 422),
@@ -1152,7 +1154,7 @@ async def test_a_stale_at_home_out_answers_409_with_the_list(
     [
         ("label:piles", {"If-Match": '"v0"'}, 400, "cle_idempotence_manquante"),
         ("label:piles", {"Idempotency-Key": "ONCE"}, 428, None),
-        ("label:piles", {"Idempotency-Key": "ONCE", "If-Match": '"0"'}, 400, None),
+        ("label:piles", {"Idempotency-Key": "ONCE", "If-Match": '"v0" "v1"'}, 400, None),
         ("label:Piles", {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422, None),
         ("food:pas-un-uuid", {"Idempotency-Key": "ONCE", "If-Match": '"v0"'}, 422, None),
     ],
@@ -1715,7 +1717,7 @@ async def test_a_line_checked_while_popote_thinks_answers_409_and_keeps_nothing(
 
 @pytest.mark.parametrize(
     ("line_key", "headers", "status"),
-    [("label:piles", {}, 428), ("label:piles", {"If-Match": "*"}, 400), ("piles", {"If-Match": '"v0"'}, 422)],
+    [("label:piles", {}, 428), ("label:piles", {"If-Match": "*"}, 428), ("piles", {"If-Match": '"v0"'}, 422)],
 )
 async def test_a_malformed_replacement_request_is_refused(
     replacing: httpx.AsyncClient,
@@ -1916,7 +1918,7 @@ async def test_an_item_added_by_hand_or_a_stale_line_is_not_had_at_home(
     ("line_key", "headers", "status"),
     [
         ("label:piles", {}, 428),
-        ("label:piles", {"If-Match": '"0"'}, 400),
+        ("label:piles", {"If-Match": '"v0" "v1"'}, 400),
         ("label:Piles", {"If-Match": '"v0"'}, 422),
     ],
 )

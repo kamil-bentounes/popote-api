@@ -13,6 +13,7 @@ from starlette.responses import Response
 
 from popote_api import errors
 from popote_api.conditionnel import (
+    AUCUNE_VERSION,
     Condition,
     ConditionMalFormee,
     Etiquette,
@@ -261,6 +262,17 @@ async def test_exige_if_match_sans_en_tete_rend_428_et_n_ecrit_rien(
     r = await client.request(methode, "/ecriture")
     verifie_probleme(r, 428, "precondition_requise")
     assert etat.ecritures == []
+
+
+async def test_les_refus_de_precondition_tutoient(
+    client: httpx.AsyncClient,
+) -> None:
+    requise = await client.put("/ecriture")
+    echouee = await client.put("/ecriture", headers={"If-Match": '"v2"'})
+    assert (
+        requise.json()["detail"] == "Cette modification demande la version que tu as lue (en-tête If-Match)."
+    )
+    assert echouee.json()["detail"] == "Ça a changé depuis que tu l'as lu : relis avant de réessayer."
 
 
 @pytest.mark.parametrize("methode", ["PUT", "PATCH", "DELETE"])
@@ -529,17 +541,29 @@ def test_une_version_lue_dans_if_match(valeur: str, version: int) -> None:
     assert exige_une_version(_requete_avec_if_match(valeur)) == version
 
 
-def test_sans_if_match_la_version_manque() -> None:
+@pytest.mark.parametrize("valeurs", [(), ("*",)], ids=["absent", "etoile"])
+def test_sans_version_lue_la_precondition_manque(valeurs: tuple[str, ...]) -> None:
+    """`*` ne dit pas quelle version la personne a lue : la base ne pourrait rien comparer."""
     with pytest.raises(errors.Probleme) as erreur:
-        exige_une_version(_requete_avec_if_match())
-    assert erreur.value.status == 428
+        exige_une_version(_requete_avec_if_match(*valeurs))
+    assert (erreur.value.status, erreur.value.code) == (428, "precondition_requise")
+    assert "tu as lue" in erreur.value.detail
 
 
 @pytest.mark.parametrize(
     "valeur",
-    ["*", 'W/"v1"', '"3"', '"v"', '"v-1"', '"v1", "v2"', '"v1" "v2"', "v1", '"v1000000000"', '"V1"'],
+    # Bien formées, mais aucune n'égale l'étiquette forte d'une version : la faible ne correspond jamais
+    # (comparaison forte), et l'empreinte rendue par une lecture n'est pas une version.
+    ['W/"v1"', '"3"', '"v"', '"v-1"', '"v1000000000"', '"V1"', '"1wyMD5ZxQyXzAOVbVsU6lQ"'],
 )
+def test_une_etiquette_qui_n_est_pas_une_version_ne_correspond_a_aucune(valeur: str) -> None:
+    """La route compare alors comme une version périmée, et rend son `412` avec la ressource à jour."""
+    assert exige_une_version(_requete_avec_if_match(valeur)) == AUCUNE_VERSION
+    assert AUCUNE_VERSION > 999_999_999  # plus grand que toute version qu'un client peut écrire
+
+
+@pytest.mark.parametrize("valeur", ['"v1" "v2"', "v1", 'w/"v1"', '"v1", *', '"v1", "v2"'])
 def test_une_version_mal_ecrite_est_refusee(valeur: str) -> None:
     with pytest.raises(errors.Probleme) as erreur:
         exige_une_version(_requete_avec_if_match(valeur))
-    assert erreur.value.status == 400
+    assert (erreur.value.status, erreur.value.code) == (400, "requete_mal_formee")

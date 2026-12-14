@@ -12,7 +12,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from popote_api.domain.recipes import nutrition
-from popote_api.domain.recipes.nutrition import Per100g, ServingValues, UnknownValues
+from popote_api.domain.recipes.nutrition import NothingToWeigh, Per100g, ServingValues, UnknownValues
 from popote_api.domain.recipes.plausibility import CheckCode, CookedFood, check_step
 from popote_api.domain.recipes.quantity import (
     Food,
@@ -56,7 +56,7 @@ class Step:
 class Assessment:
     weights: tuple[Weight, ...]  # une par ligne, dans l'ordre
     checks: tuple[tuple[CheckCode, ...], ...]  # une par étape, dans l'ordre
-    values: ServingValues | UnknownValues | None  # `None` : les parts ne sont pas sûres
+    values: ServingValues | UnknownValues | NothingToWeigh | None  # `None` : les parts ne sont pas sûres
     questions: tuple[Question, ...]
 
 

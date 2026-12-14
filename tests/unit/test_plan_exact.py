@@ -7,12 +7,35 @@ from popote_api.domain.plan import exact as exact_module
 from popote_api.domain.plan import search as search_module
 from popote_api.domain.plan.exact import ExactResult, NoPlanReason, exact_plan
 from popote_api.domain.plan.generator import generate
-from popote_api.domain.plan.model import Instance
+from popote_api.domain.plan.model import Instance, Link, LinkKind, Pin, Step
 from popote_api.domain.plan.scaling import Recipe, retain
 from popote_api.domain.plan.search import score, search
 from popote_api.domain.plan.validation import validate
+from popote_api.domain.recipes.durations import StepNature
 
 KITCHEN = {"four": 1, "plaques": 2}
+REST = 30
+
+
+def recipe_step(
+    step_id: str,
+    nature: StepNature,
+    minutes: int,
+    *,
+    appliance: str | None = None,
+    temperature: int | None = None,
+    places: int = 0,
+) -> Step:
+    return Step(step_id, ("r",), None, nature, minutes, appliance, temperature, places)
+
+
+def exit_of(cooking: str) -> tuple[Step, Link]:
+    return recipe_step(f"{cooking}:exit", HANDS, 1), Link(cooking, f"{cooking}:exit", LinkKind.EXIT, 2)
+
+
+def rests(count: int) -> tuple[Step, ...]:
+    """Des repos sans appareil, posables à chaque minute : sous eux, la grille a des milliers de feuilles."""
+    return tuple(recipe_step(f"rest{index}", ALONE, REST) for index in range(count))
 
 
 def nested() -> Instance:
@@ -134,3 +157,53 @@ def test_the_exact_search_stops_when_its_units_run_out(monkeypatch: pytest.Monke
     monkeypatch.setattr(exact_module, "UNITS", 5)
     result = exact_plan(nested(), leave_limit=14)
     assert result.plan is None and not result.exhausted
+
+
+def test_a_held_step_stays_with_the_cook_who_holds_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Un recalcul : Léa (2) tient son geste, Sam (1) peut faire l'autre en même temps. Les cuisiniers
+    libres ne se valent plus quand l'un d'eux tient une étape."""
+    held, other = recipe_step("held", HANDS, 5), recipe_step("other", HANDS, 5)
+    instance = Instance(
+        (held, other, *rests(2)), (), (), cooks=(1, 2), appliances={}, chain_gap=2, pins=(Pin("held", 2),)
+    )
+    monkeypatch.setattr(exact_module, "UNITS", 2_000)
+
+    result = exact_plan(instance, leave_limit=exact_module.HORIZON)
+
+    assert result.plan is not None and validate(result.plan) == []
+    assert score(result.plan).leave == 5
+
+
+def test_two_dishes_far_apart_in_temperature_are_spread_before_the_rest_is_tried(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Un plat à 200 °C, un à 150 °C : le second attend 5 minutes la fin du premier. Juger cela à chaque
+    feuille essaierait tous les repos sous chaque plat trop proche avant de déplacer le plat."""
+    hot_exit, hot_link = exit_of("hot")
+    cool_exit, cool_link = exit_of("cool")
+    steps = (
+        recipe_step("hot", ALONE, 10, appliance="four", temperature=200, places=1),
+        recipe_step("cool", ALONE, 10, appliance="four", temperature=150, places=1),
+        *rests(2),
+        hot_exit,
+        cool_exit,
+    )
+    instance = Instance(steps, (hot_link, cool_link), (), cooks=(1,), appliances={"four": 2}, chain_gap=2)
+    monkeypatch.setattr(exact_module, "UNITS", 20_000)
+
+    result = exact_plan(instance, leave_limit=exact_module.HORIZON)
+
+    assert result.plan is not None and validate(result.plan) == []
+    assert score(result.plan).leave == 10 + 5 + 10 + 1
+
+
+def test_a_cooking_nobody_takes_out_has_no_plan_without_a_single_try(monkeypatch: pytest.MonkeyPatch) -> None:
+    instance = Instance(
+        (recipe_step("roast", ALONE, 10, appliance="four", places=1), *rests(2)),
+        (), (), cooks=(1,), appliances={"four": 1}, chain_gap=2,
+    )  # fmt: skip
+    monkeypatch.setattr(exact_module, "UNITS", 0)
+
+    result = exact_plan(instance, leave_limit=exact_module.HORIZON)
+
+    assert result.plan is None and result.exhausted

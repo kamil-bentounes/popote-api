@@ -19,7 +19,7 @@ from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
-from popote_api.ia.graphes.aider import NOT_IN_APP, build_help_branch
+from popote_api.ia.graphes.aider import CALLED_FOR_HELP, NOT_IN_APP, build_help_branch
 from popote_api.ia.graphes.etat import TurnContext
 from popote_api.ia.graphes.parent import rule_route
 from popote_api.ia.llm_config import load_llm_config
@@ -197,7 +197,6 @@ async def test_une_fonction_que_le_manuel_ne_connait_pas_est_dite_inexistante() 
         ("/foyer/retirer/$id", OWNER, go("/foyer", "Notre foyer")),
         # Un écran qui n'existe pas encore : son parent.
         ("/cuisiner/nouvelle", MEMBER, go("/cuisiner", "Cuisiner")),
-        ("/reglages/aide/bug", MEMBER, go("/", "Aujourd'hui")),
     ],
 )
 async def test_le_bouton_mene_au_plus_proche_ecran_ouvert_et_sans_geste_lourd(
@@ -301,6 +300,22 @@ async def test_la_plus_longue_question_tient_dans_l_entree_de_la_tache() -> None
 @pytest.mark.parametrize("demand", ["aide", "Aide !", "à l'aide", "j'ai besoin d'aide", "au secours"])
 def test_un_appel_a_l_aide_mene_a_aider_sans_modele(demand: str) -> None:
     assert rule_route(demand, CATALOGUE) == "aider"
+
+
+@pytest.mark.parametrize("demand", ["Au secours", "aide", "j'ai besoin d'aide"])
+@pytest.mark.parametrize("viewer", [MEMBER, Viewer(household=None, is_owner=False, other_member=None)])
+async def test_un_appel_a_l_aide_demande_ce_qui_ne_va_pas_et_offre_de_signaler_un_bug(
+    demand: str, viewer: Viewer
+) -> None:
+    """Sans autre mot, rien ne dit ce qu'on cherche : le manuel n'a rien à répondre, et « ça n'existe pas »
+    serait faux. Popote demande, et offre le signalement, ouvert même sans foyer."""
+    router = Router()
+
+    update = await ask(demand, router, viewer)
+
+    assert update["answer"]["segments"] == [{"t": "txt", "v": CALLED_FOR_HELP}]
+    assert update["answer"]["action"] == go("/reglages/aide/bug", "Signaler un bug")
+    assert router.requests == []
 
 
 @pytest.mark.parametrize("demand", ["aide-moi à finir le gratin", "comment je cuis le riz ?"])

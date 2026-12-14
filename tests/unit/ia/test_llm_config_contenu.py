@@ -133,6 +133,16 @@ def test_la_dictee_les_reponses_et_le_repas_dit_ne_gardent_jamais_leur_lecture(
     } <= gardees
 
 
+def test_ce_que_l_ecran_montre_d_un_palier_a_ses_apostrophes_courbes(configuration: LlmConfig) -> None:
+    shown = [
+        text
+        for provider in configuration.providers.values()
+        for text in (provider.label, provider.location, provider.keeps)
+    ]
+
+    assert [text for text in shown if "'" in text] == []
+
+
 def test_le_palier_gratuit_attend_la_decision_datee(configuration: LlmConfig) -> None:
     gratuit = configuration.providers[ProviderTier.GEMINI_FREE]
 

@@ -2983,7 +2983,7 @@
                 "type": "null"
               }
             ],
-            "description": "L'aliment reconnu ; nul sinon."
+            "description": "L'aliment reconnu sûrement ; nul sinon."
           },
           "quantity": {
             "anyOf": [
@@ -3065,7 +3065,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le mois du virement dont elles se retirent ; nul si toutes se font rembourser.",
+            "description": "Le mois du virement dont elles se retirent ; nul si toutes se font rembourser, et en pause, où aucun virement ne se calcule.",
             "title": "Next Month"
           },
           "next_transfer": {
@@ -5647,7 +5647,7 @@
         "description": "« La crème : laquelle ? »",
         "properties": {
           "choices": {
-            "description": "Les aliments les plus proches ; « Autre » : une recherche.",
+            "description": "L'aliment de la ligne, puis les plus proches lus ; « Autre » : une recherche.",
             "items": {
               "$ref": "#/components/schemas/IngredientFood"
             },
@@ -10344,7 +10344,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -12829,7 +12829,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -16576,7 +16576,7 @@
                 "type": "null"
               }
             ],
-            "description": "Chaque recette proposée tient dans ce temps.",
+            "description": "Chaque recette proposée est prête dans ce temps, en tout.",
             "title": "Max Minutes"
           },
           "want_appliance": {
@@ -16624,7 +16624,7 @@
                 "type": "null"
               }
             ],
-            "description": "Chaque recette proposée tient dans ce temps.",
+            "description": "Chaque recette proposée est prête dans ce temps, en tout.",
             "title": "Max Minutes"
           },
           "want_appliance": {
@@ -17157,7 +17157,7 @@
             "type": "string"
           },
           "where": {
-            "description": "Où il tourne (« États-Unis », « n'importe quel pays »).",
+            "description": "Où il tourne (« États-Unis », « n’importe quel pays »).",
             "title": "Where",
             "type": "string"
           }
@@ -20654,7 +20654,7 @@
         "type": "string"
       },
       "PersonalFact": {
-        "description": "Un fait que l'assistant a retenu de la personne seule (« N'aime pas : Champignon de Paris »).",
+        "description": "Un fait que l'assistant a retenu de la personne seule (« N'aime pas : champignon de Paris »).",
         "properties": {
           "category": {
             "anyOf": [
@@ -20701,7 +20701,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -25007,7 +25007,7 @@
       "Progress": {
         "properties": {
           "done": {
-            "description": "Les étapes faites ou passées.",
+            "description": "Les étapes faites ; une étape passée reste à finir.",
             "title": "Done",
             "type": "integer"
           },
@@ -25334,7 +25334,7 @@
                 "type": "null"
               }
             ],
-            "description": "La dernière réponse (« Léa a dit non ») ou le dernier retrait."
+            "description": "La dernière réponse (« Léa a dit non ») ou le dernier retrait, depuis que le budget en cours est validé ; nulle en pause et au brouillon."
           },
           "proposal": {
             "anyOf": [
@@ -25733,7 +25733,7 @@
         "type": "object"
       },
       "QuickReason": {
-        "description": "« Prête en N min ».",
+        "description": "« Prête en N min » : son temps en tout, du premier geste à la fin de la dernière étape.",
         "properties": {
           "code": {
             "const": "quick",
@@ -26092,7 +26092,7 @@
                 "type": "null"
               }
             ],
-            "description": "`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres."
+            "description": "`no_servings` aussi tant que les parts sont supposées : elles ne sont pas encore sûres. Nul avec `values` : rien à peser encore (aucun ingrédient, ou des assaisonnements seuls)."
           },
           "version": {
             "description": "L'`If-Match` d'une écriture : `\"v<version>\"`.",
@@ -26359,7 +26359,7 @@
       },
       "RecapLine": {
         "additionalProperties": false,
-        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel.",
+        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel. `packaged` : un\nproduit vendu avec son étiquette, dont la photo rendrait la ligne exacte ; faux quand l'estimation le dit\nd'un fruit, d'un plat maison ou servi.",
         "properties": {
           "already_noted": {
             "title": "Already Noted",
@@ -26409,6 +26409,11 @@
             ],
             "title": "Mark",
             "type": "string"
+          },
+          "packaged": {
+            "default": true,
+            "title": "Packaged",
+            "type": "boolean"
           },
           "protein_g": {
             "anyOf": [
@@ -26942,7 +26947,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le temps actif, en minutes ; nul s'il est inconnu.",
+            "description": "Le temps « pour toi » de la fiche, en minutes ; nul si on ne sait pas.",
             "title": "Active Min"
           },
           "freezable": {
@@ -27217,7 +27222,8 @@
               {
                 "type": "null"
               }
-            ]
+            ],
+            "description": "Nul avec `values` : rien à peser (aucun ingrédient, ou des assaisonnements seuls)."
           },
           "version": {
             "title": "Version",
@@ -27682,7 +27688,7 @@
       "RegleDePartage": {
         "properties": {
           "available": {
-            "description": "Faux pour `income` quand les deux revenus valent 0.",
+            "description": "Faux pour `income` quand les deux revenus valent 0, et pour toutes en pause : rien ne se pose à un seul.",
             "title": "Available",
             "type": "boolean"
           },
@@ -29402,6 +29408,8 @@
           "/",
           "/semaine",
           "/frigo",
+          "/courses",
+          "/recettes",
           "/cuisiner",
           "/cuisiner/nouvelle",
           "/budget",
@@ -30838,7 +30846,7 @@
                 "type": "null"
               }
             ],
-            "description": "L'aliment reconnu ; nul si la ligne ne l'est pas."
+            "description": "L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
           },
           "quantity": {
             "anyOf": [
@@ -33561,6 +33569,32 @@
       },
       "ThreadMessage": {
         "properties": {
+          "action": {
+            "anyOf": [
+              {
+                "discriminator": {
+                  "mapping": {
+                    "ask": "#/components/schemas/AskAction",
+                    "go": "#/components/schemas/GoAction"
+                  },
+                  "propertyName": "type"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/GoAction"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AskAction"
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le bouton de la réponse, comme au tour.",
+            "title": "Action"
+          },
           "at": {
             "format": "date-time",
             "title": "At",
@@ -33597,7 +33631,8 @@
           "role",
           "at",
           "segments",
-          "block_ref"
+          "block_ref",
+          "action"
         ],
         "title": "ThreadMessage",
         "type": "object"
@@ -50300,6 +50335,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -53436,6 +53489,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -54679,6 +54750,24 @@
               }
             },
             "description": "Plan périmé (`plan_perime`), en pause, ou une proposition attend.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -63771,7 +63860,7 @@
     },
     "/api/v1/cooking-sessions/{id}/plans": {
       "post": {
-        "description": "Pendant les courses ou une fois la session prête : met en file le calcul du plan des entrées actuelles (menu, équipage) et rend `202` avec le travail et son adresse (`Location`), à relire jusqu'à `done`. Une demande pendant qu'un calcul des mêmes entrées est en file ou en cours rend ce travail-là. Si le plan courant répond déjà aux entrées : `200` avec sa version, sans calcul. `409 session_etat_incompatible` (avec `state`) hors des courses et de la session prête ; `409 entrees_perimees` si le menu ou l'équipage change pendant la demande ; `409 identifiant_pris` pour un `job_id` qui désigne un autre travail. Un menu qu'aucun calcul ne planifierait est refusé sans travail, dans cet ordre : `409 recette_introuvable` (avec les `recipe_ids` qui n'existent plus), `422 plan_trop_gros` (avec `max_steps`), `409 appareil_manquant` (avec `appliance` et `recipe_ids`), `422 appareil_trop_petit` (avec `appliance`, `needed`, `places`), `422 dependance_en_boucle` (avec `recipe_id` et les `steps` du plan en boucle), puis `422 durees_manquantes` (avec `steps`, `{recipe_id, rank}` des étapes sans durée).",
+        "description": "Pendant les courses ou une fois la session prête : met en file le calcul du plan des entrées actuelles (menu, équipage) et rend `202` avec le travail et son adresse (`Location`), à relire jusqu'à `done`. Sans équipage posé, la demande pose d'abord celui que montre `GET …/crew`. Une demande pendant qu'un calcul des mêmes entrées est en file ou en cours rend ce travail-là. Si le plan courant répond déjà aux entrées : `200` avec sa version, sans calcul. `409 session_etat_incompatible` (avec `state`) hors des courses et de la session prête ; `409 entrees_perimees` si le menu ou l'équipage change pendant la demande ; `409 identifiant_pris` pour un `job_id` qui désigne un autre travail. Un menu qu'aucun calcul ne planifierait est refusé sans travail, dans cet ordre : `409 recette_introuvable` (avec les `recipe_ids` qui n'existent plus), `422 plan_trop_gros` (avec `max_steps`), `409 appareil_manquant` (avec `appliance` et `recipe_ids`), `422 appareil_trop_petit` (avec `appliance`, `needed`, `places`), `422 dependance_en_boucle` (avec `recipe_id` et les `steps` du plan en boucle), puis `422 durees_manquantes` (avec `steps`, `{recipe_id, rank}` des étapes sans durée).",
         "operationId": "request_cooking_plan",
         "parameters": [
           {
@@ -65001,6 +65090,24 @@
                   "type": "string"
                 }
               },
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
                 "schema": {
@@ -72290,7 +72397,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HouseholdFood"
+                  "$ref": "#/components/schemas/EditableFood"
                 }
               }
             },
@@ -104653,6 +104760,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -104839,7 +104964,7 @@
         ]
       },
       "put": {
-        "description": "Le brouillon entier : lignes et étapes dans leur ordre ; ce qui n'y est plus est retiré. Sans `If-Match`, ouvre un brouillon écrit à la main (« L'écrire moi-même ») : `201`, aucun quota, aucun modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: \"v<version>\"`, corrige le brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou échouée `409 brouillon_non_lu`. Rend la nouvelle version ; le brouillon se relit par `GET`.",
+        "description": "Le brouillon entier : lignes et étapes dans leur ordre ; ce qui n'y est plus est retiré. Sans `If-Match`, ouvre un brouillon écrit à la main (« L'écrire moi-même ») : `201`, aucun quota, aucun modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: \"v<version>\"`, corrige le brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une ligne lue ; sans `quantity` ni `unit`, elle prend la quantité que son texte écrit. Rend la nouvelle version ; le brouillon se relit par `GET`.",
         "operationId": "put_recipe_draft",
         "parameters": [
           {
@@ -108089,6 +108214,24 @@
               }
             }
           },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Requête mal formée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "401": {
             "content": {
               "application/problem+json": {
@@ -110063,6 +110206,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -110377,6 +110538,24 @@
               }
             },
             "description": "La ligne a changé (`shopping_list`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -110735,6 +110914,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -111075,6 +111272,24 @@
               }
             },
             "description": "La ligne a changé (`shopping_list`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -111428,6 +111643,24 @@
               }
             },
             "description": "La ligne a changé (`shopping_list`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -111796,6 +112029,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -112118,6 +112369,24 @@
               }
             },
             "description": "La ligne a changé (`shopping_list`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -112480,6 +112749,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -112817,6 +113104,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -113129,6 +113434,24 @@
               }
             },
             "description": "La ligne a changé (`shopping_list`).",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

@@ -14,7 +14,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict
 
 from popote_api.formats import NOMS_DES_MOIS, Montant
-from popote_api.ia.segments import Segment, merge
+from popote_api.ia.segments import Segment, merge, thousands
 from popote_api.infra.db import Base
 from popote_api.schemas.budget_etat import Mois, PersonneNommee
 
@@ -150,7 +150,7 @@ def conclude_money(validated: Mapping[str, Any]) -> list[Segment]:
 def euros(cents: int) -> str:
     """« 20 € », « 102,40 € », « 1 062,40 € » : les centimes seulement s'il y en a."""
     whole, rest = divmod(cents, 100)
-    written = f"{whole:,}".replace(",", "\u202f")
+    written = thousands(whole)
     return f"{written},{rest:02d}\u00a0€" if rest else f"{written}\u00a0€"
 
 

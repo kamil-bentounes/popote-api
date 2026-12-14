@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any, Final, Literal, LiteralString, Self
+from typing import Annotated, Any, Final, Literal, LiteralString, Self, get_args
 from uuid import UUID
 
 from psycopg.errors import InvalidParameterValue
@@ -37,6 +37,10 @@ MealName = Literal["breakfast", "lunch", "dinner", "snack"]
 MealState = Literal["planned", "eaten", "skipped", "away"]
 Place = Literal["frigo", "congelateur", "placard"]
 Who = Literal["moi", "l_autre"]
+# Qui mange un plat du foyer, dit par rapport à la personne qui parle, quelle que soit la semaine lue.
+Eaters = Literal["moi", "l_autre", "nous_deux"]
+Weekday = Literal["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+NearDay = Literal["hier", "aujourd'hui", "demain"]
 
 # Les refus que les lectures lèvent sur un argument (SQLSTATE 22023), dits au modèle sans rien de la base.
 _REFUSALS: Final = {
@@ -49,6 +53,8 @@ _UNREADABLE: Final = {"aucun_foyer": "La personne n'a pas de foyer : il n'y a pa
 _TOO_LONG: Final = "Le résultat est trop long, même raccourci."
 _PLACES: Final[dict[Place, str]] = {"frigo": "fridge", "congelateur": "freezer", "placard": "cupboard"}
 _PLACE_NAMES: Final = {place: name for name, place in _PLACES.items()}
+_WEEKDAYS: Final[tuple[Weekday, ...]] = get_args(Weekday)
+_NEAR_DAYS: Final[Mapping[int, NearDay]] = {-1: "hier", 0: "aujourd'hui", 1: "demain"}
 
 
 # --- Ma journée ---------------------------------------------------------------------------------------------
@@ -142,6 +148,8 @@ class MyDay(Projection):
     provenance = Provenance.MINE
 
     day: date
+    weekday: Weekday
+    near: NearDay | None
     meals: tuple[PlannedMeal, ...]
 
 
@@ -160,18 +168,21 @@ class HouseholdDish(Projection):
     meal: MealName
     dish: str
     people: int
+    who: Eaters
 
 
 class HouseholdDay(Projection):
     provenance = Provenance.HOUSEHOLD
 
     day: date
+    weekday: Weekday
+    near: NearDay | None
     dishes: tuple[HouseholdDish, ...]
     dishes_total: int
 
 
 class HouseholdWeek(Projection):
-    """Les plats prévus du foyer et combien en mangent : la semaine est partagée, pas les repas notés."""
+    """Les plats prévus du foyer, combien et qui en mangent : la semaine est partagée, pas les repas notés."""
 
     provenance = Provenance.HOUSEHOLD
 
@@ -246,6 +257,8 @@ class OtherWeekDay(Projection):
     provenance = Provenance.OTHER_MEMBER
 
     day: date
+    weekday: Weekday
+    near: NearDay | None
     meals: tuple[OtherPlannedMeal, ...]
 
 
@@ -262,13 +275,22 @@ _DAYS: Final[Mapping[Who, type[Day] | type[OtherDay]]] = {"moi": Day, "l_autre":
 _WEEKS: Final[Mapping[Who, type[MyWeek] | type[OtherWeek]]] = {"moi": MyWeek, "l_autre": OtherWeek}
 
 
-def week(data: Data, rows: int, person: type[MyWeek] | type[OtherWeek]) -> tuple[Projection, HouseholdWeek]:
-    days = data["days"]
+def week(
+    data: Data, rows: int, person: type[MyWeek] | type[OtherWeek], today: date
+) -> tuple[Projection, HouseholdWeek]:
+    """Chaque jour dit son nom, et « hier », « aujourd'hui » ou « demain » : le modèle ne tire pas le jour
+    d'une date, il le recopie."""
+    days = [{**day, **_named(date.fromisoformat(day["day"]), today)} for day in data["days"]]
     meals = person.model_validate(
         {
             "start": data["from"],
             "days": [
-                {"day": day["day"], "meals": [_pick(meal, PlannedMeal) for meal in day["mine"]]}
+                {
+                    "day": day["day"],
+                    "weekday": day["weekday"],
+                    "near": day["near"],
+                    "meals": [_pick(meal, PlannedMeal) for meal in day["mine"]],
+                }
                 for day in days
             ],
         }
@@ -277,6 +299,8 @@ def week(data: Data, rows: int, person: type[MyWeek] | type[OtherWeek]) -> tuple
         days=tuple(
             HouseholdDay(
                 day=day["day"],
+                weekday=day["weekday"],
+                near=day["near"],
                 dishes=tuple(HouseholdDish(**_pick(dish, HouseholdDish)) for dish in day["household"][:rows]),
                 dishes_total=len(day["household"]),
             )
@@ -284,6 +308,10 @@ def week(data: Data, rows: int, person: type[MyWeek] | type[OtherWeek]) -> tuple
         )
     )
     return meals, household
+
+
+def _named(day: date, today: date) -> dict[str, Any]:
+    return {"weekday": _WEEKDAYS[day.weekday()], "near": _NEAR_DAYS.get((day - today).days)}
 
 
 # --- Le frigo, les courses, les recettes --------------------------------------------------------------------
@@ -565,7 +593,7 @@ class Reading[A: Arguments]:
     arguments: type[A]
     query: LiteralString
     parameters: Callable[[A], tuple[object, ...]]
-    shape: Callable[[A, Data, int, TurnAliases], tuple[Projection, ...]]
+    shape: Callable[[A, Data, int, ToolContext], tuple[Projection, ...]]
 
     async def run(self, context: ToolContext, arguments: A, limits: Limits) -> Outcome:
         try:
@@ -581,7 +609,7 @@ class Reading[A: Arguments]:
         data = row["result"]
         if (reason := _UNREADABLE.get(data.get("status"))) is not None:
             return refuse(reason)
-        return fit(lambda rows: self.shape(arguments, data, rows, context.aliases), limits)
+        return fit(lambda rows: self.shape(arguments, data, rows, context), limits)
 
 
 READINGS: Final[Mapping[str, Reading[Any]]] = {
@@ -595,7 +623,7 @@ READINGS: Final[Mapping[str, Reading[Any]]] = {
         WeekArguments,
         "select public.ia_lit_la_semaine(%s, %s) as result",
         lambda arguments: (arguments.depuis, arguments.qui),
-        lambda arguments, data, rows, _: week(data, rows, _WEEKS[arguments.qui]),
+        lambda arguments, data, rows, context: week(data, rows, _WEEKS[arguments.qui], context.today),
     ),
     "lire_le_frigo": Reading(
         FridgeArguments,
@@ -619,6 +647,6 @@ READINGS: Final[Mapping[str, Reading[Any]]] = {
         RecipeArguments,
         "select public.ia_lit_recettes(%s) as result",
         lambda arguments: (arguments.recherche,),
-        lambda _, data, rows, aliases: (Recipes.of(data, rows, aliases),),
+        lambda _, data, rows, context: (Recipes.of(data, rows, context.aliases),),
     ),
 }

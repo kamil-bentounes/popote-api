@@ -7,6 +7,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { indexer, rattacher, SYNONYMES } from '../../../worker/src/aliment.ts'
+import { analyser } from '../../../worker/src/ingredient.ts'
 
 const ciqual = JSON.parse(readFileSync(new URL('../../../seed/ciqual.json', import.meta.url), 'utf8'))
 const index = indexer(ciqual.map((a: { code: string, nom: string, etat: string }) =>
@@ -38,8 +39,29 @@ const ECRITS = [
   ...Object.keys(SYNONYMES), ...Object.values(SYNONYMES),
 ]
 
-const attendus = [...new Set(ECRITS)].map(ecrit => {
-  const trouve = rattacher(ecrit, index)
-  return { ecrit, code: trouve?.foodId ?? null, confiance: trouve?.score ?? null }
-})
+// Des lignes entières : l'état qu'elles écrivent (cuit, sec, en boîte…) choisit l'aliment. Mesure du 14/12/2026
+// sur les recettes héritées, où ces lignes tombaient sur l'aliment sec, cru ou sans rapport.
+const LIGNES = [
+  '100 g Pois chiches (cuits)', '200 g de pois chiches', '400 g de pois chiches en conserve',
+  '200 g de pois chiches égouttés', '70 g Mélange céréales (cuites)', '1/2 càc Tomate (concentré)',
+  '800 g de Tomates concassées en conserve', '1 boîte(s) Thon au naturel', '150 g de riz (cuit)',
+  '70 g de riz (cru)', '1 c. à café de levure sèche active', '25 g de levure fraîche', '1/2 sachet de levure',
+  '100 g de raisins secs', '3 c. à soupe Vin blanc sec', '2 pommes de terre non cuites', 'Lait végétal',
+  '200 g de haricots noirs', '1 c. à café de poudre de chili', '40 g Chèvre frais', 'Préparation',
+  '30 g de sucre glace', '2 c. à soupe de sauce mayonnaise', '200 g de pâtes cuites',
+  '1,5 kg Viande de boeuf', '500 g de viande de porc', "200 g Viande d'agneau", '100 g de viande des Grisons',
+  '1 Bouquet garni', '250 g Viande de boeuf hachée',
+]
+
+const attendus = [
+  ...[...new Set(ECRITS)].map(ecrit => {
+    const trouve = rattacher(ecrit, index)
+    return { ecrit, code: trouve?.foodId ?? null, confiance: trouve?.score ?? null }
+  }),
+  ...LIGNES.map(ligne => {
+    const lue = analyser(ligne)
+    const trouve = lue.forme === 'section' ? null : rattacher(lue.aliment, index, { etats: lue.etats })
+    return { ligne, code: trouve?.foodId ?? null, confiance: trouve?.score ?? null }
+  }),
+]
 console.log(JSON.stringify(attendus, null, 1))

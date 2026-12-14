@@ -741,7 +741,7 @@ recettes ».
 | API5 Autorisation au niveau fonction | Routes `/internal/*` signées à part, contexte service en liste fermée (§ 5.1) |
 | API6 Flux métier sensibles | Connexion, demande de code, invitations et appels au modèle freinés |
 | API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés (§ 6.3) |
-| API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` tant que la session n'est pas validée (`normes-api.md` § 3.10) |
+| API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` à qui n'a pas de session ouverte (`normes-api.md` § 3.10) |
 | API9 Inventaire | Le contrat OpenAPI est l'inventaire ; essai et prod séparés ; Edge Functions et clés historiques supprimées à la bascule |
 | API10 Consommation d'API tierces | Réponses des modèles et des fournisseurs validées par schéma, délais, coupe-circuit ; une sortie de modèle ne décide jamais d'un droit ni d'une requête |
 
@@ -808,7 +808,8 @@ l'administration exige les deux : sinon l'application démarre avec un avertisse
 #### Secrets de la banque (`src/popote_api/infra/jwt_banque.py`, `secrets_banque.py`)
 
 Lecture des comptes par Enable Banking : l'application ne lit que les trois secrets ci-dessous (et l'identifiant de l'application, qui n'est pas un secret), posés par
-`ops/pose-les-cles-banque.sh` (jamais affichés, jamais écrits sur le disque). Sans eux, `POPOTE_BANK_PROVIDER`
+`ops/pose-les-cles-banque.sh` (jamais affichés, jamais écrits sur le disque ; avec `--cle`, la clé privée est
+celle que le propriétaire garde sur son poste dans un fichier à lui seul, `chmod 600` exigé). Sans eux, `POPOTE_BANK_PROVIDER`
 vaut `aucun` et l'application démarre sans banque. `enable_banking` exige les trois et l'identifiant : tout ou rien ; une
 valeur non résolue (`@Microsoft.KeyVault(`) ou de longueur fausse refuse le démarrage en nommant la variable,
 jamais sa valeur ; `faux` (le prestataire des tests) est refusé hors local.

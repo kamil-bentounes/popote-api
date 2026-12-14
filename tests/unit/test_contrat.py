@@ -187,6 +187,23 @@ def test_une_operation_qui_exige_une_version_declare_if_match() -> None:
     assert sans_if_match == []
 
 
+def test_une_operation_conditionnelle_declare_l_en_tete_mal_forme_et_la_precondition_fausse() -> None:
+    """`conditionnel` lit `If-Match` et `If-None-Match` sur toute route qui les déclare : `400` s'ils sont
+    mal formés, `412` s'ils ne correspondent pas."""
+    operations = create_app(reglages("local")).openapi()["paths"]
+    oublis = [
+        (methode.upper(), chemin, statut)
+        for chemin, par_methode in operations.items()
+        for methode, operation in par_methode.items()
+        if "If-Match" in {p["name"] for p in operation.get("parameters", [])}
+        for statut in ("400", "412")
+        if statut not in operation["responses"]
+    ]
+    assert oublis == []
+    supprime_une_recette = operations["/api/v1/cooking-sessions/{id}/recipes/{recipe_id}"]["delete"]
+    assert supprime_une_recette["responses"]["400"]["content"]
+
+
 def test_les_erreurs_communes_ne_remplacent_pas_la_declaration_d_une_route() -> None:
     app = create_app(reglages("local"))
 

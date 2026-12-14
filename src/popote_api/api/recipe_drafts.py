@@ -10,8 +10,9 @@ a appris.
 Écrire, c'est remplacer le brouillon entier (`PUT`) : sans `If-Match`, « L'écrire moi-même » en ouvre un ;
 avec, la personne corrige celui qu'elle a lu. Une ligne ou une étape gardée sous son identifiant garde ce que
 seul le serveur sait d'elle (le doute de la reconnaissance, ce qu'elle cuit, l'origine de sa durée) tant que
-la personne ne change pas ce qui le fonde. La réponse est un accusé : une route idempotente garde sa réponse,
-et un brouillon entier passe ce qu'elle peut garder.
+la personne ne change pas ce qui le fonde ; une ligne neuve ou réécrite sans aliment se reconnaît comme une
+ligne lue. La réponse est un accusé : une route idempotente garde sa réponse, et un brouillon entier passe
+ce qu'elle peut garder.
 
 Répondre (`POST …/answers`), c'est répondre à la première question, et à elle seule : la réponse change le
 brouillon ou apprend au foyer ce qu'il ne faudra plus demander (le poids d'un pot, d'une pièce, l'aliment
@@ -39,6 +40,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 
 from popote_api.api.household_learning import CHOOSE_FOOD, LEARN_CONTAINER, LEARN_UNIT_WEIGHT
+from popote_api.api.recipe_readings import recognition_references, stored_ingredient
 from popote_api.conditionnel import (
     EN_TETES_CONDITIONNELS,
     REPONSE_304,
@@ -50,9 +52,11 @@ from popote_api.conditionnel import (
 from popote_api.domain.recipes import nutrition
 from popote_api.domain.recipes.draft import Assessment, Line, Step, assess
 from popote_api.domain.recipes.durations import TimeOrigin, load_type_of
+from popote_api.domain.recipes.ingredient_line import read_line
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import Container, Food, HouseholdWeights, Weight, container_of
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
+from popote_api.domain.recipes.reading import ReadLine, read_ingredient
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.infra.db import Curseur
 from popote_api.schemas.recipe_drafts import (
@@ -311,11 +315,13 @@ def _question(
     line = next(line for line in content.ingredients if line.id == subject)
     match question.kind:
         case QuestionKind.CONFIRM_FOOD:
-            candidates = (references.named(candidate) for candidate in line.candidates)
+            # L'aliment de la ligne d'abord : une correction n'a que lui, sans les candidats d'une lecture.
+            held = [line.food_id, *line.candidates]
+            choices = (references.named(food_id) for food_id in dict.fromkeys(held))
             return ConfirmFoodQuestion(
                 id=question.id,
                 ingredient_id=subject,
-                choices=[candidate for candidate in candidates if candidate is not None],
+                choices=[choice for choice in choices if choice is not None],
             )
         case QuestionKind.QUANTITY:
             return QuantityQuestion(id=question.id, ingredient_id=subject, choices=list(QUANTITY_CHOICES))
@@ -332,10 +338,14 @@ def _question(
     )
 
 
-def _values(values: nutrition.ServingValues | nutrition.UnknownValues | None) -> dict[str, Any]:
+def _values(
+    values: nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh | None,
+) -> dict[str, Any]:
     match values:
         case None:
             return {"values": None, "values_unknown": ValuesUnknown(reason="no_servings", count=0)}
+        case nutrition.NothingToWeigh():
+            return {"values": None, "values_unknown": None}
         case nutrition.UnknownValues():
             return {"values": None, "values_unknown": ValuesUnknown(reason=values.reason, count=values.count)}
     return {"values": ServingValues.of(values), "values_unknown": None}
@@ -427,6 +437,30 @@ def apply_edit(read: DraftContent, edit: DraftEdit) -> DraftContent:
         ingredients=[_edited_ingredient(lines.get(line.id), line) for line in edit.ingredients],
         steps=[_edited_step(steps.get(step.id), step) for step in edit.steps],
     )
+
+
+async def _recognized(cursor: Curseur, read: DraftContent, content: DraftContent) -> DraftContent:
+    """Une ligne neuve ou réécrite, sans aliment choisi, se lit comme une ligne d'un texte : l'aliment reconnu
+    et son doute, le nom que le foyer apprend, et la quantité écrite si les champs n'en disent rien."""
+    before = {line.id: line.text for line in read.ingredients}
+    written = [
+        line for line in content.ingredients if line.food_id is None and before.get(line.id) != line.text
+    ]
+    if not written:
+        return content
+    names = [name for line in written if (name := read_line(line.text).name)]
+    foods, learned = await recognition_references(cursor, names)
+    recognized = {line.id: _by_hand(line, read_ingredient(line.text, foods, learned)) for line in written}
+    lines = [recognized.get(line.id, line) for line in content.ingredients]
+    return content.model_copy(update={"ingredients": lines})
+
+
+def _by_hand(line: StoredIngredient, read: ReadLine | None) -> StoredIngredient:
+    if read is None:
+        return line
+    said = line.quantity is not None or line.unit is not None
+    fields = {"quantity": line.quantity, "unit": line.unit} if said else {}
+    return stored_ingredient(read, line.id).model_copy(update={"counted": line.counted, **fields})
 
 
 def separate(content: DraftContent) -> list[DraftContent]:
@@ -623,7 +657,9 @@ def recipe_to_keep(
     }
 
 
-def _kept_values(values: nutrition.ServingValues | nutrition.UnknownValues | None) -> dict[str, float] | None:
+def _kept_values(
+    values: nutrition.ServingValues | nutrition.UnknownValues | nutrition.NothingToWeigh | None,
+) -> dict[str, float] | None:
     kept = nutrition.stored(values)
     if kept is None:
         return None
@@ -740,7 +776,9 @@ async def get_recipe_draft(request: Request, member: PersonneDuFoyer, draft_id: 
         "`If-Match`, ouvre un brouillon écrit à la main (« L'écrire moi-même ») : `201`, aucun quota, aucun "
         'modèle ; `428` si cet identifiant est déjà à toi. Avec `If-Match: "v<version>"`, corrige le '
         "brouillon lu : version périmée `412` ; brouillon gardé `409 brouillon_garde` ; lecture en cours ou "
-        "échouée `409 brouillon_non_lu`. Rend la nouvelle version ; le brouillon se relit par `GET`."
+        "échouée `409 brouillon_non_lu`. Une ligne neuve ou réécrite sans `food_id` se reconnaît comme une "
+        "ligne lue ; sans `quantity` ni `unit`, elle prend la quantité que son texte écrit. Rend la nouvelle "
+        "version ; le brouillon se relit par `GET`."
     ),
     response_model=DraftVersion,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -762,12 +800,14 @@ async def put_recipe_draft(
         refuse_unless_ready(row["state"])
         if row["version"] != expected:
             raise stale(row["version"])
-        version, content = expected, apply_edit(single_recipe(row), edit)
+        read = single_recipe(row)
+        version, content = expected, apply_edit(read, edit)
     else:
-        version, content = await _open(cursor, draft_id, "manual"), apply_edit(DraftContent(), edit)
+        read = DraftContent()
+        version, content = await _open(cursor, draft_id, "manual"), apply_edit(read, edit)
         response.status_code = 201
         response.headers["Location"] = request.url.path
-    written = await _write(cursor, draft_id, version, content)
+    written = await _write(cursor, draft_id, version, await _recognized(cursor, read, content))
     response.headers["ETag"] = etag_de_version(written)
     return DraftVersion(id=draft_id, version=written)
 

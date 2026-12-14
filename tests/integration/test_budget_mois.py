@@ -270,8 +270,9 @@ def test_les_avances_rattachees_baissent_le_virement_prepare(duo: Foyers) -> Non
         )
         lignes = curseur.execute(
             "select s.slot, t.share_cents, t.advances_cents, t.amount_cents from public.budget_transfer t"
-            " join public.budget_seat s on s.id = t.seat_id where t.month = %s order by s.slot",
-            (DECEMBRE,),
+            " join public.budget_seat s on s.id = t.seat_id where t.household_id = %s and t.month = %s"
+            " order by s.slot",
+            (duo.a, DECEMBRE),
         ).fetchall()
     assert lignes == [(1, 69100, 0, 69100), (2, 37200, 5000, 32200)]
 
@@ -289,7 +290,8 @@ def test_une_avance_plus_grande_que_le_virement_le_met_a_zero_et_le_reste_est_re
         lignes = curseur.execute(
             "select t.month, t.carry_in_cents, t.amount_cents, t.carry_out_cents, t.received_on is not null"
             " from public.budget_transfer t join public.budget_seat s on s.id = t.seat_id"
-            " where s.slot = 2 order by t.month"
+            " where t.household_id = %s and s.slot = 2 order by t.month",
+            (duo.a,),
         ).fetchall()
     # Décembre : 372 € - 500 € = 0 €, 128 € reportés. Janvier : 372 € + 28 € - 500 € - 128 €, 228 € reportés.
     assert [(str(m), entree, montant, sortie, recu) for m, entree, montant, sortie, recu in lignes] == [
@@ -844,7 +846,9 @@ def test_apres_un_depart_la_baseline_sans_revenu_ne_prepare_plus_et_les_mois_per
     assert prepare(duo, JANVIER, LE_29_DECEMBRE) is None
     revenus_du_mois = duo.admin.execute(
         "select snapshot ->> 'income_cents' from public.budget_month m,"
-        " jsonb_array_elements(m.plan_snapshot -> 'seats') as snapshot order by snapshot ->> 'slot'"
+        " jsonb_array_elements(m.plan_snapshot -> 'seats') as snapshot where m.household_id = %s"
+        " order by snapshot ->> 'slot'",
+        (duo.a,),
     ).fetchall()
     assert revenus_du_mois == [("260000",), (None,)]
     assert [t[1] for t in transferts(duo, DECEMBRE)] == [69100, 37200]

@@ -224,9 +224,11 @@ async def test_une_ecriture_exige_sa_cle_et_sa_version(
         assert (sans_cle.status_code, sans_cle.json()["code"]) == (400, "cle_idempotence_manquante")
         sans_version = await ecris(client, session, chemin, corps, {})
         assert (sans_version.status_code, sans_version.json()["code"]) == (428, "precondition_requise")
-        for illisible in ('"*"', 'W/"v0"', '"0"'):
-            refus = await ecris(client, session, chemin, corps, {"If-Match": illisible})
-            assert (refus.status_code, refus.json()["code"]) == (400, "requete_mal_formee")
+        etoile = await ecris(client, session, chemin, corps, {"If-Match": "*"})
+        assert (etoile.status_code, etoile.json()["code"]) == (428, "precondition_requise")
+        for autre_que_la_version in ('"*"', 'W/"v0"', '"0"'):
+            refus = await ecris(client, session, chemin, corps, {"If-Match": autre_que_la_version})
+            assert (refus.status_code, refus.json()["code"]) == (412, "precondition_echouee")
     assert (await lis(client, session)).json()["version"] == 0
 
 

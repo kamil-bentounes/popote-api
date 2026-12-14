@@ -6,7 +6,9 @@ Comment Popote calcule le plan d'une session de cuisine (spec Cuisiner § 10.3).
 ## Les étapes du calcul
 
 1. `scaling.retain` met chaque recette à l'échelle et ajoute les gestes qu'elle ne dit pas (sortir, allumer
-   le four) : c'est l'instance.
+   le four) : c'est l'instance. Une étape de nature inconnue (« je ne sais pas » d'une recette du foyer) y
+   entre comme un geste des mains, qui retient un cuisinier. Une étape du four sans température prend celle
+   que sa recette a donnée au four plus tôt (« Enfournez » après « Préchauffez à 200 °C » cuit à 200 °C).
 2. `generator.generate` pose les étapes dans un ordre de priorité, chacune au plus tôt.
 3. `search.search` essaie des ordres et des fusions, et garde le meilleur plan ; `validation.validate` juge le
    plan retenu et le plan d'un seul cuisinier. Un plan refusé lève `InvalidPlan` : une erreur, jamais un
@@ -83,7 +85,12 @@ tôt, les deux blocs prennent 15 minutes au lieu de 13.
 Sur un menu d'au plus `MAX_BLOCKS` blocs et `MAX_EXACT_STEPS` étapes, la recherche exacte essaie, sous chaque choix de fusions, chaque
 minute de début et chaque cuisinier de chaque étape, et fait juger chaque plan complet par `validate`. Elle
 coupe ce qui ne peut plus passer sous sa limite : le meilleur `leave` moins une minute, ou `HORIZON` quand
-la recherche n'a rien trouvé. Un budget de `UNITS` unités (un début et un cuisinier essayés, ou un plan
+la recherche n'a rien trouvé. La grille tient elle-même chaque règle que `validate` jugerait sur la feuille,
+pour que chaque plan complet jugé soit valide et abaisse la limite : une étape épinglée commence à 0 avec son
+cuisinier, une cuisson que personne ne sort coupe tout d'emblée, et l'écart du four entre deux plats voisins
+se juge dès le dernier plat posé (plus tôt, un plat à venir pourrait encore s'intercaler). Sans cela, un
+recalcul avec deux températures de four usait tout son budget à juger des plans refusés : plus de 100 s pour
+un départ de 23 étapes. Un budget de `UNITS` unités (un début et un cuisinier essayés, ou un plan
 jugé) la borne sans horloge. Une unité coûte d'autant plus que le menu a d'étapes : le budget prend environ
 5 s sur 10 étapes et 50 s sur 144. `MAX_EXACT_STEPS` garde la recherche exacte sous le pire cas mesuré ; les
 cas de référence qu'elle améliore ont au plus 10 étapes.
@@ -259,7 +266,7 @@ dernière, sinon du foyer (`private.cuisiner_entrees_d_un_apercu`) ; la pose gar
 `preview_minutes`, sans toucher à la session.
 
 Un échec connu abandonne le travail avec son code (`cuisiner_abandonne_le_travail`) : `trop_gros` au-delà de
-`MAX_PLAN_STEPS`, `entree_invalide` pour une recette disparue, une durée ou une nature manquante, un appareil
+`MAX_PLAN_STEPS`, `entree_invalide` pour une recette disparue, une durée manquante, un appareil
 absent ou trop petit, une boucle, aucun cuisinier ; `calcul_trop_long` au-delà de `JOB_MAX_S` (60 s), une
 garde qui ne sert qu'à ne jamais pendre. Si le processus du calcul meurt, le pool est recréé et le travail
 reste en cours jusqu'à l'échéance de son bail ; repris, il donne le même plan. Une autre erreur remonte :

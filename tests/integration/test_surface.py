@@ -1238,6 +1238,10 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_virement_de_la_place(uuid, uuid, date)": set(),
     # 0660 : la réparation des recettes de l'ancienne appli, lancée par `postgres` (docs/exploitation.md).
     "private.repare_les_recettes_heritees()": set(),
+    # 0721 : le temps « pour toi » de la liste, lu par le déclencheur des étapes.
+    "private.temps_pour_toi(uuid)": set(),
+    # 0723 : le temps « en tout » du menu, lu par les déclencheurs des étapes et de leurs arcs.
+    "private.temps_en_tout(uuid)": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

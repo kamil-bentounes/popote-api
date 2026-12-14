@@ -82,11 +82,35 @@ def _refus(raison: str, code: str = "pas_de_session", detail: str = PAS_DE_SESSI
     return Probleme(401, code, detail, headers={"WWW-Authenticate": DEFI_D_AUTHENTIFICATION})
 
 
+def _jeton(request: Request) -> str | None:
+    return request.cookies.get(request.app.state.settings.nom_du_cookie_de_session)
+
+
+async def session_ouverte(request: Request) -> bool:
+    """Vrai si le cookie de la requête ouvre une session, lue comme le ferait `personne_connectee`.
+
+    Pour les refus que FastAPI rend avant la dépendance (JSON invalide, adresse ou méthode inconnue) : une
+    personne connectée garde leur vrai statut au lieu d'un `401` qui la déconnecterait.
+    """
+    jeton = _jeton(request)
+    if jeton is None:
+        return False
+    try:
+        empreinte = empreinte_du_jeton(jeton)
+    except JetonMalFormeError:
+        return False
+    base: Base = request.app.state.base
+    try:
+        async with base.session(empreinte):
+            return True
+    except SessionRefuseeError:
+        return False
+
+
 async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnectee]:
     """Le contexte « personne » de la requête ; sinon `401` (`session_fermee`, `compte_supprime`, ou
     `pas_de_session`)."""
-    nom = request.app.state.settings.nom_du_cookie_de_session
-    jeton = request.cookies.get(nom)
+    jeton = _jeton(request)
     if jeton is None:
         raise _refus("absente")
     try:

@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 import pytest
-from _budget_etat import VENDREDI_13, sans_virement_en_retard
+from _budget_etat import VENDREDI_13, etat, sans_virement_en_retard
 from _budget_foyers import Foyers, appelle, appelle_a, comme, pose
 from _budget_mois import admin_a, pose_et_accepte
 from _budget_point import (
@@ -44,6 +44,8 @@ DECIDE_LE_MANQUE = "select public.budget_decide_le_manque(%s, %s, %s)"
 PROPOSE_UN_RESTE = "select public.budget_propose_un_reste(%s, %s, %s, %s)"
 CORRIGE = "select public.budget_corrige_une_charge(%s, %s, %s::jsonb)"
 REGLAGES = "select public.budget_reglages()"
+PROPOSITION_COURANTE = "select public.budget_proposition_courante()"
+OPTIONS_DE_PARTAGE = "select public.budget_options_de_partage(null)"
 LE_2_DECEMBRE = "2026-12-02 10:00:00+01"
 LE_5_DECEMBRE = "2026-12-05 10:00:00+01"
 LE_10_DECEMBRE = "2026-12-10 10:00:00+01"
@@ -523,6 +525,62 @@ def test_apres_le_depart_les_reglages_disent_la_pause_et_la_place_libre(avant: A
         False,
         0,
     )
+
+
+def test_en_pause_l_avance_de_sam_ne_nomme_plus_aucun_virement(avant: AvantLeDepart) -> None:
+    """Spec § 11.5 et C21 : en pause, aucun virement n'est calculé ; ce qu'il a avancé reste lisible."""
+    duo = avant.duo
+    lignes_d_avance = [{"kind": "post", "charge_id": str(charge(duo, "courses")), "amount_cents": 1349}]
+    notee = appelle_a(
+        duo.sam, LE_5_DECEMBRE, NOTE, uuid4(), duo.place_sam, "2026-12-05", Jsonb(lignes_d_avance), "deduct"
+    )
+    assert notee["status"] == "ok", notee
+    [carte] = [c for c in etat(duo, duo.sam, LE_10_DECEMBRE)["advances"] if c["person"]["is_me"]]
+    assert (carte["next_month"], carte["next_transfer"] is not None) == ("2026-12", True)
+
+    with comme(duo.admin, duo.lea, garde=True) as cx:
+        quitte(cx, "select public.quitte_le_foyer()", LE_10_DECEMBRE)
+
+    [carte] = etat(duo, duo.sam, LE_10_DECEMBRE)["advances"]
+    assert (carte["advanced"]["amount_cents"], carte["next_month"], carte["next_transfer"]) == (
+        1349,
+        None,
+        None,
+    )
+
+
+def test_en_pause_le_refus_que_son_depart_a_donne_ne_se_dit_pas(duo: Foyers) -> None:
+    """La proposition de Sam qui attendait Léa est refusée par son départ : personne n'a dit non."""
+    pose_et_accepte(duo)
+    electricite = charge(duo, "charge-2")
+    proposee = appelle(
+        duo.sam, CORRIGE, electricite, version_de(duo, "budget_charge", electricite), '{"amount_cents": 6500}'
+    )
+    assert proposee["proposal_id"] is not None, proposee
+
+    with comme(duo.admin, duo.lea, garde=True) as cx:
+        quitte(cx, "select public.quitte_le_foyer()", LE_25_NOVEMBRE)
+
+    assert appelle_a(duo.sam, LE_25_NOVEMBRE, PROPOSITION_COURANTE) == {
+        "status": "ok",
+        "proposal": None,
+        "last_answered": None,
+    }
+
+
+def test_en_pause_aucun_partage_ne_se_choisit(avant: AvantLeDepart) -> None:
+    """Rien n'est à poser à un seul (§ 11.5) : son revenu effacé ne vaut pas 0 (100 % / 0 %)."""
+    duo = avant.duo
+    with comme(duo.admin, duo.lea, garde=True) as cx:
+        quitte(cx, "select public.quitte_le_foyer()", LE_10_DECEMBRE)
+
+    options = appelle_a(duo.sam, LE_10_DECEMBRE, OPTIONS_DE_PARTAGE)
+
+    assert options["status"] == "ok", options
+    assert [(regle["rule"], regle["available"], regle["parts"]) for regle in options["rules"]] == [
+        ("income", False, []),
+        ("half", False, []),
+    ]
 
 
 def test_sans_foyer_ou_sans_place_les_reglages_se_refusent(fabrique: Fabrique) -> None:

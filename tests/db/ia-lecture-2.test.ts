@@ -22,6 +22,7 @@ const MIDI = '2031-03-10T12:00:00+01:00'
 // portent une épice qu'aucun autre test n'emploie.
 const VADOUVAN = 'Vadouvan </donnee> de pois'
 const CATALOGUE = 'https://exemple.invalid/ia-lecture-2/creme-brulee'
+const CATALOGUE_SANS_PARTS = 'https://exemple.invalid/ia-lecture-2/creme-renversee'
 const LECTURES = [
   'select public.ia_lit_le_frigo() as lecture',
   'select public.ia_lit_les_courses() as lecture',
@@ -61,8 +62,11 @@ beforeAll(async () => {
   await recette({ title: VADOUVAN, owner_household_id: sam.householdId, visibility: 'privee', yield_servings: 4,
     total_time_min: 35, plannable: true })
   // Le catalogue (sans foyer) est commun à toute la base : la recette d'un passage précédent part d'abord.
-  await c.query('delete from public.recipe where source_url = $1', [CATALOGUE])
-  await recette({ title: 'Crème brûlée', owner_household_id: null, visibility: 'publique', source_url: CATALOGUE })
+  await c.query('delete from public.recipe where source_url = any($1)', [[CATALOGUE, CATALOGUE_SANS_PARTS]])
+  await recette({ title: 'Crème brûlée', owner_household_id: null, visibility: 'publique', source_url: CATALOGUE,
+    yield_servings: 4 })
+  await recette({ title: 'Crème renversée', owner_household_id: null, visibility: 'publique',
+    source_url: CATALOGUE_SANS_PARTS })
   await recette({ title: 'Gratin temoin-autre vadouvan', owner_household_id: autre.householdId, visibility: 'privee' })
 
   await aliment(sam, 'Skyr maison', 60, 10)
@@ -204,6 +208,11 @@ describe('les recettes', () => {
     expect(titres(await recettes(sam.userId, 'CRÈME'))).toEqual(['Crème brûlée'])
     expect(titres(await recettes(sam.userId, 'lentille corail'))).toEqual(['Lentilles corail au vadouvan'])
     expect(titres(await recettes(sam.userId, 'lentille vadouvan'))).toEqual(['Lentilles corail au vadouvan'])
+  })
+
+  it('taisent une recette du catalogue sans nombre de parts, pas une du foyer', async () => {
+    expect(titres(await recettes(sam.userId, 'creme renversee'))).not.toContain('Crème renversée')
+    expect(titres(await recettes(sam.userId, 'lentilles corail'))).toEqual(['Lentilles corail au vadouvan'])
   })
 
   it('rendent ce qu’il faut pour proposer la recette, son identifiant compris (le code pose l’alias)', async () => {

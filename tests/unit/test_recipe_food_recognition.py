@@ -16,9 +16,11 @@ from popote_api.domain.recipes.food_recognition import (
     THRESHOLD,
     FoodIndex,
     IndexedFood,
+    Recognition,
     named_in_text,
     recognize,
 )
+from popote_api.domain.recipes.ingredient_line import LineShape, WrittenForm, read_line
 from popote_api.domain.recipes.quantity import (
     SURE_CONFIDENCE,
     Food,
@@ -181,6 +183,16 @@ def test_un_synonyme_mene_a_un_aliment_sur_sauf_la_ou_la_recette_laisse_un_doute
         ("bouillon de volaille", "Bouillon de volaille, déshydraté reconstitué"),
         ("bouillon de bœuf", "Bouillon de boeuf, déshydraté reconstitué"),
         ("bouillon de légumes", "Bouillon de légumes, déshydraté reconstitué"),
+        # Mesure du 14/12/2026 sur les recettes héritées : « levure » rendait la levure alimentaire, le sucre
+        # glace un sucre roux, le chèvre frais du lait, la mayonnaise une sauce quelconque.
+        ("levure", "Levure chimique ou Poudre à lever"),
+        ("levure fraîche", "Levure de boulanger, compressée"),
+        ("sucre glace", "Sucre blanc"),
+        (
+            "chèvre frais",
+            "Fromage de chèvre frais, au lait pasteurisé ou cru (type crottin frais ou bûchette fraîche)",
+        ),
+        ("sauce mayonnaise", "Mayonnaise (70% MG min.), préemballée"),
     ],
 )
 def test_reconnait_sans_doute_les_viandes_et_les_liquides_de_base(
@@ -197,11 +209,26 @@ _EXPECTED = json.loads(
 )
 
 
-@pytest.mark.parametrize("expected", _EXPECTED, ids=[case["ecrit"] or "<vide>" for case in _EXPECTED])
+_WRITTEN = [case for case in _EXPECTED if "ecrit" in case]
+_LINES = [case for case in _EXPECTED if "ligne" in case]
+
+
+@pytest.mark.parametrize("expected", _WRITTEN, ids=[case["ecrit"] or "<vide>" for case in _WRITTEN])
 def test_rend_l_aliment_et_la_confiance_de_l_original(index: FoodIndex, expected: dict[str, object]) -> None:
     """Rejoue ce que `worker/src/aliment.ts` rend (`reconnaissance.mts`) : même aliment, même confiance."""
     found = recognize(str(expected["ecrit"]), index)
+    _assert_same(found, expected)
 
+
+@pytest.mark.parametrize("expected", _LINES, ids=[case["ligne"] for case in _LINES])
+def test_lit_la_ligne_entiere_comme_l_original(index: FoodIndex, expected: dict[str, object]) -> None:
+    """Même chose sur une ligne entière : l'état qu'elle écrit choisit l'aliment des deux côtés."""
+    line = read_line(str(expected["ligne"]))
+    found = None if line.shape is LineShape.SECTION else recognize(line.name, index, line.forms)
+    _assert_same(found, expected)
+
+
+def _assert_same(found: Recognition | None, expected: dict[str, object]) -> None:
     if expected["code"] is None:
         assert found is None
     else:
@@ -379,6 +406,8 @@ def test_un_texte_qui_ne_nomme_aucun_aliment_ne_rend_rien(index: FoodIndex, text
         ("lait d'avoine", r"^Boisson à base d'avoine"),
         ("lait d'amande", r"^Boisson à l'amande"),
         ("lait de soja", r"^Boisson au soja"),
+        # Le synonyme vaut quel que soit le mot vide qui l'entoure.
+        ("lait de soja bio", r"^Boisson au soja"),
         ("lait de riz", r"^Boisson au riz"),
         ("beurre de cacahuète", r"^Beurre de cacahuète"),
         ("pâtes sans gluten", r"^Pâtes sèches, sans gluten"),
@@ -389,3 +418,152 @@ def test_une_ligne_qui_nomme_un_lait_vegetal_ou_un_sans_gluten_n_est_pas_l_alime
     index: FoodIndex, written: str, expected: str
 ) -> None:
     assert re.search(expected, _name(written, index) or ""), _name(written, index)
+
+
+# La forme que la ligne écrit (mesure du 14/12/2026 sur les recettes héritées) : « Pois chiches (cuits) »
+# rendait les pois chiches secs, trois fois les calories. L'aliment doit avoir cette forme, sinon il reste à
+# confirmer ; et un mot commun seul (« noir », « poudre ») ne nomme jamais l'aliment.
+
+
+def _read(raw: str, index: FoodIndex) -> Recognition | None:
+    line = read_line(raw)
+    return recognize(line.name, index, line.forms)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("100 g Pois chiches (cuits)", "Pois chiche, bouilli/cuit à l'eau"),
+        ("1 boîte de pois chiches (ou 200 g de pois chiches secs)", "Pois chiche, appertisé, égoutté"),
+        ("200 g de pois chiches égouttés", "Pois chiche, appertisé, égoutté"),
+        ("1/2 càc Tomate (concentré)", "Tomate, concentré, appertisé"),
+        ("800 g de Tomates concassées en conserve", "Tomate, pulpe, appertisée"),
+        ("1 boîte(s) Thon au naturel", "Thon, au naturel, appertisé, égoutté"),
+        ("1 c. à café de levure sèche active", "Levure de boulanger, déshydratée"),
+        ("70 g de riz (cru)", "Riz blanc, cru"),
+    ],
+)
+def test_choisit_l_aliment_qui_a_la_forme_que_la_ligne_ecrit(
+    index: FoodIndex, raw: str, expected: str
+) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.candidates[0].name == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "70 g Mélange céréales (cuites)",
+        "3 fraises séchées",
+        "250 ml de Lait végétal (lait d'amande, d'avoine ou de vache selon vos goûts)",
+    ],
+)
+def test_sans_aliment_de_la_forme_ecrite_la_ligne_reste_a_confirmer(index: FoodIndex, raw: str) -> None:
+    found = _read(raw, index)
+
+    assert found is None or found.confidence < SURE_CONFIDENCE, found
+
+
+def test_un_aliment_d_une_autre_forme_n_est_jamais_sur_meme_au_plus_haut_score() -> None:
+    """Les bonus multiplient : la pénalité tient sous le seuil sûr le plus haut score possible, un aliment
+    générique dont le premier mot est celui de la ligne."""
+    index = FoodIndex([IndexedFood(uuid5(NAMESPACE_URL, "sec"), "Fraise, sèche (aliment moyen)", "cru")])
+
+    found = recognize("fraise", index, frozenset({WrittenForm.COOKED}))
+
+    assert found is not None
+    assert found.confidence < SURE_CONFIDENCE
+
+
+def test_une_ligne_qui_n_ecrit_aucune_forme_garde_l_aliment_cru(index: FoodIndex) -> None:
+    found = _read("200 g de pois chiches", index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Pois chiche, sec"
+
+
+def test_une_ligne_cuite_rend_sur_l_aliment_cuit(index: FoodIndex) -> None:
+    """« Riz » se pèse cru ou cuit selon la recette, et reste à confirmer ; « riz (cuit) » le dit."""
+    found = _read("150 g de riz (cuit)", index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (
+        "Riz blanc, cuit, non salé",
+        True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("200 g de pâtes cuites", "Pâtes sèches standard, cuites, non salées"),
+        ("300 g de pâtes crues", "Pâtes sèches standard, crues"),
+    ],
+)
+def test_des_pates_cuites_ou_crues_sont_des_pates(index: FoodIndex, raw: str, expected: str) -> None:
+    """Elles rendaient « Pâte à pizza cuite » ou « crue », sûre : « pâtes » y était lu « pâte »."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name, found.confidence >= SURE_CONFIDENCE) == (expected, True)
+
+
+@pytest.mark.parametrize(
+    ("raw", "wrong"),
+    [
+        ("200 g de haricots noirs", "Lieu noir"),
+        ("1 c. à café de poudre de chili", "Poudre cacaotée"),
+        ("2 c. à soupe de cacao en poudre", "Lait en poudre"),
+        ("7 g anis vert", "Chou vert"),
+        ("1 cuillère à soupe de colorant alimentaire vert", "Chou vert"),
+        ("1 cuillère à soupe de colorant alimentaire vert", "Levure alimentaire"),
+        ("300 g de filet de poisson", "Filet de bacon"),
+        ("300 g filet mignon", "Filet de bacon"),
+    ],
+)
+def test_un_mot_commun_seul_ne_nomme_jamais_l_aliment(index: FoodIndex, raw: str, wrong: str) -> None:
+    found = _read(raw, index)
+
+    assert found is None or not any(candidate.name.startswith(wrong) for candidate in found.candidates)
+
+
+def test_un_intertitre_sans_deux_points_ne_nomme_aucun_aliment(index: FoodIndex) -> None:
+    assert _read("Préparation", index) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1,5 kg Viande de boeuf", "Boeuf, "),
+        ("500 g viande de veau", "Veau, "),
+        ("500 g de viande de porc", "Porc, "),
+        ("200 g Viande d'agneau", "Agneau, "),
+        ("250 g Viande de boeuf hachée", "Boeuf, steak haché "),
+    ],
+)
+def test_la_viande_d_un_animal_est_cet_animal(index: FoodIndex, raw: str, expected: str) -> None:
+    """« Viande » en tête choisissait « Viande des Grisons » (essai du 14/12/2026)."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name.startswith(expected), found.confidence >= SURE_CONFIDENCE) == (
+        True,
+        True,
+    )
+
+
+def test_la_viande_des_grisons_reste_elle_meme(index: FoodIndex) -> None:
+    found = _read("100 g de viande des Grisons", index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Viande des Grisons"
+
+
+@pytest.mark.parametrize("raw", ["1 Bouquet garni", "1 bouquet garni", "Bouquet garni"])
+def test_un_bouquet_garni_est_une_herbe_pas_une_brick_garnie(index: FoodIndex, raw: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Thym, frais"

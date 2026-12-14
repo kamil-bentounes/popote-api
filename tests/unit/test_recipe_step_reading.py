@@ -126,3 +126,11 @@ def test_une_etape_vide_n_est_pas_une_action(reader: StepReader) -> None:
     for text in ("", "   ", "\n"):
         step = reader.read(text)
         assert (step.is_action, step.minutes, step.nature) == (False, None, None)
+
+
+def test_un_verbe_en_er_ne_se_lit_pas_dans_le_nom_qui_porte_son_radical(reader: StepReader) -> None:
+    """« gratin » est le plat, pas « gratiner » : verser dans un plat à gratin est un geste, sans four."""
+    step = reader.read("Versez le tout dans un plat à gratin. Tassez.")
+
+    assert (step.verb, step.appliance, step.nature) == ("verser", None, StepNature.HANDS)
+    assert reader.read("Faites gratiner 10 min.").verb == "gratiner"
