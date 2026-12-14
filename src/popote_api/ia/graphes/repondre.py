@@ -1,6 +1,6 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v6.md` et les outils), puis le contexte du foyer, le résumé
+`appeler_modele` envoie le préfixe fixe (`systeme.v11.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
 ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
@@ -94,7 +94,7 @@ CORRECTION: Final = (
     "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v6.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v11.md"
 # Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
 SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 
@@ -210,10 +210,22 @@ def turn_opening(
             messages.append(Message(Role.USER, (mine(text),)))
         else:
             messages.append(Message(Role.MODEL, (Text(pseudonyms.mask(text)),)))
-    demands = [*filter(None, [state.get("resumed")]), state["demand"]]
+    demands = [mine(demand) for demand in [*filter(None, [state.get("resumed")]), state["demand"]]]
     situation = Text(f"Nous sommes le {WEEKDAYS[today.weekday()]} {today.isoformat()}.")
-    messages.append(Message(Role.USER, (*read_ahead, *map(mine, demands), situation)))
+    messages.append(Message(Role.USER, (*read_ahead, *demands, *_other_member(pseudonyms), situation)))
     return _alternate(messages)
+
+
+def _other_member(pseudonyms: Pseudonyms) -> tuple[Text, ...]:
+    """Un prénom masqué ne dit pas qui il est : sans cela, « ⟦n1⟧ a mangé quoi ? » se lit comme une question
+    sur soi."""
+    markers = pseudonyms.other_member_markers()
+    if not markers:
+        return ()
+    verb = "est" if len(markers) == 1 else "désignent"
+    return (
+        Text(f"{' et '.join(markers)} {verb} l'autre membre du foyer : lis ses données avec qui = l_autre."),
+    )
 
 
 def number_sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:

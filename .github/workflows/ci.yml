@@ -436,6 +436,16 @@ jobs:
             *) echo "::error::contrôle des droits impossible (code $code)" ;;
           esac
           exit "$code"
+      # À chaque envoi, pas seulement quand `seed/` change : un envoi dont ce job a échoué ne l'a pas posé, et une
+      # migration peut ajouter une table que le seed remplit. Sans lui, l'essai n'avait aucun allergène et une
+      # personne allergique n'y voyait plus une recette. Idempotent (upserts) ; après les droits, sans quoi il
+      # échoue sur « permission denied ».
+      - name: Rejouer les référentiels sur l'essai
+        timeout-minutes: 10
+        env:
+          VITE_SUPABASE_URL: ${{ vars.ESSAI_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.ESSAI_SUPABASE_SECRET_KEY }}
+        run: node scripts/seed.mjs
   deploie-essai:
     # Déploiement de l'essai (essai.notre-popote.fr) : seulement après un envoi sur main dont tous les contrôles
     # sont verts et dont les migrations sont appliquées sur l'essai, droits compris.

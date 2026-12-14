@@ -1652,7 +1652,12 @@ async def test_the_limit_of_popote_answers_429_and_keeps_nothing(
 
 
 @pytest.mark.parametrize(
-    "reason", [UnavailableReason.OUTAGE, UnavailableReason.CUT, UnavailableReason.IMPOSSIBLE]
+    ("reason", "code"),
+    [
+        (UnavailableReason.OUTAGE, "assistant_indisponible"),
+        (UnavailableReason.CUT, "assistant_indisponible"),
+        (UnavailableReason.IMPOSSIBLE, "pas_encore_possible"),
+    ],
 )
 async def test_popote_unavailable_answers_503(
     replacing: httpx.AsyncClient,
@@ -1660,6 +1665,7 @@ async def test_popote_unavailable_answers_503(
     fabrique: Fabrique,
     shop: Shop,
     reason: UnavailableReason,
+    code: str,
 ) -> None:
     sam = _member(fabrique)
     cream, _ = _named(shop, "Crème", "crèmes")
@@ -1669,7 +1675,7 @@ async def test_popote_unavailable_answers_503(
     response = await _ask(replacing, sam, f"food:{cream}")
 
     assert response.status_code == 503, response.text
-    assert response.json()["code"] == "assistant_indisponible"
+    assert response.json()["code"] == code
 
 
 async def test_a_stale_version_answers_409_with_the_list_and_asks_no_model(

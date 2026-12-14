@@ -44,6 +44,7 @@ from popote_api.ia.adaptateurs.base import (
     TranscriptionCall,
     TransientError,
     Usage,
+    map_subschemas,
     parse_output,
 )
 from popote_api.ia.config import AiSettings, ProviderTier
@@ -199,7 +200,7 @@ class GeminiClient:
         config = request_config(call).model_copy(
             update={
                 "response_mime_type": "application/json",
-                "response_json_schema": schema.model_json_schema(),
+                "response_json_schema": _served_schema(schema.model_json_schema()),
             }
         )
         response = await self._generate(call, _contents(call.messages), config)
@@ -265,6 +266,14 @@ def gemini_clients(settings: AiSettings) -> dict[ProviderTier, GeminiClient]:
         ProviderTier.GEMINI_PAID: settings.gemini_api_key_payant,
     }
     return {tier: GeminiClient(tier, key) for tier, key in keys.items() if key is not None}
+
+
+def _served_schema(node: Any) -> Any:
+    """Le schéma sans borne de tableau : Google compile chacune en états et refuse un schéma de lecture à
+    200 lignes (« too many states for serving »). Pydantic tient la borne au retour."""
+    if not isinstance(node, dict):
+        return node
+    return {key: value for key, value in map_subschemas(node, _served_schema).items() if key != "maxItems"}
 
 
 def request_config(call: Call) -> types.GenerateContentConfig:

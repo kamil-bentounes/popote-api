@@ -1,0 +1,35 @@
+{
+  "arret": "requete",
+  "budget_microusd": 500000,
+  "config": "0.3.4",
+  "cout_microusd": 1350,
+  "date": "2026-12-14T12:50:00+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 40,
+    "empreinte": "692a0f8d007298587ac6e99f5d38fcda3f4076cf53109b88262dc35d46e66e74",
+    "nom": "filtres",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 0,
+      "cout_microusd": 1350,
+      "latence_ms": null,
+      "prompt": 1,
+      "tranches": {}
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "extraire_filtres",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "passe interrompue : requete"
+    ]
+  }
+}

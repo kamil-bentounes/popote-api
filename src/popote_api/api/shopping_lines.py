@@ -488,7 +488,8 @@ class FoodReplacer(Protocol):
         '`If-Match: "v<version>"` porte la `version` de la ligne lue sur la liste (`"v0"` : jamais écrite). '
         "Une version périmée ou une ligne qui n'est plus à acheter, avant ou pendant la recherche : `409 "
         "ligne_changee` avec la liste à jour. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand "
-        "la limite de Popote est atteinte ; `503 assistant_indisponible` quand Popote ne peut pas chercher. "
+        "la limite de Popote est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait "
+        "chercher ; `503 assistant_indisponible` quand Popote ne peut pas chercher. "
         "Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande rend la même proposition."
     ),
     response_model=ReplacementProposal,

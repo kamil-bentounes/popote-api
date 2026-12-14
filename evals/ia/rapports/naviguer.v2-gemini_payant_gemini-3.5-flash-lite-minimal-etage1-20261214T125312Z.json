@@ -1,0 +1,35 @@
+{
+  "arret": "requete",
+  "budget_microusd": 120000,
+  "config": "0.3.4",
+  "cout_microusd": 1400,
+  "date": "2026-12-14T12:53:12+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 140,
+    "empreinte": "fd0c4a1ff87fec1e857649668655ea7dc989032c8233dd4101f41909f25e1ef2",
+    "nom": "naviguer",
+    "version": 2
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 0,
+      "cout_microusd": 1400,
+      "latence_ms": null,
+      "prompt": 1,
+      "tranches": {}
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "aiguillage",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "passe interrompue : requete"
+    ]
+  }
+}

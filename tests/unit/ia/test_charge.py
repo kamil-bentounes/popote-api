@@ -496,6 +496,22 @@ def test_le_jeton_de_l_autre_membre_redevient_son_prenom_a_l_affichage() -> None
     )
 
 
+def test_les_marqueurs_de_l_autre_membre_sont_ceux_de_ses_graphies() -> None:
+    noms = Pseudonyms(MEMBRES, other_member_name="Léa")
+
+    noms.mask("Sam demande si LÉA a mangé ; Léa répond")
+
+    assert noms.other_member_markers() == ("⟦n2⟧", "⟦n3⟧")
+
+
+def test_sans_autre_membre_aucun_marqueur_n_est_le_sien() -> None:
+    noms = Pseudonyms(MEMBRES)
+
+    noms.mask("Léa et Sam")
+
+    assert noms.other_member_markers() == ()
+
+
 def test_sans_autre_membre_le_jeton_devient_l_autre() -> None:
     assert Pseudonyms(MEMBRES).unmask("c'est ⟦autre⟧ qui l'a noté") == "c'est l'autre qui l'a noté"
 

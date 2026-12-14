@@ -190,8 +190,8 @@ def test_valider_pose_la_charge_monte_le_prevu_et_range_l_operation_et_la_suivan
     charge = UUID(resultat["charge"]["id"])
     assert resultat["charge"] | {"id": None, "version": None} == {
         "id": None, "scope": "seat", "owner_seat_id": str(f.place_sam), "label": "Pharmacie",
-        "code": "pharmacy", "theme": 6, "amount_cents": 3000, "period": "month", "due_month": None,
-        "nature": "post", "version": None,
+        "code": "pharmacy", "theme": 6, "amount_cents": 3000, "monthly_cents": 3000, "period": "month",
+        "due_month": None, "nature": "post", "version": None,
     }  # fmt: skip
     assert theme_6_prevu(perso) == prevu_avant + 3000
     assert suggestion_de(perso, suggestion) == ("validated", 6, "pharmacy", charge)

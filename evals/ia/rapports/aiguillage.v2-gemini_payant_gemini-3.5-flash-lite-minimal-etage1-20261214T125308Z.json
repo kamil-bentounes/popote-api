@@ -1,0 +1,35 @@
+{
+  "arret": "requete",
+  "budget_microusd": 120000,
+  "config": "0.3.4",
+  "cout_microusd": 1400,
+  "date": "2026-12-14T12:53:08+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 130,
+    "empreinte": "12249a3ee3b346e948cc1204f3acc5552cc31a555ff70ae47ca8346d504ee02b",
+    "nom": "aiguillage",
+    "version": 2
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 0,
+      "cout_microusd": 1400,
+      "latence_ms": null,
+      "prompt": 2,
+      "tranches": {}
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "aiguillage",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": false,
+    "motifs": [
+      "passe interrompue : requete"
+    ]
+  }
+}

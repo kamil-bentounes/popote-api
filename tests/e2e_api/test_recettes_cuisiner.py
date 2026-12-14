@@ -55,12 +55,16 @@ MILK = "milk"
 def served_first_by(link: str) -> LlmConfig:
     """Le catalogue livré, la lecture (d'un texte ou de photos) et l'invention servies d'abord par le maillon
     du test, chez le fournisseur admis pour une donnée de santé (D5 : la reprise pour un allergène). Ceux
-    livrés, sans admission, ne servent pas."""
+    livrés perdent leur admission : ils ne servent pas."""
     data = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
     data["models"][link.split("/", 1)[1]] = {"capabilities": ["json", "vision"], "status": "ga"}
     data["links"][link] = {"prices": {"input": 0, "cached_input": 0, "output": 0}}
     for task in TASKS:
-        data["chains"][task] = [{"link": link, "admission": ADMITTED}, *data["chains"][task]]
+        shipped = [
+            {key: value for key, value in entry.items() if key != "admission"}
+            for entry in data["chains"][task]
+        ]
+        data["chains"][task] = [{"link": link, "admission": ADMITTED}, *shipped]
     return LlmConfig.model_validate(data)
 
 

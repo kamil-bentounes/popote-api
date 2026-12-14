@@ -16,11 +16,8 @@ from popote_api.ia.adaptateurs.base import (
     ToolResult,
     TransientError,
     Usage,
+    map_subschemas,
 )
-
-_SUBSCHEMA_MAPS = frozenset({"properties", "$defs"})
-_SUBSCHEMAS = frozenset({"items", "additionalProperties", "not"})
-_SUBSCHEMA_LISTS = frozenset({"anyOf", "allOf", "oneOf", "prefixItems"})
 
 
 def tool(tool: Tool) -> dict[str, Any]:
@@ -102,20 +99,10 @@ def _user_content(parts: list[dict[str, Any]]) -> str | list[dict[str, Any]]:
 
 def strict_schema(node: Any) -> Any:
     """Le schéma tel que le mode strict l'exige : chaque objet fermé, chaque propriété requise (une valeur
-    absente s'écrit `null`, et Pydantic la revalide). Seuls les mots-clés qui portent des sous-schémas sont
-    parcourus : une valeur par défaut ou un exemple ne sont pas des schémas."""
+    absente s'écrit `null`, et Pydantic la revalide)."""
     if not isinstance(node, dict):
         return node
-    strict: dict[str, Any] = {}
-    for key, value in node.items():
-        if key in _SUBSCHEMA_MAPS and isinstance(value, dict):
-            strict[key] = {name: strict_schema(schema) for name, schema in value.items()}
-        elif key in _SUBSCHEMA_LISTS and isinstance(value, list):
-            strict[key] = [strict_schema(schema) for schema in value]
-        elif key in _SUBSCHEMAS:
-            strict[key] = strict_schema(value)
-        else:
-            strict[key] = value
+    strict = map_subschemas(node, strict_schema)
     if isinstance(node.get("properties"), dict):
         strict["additionalProperties"] = False
         strict["required"] = list(node["properties"])

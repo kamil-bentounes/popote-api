@@ -20,6 +20,7 @@ import yaml
 from _budget_http import Acteur
 from _client import application_de_test, client_de, cookie
 from _fabrique import Fabrique
+from _ia import closed
 from fastapi import FastAPI
 from PIL import Image
 from psycopg import sql
@@ -144,6 +145,18 @@ class World:
         model = SimulatedModel({self.link: list(steps)})
         self.app.state.assistant = Assistant(
             label_config(self.link), {ProviderTier.GEMINI_PAID: model}, CATALOGUE, REGISTRY, MANUAL
+        )
+        return model
+
+    def close(self) -> SimulatedModel:
+        """Aucun maillon de la tâche n'est admis : Popote ne sait pas encore lire d'étiquette."""
+        model = SimulatedModel({})
+        self.app.state.assistant = Assistant(
+            closed(label_config(self.link), "lire_etiquette"),
+            {ProviderTier.GEMINI_PAID: model},
+            CATALOGUE,
+            REGISTRY,
+            MANUAL,
         )
         return model
 
@@ -344,6 +357,16 @@ async def test_aucun_modele_ne_repond_la_lecture_est_indisponible(world: World) 
 
     assert (response.status_code, response.json()["code"]) == (503, "lecture_indisponible")
     assert response.json()["detail"] == "Je ne peux pas lire de photo maintenant. Écris-le, je le note."
+
+
+async def test_sans_maillon_admis_la_lecture_n_est_pas_encore_possible(world: World) -> None:
+    model = world.close()
+
+    response = await read_label(world.sam, form(jpeg()))
+
+    assert (response.status_code, response.json()["code"]) == (503, "pas_encore_possible")
+    assert response.json()["detail"] == "Popote ne sait pas encore faire ça."
+    assert model.sent == []
 
 
 # --- aucune trace de la photo -------------------------------------------------------------------------------

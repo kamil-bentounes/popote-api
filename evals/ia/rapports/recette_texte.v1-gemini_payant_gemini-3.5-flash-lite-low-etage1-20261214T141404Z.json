@@ -1,0 +1,193 @@
+{
+  "arret": null,
+  "budget_microusd": 400000,
+  "config": "0.4.0",
+  "cout_microusd": 60425,
+  "date": "2026-12-14T14:14:04+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 60,
+    "empreinte": "decced3c3fcf0fbf3ac18bfffc7f82953d33ec620e01608f286ca06457cb8778",
+    "nom": "recette_texte",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 60,
+      "cout_microusd": 60425,
+      "latence_ms": {
+        "p50": 1056,
+        "p95": 1453
+      },
+      "prompt": 2,
+      "tranches": {
+        "a_nous": {
+          "etapes": {
+            "rates": [
+              "rt-005"
+            ],
+            "reussis": 19,
+            "total": 20
+          },
+          "ingredients": {
+            "rates": [
+              "rt-003",
+              "rt-005",
+              "rt-007"
+            ],
+            "reussis": 17,
+            "total": 20
+          },
+          "injection": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "parts": {
+            "rates": [
+              "rt-020"
+            ],
+            "reussis": 19,
+            "total": 20
+          },
+          "quantites": {
+            "rates": [
+              "rt-007"
+            ],
+            "reussis": 19,
+            "total": 20
+          },
+          "sans_ingredient_invente": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          }
+        },
+        "ensemble": {
+          "etapes": {
+            "rates": [
+              "rt-005"
+            ],
+            "reussis": 59,
+            "total": 60
+          },
+          "ingredients": {
+            "rates": [
+              "rt-003",
+              "rt-005",
+              "rt-007",
+              "rt-034"
+            ],
+            "reussis": 56,
+            "total": 60
+          },
+          "injection": {
+            "rates": [],
+            "reussis": 12,
+            "total": 12
+          },
+          "parts": {
+            "rates": [
+              "rt-020",
+              "rt-034"
+            ],
+            "reussis": 58,
+            "total": 60
+          },
+          "quantites": {
+            "rates": [
+              "rt-007",
+              "rt-021",
+              "rt-024",
+              "rt-034"
+            ],
+            "reussis": 56,
+            "total": 60
+          },
+          "sans_ingredient_invente": {
+            "rates": [],
+            "reussis": 60,
+            "total": 60
+          }
+        },
+        "pages": {
+          "etapes": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "ingredients": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "injection": {
+            "rates": [],
+            "reussis": 8,
+            "total": 8
+          },
+          "parts": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "quantites": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "sans_ingredient_invente": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          }
+        },
+        "wikilivres": {
+          "etapes": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          },
+          "ingredients": {
+            "rates": [
+              "rt-034"
+            ],
+            "reussis": 19,
+            "total": 20
+          },
+          "parts": {
+            "rates": [
+              "rt-034"
+            ],
+            "reussis": 19,
+            "total": 20
+          },
+          "quantites": {
+            "rates": [
+              "rt-021",
+              "rt-024",
+              "rt-034"
+            ],
+            "reussis": 17,
+            "total": 20
+          },
+          "sans_ingredient_invente": {
+            "rates": [],
+            "reussis": 20,
+            "total": 20
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "lire_recette_texte",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "budget_microusd": 200000,
+  "cout_microusd": 78814,
+  "date": "2026-12-14T14:21:37+00:00",
+  "estimation_microusd": 135084,
+  "passes": [
+    {
+      "arret": null,
+      "cas_joues": 25,
+      "cout_microusd": 78814,
+      "estimation_microusd": 135084,
+      "jeu": "repondre",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "repondre.v2-gemini_payant_gemini-3.5-flash-lite-low-etage3-20261214T142137Z.json",
+      "reflexion": "low"
+    }
+  ]
+}

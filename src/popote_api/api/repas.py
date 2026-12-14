@@ -56,7 +56,7 @@ REFUS: Final[Refus] = {
         "cible_impossible",
         "Ce repas ne se note pas : il est à venir, ou trop ancien.",
     ),
-    "aucun_plat_prevu": (422, "aucun_plat_prevu", "Aucun plat n'est prévu à ce repas."),
+    "aucun_plat_prevu": (422, "aucun_plat_prevu", "Cette part n'est pas du foyer."),
     "identifiant_deja_utilise": (409, "identifiant_deja_utilise", "Cet identifiant est déjà pris."),
     "repas_change": (409, "repas_change", "Le plat de ce repas a changé entre-temps."),
     "repas_deja_note": (409, "repas_deja_note", "Ce repas est déjà noté."),
@@ -123,8 +123,10 @@ REFUS_D_ANNULATION: Final[Refus] = {
         409: {
             "model": ProblemeDuRepas,
             "description": (
-                "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de "
-                "part (`part_plus_disponible`), une part choisie a changé depuis la lecture "
+                "Le plat a changé ou n'est plus prévu (`repas_change`), le repas est déjà noté "
+                "(`repas_deja_note`), plus de part (`part_plus_disponible` ; si un autre membre a pris la "
+                "part prévue, `today.meal_row.other_ate_planned` le nomme), une part choisie a changé "
+                "depuis la lecture "
                 "(`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part "
                 "prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux "
                 "derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours "

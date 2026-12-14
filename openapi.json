@@ -3789,6 +3789,10 @@
             "title": "Label",
             "type": "string"
           },
+          "monthly": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période, au centime supérieur, comme dans les totaux."
+          },
           "nature": {
             "enum": [
               "fixed",
@@ -3844,6 +3848,7 @@
           "code",
           "theme",
           "amount",
+          "monthly",
           "period",
           "due_month",
           "nature",
@@ -3892,6 +3897,10 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "monthly": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période, au centime supérieur, comme dans les totaux."
           },
           "nature": {
             "enum": [
@@ -3963,6 +3972,7 @@
           "code",
           "theme",
           "amount",
+          "monthly",
           "period",
           "due_month",
           "nature",
@@ -4225,6 +4235,10 @@
             "title": "Label",
             "type": "string"
           },
+          "monthly": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période, au centime supérieur, comme dans les totaux."
+          },
           "nature": {
             "enum": [
               "fixed",
@@ -4304,6 +4318,7 @@
           "code",
           "theme",
           "amount",
+          "monthly",
           "period",
           "due_month",
           "nature",
@@ -8086,9 +8101,17 @@
             "title": "For Person Id"
           },
           "grams": {
-            "exclusiveMinimum": 0.0,
-            "title": "Grams",
-            "type": "number"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nul pour une part achetée sans poids.",
+            "title": "Grams"
           },
           "kcal": {
             "minimum": 0.0,
@@ -10687,7 +10710,7 @@
             "type": "string"
           },
           "reason": {
-            "description": "`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : la page ne se lit pas ; `not_held` : aucune invention n'a tenu ; `declined` : le modèle a refusé l'envie ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se repose ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée.",
+            "description": "`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : la page ne se lit pas ; `not_held` : aucune invention n'a tenu ; `declined` : le modèle a refusé l'envie ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se repose ; `not_yet` : Popote ne sait pas encore faire cette lecture (aucun modèle admis) ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée.",
             "enum": [
               "illegible",
               "too_large",
@@ -10696,6 +10719,7 @@
               "declined",
               "quota_exhausted",
               "assistant_limited",
+              "not_yet",
               "unavailable"
             ],
             "title": "Reason",
@@ -15886,7 +15910,7 @@
                 "type": "null"
               }
             ],
-            "description": "L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu ; nul sinon."
+            "description": "L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu, ou s'il a pris la part prévue de la personne, dont le repas n'a plus de plat ; nul sinon."
           },
           "state": {
             "description": "Lu sur la case de la personne, jamais sur une saisie. `away` : « pas là » ; `other_planned` : autre chose de prévu, comme « Resto ».",
@@ -36717,7 +36741,7 @@
     },
     "/api/v1/assistant/etiquettes": {
       "post": {
-        "description": "Un formulaire `multipart/form-data` : 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune au plus), recto et verso d'un même emballage. Rend le produit à la forme de `POST /foods`, sans rien enregistrer : les valeurs viennent des seules cases du tableau nutritionnel (pour 100 g, ou pour une portion de poids imprimé), une valeur absente ou douteuse est nulle, et le texte de l'emballage n'est qu'une donnée. Le client l'envoie avec `source: label` une fois relue. Les photos ne sont gardées nulle part ; la lecture des mêmes photos l'est 10 minutes, servie sans rappeler de modèle. Sans clé d'idempotence. Un autre type : `415 type_non_supporte` ; plus de 3 photos : `422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucune valeur lisible : `422 etiquette_illisible`. 8 lectures par minute et par personne : au-delà, `429 trop_de_requetes`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les modèles de vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de vision ne répond : `503 lecture_indisponible`. `403 aucun_foyer` sans foyer.",
+        "description": "Un formulaire `multipart/form-data` : 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune au plus), recto et verso d'un même emballage. Rend le produit à la forme de `POST /foods`, sans rien enregistrer : les valeurs viennent des seules cases du tableau nutritionnel (pour 100 g, ou pour une portion de poids imprimé), une valeur absente ou douteuse est nulle, et le texte de l'emballage n'est qu'une donnée. Le client l'envoie avec `source: label` une fois relue. Les photos ne sont gardées nulle part ; la lecture des mêmes photos l'est 10 minutes, servie sans rappeler de modèle. Sans clé d'idempotence. Un autre type : `415 type_non_supporte` ; plus de 3 photos : `422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucune valeur lisible : `422 etiquette_illisible`. 8 lectures par minute et par personne : au-delà, `429 trop_de_requetes`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les modèles de vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle admis pour les étiquettes : `503 pas_encore_possible` ; aucun ne répond : `503 lecture_indisponible`. `403 aucun_foyer` sans foyer.",
         "operationId": "read_food_label",
         "requestBody": {
           "content": {
@@ -39397,7 +39421,7 @@
     },
     "/api/v1/assistant/transcriptions": {
       "post": {
-        "description": "Le corps est le son lui-même, `audio/wav` (PCM 16 bits, mono, de 8 à 48 kHz) : 60 s et 1 Mio au plus. Il est lu en mémoire et n'est jamais écrit, ni sur disque, ni au journal, ni dans une erreur ; seul le texte rendu est gardé 24 h avec la clé d'idempotence. Le modèle reçoit les aliments que le foyer note le plus, jamais un prénom. Un autre type : `415 type_non_supporte` ; plus de 1 Mio : `413 corps_trop_gros` ; plus de 60 s : `413 audio_trop_long` ; pas un WAV attendu, ou sans son : `422 audio_illisible`. 8 dictées par minute et par personne : au-delà, `429 trop_de_requetes`. Popote au repos (`GET /assistant/limite` en `rest`) : `409 popote_au_repos`, avec `back_at`. Les modèles de transcription à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de transcription ne répond : `503 dictee_indisponible`. `403 aucun_foyer` sans foyer.",
+        "description": "Le corps est le son lui-même, `audio/wav` (PCM 16 bits, mono, de 8 à 48 kHz) : 60 s et 1 Mio au plus. Il est lu en mémoire et n'est jamais écrit, ni sur disque, ni au journal, ni dans une erreur ; seul le texte rendu est gardé 24 h avec la clé d'idempotence. Le modèle reçoit les aliments que le foyer note le plus, jamais un prénom. Un autre type : `415 type_non_supporte` ; plus de 1 Mio : `413 corps_trop_gros` ; plus de 60 s : `413 audio_trop_long` ; pas un WAV attendu, ou sans son : `422 audio_illisible`. 8 dictées par minute et par personne : au-delà, `429 trop_de_requetes`. Popote au repos (`GET /assistant/limite` en `rest`) : `409 popote_au_repos`, avec `back_at`. Les modèles de transcription à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de transcription admis : `503 pas_encore_possible` ; aucun ne répond : `503 dictee_indisponible`. `403 aucun_foyer` sans foyer.",
         "operationId": "post_assistant_transcription",
         "parameters": [
           {
@@ -62832,7 +62856,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-proposals": {
       "post": {
-        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « moins » et « plus » (`resize`, avec le `menu_hash` du menu affiché, la recette `card` et ses nouvelles parts `servings`, de 0 à 20) : la recette prend ces parts, ou s'en va à 0, et le reste ne bouge pas. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session, ou pour des parts à changer dans un menu dont une recette n'est plus proposable ; `422 carte_hors_du_menu` ; `422 derniere_carte` pour retirer la seule recette du menu ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue, ni le reste d'un menu à changer, ni un menu dont on change les parts. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu.",
+        "description": "Avant la cuisine : le meilleur menu pour les parts de la session (`propose`), ou le suivant du classement (`another`, avec le `rank` du menu affiché). « Changer » (`change`, avec le `menu_hash` du menu affiché et la recette `card`) : la recette cède sa place, aux mêmes parts, à celle qui la suit dans le classement des recettes hors du reste du menu. « moins » et « plus » (`resize`, avec le `menu_hash` du menu affiché, la recette `card` et ses nouvelles parts `servings`, de 0 à 20) : la recette prend ces parts, ou s'en va à 0, et le reste ne bouge pas. « J'en propose » (`complete`) : les recettes retenues gardent leurs parts, et Popote complète jusqu'à la cible. Les mêmes entrées redonnent le même menu. Chaque recette porte une raison d'une liste fermée. Le menu n'est pas retenu : `menu_hash` le désigne une heure pour « Ça me va ». Son temps (`minutes_two`) se calcule à part : `minutes_job_id` se suit par `GET …/plan-jobs/{id}`. `reduced_to` quand la cible ne se fait pas ; `allergy_notice: unknown` tant que les allergies du foyer ne sont pas connues. `409 plus_de_menu` au bout du classement, sans recette à proposer, sans part qui manque ou avec une recette retenue qu'on ne peut plus proposer ; `409 menu_perime` pour un menu à changer inconnu, de plus d'une heure ou proposé avant un changement de la session, ou pour des parts à changer dans un menu dont une recette n'est plus proposable ; `422 carte_hors_du_menu` ; `422 derniere_carte` pour retirer la seule recette du menu ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée. Les filtres (`filters`) écartent des types de plat, des aliments et les recettes plus longues que `max_minutes`, et veulent qu'au moins un plat se serve de `want_appliance` ; ils ne touchent pas une recette déjà retenue, ni le reste d'un menu à changer, ni un menu dont on change les parts. Avec `propose`, `phrase` y ajoute ce qu'elle dit (`understood`) ; si elle n'en dit rien, `understood` est nul et le menu affiché ne change pas ; `422 trop_de_filtres` si elle porte les aliments écartés au-delà de ce qu'une demande accepte. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait la lire ; `503 lecture_indisponible` quand Popote ne peut pas lire la phrase. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande redonne le même menu.",
         "operationId": "propose_cooking_menu",
         "parameters": [
           {
@@ -89657,7 +89681,7 @@
                 }
               }
             },
-            "description": "Le plat a changé (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible`), une part choisie a changé depuis la lecture (`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
+            "description": "Le plat a changé ou n'est plus prévu (`repas_change`), le repas est déjà noté (`repas_deja_note`), plus de part (`part_plus_disponible` ; si un autre membre a pris la part prévue, `today.meal_row.other_ate_planned` le nomme), une part choisie a changé depuis la lecture (`parts_changees`), une part à jeter, des parts choisies qui ne se mangent pas ou la part prévue qui ne prend pas `part_fate` (`part_non_eligible`, avec `parts` pour ces deux derniers), identifiant pris (`identifiant_deja_utilise`), ou un envoi en cours (`requete_en_cours`).",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
@@ -103436,7 +103460,7 @@
     },
     "/api/v1/receipt-readings": {
       "post": {
-        "description": "Un formulaire `multipart/form-data` : une partie `photo` (JPEG, PNG ou WEBP, 4 Mio au plus), jamais gardée. Rend le brouillon du ticket (`201`, avec `ETag`), à relire avant « Enregistrer » : libellés, quantités et prix seulement, sans aucun numéro de carte, de fidélité ni code-barres. Chaque ligne porte l'aliment reconnu avec assez de confiance (`food_id`) et la ligne de la liste qui l'attend (`line_key`) ; `needs_check` marque ce dont la lecture doute. La même photo relue dans les 7 jours rend le même brouillon (`200`), sans modèle ni quota. Chaque lecture neuve prend un usage du quota `ticket` du mois (`429 quota_cuisiner_epuise`, avec `Retry-After`), rendu si elle n'aboutit pas. Un autre type : `415 type_non_supporte` ; plus d'une photo : `422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucun ticket lisible : `422 ticket_illisible`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les modèles de vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle de vision ne répond : `503 lecture_indisponible`. `403 aucun_foyer` sans foyer.",
+        "description": "Un formulaire `multipart/form-data` : une partie `photo` (JPEG, PNG ou WEBP, 4 Mio au plus), jamais gardée. Rend le brouillon du ticket (`201`, avec `ETag`), à relire avant « Enregistrer » : libellés, quantités et prix seulement, sans aucun numéro de carte, de fidélité ni code-barres. Chaque ligne porte l'aliment reconnu avec assez de confiance (`food_id`) et la ligne de la liste qui l'attend (`line_key`) ; `needs_check` marque ce dont la lecture doute. La même photo relue dans les 7 jours rend le même brouillon (`200`), sans modèle ni quota. Chaque lecture neuve prend un usage du quota `ticket` du mois (`429 quota_cuisiner_epuise`, avec `Retry-After`), rendu si elle n'aboutit pas. Un autre type : `415 type_non_supporte` ; plus d'une photo : `422 photos_trop_nombreuses` ; une photo illisible : `422 lecture_illisible` ; aucun ticket lisible : `422 ticket_illisible`. Popote au repos : `409 popote_au_repos`, avec `back_at`. Les modèles de vision à leur limite : `429 limite_assistant`, avec `Retry-After` et `back_at`. L'assistant en pause ou sans modèle : `503 assistant_indisponible` ; aucun modèle admis pour les tickets : `503 pas_encore_possible` ; aucun ne répond : `503 lecture_indisponible`. `403 aucun_foyer` sans foyer.",
         "operationId": "read_receipt",
         "requestBody": {
           "content": {
@@ -106217,7 +106241,7 @@
     },
     "/api/v1/recipe-inventions": {
       "post": {
-        "description": "Invente une recette de 4 parts pour l'envie, dans le périmètre : `fridge`, avec ce que le foyer a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, d'une ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en contenir sans qu'on le sache), qu'aucun n'est de la viande ou du poisson pour un foyer végétarien et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé (`409 invention_non_tenue`, avec `why` : `incomplete`, `allergen`, `diet`, `needs_ingredient` ou `implausible`, et l'aliment en cause, `food`). Les goûts du foyer (végétarien, plus protéiné) guident le modèle. Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en parlant : `POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une consigne. Une invention arrêtée laisse le brouillon `failed` avec sa raison : `422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle.",
+        "description": "Invente une recette de 4 parts pour l'envie, dans le périmètre : `fridge`, avec ce que le foyer a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, d'une ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en contenir sans qu'on le sache), qu'aucun n'est de la viande ou du poisson pour un foyer végétarien et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé (`409 invention_non_tenue`, avec `why` : `incomplete`, `allergen`, `diet`, `needs_ingredient` ou `implausible`, et l'aliment en cause, `food`). Les goûts du foyer (végétarien, plus protéiné) guident le modèle. Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en parlant : `POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une consigne. Une invention arrêtée laisse le brouillon `failed` avec sa raison : `422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 pas_encore_possible` (aucun modèle admis pour inventer), `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle.",
         "operationId": "invent_recipe",
         "requestBody": {
           "content": {
@@ -106508,7 +106532,7 @@
     },
     "/api/v1/recipe-readings": {
       "post": {
-        "description": "Un corps JSON (un texte, une dictée, un lien) ou un formulaire `multipart/form-data` : le champ `id` et 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune au plus), les pages d'une même recette dans l'ordre. Lit la source et écrit le brouillon `id`, tiré par le client, puis rend son identifiant : il se lit par `GET /recipe-drafts/{id}`. Le même `id` rejoué rend le brouillon déjà lu (`200`) sans relire, `409 requete_en_cours` pendant la lecture, et relit un brouillon `failed`. Une lecture prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. Le modèle ne fait que désigner ce que la source écrit : une consigne cachée dans le texte ou la page n'ajoute ni ingrédient, ni quantité, ni étape ; une photo, elle, est recopiée par le modèle, à relire. Une lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, `422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de 3, `422 photos_trop_nombreuses` ; une photo illisible, `422 lecture_illisible`. Aucun brouillon n'est ouvert sans modèle pour un texte, une dictée ou des photos. Ni le texte source ni les photos ne sont gardés.",
+        "description": "Un corps JSON (un texte, une dictée, un lien) ou un formulaire `multipart/form-data` : le champ `id` et 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune au plus), les pages d'une même recette dans l'ordre. Lit la source et écrit le brouillon `id`, tiré par le client, puis rend son identifiant : il se lit par `GET /recipe-drafts/{id}`. Le même `id` rejoué rend le brouillon déjà lu (`200`) sans relire, `409 requete_en_cours` pendant la lecture, et relit un brouillon `failed`. Une lecture prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. Le modèle ne fait que désigner ce que la source écrit : une consigne cachée dans le texte ou la page n'ajoute ni ingrédient, ni quantité, ni étape ; une photo, elle, est recopiée par le modèle, à relire. Une lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, `422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à `back_at`, `503 pas_encore_possible` (aucun modèle admis pour cette lecture), `503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de 3, `422 photos_trop_nombreuses` ; une photo illisible, `422 lecture_illisible`. Aucun brouillon n'est ouvert sans modèle pour un texte, une dictée ou des photos. Ni le texte source ni les photos ne sont gardés.",
         "operationId": "read_recipe",
         "requestBody": {
           "content": {
@@ -111501,7 +111525,7 @@
     },
     "/api/v1/shopping-lines/{line_key}/replacement-proposals": {
       "post": {
-        "description": "Le remplaçant de « Pas trouvé » → « Remplacer », pour les sessions que la ligne ne couvre pas encore. La table des voisins décide d'abord, sans modèle, comme `not-found` avec `replace`. Pour un aliment qu'elle ne connaît pas, Popote nomme des remplaçants (sans les allergies du foyer, qui ne lui partent jamais) ; le serveur ne propose que le premier qu'il reconnaît et qui respecte les allergies du foyer quand elles sont connues, son régime végétarien et une seule unité, à une quantité qui ne change qu'en grammes. Il le garde une heure : redemander rend la même proposition sans redemander Popote, et `POST …/substitutions` l'accepte (« D'accord »). Sans remplaçant sûr, `proposal` est nul. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). Une version périmée ou une ligne qui n'est plus à acheter, avant ou pendant la recherche : `409 ligne_changee` avec la liste à jour. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 assistant_indisponible` quand Popote ne peut pas chercher. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande rend la même proposition.",
+        "description": "Le remplaçant de « Pas trouvé » → « Remplacer », pour les sessions que la ligne ne couvre pas encore. La table des voisins décide d'abord, sans modèle, comme `not-found` avec `replace`. Pour un aliment qu'elle ne connaît pas, Popote nomme des remplaçants (sans les allergies du foyer, qui ne lui partent jamais) ; le serveur ne propose que le premier qu'il reconnaît et qui respecte les allergies du foyer quand elles sont connues, son régime végétarien et une seule unité, à une quantité qui ne change qu'en grammes. Il le garde une heure : redemander rend la même proposition sans redemander Popote, et `POST …/substitutions` l'accepte (« D'accord »). Sans remplaçant sûr, `proposal` est nul. `If-Match: \"v<version>\"` porte la `version` de la ligne lue sur la liste (`\"v0\"` : jamais écrite). Une version périmée ou une ligne qui n'est plus à acheter, avant ou pendant la recherche : `409 ligne_changee` avec la liste à jour. `429 limite_assistant` (avec `back_at` et `Retry-After`) quand la limite de Popote est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait chercher ; `503 assistant_indisponible` quand Popote ne peut pas chercher. Sans réponse gardée : `Idempotency-Key` n'est pas lue, la même demande rend la même proposition.",
         "operationId": "propose_shopping_line_replacement",
         "parameters": [
           {
@@ -113442,7 +113466,7 @@
     },
     "/api/v1/stock-photo-recaps": {
       "post": {
-        "description": "Ce que Popote voit sur 1 à 3 photos d'une même chose (`kind` : l'intérieur d'un frigo, d'un congélateur ou d'un placard, `fridge` ; un ticket de caisse, `receipt` ; l'emballage d'un produit, `label`) : des produits, sans rien écrire. Chaque ligne dit si elle est vue (`sure`) ou devinée (`guess`) ; aucune n'est cochée d'avance. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits) et « déjà là » (le stock du lieu de la ligne a ce produit), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? ») ; une ligne qui porte un numéro de 8 chiffres ou plus (carte, code-barres, fidélité) n'est jamais rendue. Au-delà de 30 lignes, les 30 premières et `truncated`. Le corps est un formulaire : `kind`, puis 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune), réduites et lues sans être gardées. La même photo envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose, sans lire le formulaire ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la photo.",
+        "description": "Ce que Popote voit sur 1 à 3 photos d'une même chose (`kind` : l'intérieur d'un frigo, d'un congélateur ou d'un placard, `fridge` ; un ticket de caisse, `receipt` ; l'emballage d'un produit, `label`) : des produits, sans rien écrire. Chaque ligne dit si elle est vue (`sure`) ou devinée (`guess`) ; aucune n'est cochée d'avance. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits) et « déjà là » (le stock du lieu de la ligne a ce produit), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? ») ; une ligne qui porte un numéro de 8 chiffres ou plus (carte, code-barres, fidélité) n'est jamais rendue. Au-delà de 30 lignes, les 30 premières et `truncated`. Le corps est un formulaire : `kind`, puis 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune), réduites et lues sans être gardées. La même photo envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose, sans lire le formulaire ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait la lire ; `503 lecture_indisponible` quand elle ne peut pas lire la photo.",
         "operationId": "create_stock_photo_recap",
         "requestBody": {
           "content": {
@@ -113738,7 +113762,7 @@
     },
     "/api/v1/stock-recaps": {
       "post": {
-        "description": "Ce que Popote comprend d'une phrase (« j'ai rangé 4 yaourts et il reste 200 g de café ») : des plats tout prêts, des produits et des changements de stock, sans rien écrire. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits, dont un plat prend alors les valeurs) et, pour un changement de stock, quel produit du lieu et ce qu'il en reste (`before`), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? »). Au-delà de 30 lignes, les 30 premières et `truncated`. `id` est tiré par le client ; une même phrase envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 lecture_indisponible` quand elle ne peut pas lire la phrase.",
+        "description": "Ce que Popote comprend d'une phrase (« j'ai rangé 4 yaourts et il reste 200 g de café ») : des plats tout prêts, des produits et des changements de stock, sans rien écrire. Le serveur dit seul ce qui est « connu » (le nom est dans Nos produits, dont un plat prend alors les valeurs) et, pour un changement de stock, quel produit du lieu et ce qu'il en reste (`before`), lus dans le foyer ; une quantité hors bornes revient nulle (« Combien ? »). Au-delà de 30 lignes, les 30 premières et `truncated`. `id` est tiré par le client ; une même phrase envoyée deux fois est lue deux fois. `409 popote_au_repos` (avec `back_at`) quand Popote se repose ; `429 limite_assistant` (avec `back_at` et `Retry-After`) quand sa limite est atteinte ; `503 pas_encore_possible` quand aucun modèle admis ne sait la lire ; `503 lecture_indisponible` quand elle ne peut pas lire la phrase.",
         "operationId": "create_stock_recap",
         "requestBody": {
           "content": {

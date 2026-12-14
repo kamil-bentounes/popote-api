@@ -130,6 +130,10 @@ class Charge(Sortie):
     code: str | None
     theme: int
     amount: Montant
+    monthly: Montant = Field(
+        description="Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période,"
+        " au centime supérieur, comme dans les totaux."
+    )
     period: Periode
     due_month: int | None
     nature: Nature
@@ -145,6 +149,7 @@ class Charge(Sortie):
             code=ligne["code"],
             theme=ligne["theme"],
             amount=Montant(amount_cents=ligne["amount_cents"], currency="EUR"),
+            monthly=Montant(amount_cents=ligne["monthly_cents"], currency="EUR"),
             period=ligne["period"],
             due_month=ligne["due_month"],
             nature=ligne["nature"],

@@ -14,12 +14,23 @@ from uuid import UUID, uuid4
 import pytest
 from _budget_http import Acteur
 from _client import application_de_test, client_de, cookie
-from _dictee import dictate, dictation_assistant, transcriptions
+from _dictee import (
+    CATALOGUE,
+    MANUAL,
+    REGISTRY,
+    dictate,
+    dictation_assistant,
+    dictation_config,
+    transcriptions,
+)
 from _fabrique import Fabrique, Personne
+from _ia import closed
 from _wav import wav, wav_of
 from fastapi import FastAPI
 
 from popote_api.ia.adaptateurs.base import SimulatedModel, Step, TransientError, reply
+from popote_api.ia.assistant import Assistant
+from popote_api.ia.config import ProviderTier
 from popote_api.ia.vocabulaire import MAX_WORDS
 from popote_api.infra.db import Base
 
@@ -57,6 +68,13 @@ class World:
 
     def serve(self, *steps: Step) -> SimulatedModel:
         self.app.state.assistant, model = dictation_assistant(self.link, *steps)
+        return model
+
+    def close(self) -> SimulatedModel:
+        """Aucun maillon de la transcription n'est admis : Popote ne sait pas encore écouter."""
+        model = SimulatedModel({})
+        config = closed(dictation_config(self.link), "transcrire")
+        self.app.state.assistant = Assistant(config, {ProviderTier.GROQ: model}, CATALOGUE, REGISTRY, MANUAL)
         return model
 
     def link_state(self, link: str, state: str, interval: str) -> None:
@@ -257,6 +275,16 @@ async def test_aucun_modele_ne_repond_la_dictee_est_indisponible(world: World) -
 
     assert (response.status_code, response.json()["code"]) == (503, "dictee_indisponible")
     assert response.json()["detail"] == "Écris-moi, je ne t'entends pas pour le moment."
+
+
+async def test_sans_maillon_admis_la_dictee_n_est_pas_encore_possible(world: World) -> None:
+    model = world.close()
+
+    response = await dictate(world.sam, wav(1))
+
+    assert (response.status_code, response.json()["code"]) == (503, "pas_encore_possible")
+    assert response.json()["detail"] == "Popote ne sait pas encore faire ça."
+    assert model.sent == []
 
 
 # --- aucune trace du son ------------------------------------------------------------------------------------

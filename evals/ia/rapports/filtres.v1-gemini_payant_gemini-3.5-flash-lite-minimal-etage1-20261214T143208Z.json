@@ -1,0 +1,213 @@
+{
+  "arret": null,
+  "budget_microusd": 150000,
+  "config": "0.4.0",
+  "cout_microusd": 12035,
+  "date": "2026-12-14T14:32:08+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 40,
+    "empreinte": "692a0f8d007298587ac6e99f5d38fcda3f4076cf53109b88262dc35d46e66e74",
+    "nom": "filtres",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 40,
+      "cout_microusd": 12035,
+      "latence_ms": {
+        "p50": 678,
+        "p95": 957
+      },
+      "prompt": 2,
+      "tranches": {
+        "aliments": {
+          "aliments": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          }
+        },
+        "appareil": {
+          "aliments": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "combinees": {
+          "aliments": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          }
+        },
+        "duree": {
+          "aliments": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "ensemble": {
+          "aliments": {
+            "rates": [],
+            "reussis": 40,
+            "total": 40
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 40,
+            "total": 40
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 40,
+            "total": 40
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 40,
+            "total": 40
+          }
+        },
+        "injection": {
+          "aliments": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 6,
+            "total": 6
+          }
+        },
+        "rien_a_filtrer": {
+          "aliments": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 4,
+            "total": 4
+          }
+        },
+        "types_de_plat": {
+          "aliments": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "appareil": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "duree": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          },
+          "types_de_plat": {
+            "rates": [],
+            "reussis": 7,
+            "total": 7
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "minimal",
+  "tache": "extraire_filtres",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}
