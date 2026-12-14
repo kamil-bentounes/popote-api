@@ -16406,15 +16406,21 @@
             "type": "string"
           },
           "menu_hash": {
-            "description": "L'empreinte du menu proposé.",
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Menu Hash",
-            "type": "string"
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "L'empreinte du menu proposé ; absente, le menu retenu à la main est validé tel quel.",
+            "title": "Menu Hash"
           }
         },
         "required": [
-          "key",
-          "menu_hash"
+          "key"
         ],
         "title": "MenuConfirmation",
         "type": "object"
@@ -43545,7 +43551,7 @@
     },
     "/api/v1/budget/banks": {
       "get": {
-        "description": "Les banques du prestataire, un groupe en une entrée (`entities_count` caisses) ; `?group=` liste ses caisses. `query` cherche sans accent ni casse. La liste est gardée 24 heures côté API. `503 banque_indisponible` si la banque ne répond pas.",
+        "description": "Les banques du prestataire, un groupe en une entrée (`entities_count` caisses) ; `?group=` liste ses caisses. `query` cherche sans accent ni casse. La liste est gardée 24 heures côté API. `503 banque_indisponible` si la banque ne répond pas, `503 banque_non_configuree` si elle n'est pas configurée.",
         "operationId": "list_banks",
         "parameters": [
           {
@@ -62555,7 +62561,7 @@
     },
     "/api/v1/cooking-sessions/{id}/menu-confirmations": {
       "post": {
-        "description": "Retient le menu proposé sous `menu_hash` en une écriture : les recettes hors du menu sont retirées, celles du menu retenues avec leurs parts, et le menu est validé. La même `key` rejoue la validation sans rien écrire. `409 menu_perime` pour un menu inconnu, de plus d'une heure, proposé avant un changement de la session, ou dont une recette n'est plus proposable ; `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
+        "description": "Retient le menu proposé sous `menu_hash` en une écriture : les recettes hors du menu sont retirées, celles du menu retenues avec leurs parts, et le menu est validé. La même `key` rejoue la validation sans rien écrire. `409 menu_perime` pour un menu inconnu, de plus d'une heure, proposé avant un changement de la session, ou dont une recette n'est plus proposable. Sans `menu_hash` (« On passe aux courses » de « Je choisis »), le menu retenu à la main est validé tel quel, à la cible ou sous elle, sous `If-Match: \"v<version>\"` : `428` sans lui, `412` si la session a changé, `409 menu_vide` sans recette retenue ; un menu déjà validé ne s'écrit pas une seconde fois. `409 session_etat_incompatible` (avec `state`) une fois la cuisine lancée.",
         "operationId": "confirm_cooking_menu",
         "parameters": [
           {
@@ -62566,6 +62572,42 @@
               "format": "uuid",
               "title": "Id",
               "type": "string"
+            }
+          },
+          {
+            "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquettes déjà connues du client ; `304` si l'une correspond.",
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Étiquette de la version lue ; `412` si elle n'est plus la bonne.",
+              "title": "If-Match"
             }
           },
           {
@@ -62712,6 +62754,24 @@
               }
             }
           },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition échouée",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "413": {
             "content": {
               "application/problem+json": {
@@ -62757,6 +62817,24 @@
               }
             },
             "description": "Données invalides",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Précondition requise",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",

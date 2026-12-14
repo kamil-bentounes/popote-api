@@ -24,6 +24,7 @@ def _recipe(recipe_id: str, title: str, foods: list[str | None], **overrides: An
         "title": title,
         "pictured": False,
         "servings": 4,
+        "plannable": True,
         "appliances": [],
         "freezable": None,
         "minutes": 20,
@@ -72,6 +73,13 @@ def _offered(inputs: dict[str, Any]) -> set[str]:
 def test_unknown_allergies_filter_nothing() -> None:
     assert read_inputs(_inputs()).context.allergies is None
     assert _offered(_inputs()) == {GRATIN, CURRY, SOUP}
+
+
+def test_a_recipe_the_session_retained_without_being_plannable_is_not_offered() -> None:
+    inputs = _inputs(
+        recipes=[*_inputs()["recipes"][:2], _recipe(SOUP, "Velouté de lentilles", [LENTILS], plannable=False)]
+    )
+    assert _offered(inputs) == {GRATIN, CURRY}
 
 
 def test_a_known_allergy_leaves_out_what_contains_it_and_what_cannot_be_checked() -> None:

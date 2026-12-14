@@ -2,9 +2,11 @@
 Cuisiner § 6.2).
 
 La base ne rend que des recettes qu'on peut proposer (visibles, planifiables, avec des parts, sans « Plus
-jamais »), en marquant pour un foyer végétarien celles où elle trouve de la viande ou du poisson (0621), et
-les lignes dont l'aliment reconnu n'est pas sûr (0662) ; le classement écarte le reste. Les objectifs sont
-deux moyennes du jour pour tout le foyer, jamais par personne : un repas en prend la part de `goals.per_meal`.
+jamais ») et celles que la session retient sans être planifiables, que « J'en propose » garde au menu sans
+jamais les proposer (0720). Elle marque pour un foyer végétarien celles où elle trouve de la viande ou du
+poisson (0621), et les lignes dont l'aliment reconnu n'est pas sûr (0662) ; le classement écarte le reste.
+Les objectifs sont deux moyennes du jour pour tout le foyer, jamais par personne : un repas en prend la part
+de `goals.per_meal`.
 """
 
 from collections.abc import Mapping
@@ -65,7 +67,7 @@ def _candidate(recipe: Mapping[str, Any], foods: Mapping[str, Mapping[str, Any]]
         dish_type=dish_type(recipe["title"] or "", names),
         servings=recipe["servings"],
         never_again=False,
-        plannable=True,
+        plannable=recipe["plannable"],
         appliances=frozenset(recipe["appliances"]),
         ingredients=tuple(
             _ingredient(food, doubtful, foods)

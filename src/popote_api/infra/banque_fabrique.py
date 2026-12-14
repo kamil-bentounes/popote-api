@@ -1,7 +1,8 @@
 """Construit la banque, le coffre des secrets et la clé de dédoublonnage depuis les réglages.
 
 Un seul endroit : `main.py` appelle `construit_la_banque` au démarrage et range le résultat dans l'état
-de l'application. Sans banque (`aucun`), les routes répondent `503 banque_indisponible` et rien ne se chiffre.
+de l'application. Sans banque (`aucun`), les routes répondent `503 banque_non_configuree` et rien ne se
+chiffre.
 """
 
 from dataclasses import dataclass, field
