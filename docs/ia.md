@@ -870,8 +870,9 @@ cache pour l'une d'elles lève avant toute lecture).
 
 `ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
 une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
-l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
-receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`, `api/receipts.py`) appelle
+`Router.structure(receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche
+de la liste.
 
 - **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
   quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
@@ -881,6 +882,29 @@ receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et l
   (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
 - **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
   permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+- **Le brouillon** (`receipt_draft`, migration 0352) : une photo (celle de J6, une seule), lue, devient le
+  brouillon de la personne, dans son foyer, pour sept jours. Il ne garde que le ticket nettoyé et, par ligne,
+  l'aliment reconnu avec une confiance d'au moins 0,80 (`food_id`, `SURE_CONFIDENCE`) et la ligne de la liste
+  qui l'attend (`line_key`) ; une ligne non reconnue est « à vérifier ». La personne le relit (`GET
+  /receipt-drafts/{id}`), le corrige (`PATCH`, `If-Match`, le ticket corrigé est nettoyé et rapproché à
+  nouveau) puis l'enregistre (`POST /receipts`, à la version relue) : `receipt` et ses `receipt_line`
+  s'écrivent une seule fois, et le déclencheur apprend les prix au foyer. Le brouillon ne s'écrit que par les
+  fonctions de 0352, à `popote_api` seul (`base.connexion()`) : aucun client Supabase n'y met un contenu que
+  l'API n'a pas nettoyé. Il est dans l'export de la personne (`receipt_drafts`) ; il n'est pas archivé au
+  départ.
+- **Le coût** : la même photo relue par la même personne rend son brouillon (`200`), sans modèle ni quota.
+  Une lecture neuve prend un usage du quota `ticket` du foyer pour le mois (`429 quota_cuisiner_epuise`),
+  rendu si elle échoue ou ne lit rien ; le cache de résultats rend une lecture déjà faite sans modèle. Pas de
+  limite à la minute : le quota borne la dépense.
+- **Les délais** : la route attend le modèle hors de toute transaction (`RouteSansTransaction`), sur un chemin
+  de longue lecture (75 s) ; le routeur a 45 s (`RECEIPT_DEADLINE_SECONDS`), deux essais de 20 s.
+- **Les refus** : ceux de l'étiquette, avec `422 ticket_illisible` quand le modèle décline ou ne rend aucune
+  ligne et `422 photos_trop_nombreuses` dès une seconde photo ; du JSON sur ce chemin, `415`.
+- **Limites connues** : deux lectures simultanées de la même photo prennent chacune un usage (le brouillon
+  reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
+  pour un brouillon échu en prend un.
+- **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
+  rend `503 lecture_indisponible`.
 
 ## Le réglage de modèle par tâche
 

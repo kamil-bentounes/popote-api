@@ -108,6 +108,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "brouillon d'une lecture, purgé au bout de sept jours : l'archiver au départ le garderait plus"
     " longtemps ; effacé avec le profil, et la recette gardée est dans `recipe` (`created_by`)",
     (
+        "receipt_draft",
+        "person_id",
+    ): "ticket lu à relire, purgé au bout de sept jours : l'archiver au départ le garderait plus longtemps ;"
+    " effacé avec le profil, et le ticket enregistré est dans `receipt`",
+    (
         "budget_label_rule",
         "seat_id",
     ): "règle du foyer qui range un libellé de virement sous une place : un réglage du foyer",
