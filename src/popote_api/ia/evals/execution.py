@@ -8,11 +8,11 @@ ce qui reste ; après, l'usage rendu est compté, ou la réserve entière quand 
 
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from popote_api.ia.adaptateurs.base import Call, ModelClient, ModelError
 from popote_api.ia.evals.jeux import Case, Dataset
-from popote_api.ia.evals.sujets import Subject
+from popote_api.ia.evals.sujets import Subject, Tally
 from popote_api.ia.llm_config import ChainEntry, LlmConfig, ThinkingLevel
 from popote_api.ia.prix import call_cost_microusd, estimate_input_tokens, worst_case_microusd
 
@@ -25,6 +25,7 @@ class CaseResult:
     measures: Mapping[str, bool]
     cost_microusd: int
     latency_ms: int
+    tallies: Mapping[str, Tally] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -104,7 +105,8 @@ async def run(
             else:
                 cost = call_cost_microusd(prices, judged.usage)
             spent[position] += cost
-            paired.append(CaseResult(case, judged.measures, cost, round((time.monotonic() - started) * 1000)))
+            latency = round((time.monotonic() - started) * 1000)
+            paired.append(CaseResult(case, judged.measures, cost, latency, judged.tallies))
         if stopped is not None:
             # Le cas à moitié joué est écarté : les passes restent appariées.
             break

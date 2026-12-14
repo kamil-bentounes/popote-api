@@ -45,6 +45,8 @@ class Provenance(StrEnum):
     SYSTEM = "systeme"
     # Le résumé du fil : écrit par un modèle, donc non fiable.
     SUMMARY = "resume"
+    # Ce qu'un autre modèle a écrit, que le juge des évaluations note : non fiable de même.
+    GENERATED = "modele"
 
 
 def delimit(origin: Provenance, text: str, max_chars: int | None = 2_000) -> str:

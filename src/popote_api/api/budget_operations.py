@@ -45,6 +45,7 @@ from popote_api.schemas.budget_operations import (
     ChoixDEtiquettes,
     Etiquette,
     EtiquettePosee,
+    EtiquettePossible,
     Operation,
     OperationsAValider,
     OperationsValidees,
@@ -248,9 +249,9 @@ def perimetre_demande(
     return PERIMETRES[scope, owner]
 
 
-def _etiquette_permise(choix: dict[str, Any]) -> Etiquette:
+def _etiquette_permise(choix: dict[str, Any]) -> EtiquettePossible:
     a_charge, virement = choix["kind"] in GENRES_A_CHARGE, choix["kind"] == "transfer"
-    return Etiquette(
+    return EtiquettePossible(
         kind=choix["kind"],
         charge_id=choix["ref"] if a_charge else None,
         charge_label=choix["name"] if a_charge else None,
