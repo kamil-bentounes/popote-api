@@ -103,7 +103,10 @@ class CarteDAvances(Sortie):
     person: PersonneNommee
     advanced: Montant = Field(description="Ses avances confirmées du mois.")
     next_month: Mois | None = Field(
-        description="Le mois du virement dont elles se retirent ; nul si toutes se font rembourser."
+        description=(
+            "Le mois du virement dont elles se retirent ; nul si toutes se font rembourser, et en pause,"
+            " où aucun virement ne se calcule."
+        )
     )
     next_transfer: Montant | None = Field(description="Ce virement, avances retirées ; nul sans mois.")
 

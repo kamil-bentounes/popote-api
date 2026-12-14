@@ -3044,7 +3044,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le mois du virement dont elles se retirent ; nul si toutes se font rembourser.",
+            "description": "Le mois du virement dont elles se retirent ; nul si toutes se font rembourser, et en pause, où aucun virement ne se calcule.",
             "title": "Next Month"
           },
           "next_transfer": {
@@ -25312,7 +25312,7 @@
                 "type": "null"
               }
             ],
-            "description": "La dernière réponse (« Léa a dit non ») ou le dernier retrait."
+            "description": "La dernière réponse (« Léa a dit non ») ou le dernier retrait, depuis que le budget en cours est validé ; nulle en pause et au brouillon."
           },
           "proposal": {
             "anyOf": [
@@ -27666,7 +27666,7 @@
       "RegleDePartage": {
         "properties": {
           "available": {
-            "description": "Faux pour `income` quand les deux revenus valent 0.",
+            "description": "Faux pour `income` quand les deux revenus valent 0, et pour toutes en pause : rien ne se pose à un seul.",
             "title": "Available",
             "type": "boolean"
           },

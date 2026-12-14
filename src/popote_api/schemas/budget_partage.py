@@ -34,7 +34,12 @@ class PartDeLaRegle(Sortie):
 
 class RegleDePartage(Sortie):
     rule: ReglePartage
-    available: bool = Field(description="Faux pour `income` quand les deux revenus valent 0.")
+    available: bool = Field(
+        description=(
+            "Faux pour `income` quand les deux revenus valent 0, et pour toutes en pause :"
+            " rien ne se pose à un seul."
+        )
+    )
     sum: Montant | None = Field(description="La somme des parts : le total versé sur le compte joint.")
     parts: list[PartDeLaRegle]
 
