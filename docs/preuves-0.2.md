@@ -772,6 +772,8 @@ chacun ; modèles simulés, aucun appel payant.
 | 47 : « Ce que j'ai retenu » montre ses faits et ses habitudes | `authz/test_ia_faits.py` (G9b, avec les faits du plan IA) |
 
 Critère 40 : le prénom et l'adresse, le pare-feu les cherche dans chaque appel et refuse l'appel ; le nom du
-foyer et les objectifs de l'autre, aucune projection ne les porte (prouvé sur le graphe `repondre`, qui lit
-tout ce qu'il peut) ; le poids, le serveur n'en tient aucun. Ce n'est pas le pare-feu qui retient ces trois-là,
-mais la liste blanche des projections : un nom de foyer écrit par la personne elle-même part comme une phrase.
+foyer, aucune projection ne le porte (prouvé sur le graphe `repondre`, qui lit tout ce qu'il peut) ; le poids, le
+serveur n'en tient aucun. Ce n'est pas le pare-feu qui retient ces deux-là, mais la liste blanche des
+projections : un nom de foyer écrit par la personne elle-même part comme une phrase. Les objectifs, les jauges et
+les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
+part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.

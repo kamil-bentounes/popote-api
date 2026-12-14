@@ -326,7 +326,8 @@ class DataCategory(StrEnum):
     FIRST_NAME = "first_name"
     EMAIL_ADDRESS = "email_address"
     HOUSEHOLD_NAME = "household_name"
-    OTHER_MEMBER_GOALS = "other_member_goals"
+    # Ses objectifs, ses jauges, ses repas prévus et notés (`SENT_FROM_THE_OTHER_MEMBER`).
+    OTHER_MEMBER_DAY = "other_member_day"
     WEIGHT = "weight"
     MY_GOALS = "my_goals"
     MY_MEALS = "my_meals"
@@ -346,6 +347,7 @@ READ_IN_APP: Final = (
     DataCategory.FIRST_NAME,
     DataCategory.MY_GOALS,
     DataCategory.MY_MEALS,
+    DataCategory.OTHER_MEMBER_DAY,
     DataCategory.WEEK,
     DataCategory.FRIDGE,
     DataCategory.SHOPPING,
@@ -358,6 +360,7 @@ READ_IN_APP: Final = (
 SENT: Final = (
     DataCategory.MY_GOALS,
     DataCategory.MY_MEALS,
+    DataCategory.OTHER_MEMBER_DAY,
     DataCategory.WEEK,
     DataCategory.FRIDGE,
     DataCategory.SHOPPING,
@@ -367,13 +370,11 @@ SENT: Final = (
     DataCategory.VOICE,
 )
 # Ce qui ne part jamais. Le pare-feu cherche le prénom et l'adresse dans chaque appel ; les autres, aucune
-# projection ne les porte : le serveur ne tient pas le poids, et ne lit pour l'assistant ni le nom du foyer ni
-# les objectifs de l'autre.
+# projection ne les porte : le serveur ne tient pas le poids, et ne lit pas le nom du foyer pour l'assistant.
 NEVER_SENT: Final = (
     DataCategory.FIRST_NAME,
     DataCategory.EMAIL_ADDRESS,
     DataCategory.HOUSEHOLD_NAME,
-    DataCategory.OTHER_MEMBER_GOALS,
     DataCategory.WEIGHT,
 )
 

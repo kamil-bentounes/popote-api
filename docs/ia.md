@@ -938,8 +938,9 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   listes de codes tenues dans `ia/charge.py`, à côté du pare-feu : ce que Popote lit dans l'appli
   (`READ_IN_APP`), ce qui peut partir au fournisseur (`SENT`, plus le texte libre, `free_text: true`) et ce
   qui ne part jamais (`NEVER_SENT`). Les faits retenus (`facts`) y sont : le contexte du tour en porte les 10
-  plus récents. Le pare-feu refuse le prénom et l'adresse de `NEVER_SENT` ; le nom du
-  foyer et les objectifs de l'autre, aucune projection ne les porte, et le serveur ne tient aucun poids.
+  plus récents, et la journée de l'autre membre (`other_member_day`, décision n° 22) aussi. Le pare-feu refuse
+  le prénom et l'adresse de `NEVER_SENT` ; le nom du foyer, aucune projection ne le porte, et le serveur ne
+  tient aucun poids.
   Ouverte à toute session, avec ou sans foyer.
 
 ## Les outils
