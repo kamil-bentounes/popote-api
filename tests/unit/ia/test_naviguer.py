@@ -173,7 +173,6 @@ async def test_une_demande_hors_liste_ne_rend_aucune_action() -> None:
         (SANS_FOYER, "notre foyer", None),
         (MEMBRE, "je veux qu'il parte du foyer", choix("/foyer/retirer/$id")),
         (SEUL, "je veux qu'il parte du foyer", choix("/foyer/retirer/$id")),
-        (RESPONSABLE, "on cuisine demain", choix("/cuisiner/nouvelle")),
         (MEMBRE, "un souci", choix("/foyer/retirer/$id", alternative="/reglages/aide/bug", confiance=0.3)),
     ],
 )
@@ -209,7 +208,7 @@ async def test_sans_foyer_aucun_appel_ne_part_la_recherche_repond() -> None:
 async def test_nouvelle_session_porte_le_jour_et_les_parts() -> None:
     routeur = Routeur([choix("/cuisiner/nouvelle", jour="2026-11-21", parts=8)])
 
-    action = await naviguer("on cuisine demain pour huit", routeur, catalogue=TOUT_OUVERT)
+    action = await naviguer("on cuisine demain pour huit", routeur)
 
     assert action == aller("/cuisiner/nouvelle", "Nouvelle session", jour="2026-11-21", parts=8)
     assert "2026-11-20" in routeur.requetes[0].system
@@ -230,7 +229,7 @@ async def test_nouvelle_session_porte_le_jour_et_les_parts() -> None:
 async def test_un_parametre_invalide_est_ecarte_jamais_devine(
     ecran: str, params: dict[str, object], gardes: dict[str, object]
 ) -> None:
-    action = await naviguer("on cuisine", Routeur([choix(ecran, **params)]), catalogue=TOUT_OUVERT)
+    action = await naviguer("on cuisine", Routeur([choix(ecran, **params)]))
 
     assert action["params"] == gardes
 

@@ -580,7 +580,11 @@ async def test_les_ecrans_ouverts_a_la_personne_avec_leurs_parametres(world: Wor
     }
     assert "/foyer/retirer/$id" not in for_lea
     assert for_sam["/budget"] == {"id": "/budget", "title": "Budget", "params": {}}
-    assert "/cuisiner/nouvelle" not in for_sam  # pas encore dans le front
+    assert for_sam["/cuisiner/nouvelle"] == {
+        "id": "/cuisiner/nouvelle",
+        "title": "Nouvelle session",
+        "params": {},
+    }
 
 
 async def test_les_ecrans_d_une_personne_sans_foyer(world: World) -> None:

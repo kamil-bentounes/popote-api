@@ -51,7 +51,7 @@ screens:
     synonyms: [cuisine, sessions de cuisine]
     intents: [j'ai envie de cuisiner, on cuisine quoi]
 
-  # Chemin prévu, que le plan Cuisiner ne nomme pas encore : à confirmer quand l'écran existera.
+  # Le front ouvre la session au jour et aux parts dits (`?jour=&parts=`, popote-web #539).
   - id: /cuisiner/nouvelle
     title: Nouvelle session
     summary: Lancer une session de cuisine, pour un jour et un nombre de parts.
@@ -62,7 +62,6 @@ screens:
       - {name: jour, kind: date, max_days_ahead: 30}
       # Les bornes de la cible d'une session (spec Cuisiner § 4.3).
       - {name: parts, kind: integer, minimum: 1, maximum: 40}
-    available: false
 
   - id: /budget
     title: Budget
