@@ -70,10 +70,27 @@ async function recipe(household: string, pictured: boolean, foodIds: (string | n
   }
   for (const [ordinal, foodId] of foodIds.entries()) {
     await owner.query(
-      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id) values ($1, $2, 'un ingrédient', $3)`,
+      `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, qty, unit)
+       values ($1, $2, 'un ingrédient', $3, 200, 'g')`,
       [id, ordinal + 1, foodId])
   }
   return id
+}
+
+/** Le placard du foyer de `actor` : de quoi couvrir ce que demande la liste de `foodId`. */
+async function pantry(foodId: string, actor: Actor = cook) {
+  await owner.query(
+    `insert into public.stock_item (household_id, label, food_id, quantity, unit, location, source)
+     values ($1, 'au placard', $2, 1000, 'g', 'placard', 'manuel')`, [actor.householdId, foodId])
+}
+
+/** Le dressage posé à la fin de la cuisine, ses barquettes changées par la personne qui range. */
+async function dressing(session: string, lines: { recipe: string, cooked: boolean, containers: number }[]) {
+  for (const line of lines) {
+    await owner.query(
+      `insert into public.cook_dressing_recipe (session_id, recipe_id, cooked, containers, snapshot)
+       values ($1, $2, $3, $4, '{}')`, [session, line.recipe, line.cooked, line.containers])
+  }
 }
 
 /** Une session posée en direct, ses recettes retenues au menu, puis menée par des états permis jusqu'à `state`. */
@@ -132,6 +149,7 @@ beforeAll(async () => {
 afterEach(async () => {
   await owner.query('delete from public.cook_session where household_id = any($1)',
     [[cook.householdId, neighbour.householdId]])
+  await owner.query('delete from public.stock_item where household_id = $1', [cook.householdId])
 })
 
 afterAll(async () => {
@@ -280,16 +298,18 @@ describe('0344 · la bulle', () => {
     expect((await read()).bubble).toEqual({ situation: 'menu', session_id: menu.id, servings: 4, target: 10 })
   })
 
-  it('préfère les courses au menu, et compte une fois chaque aliment des sessions qui attendent leurs courses',
-    async () => {
-      const [flour, egg, milk] = await Promise.all([food(), food(), food()])
-      await session('menu', { recipes: [{ servings: 2, foods: [milk] }] })
-      const shopping = await session('shopping', { day: '2026-12-20', recipes: [
-        { servings: 2, foods: [flour, egg, null] }, { servings: 2, foods: [egg] }, { servings: 2, dropped: true, foods: [milk] }] })
-      await session('shopping', { day: '2026-12-22', recipes: [{ servings: 2, foods: [flour] }] })
+  it('préfère les courses au menu, et compte les lignes de la liste qui restent à prendre', async () => {
+    const [flour, egg, milk, butter, salt] = await Promise.all([food(), food(), food(), food(), food()])
+    await session('menu', { recipes: [{ servings: 2, foods: [milk] }] })
+    const shopping = await session('shopping', { day: '2026-12-20', recipes: [
+      { servings: 2, foods: [flour, egg, null] }, { servings: 2, foods: [egg] }, { servings: 2, dropped: true, foods: [salt] }] })
+    await session('shopping', { day: '2026-12-22', recipes: [{ servings: 2, foods: [flour, butter] }] })
+    await pantry(egg)
+    await pantry(butter)
 
-      expect((await read()).bubble).toEqual({ situation: 'shopping', session_id: shopping.id, to_buy: 2 })
-    })
+    // La liste du foyer : la farine des deux sessions en une ligne, le lait du menu ; l'œuf et le beurre sont au placard.
+    expect((await read()).bubble).toEqual({ situation: 'shopping', session_id: shopping.id, to_buy: 2 })
+  })
 
   it('préfère une session prête aux courses', async () => {
     await session('menu')
@@ -308,11 +328,15 @@ describe('0344 · la bulle', () => {
     expect((await read()).bubble).toEqual({ situation: 'paused', session_id: paused.id, since: at(-20) })
   })
 
-  it('préfère une session à ranger à une session prête, et dit ses barquettes', async () => {
+  it('préfère une session à ranger à une session prête, et dit les barquettes de son dressage', async () => {
     await session('ready')
-    const storing = await session('to_store', { recipes: [{ servings: 6 }, { servings: 4 }, { servings: 3, dropped: true }] })
+    const storing = await session('to_store', { recipes: [{ servings: 6 }, { servings: 4 }, { servings: 3 }] })
+    const [chili, curry, soup] = storing.recipes
+    await dressing(storing.id, [
+      { recipe: chili, cooked: true, containers: 5 }, { recipe: curry, cooked: true, containers: 3 },
+      { recipe: soup, cooked: false, containers: 3 }])
 
-    expect((await read()).bubble).toEqual({ situation: 'to_store', session_id: storing.id, portions: 10 })
+    expect((await read()).bubble).toEqual({ situation: 'to_store', session_id: storing.id, portions: 8 })
   })
 
   it('préfère la cuisine à une session prête, et dit où elle en est', async () => {
