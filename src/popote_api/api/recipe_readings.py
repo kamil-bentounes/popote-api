@@ -22,7 +22,7 @@ import asyncio
 import json
 import logging
 import math
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -62,7 +62,7 @@ from popote_api.ia import quota_cuisiner
 from popote_api.ia.graphes.lire_une_recette import RecipeReader
 from popote_api.ia.quota_cuisiner import CookKind
 from popote_api.ia.routeur import Unavailable, UnavailableReason
-from popote_api.infra.db import Base
+from popote_api.infra.db import Base, Curseur
 from popote_api.infra.link_reading import LinkRefused
 from popote_api.infra.photos import MAX_PHOTOS, PHOTO_FIELD, PreparedPhoto, read_photo_form
 from popote_api.limites import FORM_TYPE
@@ -227,7 +227,7 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     ):
         return Failure.TOO_LARGE
     servings_known = reading.servings is not None and 1 <= reading.servings <= SERVINGS_MAX
-    ingredients = [_ingredient(line) for line in reading.lines]
+    ingredients = [stored_ingredient(line, uuid4()) for line in reading.lines]
     steps = [_step(step) for step in reading.steps]
     return DraftContent(
         title=reading.title,
@@ -246,11 +246,12 @@ def draft_content(reading: Reading) -> DraftContent | Failure:
     )
 
 
-def _ingredient(line: ReadLine) -> StoredIngredient:
+def stored_ingredient(line: ReadLine, line_id: UUID) -> StoredIngredient:
+    """La ligne lue dans les bornes du brouillon : une quantité hors bornes sera demandée."""
     measured = line.quantity is not None and 0 < line.quantity <= QUANTITY_MAX
     candidates = () if line.recognition is None else line.recognition.candidates
     return StoredIngredient(
-        id=uuid4(),
+        id=line_id,
         text=line.text,
         quantity=float(line.quantity) if measured and line.quantity is not None else None,
         unit=line.unit if measured else None,
@@ -372,14 +373,24 @@ class Household:
             aliases = {row["depuis"]: row["vers"] for row in await cursor.fetchall()}
             await cursor.execute(NON_ACTIONS)
             non_actions = [row["pattern"] for row in await cursor.fetchall()]
-            await cursor.execute(FOODS)
-            foods = [IndexedFood(row["id"], row["name"], row["state"]) for row in await cursor.fetchall()]
-            await cursor.execute(LEARNED, (list(ingredient_names(written)),))
-            learned = {
-                row["name"]: Candidate(row["food_id"], row["food_name"], Decimal(1))
-                for row in await cursor.fetchall()
-            }
-        return FoodIndex(foods), StepReader(durations, aliases, non_actions), learned
+            foods, learned = await recognition_references(cursor, ingredient_names(written))
+        return foods, StepReader(durations, aliases, non_actions), learned
+
+
+async def recognition_references(
+    cursor: Curseur, names: Iterable[str]
+) -> tuple[FoodIndex, dict[str, Candidate]]:
+    """Le référentiel des aliments, et l'aliment que le foyer a choisi pour chacun de `names` (des noms de
+    ligne) : ce qui reconnaît une ligne d'ingrédient. L'index se plie hors de la boucle : des milliers
+    d'aliments, des centaines de millisecondes."""
+    await cursor.execute(FOODS)
+    foods = [IndexedFood(row["id"], row["name"], row["state"]) for row in await cursor.fetchall()]
+    await cursor.execute(LEARNED, (list(names),))
+    learned = {
+        row["name"]: Candidate(row["food_id"], row["food_name"], Decimal(1))
+        for row in await cursor.fetchall()
+    }
+    return await asyncio.to_thread(FoodIndex, foods), learned
 
 
 def unavailable(outcome: Unavailable, now: datetime) -> Probleme:
