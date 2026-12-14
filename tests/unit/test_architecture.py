@@ -131,6 +131,10 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     # Arrêter la session débite le placard comme ranger (S12a2) : réservé à `popote_api`, la personne vient de
     # la session, les recettes à débiter et leurs retraits sont recalculés ici et revérifiés sous verrou.
     "api/kitchen_stop.py",
+    # Garder, corriger et enregistrer un ticket lu sont réservés à `popote_api` (C8c) : le contenu est nettoyé
+    # et rapproché ici, jamais repris du client ; la personne vient de la session, seuls un statut, un
+    # identifiant et une version en sortent.
+    "api/receipts.py",
 }
 
 # Le pool des points de contrôle n'emprunte aucune identité : seule la mémoire de l'assistant le prend.

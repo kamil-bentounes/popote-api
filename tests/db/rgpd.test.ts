@@ -105,6 +105,8 @@ describe('RGPD', () => {
       household_container_weight: 'household_container_weights', cook_quota: 'cook_quotas',
       // Le brouillon d'une recette lue, à la personne (0262)
       recipe_draft: 'recipe_drafts',
+      // Le ticket lu, à relire (0352)
+      receipt_draft: 'receipt_drafts',
       // Ce que le foyer apprend (0266)
       household_declared_weight: 'household_declared_weights', household_term_food: 'household_term_foods',
       // Les saisies de repas (0230)

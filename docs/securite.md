@@ -68,6 +68,80 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
 - **Journal de sécurité.** Connexions réussies et ratées, déconnexions, invitations créées, acceptées ou révoquées, sessions fermées, comptes supprimés. Gardé un an, sauf les
   échecs et blocages de connexion (90 jours) ; voir 4.2.
 
+### 4.0 Ce que la connexion sans mot de passe accepte, et ce qu'en disent les textes (0.4bis S17)
+
+**Les risques acceptés** (plan 0.4bis, « Risques acceptés » ; les parades sont dans les sections citées) :
+
+1. **Qui contrôle la boîte mail contrôle le compte.** Le code par mail est le secours « partout » (D3) : il ouvre un appareil
+   neuf même si le compte a une clé d'accès. Parades : code de 10 min, à usage unique, essais bornés (§ 4.3, 4.13), la liste des
+   appareils dit comment chaque session est née (§ 4.18), un avis par mail (§ 4.19 ; il part vers la même boîte : il révèle un
+   relais qui hameçonne le code, pas un voleur de boîte). **Le code n'est pas résistant au hameçonnage, la clé l'est** (FIDO).
+2. **Écart assumé avec NIST SP 800-63B-4** : « Email SHALL NOT be used for out-of-band authentication » (§ 3.1.3.1). Le code est
+   traité comme un **code de récupération émis** (§ 4.2.1.2 : au moins 6 chiffres, 24 h au plus par e-mail ; nous bornons à
+   10 min) ; la notification d'une récupération (§ 4.6) est l'avis du § 4.19. **Popote ne revendique aucun niveau AAL.**
+3. **Écarts avec ASVS 5.0.0 niveau 2** : voir la grille ci-dessous (6.3.3, 6.4.3, 6.4.4, introduction de V6.6).
+4. **Les clés synchronisées sont exportables** (NIST § 3.2.13) : qui prend le compte iCloud ou Google d'une personne prend ses
+   clés. Accepté pour un foyer ; une clé non synchronisée (un appareil, une clé matérielle) reste possible.
+5. **Six chiffres devinables** (10⁶ valeurs, 19,9 bits). Un code vivant se devine en 5 essais au plus (5·10⁻⁶). Toutes IP
+   confondues, le compte entier borne une force brute répartie à 20 refus par 24 h une fois son blocage monté à 24 h (0523,
+   § 4.3) : ≈ 7 200 essais, **≈ 0,7 % par an** pour qui insiste toute l'année. Le plan visait ≈ 0,2 % (5 refus par jour) :
+   question posée à Kamil, la valeur 20 tient d'ici là. NIST § 3.2.2 borne à 100 échecs consécutifs et admet plus bas.
+6. **Blocage par un tiers** (B5) : qui connaît l'adresse use les créneaux de code de la personne (jusqu'à 24 h) ou révoque le
+   code qu'elle vient de recevoir (une demande révoque la précédente). Son appareil habituel (couple connu) et sa clé d'accès
+   passent.
+7. **Le fournisseur de mail** : un retard de remise (domaine neuf : plusieurs minutes) peut dépasser les 10 min ; « accepté par
+   Scaleway » n'est pas « remis » ; l'objet ne porte jamais le code (Scaleway garde l'objet) ; en panne, la demande reste `202`
+   et la clé d'accès fonctionne (§ 4.12).
+8. **« Ouverte » d'une invitation est indicatif** : un antivirus de messagerie qui exécute la page peut la marquer ouverte.
+9. **Le lien d'invitation prouve la boîte tant que l'hôte ne le voit pas.** Le lien de secours donne le jeton à l'hôte :
+   l'acceptation exige alors un code envoyé à l'adresse de l'invitation (§ 4.22), et le `409` d'un compte existant n'est rendu
+   qu'après.
+
+**La grille ASVS 5.0.0, V6.3 à V6.6** (niveau 2 visé, § 7.6 ; « L3 » : hors cible, dit pour le jour où on la vise) :
+
+| Exigence | Niveau | État | Où |
+|---|---|---|---|
+| 6.3.1 force brute, bourrage d'identifiants | 1 | tenue | § 4.3, 4.13 ; plus de mot de passe à bourrer |
+| 6.3.2 pas de compte par défaut | 1 | tenue | aucun compte livré avec l'appli |
+| 6.3.3 multifacteur, ou combinaison de facteurs | 2 | **écart** : la connexion par code seul n'a qu'un facteur, la boîte ; la clé avec vérification utilisateur réunit possession et empreinte, visage ou code de l'appareil | risques 1 et 3 |
+| 6.3.4 aucun chemin non documenté | 2 | tenue, **écart temporaire** : `/auth/v1` de Supabase reste ouvert à l'appli d'aujourd'hui jusqu'à la fermeture (J+2, `docs/exploitation.md` § 11) | § 4.5, 4.7, 4.17, 4.22 |
+| 6.3.5 avis des tentatives suspectes | L3 | en partie | § 4.19 (code sur un compte qui a une clé) |
+| 6.3.6 pas d'e-mail comme facteur | L3 | **non tenue** : principal obstacle à un futur niveau 3 | risque 3 |
+| 6.3.7 avis d'un changement d'authentifiant | L3 | tenue pour les clés | § 4.19 |
+| 6.3.8 pas d'énumération par les refus | L3 | tenue | `202` et `401` uniformes (§ 4.5, 4.13) |
+| 6.4.1 codes d'activation aléatoires, courts de vie | 1 | tenue | codes d'invitation (§ 4.22) |
+| 6.4.2 pas de question secrète | 1 | tenue | — |
+| 6.4.3 la récupération ne contourne pas un facteur actif | 2 | **écart** : le code ouvre un appareil neuf malgré une clé (D3) | risque 1 |
+| 6.4.4 facteur perdu : preuve d'identité de même niveau qu'à l'inscription | 2 | **écart** : l'inscription est la preuve de boîte, le code la refait ; rien de plus fort n'existe | risque 1 |
+| 6.5.1 usage unique | 2 | tenue | § 4.15 |
+| 6.5.2 secrets de consultation hachés | 2 | sans objet (aucun secret de consultation) ; le code est gardé en HMAC poivré | § 4.13 |
+| 6.5.3 CSPRNG | 2 | tenue | `secrets.randbelow(10**6)` |
+| 6.5.4 20 bits au moins (« 6 random digits is sufficient ») | 2 | tenue | — |
+| 6.5.5 10 min au plus | 2 | tenue | § 4.13 |
+| 6.5.6 à 6.5.8 | L3 | 6.5.6 tenue (clés et sessions révocables, § 4.6, 4.18) ; 6.5.7 et 6.5.8 sans objet | — |
+| 6.6 (introduction) l'e-mail n'est pas un canal hors bande admis | 2 | **écart**, même cause que 6.3.3 | risques 1 à 3 |
+| 6.6.1 SMS, téléphone | 2 | sans objet | — |
+| 6.6.2 code lié à sa demande | 2 | tenue | `code_request_id` (§ 4.13) |
+| 6.6.3 force brute du code | 2 | tenue | § 4.3 (0523), § 4.13 ; risque 5 |
+| 6.6.4 notifications push d'authentification | L3 | sans objet | — |
+
+**NIST SP 800-63B-4** (lu le 13/11/2026) : § 3.1.3.2 un secret d'au moins 6 chiffres, invalide au-delà de 10 min, accepté une
+seule fois, et « Generating a new authentication secret SHALL NOT reset the failed authentication count » (tenu : une nouvelle
+demande ne remet à zéro ni les créneaux de connexion, § 4.3, ni ceux de la demande, § 4.13) ; § 3.2.2 100 échecs consécutifs au plus, attentes croissantes admises (§ 4.3) ;
+§ 4.6 notification après une récupération (§ 4.19).
+
+**CNIL**, recommandation relative à l'authentification multifacteur (délibération du 20/03/2025) : destinée aux professionnels,
+**elle ne s'applique pas à Popote à titre obligatoire**. Trois lectures retenues : « un lien ou un code OTP transmis par courrier
+électronique ne peut être considéré comme un facteur de possession » (la connexion par code est une vérification de boîte, pas un
+multifacteur) ; une clé d'accès logicielle est une authentification cryptographiquement robuste sans être forcément multifacteur ;
+l'usage d'un facteur d'inhérence appelle une alternative (le code par mail en est une). L'empreinte ou le visage sont vérifiés
+**sur l'appareil** : Popote ne reçoit que l'indicateur « vérification faite » (UV) de WebAuthn, jamais un gabarit biométrique.
+
+**Revue adverse de clôture (S17).** Deux constats, corrigés en 0523 : le compte entier ne bornait pas une force brute répartie sur
+des IP neuves (≈ 720 essais par jour, § 4.3), et fermer les autres appareils laissait les sessions Supabase Auth (§ 4.6). Restent
+pour la contraction (après la bascule) : `public.prend_les_creneaux`, `private.prend_les_creneaux` et `public.libere_compte` de
+0138, sans appelant dans l'API, et les hachages d'`auth.users` avec `password_set` (§ 4.1).
+
 ### 4.1 Le mot de passe, retiré (0.4bis S15, migration 0521)
 
 Plus rien ne reçoit, ne vérifie ni ne réinitialise un mot de passe : les routes sont parties avec S3, S7, S11 et S13,
@@ -117,7 +191,7 @@ gabarit de récupération d'Auth n'est plus nommé.
   (contexte service, où le rôle COURANT est `service_role`), jamais par `authenticated` ni `popote_internal` : une
   personne ne forge pas d'événement. Le droit se lit sur le rôle courant : les tests jouent `set local role`.
 
-### 4.3 Limites de connexion comptées en base (0.4, migration 0138, couple en 0151 ; code : `security/limites_base.py`)
+### 4.3 Limites de connexion comptées en base (0.4, migration 0138, couple en 0151, compte entier en 0523 ; code : `security/limites_base.py`)
 
 - **Une fonction atomique.** `public.prend_les_creneaux_de_connexion(couple, compte, ip)` (0151 ; `prend_les_creneaux` de 0138 reste
   pour l'appli encore en ligne, retirée en S15) : l'IP, puis le compte entier **lu** (bloqué : son attente, sans rien compter), puis le
@@ -126,9 +200,11 @@ gabarit de récupération d'Auth n'est plus nommé.
   compte : aucun interblocage entre deux connexions croisées.
 - **Valeurs** (`config.py`) : 20 essais par IP et **5 par couple (compte, IP)** en 15 min ; au créneau de trop, blocage de 15 min qui double
   (30, 60, ... jusqu'à 24 h, `connexion_attente_max_s`) ; les crans retombent 24 h après la fin du dernier blocage. **Compte entier, toutes
-  IP confondues : 20 refus en 24 h, puis 60 min, sans escalade** (`private.prend_un_creneau_fixe`, scope `compte_entier`). Bloqué, la
-  fonction rend l'attente **sans compter** : insister ne prolonge rien. Un succès remet le couple à zéro et rend un essai au compte entier
-  (`libere_le_couple` : un succès n'est pas un refus), jamais l'IP. La réauthentification prend les mêmes créneaux (§ 4.7).
+  IP confondues : 20 refus en 24 h, puis 60 min qui doublent à chaque récidive jusqu'à 24 h** (0523,
+  `private.prend_un_creneau_du_compte_entier`, scope `compte_entier` ; les crans retombent comme ceux du couple). Tout couple inconnu y
+  compte, même après son propre blocage. Bloqué, la fonction rend l'attente **sans compter** : insister ne prolonge rien. Un succès remet
+  le couple à zéro et rend un essai au compte entier si le couple n'était pas connu (`libere_le_couple` : un succès n'est pas un refus),
+  jamais l'IP. La réauthentification prend les mêmes créneaux (§ 4.7).
 - **Clés** : HMAC de 32 octets (poivre), l'e-mail sous sa forme `email_normalise`, l'IPv6 regroupée par /64 ; jamais
   d'adresse en base. La clé du couple est le HMAC de (e-mail, IP) sous sa propre étiquette (`cle_couple_de_connexion_requise`). Une clé de compte inconnue se comporte comme une connue (la fonction ne lit pas `auth.users`).
 - **Journal** : la fonction rend aussi quelle clé vient de passer en blocage (`ip`, `couple`, `account`) ; seul ce drapeau déclenche
@@ -140,17 +216,19 @@ gabarit de récupération d'Auth n'est plus nommé.
   nocturne (`limites-de-connexion-purge`, 03 h 47 UTC) des lignes sans activité depuis 24 h (un couple connu : 30 jours après son dernier succès, 0152).
 - **Blocage par un tiers (B5), réduit en S7c.** Avant 0151, cinq refus bloquaient le compte entier jusqu'à 24 h : qui connaissait l'adresse
   gardait la personne dehors. Depuis, ses cinq refus ne bloquent que **son** couple (adresse, IP) : la personne se connecte de chez elle.
-  Une IP seule ne pèse que 5 refus sur le compte entier : les essais d'un couple déjà passé en blocage n'y comptent plus (et un succès ne
-  rend un essai que si le sien a compté).
+  Jusqu'à 0523, une IP seule ne pesait que 5 refus sur le compte entier (un couple déjà passé en blocage n'y comptait plus) et ce blocage
+  restait de 60 min : une attaque répartie sur des IP neuves n'était bornée que par la demande de code (revue adverse de S17, ci-dessous).
 - **Le couple connu (0152).** Un couple (compte, IP) qui a réussi une connexion il y a moins de 30 jours (`login_throttle.last_success_at`,
   posée par `libere_le_couple`) n'est pas arrêté par le blocage du compte entier et n'y compte plus ; sa propre limite (5) et celle de l'IP
   restent. Sans cela, 5 refus depuis 4 IP neuves (quatre /64 IPv6, presque gratuites) bloquaient la personne partout, et le tiers
   recommençait avec 4 autres. La ligne d'un couple connu survit 30 jours à la purge : une clé HMAC pseudonyme du couple et une date, jamais l'adresse ni l'IP en clair.
-  **Risque résiduel accepté** : une IP neuve de la personne (autre réseau, première connexion) est bloquée 60 min tant que 20 refus
-  d'IP différentes courent sur son compte ; son appareil habituel entre. Pour la connexion par code, les limites de la demande (6 codes
-  par heure et par adresse, 5 essais par code) bornent la force brute à 30 essais par heure. La réauthentification (code ou clé, S11, § 4.7)
-  n'a, au-delà des limites par couple et par IP, que celle du compte entier, qui n'est pas un plafond : chaque IP neuve en
-  fait compter 5 essais, un couple déjà en blocage ou connu aucun. Un tiers qui partage l'IP de la victime (réseau mobile partagé,
+  **Risque résiduel accepté** : une IP neuve de la personne (autre réseau, première connexion) est bloquée tant que le compte entier
+  l'est (60 min, puis jusqu'à 24 h si un tiers insiste) ; son appareil habituel entre, sa clé d'accès aussi (elle ne passe pas par ces
+  créneaux). **Force brute sur le code** (risque 5 du plan 0.4bis) : 20 refus par 24 h sur le compte entier, toutes IP confondues, soit
+  au plus environ 7 200 essais par an après une montée de quelques jours, donc ≈ 0,7 % par an de deviner un code de six chiffres pour un
+  attaquant qui insiste toute l'année (5 essais par jour donneraient les ≈ 0,2 % du plan, au prix d'un blocage plus facile des appareils
+  neufs : question posée à Kamil, la valeur de 20 tient d'ici là). La réauthentification (code ou clé, S11, § 4.7) a les mêmes
+  créneaux. Un tiers qui partage l'IP de la victime (réseau mobile partagé,
   bureau) partage son couple, donc son statut « connu » : il reste borné par les 5 essais du couple et les 20 de l'IP, et peut bloquer ce
   couple pour la victime (24 h au plus). Sans IP lisible (hors production), toutes les requêtes partagent un seul couple.
 
@@ -164,6 +242,14 @@ gabarit de récupération d'Auth n'est plus nommé.
   **révoque la session présentée** si elle est valide (événement `session_fermee`) ; un cookie invalide est ignoré. Une personne bannie ou supprimée n'ouvre pas de session.
 - **Faire tourner, fermer.** `fait_tourner_session` change l'empreinte (l'ancienne meurt aussitôt ; une session morte
   ne tourne pas) ; `ferme_session` est idempotente ; `marque_reauth` exige la session ET la personne.
+- **Fermée ou refusée (0524).** Une session refusée rend `401 pas_de_session`, sauf une session **fermée** (`revoked_at` :
+  déconnexion, appareil fermé ailleurs, retrait, départ, nouvelle connexion sur ce navigateur) d'une personne ni
+  bannie ni supprimée : `401 session_fermee`, et l'écran dit « Cet appareil a été déconnecté ». `public.la_session_est_fermee`
+  (`popote_api` seul) n'est lue que dans ce refus, dans la même transaction. Seul qui a tenu le jeton vrai l'apprend : un jeton
+  inventé n'a aucune empreinte en base, un jeton tourné non plus ; ni le moment ni l'auteur de la fermeture ne sont dits. La ligne
+  vit 30 jours (purge) ; ensuite `pas_de_session`. Un compte supprimé n'a plus de lignes : `pas_de_session`. Une session fermée
+  pendant la requête, que la base relit sous le verrou, rend encore `pas_de_session` (course rare : la requête suivante dit
+  `session_fermee`).
 - **Appareil.** `browser` et `os` : des familles courtes bornées par CHECK, résumées de l'en-tête `User-Agent` par
   `resume_agent`. Ni le texte de l'agent, ni l'IP, ni une localisation n'est gardé avec la session.
 - **Droits.** `popote_api` (contexte connexion) et `service_role` (contexte service), jamais `authenticated` ni
@@ -205,7 +291,7 @@ gabarit de récupération d'Auth n'est plus nommé.
 - **Pas d'`Idempotency-Key`** (exemption écrite) : route publique, sans personne ; rejouer une réponse garderait un jeton en base ; chaque succès
   ouvre une session neuve, chaque échec se compte.
 - **Risque résiduel (B5).** Les refus d'un tiers ne bloquent que son couple (adresse, IP) ; seul le compte entier, après 20 refus en 24 h
-  venus d'IP différentes, se bloque, 60 min (voir § 4.3).
+  venus d'IP inconnues, se bloque, 60 min puis jusqu'à 24 h ; un couple connu passe (voir § 4.3).
 
 ### 4.6 Les appareils et la déconnexion (0.4, migration 0140 ; code : `api/appareils.py`, `security/cookie.py`)
 
@@ -219,7 +305,8 @@ gabarit de récupération d'Auth n'est plus nommé.
   son propre UUID) est la déconnexion : `204`, cookie vidé (`Max-Age=0`, mêmes attributs que la pose), événement
   `deconnexion` ; une seconde déconnexion, ou une déconnexion simultanée perdue, rend `401`.
 - **`DELETE /api/v1/me/sessions?scope=others`** : `scope` obligatoire, une seule valeur (`others`) ; absent ou autre
-  rend `422`, rien n'est fermé. Garde la courante ; un événement `session_fermee` par session fermée.
+  rend `422`, rien n'est fermé. Garde la courante ; un événement `session_fermee` par session fermée ; les sessions Supabase Auth de
+  la personne partent aussi (B9, 0523 : elles survivaient jusque-là).
 - **Contexte « personne »** : trois fonctions `security definer` (`mes_sessions` (remplacée par `mes_appareils` en 0155 :
   mêmes colonnes plus `opened_with`, nom nouveau parce que les colonnes de sortie ne changent pas par `create or replace` et
   que le code déjà déployé appelle `mes_sessions` ; elle part en S15), `ferme_un_appareil`,
@@ -484,7 +571,8 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
 - Une lecture de recette, de ticket ou du frigo (`/api/v1/recipe-readings`, `/api/v1/receipt-readings`,
   `/api/v1/stock-photo-recaps`) reçoit ses
   photos en `multipart/form-data` : 8 Mio au plus pour le corps (`limites.TailleMax`, qui le lit en entier
-  avant la route), 3 photos de 4 Mio au plus, refusées avant tout décodage (`infra/photos.py`). Les parties sont lues
+  avant la route), 3 photos de 4 Mio au plus (une seule pour un ticket), refusées avant tout décodage
+  (`infra/photos.py`). Les parties sont lues
   par flux dans des tampons en mémoire, jamais dans un `UploadFile` (qui déborde sur le disque au-delà de
   1 Mio) : **une photo lue n'est jamais écrite**, ni sur le disque ni dans le seau.
 - Le type annoncé d'une partie est ignoré : seules les signatures JPEG, PNG et WEBP sont décodées. La taille
@@ -2727,3 +2815,44 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   à F9, chacune cassant un test).
 - **Reste** : le parcours sur l'essai, avec de vrais mails (`ops/parcours_foyer.py`, geste de Kamil), et la revue
   adverse des deux dépôts sur tout 0.4ter.
+
+### 4.72 Appliquer un réglage validé : la liste fermée (plan Foyer et réglages G21, migration 0541)
+
+- **Menace** : un bloc de réglage porte une action écrite d'après la parole de la personne, que le modèle a lue. Une
+  consigne glissée dans une recette ou un libellé, ou un modèle qui se trompe, pourrait viser l'autre membre, le
+  foyer (nom, appareils, départ) ou un réglage que la personne n'a pas vu ; un double appui écrirait deux fois.
+- **Parade** : `private.applique_un_reglage` n'écrit que quatre actions, chacune avec ses clés exactes et leurs types
+  (`private.reglage_bien_forme`) ; aucune n'a de champ de personne, et l'écriture passe par les fonctions des écrans,
+  qui lisent `auth.uid()` et gardent leurs bornes. Le reste rend `action_hors_liste`. `de`, ce que la personne a vu,
+  est la précondition : un réglage changé depuis (ou un jour d'effet déplacé par minuit) rend `reglage_change` sans
+  rien écrire. L'identifiant du bloc est pris dans `private.reglage_applique` sous le verrou de la personne : un
+  rejeu rend `already_done`, l'identifiant d'un autre `identifiant_deja_utilise`, la même réponse quel que soit son
+  propriétaire. Les fonctions sont dans `private`, sans aucun droit : une route ne peut les appeler qu'à travers la
+  validation d'un bloc.
+- **Limite connue** : `de` se relit sans verrou de ligne. Un `PUT` des repas ou des notifications par un autre
+  appareil de la même personne, dans la même milliseconde, peut passer entre la relecture et l'écriture ; le
+  dernier écrit l'emporte, comme entre deux écrans.
+- **Preuves** : `tests/integration/test_reglage_applique.py` (les quatre actions, le rejeu et le double appui
+  simultané, la précondition par action et à minuit, 21 actions hors liste, les bornes, la couleur prise, sans
+  foyer, rien chez l'autre, aucun droit pour `authenticated`, l'effacement) ;
+  `tests/integration/test_effacement_foyer.py` (le journal part même Auth en panne).
+
+### 4.73 Régler en parlant : le modèle propose, la personne valide (plan Foyer et réglages G22, migration 0542)
+
+- **Menace** : une consigne glissée dans une donnée lue (une recette, un libellé), ou un modèle qui se trompe,
+  ferait changer un réglage sans que la personne l'ait vu, viserait l'autre membre ou le foyer, ou habillerait un
+  changement d'un récapitulatif trompeur ; un « oui » écrit vaudrait validation ; les objectifs de l'autre ou le
+  nom du foyer partiraient au modèle.
+- **Parade** : `proposer_reglage` n'écrit rien. Son schéma est fermé à quatre réglages de la personne qui parle,
+  sans champ de personne ni de foyer, et ses bornes sont vérifiées avant la base. Le serveur relit le réglage
+  sous `auth.uid()` (`ia_recapitule_un_reglage`) et écrit le récapitulatif par un gabarit : la prose du modèle
+  n'atteint jamais la réponse d'un tour qui propose un réglage. Seule la route de validation applique le bloc,
+  par son identifiant et son `de` (§ 4.72) : un message, quel qu'il soit, n'est qu'un message. Le bloc est celui
+  de la personne (un autre le voit `404`). Rien de l'autre ne se lit : le récapitulatif ne parle que de soi, et
+  une couleur prise ne dit que `⟦autre⟧`, rendu après le modèle.
+- **Limite connue** : le modèle choisit l'action d'après la phrase ; un modèle qui se trompe propose un mauvais
+  réglage, que le récapitulatif montre tel qu'il s'écrira avant le toucher.
+- **Preuves** : `tests/integration/ia/test_regler_en_parlant.py` (prose et consigne ignorées, rien de l'autre ni
+  du foyer au modèle, « oui » ne valide pas, hors liste vers l'écran, double appui, `404` pour l'autre, repos,
+  `reglage_change` et `couleur_prise` recomposés sans modèle) ; `tests/unit/ia/test_bloc_reglage.py` (schéma
+  fermé, gabarits).

@@ -75,7 +75,7 @@ class TestRetrait:
         assert (reponse.status_code, reponse.content) == (204, b"")
         for sienne in siennes:
             refus = await client.get("/api/v1/me", headers=cookie(sienne))
-            assert (refus.status_code, refus.json()["code"]) == (401, "pas_de_session")
+            assert (refus.status_code, refus.json()["code"]) == (401, "session_fermee")
         reste = (await client.get("/api/v1/household", headers=cookie(session))).json()
         assert [(m["id"], m["role"]) for m in reste["members"]] == [(str(responsable.id), "owner")]
 
@@ -269,7 +269,7 @@ async def test_une_requete_de_la_personne_retiree_pendant_le_retrait_rend_401(
         lambda: client.get("/api/v1/me", headers=cookie(perimee)),
         "note_l_activite_de_la_session",
     )
-    assert (reponse.status_code, reponse.json()["code"]) == (401, "pas_de_session")
+    assert (reponse.status_code, reponse.json()["code"]) == (401, "session_fermee")
 
 
 async def test_le_responsable_deconnecte_pendant_le_retrait_ne_retire_personne(

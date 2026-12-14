@@ -473,7 +473,8 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 - **La validation** (0326, I13b1) : `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)`, sous la
   session de la personne, relit la charge écrite par le serveur et l'écrit telle qu'elle a été montrée : un
   `recapitulatif` par `note_un_repas` (la saisie porte l'identifiant du bloc : un rejeu n'écrit rien deux fois),
-  un `fait` par `ia_enregistre_le_fait`, une `navigation` sans rien. Le bloc ne passe `valide`, avec la réponse
+  un `fait` par `ia_enregistre_le_fait`, un `reglage` par `applique_un_reglage` (0542), une `navigation` sans
+  rien. Le bloc ne passe `valide`, avec la réponse
   de l'écriture (`resultat`), qu'après elle ; une erreur annule tout et le laisse en attente. Un repas qui a
   changé (`repas_change`, `part_plus_disponible`…, `moment_change` pour une cible sortie de la semaine) n'écrit
   rien : le bloc passe à la version suivante, `a_recomposer` porte le motif, et ne se valide plus avant d'être
@@ -598,7 +599,7 @@ repas avant la validation.
 
 `ia/graphes/aider.py` (I19) dit comment se servir de l'appli ; il n'écrit rien.
 
-- **Le manuel** (`prompts/aider/manuel.v1.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
+- **Le manuel** (`prompts/aider/manuel.v2.md`, lu par `ia/manuel.py`) : notre texte, écrit depuis les specs et
   `ecrans.yaml`, une section `## Titre` par écran et par geste, avec la ligne `écran: <id>` qui la porte. Il
   est rangé avec les prompts : une version fusionnée ne change pas, et son empreinte est dans `prompts.lock`.
   Le chargement échoue fermé : un écran du catalogue sans section, une section qui nomme un écran inconnu,
@@ -668,11 +669,11 @@ ne s'y pose avant la validation d'un bloc `charges`.
 ## Le graphe `repondre`
 
 `ia/graphes/repondre.py` (I8, I18) répond sur les données de la personne : `appeler_modele`,
-`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran ou un fait
-proposé.
+`executer_outils` qui le ramène au modèle, et `valider_proposition` qui finit le tour sur un écran, un fait ou
+un réglage proposé.
 
 - **Le niveau** : `directe` part sur la tâche `repondre_directe` (le modèle léger), `outils` sur
-  `repondre_outils` (le fort). Le léger qui demande un outil autre que `proposer_navigation` ou `proposer_fait`, ou à qui deux
+  `repondre_outils` (le fort). Le léger qui demande un outil autre qu'une proposition, ou à qui deux
   nombres sont retirés, laisse le tour au fort : le nœud repart de son début, sans rien garder de ce que le
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
@@ -699,7 +700,7 @@ proposé.
   par tour) et reviennent en clair dans la réponse. Le jeton `⟦autre⟧`, que le modèle écrit pour l'autre
   membre du foyer, devient son prénom (`TurnContext.other_member_name`), ou « l'autre » sans autre membre.
 - **Les outils** : ceux que le registre donne à `repondre`, des lectures, `proposer_navigation` et
-  `proposer_fait`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
+  `proposer_fait` et `proposer_reglage`, aucun d'écriture. Les appels d'un message tournent ensemble, deux à la fois (`Registry.run_all`), chacun dans sa
   transaction `base.personne` ; leurs résultats reviennent en un seul message, dans l'ordre des appels. Un
   résultat tient en 1 500 jetons au plus (`RESULT_TOKENS`, vérifié au chargement du registre) ; au-delà, les
   listes raccourcissent et disent leur total. Après un appel d'outils, le maillon est gardé (`keep_link`) ;
@@ -975,8 +976,9 @@ cache pour l'une d'elles lève avant toute lecture).
 
 `ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
 une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
-l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
-receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`, `api/receipts.py`) appelle
+`Router.structure(receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche
+de la liste.
 
 - **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
   quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
@@ -986,6 +988,29 @@ receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et l
   (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
 - **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
   permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+- **Le brouillon** (`receipt_draft`, migration 0352) : une photo (celle de J6, une seule), lue, devient le
+  brouillon de la personne, dans son foyer, pour sept jours. Il ne garde que le ticket nettoyé et, par ligne,
+  l'aliment reconnu avec une confiance d'au moins 0,80 (`food_id`, `SURE_CONFIDENCE`) et la ligne de la liste
+  qui l'attend (`line_key`) ; une ligne non reconnue est « à vérifier ». La personne le relit (`GET
+  /receipt-drafts/{id}`), le corrige (`PATCH`, `If-Match`, le ticket corrigé est nettoyé et rapproché à
+  nouveau) puis l'enregistre (`POST /receipts`, à la version relue) : `receipt` et ses `receipt_line`
+  s'écrivent une seule fois, et le déclencheur apprend les prix au foyer. Le brouillon ne s'écrit que par les
+  fonctions de 0352, à `popote_api` seul (`base.connexion()`) : aucun client Supabase n'y met un contenu que
+  l'API n'a pas nettoyé. Il est dans l'export de la personne (`receipt_drafts`) ; il n'est pas archivé au
+  départ.
+- **Le coût** : la même photo relue par la même personne rend son brouillon (`200`), sans modèle ni quota.
+  Une lecture neuve prend un usage du quota `ticket` du foyer pour le mois (`429 quota_cuisiner_epuise`),
+  rendu si elle échoue ou ne lit rien ; le cache de résultats rend une lecture déjà faite sans modèle. Pas de
+  limite à la minute : le quota borne la dépense.
+- **Les délais** : la route attend le modèle hors de toute transaction (`RouteSansTransaction`), sur un chemin
+  de longue lecture (75 s) ; le routeur a 45 s (`RECEIPT_DEADLINE_SECONDS`), deux essais de 20 s.
+- **Les refus** : ceux de l'étiquette, avec `422 ticket_illisible` quand le modèle décline ou ne rend aucune
+  ligne et `422 photos_trop_nombreuses` dès une seconde photo ; du JSON sur ce chemin, `415`.
+- **Limites connues** : deux lectures simultanées de la même photo prennent chacune un usage (le brouillon
+  reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
+  pour un brouillon échu en prend un.
+- **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
+  rend `503 lecture_indisponible`.
 
 ## Le réglage de modèle par tâche
 
@@ -1046,6 +1071,15 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   inconnu ; `public.ia_lit_le_fait` (0327) lui fait refuser un fait déjà retenu dans sa portée ou une portée
   qui en tient 60. Le fait l'emporte sur un
   écran proposé dans le même tour ; la réponse dit qu'il attend la validation. Voir « La mémoire longue ».
+- **`proposer_reglage`** (G22, spec Foyer § 9.4) propose de changer l'un des quatre réglages de la personne qui
+  parle : ses objectifs, un sujet de notifications, les repas à remplir, sa couleur. Rien d'autre n'a de champ
+  (ni l'autre membre, ni le foyer, ni les appareils) : pour eux, le modèle propose l'écran. Le serveur relit le
+  réglage (`ia_recapitule_un_reglage`, 0542) et écrit le récapitulatif par un gabarit (`ia/gabarits_reglage.py`) ;
+  le tour finit sans rappeler le modèle, sur un bloc `reglage` en attente, ou sur la phrase du serveur qui le
+  remplace (quel sujet de notifications, une couleur déjà prise, un réglage déjà en place). La prose du modèle,
+  un fait et un écran proposés dans le même tour tombent. Le bloc ne s'applique qu'au toucher de validation (« oui »
+  écrit n'est qu'un message) : « C'est réglé. » ; s'il a changé depuis (`409 reglage_change`) ou si la couleur
+  vient d'être prise (`409 couleur_prise`), il se recompose sans modèle.
 - **Un appel refusé** (outil inconnu ou hors de son graphe, champ en trop, valeur invalide) rend un refus
   délimité (`<donnee origine="systeme">`) qui nomme les champs du schéma, jamais ce que le modèle a écrit.
 - **Pas encore servies** : la fiche de recette (T11), le budget (T12, T13, après C12), les quotas (T19), les

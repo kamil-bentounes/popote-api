@@ -101,7 +101,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     f"public.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7})": {"popote_api", "service_role"},
     "public.libere_le_couple(bytea, bytea)": {"popote_api", "service_role"},
     f"private.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7}, timestamptz)": set(),
-    "private.prend_un_creneau_fixe(text, bytea, integer, integer, integer, timestamptz)": set(),
+    f"private.prend_un_creneau_du_compte_entier(bytea{', integer' * 4}, timestamptz)": set(),
     "private.prend_les_creneaux(bytea, bytea, integer, integer, integer, integer, timestamptz)": set(),
     "private.prend_un_creneau(text, bytea, integer, integer, integer, boolean, timestamptz)": set(),
     "private.purge_login_throttle(timestamptz, integer)": set(),
@@ -290,6 +290,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.verrouille_la_personne(uuid, bytea, timestamptz)": set(),
     "public.lit_la_session(bytea)": {"popote_api", "service_role"},
     "private.lit_la_session(bytea, timestamptz)": set(),
+    "public.la_session_est_fermee(bytea)": {"popote_api"},
     "public.note_l_activite_de_la_session(bytea)": {"popote_api"},
     "private.note_l_activite_de_la_session(bytea, timestamptz)": set(),
     "public.ouvre_la_session(uuid, bytea, text, text, bytea, text)": {"popote_api"},
@@ -947,6 +948,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_allergies_du_foyer()": {"authenticated"},
     "private.cuisiner_purge_les_brouillons()": set(),
     "private.cuisiner_purge_la_cuisine()": set(),
+    # Le ticket lu (0352, C8c) : la purge nocturne des brouillons échus, à personne.
+    "private.cuisiner_purge_les_tickets_lus()": set(),
     "private.cuisiner_prend_un_quota(uuid, text, integer, date)": {"popote_api"},
     "private.cuisiner_rend_un_quota(uuid, text, date)": {"popote_api"},
     "public.cuisiner_garde_une_recette(uuid, integer, jsonb)": {"authenticated"},
@@ -1197,6 +1200,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.apprend_le_rayon(uuid, text, integer)": set(),
     "private.cuisiner_magasin_du_foyer(uuid)": set(),
     "private.cuisiner_apprend_l_ordre_des_rayons()": set(),
+    # 0541 (appliquer un réglage) : internes, appelées par `ia_valide_le_bloc` (`security definer`).
+    "private.reglage_bien_forme(jsonb)": set(),
+    "private.recapitule_un_reglage(uuid, jsonb)": set(),
+    "private.applique_un_reglage(uuid, jsonb, jsonb)": set(),
+    # 0542 (régler en parlant) : l'outil `proposer_reglage` récapitule sous la RLS de la personne.
+    "public.ia_recapitule_un_reglage(jsonb)": {"authenticated"},
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]
