@@ -2,7 +2,8 @@
 réglage de leur foyer, Eve celui du sien ; une personne sans foyer n'en a pas. La liste fermée est celle de
 `llm-config.yaml` ; changer demande la preuve récente ; chaque changement s'écrit au journal.
 
-Les admissions du catalogue livré sont remplacées par celles d'`ADMIS` : ces tests ne dépendent pas des rapports.
+Les admissions du catalogue livré sont remplacées par celles d'`ADMIS` : ces tests ne dépendent pas des
+rapports.
 """
 
 from dataclasses import dataclass
