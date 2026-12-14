@@ -2,84 +2,38 @@
 
 Les poids d'une pièce (`household_unit_weight`, appris des pesées), les durées des gestes
 (`duration_observation`, une seule ligne) et l'ordre des rayons (`aisle_order`, une ligne par magasin).
-Les faits et les habitudes de la personne viennent avec G9b. Données inventées.
+Les faits et les habitudes (G9b) : `test_retenu_de_la_personne.py`. Données inventées.
 """
 
 import asyncio
-import json
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-import psycopg
 import pytest
-from _connexions import DSN_ADMIN, DSN_API, connecte
+from _connexions import DSN_ADMIN, connecte
 from _course import attend_un_verrou, course
 from _fabrique import Fabrique, Personne
-from _retenu import Aliments, durees, magasin, pese
+from _retenu import (
+    FENETRE,
+    Admin,
+    Aliments,
+    annule,
+    durees,
+    lignes,
+    magasin,
+    maintenant,
+    oublie,
+    page,
+    pese,
+    resume,
+    un_seul,
+)
 from _suppression import en_tant_que, nombre, seme_foyer
-from psycopg import errors, sql
+from psycopg import errors
 
 pytestmark = pytest.mark.integration
-
-Admin = psycopg.Connection[tuple[object, ...]]
-FENETRE = timedelta(seconds=10)
-
-
-def comme(personne: UUID, texte: str, *parametres: Any, a: datetime | None = None) -> list[tuple[Any, ...]]:
-    """Une fonction publique comme l'API l'appelle ; `a` joue l'heure de la base (`public.maintenant()`)."""
-    with connecte(DSN_API) as cx:
-        cx.execute("set local role authenticated")
-        cx.execute(
-            "select set_config('request.jwt.claims', %s, true)",
-            (json.dumps({"sub": str(personne), "role": "authenticated"}),),
-        )
-        if a is not None:
-            cx.execute("select set_config('popote.maintenant', %s, true)", (a.isoformat(),))
-        rendues = cx.execute(texte, parametres).fetchall()
-        cx.commit()
-    return rendues
-
-
-def resume(personne: UUID, *, a: datetime | None = None) -> Any:
-    ((etat,),) = comme(personne, "select public.retenu_resume()", a=a)
-    return etat
-
-
-def page(
-    personne: UUID, genre: str, apres: str | None = None, limite: int = 50
-) -> tuple[str, Any, str | None]:
-    ((etat, items, suivant),) = comme(
-        personne, "select etat, items, suivant from public.retenu_page(%s, %s, %s)", genre, apres, limite
-    )
-    return etat, items, suivant
-
-
-def oublie(
-    personne: UUID,
-    oubli: UUID,
-    genre: str,
-    item: UUID | None,
-    *,
-    tout: bool = False,
-    a: datetime | None = None,
-) -> tuple[str, int | None, datetime | None]:
-    ((etat, compte, jusqu_a),) = comme(
-        personne,
-        "select etat, count, undo_until from public.retenu_oublie(%s, %s, %s, %s)",
-        oubli,
-        genre,
-        item,
-        tout,
-        a=a,
-    )
-    return etat, compte, jusqu_a
-
-
-def annule(personne: UUID, oubli: UUID, *, a: datetime | None = None) -> str:
-    ((etat,),) = comme(personne, "select public.retenu_annule_l_oubli(%s)", oubli, a=a)
-    return str(etat)
 
 
 @pytest.fixture
@@ -97,29 +51,6 @@ def aliment(fabrique: Fabrique) -> Iterator[Callable[[str], UUID]]:
     aliments = Aliments(fabrique.admin)
     yield aliments
     aliments.retire()
-
-
-def lignes(
-    admin: Admin, table: str, cle: UUID, *, colonne: str = "household_id", sans: tuple[str, ...] = ()
-) -> list[Any]:
-    """Les lignes du foyer (ou de `colonne`), en JSON trié, pour les comparer avant et après."""
-    requete = sql.SQL(
-        "select to_jsonb(t){retire} from {table} t where {colonne} = %s order by to_jsonb(t)::text"
-    ).format(
-        retire=sql.SQL("").join(sql.SQL(" - {}").format(sql.Literal(nom)) for nom in sans),
-        table=sql.Identifier("public", table),
-        colonne=sql.Identifier(colonne),
-    )
-    return [ligne[0] for ligne in admin.execute(requete, (cle,)).fetchall()]
-
-
-def un_seul(items: list[dict[str, Any]], **attendu: Any) -> dict[str, Any]:
-    (trouve,) = [i for i in items if all(i.get(k) == v for k, v in attendu.items())]
-    return trouve
-
-
-def maintenant() -> datetime:
-    return datetime.now(UTC).replace(microsecond=0)
 
 
 # ── Lire ────────────────────────────────────────────────────────────────────
@@ -671,7 +602,14 @@ def test_chaque_genre_declare_a_ses_trois_fonctions(fabrique: Fabrique) -> None:
     genres = [
         str(ligne[0]) for ligne in fabrique.admin.execute("select genre from private.retenu_genre").fetchall()
     ]
-    assert sorted(genres) == ["aisle_order", "step_duration", "unit_weight"]
+    assert sorted(genres) == [
+        "aisle_order",
+        "fact",
+        "habit",
+        "household_fact",
+        "step_duration",
+        "unit_weight",
+    ]
     for genre in genres:
         for signature in (
             f"private.retenu_lit_{genre}(uuid, uuid, text, integer)",

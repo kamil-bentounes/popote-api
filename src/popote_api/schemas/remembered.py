@@ -1,4 +1,4 @@
-"""Ce que Popote a retenu du foyer (R5, G10a) : le lire, l'oublier, annuler l'oubli."""
+"""Ce que Popote a retenu du foyer et de la personne (R5, G10a, G9b) : le lire, l'oublier, annuler l'oubli."""
 
 from datetime import datetime
 from typing import Annotated, Final, Literal
@@ -6,18 +6,32 @@ from uuid import UUID
 
 from pydantic import Field
 
+from popote_api.ia.faits import Category, Value
 from popote_api.pagination import Page
 from popote_api.schemas.base import Entree, Sortie
 
-Genre = Literal["unit_weight", "step_duration", "aisle_order"]
+Genre = Literal["unit_weight", "step_duration", "aisle_order", "household_fact", "fact", "habit"]
 # Le motif d'un genre déclaré en base (0294) ; un genre que l'API ne décrit pas encore y répond aussi.
 GENRE_PATTERN: Final = r"^[a-z][a-z_]{0,39}$"
-Scope = Literal["household"]
+Scope = Literal["household", "person"]
+# La portée de `private.retenu_genre` (0540), que l'intégration compare à celle-ci.
+SCOPE_BY_GENRE: Final[dict[str, Scope]] = {
+    "unit_weight": "household",
+    "step_duration": "household",
+    "aisle_order": "household",
+    "household_fact": "household",
+    "fact": "person",
+    "habit": "person",
+}
+FACT_GENRES: Final = frozenset({"household_fact", "fact"})
 
 
 class RememberedGenre(Sortie):
     genre: Genre
-    scope: Scope = Field(description="À qui il a été appris : tout le foyer le lit et l'oublie.")
+    scope: Scope = Field(
+        description="À qui il a été appris : `household`, tout le foyer le lit et l'oublie ; `person`, la "
+        "personne seule."
+    )
     count: int = Field(description="Le nombre de choses retenues ; un genre vide n'est pas rendu.")
     can_forget_all: bool = Field(description="« Tout oublier » est permis pour ce genre.")
 
@@ -60,11 +74,49 @@ class AisleOrder(Sortie):
     aisles: list[str] = Field(description="Les rayons, dans l'ordre du parcours.")
 
 
-RememberedItem = Annotated[UnitWeight | StepDurations | AisleOrder, Field(discriminator="genre")]
-ITEM_BY_GENRE: Final[dict[str, type[UnitWeight | StepDurations | AisleOrder]]] = {
+class _RememberedFact(Sortie):
+    id: UUID
+    scope: Scope
+    version: int = Field(description='À rendre dans `If-Match: "v<version>"` pour corriger le fait.')
+    category: Category
+    food_id: UUID | None = Field(description="L'aliment de référence d'un goût ; `null` sinon.")
+    value: Value | None = Field(description="La valeur d'une habitude, du matériel ou du rythme.")
+    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).")
+    review_at: datetime = Field(description="L'écran demande alors « Toujours vrai ? ».")
+
+
+class HouseholdFact(_RememberedFact):
+    """Un fait que l'assistant a retenu pour tout le foyer (« Matériel : four »)."""
+
+    genre: Literal["household_fact"]
+
+
+class PersonalFact(_RememberedFact):
+    """Un fait que l'assistant a retenu de la personne seule (« N'aime pas : Champignon de Paris »)."""
+
+    genre: Literal["fact"]
+
+
+class RememberedHabit(Sortie):
+    """Une habitude d'« Aujourd'hui » de la personne, à noter d'un geste."""
+
+    id: UUID
+    genre: Literal["habit"]
+    scope: Scope
+    version: int
+    name: str
+    foods: list[str] = Field(description="Les noms de ses lignes, dans leur ordre.")
+
+
+AnyItem = UnitWeight | StepDurations | AisleOrder | HouseholdFact | PersonalFact | RememberedHabit
+RememberedItem = Annotated[AnyItem, Field(discriminator="genre")]
+ITEM_BY_GENRE: Final[dict[str, type[AnyItem]]] = {
     "unit_weight": UnitWeight,
     "step_duration": StepDurations,
     "aisle_order": AisleOrder,
+    "household_fact": HouseholdFact,
+    "fact": PersonalFact,
+    "habit": RememberedHabit,
 }
 
 
@@ -86,3 +138,9 @@ class Forgetting(Sortie):
     id: UUID
     count: int = Field(description="Le nombre de choses oubliées.")
     undo_until: datetime = Field(description="L'oubli s'annule jusqu'à cet instant (10 s).")
+
+
+class ForgettingAboutMeRequest(Entree):
+    id: UUID = Field(
+        description="Choisi par le client : c'est lui qu'on annule ; rejoué dans les 15 s, le même oubli."
+    )

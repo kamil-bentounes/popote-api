@@ -2429,10 +2429,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
   `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
 
-### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+### 4.58 Ce que Popote a retenu du foyer et de la personne, la base (Foyer et réglages G9a et G9b, migrations 0294 et 0540)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
-  politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
+  politique). Les fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
   `current_household()`, jamais d'un paramètre : la chose d'un autre foyer est `element_introuvable`, comme une chose inconnue, et
   son oubli n'écrit aucun instantané. Le genre n'entre dans un nom de fonction (`format('%I')`) qu'après avoir été trouvé au
   registre ; les fonctions de `private` ne sont exécutables par personne.
@@ -2450,19 +2450,27 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   comme le ferait leur clé étrangère.
 - **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.
   Rien d'autre ne bouge : un test compare, avant et après, toutes les tables du foyer et les sessions de la personne.
+- **Ce qui est à la personne** (0540) : ses faits de portée `moi` (`fact`) et ses habitudes (`habit`) sont des genres de portée
+  `personne` ; leurs fonctions filtrent sur `p_person`, la session, jamais un paramètre : Léa ne lit ni n'oublie rien de Sam
+  (`element_introuvable`). Les faits de portée `foyer` (`household_fact`) restent au foyer, un à un : un « tout oublier »
+  effacerait ce que l'autre a dit.
+- **« Tout oublier de moi »** (`retenu_oublie_tout_de_moi`) oublie tous les genres de la personne dans la même transaction, sous les
+  mêmes verrous, et n'écrit qu'un instantané (`genre` nul) ; rien du foyer ni de l'autre membre ne bouge. L'annulation est tout
+  ou rien : une seule chose réapprise (le même fait, une habitude du même nom, la place d'un fait reprise sous le plafond de 60)
+  rend `deja_reappris` et ne remet rien. Un fait revient avec sa version : un `If-Match` d'avant l'oubli reste juste.
 - **Verrous** : le foyer (relu sous le verrou : un départ concurrent rend `aucun_foyer`), puis la personne, puis les lignes
   (`aisle_order` triées, la seule table que l'ancienne appli met à jour en place). Deux croix simultanées sur la même chose : la
   seconde attend et rend `element_introuvable`.
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
 
-### 4.59 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
+### 4.59 Ce que Popote a retenu du foyer et de la personne, les routes (Foyer et réglages G10a et G9b ; code : `api/remembered.py`)
 
-- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings` et
-  `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y compris pour qui vient de le quitter) et
-  n'appellent que les fonctions de 0294 (§ 4.58) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
-  un champ de plus est un `422`. La matrice d'autorisation couvre les quatre routes : l'autre foyer lit un résumé vide, `404` pour
-  ma chose et pour mon oubli.
+- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings`,
+  `POST /me/forgettings/about-me` et `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y
+  compris pour qui vient de le quitter) et n'appellent que les fonctions de 0294 et 0540 (§ 4.58) dans la transaction de la
+  personne. Aucun corps ne porte de foyer ni de personne ; un champ de plus est un `422`. La matrice d'autorisation couvre les cinq routes : l'autre foyer lit un résumé vide, `404` pour
+  ma chose et pour mon oubli, et « Tout oublier de moi » n'oublie que ce qui est à lui (`count: 0`).
 - **Le genre est une liste fermée côté API** : un genre que l'API ne décrit pas est `404 genre_inconnu` avant la base, et n'apparaît
   pas dans le résumé même si une migration l'a déclaré : il n'est montré qu'avec le code qui sait le décrire. Le motif
   `[a-z][a-z_]{0,39}` refuse en `422` tout autre texte.
@@ -2472,8 +2480,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   au-delà des 15 s de l'instantané (§ 4.58). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
 - **Annuler** n'a pas de clé : l'effet est idempotent (un oubli déjà annulé rend encore `204` tant que son instantané vit).
   L'oubli d'une autre personne, même du foyer, est `404 oubli_introuvable`, comme un oubli inconnu.
-- **Ce qui est rendu tel quel** : les noms de produits et de magasins sont du texte du foyer, jamais interprété ; le front les
-  affiche en texte.
+- **Ce qui est rendu tel quel** : les noms de produits, de magasins et d'habitudes sont du texte du foyer, jamais interprété ; le
+  libellé d'un fait est composé par le serveur (`ia/faits.py`) d'une catégorie et d'une valeur fermées ou du nom de l'aliment de
+  référence. Le front les affiche en texte. La portée d'un genre (`scope`) vient d'une table de l'API, qu'un test compare à
+  celle que la base déclare.
 
 ### 4.60 Ce que contient le téléchargement : le registre de l'export (Foyer et réglages G20a, E-A2 ; code : `domain/export_registry.py`, `api/data_contents.py`)
 
