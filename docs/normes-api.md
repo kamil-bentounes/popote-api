@@ -46,7 +46,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
 - **`HEAD` n'est pas servi.** Il est classé « sûr » (garde d'origine, limite de lecture), mais aucune route ne le
   déclare : le front relit avec `GET` et `If-None-Match`, et une opération `HEAD` par lecture doublerait le
   contrat (un `operationId` de plus par route) sans servir personne. Sous `/api/v1`, `HEAD` rend donc `401`
-  comme toute méthode non servie (§ 3.10) ; ailleurs `405` avec `Allow`. Une route qui le servirait un jour
+  sans session ouverte, comme toute méthode non servie (§ 3.10) ; avec une session, et ailleurs, `405` avec `Allow`. Une route qui le servirait un jour
   l'écrit à part et rend le même `ETag` et le même `304` que son `GET`.
 
 ## 3.3 Erreurs (RFC 9457)
@@ -330,7 +330,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   demande et usage d'une réinitialisation, `/api/healthz`, `/api/readyz`. La liste est la constante
   `ROUTES_PUBLIQUES` (`routes_publiques.py`, reprise par `main.py`), chaque entrée avec sa raison ; un test
   d'architecture exige `personne_connectee` sur toute autre route. Sous `/api/v1/`, une route publique rend ses
-  propres `422` et `405` (les autres rendent `401` tant qu'aucune session n'est validée).
+  propres `422` et `405` (les autres rendent `401` à qui n'a pas de session ouverte).
 - **`POST /api/v1/sessions`** (connexion par le code reçu par mail, publique, 0.4bis S7b) : corps `{method: "email_code", email,
   code_request_id, code}` ; `201` + `Set-Cookie`, corps `{id}` sans jeton ; `401 code_incorrect` (un seul refus) ; `422` ; `429 trop_de_requetes` + `Retry-After` ; `503`. Sans `Idempotency-Key`
   (exemption écrite dans `tests/unit/test_posts_idempotents.py`). Détail : `docs/securite.md` § 4.5.

@@ -532,7 +532,7 @@ def test_les_objectifs_ne_se_servent_qu_en_lecture() -> None:
 async def test_une_ecriture_sur_les_objectifs_de_l_autre_ne_trouve_aucune_route(
     application: httpx.AsyncClient, fabrique: Fabrique, foyer: Foyer, methode: str
 ) -> None:
-    """Sous `/api/v1`, une méthode non servie rend `401` (fermé par défaut, `test_moi.py`), jamais `405`."""
+    """Aucune route n'écrit les objectifs de l'autre : Sam, connecté, reçoit `405` et la méthode servie."""
     courant(foyer.lea, 1800, 90)
     session_de_sam = cookie(fabrique.session(foyer.sam))
     avant = (await application.get(objectifs_de(foyer.lea), headers=session_de_sam)).json()
@@ -544,7 +544,7 @@ async def test_une_ecriture_sur_les_objectifs_de_l_autre_ne_trouve_aucune_route(
         headers=session_de_sam | ECRITURE | {"Idempotency-Key": f'"{uuid4()}"'},
     )
 
-    assert (reponse.status_code, reponse.headers.get("Allow")) == (401, None)
+    assert (reponse.status_code, reponse.headers.get("Allow")) == (405, "GET")
     assert (await application.get(objectifs_de(foyer.lea), headers=session_de_sam)).json() == avant
 
 
