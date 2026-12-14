@@ -25,16 +25,23 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
 from popote_api.domain.moment import Repas
 from popote_api.ia.adaptateurs.base import Message, Role, Text
-from popote_api.ia.blocs import MealRecap, Quantity, RecapLine, compose_recap
+from popote_api.ia.blocs import MealRecap, RecapLine, RecapQuantity, compose_recap
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
-from popote_api.ia.graphes.etat import Answer, AnswerMode, BlockRef, MealTarget, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import (
+    ANSWER_MODES,
+    Answer,
+    AnswerMode,
+    BlockRef,
+    MealTarget,
+    ThreadState,
+    TurnContext,
+)
 from popote_api.ia.graphes.naviguer import WEEKDAYS
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.mode_reduit import ReducedReader, announcement
 from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
 from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment, merge
-from popote_api.ia.trace import Mode
 from popote_api.schemas.valeurs import sans_controle
 
 GRAPH: Final = "noter_repas"
@@ -45,8 +52,8 @@ COMPOSE: Final = "composer_recap"
 UNDERSTAND_TASK: Final = "repas_dit"
 ESTIMATE_TASK: Final = "estimer"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
+UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v1.md"
 _TENTH: Final = Decimal("0.1")
-_MODES: Final[Mapping[Mode, AnswerMode]] = {Mode.NORMAL: "normal", Mode.REDUCED: "reduced", Mode.REST: "rest"}
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
 
 NOT_UNDERSTOOD: Final = "Je n'ai pas compris ce que tu as mangé. Tu peux me le redire, aliment par aliment ?"
@@ -129,8 +136,28 @@ def meal_target(phrase: Phrase, screen: MealTarget | None, today: date) -> MealT
     return MealTarget(day=day, meal=phrase.meal, portion_id=None)
 
 
+def understanding_system(prompt: Template, today: date) -> str:
+    return prompt.substitute(today=f"{WEEKDAYS[today.weekday()]} {today.isoformat()}")
+
+
+def said_message(data: str, pseudonyms: Pseudonyms) -> Message:
+    """Ce que la personne a dit, ses prénoms masqués par `pseudonyms`, qui saura les rendre."""
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),))
+
+
+def understood(phrase: Phrase, pseudonyms: Pseudonyms) -> Phrase | str:
+    """La phrase à rapprocher, ou la réponse qui clôt le tour sans rien noter."""
+    if phrase.for_other:
+        return FOR_OTHER
+    if not phrase.lines:
+        return NOT_UNDERSTOOD
+    # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
+    lines = [line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines]
+    return phrase.model_copy(update={"lines": lines})
+
+
 def _said(line: PhraseLine) -> SaidLine:
-    quantity = None if line.quantity is None else Quantity(**line.quantity.model_dump())
+    quantity = None if line.quantity is None else RecapQuantity(**line.quantity.model_dump())
     protein = None if line.protein_g is None else Decimal(str(line.protein_g)).quantize(_TENTH, ROUND_HALF_UP)
     return SaidLine(label=line.label, quantity=quantity, kcal=line.kcal, protein_g=protein)
 
@@ -172,13 +199,13 @@ def _unavailable(outcome: Unavailable) -> MealState:
 
 
 def _served(outcome: Served[Any], task: str) -> MealState:
-    return {"mode": _MODES[outcome.mode], "served_task": task, "served_link": outcome.link}
+    return {"mode": ANSWER_MODES[outcome.mode], "served_task": task, "served_link": outcome.link}
 
 
 def build_meal_graph(
     router: Structurer, finder: FoodFinder, blocks: BlockWriter
 ) -> CompiledStateGraph[MealState, TurnContext, MealState, MealState]:
-    understand_prompt = Template((PROMPTS / "comprendre.v1.md").read_text(encoding="utf-8"))
+    understand_prompt = Template(UNDERSTAND_PROMPT.read_text(encoding="utf-8"))
     estimate_prompt = (PROMPTS / "estimer.v1.md").read_text(encoding="utf-8")
 
     def request(
@@ -192,14 +219,13 @@ def build_meal_graph(
             person_id=turn.person,
             turn_id=turn.turn,
             system=system,
-            messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),)),),
+            messages=(said_message(data, pseudonyms),),
             member_names=turn.member_names,
         )
 
     async def understand(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
         turn = runtime.context
-        today = f"{WEEKDAYS[turn.today.weekday()]} {turn.today.isoformat()}"
-        system = understand_prompt.substitute(today=today)
+        system = understanding_system(understand_prompt, turn.today)
         pseudonyms = Pseudonyms(turn.member_names)
         call = request(turn, UNDERSTAND, UNDERSTAND_TASK, system, state["demand"], pseudonyms)
         outcome = await router.structure(call, Phrase)
@@ -207,17 +233,12 @@ def build_meal_graph(
             return _unavailable(outcome)
         if not isinstance(outcome, Served):
             return {"reply": OUTAGE}
-        phrase = outcome.value.value
         served = _served(outcome, UNDERSTAND_TASK)
-        if phrase.for_other:
-            return served | {"reply": FOR_OTHER}
-        if not phrase.lines:
-            return served | {"reply": NOT_UNDERSTOOD}
-        # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
-        lines = [
-            line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines
-        ]
-        return served | {"phrase": phrase.model_copy(update={"lines": lines})}
+        match understood(outcome.value.value, pseudonyms):
+            case str(reply):
+                return served | {"reply": reply}
+            case phrase:
+                return served | {"phrase": phrase}
 
     def after_understand(state: MealState) -> str:
         return END if "reply" in state else RECONCILE

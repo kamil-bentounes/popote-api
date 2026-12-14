@@ -56,7 +56,7 @@ class PhraseReader:
             person_id=person_id,
             turn_id=recap_id,
             system=self.system,
-            messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(text))),)),),
+            messages=(phrase_message(text, pseudonyms),),
             member_names=member_names,
             carries_health_data=self.health.mentioned_in((text,)),
         )
@@ -67,6 +67,10 @@ class PhraseReader:
                 return unavailable
             case Declined() | Restart():
                 return None
+
+
+def phrase_message(text: str, pseudonyms: Pseudonyms) -> Message:
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(text))),))
 
 
 def _unmasked(draft: RecapDraft, pseudonyms: Pseudonyms) -> RecapDraft | None:

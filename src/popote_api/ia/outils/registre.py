@@ -2,8 +2,8 @@
 au modèle, et l'exécution d'un appel d'outil.
 
 Chargé en échec fermé, comme le catalogue des écrans : toutes les erreurs dites ensemble. Le registre ne
-sert au modèle que des lectures (L) et des propositions d'écran (N) : une écriture n'a pas encore d'outil, et
-une action grave (G) n'en aura jamais, elle se fait à l'écran.
+sert au modèle que des lectures (L) et des propositions (N, un écran ou un fait que la personne valide) :
+une écriture n'a pas encore d'outil, et une action grave (G) n'en aura jamais, elle se fait à l'écran.
 
 Un appel refusé (outil inconnu, hors de son graphe, arguments faux) rend un refus délimité, sans jamais
 répéter ce que le modèle a écrit : un nom ou une valeur viennent peut-être d'un texte importé.
@@ -32,7 +32,7 @@ from popote_api.ia.outils.calcul import Calculator
 from popote_api.ia.outils.ecrans import Catalogue
 from popote_api.ia.outils.lecture import READINGS
 from popote_api.ia.outils.outil import Implementation, Limits, Outcome, ToolContext, refuse
-from popote_api.ia.outils.proposition import NavigationProposal
+from popote_api.ia.outils.proposition import FactProposal, NavigationProposal
 
 REGISTRY_PATH = Path(__file__).with_name("registre.yaml")
 
@@ -182,6 +182,7 @@ def load_registry(catalogue: Catalogue, path: Path = REGISTRY_PATH) -> Registry:
         **READINGS,
         "calculer": Calculator(),
         "proposer_navigation": NavigationProposal(catalogue),
+        "proposer_fait": FactProposal(),
     }
     declared, implemented = set(registry_file.tools), set(implementations)
     if declared != implemented:
