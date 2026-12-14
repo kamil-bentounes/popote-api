@@ -109,7 +109,8 @@ refuse un maillon d'un autre palier. Ce qu'il fixe :
   jamais Vertex, quelle que soit la variable `GOOGLE_GENAI_USE_VERTEXAI` de l'hôte.
 - **Le délai de l'appel** borne chaque attente du fournisseur, jamais le temps que l'appelant met à lire le
   flux. Un flux abandonné ou trop lent **ferme sa réponse HTTP** sur-le-champ : le SDK ne le fait qu'au
-  passage du ramasse-miettes, et la génération facturée continuerait d'ici là.
+  passage du ramasse-miettes, et la génération facturée continuerait d'ici là. Google refuse (`400`) un délai
+  annoncé sous 10 s : une tâche plus courte lui annonce 10 s et s'arrête chez nous à son heure.
 - **Les signatures de réflexion** (`thought_signature`) reviennent telles que reçues dans le tour d'outils, par
   `Result.as_message()` ; `Message.signatures` vit le temps du tour, jamais dans l'état du graphe.
 - **L'usage** : entrée hors cache et hors son (le son se paie à la minute, compté à 32 jetons par seconde),
