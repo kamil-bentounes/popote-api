@@ -1214,6 +1214,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.cuisiner_donne_un_pouce(uuid, uuid, text, text)": {"authenticated"},
     "private.cuisiner_voisins()": set(),
     "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
+    "private.cuisiner_cle_a_confirmer(uuid)": set(),
     "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),
     "private.cuisiner_remplacants(uuid, uuid, uuid[])": set(),
     "private.cuisiner_remplacement(uuid, uuid, uuid[], uuid)": set(),
