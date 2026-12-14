@@ -72,7 +72,7 @@ from popote_api.ia.outils.ecrans import Catalogue, fold
 from popote_api.ia.prix import BYTES_PER_TOKEN
 from popote_api.ia.rapprochement import recap_answer
 from popote_api.ia.routeur import Request, Served, Structurer
-from popote_api.ia.segments import Segment
+from popote_api.ia.segments import Segment, thousands
 
 logger = logging.getLogger(__name__)
 
@@ -343,7 +343,7 @@ def _effect_segments(effect: Mapping[str, Any], today: date) -> list[Segment]:
             "entry": {"day": str(day)},
             "today": {"journey": {"goals_set": True, "energy": {"value": int(value), "goal": int(goal)}}},
         } if day == today.isoformat() and goal > value:
-            segments.append(Segment(t="txt", v=f" Il te reste {goal - value} kcal aujourd'hui."))
+            segments.append(Segment(t="txt", v=f" Il te reste {thousands(goal - value)} kcal aujourd'hui."))
     return segments
 
 
