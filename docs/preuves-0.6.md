@@ -77,7 +77,10 @@ Rien ne part sans `POPOTE_EVAL_REEL=1` et un budget ; chaque geste écrit un rap
 3. **La latence** (J4) : `ops/ia_mesure_latence.py --wake-url …`, 0,40 $ au plus, sur l'essai.
 4. **Les passes des jeux d'image et d'audio** (J11, étages 1 à 3, I16) : chaque maillon candidat, puis ses
    admissions dans `llm-config.yaml` ; aucune chaîne d'image ou de son n'en a aujourd'hui.
-5. **L'analyse d'impact des images et du son** (J11, #1076) : la relire et la signer d'une phrase.
+5. **L'analyse d'impact des images et du son** (J11, #1084) : la relire et la signer d'une phrase ; écrire
+   l'analyse des transferts (Google, Groq). Le son ne part chez Groq qu'après la rétention nulle activée dans sa
+   console, et chez Cloudflare qu'après son avenant lu, chacun constaté par sa ligne datée
+   (`ops/ia_pose_les_acceptations.py`) ; sans elles, la dictée ne passe que par Gemini payant.
 6. **Les tests de bout en bout 5 et 6** (I14b, `popote-web`, 1,00 $ au plus) : une dictée par fichier, une
    étiquette et un ticket du jeu, sur l'essai, une fois les jeux livrés.
 
