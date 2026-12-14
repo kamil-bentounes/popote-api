@@ -10,7 +10,7 @@ from _budget_foyers import Foyers, appelle, change_l_etat
 from _course import course
 from _fabrique import Fabrique
 
-pytestmark = [pytest.mark.integration, pytest.mark.serie("compte la table entière des charges")]
+pytestmark = pytest.mark.integration
 
 POSE = (
     "select public.budget_pose_une_charge(%s, %s, %s, %s, %s, %s::smallint, %s::bigint, %s, %s::smallint, %s)"
@@ -44,6 +44,15 @@ def pose(duo: Foyers, qui: Any, **valeurs: Any) -> dict[str, Any]:
     )
 
 
+def charges_du_foyer(duo: Foyers) -> int:
+    """Les charges du foyer du test : la table porte aussi celles des foyers des autres tests."""
+    ligne = duo.admin.execute(
+        "select count(*) from public.budget_charge where household_id = %s", (duo.a,)
+    ).fetchone()
+    assert ligne is not None
+    return int(ligne[0])
+
+
 # ── poser, reconnaître ────────────────────────────────────────────────────────────────────────────
 
 
@@ -54,10 +63,7 @@ def test_une_charge_dite_par_les_deux_membres_n_en_fait_qu_une(duo: Foyers) -> N
     assert seconde["status"] == "ok" and seconde["outcome"] == "already_exists"
     assert seconde["charge"]["id"] == premiere["charge"]["id"]
     assert pose(duo, duo.lea, id=premiere["charge"]["id"])["outcome"] == "already_exists"
-    n = duo.admin.execute(
-        "select count(*) from public.budget_charge where household_id = %s", (duo.a,)
-    ).fetchone()
-    assert n == (1,)
+    assert charges_du_foyer(duo) == 1
 
 
 def test_meme_identite_et_autre_montant_ne_fusionne_pas_et_rend_l_existante(duo: Foyers) -> None:
@@ -67,7 +73,7 @@ def test_meme_identite_et_autre_montant_ne_fusionne_pas_et_rend_l_existante(duo:
     assert autre["charge"]["id"] == premiere["charge"]["id"] and autre["charge"]["amount_cents"] == 3000
     trimestre = pose(duo, duo.lea, period="quarter", due=1)
     assert trimestre["outcome"] == "exists_other_amount"
-    assert duo.admin.execute("select count(*) from public.budget_charge").fetchone() == (1,)
+    assert charges_du_foyer(duo) == 1
 
 
 def test_deux_forfaits_mobiles_de_deux_places_restent_deux_charges(duo: Foyers) -> None:
@@ -82,7 +88,9 @@ def test_deux_assurances_auto_de_noms_differents_sont_deux_charges_a_la_cle_dist
     premiere = pose(duo, duo.sam, label="Assurance auto", code="car_insurance", theme=3)
     seconde = pose(duo, duo.sam, label="Assurance de la moto", code="car_insurance", theme=3)
     assert premiere["outcome"] == seconde["outcome"] == "created"
-    cles = duo.admin.execute("select natural_key from public.budget_charge order by created_at").fetchall()
+    cles = duo.admin.execute(
+        "select natural_key from public.budget_charge where household_id = %s order by created_at", (duo.a,)
+    ).fetchall()
     assert cles == [("c:car_insurance",), ("c:car_insurance:assurance de la moto",)]
     assert (
         pose(duo, duo.lea, label="ASSURANCE de la moto", code="car_insurance", theme=3)["outcome"]
@@ -129,7 +137,7 @@ def test_une_charge_invalide_rend_son_statut_et_n_ecrit_rien(
     if valeurs.get("owner") == "place":
         valeurs = {**valeurs, "owner": duo.place_sam}
     assert pose(duo, duo.sam, **valeurs) == {"status": statut}
-    assert duo.admin.execute("select count(*) from public.budget_charge").fetchone() == (0,)
+    assert charges_du_foyer(duo) == 0
 
 
 def test_les_bornes_du_montant_et_de_la_periode_sont_admises(duo: Foyers) -> None:
@@ -160,7 +168,7 @@ def test_un_nom_qui_ressemble_a_du_code_ou_a_une_consigne_reste_une_donnee(duo: 
     ):
         reponse = pose(duo, duo.sam, label=libelle, code=None)
         assert reponse["charge"]["label"] == libelle
-    assert duo.admin.execute("select count(*) from public.budget_charge").fetchone() == (3,)
+    assert charges_du_foyer(duo) == 3
 
 
 def test_une_charge_se_pose_dans_un_plan_pose_et_pas_dans_un_plan_en_pause(duo: Foyers) -> None:
@@ -356,7 +364,10 @@ def test_les_cles_d_une_pastille_et_d_un_libelle_libre_ne_se_heurtent_pas(duo: F
     fibre = pose(duo, duo.sam, label="Fibre", code="internet")
     assert fibre["outcome"] == "created"
     cles = {
-        ligne[0] for ligne in duo.admin.execute("select natural_key from public.budget_charge").fetchall()
+        ligne[0]
+        for ligne in duo.admin.execute(
+            "select natural_key from public.budget_charge where household_id = %s", (duo.a,)
+        ).fetchall()
     }
     assert cles == {"l:internet", "c:internet"}
 
@@ -393,7 +404,9 @@ def test_une_version_nulle_est_une_version_perimee(duo: Foyers) -> None:
         == "charge_perimee"
     )
     assert appelle(duo.sam, RETIRE, charge["id"], None)["status"] == "charge_perimee"
-    assert duo.admin.execute("select amount_cents from public.budget_charge").fetchone() == (3000,)
+    assert duo.admin.execute(
+        "select amount_cents from public.budget_charge where id = %s", (charge["id"],)
+    ).fetchone() == (3000,)
 
 
 def test_un_bloc_sans_changement_n_avance_ni_la_charge_ni_le_plan(duo: Foyers) -> None:

@@ -645,6 +645,17 @@ async def test_servings_go_from_one_to_twenty(
     assert (await _sheet(application, member, recipe, servings=20)).status_code == 200
 
 
+async def test_a_recipe_with_nothing_to_weigh_shows_no_values_rather_than_zero(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = _member(fabrique)
+    recipe = kitchen.recipe("Soupe", household=member.household)
+
+    sheet = (await _sheet(application, member, recipe)).json()
+
+    assert (sheet["ingredients"], sheet["values"], sheet["values_unknown"]) == ([], None, None)
+
+
 async def test_a_recipe_without_written_servings_reads_as_written_only(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:
