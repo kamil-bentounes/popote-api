@@ -132,11 +132,6 @@ def test_la_paire_ne_change_pas_avec_la_forme_de_l_adresse() -> None:
     assert e.cle_paire_de_code(" A@X.FR ", "1.2.3.4") == e.cle_paire_de_code(ADRESSE, "1.2.3.4")
 
 
-def test_la_paire_n_est_pas_la_cle_de_reinitialisation() -> None:
-    e = empreintes()
-    assert e.cle_paire_de_code(ADRESSE, "1.2.3.4") != e.cle_reinitialisation(ADRESSE, "1.2.3.4")
-
-
 def test_sans_poivre_la_paire_requise_refuse() -> None:
     assert empreintes(None).cle_paire_de_code(ADRESSE, "1.2.3.4") is None
     with pytest.raises(PoivreAbsentError):

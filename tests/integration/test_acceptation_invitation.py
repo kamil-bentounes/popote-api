@@ -423,8 +423,8 @@ async def test_un_lien_retire_entre_les_deux_rend_410_et_laisse_un_orphelin_repr
     cadre.auth.course_adresse = None
     original = cadre.auth.cree_compte
 
-    async def cree_puis_revoque(email: str, mot_de_passe: str | None = None) -> Any:
-        identifiant = await original(email, mot_de_passe)
+    async def cree_puis_revoque(email: str) -> Any:
+        identifiant = await original(email)
         cadre.fabrique.admin.execute(
             "update public.invite_link set revoked_at = now() where id = %s", (lien.id,)
         )

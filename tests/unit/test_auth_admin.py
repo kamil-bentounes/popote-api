@@ -20,7 +20,6 @@ from popote_api.infra.auth_admin import (
     AuthAdmin,
     AuthIndisponible,
     CompteDejaExistant,
-    MotDePasseRefuseParAuth,
     ReponseAuthInattendue,
     cree_auth_admin,
 )
@@ -29,7 +28,7 @@ from popote_api.main import create_app
 URL = "https://projet.supabase.co"
 CLE = "sb_secret_" + "k" * 30
 EMAIL = "lea.martin@example.com"
-MOT_DE_PASSE = "un mot de passe très long 42"
+MOT_DE_PASSE_JETE = "un aléa jeté, très long, 42"
 IDENTIFIANT = UUID("11111111-2222-3333-4444-555555555555")
 # Ce qu'Auth recopie dans ses messages : il ne doit sortir nulle part.
 MESSAGE_D_AUTH = f"A user with this email address {EMAIL} has already been registered"
@@ -67,14 +66,13 @@ def utilisateur(identifiant: UUID = IDENTIFIANT) -> httpx.Response:
 async def test_cree_compte_envoie_la_requete_exacte_et_rend_l_identifiant() -> None:
     admin, vues = client(lambda _: utilisateur())
 
-    identifiant = await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+    identifiant = await admin.cree_compte(EMAIL)
 
     assert identifiant == IDENTIFIANT
     (requete,) = vues
     assert (requete.method, str(requete.url)) == ("POST", f"{URL}/auth/v1/admin/users")
     assert json.loads(requete.content) == {
         "email": EMAIL,
-        "password": MOT_DE_PASSE,
         "email_confirm": True,
         "app_metadata": {"cree_par": "popote-api"},
     }
@@ -83,7 +81,7 @@ async def test_cree_compte_envoie_la_requete_exacte_et_rend_l_identifiant() -> N
 async def test_la_cle_voyage_dans_apikey_seul_et_nulle_part_ailleurs() -> None:
     admin, vues = client(lambda _: utilisateur())
 
-    await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+    await admin.cree_compte(EMAIL)
 
     (requete,) = vues
     assert requete.headers["apikey"] == CLE
@@ -93,37 +91,14 @@ async def test_la_cle_voyage_dans_apikey_seul_et_nulle_part_ailleurs() -> None:
     assert requete.headers["accept-encoding"] == "identity"
 
 
-async def test_change_mot_de_passe_envoie_put_avec_le_seul_mot_de_passe() -> None:
+async def test_neutralise_le_mot_de_passe_envoie_put_au_compte() -> None:
     admin, vues = client(lambda _: utilisateur())
 
-    assert await admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE) is None
+    assert await admin.neutralise_le_mot_de_passe(IDENTIFIANT) is None
 
     (requete,) = vues
     assert (requete.method, str(requete.url)) == ("PUT", f"{URL}/auth/v1/admin/users/{IDENTIFIANT}")
-    assert json.loads(requete.content) == {"password": MOT_DE_PASSE}
     assert requete.headers["apikey"] == CLE and "authorization" not in requete.headers
-
-
-async def test_change_mot_de_passe_peut_confirmer_l_email() -> None:
-    admin, vues = client(lambda _: utilisateur())
-
-    await admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE, confirme_l_email=True)
-
-    (requete,) = vues
-    assert json.loads(requete.content) == {"password": MOT_DE_PASSE, "email_confirm": True}
-
-
-async def test_cree_compte_sans_mot_de_passe_n_envoie_aucun_mot_de_passe() -> None:
-    admin, vues = client(lambda _: utilisateur())
-
-    assert await admin.cree_compte(EMAIL) == IDENTIFIANT
-
-    (requete,) = vues
-    assert json.loads(requete.content) == {
-        "email": EMAIL,
-        "email_confirm": True,
-        "app_metadata": {"cree_par": "popote-api"},
-    }
 
 
 async def test_neutralise_le_mot_de_passe_pose_un_alea_de_64_caracteres_a_toutes_les_classes() -> None:
@@ -161,14 +136,6 @@ async def test_supprime_compte_envoie_delete_sans_corps() -> None:
     assert requete.headers["apikey"] == CLE and "authorization" not in requete.headers
 
 
-async def test_un_mot_de_passe_de_72_octets_exacts_part() -> None:
-    admin, vues = client(lambda _: utilisateur())
-
-    await admin.cree_compte(EMAIL, "a" * 72)
-
-    assert len(vues) == 1
-
-
 # --- Erreurs d'Auth traduites ----------------------------------------------------------------------
 
 
@@ -177,23 +144,9 @@ async def test_une_adresse_deja_prise_leve_compte_deja_existant(code: str) -> No
     admin, vues = client(lambda _: erreur_d_auth(422, code))
 
     with pytest.raises(CompteDejaExistant):
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
     assert len(vues) == 1
-
-
-async def test_un_mot_de_passe_faible_leve_mot_de_passe_refuse_par_auth_a_la_creation() -> None:
-    admin, _ = client(lambda _: erreur_d_auth(422, "weak_password", weak_password={"reasons": ["length"]}))
-
-    with pytest.raises(MotDePasseRefuseParAuth):
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
-
-
-async def test_un_mot_de_passe_faible_leve_mot_de_passe_refuse_par_auth_au_changement() -> None:
-    admin, _ = client(lambda _: erreur_d_auth(422, "weak_password"))
-
-    with pytest.raises(MotDePasseRefuseParAuth):
-        await admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE)
 
 
 @pytest.mark.parametrize("statut", [500, 502, 503, 429, 401, 403, 400])
@@ -201,7 +154,7 @@ async def test_un_autre_statut_leve_auth_indisponible_sans_reprise(statut: int) 
     admin, vues = client(lambda _: erreur_d_auth(statut, "unexpected_failure"))
 
     with pytest.raises(ReponseAuthInattendue) as erreur:
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
     assert isinstance(erreur.value, AuthIndisponible)
     assert (erreur.value.status, erreur.value.code_auth) == (statut, "unexpected_failure")
@@ -225,7 +178,7 @@ async def test_une_panne_de_transport_leve_auth_indisponible_sans_reprise_et_gar
     admin, _ = client(tombe)
 
     with pytest.raises(AuthIndisponible) as erreur:
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
     assert erreur.value.__cause__ is faute
     assert appels == 1
@@ -241,7 +194,7 @@ async def test_le_delai_total_borne_un_serveur_qui_goutte_a_goutte(monkeypatch: 
     admin = AuthAdmin(URL, auth_admin_cle(), transport=httpx.MockTransport(lent))
 
     with pytest.raises(AuthIndisponible) as erreur:
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
     assert isinstance(erreur.value.__cause__, TimeoutError)
 
@@ -255,7 +208,7 @@ async def test_les_delais_vraiment_passes_au_client_sont_ceux_du_plan() -> None:
 
     admin, _ = client(releve)
 
-    await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+    await admin.cree_compte(EMAIL)
 
     assert vus == [{"connect": 3.0, "read": 10.0, "write": 10.0, "pool": 3.0}]
 
@@ -307,11 +260,11 @@ async def test_supprimer_ne_prend_pour_un_succes_que_le_404_d_un_compte_inconnu(
         await admin.supprime_compte(IDENTIFIANT)
 
 
-async def test_changer_le_mot_de_passe_d_un_compte_inconnu_est_une_erreur() -> None:
+async def test_neutraliser_un_compte_inconnu_est_une_erreur() -> None:
     admin, _ = client(lambda _: erreur_d_auth(404, "user_not_found"))
 
     with pytest.raises(ReponseAuthInattendue) as erreur:
-        await admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE)
+        await admin.neutralise_le_mot_de_passe(IDENTIFIANT)
 
     assert erreur.value.code_auth == "user_not_found"
 
@@ -330,13 +283,13 @@ async def test_changer_le_mot_de_passe_d_un_compte_inconnu_est_une_erreur() -> N
     ],
     ids=["html", "sans-id", "autre-id", "tableau", "204-vide"],
 )
-async def test_un_changement_n_est_un_succes_que_si_auth_rend_le_compte_modifie(
+async def test_une_neutralisation_n_est_un_succes_que_si_auth_rend_le_compte_modifie(
     reponse: httpx.Response,
 ) -> None:
     admin, _ = client(lambda _: reponse)
 
     with pytest.raises(ReponseAuthInattendue):
-        await admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE)
+        await admin.neutralise_le_mot_de_passe(IDENTIFIANT)
 
 
 @pytest.mark.parametrize("reponse", [httpx.Response(200, json={}), httpx.Response(204)], ids=["json", "vide"])
@@ -366,7 +319,7 @@ async def test_un_corps_json_imbrique_a_l_exces_reste_une_erreur_typee(statut: i
     admin, _ = client(lambda _: profond)
 
     with pytest.raises(ReponseAuthInattendue):
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
 
 async def test_une_reponse_plus_grosse_que_la_borne_est_refusee() -> None:
@@ -374,7 +327,7 @@ async def test_une_reponse_plus_grosse_que_la_borne_est_refusee() -> None:
     admin, _ = client(lambda _: enorme)
 
     with pytest.raises(ReponseAuthInattendue, match="trop grosse"):
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
 
 async def test_une_adresse_de_base_invalide_leve_auth_indisponible() -> None:
@@ -413,7 +366,7 @@ async def test_une_creation_dont_la_reponse_est_illisible_leve_une_erreur_typee(
     admin, _ = client(lambda _: reponse)
 
     with pytest.raises(ReponseAuthInattendue) as erreur:
-        await admin.cree_compte(EMAIL, MOT_DE_PASSE)
+        await admin.cree_compte(EMAIL)
 
     assert erreur.value.status == 200
 
@@ -450,8 +403,8 @@ def tout_ce_qui_sort(erreur: BaseException) -> str:
 async def appels_en_echec(admin: AuthAdmin) -> list[BaseException]:
     echecs: list[BaseException] = []
     for operation in (
-        lambda: admin.cree_compte(EMAIL, MOT_DE_PASSE),
-        lambda: admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE),
+        lambda: admin.cree_compte(EMAIL),
+        lambda: admin.neutralise_le_mot_de_passe(IDENTIFIANT),
         lambda: admin.supprime_compte(IDENTIFIANT),
     ):
         with pytest.raises(auth_admin.AuthAdminError) as erreur:
@@ -470,15 +423,16 @@ async def appels_en_echec(admin: AuthAdmin) -> list[BaseException]:
     ],
 )
 async def test_ni_le_message_d_auth_ni_l_adresse_ni_le_mot_de_passe_ni_la_cle_ne_sortent(
-    reponse: Callable[[], httpx.Response], caplog: pytest.LogCaptureFixture
+    reponse: Callable[[], httpx.Response], caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(auth_admin, "mot_de_passe_jete", lambda: MOT_DE_PASSE_JETE)
     admin, _ = client(lambda _: reponse())
 
     with caplog.at_level(logging.DEBUG):
         echecs = await appels_en_echec(admin)
 
     sortie = "\n".join(tout_ce_qui_sort(e) for e in echecs) + caplog.text
-    for secret in (EMAIL, "lea.martin", MESSAGE_D_AUTH, MOT_DE_PASSE, CLE):
+    for secret in (EMAIL, "lea.martin", MESSAGE_D_AUTH, MOT_DE_PASSE_JETE, CLE):
         assert secret not in sortie
 
 
@@ -516,26 +470,9 @@ async def test_un_identifiant_qui_n_est_pas_un_uuid_n_entre_pas_dans_l_adresse(i
     with pytest.raises(TypeError):
         await admin.supprime_compte(identifiant)
     with pytest.raises(TypeError):
-        await admin.change_mot_de_passe(identifiant, MOT_DE_PASSE)
+        await admin.neutralise_le_mot_de_passe(identifiant)
 
     assert vues == []
-
-
-@pytest.mark.parametrize(
-    "mot_de_passe",
-    ["a" * 73, "é" * 37, "abc\x00def", "abc\ud800def"],
-    ids=["73-octets", "37-deux-octets", "nul", "substitut-isole"],
-)
-async def test_un_mot_de_passe_non_transmissible_est_refuse_sans_appel(mot_de_passe: str) -> None:
-    admin, vues = client(lambda _: utilisateur())
-
-    with pytest.raises(MotDePasseRefuseParAuth) as erreur:
-        await admin.cree_compte(EMAIL, mot_de_passe)
-    with pytest.raises(MotDePasseRefuseParAuth):
-        await admin.change_mot_de_passe(IDENTIFIANT, mot_de_passe)
-
-    assert vues == []
-    assert mot_de_passe not in tout_ce_qui_sort(erreur.value)
 
 
 @pytest.mark.parametrize("email", ["a\ud800@example.com", "a\x00@example.com"])
@@ -543,7 +480,7 @@ async def test_une_adresse_non_transmissible_est_refusee_sans_appel_ni_recopie(e
     admin, vues = client(lambda _: utilisateur())
 
     with pytest.raises(ValueError, match="non transmissible") as erreur:
-        await admin.cree_compte(email, MOT_DE_PASSE)
+        await admin.cree_compte(email)
 
     assert vues == []
     assert email not in tout_ce_qui_sort(erreur.value)
@@ -569,8 +506,8 @@ async def test_non_configure_chaque_operation_leve_auth_indisponible_sans_rien_e
 
     assert admin.configure is False
     for operation in (
-        lambda: admin.cree_compte(EMAIL, MOT_DE_PASSE),
-        lambda: admin.change_mot_de_passe(IDENTIFIANT, MOT_DE_PASSE),
+        lambda: admin.cree_compte(EMAIL),
+        lambda: admin.neutralise_le_mot_de_passe(IDENTIFIANT),
         lambda: admin.supprime_compte(IDENTIFIANT),
     ):
         with pytest.raises(AuthIndisponible, match="pas configurée"):

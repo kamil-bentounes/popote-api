@@ -287,8 +287,10 @@ class TestRenvoi:
     async def test_un_ancien_lien_sans_adresse_est_409_un_lien_d_un_autre_foyer_est_404(
         self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne
     ) -> None:
-        ancien = fabrique.admin.execute(
-            "select id from private.cree_invitation(%s, %s, now())", (moi.id, empreinte())
+        ancien = fabrique.admin.execute(  # un lien d'avant les adresses : il en reste en base
+            "insert into public.invite_link (household_id, created_by, token_hash) values (%s, %s, %s)"
+            " returning id",
+            (moi.foyer_id, moi.id, empreinte()),
         ).fetchone()
         assert ancien is not None
         assert (await renvoie(client, fabrique, moi.id, ancien[0])).status_code == 409

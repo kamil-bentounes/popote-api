@@ -5,6 +5,7 @@ stricte, `memoire.py`) et rien que le modèle ou le client puisse écrire n'y d�
 contexte du tour (`TurnContext`) entre par `context=` : hors de l'état, il n'est dans aucun point de contrôle.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, TypedDict
@@ -17,19 +18,27 @@ from popote_api.domain.moment import Repas
 from popote_api.ia.graphes.naviguer import Ask, Go
 from popote_api.ia.outils.ecrans import Viewer
 from popote_api.ia.segments import Segment
+from popote_api.ia.trace import LimitCause, Mode
 
-Route = Literal["repondre", "naviguer", "noter_repas"]
+Route = Literal["repondre", "naviguer", "noter_repas", "aider", "declarer_charges"]
 # `directe` : un modèle léger suffit ; `outils` : la chaîne du fort, pour croiser des données ou calculer.
 Difficulty = Literal["directe", "outils"]
 # Ce que `repondre` lit avant d'appeler le modèle (`ia/precharge.py`) ; une liste fermée.
 NeededData = Literal["journee", "semaine", "frigo", "courses", "budget", "recettes", "foyer"]
 Issue = Literal["repondu", "panne"]
 Decision = Literal["valider", "abandonner"]
-# Ce qui écarte le premier maillon fermé de la réponse (`public.ia_limite()`, 0323) ; le contrat la reprend.
-LimitCause = Literal["day", "month", "global", "balance", "removed", "off", "outage"]
 # La fenêtre des derniers messages, celle que `GET /threads/{id}` relit ; les plus anciens passent dans
 # `earlier`, que le modèle lit encore jusqu'à ce que la tâche `resumer` les replie (`parent.py`).
 MAX_MESSAGES: Final = 12
+
+
+@dataclass(frozen=True, slots=True)
+class HouseholdContext:
+    """La lecture du foyer d'un tour. `carries_health_data` : elle porte une allergie, et chaque appel du tour
+    qui la lit passe en classe D5."""
+
+    content: str
+    carries_health_data: bool
 
 
 class BlockRef(TypedDict):
@@ -48,6 +57,11 @@ class ThreadMessage(TypedDict):
 
 # Ce que la personne voit du service (`trace.Mode`) : complet, réduit, ou au repos faute de maillon.
 AnswerMode = Literal["normal", "reduced", "rest"]
+ANSWER_MODES: Final[Mapping[Mode, AnswerMode]] = {
+    Mode.NORMAL: "normal",
+    Mode.REDUCED: "reduced",
+    Mode.REST: "rest",
+}
 
 
 class Answer(TypedDict):
@@ -78,6 +92,19 @@ def latest_issue(_current: Issue | None, new: Issue | None) -> Issue | None:
     return new
 
 
+class ChargesProgress(TypedDict):
+    """Ce que le brouillon du Budget ne sait pas d'une déclaration de charges (`declarer_charges.py`) :
+    `theme`, le dernier thème demandé ; `nothing`, ceux où la personne n'a rien ; `said`, les lignes du
+    dernier bloc (`DeclaredCharge` en JSON), redites tant qu'elles ne sont pas posées ; `reminded`, les
+    oublis fréquents rappelés."""
+
+    theme: int | None
+    nothing: list[int]
+    said: list[dict[str, Any]]
+    block: str | None
+    reminded: bool
+
+
 class ThreadState(TypedDict, total=False):
     # Les copies de contrôle : l'identité d'exécution vient de la session, par `TurnContext`.
     thread_id: str
@@ -91,7 +118,7 @@ class ThreadState(TypedDict, total=False):
     # Le message d'un tour mort en route, relu par `fil.open_turn` : il entre une fois, avant `demand`.
     resumed: str | None
     # La lecture du foyer de ce tour, jamais écrite dans un point de contrôle.
-    household_context: Annotated[str, UntrackedValue(str)]
+    household_context: Annotated[HouseholdContext, UntrackedValue(HouseholdContext)]
     route: Route | None
     difficulty: Difficulty | None
     data_needed: list[NeededData]
@@ -101,6 +128,10 @@ class ThreadState(TypedDict, total=False):
     decision: Decision | None
     # Ce que la validation a écrit (`ia_bloc.resultat`), relu pour conclure.
     effect: dict[str, Any] | None
+    # Le dernier bloc que la personne a abandonné : ses lignes ne reviennent pas.
+    abandoned_block: str | None
+    # Une déclaration de charges en cours, nulle sinon : les réponses courtes y vont (`parent.rule_route`).
+    charges: ChargesProgress | None
     issue: Annotated[Issue | None, latest_issue]
 
 
