@@ -37,6 +37,16 @@ class AllergenContent:
     unverifiable: frozenset[Allergen]
 
 
+def as_named(content: AllergenContent | None) -> AllergenContent | None:
+    """Ce que pèse un aliment qu'un titre ou une étape nomme sans ligne. Un aliment simple, ou inconnu, pèse
+    comme une ligne. Un aliment composé (un plat, une sauce : tout ce qu'il ne contient pas sûrement y est
+    invérifiable) y nomme d'ordinaire le plat qu'on fait, dont les lignes disent la composition : seul ce
+    qu'il contient sûrement compte, sinon « Démoulez le gâteau » refuserait toute recette à un allergique."""
+    if content is None or content.contains | content.unverifiable != frozenset(Allergen):
+        return content
+    return AllergenContent(content.contains, frozenset())
+
+
 @dataclass(frozen=True)
 class Ingredient:
     """`allergens` vaut `None` quand rien n'est connu : ligne sans aliment, ou aliment sans ligne."""

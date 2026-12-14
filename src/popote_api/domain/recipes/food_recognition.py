@@ -8,7 +8,7 @@ l'original, aliment pour aliment (`tests/fixtures/generees/reconnaissance.json`)
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Final
@@ -139,7 +139,33 @@ SYNONYMS: Final[Mapping[str, str]] = {
     "lait": "lait entier uht",
     "sauce tomate": "tomate coulis appertise puree",
     "eau de fleur d oranger": "eau de fleur d oranger",
+    # Une boisson végétale, un sans gluten ou une « noix de » qui n'en est pas une : lus comme le lait, les
+    # pâtes ou la noix qu'ils remplacent, ils portaient l'allergène qu'ils évitent, ou cachaient le leur.
+    "lait d avoine": "boisson a base d avoine nature preemballee",
+    "lait d amande": "boisson a l amande nature non sucree non enrichie preemballee",
+    "lait de soja": "boisson au soja nature non enrichie preemballee",
+    "lait de riz": "boisson au riz nature preemballee",
+    "beurre de cacahuete": "beurre de cacahuete pate d arachide",
+    "pates sans gluten": "pates seches sans gluten crues",
+    "noix de beurre": "beurre 82 mg doux",
+    "noix de saint jacques": "coquille saint jacques noix crue",
+    "saint jacques": "coquille saint jacques noix crue",
 }
+
+# Le texte libre (un titre, une étape) ne se lit pas comme une ligne : un aliment n'y est reconnu que nommé en
+# entier, par la tête d'un nom du référentiel ou un synonyme, jamais par ressemblance (« demi-heure » donnait
+# un lait demi-écrémé). La négation porte jusqu'au prochain signe : « sans lait ni beurre ».
+_CLAUSE_END: Final = re.compile(r"[,.;:!?()\n]")
+_NEGATIONS: Final = frozenset({"sans", "ni"})
+_ALTERNATIVE: Final = re.compile(r"\bou\b")
+# Seuls, ces mots nomment dans une étape la préparation en cours, un ustensile ou un geste : « la pâte » est
+# celle qu'on a faite, « le moule » va au four, « saler » est un verbe, « à cœur » une cuisson, « son jus »
+# celui du plat, « battre en omelette » un geste. Au pluriel ou dans un nom plus long (« les moules », « pâte
+# brisée »), ils restent des aliments.
+_NOT_A_FOOD_ALONE: Final = frozenset({"pate", "moule", "saler", "coeur", "son", "omelette"})
+# Des noms en plusieurs mots que ni la tête d'un nom ni un synonyme n'écrivent : lu mot à mot, le sucre glace
+# était un sucre et une glace, qui contient du lait.
+_WHOLE_NAMES: Final = frozenset({"sucre glace"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,15 +226,28 @@ class FoodIndex:
 
     def __init__(self, foods: Iterable[IndexedFood]) -> None:
         by_word: dict[str, list[_Entry]] = {}
-        for entry in map(_entry, foods):
+        phrases = {_tokens(written) for written in (*SYNONYMS, *_WHOLE_NAMES)}
+        for food in foods:
+            entry = _entry(food)
             for word in entry.head_set:
                 by_word.setdefault(word, []).append(entry)
+            head = re.split("[,(]", food.name, maxsplit=1)[0]
+            phrases.update(_tokens(alternative) for alternative in _ALTERNATIVE.split(_fold(head)))
         self._by_word: Mapping[str, tuple[_Entry, ...]] = {
             word: tuple(found) for word, found in by_word.items()
         }
+        self._phrases = frozenset(phrases - {()})
+        self._longest_phrase = max(map(len, self._phrases), default=0)
 
     def sharing_a_word(self, words: Iterable[str]) -> set[_Entry]:
         return {entry for word in words for entry in self._by_word.get(word, ())}
+
+    def phrase_at(self, tokens: Sequence[str], start: int) -> int:
+        """La longueur du plus long nom d'aliment qui commence là, zéro s'il n'y en a pas."""
+        for size in range(min(self._longest_phrase, len(tokens) - start), 0, -1):
+            if tuple(tokens[start : start + size]) in self._phrases:
+                return size
+        return 0
 
 
 def _fold(text: str) -> str:
@@ -244,6 +283,48 @@ def recognize(written: str, index: FoodIndex) -> Recognition | None:
     return Recognition(
         tuple(Candidate(food.id, food.name, _confidence(score)) for score, food in scored[:MAX_CANDIDATES])
     )
+
+
+def named_in_text(text: str, index: FoodIndex, covered: Iterable[str] = ()) -> tuple[Candidate, ...]:
+    """Les aliments qu'un titre ou une étape nomme, chacun une fois, dans l'ordre du texte ; ceux qui suivent
+    « sans » ou « ni » n'y sont pas, ni ceux dont un nom de `covered` (les lignes de la recette) porte tous
+    les mots : « le lait » d'une étape y reprend le lait d'avoine d'une ligne, que la ligne juge déjà."""
+    lines = [frozenset(_tokens(name)) for name in covered]
+    named: dict[UUID, Candidate] = {}
+    for clause in _CLAUSE_END.split(text):
+        words = _fold(clause).split(" ")
+        tokens = [_stem(word) for word in words]
+        start = 0
+        while start < len(tokens):
+            if words[start] in _NEGATIONS:
+                start = _after_negation(words, tokens, start + 1, index)
+                continue
+            size = index.phrase_at(tokens, start)
+            if not size:
+                start += 1
+                continue
+            phrase = tokens[start : start + size]
+            found = (
+                None
+                if (size == 1 and words[start] in _NOT_A_FOOD_ALONE)
+                or any(line.issuperset(phrase) for line in lines)
+                else recognize(" ".join(words[start : start + size]), index)
+            )
+            if found is not None:
+                named.setdefault(found.food_id, found.candidates[0])
+            start += size
+    return tuple(named.values())
+
+
+def _after_negation(words: Sequence[str], tokens: Sequence[str], start: int, index: FoodIndex) -> int:
+    """Où reprendre après ce que la négation écarte : ses déterminants, puis un nom d'aliment ou un mot."""
+    while start < len(words) and (words[start] in _STOP_WORDS or len(words[start]) == 1):
+        start += 1
+    return start + max(1, index.phrase_at(tokens, start))
+
+
+def _tokens(text: str) -> tuple[str, ...]:
+    return tuple(_stem(word) for word in _fold(text).split(" ") if word)
 
 
 def _score(query: _Query, entry: _Entry) -> float:

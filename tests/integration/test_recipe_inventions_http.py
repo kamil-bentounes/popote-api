@@ -7,7 +7,7 @@ Recettes et aliments inventés.
 
 import secrets
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -304,6 +304,55 @@ async def test_a_food_whose_allergens_are_unknown_is_refused_when_allergies_are_
 
     assert response.status_code == 409, response.text
     assert (response.json()["why"], response.json()["food"]["id"]) == ("allergen", str(kitchen.ham))
+
+
+def _with_steps(*steps: str) -> Written:
+    return replace(WITHOUT_GRUYERE, steps=steps)
+
+
+async def test_an_allergen_that_only_a_step_names_is_retried_then_refused_with_its_name(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    await _allergic_to_milk(invention, fabrique, kitchen)
+    milk = foods.add("Lait de chamelle du test", "laits", 60)
+    fabrique.admin.execute(
+        "insert into public.food_allergen (food_id, contains, unverifiable) values"
+        " (%s, '{}', '{}'), (%s, '{milk}', '{}')",
+        (kitchen.ham, milk),
+    )
+    poured = _with_steps(
+        "Faire revenir la courgette dans 20 cl de lait de chamelle du test 10 minutes.", STEPS[1]
+    )
+    invention.inventor.outcomes = [poured, poured]
+
+    response = await _post(invention, kitchen.member, _body(uuid4(), "free"))
+
+    assert response.status_code == 409, response.text
+    assert (response.json()["why"], response.json()["food"]) == (
+        "allergen",
+        {"id": str(milk), "name": "Lait de chamelle du test"},
+    )
+    assert invention.inventor.briefs[1].correction == Correction(Why.ALLERGEN, "Lait de chamelle du test")
+
+
+async def test_a_step_that_names_a_food_to_leave_out_is_not_refused(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    await _allergic_to_milk(invention, fabrique, kitchen)
+    fabrique.admin.execute(
+        "insert into public.food_allergen (food_id, contains, unverifiable) values (%s, '{}', '{}')",
+        (kitchen.ham,),
+    )
+    invention.inventor.outcomes = [
+        _with_steps("Faire revenir la courgette sans lait ni beurre 10 minutes.", STEPS[1])
+    ]
+
+    response = await _post(invention, kitchen.member, _body(uuid4(), "free"))
+
+    assert response.status_code == 201, response.text
+    assert len(invention.inventor.briefs) == 1
 
 
 async def test_a_recipe_the_server_cannot_read_entirely_is_retried_as_incomplete(

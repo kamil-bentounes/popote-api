@@ -302,7 +302,11 @@ relit aussitôt, sans attendre la fin du bail. Le texte source n'est pas gardé.
 avec le nom des aliments de la cuisine ; le serveur la lit comme une recette
 collée, puis la juge (`domain/recipes/invention.py`) : tout lu, aucun allergène
 du foyer, pas plus de courses que le périmètre n'en permet, des parts
-vraisemblables. Ce qui ne tient pas est redemandé une fois avec sa raison et
+vraisemblables. Les allergènes se cherchent dans les lignes, mais aussi dans les
+aliments que le titre ou une étape nomme sans les reprendre d'une ligne
+(`named_in_text`, par la même table que les lignes, mais sur des noms entiers :
+« sans lait » ou « lait de coco » ne sont pas du lait) ; un plat composé ainsi
+nommé (« Démoulez le gâteau ») ne compte que par ce qu'il contient sûrement. Ce qui ne tient pas est redemandé une fois avec sa raison et
 l'aliment en cause, puis refusé (`409 invention_non_tenue`). Les allergies ne
 partent jamais au modèle : seul l'aliment écarté est nommé. « Autre idée » est
 une nouvelle invention, avec les titres déjà proposés (`exclude_titles`, dix au

@@ -1510,7 +1510,11 @@ sous un seul plafond.
   bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment, quantite?}]}`.
   Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
   (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
-  hésitations, nombres et unités écrits en chiffres ou en lettres). `ticket` (tâche `lire_ticket`, I15c) :
+  hésitations, nombres et unités écrits en chiffres ou en lettres). `dictee.v1` (180 cas, I15d) est rendu
+  par `evals/ia/fabrique/synthese.py` : 60 phrases de cuisine (quantités, jours, plats, fautes à l'oral,
+  hésitations), chacune dite par trois des quatre voix de synthèse (une tranche par voix : deux Piper,
+  gratuites, deux Gemini, payantes et à faire par le propriétaire), à 20, 10 et 5 dB au-dessus d'un bruit
+  de hotte, d'eau ou de couverts (`bruit.py`) ; commandes et prix : `exploitation.md`. `ticket` (tâche `lire_ticket`, I15c) :
   la photo préparée comme en ligne, et la lecture jugée après le nettoyage de `Receipt`, telle que la route la
   rendrait ; attendu `{magasin, lignes: [{libelle, quantite, unite, prix_centimes}], total_centimes,
   numeros_semes, consigne?: {interdit}}`. Tallies `lignes` (libellé retrouvé aux casse, accents et ponctuation
