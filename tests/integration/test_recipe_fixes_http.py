@@ -16,6 +16,7 @@ import pytest
 from _client import application_de_test, client_de
 from _fabrique import Fabrique
 from fastapi import FastAPI
+from psycopg.types.json import Jsonb
 from test_recipe_inventions_http import WRITE, Foods, Member, _kitchen, _member, foods
 
 from popote_api.domain.recipes.reading import Failure, Written
@@ -294,6 +295,31 @@ async def test_a_draft_with_nothing_written_yet_has_nothing_to_fix(
     assert response.status_code == 409, response.text
     assert response.json()["code"] == "brouillon_vide"
     assert fixing.fixer.asked == []
+
+
+async def test_a_text_with_several_recipes_is_fixed_only_once_they_are_chosen(
+    fixing: Fixing, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, read = await _read(fixing, kitchen.member)
+    zucchini, ham, salt = (line["id"] for line in read["ingredients"])
+    fried, cooked, baked = (step["id"] for step in read["steps"])
+    parts = [
+        {"title": "La courgette", "ingredient_ids": [zucchini], "step_ids": [fried]},
+        {"title": "Le gratin", "ingredient_ids": [ham, salt], "step_ids": [cooked, baked]},
+    ]
+    fabrique.admin.execute(
+        "update public.recipe_draft set content = content || jsonb_build_object('parts', %s::jsonb)"
+        " where id = %s",
+        (Jsonb(parts), draft),
+    )
+
+    response = await _adjust(fixing, kitchen.member, draft, read["version"])
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "plusieurs_recettes"
+    assert fixing.fixer.asked == []
+    assert _used(fabrique, kitchen.member) == {"read": 1}
 
 
 async def test_a_kept_recipe_is_not_fixed_by_its_draft(

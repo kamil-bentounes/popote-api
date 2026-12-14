@@ -1570,13 +1570,14 @@ def _ideal_pointers(source: Sequence[str], expected: _RecipeExpected) -> lire_un
         servings_segment=servings_segment,
         ingredients=ingredients,
         steps=steps,
+        parts=[],
     )
 
 
 def _servings_segment(source: Sequence[str], servings: int) -> int:
     """Le premier segment où le serveur lit ces parts écrites, en chiffres ou en lettres."""
     for number in range(1, len(source) + 1):
-        if written_by_pointers(source, Pointers(None, servings, number, (), ())).servings_written:
+        if written_by_pointers(source, Pointers(None, servings, number, (), (), ())).servings_written:
             return number
     raise ValueError(f"des parts que la source n'écrit pas : {servings}")
 

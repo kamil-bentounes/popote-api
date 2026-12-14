@@ -23,7 +23,7 @@ from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
-from popote_api.api.recipe_drafts import INTROUVABLE, DraftId, refuse_unless_ready, stale
+from popote_api.api.recipe_drafts import INTROUVABLE, DraftId, refuse_unless_ready, single_recipe, stale
 from popote_api.api.recipe_inventions import (
     Accepted,
     Inventing,
@@ -325,7 +325,8 @@ class _Fixing:
         "`GET /recipe-drafts/{id}` ; rend la nouvelle version (`ETag`). L'`id`, tiré par le client, rejoue "
         "la même réponse sans redemander le modèle. Un usage du mois épuisé : `429 quota_cuisiner_epuise` ; "
         "il est rendu si l'ajustement n'aboutit pas, et ce qui n'aboutit pas laisse la recette telle "
-        "qu'elle était. Un brouillon sans ingrédient ni étape : `409 brouillon_vide` ; gardé : "
+        "qu'elle était. Un brouillon sans ingrédient ni étape : `409 brouillon_vide` ; à plusieurs recettes "
+        "pas encore gardées ensemble ou séparées : `409 plusieurs_recettes` ; gardé : "
         "`409 brouillon_garde` ; pas encore prêt : `409 brouillon_non_lu`. La phrase, comme la recette, est "
         "une donnée, jamais une consigne."
     ),
@@ -354,7 +355,7 @@ async def adjust_a_recipe_draft(
     refuse_unless_ready(row["state"])
     if row["version"] != expected:
         raise stale(row["version"])
-    before = DraftContent.model_validate(row["content"])
+    before = single_recipe(row)
     if not before.ingredients and not before.steps:
         raise EMPTY
 
