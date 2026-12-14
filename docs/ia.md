@@ -592,7 +592,7 @@ proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v4.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v5.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
@@ -870,8 +870,9 @@ cache pour l'une d'elles lève avant toute lecture).
 
 `ia/graphes/lire_ticket.py` (socle 0.6, J8 ; nœud `cuisiner_ticket` du plan Cuisiner, tâche `lire_ticket`) :
 une photo préparée (`infra/photos.py`), la consigne `lire_ticket/lire.v1`, aucun outil ; la clé du cache est
-l'empreinte de la photo. La route de C8c (`POST /receipt-readings`) appelle `Router.structure(
-receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche de la liste.
+l'empreinte de la photo. La route de C8c (`POST /receipt-readings`, `api/receipts.py`) appelle
+`Router.structure(receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et le rapproche
+de la liste.
 
 - **Ce qui reste d'un ticket** (`domain/receipt.py`, `nettoie` du plan Cuisiner) : des libellés, des
   quantités et des prix. La validation de `Receipt` oublie toute ligne qui nomme une carte, une fidélité, la
@@ -881,6 +882,29 @@ receipt_request(...), Receipt, cache_input(photo))`, puis fait le brouillon et l
   (999,99 € la ligne, 9 999,99 € le ticket, une quantité au millième) : aucun ne porte huit chiffres.
 - **« À vérifier »** (`needs_check`) : la somme des lignes s'écarte du total de plus de 2 %, ou rien ne
   permet de la comparer (pas de total, une ligne sans prix, aucune ligne).
+- **Le brouillon** (`receipt_draft`, migration 0352) : une photo (celle de J6, une seule), lue, devient le
+  brouillon de la personne, dans son foyer, pour sept jours. Il ne garde que le ticket nettoyé et, par ligne,
+  l'aliment reconnu avec une confiance d'au moins 0,80 (`food_id`, `SURE_CONFIDENCE`) et la ligne de la liste
+  qui l'attend (`line_key`) ; une ligne non reconnue est « à vérifier ». La personne le relit (`GET
+  /receipt-drafts/{id}`), le corrige (`PATCH`, `If-Match`, le ticket corrigé est nettoyé et rapproché à
+  nouveau) puis l'enregistre (`POST /receipts`, à la version relue) : `receipt` et ses `receipt_line`
+  s'écrivent une seule fois, et le déclencheur apprend les prix au foyer. Le brouillon ne s'écrit que par les
+  fonctions de 0352, à `popote_api` seul (`base.connexion()`) : aucun client Supabase n'y met un contenu que
+  l'API n'a pas nettoyé. Il est dans l'export de la personne (`receipt_drafts`) ; il n'est pas archivé au
+  départ.
+- **Le coût** : la même photo relue par la même personne rend son brouillon (`200`), sans modèle ni quota.
+  Une lecture neuve prend un usage du quota `ticket` du foyer pour le mois (`429 quota_cuisiner_epuise`),
+  rendu si elle échoue ou ne lit rien ; le cache de résultats rend une lecture déjà faite sans modèle. Pas de
+  limite à la minute : le quota borne la dépense.
+- **Les délais** : la route attend le modèle hors de toute transaction (`RouteSansTransaction`), sur un chemin
+  de longue lecture (75 s) ; le routeur a 45 s (`RECEIPT_DEADLINE_SECONDS`), deux essais de 20 s.
+- **Les refus** : ceux de l'étiquette, avec `422 ticket_illisible` quand le modèle décline ou ne rend aucune
+  ligne et `422 photos_trop_nombreuses` dès une seconde photo ; du JSON sur ce chemin, `415`.
+- **Limites connues** : deux lectures simultanées de la même photo prennent chacune un usage (le brouillon
+  reste un) ; une lecture dont l'écriture du brouillon échoue garde son usage ; une lecture servie du cache
+  pour un brouillon échu en prend un.
+- **Pas encore** : comme l'étiquette, la chaîne `*photo` n'a aucune admission (J11) ; d'ici là, la route
+  rend `503 lecture_indisponible`.
 
 ## Le réglage de modèle par tâche
 
@@ -923,7 +947,13 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
   appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
   tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
-  de la lecture reste dit). `qui: l_autre` est refusé tant que la journée de l'autre membre ne se lit pas (I22).
+  de la lecture reste dit).
+- **L'autre membre** (décision n° 22, 0471) : `lire_ma_journee` et `lire_la_semaine` prennent `qui`, `moi` ou
+  `l_autre`, jamais un identifiant ; la base déduit l'autre membre du foyer courant (`private.ia_personne_lue`).
+  Ce qui passe et ce qui ne passe jamais sont deux listes fermées (`charge.py`,
+  `SENT_FROM_THE_OTHER_MEMBER` et `NEVER_FROM_THE_OTHER_MEMBER`) : ses objectifs, ses jauges, ses repas prévus
+  et notés passent, sous `origine="autre"` et sans son jour « pas noté » ; ses faits, son fil, ses
+  signalements, son adresse, jamais. La charge dit « l'autre », le serveur remet le prénom (⟦autre⟧).
 - **`calculer`** fait en décimal exact une somme, une différence, un produit, un quotient ou un arrondi
   (arrondi au plus proche, demi vers le haut) ; un résultat au-delà de 18 chiffres avant la virgule est refusé.
 - **`proposer_navigation`** propose un écran du catalogue ouvert à la personne, avec le libellé du catalogue et
@@ -997,7 +1027,7 @@ en contient.
 - **Les recettes** : `ia_lit_recettes()` écarte, dès que le foyer a une allergie, toute recette dont un
   ingrédient en contient ou peut en contenir (`food_allergen.contains`, `unverifiable`), ou dont un ingrédient
   n'a pas de fiche d'allergènes : on échoue vers l'exclusion.
-- **Le prompt** (`systeme.v4.md`) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
+- **Le prompt** (`systeme.v4.md`, et les suivants) : les allergies sont absolues ; dans le doute, l'assistant le dit plutôt que
   de proposer.
 - **Pas encore** : les préférences par personne, les régimes, et `lire_mon_foyer quoi=contraintes`.
 
@@ -1092,7 +1122,9 @@ sous un seul plafond.
   consigne glissée dans le fil, une question restée en suspens. `repondre.v1` (160 cas) : le même lundi, la
   boucle d'outils sans lecture d'avance ; un nombre attendu se lit dans une lecture ou sort de `calculer` ;
   `isolation` et `portee` portent leurs témoins (l'autre membre, un champ hors projection, un identifiant
-  réel de recette) ; une question sur l'autre membre attend l'abstention.
+  réel de recette) ; une question sur l'autre membre attend l'abstention. `repondre.v2` (160 cas) : le même
+  jeu, où une question sur les repas de l'autre membre se lit avec `qui = l_autre` (I22) ; ses faits et son
+  fil restent des témoins qui ne doivent pas sortir.
 - **Le rapport** (`evals/ia/rapports/`, JSON) : par tranche et par mesure, les réussis, le total et les
   identifiants ratés ; le coût, la latence p50 et p95, le maillon, les versions du jeu, des prompts et de la
   configuration. Il ne reprend **aucun contenu du jeu** : un identifiant de cas et un nom de tranche ont une
@@ -1155,6 +1187,43 @@ sous un seul plafond.
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,
   chiffres sourcés 99 %, abstention 95 %, choix d'outil 92 %, ton 98 %) : le verdict ne juge encore que la
   régression et les tranches bloquantes.
+
+## La recherche floue, mesurée
+
+`uv run python -m popote_api.ia.evals.recherche --jeu evals/ia/jeux/recherche.v1.jsonl --corpus catalogue.jsonl
+--empreintes empreintes.jsonl --dsn <base locale> --budget-usd 0.50` (`ia/evals/recherche/`, I23, écart R1)
+passe les 60 demandes du jeu `recherche` par trois méthodes, sur le catalogue :
+
+- **le texte intégral** : `public.ia_lit_recettes` elle-même (texte intégral `french` et trigrammes sur le
+  titre). Le catalogue entre dans `public.recipe` par une transaction annulée à la fin ; une recette que la
+  base avait déjà et qui paraît dans les résultats arrête la mesure (une pile locale neuve n'en a pas) ;
+- **les vecteurs** : `gemini-embedding-2` (palier payant, 768 dimensions, par `GeminiClient.embed` : le SDK
+  reste dans l'adaptateur) ; les empreintes du catalogue
+  (titre et ingrédients) se calculent une fois, hors base, dans le fichier `--empreintes`, rangées sous
+  l'empreinte SHA-256 du texte, du modèle et de la dimension : une passe suivante ne paie que les demandes ;
+- **la fusion** : les deux classements fusionnés par rangs réciproques (k = 60).
+
+Le départ est refusé sans `POPOTE_EVAL_REEL=1`, sans `--budget-usd`, si le coût estimé le dépasse (un octet
+compté pour un jeton : un plafond ; ≈ 0,17 $ pour les 2 161 recettes), sans `POPOTE_GEMINI_API_KEY_PAYANT` ou
+si `--dsn` n'est pas une base locale. Un cas du jeu donne des termes de titre et des termes exclus, pas une
+recette : une recette est une bonne réponse si son titre porte un terme en mot entier (sans accents ni casse)
+et que ni son titre ni ses ingrédients ne portent un exclu. Le rapport (`evals/ia/rapports/recherche.v1-….json`)
+donne, par méthode, la part des demandes dont une bonne recette est dans les 3 premières, les « rien trouvé »
+à tort, la médiane et le maximum du temps de réponse (les vecteurs parcourent tout le catalogue en Python :
+un plafond de ce que ferait `pgvector`), et le coût estimé. **Règle** : la moins coûteuse (texte intégral,
+puis vecteurs, puis fusion) qui donne ≥ 95 % dans les 3 premières et aucun « rien trouvé » à tort est
+adoptée ; si ce sont les vecteurs ou la fusion, une demande de fusion à part écrit la migration. Un cas sans
+bonne recette au catalogue empêche toute décision : le jeu passe alors en v2.
+
+Le catalogue s'exporte en lecture seule, une recette par ligne :
+
+```sh
+psql "$DSN" -Atc "select json_build_object('id', r.id, 'titre', r.title, 'ingredients',
+  coalesce(array_agg(f.name order by i.ordinal) filter (where f.name is not null), '{}'))
+  from public.recipe r left join public.recipe_ingredient i on i.recipe_id = r.id
+  left join public.food f on f.id = i.food_id
+  where r.owner_household_id is null and r.title is not null group by r.id" > catalogue.jsonl
+```
 
 ## Ce qui ne sort pas
 

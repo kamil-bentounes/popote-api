@@ -39,6 +39,8 @@ ETAT_SESSION_VALIDEE: Final = "session_validee"
 DEFI_D_AUTHENTIFICATION: Final = 'Cookie realm="popote"'
 # Le même texte pour tous les refus : la réponse n'apprend rien sur les jetons.
 PAS_DE_SESSION: Final = "Connecte-toi pour continuer."
+# Sauf une session fermée (`session_fermee`) : seul qui a tenu son jeton vrai l'apprend (migration 0524).
+SESSION_FERMEE: Final = "Cet appareil a été déconnecté. Connecte-toi pour continuer."
 # `403`, jamais `401` : la session est valide, c'est le geste qui exige une preuve récente (le front ne se
 # déconnecte que sur `401`). Codes stables : `preuve_incorrecte` et `reauthentification_requise`.
 PREUVE_INCORRECTE: Final = "Ce code ou cette clé n'est pas valable. Recommence, ou demande un nouveau code."
@@ -75,9 +77,15 @@ STATUTS: dict[int, tuple[str, str]] = {
 }
 # En-têtes que `reponse()` pose elle-même : l'appelant ne peut pas les remplacer.
 EN_TETES_RESERVES = {"cache-control", "content-type", "content-length", "x-request-id"}
+
+
+def _too_many_photos(max_photos: int) -> str:
+    return "Envoie une seule photo." if max_photos == 1 else f"Envoie {max_photos} photos au plus."
+
+
 PHOTO_REFUSALS: dict[Refusal, tuple[int, str, str]] = {
     Refusal.MALFORMED: (400, "requete_mal_formee", "Le formulaire des photos est mal formé ou incomplet."),
-    Refusal.TOO_MANY: (422, "photos_trop_nombreuses", f"Envoie {MAX_PHOTOS} photos au plus."),
+    Refusal.TOO_MANY: (422, "photos_trop_nombreuses", _too_many_photos(MAX_PHOTOS)),
     Refusal.TOO_LARGE: (413, "corps_trop_gros", f"Une photo dépasse {PHOTO_MAX_BYTES // (1024 * 1024)} Mio."),
     Refusal.NO_PHOTO: (422, "donnees_invalides", "Ajoute au moins une photo."),
     Refusal.INVALID_FIELD: (
@@ -391,7 +399,10 @@ def installe(app: FastAPI) -> None:
 
     @app.exception_handler(PhotoRefused)
     async def _photo_refusee(request: Request, exc: PhotoRefused) -> JSONResponse:
-        return reponse(request, *PHOTO_REFUSALS[exc.reason])
+        status, code, detail = PHOTO_REFUSALS[exc.reason]
+        if exc.reason is Refusal.TOO_MANY:
+            detail = _too_many_photos(exc.max_photos)
+        return reponse(request, status, code, detail)
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:

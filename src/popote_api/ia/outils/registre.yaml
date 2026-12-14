@@ -18,16 +18,17 @@
 tools:
   lire_ma_journee:
     description: >-
-      Lit une journée de la personne qui parle : ses repas, ses extras, ses totaux d'énergie (kcal) et de
-      protéines (g), et ses objectifs. Aujourd'hui sans jour donné.
+      Lit une journée de la personne qui parle, ou de l'autre membre du foyer avec qui = l_autre : ses repas,
+      ses extras, ses totaux d'énergie (kcal) et de protéines (g), et ses objectifs. Aujourd'hui sans jour
+      donné.
     level: L
     graphs: [repondre]
     rows: 10
     tokens: 1500
   lire_la_semaine:
     description: >-
-      Lit sept jours à partir d'un jour : les repas de la personne qui parle, et les plats prévus du foyer
-      avec le nombre de personnes qui les mangent.
+      Lit sept jours à partir d'un jour : les repas de la personne qui parle (ou de l'autre membre du foyer
+      avec qui = l_autre), et les plats prévus du foyer avec le nombre de personnes qui les mangent.
     level: L
     graphs: [repondre]
     rows: 5

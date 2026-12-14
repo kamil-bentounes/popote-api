@@ -1,9 +1,9 @@
 """Les limites de connexion comptées en base (migration 0138) : l'appel Python des fonctions SQL.
 
 Les compteurs vivent en base, pas en mémoire : plusieurs processus de l'API (et un redémarrage) partagent les
-mêmes. La décision est UNE fonction atomique, `public.prend_les_creneaux_de_connexion` (0151) : l'IP d'abord,
-puis le compte entier (lu), le couple (compte, IP), le compte entier (compté) ; un créneau refusé n'use jamais
-les suivants (B6) et l'IP d'un tiers ne bloque que son couple (S7c). Les clés sont des HMAC
+mêmes. La décision est UNE fonction atomique, `public.prend_les_creneaux_de_connexion` (0151, 0523) : l'IP
+d'abord, puis le compte entier (lu), le couple (compte, IP), le compte entier (compté) ; un créneau refusé
+n'use jamais les suivants (B6) et l'IP d'un tiers ne bloque que son couple (S7c). Les clés sont des HMAC
 (`security/empreintes.py`) ; les limites viennent de `config.py`.
 
 Le curseur vient de `base.connexion()` ou de `base.service()` (contexte sans personne) : `authenticated`
