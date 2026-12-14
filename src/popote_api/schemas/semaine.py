@@ -55,7 +55,10 @@ class MealSlot(Sortie):
     person_id: UUID
     version: int = Field(ge=0, description="À rendre telle quelle à toute écriture de cette case.")
     state: Literal["nothing_planned", "planned", "away", "eaten", "eaten_other", "nothing_eaten"]
-    needs_noting: bool = Field(description="Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté.")
+    needs_noting: bool = Field(
+        description="Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté, fini après l'arrivée "
+        "de la personne au foyer."
+    )
     plan: Plan | None = Field(description="Ce qui est prévu ou a été mangé ; nul s'il n'y a rien à montrer.")
     set_by: UUID | None = Field(description="Le membre qui a rempli la case ; nul si on ne le sait pas.")
     skipped: bool = Field(description="Le repas a été passé au rattrapage (« Je ne sais plus »).")
@@ -177,7 +180,10 @@ Bubble = Annotated[
 
 
 class WeekFresh(Sortie):
-    count: int = Field(ge=0, description="Les parts bonnes créées depuis la dernière réponse au placement.")
+    count: int = Field(
+        ge=0,
+        description="Les parts bonnes, sur aucun repas, créées depuis la dernière réponse au placement.",
+    )
     cursor: str | None = Field(
         description="Opaque : à rendre tel quel en `fresh_cursor` au placement ; nul sans part neuve."
     )
