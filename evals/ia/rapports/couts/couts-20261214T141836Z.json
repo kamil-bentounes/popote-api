@@ -1,0 +1,19 @@
+{
+  "budget_microusd": 50000,
+  "cout_microusd": 1615,
+  "date": "2026-12-14T14:18:36+00:00",
+  "estimation_microusd": 10966,
+  "passes": [
+    {
+      "arret": null,
+      "cas_joues": 6,
+      "cout_microusd": 1615,
+      "estimation_microusd": 10966,
+      "jeu": "ranger",
+      "maillon": "gemini_payant/gemini-3.5-flash-lite",
+      "prive": false,
+      "rapport": "ranger.v1-gemini_payant_gemini-3.5-flash-lite-low-etage3-20261214T141836Z.json",
+      "reflexion": "low"
+    }
+  ]
+}
