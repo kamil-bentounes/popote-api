@@ -14,5 +14,6 @@ Réponds `candidates` : de un à trois remplaçants, le meilleur d'abord. Pour c
   100 g). Si les recettes ne le pèsent pas en grammes, le rapport est 1.
 
 Garde le rôle de l'aliment dans les recettes : sa texture, sa saveur, sa tenue à la cuisson. Un aliment cru se
-remplace par un aliment cru, un cuit par un cuit. Si les goûts du foyer sont écrits plus bas, respecte-les. Si
-rien ne le remplace sans changer le plat, rends une liste vide.
+remplace par un aliment cru, un cuit par un cuit, sauf le même aliment sec et cuit : le rapport dit alors le poids
+qu'il prend ou perd à la cuisson. Si les goûts du foyer sont écrits plus bas, respecte-les. Si rien ne le
+remplace sans changer le plat, rends une liste vide.
