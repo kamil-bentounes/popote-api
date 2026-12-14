@@ -8,7 +8,10 @@ import pytest
 from _budget_banque import MAINTENANT, ROLES, SESSION, Scene, compte
 from psycopg.types.json import Jsonb
 
-pytestmark = [pytest.mark.integration, pytest.mark.serie("compte des tables entières de la banque")]
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.serie("remplace la fonction d'après-lecture et crée une table : verrous exclusifs"),
+]
 
 FONCTIONS = {
     "budget_reserve_une_lecture(uuid, uuid, uuid, boolean)": {"authenticated"},
@@ -382,12 +385,17 @@ def test_ranger_ecrit_les_operations_le_solde_et_ferme_la_lecture(scene: Scene) 
     )  # fmt: skip
     assert resultat["status"] == "ok" and len(resultat["new_operation_ids"]) == 2
     assert etat(scene, lecture) == ("ok", 2, 1, 2, 2)
-    ligne = scene.un("select balance_cents, pending_debit_cents, balance_kind from public.budget_balance")
+    ligne = scene.un(
+        "select balance_cents, pending_debit_cents, balance_kind from public.budget_balance"
+        " where account_id = %s",
+        comptes[0],
+    )
     assert ligne == (123456, 500, "ITBD")
     ligne = scene.un(
         "select count(*), count(distinct scope), min(scope), bool_and(read_id = %s)"
-        " from public.budget_operation",
+        " from public.budget_operation where household_id = %s",
         lecture,
+        scene.f.a,
     )
     assert ligne == (2, 1, "household", True)
     assert scene.etat(connexion) == ("connected", 3)
@@ -415,7 +423,9 @@ def test_avant_le_suivi_c_est_de_l_historique_apres_c_est_a_dire(scene: Scene) -
     assert (len(resultat["new_operation_ids"]), resultat["new_count"]) == (2, 1)
     assert etat(scene, lecture)[3] == 1
     lignes = scene.cx.execute(
-        "select op_date::text, state, scope, owner_person_id from public.budget_operation order by op_date"
+        "select op_date::text, state, scope, owner_person_id from public.budget_operation"
+        " where household_id = %s order by op_date",
+        (scene.f.a,),
     ).fetchall()
     # L'historique d'un perso ne sert qu'à tirer des règles : il est effacé dès la lecture rangée (D29, C15a).
     assert lignes == [(debut[0], "to_tell", "personal", scene.f.sam)]
@@ -425,7 +435,9 @@ def test_sans_suivi_pose_tout_est_de_l_historique(scene: Scene) -> None:
     connexion, comptes = scene.branche(scene.f.sam)
     lecture = UUID(service(scene, connexion, "morning")["read_id"])
     resultat = range_(scene, lecture, [du_compte(comptes[0], [operation("2026-12-01")])], role="service_role")
-    assert scene.un("select state from public.budget_operation") == ("history",)
+    assert scene.un("select state from public.budget_operation where household_id = %s", scene.f.a) == (
+        "history",
+    )
     assert resultat["new_count"] == 0 and etat(scene, lecture)[3] == 0
 
 
@@ -446,7 +458,7 @@ def test_relire_ne_cree_aucun_doublon(scene: Scene) -> None:
         personne=scene.f.sam, apres=2000,
     )  # fmt: skip
     assert len(resultat["new_operation_ids"]) == 1
-    assert scene.un("select count(*) from public.budget_operation") == (3,)
+    assert scene.un("select count(*) from public.budget_operation where household_id = %s", scene.f.a) == (3,)
     assert etat(scene, seconde)[3] == 1
 
 
@@ -466,7 +478,9 @@ def test_le_solde_se_remplace_et_n_existe_que_pour_le_joint(scene: Scene) -> Non
             personne=scene.f.sam,
             apres=apres + 5,
         )
-    assert scene.un("select count(*), min(balance_cents) from public.budget_balance") == (1, -4200)
+    assert scene.un(
+        "select count(*), min(balance_cents) from public.budget_balance where account_id = %s", comptes[0]
+    ) == (1, -4200)
     perso, ids = scene.branche(scene.f.lea, usage="personal", comptes=[compte(3)])
     lecture = UUID(reserve(scene, scene.f.lea, perso)["read_id"])
     refus = range_(scene, lecture, [du_compte(ids[0], [], balance=solde())], personne=scene.f.lea)
@@ -501,7 +515,7 @@ def test_un_rangement_mal_forme_n_ecrit_rien(scene: Scene, comptes: Any) -> None
     )
     assert resultat == {"status": "parametre_invalide"}
     assert etat(scene, lecture)[0] == "failed" and scene.un(
-        "select count(*) from public.budget_operation"
+        "select count(*) from public.budget_operation where household_id = %s", scene.f.a
     ) == (0,)
 
 
@@ -574,7 +588,8 @@ def test_un_echec_du_classement_ne_perd_pas_la_lecture(scene: Scene) -> None:
     scene.cx.execute(CREE_LE_CLASSEMENT + " begin raise exception 'classement en panne'; end $$")
     lecture = UUID(reserve(scene, scene.f.sam, connexion)["read_id"])
     resultat = range_(scene, lecture, [du_compte(ids[0], [operation("2026-12-01")])], personne=scene.f.sam)
-    assert resultat["status"] == "ok" and scene.un("select count(*) from public.budget_operation") == (1,)
+    assert resultat["status"] == "ok"
+    assert scene.un("select count(*) from public.budget_operation where household_id = %s", scene.f.a) == (1,)
 
 
 # ── Ce que la revue a trouvé ──────────────────────────────────────────────────────────────────────────
@@ -677,8 +692,8 @@ def test_un_solde_mal_forme_ferme_la_lecture_en_echec_sans_rien_ecrire(
     )  # fmt: skip
     assert resultat == {"status": "parametre_invalide"}
     assert etat(scene, lecture)[:2] == ("failed", 2)
-    assert scene.un("select count(*) from public.budget_operation") == (0,)
-    assert scene.un("select count(*) from public.budget_balance") == (0,)
+    assert scene.un("select count(*) from public.budget_operation where household_id = %s", scene.f.a) == (0,)
+    assert scene.un("select count(*) from public.budget_balance where account_id = any(%s)", comptes) == (0,)
 
 
 def test_un_nombre_d_en_attente_mal_forme_est_refuse(scene: Scene) -> None:

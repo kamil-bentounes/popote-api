@@ -37,9 +37,10 @@ from fastapi import APIRouter, Path, Request, Response
 from psycopg.types.json import Jsonb
 
 from popote_api.api.assistant import not_served
+from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.api.shopping_list import read_shopping_list, shopping_list_in
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
-from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
+from popote_api.domain.recipes.food_recognition import FoodIndex, recognize
 from popote_api.domain.tastes import Tastes
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.ia.graphes.remplacer_un_aliment import Question, Suggestion
@@ -93,7 +94,6 @@ NOT_FOUND: Final[LiteralString] = "select public.cuisiner_pas_trouve(%s, %s, %s)
 SUBSTITUTE: Final[LiteralString] = "select public.cuisiner_remplace(%s, %s, %s) as result"
 QUESTION: Final[LiteralString] = "select public.cuisiner_question_de_remplacement(%s, %s) as result"
 RETAIN: Final[LiteralString] = "select public.cuisiner_retient_un_remplacant(%s, %s, %s, %s) as result"
-FOODS: Final[LiteralString] = "select id, name, state from public.food"
 # Sous la sécurité des lignes : la personne ne voit que les profils de son foyer.
 HOUSEHOLD: Final[LiteralString] = (
     "select p.household_id, array(select o.display_name from public.user_profile o"
@@ -523,10 +523,7 @@ async def propose_shopping_line_replacement(
         if asked is None:
             return _replacement(shown)
         household_id, member_names = await _household(curseur)
-        await curseur.execute(FOODS)
-        index = FoodIndex(
-            IndexedFood(row["id"], row["name"], row["state"]) for row in await curseur.fetchall()
-        )
+        index = await FOOD_INDEXES.current(curseur)
     replacer: FoodReplacer | None = request.app.state.food_replacer
     if replacer is None:
         raise UNAVAILABLE

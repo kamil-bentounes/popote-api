@@ -8,6 +8,7 @@ from hypothesis import strategies as st
 
 from popote_api.domain.recipes.nutrition import (
     Amount,
+    NothingToWeigh,
     Per100g,
     ServingValues,
     UnknownValues,
@@ -104,6 +105,15 @@ def test_a_recognized_line_without_nutrients_cannot_be_valued() -> None:
     assert values_per_serving([(exact(100), None)], servings=1) == UnknownValues(LineState.NOT_RECOGNIZED, 1)
 
 
+@pytest.mark.parametrize(
+    "lines", [[], [(Weight(LineState.SEASONING), SALT)]], ids=["no line", "seasoning alone"]
+)
+def test_nothing_to_weigh_leaves_the_values_to_compute_not_zero(
+    lines: list[tuple[Weight, Per100g | None]],
+) -> None:
+    assert values_per_serving(lines, servings=4) == NothingToWeigh()
+
+
 def test_servings_must_be_positive() -> None:
     with pytest.raises(ValueError, match="servings"):
         values_per_serving([(exact(100), ONION)], servings=0)
@@ -145,7 +155,8 @@ def test_values_are_deterministic_bounded_and_never_shown_without_every_line(
     every_line_counts = all(
         weight.state in (LineState.RECOGNIZED, LineState.SEASONING) for weight, _ in lines
     )
-    assert isinstance(values, ServingValues) is every_line_counts
+    one_line_weighed = any(weight.state is LineState.RECOGNIZED for weight, _ in lines)
+    assert isinstance(values, ServingValues) is (every_line_counts and one_line_weighed)
     if isinstance(values, ServingValues):
         for amount in (
             values.kcal,
@@ -157,5 +168,9 @@ def test_values_are_deterministic_bounded_and_never_shown_without_every_line(
         ):
             assert not amount.value.is_nan()
             assert 0 <= amount.low <= amount.value <= amount.high
-    else:
+    elif isinstance(values, UnknownValues):
+        assert not every_line_counts
         assert values.count >= 1
+    else:
+        assert every_line_counts
+        assert values == NothingToWeigh()

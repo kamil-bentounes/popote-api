@@ -299,6 +299,42 @@ async def test_servings_said_by_the_person_are_no_longer_assumed(
     assert (shown["servings"], shown["servings_origin"], shown["questions"]) == (6, "said", [])
 
 
+async def test_a_draft_without_any_ingredient_has_values_to_compute_not_zero(
+    application: httpx.AsyncClient, fabrique: Fabrique
+) -> None:
+    sam = _member(fabrique)
+    draft = uuid4()
+    await _put(application, sam, draft, {})
+
+    answered = await _answer(application, sam, draft, "servings", {"kind": "servings", "servings": 4})
+    shown = await _get(application, sam, draft)
+
+    assert answered.status_code == 200, answered.text
+    assert (shown["servings"], shown["questions"]) == (4, [])
+    assert (shown["values"], shown["values_unknown"]) == (None, None)
+
+
+@pytest.mark.parametrize("another_read", [False, True], ids=["none read", "another read"])
+async def test_a_food_to_confirm_always_offers_the_one_it_holds(
+    application: httpx.AsyncClient, fabrique: Fabrique, foods: Foods, another_read: bool
+) -> None:
+    sam = _member(fabrique)
+    beef, yoghurt = foods.add("Viande des Grisons"), foods.add("Yaourt nature")
+    line = uuid4()
+    # Comme une correction l'ouvre : l'aliment de la recette, sans les candidats d'une lecture.
+    read = [str(yoghurt)] if another_read else []
+    held = {"id": str(line), "text": "1.5 kg Viande de boeuf", "quantity": 1.5, "unit": "kg",
+            "food_id": str(beef), "confidence": 0.6, "candidates": read}  # fmt: skip
+    draft = _draft_row(fabrique, sam, {"title": "Bourguignon", "servings": 4, "ingredients": [held]})
+
+    question = (await _get(application, sam, draft))["questions"][0]
+
+    assert question["id"] == f"confirm_food:{line}"
+    assert question["choices"] == [{"id": str(beef), "name": "Viande des Grisons"}] + (
+        [{"id": str(yoghurt), "name": "Yaourt nature"}] if another_read else []
+    )
+
+
 async def test_a_stale_or_missing_version_does_not_overwrite(
     application: httpx.AsyncClient, fabrique: Fabrique
 ) -> None:

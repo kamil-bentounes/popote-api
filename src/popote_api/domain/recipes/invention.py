@@ -27,7 +27,7 @@ from popote_api.domain.allergens import (
     verify,
 )
 from popote_api.domain.recipes.durations import StepNature
-from popote_api.domain.recipes.nutrition import ServingValues, UnknownValues
+from popote_api.domain.recipes.nutrition import NothingToWeigh, ServingValues, UnknownValues
 from popote_api.domain.recipes.plausibility import GRAMS_PER_SERVING, KCAL_PER_SERVING
 from popote_api.domain.recipes.quantity import SEASONING_SUBGROUPS, Food, LineState
 
@@ -78,7 +78,7 @@ class Invention:
 
     lines: tuple[InventedLine, ...]
     steps: tuple[InventedStep, ...]
-    values: ServingValues | UnknownValues | None
+    values: ServingValues | UnknownValues | NothingToWeigh | None
     named: tuple[UUID, ...] = ()
 
 

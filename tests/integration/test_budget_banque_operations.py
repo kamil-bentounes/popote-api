@@ -7,7 +7,7 @@ import pytest
 from _budget_banque import ROLES, Scene, compte
 from psycopg import errors, sql
 
-pytestmark = [pytest.mark.integration, pytest.mark.serie("compte des tables entières de la banque")]
+pytestmark = pytest.mark.integration
 
 CLE = b"\x05" * 32
 TABLES = ("budget_bank_read", "budget_operation", "budget_balance")
@@ -338,10 +338,10 @@ def test_debrancher_le_joint_garde_les_operations_validees_sans_compte(scene: Sc
         operation(scene, scene.f.a, account_id=compte_id, state=etat)
     solde(scene, compte_id)
     assert debranche(scene, scene.f.sam, connexion)["status"] == "ok"
-    assert scene.cx.execute("select id, account_id, read_id from public.budget_operation").fetchall() == [
-        (validee, None, lu)
-    ]
-    assert nombre(scene, "select count(*) from public.budget_balance") == 0
+    assert scene.cx.execute(
+        "select id, account_id, read_id from public.budget_operation where household_id = %s", (scene.f.a,)
+    ).fetchall() == [(validee, None, lu)]
+    assert nombre(scene, "select count(*) from public.budget_balance where account_id = %s", compte_id) == 0
     assert (
         nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", connexion) == 1
     )
@@ -356,13 +356,17 @@ def test_debrancher_un_perso_efface_tout_sans_toucher_le_joint(scene: Scene) -> 
             scene, scene.f.a, account_id=compte_unique(scene, perso), scope="personal",
             owner_person_id=scene.f.lea, state=etat,
         )  # fmt: skip
-    solde(scene, compte_unique(scene, joint))
+    compte_joint = compte_unique(scene, joint)
+    solde(scene, compte_joint)
     lecture(scene, perso, account_id=compte_unique(scene, perso), new_count=42, pending_count=7)
     assert debranche(scene, scene.f.lea, perso, perso=True)["status"] == "ok"
-    assert [ligne[0] for ligne in scene.cx.execute("select id from public.budget_operation").fetchall()] == [
-        sur_joint
-    ]
-    assert nombre(scene, "select count(*) from public.budget_balance") == 1
+    restantes = scene.cx.execute(
+        "select id from public.budget_operation where household_id = %s", (scene.f.a,)
+    ).fetchall()
+    assert restantes == [(sur_joint,)]
+    assert (
+        nombre(scene, "select count(*) from public.budget_balance where account_id = %s", compte_joint) == 1
+    )
     assert nombre(scene, "select count(*) from public.budget_bank_read where connection_id = %s", perso) == 1
     ligne = scene.un(
         "select account_id, new_count, pending_count, request_count from public.budget_bank_read"
@@ -383,7 +387,12 @@ def test_le_depart_d_un_titulaire_emporte_ses_operations_perso(scene: Scene) -> 
     )
     du_foyer = operation(scene, scene.f.a)
     scene.cx.execute("delete from public.user_profile where id = %s", (scene.f.lea,))
-    restantes = {ligne[0] for ligne in scene.cx.execute("select id from public.budget_operation").fetchall()}
+    restantes = {
+        ligne[0]
+        for ligne in scene.cx.execute(
+            "select id from public.budget_operation where household_id = %s", (scene.f.a,)
+        ).fetchall()
+    }
     assert restantes == {du_foyer} and perso not in restantes
 
 
@@ -431,7 +440,11 @@ def test_debrancher_garde_les_lectures_sans_leur_curseur_pour_le_quota(scene: Sc
     connexion, _ = scene.branche(scene.f.sam)
     lecture(scene, connexion, cursor_enc=b"x" * 40, cursor_expires_at="2026-12-02T08:10:00Z", request_count=2)
     assert debranche(scene, scene.f.sam, connexion)["status"] == "ok"
-    ligne = scene.un("select request_count, cursor_enc, cursor_expires_at from public.budget_bank_read")
+    ligne = scene.un(
+        "select request_count, cursor_enc, cursor_expires_at from public.budget_bank_read"
+        " where connection_id = %s",
+        connexion,
+    )
     assert ligne == (2, None, None)
 
 
@@ -488,7 +501,9 @@ def test_renouveler_un_perso_efface_ce_que_le_compte_laisse_avait_lu(scene: Scen
         scene.f.sam, usage="personal", but="renew", remplace=ancienne, comptes=[compte(4, empreinte=suivi)]
     )
     assert scene.choisit(scene.f.sam, nouvelle, candidats, confirmation="confirm_personal")["status"] == "ok"
-    assert nombre(scene, "select count(*) from public.budget_operation") == 0
+    assert (
+        nombre(scene, "select count(*) from public.budget_operation where household_id = %s", scene.f.a) == 0
+    )
     assert scene.comptes_de(ancienne) == []
     scene.moi(scene.f.lea)
     assert scene.cx.execute("select count(*) from public.budget_operation").fetchone() == (0,)
@@ -507,5 +522,5 @@ def test_renouveler_un_joint_garde_les_validees_sans_compte_et_efface_le_reste(s
     assert scene.cx.execute("select id, account_id from public.budget_operation").fetchall() == [
         (validee, None)
     ]
-    assert nombre(scene, "select count(*) from public.budget_balance") == 0
+    assert nombre(scene, "select count(*) from public.budget_balance where account_id = %s", laisse) == 0
     assert scene.comptes_de(ancienne) == []
