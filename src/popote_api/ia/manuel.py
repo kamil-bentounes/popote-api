@@ -21,7 +21,7 @@ from typing import Final
 from popote_api.ia.outils.ecrans import Catalogue, fold
 from popote_api.ia.prix import BYTES_PER_TOKEN
 
-MANUAL_PATH: Final = Path(__file__).parent / "prompts" / "aider" / "manuel.v1.md"
+MANUAL_PATH: Final = Path(__file__).parent / "prompts" / "aider" / "manuel.v2.md"
 HELP_TOKENS: Final = 6_000
 SECTION_SEPARATOR: Final = "\n\n"
 

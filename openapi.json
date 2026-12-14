@@ -2159,7 +2159,8 @@
               "mapping": {
                 "charges": "#/components/schemas/ChargesBlock",
                 "fait": "#/components/schemas/FactBlock",
-                "recapitulatif": "#/components/schemas/RecapBlock"
+                "recapitulatif": "#/components/schemas/RecapBlock",
+                "reglage": "#/components/schemas/SettingBlock"
               },
               "propertyName": "kind"
             },
@@ -2172,6 +2173,9 @@
               },
               {
                 "$ref": "#/components/schemas/ChargesBlock"
+              },
+              {
+                "$ref": "#/components/schemas/SettingBlock"
               }
             ],
             "title": "Block"
@@ -4089,7 +4093,9 @@
                   "part_plus_disponible",
                   "aucun_plat_prevu",
                   "part_non_eligible",
-                  "repas_deja_note"
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
                 ],
                 "type": "string"
               },
@@ -4097,7 +4103,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
             "title": "Recompose Reason"
           },
           "state": {
@@ -9939,7 +9945,9 @@
                   "part_plus_disponible",
                   "aucun_plat_prevu",
                   "part_non_eligible",
-                  "repas_deja_note"
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
                 ],
                 "type": "string"
               },
@@ -9947,7 +9955,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
             "title": "Recompose Reason"
           },
           "state": {
@@ -22485,7 +22493,8 @@
                   "mapping": {
                     "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
-                    "recapitulatif": "#/components/schemas/RecapBlock"
+                    "recapitulatif": "#/components/schemas/RecapBlock",
+                    "reglage": "#/components/schemas/SettingBlock"
                   },
                   "propertyName": "kind"
                 },
@@ -22498,6 +22507,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ChargesBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SettingBlock"
                   }
                 ]
               },
@@ -22672,7 +22684,8 @@
                   "mapping": {
                     "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
-                    "recapitulatif": "#/components/schemas/RecapBlock"
+                    "recapitulatif": "#/components/schemas/RecapBlock",
+                    "reglage": "#/components/schemas/SettingBlock"
                   },
                   "propertyName": "kind"
                 },
@@ -22685,6 +22698,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ChargesBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SettingBlock"
                   }
                 ]
               },
@@ -25100,7 +25116,9 @@
                   "part_plus_disponible",
                   "aucun_plat_prevu",
                   "part_non_eligible",
-                  "repas_deja_note"
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
                 ],
                 "type": "string"
               },
@@ -25108,7 +25126,7 @@
                 "type": "null"
               }
             ],
-            "description": "Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
             "title": "Recompose Reason"
           },
           "state": {
@@ -28132,6 +28150,8 @@
           "/foyer/retirer/$id",
           "/reglages/objectifs",
           "/reglages/notifications",
+          "/reglages/foyer",
+          "/reglages/cuisine",
           "/reglages/aide/bug"
         ],
         "title": "ScreenId",
@@ -28213,29 +28233,6 @@
           "href"
         ],
         "title": "SectionDExport",
-        "type": "object"
-      },
-      "Segment": {
-        "properties": {
-          "t": {
-            "enum": [
-              "txt",
-              "gras"
-            ],
-            "title": "T",
-            "type": "string"
-          },
-          "v": {
-            "description": "Du texte inerte : jamais du HTML, un lien ou une image.",
-            "title": "V",
-            "type": "string"
-          }
-        },
-        "required": [
-          "t",
-          "v"
-        ],
-        "title": "Segment",
         "type": "object"
       },
       "SelectedPortion": {
@@ -28827,6 +28824,281 @@
           "code"
         ],
         "title": "SessionsToChoose",
+        "type": "object"
+      },
+      "SetColor": {
+        "additionalProperties": false,
+        "properties": {
+          "color_slot": {
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Color Slot",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "set_color",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "color_slot"
+        ],
+        "title": "SetColor",
+        "type": "object"
+      },
+      "SetGoals": {
+        "additionalProperties": false,
+        "properties": {
+          "effective_from": {
+            "format": "date",
+            "title": "Effective From",
+            "type": "string"
+          },
+          "energy_kcal": {
+            "title": "Energy Kcal",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "set_goals",
+            "title": "Kind",
+            "type": "string"
+          },
+          "protein_g": {
+            "title": "Protein G",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "energy_kcal",
+          "protein_g",
+          "effective_from"
+        ],
+        "title": "SetGoals",
+        "type": "object"
+      },
+      "SetMealsToFill": {
+        "additionalProperties": false,
+        "properties": {
+          "dinner": {
+            "title": "Dinner",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "set_meals_to_fill",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lunch": {
+            "title": "Lunch",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "lunch",
+          "dinner"
+        ],
+        "title": "SetMealsToFill",
+        "type": "object"
+      },
+      "SetNotificationSubject": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "kind": {
+            "const": "set_notification_subject",
+            "title": "Kind",
+            "type": "string"
+          },
+          "subject": {
+            "enum": [
+              "fridge",
+              "week",
+              "budget",
+              "household"
+            ],
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "subject",
+          "enabled"
+        ],
+        "title": "SetNotificationSubject",
+        "type": "object"
+      },
+      "SettingBlock": {
+        "properties": {
+          "can_validate": {
+            "description": "Faux s'il manque une donnée au bloc ou s'il est à recomposer.",
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "content": {
+            "$ref": "#/components/schemas/SettingContent"
+          },
+          "day": {
+            "description": "Le jour du bloc (Paris) : il échoit à minuit.",
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "reglage",
+            "title": "Kind",
+            "type": "string"
+          },
+          "recompose_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "moment_change",
+                  "repas_change",
+                  "part_plus_disponible",
+                  "aucun_plat_prevu",
+                  "part_non_eligible",
+                  "repas_deja_note",
+                  "reglage_change",
+                  "couleur_prise"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le repas ou le réglage a changé depuis le bloc, ou sa couleur vient d'être prise : le serveur le recompose, sans modèle, et le bloc ne se valide pas d'ici là. `null` sinon.",
+            "title": "Recompose Reason"
+          },
+          "state": {
+            "description": "`expired` : minuit de son jour est passé, il est à refaire.",
+            "enum": [
+              "pending",
+              "validated",
+              "abandoned",
+              "expired"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "version": {
+            "description": "À rendre avec la validation : une version dépassée est refusée.",
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "day",
+          "expires_at",
+          "state",
+          "can_validate",
+          "recompose_reason",
+          "kind",
+          "content"
+        ],
+        "title": "SettingBlock",
+        "type": "object"
+      },
+      "SettingContent": {
+        "additionalProperties": false,
+        "description": "La charge d'un bloc `reglage`. `de`, `a`, `effet` : tels que la base les a rendus, sans retouche.",
+        "properties": {
+          "a": {
+            "additionalProperties": true,
+            "title": "A",
+            "type": "object"
+          },
+          "action": {
+            "discriminator": {
+              "mapping": {
+                "set_color": "#/components/schemas/SetColor",
+                "set_goals": "#/components/schemas/SetGoals",
+                "set_meals_to_fill": "#/components/schemas/SetMealsToFill",
+                "set_notification_subject": "#/components/schemas/SetNotificationSubject"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SetGoals"
+              },
+              {
+                "$ref": "#/components/schemas/SetNotificationSubject"
+              },
+              {
+                "$ref": "#/components/schemas/SetMealsToFill"
+              },
+              {
+                "$ref": "#/components/schemas/SetColor"
+              }
+            ],
+            "title": "Action"
+          },
+          "can_validate": {
+            "title": "Can Validate",
+            "type": "boolean"
+          },
+          "de": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "De"
+          },
+          "effet": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effet"
+          },
+          "summary": {
+            "items": {
+              "$ref": "#/components/schemas/popote_api__ia__segments__Segment"
+            },
+            "title": "Summary",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action",
+          "de",
+          "a",
+          "effet",
+          "summary",
+          "can_validate"
+        ],
+        "title": "SettingContent",
         "type": "object"
       },
       "SettingsCards": {
@@ -31860,7 +32132,8 @@
                   "mapping": {
                     "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
-                    "recapitulatif": "#/components/schemas/RecapBlock"
+                    "recapitulatif": "#/components/schemas/RecapBlock",
+                    "reglage": "#/components/schemas/SettingBlock"
                   },
                   "propertyName": "kind"
                 },
@@ -31873,6 +32146,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ChargesBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SettingBlock"
                   }
                 ]
               },
@@ -31909,7 +32185,8 @@
                   "mapping": {
                     "charges": "#/components/schemas/ChargesBlock",
                     "fait": "#/components/schemas/FactBlock",
-                    "recapitulatif": "#/components/schemas/RecapBlock"
+                    "recapitulatif": "#/components/schemas/RecapBlock",
+                    "reglage": "#/components/schemas/SettingBlock"
                   },
                   "propertyName": "kind"
                 },
@@ -31922,6 +32199,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ChargesBlock"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SettingBlock"
                   }
                 ]
               },
@@ -31970,7 +32250,7 @@
           },
           "segments": {
             "items": {
-              "$ref": "#/components/schemas/Segment"
+              "$ref": "#/components/schemas/popote_api__schemas__assistant__Segment"
             },
             "title": "Segments",
             "type": "array"
@@ -32869,7 +33149,7 @@
           },
           "segments": {
             "items": {
-              "$ref": "#/components/schemas/Segment"
+              "$ref": "#/components/schemas/popote_api__schemas__assistant__Segment"
             },
             "title": "Segments",
             "type": "array"
@@ -34110,6 +34390,52 @@
           "kitchen"
         ],
         "title": "Worlds",
+        "type": "object"
+      },
+      "popote_api__ia__segments__Segment": {
+        "additionalProperties": false,
+        "properties": {
+          "t": {
+            "enum": [
+              "txt",
+              "gras"
+            ],
+            "title": "T",
+            "type": "string"
+          },
+          "v": {
+            "title": "V",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "v"
+        ],
+        "title": "Segment",
+        "type": "object"
+      },
+      "popote_api__schemas__assistant__Segment": {
+        "properties": {
+          "t": {
+            "enum": [
+              "txt",
+              "gras"
+            ],
+            "title": "T",
+            "type": "string"
+          },
+          "v": {
+            "description": "Du texte inerte : jamais du HTML, un lien ou une image.",
+            "title": "V",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t",
+          "v"
+        ],
+        "title": "Segment",
         "type": "object"
       },
       "popote_api__schemas__frigo__Pantry": {
@@ -110613,7 +110939,8 @@
                     "mapping": {
                       "charges": "#/components/schemas/ChargesBlock",
                       "fait": "#/components/schemas/FactBlock",
-                      "recapitulatif": "#/components/schemas/RecapBlock"
+                      "recapitulatif": "#/components/schemas/RecapBlock",
+                      "reglage": "#/components/schemas/SettingBlock"
                     },
                     "propertyName": "kind"
                   },
@@ -110626,6 +110953,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/ChargesBlock"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SettingBlock"
                     }
                   ],
                   "title": "Response Modify Thread Block"
@@ -110884,7 +111214,7 @@
     },
     "/api/v1/threads/{id}/blocks/{block_id}/validations": {
       "post": {
-        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire.",
+        "description": "Écrit ce que le bloc propose, à la version que la personne a vue (un récapitulatif : le repas, comme `POST /me/meal-entries`), ou l'abandonne sans rien écrire. L'assistant n'est pas appelé : la validation passe même quand il se repose ou qu'il est coupé. Sa réponse au fil (« Tout est noté. ») vient après, dans `GET /threads/{id}`. La même validation rejouée rend ce qui a été écrit. Le repas a changé depuis le récapitulatif : `409 moment_change`, avec le bloc et son `recompose_reason` ; le serveur le recompose aussitôt, à relire avant de valider de nouveau. Un bloc `reglage` applique le réglage (« C'est réglé. ») ; s'il a changé depuis le bloc (`409 reglage_change`), ou si la couleur vient d'être prise (`409 couleur_prise`), rien ne s'écrit et le bloc se recompose de même. Un bloc `charges` pose toutes ses lignes dans le Budget, ou aucune : le Budget en refuse une, `409 charges_refusees` dit pourquoi (`reason`) et laquelle (`line`), et le bloc reste à abandonner ou à redire.",
         "operationId": "validate_thread_block",
         "parameters": [
           {
@@ -111005,7 +111335,7 @@
                 }
               }
             },
-            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas a changé (`moment_change`) ou le Budget refuse une charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
+            "description": "Le bloc a changé (`bloc_version_perimee`), est déjà traité (`bloc_deja_traite`), le repas ou le réglage a changé (`moment_change`, `reglage_change`), la couleur vient d'être prise (`couleur_prise`) ou le Budget refuse une charge (`charges_refusees`, avec `reason` et `line`) : avec le bloc.",
             "headers": {
               "X-Request-Id": {
                 "description": "Identifiant de la requête, repris dans le journal et dans `instance` d'une erreur.",
