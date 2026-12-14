@@ -4,7 +4,9 @@ Dans cet ordre, la première réponse gagne : (1) une règle retenue ; (2) une c
 par un mot de son libellé ; (3) un virement attendu ; (4) le dictionnaire public de commerçants (estimé) ;
 (5) « À toi de dire ». Un libellé est une donnée : il sert à comparer des mots, jamais à décider autre chose,
 jamais à être journalisé. Le sens compte (D31) : un poste ou une charge fixe ne rangent qu'un débit, un
-virement qu'un crédit.
+virement qu'un crédit. Le dictionnaire ne lit jamais un virement : son motif est écrit par une personne, et
+« VIR SEPA EMIS VERS SAM COURSES CARREFOUR » n'est pas un passage en caisse ; un virement émis ne se range
+que par une règle ou une charge fixe, sinon la personne le range.
 
 Un compte perso (D41) se classe par `classe_le_perso` : les mêmes étages sur les règles et les charges
 « à moi » de son titulaire ; un débit qu'aucune n'explique mais qui ressemble à une dépense du foyer reçoit
@@ -28,6 +30,8 @@ MOTS_SANS_SENS: Final = frozenset(
         "assurance", "contrat", "client", "clients", "facture", "frais",
     }
 )  # fmt: skip
+# Comme `nettoyage._TRANSFER` : les mots qui font d'une opération un virement.
+MOTS_DE_VIREMENT: Final = frozenset({"vir", "virt", "virement"})
 _MOT: Final = re.compile(r"[a-z0-9]+")
 _DATE: Final = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?")
 _NOMBRE_LONG: Final = re.compile(r"\d{4,}")
@@ -197,7 +201,13 @@ def _par_un_virement(mots: list[str], montant: int, virements: list[VirementAtte
     return Classement("to_tell", question="whose_transfer")
 
 
+def _est_un_virement(mots: list[str]) -> bool:
+    return not MOTS_DE_VIREMENT.isdisjoint(mots)
+
+
 def _par_le_dictionnaire(mots: list[str], charges: list[ChargeDuFoyer]) -> Classement | None:
+    if _est_un_virement(mots):
+        return None
     postes = {c.code: c.id for c in sorted(charges, key=lambda c: str(c.id)) if c.nature == "post" and c.code}
     # Le poste à l'enseigne la plus précise (le plus de mots) ; deux postes à égalité : on ne devine pas.
     trouves = {
@@ -227,6 +237,8 @@ def classe_le_perso(
     if classe(operation, vers_une_charge, charges_du_foyer, []).kind in {"post", "fixed"}:
         return POUR_LE_FOYER
     mots = normalise(operation.label).split()
+    if _est_un_virement(mots):
+        return A_TOI_DE_DIRE
     if any(_contient(mots, e.split()) for enseignes in COMMERCANTS.values() for e in enseignes):
         return Classement("unplanned", estimated=True)
     return A_TOI_DE_DIRE
