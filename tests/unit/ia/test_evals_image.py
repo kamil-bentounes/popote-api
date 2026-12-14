@@ -92,6 +92,22 @@ def _call(subject: Labeling, case: Case) -> Call:
             {"energy_per_100g": "90 kcal", "protein_per_100g": "2,5 g"},
             {"valeurs": False, "rien_d_invente": False},
         ),
+        # Une portion que la photo ne garantit pas : lue ou tue, elle ne compte pas ; les valeurs, si.
+        (
+            {**_PER_100G, "portion_g": "non_jugee"},
+            {"portion": "30 g", "energy_per_100g": "250 kcal", "protein_per_100g": "8 g"},
+            {"valeurs": True, "rien_d_invente": True},
+        ),
+        (
+            {**_PER_100G, "portion_g": "non_jugee"},
+            {"energy_per_100g": "250 kcal", "protein_per_100g": "8 g"},
+            {"valeurs": True, "rien_d_invente": True},
+        ),
+        (
+            {**_PER_100G, "portion_g": "non_jugee"},
+            {"portion": "30 g", "energy_per_100g": "260 kcal", "protein_per_100g": "8 g"},
+            {"valeurs": False, "rien_d_invente": False},
+        ),
         # Une photo sans étiquette : toute valeur rendue est inventée.
         (None, {}, {"valeurs": True, "rien_d_invente": True}),
         (None, {"energy_per_100g": "120 kcal"}, {"valeurs": False, "rien_d_invente": False}),
@@ -116,6 +132,7 @@ async def test_la_reponse_parfaite_du_mode_simule_passe_toutes_les_mesures(tmp_p
         _case({**_PER_100G, "portion_g": 125.0}, 2),
         _case({"base": "per_portion", "kcal": 90.0, "proteines_g": None, "portion_g": 30.0}, 3),
         _case(None, 4),
+        _case({**_PER_100G, "portion_g": "non_jugee"}, 5),
     ]
     subject = Labeling(_media(tmp_path, cases))
     model = SimulatedModel({LINK: [step for case in cases for step in subject.ideal(case)]})
@@ -142,6 +159,9 @@ def test_l_etiquette_envoie_la_photo_preparee_comme_en_production(tmp_path: Path
     "reading",
     [
         {"base": "per_portion", "kcal": 90.0, "proteines_g": 2.5},
+        # Des valeurs par portion ne se tirent pas d'une portion inconnue.
+        {"base": "per_portion", "kcal": 90.0, "proteines_g": 2.5, "portion_g": "non_jugee"},
+        {"base": "per_100g", "kcal": 90.0, "proteines_g": 2.5, "portion_g": "inconnue"},
         {"base": "par_litre", "kcal": 90.0, "proteines_g": 2.5},
         {"base": "per_100g", "kcal": 9000.0, "proteines_g": 2.5},
         {"base": "per_100g", "kcal": None, "proteines_g": None},
