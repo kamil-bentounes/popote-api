@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { admin, makeActor, makeOrphan, type Actor } from './helpers/db'
-import { connexion } from './helpers/pg'
+import { connexion, reculeLArrivee } from './helpers/pg'
 
 const MAINTENANT = '2026-11-15T17:30:00+01:00'
 const AUJOURDHUI = '2026-11-15'
@@ -37,6 +37,7 @@ beforeAll(async () => {
   expect((await db.from('user_profile').insert({ id: u!.user.id, household_id: sam.householdId, display_name: 'Léa' }))
     .error).toBeNull()
   lea = u!.user.id
+  await reculeLArrivee(c, sam.userId, voisin.userId, lea)
   const { data: r, error: e } = await db.from('recipe')
     .insert({ title: 'Lasagnes', freezable: true, image_url: 'https://exemple.test/lasagnes.jpg' }).select('id').single()
   expect(e).toBeNull()
@@ -591,6 +592,19 @@ describe('la bulle', () => {
       }, { instant: '2026-11-16T00:05:00+01:00' }))!
       expect(apres.bubble).toMatchObject({ kind: 'uncaught_meals', count: 1, newest_day: AUJOURDHUI })
     })
+
+    it('arrivée aujourd’hui à 16 h : ni les 7 jours d’avant ni le midi déjà fini ne sont à noter', async () => {
+      const e = (await semaine(async () => {
+        await reponduAuPlacement()
+        await c.query(`update public.user_profile set created_at = '2026-11-15T16:00:00+01:00' where id = $1`,
+          [sam.userId])
+      }))!
+      expect(e.bubble.kind).not.toBe('uncaught_meals')
+      expect(e.days.flatMap((d: Etat) => d.meals.map((m: Etat) => caseDe(e, d.day, m.meal).needs_noting)))
+        .not.toContain(true)
+      expect(caseDe(e, AUJOURDHUI, 'lunch')).toMatchObject({ state: 'nothing_planned', needs_noting: false })
+      expect(repas(e, AUJOURDHUI, 'lunch').passed).toBe(true)
+    })
   })
 
   describe('3 · une part du frigo ne sera pas mangée à temps', () => {
@@ -680,6 +694,27 @@ describe('la bulle', () => {
         await unePart({ due_on: '2026-11-19', created_at: '2020-01-01T00:00:00Z' })
       }))!
       expect(e.bubble).toEqual({ kind: 'fresh_portions', count: 1 })
+    })
+
+    it('placée à la main, une part neuve ne l’est plus : la bulle se tait quand toutes sont placées', async () => {
+      const uneSurDeux = (await semaine(async () => {
+        await semaineCalme()
+        const placee = await unePart({ due_on: '2026-11-20', created_at: '2026-11-15T13:00:00Z' })
+        await unePart({ due_on: '2026-11-20', created_at: '2026-11-15T14:00:00Z' })
+        await uneCase(placee.id, { day: '2026-11-18' })
+      }))!
+      expect(uneSurDeux.bubble).toEqual({ kind: 'fresh_portions', count: 1 })
+      expect(new Date(uneSurDeux.fresh.cursor).toISOString()).toBe('2026-11-15T14:00:00.000Z')
+
+      const toutes = (await semaine(async () => {
+        await semaineCalme()
+        await uneCase((await unePart({ due_on: '2026-11-20', created_at: '2026-11-15T13:00:00Z' })).id,
+          { day: '2026-11-18' })
+        await uneCase((await unePart({ due_on: '2026-11-20', created_at: '2026-11-15T14:00:00Z' })).id,
+          { day: '2026-11-19' })
+      }))!
+      expect(toutes.bubble.kind).not.toBe('fresh_portions')
+      expect(toutes.fresh).toEqual({ count: 0, cursor: null })
     })
 
     it('rien de neuf : `fresh` dit zéro, sans curseur', async () => {

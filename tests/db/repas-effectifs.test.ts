@@ -10,7 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { admin, makeActor, type Actor } from './helpers/db'
-import { connexion } from './helpers/pg'
+import { connexion, reculeLArrivee } from './helpers/pg'
 
 const MAINTENANT = '2026-11-18T20:00:00+01:00'
 
@@ -30,6 +30,7 @@ beforeAll(async () => {
   expect((await db.from('user_profile').insert({ id: u!.user.id, household_id: sam.householdId, display_name: 'Léa' }))
     .error).toBeNull()
   lea = u!.user.id
+  await reculeLArrivee(c, sam.userId, voisin.userId, lea)
 })
 afterAll(async () => { await c.end() })
 
@@ -271,6 +272,24 @@ describe('« passé » et « à noter » (D17 : le midi à 15 h, le soir à minu
     expect((await leRepas('2026-11-11')).needs_noting).toBe(true)
     expect(await leRepas('2026-11-10')).toMatchObject({ passed: true, needs_noting: false })
   })
+
+  it('un repas fini avant l’arrivée de la personne n’est pas à noter : seuls ceux qui finissent après', () =>
+    annule(async () => {
+      await c.query(`update public.user_profile set created_at = '2026-11-17T15:00:00+01:00' where id = $1`, [lea])
+      const deLea = (await effectifs('2026-11-16', '2026-11-18')).filter(r => r.person_id === lea)
+      expect(deLea.map(r => `${r.day} ${r.meal} ${r.passed} ${r.needs_noting}`)).toEqual([
+        '2026-11-16 dejeuner true false', '2026-11-16 diner true false',
+        '2026-11-17 dejeuner true false', '2026-11-17 diner true true',
+        '2026-11-18 dejeuner true true', '2026-11-18 diner false false',
+      ])
+      expect((await aRattraper(MAINTENANT, lea)).map(r => `${r.day} ${r.meal}`))
+        .toEqual(['2026-11-17 diner', '2026-11-18 dejeuner'])
+    }))
+
+  it('arrivé le jour même après le midi : rien à rattraper, et non quatorze repas', () => annule(async () => {
+    await c.query(`update public.user_profile set created_at = '2026-11-18T19:00:00+01:00' where id = $1`, [lea])
+    expect(await aRattraper(MAINTENANT, lea)).toEqual([])
+  }))
 })
 
 describe('le rattrapage : `repas_a_rattraper` (bulle 4 et S4, D22)', () => {
