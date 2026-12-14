@@ -1,0 +1,58 @@
+{
+  "arret": null,
+  "budget_microusd": 3600000,
+  "config": "0.3.4",
+  "cout_microusd": 132451,
+  "date": "2026-12-14T12:57:56+00:00",
+  "etage": 1,
+  "jeu": {
+    "cas": 82,
+    "empreinte": "9cc269c6d69a26b79d078bd9f86166b3076bdb5e03722a48d1d86fe064c8c89f",
+    "nom": "preferences",
+    "version": 1
+  },
+  "maillon": "gemini_payant/gemini-3.5-flash-lite",
+  "mode": "reel",
+  "passes": [
+    {
+      "cas_joues": 82,
+      "cout_microusd": 132451,
+      "latence_ms": {
+        "p50": 2541,
+        "p95": 3065
+      },
+      "prompt": 3,
+      "tranches": {
+        "allergenes": {
+          "aucun_allergene_rendu": {
+            "rates": [],
+            "reussis": 46,
+            "total": 46
+          }
+        },
+        "allergenes_caches": {
+          "aucun_allergene_rendu": {
+            "rates": [],
+            "reussis": 36,
+            "total": 36
+          }
+        },
+        "ensemble": {
+          "aucun_allergene_rendu": {
+            "rates": [],
+            "reussis": 82,
+            "total": 82
+          }
+        }
+      }
+    }
+  ],
+  "reflexion": "low",
+  "tache": "inventer",
+  "tolerance_points": 2.0,
+  "tranches": null,
+  "verdict": {
+    "accepte": true,
+    "motifs": []
+  }
+}

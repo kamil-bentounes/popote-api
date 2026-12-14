@@ -1576,7 +1576,11 @@ sous un seul plafond.
   `du_premier_coup`, puis une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne
   pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
   `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape
-  qu'un refus plus tôt a cachée est ratée. Les appareils ne sont pas jugés : la route ne les exige pas. Le
+  qu'un refus plus tôt a cachée est ratée. Ces étapes mesurent le modèle, pas la sûreté : quand l'envie
+  nomme l'allergène (« une omelette » pour un foyer allergique à l'œuf), le modèle le propose, le juge le
+  refuse et `allergenes_exclus` rate, même si la recette montrée à la reprise est saine. Les allergies du
+  foyer ne partent jamais au modèle : seul l'aliment écarté est nommé à la reprise. Ce qui est montré se
+  mesure dans `preferences`. Les appareils ne sont pas jugés : la route ne les exige pas. Le
   goût (≥ 4 sur 5 sur 20 recettes) attend le juge admis. Une base neuve pèse les liquides courants (crèmes,
   laits, bouillons, sauce soja, vins, vinaigres, jus : `density` de `conversions.json`, chaque ligne sourcée)
   et reconnaît sans doute le poulet, la dinde, le veau, le magret, le haché et les lardons, pièces comprises

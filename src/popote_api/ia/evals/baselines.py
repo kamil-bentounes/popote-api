@@ -11,6 +11,10 @@ accepté et, sur chaque mesure, à 1 point au plus, la borne haute de l'interval
 premier candidat est donc le petit : `--candidats petit,fort`. Le choix de la tête de chaîne reste celui du
 propriétaire.
 
+`admission_errors` vérifie, en test sur le dépôt (l'image ne livre pas les rapports), que chaque admission de
+`llm-config.yaml` cite un rapport qui la prouve : réel, accepté, le jeu entier passé, sur la tâche de la
+chaîne, le maillon admis et la réflexion que la chaîne lui donne.
+
 Sortie : 0 fait, 2 refusé.
 """
 
@@ -65,6 +69,37 @@ def _incomplete(report: Mapping[str, Any]) -> str | None:
         return "une passe interrompue"
     if not report["verdict"]["accepte"]:
         return "un rapport refusé"
+    return None
+
+
+def admission_errors(config: LlmConfig, reports: Path) -> list[str]:
+    """Chaque admission dont le rapport cité manque ou ne prouve pas ce qu'elle admet, avec pourquoi."""
+    by_sha256 = {read.sha256: read.content for read in map(_read, sorted(reports.glob("*.json")))}
+    errors = []
+    for task, chain in config.chains.items():
+        for entry in chain:
+            if entry.admission is None:
+                continue
+            report = by_sha256.get(entry.admission.report)
+            if report is None:
+                errors.append(f"{task} : {entry.link} cite un rapport absent")
+            elif reason := _unproven(report, task, entry.link, entry.thinking or config.tasks[task].thinking):
+                errors.append(f"{task} : {entry.link} : {reason}")
+    return errors
+
+
+def _unproven(report: Mapping[str, Any], task: str, link: str, thinking: str | None) -> str | None:
+    if (reason := _incomplete(report)) is not None:
+        return reason
+    if report["tache"] != task:
+        return f"le rapport mesure la tâche {report['tache']}"
+    if report["maillon"] != link:
+        return f"le rapport mesure {report['maillon']}"
+    if report["reflexion"] != thinking:
+        return (
+            f"le rapport mesure la réflexion {report['reflexion'] or 'sans réflexion'}, "
+            f"la chaîne appelle {thinking or 'sans réflexion'}"
+        )
     return None
 
 
