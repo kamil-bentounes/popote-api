@@ -11,7 +11,7 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
@@ -285,6 +285,15 @@ def test_une_cle_lisible_par_d_autres_est_refusee_avant_tout_appel(
     assert any("chmod 600" in ligne for ligne in banc.sorties)
 
 
+def cle_d_un_algorithme_inconnu() -> bytes:
+    """Une clé Ed25519 dont l'OID (1.3.101.112) devient 1.3.101.121, qu'aucune bibliothèque ne connaît."""
+    der = ed25519.Ed25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    der = der.replace(bytes.fromhex("06032b6570"), bytes.fromhex("06032b6579"))
+    return b"-----BEGIN PRIVATE KEY-----\n" + base64.encodebytes(der) + b"-----END PRIVATE KEY-----\n"
+
+
 @pytest.mark.parametrize(
     "contenu",
     [
@@ -292,6 +301,7 @@ def test_une_cle_lisible_par_d_autres_est_refusee_avant_tout_appel(
         ec.generate_private_key(ec.SECP256R1()).private_bytes(
             serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
         ),
+        cle_d_un_algorithme_inconnu(),
     ],
 )
 def test_un_fichier_qui_n_est_pas_une_cle_rsa_est_refuse(banc: Banc, tmp_path: Path, contenu: bytes) -> None:

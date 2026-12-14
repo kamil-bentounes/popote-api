@@ -47,6 +47,7 @@ from banque_essai import (
     moyens_reels,
 )
 from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
@@ -101,7 +102,7 @@ def cle_enregistree(chemin: Path) -> bytes:
     """La clé du fichier, au format que l'API attend ; sa taille est vérifiée avec l'application."""
     try:
         cle = serialization.load_pem_private_key(lis_le_fichier_de_cle(chemin), None)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, UnsupportedAlgorithm):
         raise AccesError("le fichier ne contient pas une clé privée PEM non chiffrée") from None
     if not isinstance(cle, rsa.RSAPrivateKey):
         raise AccesError("le fichier ne contient pas une clé RSA")
