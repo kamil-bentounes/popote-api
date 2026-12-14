@@ -1,12 +1,17 @@
 """`GET /api/v1/food-references` : chercher un aliment du référentiel par son nom, accents ignorés."""
 
+import asyncio
 from typing import Annotated, Final, LiteralString
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import JSONResponse
 
+from popote_api.api.recipe_readings import FOODS
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, REPONSE_304, etag_de_contenu, repond_ou_304
+from popote_api.domain.recipes.food_recognition import FoodIndex, IndexedFood, recognize
+from popote_api.domain.recipes.quantity import SURE_CONFIDENCE
 from popote_api.errors import reponses_erreur
+from popote_api.infra.db import Curseur
 from popote_api.schemas.food_references import FoodReferences
 from popote_api.security.session import PersonneDuFoyer
 
@@ -46,6 +51,32 @@ SEARCH_FOOD: Final[LiteralString] = """
               char_length(t.name), t.name, t.id
      limit %(limit)s
 """
+# Quelques millisecondes pour des milliers d'aliments, contre des centaines pour replier l'index.
+FOODS_FINGERPRINT: Final[LiteralString] = """
+    select coalesce(md5(string_agg(id::text || state || name, ',' order by id)), '') as fingerprint
+      from public.food
+"""
+
+
+class RecognitionIndex:
+    """Le référentiel plié pour la reconnaissance des lignes, gardé tant que `public.food` ne change pas.
+    Le référentiel est le même pour tous les foyers : un index par application suffit."""
+
+    def __init__(self) -> None:
+        self._folded: tuple[str, FoodIndex] | None = None
+        self._lock = asyncio.Lock()
+
+    async def current(self, cursor: Curseur) -> FoodIndex:
+        await cursor.execute(FOODS_FINGERPRINT)
+        [row] = await cursor.fetchall()  # un agrégat rend toujours une ligne
+        fingerprint: str = row["fingerprint"]
+        # Une seule recherche replie l'index ; les autres l'attendent plutôt que de le replier aussi.
+        async with self._lock:
+            if self._folded is None or self._folded[0] != fingerprint:
+                await cursor.execute(FOODS)
+                foods = [IndexedFood(f["id"], f["name"], f["state"]) for f in await cursor.fetchall()]
+                self._folded = (fingerprint, await asyncio.to_thread(FoodIndex, foods))
+            return self._folded[1]
 
 
 @router.get(
@@ -55,8 +86,10 @@ SEARCH_FOOD: Final[LiteralString] = """
     description=(
         "Chaque mot tapé est un début de mot ; accents, ligatures et casse ne comptent pas. Les noms qui ont "
         "le plus de mots tapés d'abord ; à égalité, le nom qui commence par la recherche en mot entier, puis "
-        "par un début de mot, puis le plus court. Des mots vides seuls (« de la ») ne trouvent rien. Gardé "
-        "une heure par le navigateur (`private, max-age=3600`)."
+        "par un début de mot, puis le plus court. Avant eux, les aliments (trois au plus) que la lecture "
+        "d'une recette rattacherait sans demander pour ce nom : « crème fraîche » trouve d'abord la crème de "
+        "lait, « oeufs » l'oeuf cru. Des mots vides seuls (« de la ») ne trouvent rien. Gardé une heure par "
+        "le navigateur (`private, max-age=3600`)."
     ),
     response_model=FoodReferences,
     dependencies=[EN_TETES_CONDITIONNELS],
@@ -75,8 +108,19 @@ async def search_food_references(
     limit: Annotated[int, Query(ge=1, le=MAX_LIMIT, description="Le nombre d'aliments rendus.")] = MAX_LIMIT,
 ) -> Response:
     cursor = member.personne.curseur
+    index: RecognitionIndex = request.app.state.recognition_index
+    recognition = recognize(q, await index.current(cursor))
+    candidates = [
+        candidate
+        for candidate in (() if recognition is None else recognition.candidates)
+        if candidate.confidence >= SURE_CONFIDENCE
+    ]
+    recognized = [{"id": candidate.food_id, "name": candidate.name} for candidate in candidates]
     await cursor.execute(SEARCH_FOOD, {"q": q.translate(LIGATURES), "limit": limit})
-    body = FoodReferences.model_validate({"items": await cursor.fetchall()}).model_dump(mode="json")
+    already = {candidate.food_id for candidate in candidates}
+    found = [row for row in await cursor.fetchall() if row["id"] not in already]
+    items = (recognized + found)[:limit]
+    body = FoodReferences.model_validate({"items": items}).model_dump(mode="json")
     return repond_ou_304(
         request, etag_de_contenu(bytes(JSONResponse(body).body)), body, cache_control="private, max-age=3600"
     )

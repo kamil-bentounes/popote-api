@@ -71246,7 +71246,7 @@
     },
     "/api/v1/food-references": {
       "get": {
-        "description": "Chaque mot tapé est un début de mot ; accents, ligatures et casse ne comptent pas. Les noms qui ont le plus de mots tapés d'abord ; à égalité, le nom qui commence par la recherche en mot entier, puis par un début de mot, puis le plus court. Des mots vides seuls (« de la ») ne trouvent rien. Gardé une heure par le navigateur (`private, max-age=3600`).",
+        "description": "Chaque mot tapé est un début de mot ; accents, ligatures et casse ne comptent pas. Les noms qui ont le plus de mots tapés d'abord ; à égalité, le nom qui commence par la recherche en mot entier, puis par un début de mot, puis le plus court. Avant eux, les aliments (trois au plus) que la lecture d'une recette rattacherait sans demander pour ce nom : « crème fraîche » trouve d'abord la crème de lait, « oeufs » l'oeuf cru. Des mots vides seuls (« de la ») ne trouvent rien. Gardé une heure par le navigateur (`private, max-age=3600`).",
         "operationId": "search_food_references",
         "parameters": [
           {

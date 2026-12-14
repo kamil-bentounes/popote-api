@@ -93,12 +93,13 @@ async def test_chaque_mot_tape_est_un_debut_de_mot(
 async def test_les_noms_qui_ont_le_plus_de_mots_tapes_passent_d_abord(
     application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, mot: str
 ) -> None:
-    # « fromage râpé » ne trouvait que le seul nom qui avait les deux mots.
-    second, third = mot[::-1], mot[1:] + mot[0]
-    aliments(f"Spécialité {mot} ou {second} {third}", f"{second} {third}", mot)
+    # « fromage râpé » ne trouvait que le seul nom qui avait les deux mots. Aucun de ces noms n'est assez
+    # proche de la recherche pour que la lecture d'une ligne le rattache sans demander.
+    second, third, fourth = mot[::-1], mot[1:] + mot[0], mot[2:] + mot[:2]
+    aliments(f"Spécialité {mot} ou {second} {third}", f"{second} {third} {fourth}", mot)
     assert await _noms(application, entetes, q=f"{mot} {second} {third}") == [
         f"Spécialité {mot} ou {second} {third}",
-        f"{second} {third}",
+        f"{second} {third} {fourth}",
         mot,
     ]
 
@@ -148,6 +149,41 @@ async def test_un_aliment_rend_son_identifiant_et_son_nom(
     [aliment_id] = aliments(f"Poireau {mot}")
     reponse = await application.get(URL, params={"q": mot}, headers=entetes)
     assert reponse.json() == {"items": [{"id": str(aliment_id), "name": f"Poireau {mot}"}]}
+
+
+# Le référentiel semé (`npm run seed`) : les mots de tous les jours de l'essai du 14/12 (#1198).
+@pytest.mark.parametrize(
+    ("q", "en_tete"),
+    [
+        ("crème fraîche", "Crème de lait"),
+        ("crème liquide", "Crème de lait"),
+        ("crème", "Crème de lait"),
+        ("farine", "Farine de blé"),
+        ("oeufs", "Oeuf, cru"),
+    ],
+)
+async def test_un_mot_de_tous_les_jours_trouve_d_abord_l_aliment_que_la_ligne_reconnaitrait(
+    application: httpx.AsyncClient, entetes: dict[str, str], q: str, en_tete: str
+) -> None:
+    noms = await _noms(application, entetes, q=q)
+    assert noms[0].startswith(en_tete), noms
+    assert len(set(noms)) == len(noms) <= 20
+
+
+async def test_limit_compte_aussi_les_aliments_reconnus(
+    application: httpx.AsyncClient, entetes: dict[str, str]
+) -> None:
+    assert await _noms(application, entetes, q="oeufs", limit=1) == ["Oeuf, cru"]
+
+
+async def test_un_aliment_retire_ou_renomme_ne_se_trouve_plus(
+    application: httpx.AsyncClient, entetes: dict[str, str], aliments: Aliments, fabrique: Fabrique, mot: str
+) -> None:
+    [retire, renomme] = aliments(mot, f"{mot}e")
+    assert await _noms(application, entetes, q=mot) == [mot, f"{mot}e"]
+    fabrique.admin.execute("delete from public.food where id = %s", (retire,))
+    fabrique.admin.execute("update public.food set name = %s where id = %s", (f"{mot}ette", renomme))
+    assert await _noms(application, entetes, q=mot) == [f"{mot}ette"]
 
 
 @pytest.mark.parametrize(
