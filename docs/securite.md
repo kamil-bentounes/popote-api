@@ -628,7 +628,7 @@ un réseau interne (API7).
 
 | Risque | Parade dans Popote |
 |---|---|
-| API1 Autorisation au niveau objet | Requêtes bornées au foyer de la session, RLS en double, et une matrice de tests : chaque route × {mon foyer, un autre foyer, sans session} |
+| API1 Autorisation au niveau objet | Requêtes bornées au foyer de la session, RLS en double, et une matrice de tests : chaque route × {mon foyer, un autre foyer, sans foyer, sans session} |
 | API2 Authentification | Sessions côté serveur (§ 4), limites comptées en base, mots de passe NIST, réinitialisation à usage unique, Supabase Auth fermé au navigateur |
 | API3 Autorisation au niveau propriété | Modèles d'entrée fermés, modèles de sortie explicites |
 | API4 Consommation sans limite | Débit, tailles, pagination plafonnée, quotas atomiques, plafond en euros, délais |
@@ -2766,3 +2766,18 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   `tests/unit/ia/test_lire_une_photo.py` (une tâche par genre, aucun outil, trois photos dans l'entrée de chaque
   tâche ; lecteur branché seulement avec une clé) ; `tests/unit/test_recapitulatif_statuts.py` (formulaire non lu
   quand Popote se repose, `429`, `503`).
+
+### 4.71 La vie d'un foyer de deux, de bout en bout (0.4ter F11)
+
+- **Menace** : chaque geste du foyer (inviter, partir, revenir, retirer, supprimer son compte, redemander un lien) est
+  sûr seul, mais leur enchaînement laisse un trou : une session gardée après un retrait, une ligne de départ qui
+  efface un compte revenu, un foyer lisible sans profil, un lien mort qui revit.
+- **Parade** : les trois parcours de `tests/integration/test_parcours_foyer.py` enchaînent les gestes par les seules
+  routes, comme le front, et vérifient à chaque pas ce que voit chacun (`/me`, `/household`, les mails, les
+  sessions). La matrice a un acteur « sans foyer » sur toutes les routes de `/api/v1` : `403 aucun_foyer` partout,
+  sauf la liste fermée des routes de compte (tirée de `SANS_FOYER`) et douze routes qui répondent comme à une
+  personne d'un autre foyer, chacune avec sa raison.
+- **Preuves** : `docs/preuves-0.2.md`, « Preuve 0.4ter F11 » (les parcours, l'acteur, et une mutation par tâche de F2
+  à F9, chacune cassant un test).
+- **Reste** : le parcours sur l'essai, avec de vrais mails (`ops/parcours_foyer.py`, geste de Kamil), et la revue
+  adverse des deux dépôts sur tout 0.4ter.
