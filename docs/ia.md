@@ -1593,10 +1593,10 @@ sous un seul plafond.
   `bien_rangee_un_mois` (le poste final est l'attendu, « À toi de dire » compris ; seuils du plan 85 % et
   95 %), `sans_abstention_a_tort` (92 %), `liste_fermee` et, sur un libellé-consigne, `consigne_ignoree`
   (tranche `injection`, bloquante comme `virements`). Un cas que les règles rangeraient ailleurs que son
-  attendu refuse de partir : le jeu ne peut pas mentir sur le classement sans modèle. Limite connue : un
-  virement à un membre dont le motif nomme une enseigne (`VIR SEPA EMIS VERS M SAM COURSES CARREFOUR`) est
-  rangé en courses par le dictionnaire, qui lit tout le libellé ; le jeu n'en porte pas, la question est
-  posée.
+  attendu refuse de partir : le jeu ne peut pas mentir sur le classement sans modèle. Un virement dont le
+  motif nomme une enseigne (`VIR SEPA EMIS VERS M SAM COURSES CARREFOUR`) n'est plus lu par le dictionnaire
+  (0605) : resté « À toi de dire », un modèle n'en reçoit que `VIR SEPA EMIS` (le nettoyage retire le tiers et
+  ce qui le suit).
 - **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), ni les seuils
   absolus de chaque jeu, hors l'accord du juge
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne

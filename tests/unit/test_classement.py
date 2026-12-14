@@ -165,6 +165,31 @@ def test_le_dictionnaire_ne_range_pas_sur_un_poste_que_le_foyer_n_a_pas() -> Non
 
 
 @pytest.mark.parametrize(
+    "libelle",
+    [
+        "VIR SEPA EMIS VERS M SAM COURSES CARREFOUR",
+        "VIREMENT EMIS LEA COURSES LECLERC 12/11",
+        "VIRT INST SAM REMBOURSEMENT MC DONALD",
+        "SEPA VIR LEA MONOPRIX",
+    ],
+)
+def test_le_dictionnaire_ignore_un_virement_dont_le_motif_nomme_une_enseigne(libelle: str) -> None:
+    assert classe(debit(libelle, 45.2), [], CHARGES, [SAM_VIREMENT, LEA_VIREMENT]) == A_TOI_DE_DIRE
+
+
+def test_un_virement_emis_suit_les_regles_des_virements_charge_attendue_puis_regle_retenue() -> None:
+    assert classe(debit("VIR SEPA EMIS EDF CARREFOUR", 65), [], CHARGES, []).ref == ELECTRICITE.id
+    regle = Regle(uuid4(), "vir sepa emis vers m sam courses", "post", COURSES.id)
+    resultat = classe(debit("VIR SEPA EMIS VERS M SAM COURSES CARREFOUR", 45.2), [regle], CHARGES, [])
+    assert (resultat.kind, resultat.ref, resultat.estimated) == ("post", COURSES.id, False)
+
+
+def test_une_enseigne_dont_le_nom_commence_comme_un_virement_reste_une_enseigne() -> None:
+    virgin = ChargeDuFoyer(uuid4(), "Sorties", "outings", "post", 5000)
+    assert classe(debit("CB VIRGIN CINEMA 12/11", 12), [], [virgin], []).ref == virgin.id
+
+
+@pytest.mark.parametrize(
     "libelle", ["VIR SEPA PAUL DUPONT", "CASINO BARRIERE", "PRLV TOTALENERGIES ELEC GAZ", "CARREFOUR PARKING"]
 )
 def test_un_libelle_ambigu_ne_se_range_pas_tout_seul(libelle: str) -> None:
@@ -276,6 +301,12 @@ def test_le_perso_n_est_jamais_range_sur_une_charge_du_foyer_ni_sur_un_virement(
     resultat = classe_le_perso(debit("LECLERC", 80), [du_foyer], A_MOI, [], CHARGES)
     assert resultat == POUR_LE_FOYER
     assert classe_le_perso(credit("VIR SAM", 691), [], A_MOI, [], CHARGES) == A_TOI_DE_DIRE
+
+
+def test_un_virement_emis_du_perso_n_est_ni_pas_prevu_ni_pour_le_foyer_par_une_enseigne() -> None:
+    assert classe_le_perso(debit("VIR SEPA EMIS VERS LEA ZARA", 40), [], A_MOI, [], CHARGES) == A_TOI_DE_DIRE
+    assert classe_le_perso(debit("VIREMENT SAM CARREFOUR", 45.2), [], A_MOI, [], CHARGES) == A_TOI_DE_DIRE
+    assert classe_le_perso(debit("VIR SEPA BRASSERIE DU PORT", 32), [], A_MOI, [], CHARGES) == A_TOI_DE_DIRE
 
 
 def test_un_libelle_du_perso_n_est_jamais_une_consigne() -> None:

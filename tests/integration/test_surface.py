@@ -406,6 +406,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.budget_mots_utiles(text)": set(),
     "private.budget_contient(text, text)": set(),
     "private.budget_enseignes()": set(),
+    "private.budget_est_un_virement(text)": set(),
     "private.budget_classe(text, bigint, jsonb, jsonb, jsonb)": set(),
     "private.budget_point_valide(uuid, date)": set(),
     "private.budget_reconnait_un_virement(uuid, uuid[])": set(),

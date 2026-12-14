@@ -38,12 +38,17 @@ CLASSE_LE_PERSO = "select private.budget_classe_perso(%s, %s, %s, %s, %s, %s)"
 # Des morceaux de libellés de banque : ce qui doit tomber (dates, références, longs nombres) et ce qui reste.
 MORCEAUX = [
     "CB", "PRLV", "SEPA", "EDF", "Électricité", "CARREFOUR", "MARKET", "MC", "DONALD'S", "Burger", "EXPRESS",
-    "VIR", "Sam", "Léa", "œuvre", "ÆON", "12/11", "1/2/345", "2026-11-13", "13-11-2026", "0423", "x12345",
+    "VIR", "VIRT", "VIREMENT", "EMIS", "VERS", "Sam", "Léa", "œuvre", "ÆON", "12/11", "1/2/345", "2026-11-13",
+    "13-11-2026", "0423", "x12345",
     "ab1c2d3", "ﬁn", "Ⅻ", "²", "straße", "loyer", "free", "kfc", "-", "/", "_",
 ]  # fmt: skip
 textes = st.text(st.characters(exclude_categories=("Cs",), exclude_characters="\x00"), max_size=140)
 libelles = st.one_of(textes, st.lists(st.sampled_from(MORCEAUX), max_size=8).map(" ".join))
-MOTS = ["edf", "electricite", "carrefour", "mc", "donald", "burger", "express", "sam", "lea", "loyer", "kfc"]
+MOTS = [
+    "edf", "electricite", "carrefour", "mc", "donald", "burger", "express", "sam", "lea", "loyer", "kfc",
+    "vir",
+]  # fmt: skip
+_COURSES = ChargeDuFoyer(UUID(int=1), "Courses", "groceries", "post", 50000)
 CENTIMES = [-6901, -6900, -6899, -1490, 0, 1490, 53200, 53201]
 
 
@@ -179,6 +184,14 @@ def test_la_normalisation_et_le_motif_sql_sont_ceux_du_domaine(
     assert ligne.fetchone() == (normalise(libelle), motif(libelle))
 
 
+def test_un_virement_ne_donne_jamais_d_enseigne_a_suggerer(admin: psycopg.Connection[Any]) -> None:
+    lus = admin.execute(
+        "select private.budget_code_d_enseigne(l) from unnest(%s::text[]) l",
+        (["CB CARREFOUR 12/11", "VIR SEPA EMIS VERS M SAM COURSES CARREFOUR", "VIREMENT LEA ZARA"],),
+    ).fetchall()
+    assert lus == [("groceries",), (None,), (None,)]
+
+
 def test_le_dictionnaire_et_les_mots_sans_sens_sont_ceux_du_domaine(admin: psycopg.Connection[Any]) -> None:
     enseignes = admin.execute("select code, enseigne from private.budget_enseignes()").fetchall()
     assert sorted(enseignes) == sorted((code, e) for code, liste in COMMERCANTS.items() for e in liste)
@@ -188,6 +201,7 @@ def test_le_dictionnaire_et_les_mots_sans_sens_sont_ceux_du_domaine(admin: psyco
 
 @REGLAGES
 @given(libelles, st.sampled_from(CENTIMES), foyers())
+@example("VIR SEPA EMIS VERS M SAM COURSES CARREFOUR", -4520, ([], [_COURSES], []))
 def test_le_classement_sql_est_celui_du_domaine(
     admin: psycopg.Connection[Any], libelle: str, centimes: int, foyer: tuple[Any, Any, Any]
 ) -> None:
@@ -206,7 +220,7 @@ def test_le_classement_sql_est_celui_du_domaine_sur_des_libelles_qui_se_rencontr
 
 @REGLAGES
 @given(
-    st.lists(st.sampled_from([*MOTS, "zara", "leclerc"]), max_size=6).map(" ".join),
+    st.lists(st.sampled_from([*MOTS, "zara", "leclerc", "virement"]), max_size=6).map(" ".join),
     st.sampled_from(CENTIMES),
     persos(),
     foyers(),
