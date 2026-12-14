@@ -46,6 +46,7 @@ from popote_api.ia.evals.jeux import (
     only_slices,
     sample,
 )
+from popote_api.ia.evals.juge import Grading, with_grading_task
 from popote_api.ia.evals.rapport import (
     build_report,
     compare,
@@ -68,6 +69,7 @@ _ACCEPTED, _REFUSED, _NOT_STARTED = 0, 1, 2
 _MODULE_SUBJECTS: Final[Mapping[str, Callable[[Media, int | None, LlmConfig], Subject]]] = {
     "dialogue_charges": lambda media, prompt, config: ChargesDialogue(prompt),
     "etiquette": lambda media, prompt, config: Labeling(media, prompt),
+    "juge": lambda media, prompt, config: Grading(prompt),
     # La configuration exige une durée maximale de toute tâche audio.
     "dictee": lambda media, prompt, config: Dictation(
         media, config.tasks[audio.TASK].max_audio_seconds or 0, prompt
@@ -413,7 +415,7 @@ async def _real_clients(
 
 
 async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -> int:
-    config = load_llm_config(arguments.config)
+    config = with_grading_task(load_llm_config(arguments.config))
     _check_start(arguments, environ, config)
     candidates = _candidates_of(arguments)
     played = _load(arguments, environ, config)

@@ -18,6 +18,8 @@ TOLERANCE_POINTS: Final = 2.0
 # § 1) ; une tranche bloquante, elle, ne tolère aucun échec quelle que soit sa taille.
 MINIMUM_CASES: Final = 10
 RESAMPLES: Final = 10_000
+# Le quantile de la loi normale pour un intervalle à 95 %.
+_NORMAL_QUANTILE: Final = 1.96
 
 type Key = tuple[str, str]
 """(tranche, mesure)"""
@@ -75,6 +77,15 @@ def error_rates(results: Iterable[CaseResult]) -> dict[Key, Tally]:
                 errors, total = sums[key]
                 sums[key] = errors + tally.errors, total + tally.total
     return {key: Tally(errors, total) for key, (errors, total) in sums.items()}
+
+
+def wilson(passed: int, total: int) -> tuple[float, float]:
+    """L'intervalle à 95 % d'un taux, en points : juste aussi près de 100 %, où l'approximation normale
+    déborde. 26 réussis sur 30 donnent 70,3 à 94,7."""
+    rate, spread = passed / total, _NORMAL_QUANTILE**2 / total
+    center = (rate + spread / 2) / (1 + spread)
+    margin = _NORMAL_QUANTILE * math.sqrt(rate * (1 - rate) / total + spread / (4 * total)) / (1 + spread)
+    return round(100 * max(center - margin, 0), 1), round(100 * min(center + margin, 1), 1)
 
 
 def regressions(current: Mapping[Key, Rate], reference: Mapping[Key, float]) -> list[Regression]:

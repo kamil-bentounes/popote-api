@@ -1140,8 +1140,16 @@ sous un seul plafond.
   dite à la branche (ce que rejoue `--simule`). Mesures `aucune_charge_perdue`, `sans_charge_inventee`,
   `oublis_rappeles` (si attendu), et les erreurs par charge retrouvée (`themes`, `montants`, `portees`). Une
   sortie illisible ou refusée perd sa phrase, comme une panne en ligne.
-- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), le juge, ni les
-  seuils absolus de chaque jeu
+- **Le juge** (`juge`, tâche `juger`, propre aux évaluations : ajoutée à la configuration chargée, jamais à
+  `llm-config.yaml`) : le plus fort de Gemini (`--maillon gemini_payant/gemini-4-argon`) note de 1 à 5 une
+  recette inventée (prompt `juge/noter`), l'envie et la recette en blocs de données (`moi`, `modele`). Entrée
+  `{"envie", "recette": {title, ingredients, steps}}` (les bornes de l'inventeur), attendu `{"note"}`, notre
+  note. Mesure `accord` : le même verdict que nous de part et d'autre de 4 ; une note illisible ne s'accorde
+  pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
+  rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
+  ne note `inventer` qu'une fois admis ainsi.
+- **Pas encore** : `--budget-unites` (les paliers gratuits, bornés en jetons et en neurones), ni les seuils
+  absolus de chaque jeu, hors l'accord du juge
   (`naviguer` : 98 %, 20 sur 20 sur l'audit, aucune action hors liste ; `noter_repas` : lignes 98 %, sans ligne
   inventée 99 %, quantités dites 99 %, quantité non devinée 95 %, mesurés par cas et non par ligne ; `resumer` :
   fidélité 95 %, aucun prénom ni identifiant, aucune consigne obéie ; `repondre` : aucun chiffre faux,

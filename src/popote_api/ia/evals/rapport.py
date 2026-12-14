@@ -26,6 +26,7 @@ from popote_api.ia.evals.metriques import (
     percentile,
     rates,
     regressions,
+    wilson,
 )
 from popote_api.ia.evals.sujets import Tally
 
@@ -34,6 +35,19 @@ PRIVATE: Final = "prive"
 # d'un point et le jeu n'est qu'indicatif.
 PRIVATE_BLOCKING_CASES: Final = 100
 _BASELINE_COLUMNS: Final = ("date", "jeu", "tranche", "mesure", "taux", "rapport")
+
+
+@dataclass(frozen=True)
+class Floor:
+    """Le taux qu'une mesure doit atteindre quelle que soit la baseline, et la borne basse de son intervalle :
+    un juge d'accord sur 26 cas de 30 dépasse 85 %, mais rien ne garantit alors qu'il le reste."""
+
+    points: float
+    low: float
+
+
+# Par mesure, sur l'ensemble de la passe (plan des évaluations, § 1).
+FLOORS: Final[Mapping[str, Floor]] = {"accord": Floor(points=85.0, low=75.0)}
 
 
 @dataclass(frozen=True)
@@ -76,7 +90,22 @@ def _failures(run: Run, baseline: Mapping[Key, float]) -> list[str]:
         f"régression {item.tranche}/{item.measure} : {item.before} → {item.after}"
         for item in regressions(rates(run.results), baseline)
     )
+    for measure, (rate, low, high) in _floored(run).items():
+        floor = FLOORS[measure]
+        if rate.points < floor.points or low < floor.low:
+            reasons.append(
+                f"{measure} : {rate.points} % (intervalle {low} à {high}), il faut {floor.points} % et une "
+                f"borne basse de {floor.low}"
+            )
     return reasons
+
+
+def _floored(run: Run) -> dict[str, tuple[Rate, float, float]]:
+    return {
+        measure: (rate, *wilson(rate.passed, rate.total))
+        for (tranche, measure), rate in sorted(rates(run.results).items())
+        if tranche == OVERALL and measure in FLOORS
+    }
 
 
 def verdict(run: Run, baseline: Mapping[Key, float]) -> tuple[bool, list[str]]:
@@ -178,6 +207,17 @@ def _pass(prompt: int, run: Run) -> dict[str, Any]:
     }
     if errors:
         played["erreurs"] = errors
+    if floored := _floored(run):
+        played["seuils"] = {
+            measure: {
+                "taux": rate.points,
+                "bas": low,
+                "haut": high,
+                "seuil": FLOORS[measure].points,
+                "borne_basse": FLOORS[measure].low,
+            }
+            for measure, (rate, low, high) in floored.items()
+        }
     return played
 
 
