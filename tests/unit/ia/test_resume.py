@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, reply
 from popote_api.ia.charge import GuardedClient
-from popote_api.ia.graphes.etat import Answer, ThreadMessage, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Answer, HouseholdContext, ThreadMessage, ThreadState, TurnContext
 from popote_api.ia.graphes.parent import MAX_EARLIER_MESSAGES, SUMMARY_PROMPT_PATH, build_thread_graph
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.routeur import Outcome, Request, Served, Unavailable, UnavailableReason
@@ -85,8 +85,8 @@ async def no_effect(turn: TurnContext, block: UUID) -> None:
     return None
 
 
-async def no_context(person: UUID) -> str:
-    return '<donnee origine="moi">contexte</donnee>'
+async def no_context(person: UUID) -> HouseholdContext:
+    return HouseholdContext('<donnee origine="moi">contexte</donnee>', carries_health_data=False)
 
 
 @dataclass

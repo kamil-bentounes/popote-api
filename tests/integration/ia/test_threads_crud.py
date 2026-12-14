@@ -11,7 +11,7 @@ import threading
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Final, TypedDict
 from uuid import UUID, uuid4
 
 import httpx
@@ -24,6 +24,7 @@ from _fabrique import Fabrique, Personne
 from _ia import Settings
 from _tour_d_essai import Session, open_turn
 from langgraph.graph import END, START, StateGraph
+from psycopg.types.json import Jsonb
 
 from popote_api.ia import fil
 from popote_api.ia.memoire import Generation, Memory
@@ -163,13 +164,36 @@ async def play(
     return opened, said
 
 
+# Un récapitulatif que la lecture d'un fil sait rendre : sans repas dit, une ligne.
+RECAP: Final = {
+    "target": None,
+    "lines": [
+        {
+            "id": str(uuid4()),
+            "mark": "compris",
+            "label": "Pomme",
+            "quantity": {"value": 150, "unit": "g"},
+            "kcal": 78,
+            "protein_g": 0.4,
+            "source": "dit",
+            "food_id": None,
+            "question": None,
+            "already_noted": False,
+        }
+    ],
+    "total": {"kcal": 78, "protein_g": 0.4, "estimated": False},
+    "missing": 0,
+    "can_validate": True,
+    "question": None,
+}
+
+
 def create_block(person: Personne, thread: UUID, token: UUID) -> UUID:
     """Un bloc en attente, posé par le tour qui tient le fil."""
     with connecte(DSN_ADMIN) as admin:
         row = admin.execute(
-            "select private.ia_cree_le_bloc(%s, %s, %s, %s, 'recapitulatif', '{\"lignes\": []}', true)"
-            "->>'id'",
-            (person.foyer_id, person.id, thread, token),
+            "select private.ia_cree_le_bloc(%s, %s, %s, %s, 'recapitulatif', %s, true) ->> 'id'",
+            (person.foyer_id, person.id, thread, token, Jsonb(RECAP)),
         ).fetchone()
     assert row is not None
     return UUID(str(row[0]))
@@ -294,7 +318,7 @@ async def test_lire_un_fil_rend_ses_messages_son_bloc_en_attente_et_son_dernier_
         "version": 1,
         "kind": "recapitulatif",
         "can_validate": True,
-        "content": {"lignes": []},
+        "content": RECAP,
     }
     assert (pending["state"], pending["recompose_reason"]) == ("pending", None)
     assert set(pending) == {

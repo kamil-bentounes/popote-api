@@ -367,7 +367,13 @@ async def test_un_moment_sorti_de_la_semaine_rend_le_bloc_a_recomposer_puis_reco
     pending = (await world.sam.lit(f"{THREADS}/{thread}")).json()["pending_block"]
     assert (pending["version"], pending["recompose_reason"], pending["can_validate"]) == (3, None, False)
     assert pending["content"]["target"] is None
-    assert pending["content"]["question"]["text"] == "C'était à quel repas ?"
+    assert pending["content"]["question"] == {
+        "text": "C'était à quel repas ?",
+        "answers": [
+            {"label": "Déjeuner", "quantity": None, "meal": "lunch"},
+            {"label": "Dîner", "quantity": None, "meal": "dinner"},
+        ],
+    }
 
 
 async def test_un_plat_qui_n_est_plus_prevu_se_recompose_sans_lui(world: World) -> None:
