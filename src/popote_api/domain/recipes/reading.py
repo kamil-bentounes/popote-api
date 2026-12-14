@@ -184,12 +184,13 @@ def written_by_web_recipe(recipe: WebRecipe) -> Written:
     )
 
 
-def written_by_model(title: str, servings: int, lines: Iterable[str], steps: Iterable[str]) -> Written:
-    """Une recette que le modèle écrit lui-même (une invention), pour les parts qu'on lui a demandées."""
+def written_by_model(title: str, servings: int | None, lines: Iterable[str], steps: Iterable[str]) -> Written:
+    """Une recette que le modèle écrit lui-même (une invention, une correction), pour des parts que le
+    serveur connaît et ne lui laisse pas changer ; `None` : des parts que personne n'a dites."""
     return Written(
         title=_clean(title) or None,
         servings=servings,
-        servings_written=True,
+        servings_written=servings is not None,
         lines=_cleaned_all(lines),
         steps=_cleaned_all(steps),
     )

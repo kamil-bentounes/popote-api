@@ -191,6 +191,7 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
     app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
     app.state.recipe_inventor = None if assistant is None else assistant.recipe_inventor(base)
+    app.state.recipe_fixer = None if assistant is None else assistant.recipe_fixer(base)
     app.state.page_reader = read_page
     # Sans hôte admis, l'image d'un site ne se lit pas : la carte se montre sans photo.
     app.state.site_images = SiteImages(settings.hotes_des_images_admis)

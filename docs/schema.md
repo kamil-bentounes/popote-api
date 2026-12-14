@@ -149,6 +149,9 @@ perd ses durées apprises, ses mesures et ses rallonges. Une recette inventée (
 son périmètre (`invention_scope`), pour que l'ajustement se juge comme elle, et
 l'identifiant du dernier ajustement écrit (`adjusted_by`), pour qu'il se rejoue sans
 réinventer : `cuisiner_ouvre_une_invention` et `cuisiner_ajuste_une_invention` l'écrivent.
+Depuis 0504, tout brouillon prêt s'ajuste par `cuisiner_ajuste_un_brouillon`, qui écrit
+aussi ce qui a changé (`adjusted_changes`), rendu tel quel au rejeu ; un brouillon rouvert
+(`created_at` neuf) oublie l'un et l'autre (`private.cuisiner_oublie_l_ajustement`).
 
 Ce que le foyer apprend (0266), deux tables de la même forme : le foyer lit, des
 fonctions écrivent. `household_declared_weight` (le poids d'une pièce que le foyer a
