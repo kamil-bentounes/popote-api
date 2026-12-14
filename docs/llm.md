@@ -5,6 +5,11 @@ spéciale »**, plafonné à **10 générations par foyer et par mois** (D11). L
 vision (photo du frigo) viendra s'y ajouter. L'ingestion, elle, n'en a pas
 besoin : le déterministe couvre 100 % des étapes retenues.
 
+Cette page décrit l'ancienne appli (la fonction Edge `inventer`). L'API de la
+0.2 passe par l'assistant : ses nœuds, ses tâches et ses chaînes de modèles
+sont dans [ia.md](ia.md) ; la lecture et l'invention d'une recette, dans
+« Les graphes des recettes ».
+
 ## Ce que ça coûte vraiment
 
 | Usage | Volume / mois | Jetons | Coût (gpt-5-mini) |
