@@ -1,9 +1,9 @@
 """Les valeurs par part d'une recette (spec Cuisiner § 4.4) : des aliments et de leurs poids, jamais
 d'un modèle.
 
-Une seule règle : elles existent quand chaque ligne est reconnue avec un poids, ou un assaisonnement.
-Sinon la recette dit pourquoi, par la raison la plus fréquente. Les sommes sont exactes, arrondies une
-fois par part.
+Une seule règle : elles existent quand chaque ligne est reconnue avec un poids, ou un assaisonnement, et
+qu'une au moins a un poids. Sinon la recette dit pourquoi, par la raison la plus fréquente ; sans rien à
+peser, elles restent à calculer (zéro serait faux). Les sommes sont exactes, arrondies une fois par part.
 """
 
 from collections import Counter
@@ -59,6 +59,28 @@ class UnknownValues:
 
 
 @dataclass(frozen=True)
+class NothingToWeigh:
+    """Aucune ligne, ou des assaisonnements seuls."""
+
+
+@dataclass(frozen=True)
+class StoredValues:
+    """Une ligne de `recipe_nutrition`, que lisent la liste et « Propose-moi » : les valeurs par part, et
+    l'écart à la fourchette du côté qui compte pour chacune (« Protéiné » lit la borne basse)."""
+
+    grams: Decimal
+    kcal: Decimal
+    protein_g: Decimal
+    fiber_g: Decimal
+    carb_g: Decimal
+    fat_g: Decimal
+    kcal_margin: Decimal
+    protein_g_margin: Decimal
+    # Des valeurs connues pèsent chaque ligne comptée : elles couvrent toute la recette.
+    coverage: int = 1
+
+
+@dataclass(frozen=True)
 class _Weighed:
     grams: Decimal
     low: Decimal
@@ -90,7 +112,7 @@ def per_100g(nutrients: Mapping[str, object]) -> Per100g:
 
 def values_per_serving(
     lines: Sequence[tuple[Weight, Per100g | None]], servings: int
-) -> ServingValues | UnknownValues:
+) -> ServingValues | UnknownValues | NothingToWeigh:
     if servings < 1:
         raise ValueError("servings must be positive")
     weighed: list[_Weighed] = []
@@ -111,6 +133,8 @@ def values_per_serving(
     if missing:
         reason = min(missing, key=lambda state: (-missing[state], _REASONS_IN_ORDER.index(state)))
         return UnknownValues(reason, missing[reason])
+    if not weighed:
+        return NothingToWeigh()
 
     def per_serving(nutrient: Callable[[Per100g], Decimal], quantum: Decimal) -> Amount:
         def total(grams: Callable[[_Weighed], Decimal]) -> Decimal:
@@ -129,6 +153,22 @@ def values_per_serving(
         fat_g=per_serving(lambda food: food.fat_g, _TENTH),
         salt_g=per_serving(lambda food: food.salt_g, _TENTH),
         grams=per_serving(lambda _food: Decimal(100), _WHOLE),  # cent grammes pour cent grammes : la masse
+    )
+
+
+def stored(values: ServingValues | UnknownValues | NothingToWeigh | None) -> StoredValues | None:
+    """Ce que `recipe_nutrition` garde des valeurs : rien si elles sont inconnues ou ne pèsent rien."""
+    if not isinstance(values, ServingValues) or values.grams.value <= 0:
+        return None
+    return StoredValues(
+        grams=values.grams.value,
+        kcal=values.kcal.value,
+        protein_g=values.protein_g.value,
+        fiber_g=values.fiber_g.value,
+        carb_g=values.carb_g.value,
+        fat_g=values.fat_g.value,
+        kcal_margin=values.kcal.high - values.kcal.value,
+        protein_g_margin=values.protein_g.value - values.protein_g.low,
     )
 
 

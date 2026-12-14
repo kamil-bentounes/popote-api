@@ -13,7 +13,7 @@ import pytest
 from popote_api.api.recipe_drafts import recipe_to_keep
 from popote_api.domain.recipes.draft import Assessment
 from popote_api.domain.recipes.durations import ScaleRule, StepNature, TimeOrigin
-from popote_api.domain.recipes.nutrition import Amount, ServingValues, UnknownValues
+from popote_api.domain.recipes.nutrition import Amount, NothingToWeigh, ServingValues, UnknownValues
 from popote_api.domain.recipes.plausibility import CheckCode
 from popote_api.domain.recipes.quantity import LineState, Weight
 from popote_api.domain.recipes.questions import Question, QuestionKind, ServingsOrigin
@@ -144,11 +144,14 @@ def test_servings_written_or_said_are_written(origin: ServingsOrigin) -> None:
     [
         None,
         UnknownValues(LineState.HOW_MUCH, 2),
+        NothingToWeigh(),
         ServingValues(**{name: _amount("0", "0", "0") for name in VALUES.__dataclass_fields__}),
     ],
-    ids=["servings-not-sure", "unknown", "nothing-weighed"],
+    ids=["servings-not-sure", "unknown", "nothing-to-weigh", "weighed-to-nothing"],
 )
-def test_values_unknown_or_empty_are_not_kept(values: ServingValues | UnknownValues | None) -> None:
+def test_values_unknown_or_empty_are_not_kept(
+    values: ServingValues | UnknownValues | NothingToWeigh | None,
+) -> None:
     question = Question(QuestionKind.SERVINGS)
     content = GRATIN.model_copy(update={"servings_origin": ServingsOrigin.ASSUMED})
 

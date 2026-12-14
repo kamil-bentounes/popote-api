@@ -159,4 +159,6 @@ class RecipeSheet(Sortie):
     ingredients: list[SheetIngredient]
     steps: list[RecipeStep]
     values: ServingValues | None
-    values_unknown: ValuesUnknown | None
+    values_unknown: ValuesUnknown | None = Field(
+        description="Nul avec `values` : rien à peser (aucun ingrédient, ou des assaisonnements seuls)."
+    )

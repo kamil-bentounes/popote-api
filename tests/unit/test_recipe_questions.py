@@ -59,11 +59,12 @@ def test_missing_things_come_in_the_order_of_the_spec_whatever_the_order_of_the_
     pot = _line(LineState.HOW_MUCH, unit="pot")
     unsure = _line(LineState.TO_CONFIRM)
     onion = _line(LineState.HOW_MUCH, unit=None)
+    unknown = _line(LineState.NOT_RECOGNIZED, unit=None)
     glass = _line(LineState.HOW_MUCH, unit="verre")
     to_check = _step(minutes=2, checks=(CheckCode.UNDERCOOKED,))
     resting = _step(minutes=None)
     draft = _draft(
-        lines=(no_quantity, pot, unsure, onion, glass),
+        lines=(no_quantity, pot, unsure, onion, unknown, glass),
         steps=(to_check, resting),
         servings=None,
     )
@@ -71,6 +72,8 @@ def test_missing_things_come_in_the_order_of_the_spec_whatever_the_order_of_the_
     assert questions(draft) == [
         Question(QuestionKind.SERVINGS),
         Question(QuestionKind.CONFIRM_FOOD, unsure.id),
+        # Un mot que Popote ne reconnaît pas est l'aliment le moins sûr : il se demande comme un doute.
+        Question(QuestionKind.CONFIRM_FOOD, unknown.id),
         Question(QuestionKind.CONTAINER_WEIGHT, pot.id),
         Question(QuestionKind.PIECE_WEIGHT, onion.id),
         Question(QuestionKind.MEASURE_WEIGHT, glass.id),
@@ -109,7 +112,7 @@ def test_the_servings_are_asked_when_assumed_or_absent(
     assert (Question(QuestionKind.SERVINGS) in questions(_draft(servings=servings, origin=origin))) is asked
 
 
-@pytest.mark.parametrize("state", [LineState.RECOGNIZED, LineState.SEASONING, LineState.NOT_RECOGNIZED])
+@pytest.mark.parametrize("state", [LineState.RECOGNIZED, LineState.SEASONING])
 def test_a_line_that_needs_no_answer_asks_nothing(state: LineState) -> None:
     assert questions(_draft(lines=(_line(state),))) == []
 
