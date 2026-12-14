@@ -38,8 +38,9 @@ les critères qui passent par l'assistant ([`preuves-0.2.md`](preuves-0.2.md), �
 
 Revue « œil frais » faite (E8, popote-web #523), et ses deux décisions livrées : l'appareil retient qu'il connaît une
 clé (« Content de te revoir » après réouverture) ; une session fermée ailleurs rend `401 session_fermee`, et le front
-affiche « Cet appareil a été déconnecté » (#1047, popote-web #531). Reste ouvert : la réponse perdue de `DELETE /me`
-(E8 n° 11), la suppression effaçant les sessions.
+affiche « Cet appareil a été déconnecté » (#1047, popote-web #531). La réponse perdue de `DELETE /me` (E8 n° 11),
+rejouée avec le même cookie, rend `401 compte_supprime` (« Ce compte a été supprimé. », migration 0606) ; l'écran du
+front reste à brancher sur ce code.
 
 ## Ce qui attend Kamil
 

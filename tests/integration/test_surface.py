@@ -77,6 +77,8 @@ TABLES = [
     "public.meal_line_stock",
     "public.bug_report_image",
     "private.proprietaire",
+    # 0606 (E8 n° 11) : l'empreinte des sessions ouvertes d'un compte supprimé, lue par sa fonction.
+    "private.jeton_de_compte_supprime",
 ]
 
 I7 = ", integer" * 7
@@ -292,6 +294,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.lit_la_session(bytea)": {"popote_api", "service_role"},
     "private.lit_la_session(bytea, timestamptz)": set(),
     "public.la_session_est_fermee(bytea)": {"popote_api"},
+    "public.raison_du_refus_de_session(bytea)": {"popote_api"},
     "public.note_l_activite_de_la_session(bytea)": {"popote_api"},
     "private.note_l_activite_de_la_session(bytea, timestamptz)": set(),
     "public.ouvre_la_session(uuid, bytea, text, text, bytea, text)": {"popote_api"},

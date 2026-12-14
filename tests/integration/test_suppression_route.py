@@ -285,14 +285,18 @@ class TestSuppression:
         assert not foyer_existe(moi, foyer) and not profil(moi) and not profil(moi, autre.id)
         assert len(evenements_avant()) == 2
 
-    async def test_deux_suppressions_du_meme_compte_donnent_204_puis_401(
+    async def test_la_reponse_perdue_rejouee_dit_que_le_compte_est_supprime(
         self, moi: Personne, evenements_avant: Any
     ) -> None:
+        """E8 n° 11 : le `204` perdu, l'appareil rejoue avec son cookie ; un autre onglet recharge."""
         moi.banc.app.state.auth_admin = auth = AuthSansEffet()
         assert (await supprime(moi)).status_code == 204
         seconde = await supprime(moi)
-        assert seconde.status_code == 401
-        assert seconde.json()["code"] == "pas_de_session"
+        rechargement = await moi.banc.client().get(ROUTE, headers=cookie(moi.session))
+        for refus in (seconde, rechargement):
+            assert refus.status_code == 401
+            assert refus.json()["code"] == "compte_supprime"
+            assert refus.headers["www-authenticate"] == 'Cookie realm="popote"'
         assert auth.appels == [moi.id]
         assert len(evenements_avant()) == 1
 
@@ -312,7 +316,8 @@ class TestAuthEnPanne:
         assert not profil(moi) and sessions(moi) == 0 and compte_auth(moi)
         assert inscrite(moi)
         assert len(evenements_avant()) == 1
-        assert (await moi.banc.client().get(ROUTE, headers=cookie(moi.session))).status_code == 401
+        relu = await moi.banc.client().get(ROUTE, headers=cookie(moi.session))
+        assert (relu.status_code, relu.json()["code"]) == (401, "compte_supprime")
         # Une session neuve, posée en direct : sans profil, la personne n'entre plus par code (A1).
         jeton = moi.banc.fabrique.session(moi.id).jeton
         # ... et recommence, Auth étant revenu : l'effacement se rejoue sans erreur.

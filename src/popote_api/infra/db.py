@@ -24,11 +24,11 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, LiteralString, Self
+from typing import Any, Final, LiteralString, Self
 from uuid import UUID
 
 import psycopg
@@ -78,8 +78,9 @@ LIT_LA_SESSION: LiteralString = (
 # L'activité d'une session vue depuis plus de 5 minutes : la personne d'abord, la ligne ensuite, en une
 # transaction à part que rien ne retient.
 NOTE_L_ACTIVITE: LiteralString = "select public.note_l_activite_de_la_session(%s)"
-# Lue seulement quand la session est refusée : fermée ailleurs, ou échue, inconnue, d'un compte fermé.
-LA_SESSION_EST_FERMEE: LiteralString = "select public.la_session_est_fermee(%s) as fermee"
+# Lue seulement quand la session est refusée : `session_fermee`, `compte_supprime`, ou null (échue, inconnue,
+# personne bannie).
+RAISON_DU_REFUS: LiteralString = "select public.raison_du_refus_de_session(%s) as raison"
 PREAMBULE_CONNEXION: LiteralString = DELAIS_API  # pas de `set role` : la transaction reste `popote_api`
 # L'écriture de l'activité attend la personne 1 s au plus : elle est facultative.
 PREAMBULE_ACTIVITE: LiteralString = f"{DELAIS_API}; set local lock_timeout = '1s'"
@@ -143,6 +144,10 @@ class SessionRefuseeError(Exception):
 
 class SessionFermeeError(SessionRefuseeError):
     """La session de cette empreinte a été fermée (révoquée), et sa personne n'est ni bannie ni supprimée."""
+
+
+class CompteSupprimeError(SessionRefuseeError):
+    """La session de cette empreinte était ouverte quand son compte a été supprimé (30 jours au plus)."""
 
 
 class BaseIndisponibleError(BaseError):
@@ -312,6 +317,12 @@ async def _contexte(
         yield curseur
 
 
+_REFUS_PAR_RAISON: Final[Mapping[str, type[SessionRefuseeError]]] = {
+    "session_fermee": SessionFermeeError,
+    "compte_supprime": CompteSupprimeError,
+}
+
+
 class _ActivitePerimee(Exception):
     """La session lue n'a pas été vue depuis plus de 5 minutes : à écrire avant la transaction de la route."""
 
@@ -330,9 +341,10 @@ async def _contexte_de_session(
                 await curseur.execute(LIT_LA_SESSION, (empreinte,))
                 ligne = await curseur.fetchone()
                 if ligne is None:
-                    await curseur.execute(LA_SESSION_EST_FERMEE, (empreinte,))
+                    await curseur.execute(RAISON_DU_REFUS, (empreinte,))
                     refus = await curseur.fetchone()
-                    raise SessionFermeeError if refus is not None and refus["fermee"] else SessionRefuseeError
+                    assert refus is not None  # noqa: S101  # la fonction rend toujours une ligne
+                    raise _REFUS_PAR_RAISON.get(refus["raison"], SessionRefuseeError)
                 if ligne["activite_perimee"] and not activite_notee:
                     raise _ActivitePerimee  # rien n'est tenu : la lecture ne verrouille rien
                 session = SessionCourante(ligne["person_id"], ligne["session_id"], ligne["reauth_at"])

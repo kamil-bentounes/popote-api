@@ -791,7 +791,8 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   le même `401 pas_de_session`, pour qu'on n'apprenne rien sur les jetons. Une session **fermée** (révoquée :
   déconnexion, appareil fermé ailleurs, retrait, départ) d'une personne ni bannie ni supprimée rend
   `401 session_fermee` (0524) : seul qui a tenu le jeton l'apprend, et l'écran dit « Cet appareil a été
-  déconnecté ». Le front se déconnecte sur toute `401`. Détail : `docs/securite.md` § 4.4.
+  déconnecté ». Une session ouverte quand son compte a été supprimé rend `401 compte_supprime` (0606), 30 jours :
+  la réponse perdue de `DELETE /me` rejouée dit « Ce compte a été supprimé. ». Le front se déconnecte sur toute `401`. Détail : `docs/securite.md` § 4.4.
 - **`WWW-Authenticate`** : la RFC 9110 § 15.5.2 exige un défi dans tout `401`. Aucun schéma enregistré ne décrit
   un cookie de session ; nous annonçons `WWW-Authenticate: Cookie realm="popote"`, un nom de schéma à nous
   (RFC 9110 § 11.1 : un `auth-scheme` est un `token`, enregistré ou non). Jamais `Basic`, `Digest` ou

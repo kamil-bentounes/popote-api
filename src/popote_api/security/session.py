@@ -22,6 +22,7 @@ from popote_api.config import NOM_DU_COOKIE_DE_SESSION
 from popote_api.errors import (
     AUCUN_FOYER,
     CODE_AUCUN_FOYER,
+    COMPTE_SUPPRIME,
     DEFI_D_AUTHENTIFICATION,
     ETAT_SESSION_VALIDEE,
     PAS_DE_SESSION,
@@ -29,7 +30,7 @@ from popote_api.errors import (
     Probleme,
     reponses_erreur,
 )
-from popote_api.infra.db import Base, Curseur, SessionFermeeError, SessionRefuseeError
+from popote_api.infra.db import Base, CompteSupprimeError, Curseur, SessionFermeeError, SessionRefuseeError
 from popote_api.security.debit import limite_par_personne
 from popote_api.security.jeton import JetonMalFormeError, empreinte_du_jeton
 
@@ -82,7 +83,8 @@ def _refus(raison: str, code: str = "pas_de_session", detail: str = PAS_DE_SESSI
 
 
 async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnectee]:
-    """Le contexte « personne » de la requête ; `401 session_fermee` ou `401 pas_de_session` sinon."""
+    """Le contexte « personne » de la requête ; sinon `401` (`session_fermee`, `compte_supprime`, ou
+    `pas_de_session`)."""
     nom = request.app.state.settings.nom_du_cookie_de_session
     jeton = request.cookies.get(nom)
     if jeton is None:
@@ -97,6 +99,8 @@ async def personne_connectee(request: Request) -> AsyncIterator[PersonneConnecte
             lue, curseur = await pile.enter_async_context(base.session(empreinte))
         except SessionFermeeError as erreur:
             raise _refus("fermee", "session_fermee", SESSION_FERMEE) from erreur
+        except CompteSupprimeError as erreur:
+            raise _refus("compte_supprime", "compte_supprime", COMPTE_SUPPRIME) from erreur
         except SessionRefuseeError as erreur:
             raise _refus("inconnue") from erreur
         setattr(request.state, ETAT_SESSION_VALIDEE, True)
