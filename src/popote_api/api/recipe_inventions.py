@@ -2,9 +2,10 @@
 
 Le modèle écrit une recette pour l'envie, avec le nom des aliments de la cuisine du foyer ; le serveur la lit
 comme une recette collée (quantités, aliments, durées, valeurs), puis la juge (`domain.recipes.invention`) :
-tout lu, aucun allergène du foyer, pas plus de courses que le périmètre n'en permet, des parts
-vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa raison et l'aliment en cause, puis
-refusé. Les allergies du foyer ne partent jamais au modèle : seul l'aliment écarté est nommé.
+tout lu, aucun allergène du foyer (dans une ligne, ou nommé par le titre ou une étape), pas plus de courses
+que le périmètre n'en permet, des parts vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa
+raison et l'aliment en cause, puis refusé. Les allergies du foyer ne partent jamais au modèle : seul
+l'aliment écarté est nommé.
 
 Le brouillon s'ouvre, se paie et s'écrit comme une lecture (`recipe_readings`), sous un usage du mois.
 L'ajustement (`recipe_adjustments`) invente de même, avec la recette à changer.
@@ -43,7 +44,7 @@ from popote_api.domain.recipes.invention import (
     judge,
     missing_from_pantry,
 )
-from popote_api.domain.recipes.reading import Failure, read_recipe
+from popote_api.domain.recipes.reading import Failure, named_foods, read_recipe
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.ia import quota_cuisiner
 from popote_api.ia.graphes.inventer_une_recette import Brief, Correction, RecipeInventor
@@ -218,15 +219,20 @@ class Inventing:
         content = reading if isinstance(reading, Failure) else draft_content(reading)
         if isinstance(content, Failure):
             return _Rejected(Why.INCOMPLETE)
+        named = await asyncio.to_thread(named_foods, written, foods)
         async with self._base.personne(self._person) as cursor:
             references = await load_references(cursor, kitchen.household, content)
-            allergens = await _allergens(cursor, list(references.foods))
+            allergens = await _allergens(cursor, [*references.foods, *(food.food_id for food in named)])
         limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens)
-        match judge(invention(content, references), self._brief.scope, limits):
+        read = dataclasses.replace(
+            invention(content, references), named=tuple(food.food_id for food in named)
+        )
+        names = {food.food_id: food.name for food in named} | references.names
+        match judge(read, self._brief.scope, limits):
             case Held(to_buy=to_buy):
                 return Accepted(content, [_named(references, food) for food in to_buy])
             case NotHeld(why=why, food=food):
-                return _Rejected(why, None if food is None else _named(references, food))
+                return _Rejected(why, None if food is None else IngredientFood(id=food, name=names[food]))
 
 
 async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
@@ -247,8 +253,9 @@ async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
     description=(
         "Invente une recette de 4 parts pour l'envie, dans le périmètre : `fridge`, avec ce que le foyer "
         "a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses "
-        "valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment "
-        "ne contient une allergie du foyer (ni ne peut en contenir sans qu'on le sache) et que les parts "
+        "valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, "
+        "d'une ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en "
+        "contenir sans qu'on le sache) et que les parts "
         "sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé "
         "(`409 invention_non_tenue`, avec `why` et l'aliment en cause, `food`). Le brouillon `id`, tiré "
         "par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) "

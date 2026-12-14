@@ -158,6 +158,59 @@ def test_un_allergene_qu_on_ne_peut_pas_exclure_ne_tient_pas() -> None:
     assert judge(invention, Scope.FREE, household) == NotHeld(Why.ALLERGEN, sauce.id)
 
 
+MILK = Food(UUID(int=10), "laits")
+CAKE = Food(UUID(int=11), "gâteaux et pâtisseries")
+SOY_SAUCE = Food(UUID(int=12), "sauces")
+MUSSEL = Food(UUID(int=13), "mollusques et crustacés crus")
+COMPOSITE = AllergenContent(frozenset(), frozenset(Allergen))
+NAMED_ALLERGENS: Mapping[UUID, AllergenContent] = {
+    **ALLERGENS,
+    MILK.id: AllergenContent(frozenset({Allergen.MILK}), frozenset()),
+    CAKE.id: COMPOSITE,
+    SOY_SAUCE.id: AllergenContent(frozenset({Allergen.SOY}), frozenset(Allergen) - {Allergen.SOY}),
+    MUSSEL.id: AllergenContent(frozenset({Allergen.MOLLUSC}), frozenset({Allergen.SHELLFISH})),
+}
+WITHOUT_DAIRY = replace(GRATIN, lines=(_line(SPINACH), _line(HAM), _line(SALT, LineState.SEASONING)))
+
+
+def _named(*foods: Food) -> Invention:
+    return replace(WITHOUT_DAIRY, named=tuple(food.id for food in foods))
+
+
+def test_un_allergene_qu_une_etape_ou_le_titre_nomme_sans_ligne_ne_tient_pas() -> None:
+    household = _household(allergies=frozenset({Allergen.MILK}), allergens=NAMED_ALLERGENS)
+    assert judge(_named(MILK), Scope.FREE, household) == NotHeld(Why.ALLERGEN, MILK.id)
+
+
+def test_un_aliment_simple_nomme_se_juge_comme_une_ligne_meme_inverifiable() -> None:
+    household = _household(allergies=frozenset({Allergen.SHELLFISH}), allergens=NAMED_ALLERGENS)
+    assert judge(_named(MUSSEL), Scope.FREE, household) == NotHeld(Why.ALLERGEN, MUSSEL.id)
+
+
+def test_un_aliment_nomme_dont_on_ne_sait_rien_ne_tient_pas() -> None:
+    unknown = Food(uuid4(), "plats composés")
+    household = _household(allergies=frozenset({Allergen.MILK}), allergens=NAMED_ALLERGENS)
+    assert judge(_named(unknown), Scope.FREE, household) == NotHeld(Why.ALLERGEN, unknown.id)
+
+
+# « Démoulez le gâteau » nomme le plat qu'on fait, dont les lignes disent la composition : ce qu'on ne peut
+# pas exclure d'un gâteau moyen ne refuse pas, ce qu'une sauce soja contient sûrement, si.
+def test_un_plat_compose_nomme_ne_refuse_que_ce_qu_il_contient_surement() -> None:
+    household = _household(allergies=frozenset({Allergen.SOY, Allergen.MILK}), allergens=NAMED_ALLERGENS)
+    assert judge(_named(CAKE), Scope.FREE, household) == Held(to_buy=())
+    assert judge(_named(CAKE, SOY_SAUCE), Scope.FREE, household) == NotHeld(Why.ALLERGEN, SOY_SAUCE.id)
+
+
+def test_une_ligne_qui_contient_l_allergene_est_nommee_avant_le_texte() -> None:
+    household = _household(allergies=frozenset({Allergen.MILK}), allergens=NAMED_ALLERGENS)
+    assert judge(replace(GRATIN, named=(MILK.id,)), Scope.FREE, household) == NotHeld(Why.ALLERGEN, CREAM.id)
+
+
+def test_un_aliment_nomme_n_est_ni_une_course_ni_un_ingredient_du_frigo() -> None:
+    household = _household(pantry=(SPINACH, HAM), allergens=NAMED_ALLERGENS)
+    assert judge(_named(MILK), Scope.FRIDGE, household) == Held(to_buy=())
+
+
 def test_sans_allergie_dite_le_lait_passe() -> None:
     assert judge(GRATIN, Scope.FREE, _household()) == Held(to_buy=())
 

@@ -16,6 +16,7 @@ from popote_api.domain.recipes.food_recognition import (
     THRESHOLD,
     FoodIndex,
     IndexedFood,
+    named_in_text,
     recognize,
 )
 from popote_api.domain.recipes.quantity import Food, HouseholdWeights, IngredientLine, LineState, weigh
@@ -223,3 +224,104 @@ def _ciqual() -> list[dict[str, str]]:
         (_REPOSITORY / "seed" / "ciqual.json").read_text(encoding="utf-8")
     )
     return loaded
+
+
+def _named(text: str, index: FoodIndex) -> list[str]:
+    return [candidate.name for candidate in named_in_text(text, index)]
+
+
+# Le texte libre d'une recette (son titre, ses étapes) peut nommer un aliment qu'aucune ligne ne porte : la
+# même table le reconnaît, mais seulement là où elle l'écrit en entier, jamais par ressemblance.
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Ajoutez 20 cl de lait et remuez.", r"^Lait entier"),
+        ("Parsemez de parmesan râpé.", r"^Parmesan"),
+        ("Faites cuire les pâtes 10 minutes.", r"^Pâtes sèches standard"),
+        ("Ajoutez les moules et couvrez.", r"^Moule"),
+        ("Incorporez une noix de beurre.", r"^Beurre"),
+        ("Nappez de beurre de cacahuète.", r"^Beurre de cacahuète"),
+        ("Ajoutez les noix de Saint-Jacques.", r"^Coquille Saint-Jacques"),
+        ("Gratin de pommes de terre au saumon", r"^Saumon"),
+    ],
+)
+def test_reconnait_l_aliment_qu_un_texte_libre_nomme(index: FoodIndex, text: str, expected: str) -> None:
+    assert any(re.search(expected, name) for name in _named(text, index)), _named(text, index)
+
+
+@pytest.mark.parametrize(
+    ("text", "unexpected"),
+    [
+        ("Versez le lait de coco.", r"^Lait (?!de coco)"),
+        ("Arrosez de lait d'avoine.", r"^Lait"),
+        ("Mouillez avec un lait de soja.", r"^Lait"),
+        ("Une sauce sans lait ni beurre.", r"^(Lait|Beurre)"),
+        ("Sans parmesan, servez chaud.", r"^Parmesan"),
+        ("Beurrez le moule, puis étalez la pâte.", r"^(Moule|Pâte)"),
+        ("Saler, poivrer et cuire à cœur.", r"^(Salers|Coeur)"),
+        ("Ajoutez son jus et laissez reposer une demi-heure.", r"^(Son|Lait)"),
+        ("Battez les œufs en omelette.", r"^Omelette"),
+        ("Saupoudrez de sucre glace.", r"^Glace"),
+        ("Incorporez une noix de beurre.", r"^Noix"),
+        ("Des pâtes sans gluten au pesto", r"^Pâtes sèches standard"),
+    ],
+)
+def test_ne_reconnait_ni_ce_que_le_texte_exclut_ni_un_mot_qui_n_est_pas_un_aliment(
+    index: FoodIndex, text: str, unexpected: str
+) -> None:
+    assert not any(re.search(unexpected, name) for name in _named(text, index)), _named(text, index)
+
+
+def test_un_aliment_nomme_deux_fois_ne_compte_qu_une_fois_dans_l_ordre_du_texte(index: FoodIndex) -> None:
+    named = _named("Battez les œufs avec le lait, puis ajoutez encore du lait.", index)
+
+    assert [re.sub(",.*", "", name) for name in named] == ["Oeuf", "Lait entier"]
+
+
+# Une étape reprend d'ordinaire une ligne en plus court : « le lait » y est le lait d'avoine de la ligne, que
+# la ligne juge déjà. Lu seul, il serait un lait de vache, et refuserait la recette à un allergique.
+@pytest.mark.parametrize(
+    ("text", "lines"),
+    [
+        ("Versez le lait et remuez.", ["lait d'avoine"]),
+        ("Ajoutez la crème.", ["crème de soja"]),
+        ("Étalez la pâte brisée.", ["pâte brisée sans gluten"]),
+        ("Faites fondre le beurre.", ["beurre de cacahuète", "sel"]),
+    ],
+)
+def test_un_aliment_qu_une_ligne_porte_deja_n_est_pas_nomme_une_seconde_fois(
+    index: FoodIndex, text: str, lines: list[str]
+) -> None:
+    assert named_in_text(text, index, covered=lines) == ()
+
+
+def test_une_ligne_ne_couvre_que_les_aliments_dont_elle_porte_tous_les_mots(index: FoodIndex) -> None:
+    named = [
+        candidate.name
+        for candidate in named_in_text("Ajoutez le lait et le beurre.", index, covered=["beurre doux"])
+    ]
+
+    assert [re.sub(",.*", "", name) for name in named] == ["Lait entier"]
+
+
+@pytest.mark.parametrize("text", ["", "Enfournez 25 minutes à 180 °C.", "Bon appétit !"])
+def test_un_texte_qui_ne_nomme_aucun_aliment_ne_rend_rien(index: FoodIndex, text: str) -> None:
+    assert named_in_text(text, index) == ()
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("lait d'avoine", r"^Boisson à base d'avoine"),
+        ("lait d'amande", r"^Boisson à l'amande"),
+        ("lait de soja", r"^Boisson au soja"),
+        ("lait de riz", r"^Boisson au riz"),
+        ("beurre de cacahuète", r"^Beurre de cacahuète"),
+        ("pâtes sans gluten", r"^Pâtes sèches, sans gluten"),
+        ("noix de Saint-Jacques", r"^Coquille Saint-Jacques"),
+    ],
+)
+def test_une_ligne_qui_nomme_un_lait_vegetal_ou_un_sans_gluten_n_est_pas_l_aliment_qu_il_remplace(
+    index: FoodIndex, written: str, expected: str
+) -> None:
+    assert re.search(expected, _name(written, index) or ""), _name(written, index)
