@@ -39,6 +39,7 @@ from fastapi import APIRouter, FastAPI
 from PIL import Image
 from pydantic import SecretStr
 from test_routes_de_foyer import (
+    DES_IMAGES,
     DU_BUDGET_OU_DES_INVITATIONS,
     DU_MENU_LU_PAR_LE_MODELE,
     HORS_TRANSACTION,
@@ -3832,6 +3833,7 @@ ROUTES = routes_de_v1(create_app(reglages("local")))
 # Parmi les routes sans `PersonneDuFoyer`, celles dont la fonction SQL dit `aucun_foyer` elle-même ; les
 # autres sont les routes de compte, qui marchent sans foyer (0.4ter F11).
 DISENT_AUCUN_FOYER = {
+    DES_IMAGES,
     DU_BUDGET_OU_DES_INVITATIONS,
     DU_MENU_LU_PAR_LE_MODELE,
     HORS_TRANSACTION,
