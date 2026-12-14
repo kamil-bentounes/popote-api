@@ -488,3 +488,61 @@ def test_un_blocage_du_compte_entier_au_dela_du_plafond_est_refuse_au_demarrage(
     assert Settings.model_validate({**reglages, "connexion_blocage_compte_entier_s": 3600})
     with pytest.raises(ValidationError, match="connexion_blocage_compte_entier_s"):
         Settings.model_validate({**reglages, "connexion_blocage_compte_entier_s": 3601})
+
+
+# --- L'origine du front local (le harnais de bout en bout le sert sur un port à lui) ---------------------
+
+
+def test_en_local_l_origine_du_front_s_ajoute_aux_origines_admises() -> None:
+    reglages = Settings.model_validate(
+        {
+            "env": "local",
+            "origine_du_front_local": "http://localhost:56373",
+            "public_base_url": "http://localhost:56373",
+        }
+    )
+    assert reglages.origine_admise("http://localhost:56373")
+    assert reglages.origine_admise("http://localhost:5173")  # celles de Vite restent admises
+    assert not reglages.origine_admise("http://localhost:56374")
+    assert "http://localhost:56373" in reglages.origines
+
+
+def test_sans_origine_du_front_local_les_origines_sont_celles_de_vite() -> None:
+    assert Settings.model_validate({"env": "local"}).origines == {
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    }
+
+
+@pytest.mark.parametrize(
+    "origine",
+    [
+        "https://localhost:56373",
+        "http://localhost",  # sans port : celui de http, qu'un harnais ne prend pas
+        "http://localhost:56373/",
+        "http://localhost:56373/entrer",
+        "http://popote.example:56373",
+        "http://192.168.1.2:56373",
+        "http://localhost:0",
+        "http://localhost:070",
+        "http://localhost:65536",
+        "http://u@localhost:56373",
+    ],
+)
+def test_l_origine_du_front_local_est_une_origine_http_de_l_hote_local(origine: str) -> None:
+    with pytest.raises(ValidationError, match="origine_du_front_local"):
+        Settings.model_validate({"env": "local", "origine_du_front_local": origine})
+
+
+@pytest.mark.parametrize("env", ["essai", "prod"])
+def test_l_origine_du_front_local_est_refusee_hors_local(env: str) -> None:
+    with pytest.raises(ValidationError, match="origine_du_front_local"):
+        Settings.model_validate(
+            {
+                "env": env,
+                "relay_secret": SECRET,
+                "database_url": DSN,
+                **COURRIER,
+                "origine_du_front_local": "http://localhost:56373",
+            }
+        )

@@ -46,7 +46,8 @@ def _analyse(adresse: object) -> SplitResult | None:
 def adresse_push_valide(adresse: object, *, hotes_de_test: Collection[str] = ()) -> bool:
     """Vrai seulement pour une adresse `https` d'un service de push connu.
 
-    `hotes_de_test` (`127.0.0.1:port`) ne se pose qu'en local : un faux service de push d'essai.
+    `hotes_de_test` ne se pose qu'en local : `127.0.0.1:port` admet un faux service en http, un nom d'hôte
+    admet ce service-là en https.
     """
     morceaux = _analyse(adresse)
     if morceaux is None:
@@ -68,5 +69,5 @@ def adresse_push_valide(adresse: object, *, hotes_de_test: Collection[str] = ())
         isinstance(adresse, str)
         and adresse.startswith("https://")
         and morceaux.netloc == hote
-        and _hote_de_service(hote)
+        and (_hote_de_service(hote) or hote in hotes_de_test)
     )
