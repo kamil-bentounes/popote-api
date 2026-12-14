@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, WrittenForm, read_line
 
 
 def test_lit_une_masse() -> None:
@@ -175,3 +175,27 @@ def test_un_contenant_est_une_unite(raw: str, unit: str, name: str) -> None:
     line = read_line(raw)
 
     assert (line.unit, line.name, line.shape) == (unit, name, LineShape.MEASURE)
+
+
+@pytest.mark.parametrize(
+    ("raw", "forms"),
+    [
+        ("100 g Pois chiches (cuits)", {WrittenForm.COOKED}),
+        ("200 g de saumon cru", {WrittenForm.RAW}),
+        ("3 fraises séchées", {WrittenForm.DRIED}),
+        ("100 g de raisins secs", {WrittenForm.DRIED}),
+        ("1/2 càc Tomate (concentré)", {WrittenForm.CONCENTRATED}),
+        ("800 g de Tomates concassées en conserve", {WrittenForm.CANNED}),
+        ("1 boîte(s) Thon au naturel", {WrittenForm.CANNED}),
+        ("200 g de fromage blanc (bien égoutté)", {WrittenForm.DRAINED}),
+        ("250 ml de Lait végétal", {WrittenForm.PLANT_BASED}),
+        ("1 boîte de pois chiches (ou 200 g de pois chiches secs)", {WrittenForm.CANNED}),
+        ("100 g de yaourt grec (à incorporer en fin de cuisson)", set()),
+        ("2 pommes de terre non cuites", set()),
+        ("20 g Beurre", set()),
+    ],
+)
+def test_lit_la_forme_que_la_ligne_ecrit_parentheses_comprises(raw: str, forms: set[WrittenForm]) -> None:
+    """La forme sort du nom avec la préparation et les parenthèses, mais elle dit quel aliment peser : des
+    pois chiches cuits ne sont pas des pois chiches secs. Ce qui suit « ou » est une autre façon de faire."""
+    assert read_line(raw).forms == forms

@@ -34,7 +34,7 @@ from popote_api.domain.recipes.food_recognition import (
     named_in_text,
     recognize,
 )
-from popote_api.domain.recipes.ingredient_line import LineShape, read_line
+from popote_api.domain.recipes.ingredient_line import LineShape, ParsedLine, read_line
 from popote_api.domain.recipes.plausibility import MINIMUM_COOKING_MINUTES, CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.domain.recipes.step_reading import StepReader
@@ -389,16 +389,18 @@ def _line(text: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> Read
         quantity=parsed.quantity,
         unit=parsed.unit,
         name=parsed.name or None,
-        recognition=_recognition(parsed.name, foods, learned),
+        recognition=_recognition(parsed, foods, learned),
     )
 
 
-def _recognition(name: str, foods: FoodIndex, learned: Mapping[str, Candidate]) -> Recognition | None:
-    if not name:
+def _recognition(
+    parsed: ParsedLine, foods: FoodIndex, learned: Mapping[str, Candidate]
+) -> Recognition | None:
+    if not parsed.name:
         return None
-    if (chosen := learned.get(name)) is not None:
+    if (chosen := learned.get(parsed.name)) is not None:
         return Recognition((chosen,))
-    return recognize(name, foods)
+    return recognize(parsed.name, foods, parsed.forms)
 
 
 def _step(text: str, reader: StepReader) -> ReadRecipeStep | None:

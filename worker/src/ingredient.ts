@@ -8,6 +8,9 @@
 
 export type Forme = 'masse' | 'volume' | 'cuillere' | 'compte' | 'aucune' | 'section'
 
+/** L'état de l'aliment que la ligne écrit : il dit lequel peser (`rattacher`). */
+export type Etat = 'cuit' | 'cru' | 'sec' | 'concentre' | 'conserve' | 'egoutte' | 'vegetal'
+
 export interface LigneAnalysee {
   brut: string
   /** Quantité numérique, si elle est écrite. */
@@ -19,6 +22,8 @@ export interface LigneAnalysee {
   forme: Forme
   /** Précisions retirées du nom : « finement haché », « coupé en dés »… */
   preparation: string | null
+  /** Lus sur toute la ligne, parenthèses et préparation comprises. */
+  etats: Etat[]
 }
 
 /** « 1/2 », « 1 1/2 », « 2,5 », « ½ » — les recettes écrivent tout cela. */
@@ -82,16 +87,34 @@ const PREPARATION =
 
 /** CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment. */
 const PARTIE_DU_NOM: [RegExp, RegExp][] = [
-  [/^(?:frais|fra[îi]che?s?)$/i, /\b(?:cr[èe]mes?|fromages?)\s+$/i],
+  [/^(?:frais|fra[îi]che?s?)$/i, /\b(?:cr[èe]mes?|fromages?|ch[èe]vres?|levures?)\s+$/i],
   [/^hach[ée]e?s?$/i, /\b(?:steaks?|viandes?|b(?:oe|œ)ufs?)\s+$/i],
 ]
+
+// `\b` ne connaît que l'ASCII : les bornes de mot se disent à la main, comme pour `PREPARATION`.
+const ETATS: [Etat, RegExp][] = ([
+  ['cuit', '(?:pr[ée])?cuite?s?|bouillie?s?'],
+  ['cru', 'crue?s?'],
+  ['sec', 'secs?|s[èe]ches?|s[ée]ch[ée]e?s?|d[ée]shydrat[ée]e?s?|lyophilis[ée]e?s?'],
+  ['concentre', 'concentr[ée]e?s?'],
+  ['conserve', 'conserves?|bo[îi]tes?|appertis[ée]e?s?'],
+  ['egoutte', '[ée]goutt[ée]e?s?'],
+  ['vegetal', 'v[ée]g[ée]ta(?:le?s?|ux)'],
+] as const).map(([etat, motif]) =>
+  [etat, new RegExp(`(?<![\\p{L}\\d_])(?<!\\bnon )(?:${motif})(?![\\p{L}\\d_])`, 'iu')])
+
+/** Ce qui suit « ou » est une autre façon de faire : « 1 boîte de pois chiches (ou 200 g secs) » est en boîte. */
+function etats(t: string): Etat[] {
+  const ecrit = t.split(/(?<![\p{L}\d_])ou(?![\p{L}\d_])/iu)[0]
+  return ETATS.filter(([, motif]) => motif.test(ecrit)).map(([etat]) => etat)
+}
 
 export function analyser(brut: string): LigneAnalysee {
   const t = brut.replace(/\s+/g, ' ').trim()
 
   if ((SECTION.test(t) || /^[^:]{3,40}\s*:\s*$/.test(t)) && !/\d/.test(t)) {
     return { brut, qte: null, unite: null, aliment: t.replace(/:\s*$/, '').trim(),
-             forme: 'section', preparation: null }
+             forme: 'section', preparation: null, etats: [] }
   }
 
   // ⚠️ L'ordre des alternatives compte : « 1/2 » doit être tenté AVANT « 1 »,
@@ -143,5 +166,5 @@ export function analyser(brut: string): LigneAnalysee {
   else forme = 'compte'
 
   return { brut, qte, unite, aliment: aliment || t, forme,
-           preparation: preparations.length ? preparations.join(', ') : null }
+           preparation: preparations.length ? preparations.join(', ') : null, etats: etats(t) }
 }

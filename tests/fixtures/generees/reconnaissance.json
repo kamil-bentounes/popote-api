@@ -26,8 +26,8 @@
  },
  {
   "ecrit": "sucre glace",
-  "code": "31017",
-  "confiance": 0.675
+  "code": "31016",
+  "confiance": 1
  },
  {
   "ecrit": "sucre roux",
@@ -347,7 +347,7 @@
  {
   "ecrit": "pommes de terre",
   "code": "4008",
-  "confiance": 1
+  "confiance": 0.9
  },
  {
   "ecrit": "patate douce",
@@ -900,6 +900,16 @@
   "confiance": 1
  },
  {
+  "ecrit": "pates cuites",
+  "code": "9811",
+  "confiance": 0.918
+ },
+ {
+  "ecrit": "pates crues",
+  "code": "9810",
+  "confiance": 1
+ },
+ {
   "ecrit": "sucre en poudre",
   "code": "31016",
   "confiance": 1
@@ -963,6 +973,26 @@
   "ecrit": "eau de fleur d oranger",
   "code": "18044",
   "confiance": 0.583
+ },
+ {
+  "ecrit": "levure",
+  "code": "11046",
+  "confiance": 1
+ },
+ {
+  "ecrit": "levure fraiche",
+  "code": "11010",
+  "confiance": 1
+ },
+ {
+  "ecrit": "chevre frais",
+  "code": "12805",
+  "confiance": 1
+ },
+ {
+  "ecrit": "sauce mayonnaise",
+  "code": "11054",
+  "confiance": 1
  },
  {
   "ecrit": "amidon de mais",
@@ -1070,6 +1100,11 @@
   "confiance": 1
  },
  {
+  "ecrit": "pates seches standard cuites non salees",
+  "code": "9811",
+  "confiance": 0.918
+ },
+ {
   "ecrit": "sucre blanc",
   "code": "31016",
   "confiance": 1
@@ -1147,6 +1182,146 @@
  {
   "ecrit": "lait entier uht",
   "code": "19023",
+  "confiance": 1
+ },
+ {
+  "ecrit": "levure chimique poudre lever",
+  "code": "11046",
+  "confiance": 1
+ },
+ {
+  "ecrit": "levure de boulanger compressee",
+  "code": "11010",
+  "confiance": 1
+ },
+ {
+  "ecrit": "fromage de chevre frais lait pasteurise ou cru",
+  "code": "12805",
+  "confiance": 1
+ },
+ {
+  "ecrit": "mayonnaise preemballee",
+  "code": "11054",
+  "confiance": 1
+ },
+ {
+  "ligne": "100 g Pois chiches (cuits)",
+  "code": "20507",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g de pois chiches",
+  "code": "20516",
+  "confiance": 1
+ },
+ {
+  "ligne": "400 g de pois chiches en conserve",
+  "code": "20532",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g de pois chiches égouttés",
+  "code": "20532",
+  "confiance": 1
+ },
+ {
+  "ligne": "70 g Mélange céréales (cuites)",
+  "code": "9612",
+  "confiance": 0.54
+ },
+ {
+  "ligne": "1/2 càc Tomate (concentré)",
+  "code": "20068",
+  "confiance": 0.81
+ },
+ {
+  "ligne": "800 g de Tomates concassées en conserve",
+  "code": "20169",
+  "confiance": 0.675
+ },
+ {
+  "ligne": "1 boîte(s) Thon au naturel",
+  "code": "26039",
+  "confiance": 0.56
+ },
+ {
+  "ligne": "150 g de riz (cuit)",
+  "code": "9104",
+  "confiance": 1
+ },
+ {
+  "ligne": "70 g de riz (cru)",
+  "code": "9100",
+  "confiance": 0.771
+ },
+ {
+  "ligne": "1 c. à café de levure sèche active",
+  "code": "11045",
+  "confiance": 0.54
+ },
+ {
+  "ligne": "25 g de levure fraîche",
+  "code": "11010",
+  "confiance": 1
+ },
+ {
+  "ligne": "1/2 sachet de levure",
+  "code": "11046",
+  "confiance": 1
+ },
+ {
+  "ligne": "100 g de raisins secs",
+  "code": "13046",
+  "confiance": 1
+ },
+ {
+  "ligne": "3 c. à soupe Vin blanc sec",
+  "code": "5215",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 pommes de terre non cuites",
+  "code": "4008",
+  "confiance": 0.9
+ },
+ {
+  "ligne": "Lait végétal",
+  "code": "19039",
+  "confiance": 0.486
+ },
+ {
+  "ligne": "200 g de haricots noirs",
+  "code": "20269",
+  "confiance": 0.675
+ },
+ {
+  "ligne": "1 c. à café de poudre de chili",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ligne": "40 g Chèvre frais",
+  "code": "12805",
+  "confiance": 1
+ },
+ {
+  "ligne": "Préparation",
+  "code": null,
+  "confiance": null
+ },
+ {
+  "ligne": "30 g de sucre glace",
+  "code": "31016",
+  "confiance": 1
+ },
+ {
+  "ligne": "2 c. à soupe de sauce mayonnaise",
+  "code": "11054",
+  "confiance": 1
+ },
+ {
+  "ligne": "200 g de pâtes cuites",
+  "code": "9811",
   "confiance": 1
  }
 ]

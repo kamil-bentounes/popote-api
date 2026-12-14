@@ -7,6 +7,8 @@
  * que de rattacher au hasard, sinon les macros sont fausses sans prévenir.
  */
 
+import type { Etat } from './ingredient.ts'
+
 export interface Correspondance {
   foodId: string
   nom: string
@@ -99,6 +101,58 @@ const TRANSFORMATIONS = [
  */
 const ETAT_DE_BASE = new Set(['cru', 'crue', 'entier', 'entiere', 'demi', 'standard'])
 
+/** L'état que l'aliment porte dans son nom, plié : « Pois chiche, sec », « Thon, au naturel, appertisé ». */
+const SEC = /\b(secs?|seches?|sechee?s?|deshydrate\w*|lyophilise\w*)\b/
+const NOMME_CRU = /\bcrue?s?\b/
+const APPERTISE = /\bappertise/
+const CONCENTRE = /\bconcentre/
+const VEGETAL = /\bvegeta/
+
+/**
+ * Un aliment qui n'a pas l'état écrit est un autre aliment : assez bas pour que
+ * le plus haut score possible (générique et premier mot : 1,458) reste à
+ * confirmer, et qu'un aliment du bon état passe devant.
+ */
+const CONTREDIT = 0.5
+
+/**
+ * Ce que l'état écrit demande, ajouté à la demande pour lever les pénalités qui
+ * le visent : des tomates en conserve sont appertisées, de la levure sèche est
+ * déshydratée.
+ */
+const DEMANDE_PAR_ETAT: Partial<Record<Etat, string>> = {
+  conserve: 'appertise en conserve',
+  egoutte: 'appertise en conserve',
+  sec: 'seche deshydrate lyophilise',
+  concentre: 'concentre',
+}
+
+/**
+ * Une couleur, une forme, un morceau : ils précisent un aliment, ils ne le
+ * nomment jamais seuls. « Haricots noirs » rendait « Lieu noir », « poudre de
+ * chili » une poudre cacaotée pour bébé.
+ */
+const QUALIFICATIFS = new Set([
+  'noir', 'noire', 'blanc', 'blanche', 'rouge', 'vert', 'verte', 'jaune', 'poudre', 'filet', 'preparation',
+  'alimentaire',
+])
+
+/**
+ * Cuit, en conserve ou égoutté n'est ni sec ni cru (« Pâtes sèches, cuites »
+ * est cuit) ; cru n'est ni cuit ni appertisé ; sec, concentré et végétal
+ * doivent être écrits dans le nom de l'aliment.
+ */
+function contredit(etats: readonly Etat[], cible: AlimentIndexe): boolean {
+  const nom = cible._plie!
+  const cuit = cible.state === 'cuit'
+  const prepare = etats.some(e => e === 'cuit' || e === 'conserve' || e === 'egoutte')
+  return (prepare && !cuit && (SEC.test(nom) || NOMME_CRU.test(nom)))
+    || (etats.includes('cru') && (cuit || APPERTISE.test(nom)))
+    || (etats.includes('sec') && !SEC.test(nom))
+    || (etats.includes('concentre') && !CONCENTRE.test(nom))
+    || (etats.includes('vegetal') && !VEGETAL.test(nom))
+}
+
 /** Le nom générique que CIQUAL signale explicitement. */
 const GENERIQUE = /aliment moyen/i
 
@@ -179,6 +233,9 @@ export const SYNONYMES: Record<string, string> = {
   'tagliatelles': 'pates seches standard crues',
   'penne': 'pates seches standard crues',
   'macaroni': 'pates seches standard crues',
+  // « pâtes cuites » rendait « Pâte à pizza cuite », sûre.
+  'pates cuites': 'pates seches standard cuites non salees',
+  'pates crues': 'pates seches standard crues',
   'sucre': 'sucre blanc',
   'sucre en poudre': 'sucre blanc',
   'creme': 'creme de lait 30 mg epaisse',
@@ -231,6 +288,37 @@ export const SYNONYMES: Record<string, string> = {
   'lait': 'lait entier uht',
   'sauce tomate': 'tomate coulis appertise puree',
   'eau de fleur d oranger': 'eau de fleur d oranger',
+
+  /*
+   * Mesure du 14/12/2026 sur les recettes héritées : « un sachet de levure »
+   * est la levure chimique, jamais la levure alimentaire ; le sucre glace est
+   * un sucre blanc, pas roux ; le chèvre frais, un fromage.
+   */
+  'levure': 'levure chimique poudre lever',
+  'levure fraiche': 'levure de boulanger compressee',
+  'sucre glace': 'sucre blanc',
+  'chevre frais': 'fromage de chevre frais lait pasteurise ou cru',
+  'sauce mayonnaise': 'mayonnaise preemballee',
+}
+
+const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
+
+/**
+ * Une clé se cherche aussi sans ses articles : « lait de soja bio » trouve
+ * « lait de soja ». Celle qui perdrait un mot qui porte le sens (« fromage
+ * frais » n'est pas « fromage ») ne se réduit pas. Une clé écrite l'emporte.
+ */
+let parMots: Record<string, string> | null = null
+function synonymesParMots(): Record<string, string> {
+  parMots ??= {
+    ...Object.fromEntries(
+      Object.entries(SYNONYMES)
+        .filter(([cle]) => cle.split(' ').every(m => m.length === 1 || ARTICLES.has(m) || !VIDES.has(m)))
+        .map(([cle, cible]) => [mots(cle).join(' '), cible]),
+    ),
+    ...SYNONYMES,
+  }
+  return parMots
 }
 
 export interface AlimentIndexe {
@@ -240,6 +328,7 @@ export interface AlimentIndexe {
   _mots?: Set<string>
   /** Les mots de la TÊTE du nom : ce qui précède la première virgule. */
   _tete?: Set<string>
+  _plie?: string
 }
 
 /**
@@ -259,6 +348,7 @@ export function indexer(aliments: AlimentIndexe[]): AlimentIndexe[] {
   for (const a of aliments) {
     a._mots = new Set(mots(a.name))
     a._tete = new Set(mots(a.name.split(/[,(]/)[0]))
+    a._plie = pliure(a.name)
   }
   return aliments
 }
@@ -272,14 +362,16 @@ function score(
   recherche: string[], cible: AlimentIndexe, prefereCru: boolean,
   /** La demande PLIÉE, accents retirés. Voir `pasDemande`. */
   demandePliee: string,
+  etats: readonly Etat[],
 ): number {
   // La TÊTE porte l'aliment ; la queue le précise. On mesure sur la tête, et la
   // queue ne peut qu'ajouter — jamais retrancher.
   const c = cible._tete!.size > 0 ? cible._tete! : cible._mots!
   const queue = cible._mots!
   if (!recherche.length || !c.size) return 0
-  const communs = recherche.filter(m => c.has(m)).length
-  if (!communs) return 0
+  const partages = recherche.filter(m => c.has(m))
+  if (partages.every(m => QUALIFICATIFS.has(m))) return 0
+  const communs = partages.length
 
   // ⚠️ « Tomate, crue » ne parle pas d'autre chose que de tomate : les mots
   //    d'ÉTAT DE BASE ne comptent pas comme des mots en trop. Sans cela,
@@ -336,7 +428,7 @@ function score(
   // CIQUAL nomme ses entrées génériques : quand elle existe, c'est CELLE-LÀ
   // qu'une recette sans précision désigne.
   if (GENERIQUE.test(cible.name)) s *= 1.08
-  if (prefereCru && cible.state === 'cuit') s *= 0.75
+  if (prefereCru && !etats.includes('cuit') && cible.state === 'cuit') s *= 0.75
 
   /**
    * ⚠️ Sans cela, « carotte » choisit « Bœuf aux carottes » : un plat composé a
@@ -352,6 +444,7 @@ function score(
   // contre « Lait demi-écrémé, UHT ». Un bonus, jamais une pénalité.
   const dansLaQueue = recherche.filter(m => !c.has(m) && queue.has(m)).length
   if (dansLaQueue > 0) s *= 1 + 0.12 * dansLaQueue
+  if (contredit(etats, cible)) s *= CONTREDIT
 
   return s
 }
@@ -362,7 +455,8 @@ export const SEUIL = 0.34
 export function rattacher(
   nomRecette: string,
   index: AlimentIndexe[],
-  options: { prefereCru?: boolean } = {},
+  /** `etats` : l'état que la ligne écrit (`analyser`) ; un aliment qui ne l'a pas reste sous 0,8. */
+  options: { prefereCru?: boolean, etats?: readonly Etat[] } = {},
 ): Correspondance | null {
   /*
    * Le synonyme se cherche sur la forme NETTOYÉE, pas sur le texte brut :
@@ -372,15 +466,16 @@ export function rattacher(
    * une expression que le nettoyage casserait.
    */
   const nettoye = mots(nomRecette).join(' ')
-  const canonique = SYNONYMES[pliure(nomRecette)] ?? SYNONYMES[nettoye] ?? nomRecette
+  const canonique = SYNONYMES[pliure(nomRecette)] ?? synonymesParMots()[nettoye] ?? nomRecette
   const recherche = mots(canonique)
   if (!recherche.length) return null
 
-  const demandePliee = pliure(canonique)
+  const etats = options.etats ?? []
+  const demandePliee = [pliure(canonique), ...[...etats].sort().map(e => DEMANDE_PAR_ETAT[e] ?? '')].join(' ')
   let meilleur: AlimentIndexe | null = null
   let meilleurScore = 0
   for (const a of index) {
-    const s = score(recherche, a, options.prefereCru ?? true, demandePliee)
+    const s = score(recherche, a, options.prefereCru ?? true, demandePliee, etats)
     if (s > meilleurScore) { meilleurScore = s; meilleur = a; continue }
     /*
      * ⚠️ À score ÉGAL, le vainqueur dépendait de l'ordre de lecture de la base
