@@ -1026,6 +1026,18 @@ clés vers le retour et vers le tour, elle part avec l'un ou l'autre) : RLS forc
 compatible avec l'appli en ligne. Retour arrière : en tête de la migration. Le détail :
 [ia.md](ia.md), « Ce n'est pas ça ».
 
+## Les phrases gardées sortent vers le jeu privé (migration 0562, plan des évaluations de l'IA I14c)
+
+`ia_phrase_sortie` : le registre, sans texte, des phrases que `ops/ia_exporte_les_retours.py` a sorties vers le
+dossier du jeu privé (le fil, le tour, la personne, mise à null avec son profil, `sortie_le`, `a_retirer_le`) ;
+sans clé vers le tour ni le retour, auxquels elle survit. RLS forcée, aucun droit. `private.ia_sort_les_phrases`
+(inscrit et efface, rend les phrases au script) et `private.ia_retire_les_phrases()` (oublie ce qui doit quitter
+le dossier, rend ce qui y reste) : à personne, sous le verrou consultatif `popote.ia_jeu_prive`.
+`private.ia_retire_mon_accord` (`DELETE /assistant/retours/phrases`) à `popote_api` seul ; `ia_note_un_retour` et
+`efface_l_ia_de` inscrivent la ligne à retirer. `mon_export_assistant_phrases` (clé `(sortie_le, tour_id)`) et la
+colonne `assistant_phrases` de `mon_export_assistant_index()`, aux règles de 0325. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Ce n'est pas ça ».
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à

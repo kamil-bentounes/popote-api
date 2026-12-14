@@ -2256,6 +2256,11 @@ def _retour_note(_: Monde, reponse: httpx.Response) -> None:
     assert reponse.json() == {"cause": "mauvais_chiffre", "keep_phrase": False, "phrase_kept": False}
 
 
+def _accord_retire(_: Monde, reponse: httpx.Response) -> None:
+    # Le geste ne vise que ses propres retours : rien de l'autre n'y passe (`tests/authz/test_ia_retours.py`).
+    assert reponse.status_code == 204
+
+
 def _reponse_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 404
     assert reponse.json()["code"] == "reponse_introuvable"
@@ -3277,6 +3282,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _reponse_introuvable,
         lambda monde: {"thread_id": str(monde.fil), "turn_id": str(monde.tour), "cause": "mauvais_chiffre"},
         avec_cle_d_idempotence=True,
+    ),
+    ("DELETE", "/api/v1/assistant/retours/phrases"): Cas(
+        lambda _: "/api/v1/assistant/retours/phrases", _accord_retire, _accord_retire
     ),
     ("POST", "/api/v1/assistant/transcriptions"): Cas(
         lambda _: "/api/v1/assistant/transcriptions",

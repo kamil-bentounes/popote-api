@@ -256,6 +256,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ): "« Ce n'est pas ça » sous une réponse de l'assistant : une cause, effacée au départ, avec le profil"
     " et à 90 jours ; lu par `GET /me/export` (section `assistant_retours`)",
     (
+        "ia_phrase_sortie",
+        "person_id",
+    ): "phrase gardée sortie vers le jeu privé : le registre, sans texte, mis à null avec le profil et retiré"
+    " au ménage suivant ; lu par `GET /me/export` (section `assistant_phrases`)",
+    (
         "ia_fait",
         "person_id",
     ): "fait que l'assistant garde de la personne, effacé avec le profil ; lu par `GET /me/export` (section"

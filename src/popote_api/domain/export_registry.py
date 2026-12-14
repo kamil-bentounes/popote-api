@@ -294,9 +294,10 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.ia_appel": PersonalContent.ASSISTANT,
     "public.ia_retour": PersonalContent.ASSISTANT,
     "public.ia_retour_phrase": NotExported(
-        "phrase et réponse masquées que la personne a laissé garder pour le jeu privé, 30 jours au plus : le"
-        " tour d'origine sort avec son fil, et sa section `assistant_retours` dit si une phrase est gardée"
+        "phrase et réponse masquées que la personne a laissé garder pour le jeu privé, en attente de sortie :"
+        " le tour d'origine sort avec son fil, et sa section `assistant_retours` dit si une phrase est gardée"
     ),
+    "public.ia_phrase_sortie": PersonalContent.ASSISTANT,
     "public.ia_reglage_modele": _ASSISTANT_SETTING,
     "public.ia_reglage_journal": _ASSISTANT_SETTING,
     "public.ia_quota": NotExported(

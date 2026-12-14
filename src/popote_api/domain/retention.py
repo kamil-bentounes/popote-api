@@ -33,6 +33,7 @@ class RetainedThing(StrEnum):
     MODEL_CALL_LOG = "model_call_log"
     POPOTE_FEEDBACK = "popote_feedback"
     KEPT_PHRASES = "kept_phrases"
+    PRIVATE_SET_PHRASES = "private_set_phrases"
     ACCOUNT_AFTER_DEPARTURE = "account_after_departure"
     FORGOTTEN_SNAPSHOT = "forgotten_snapshot"
 
@@ -243,6 +244,15 @@ RETENTIONS: tuple[Retention, ...] = (
         OnAccountDeletion.ERASED_NOW,
         BACKUP_DAYS,
         proof=_FEEDBACK_PURGE,
+    ),
+    # Hors de la base, dans le dossier du jeu privé : jusqu'au retrait de l'accord ou au départ, que le ménage
+    # quotidien du dossier applique (`ops/ia_efface_les_retours.py`).
+    Retention(
+        RetainedThing.PRIVATE_SET_PHRASES,
+        Duration(RetentionUnit.UNTIL_ACCOUNT_DELETION),
+        OnAccountDeletion.ERASED_NOW,
+        None,
+        proof=Proof("tests/authz/test_ia_retours.py", "test_au_depart_la_phrase_quitte_le_dossier"),
     ),
     Retention(
         RetainedThing.ACCOUNT_AFTER_DEPARTURE,

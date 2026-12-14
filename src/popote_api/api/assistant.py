@@ -471,6 +471,7 @@ async def delete_fact(request: Request, member: PersonneDuFoyer, id: UUID) -> Re
 FEEDBACK_TURN: Final = (
     "select t.texte, t.reponse from public.ia_tour t where t.fil_id = %s and t.id = %s and t.etat = 'fini'"
 )
+WITHDRAW_CONSENT: Final = "select private.ia_retire_mon_accord(%s, %s)"
 NOTE_FEEDBACK: Final = (
     "select issue, phrase_gardee from private.ia_note_un_retour(%s, %s, %s, %s, %s, %s, %s, %s)"
 )
@@ -495,8 +496,9 @@ async def _kept_phrase(member: MembreDuFoyer, body: FeedbackRequest) -> suivi.Ke
     description=(
         "Sous une réponse de Popote : une cause parmi quatre, et l'accord de garder la phrase pour "
         "apprendre. Le retour se garde sans texte, 90 jours. Avec l'accord, la phrase et la réponse sont "
-        "gardées 30 jours au plus, les prénoms du foyer masqués, les adresses et les identifiants retirés ; "
-        "le renvoyer sans accord les efface. Le même tour renvoyé change la cause et l'accord. Un tour de "
+        "gardées, les prénoms du foyer masqués, les adresses et les identifiants retirés : 30 jours au plus "
+        "en base, puis dans le jeu privé d'évaluation, hors de la base ; le renvoyer sans accord les efface. "
+        "Le même tour renvoyé change la cause et l'accord. Un tour de "
         "l'autre membre, en cours ou inconnu : `404 reponse_introuvable`."
     ),
     response_model=Feedback,
@@ -525,6 +527,24 @@ async def note_feedback(request: Request, member: PersonneDuFoyer, body: Feedbac
     if row is None or issue != "note":
         raise RuntimeError(f"issue inattendue de la base : {issue}")
     return Feedback(cause=body.cause, keep_phrase=body.keep_phrase, phrase_kept=row["phrase_gardee"])
+
+
+@router.delete(
+    "/retours/phrases",
+    operation_id="delete_assistant_kept_phrases",
+    summary="Retirer l'accord de garder ses phrases",
+    description=(
+        "D'un geste, pour toutes ses phrases gardées : l'accord passe à non sur chaque retour, les phrases "
+        "encore en base sont effacées, et celles déjà sorties vers le jeu privé d'évaluation en sont "
+        "retirées au prochain ménage, le lendemain au plus tard. Les retours restent, sans texte."
+    ),
+    status_code=204,
+    responses=reponses_erreur(403),
+)
+async def withdraw_consent(request: Request, member: PersonneDuFoyer) -> Response:
+    async with request.app.state.base.connexion() as cursor:
+        await cursor.execute(WITHDRAW_CONSENT, (member.foyer, member.personne.id))
+    return Response(status_code=204)
 
 
 DICTATION_TASK: Final = "transcrire"

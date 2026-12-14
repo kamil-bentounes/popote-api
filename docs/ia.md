@@ -267,7 +267,22 @@ répond à « Je garde cette phrase pour apprendre ? » (`keep_phrase`, non par 
   d'abord au pare-feu de ce qui part vers un modèle (adresses et identifiants retirés, puis prénoms du foyer sous
   un marqueur commun aux deux textes). Renvoyer sans accord l'efface ; renvoyer avec accord ne la réécrit pas. Le
   message d'un tour n'est gardé que deux jours : passé ce délai, l'accord n'a plus de phrase à garder
-  (`phrase_kept: false`). La phrase part avec le fil, à 30 jours, et avec le retour.
+  (`phrase_kept: false`). En base, la phrase part avec le fil, à 30 jours, avec le retour, ou plus tôt vers le
+  jeu privé.
+- **La sortie vers le jeu privé** (0562, `ops/ia_exporte_les_retours.py`, chaque jour) : les phrases gardées
+  quittent la base pour le dossier `POPOTE_JEU_PRIVE_DIR`, hors de tout dépôt (le script refuse un dossier suivi
+  par git), un fichier `retours/<clé>.json` par phrase : cause, nœud, maillon, phrase et réponse déjà masquées,
+  jour, et une référence de la personne. La clé et la référence sont des HMAC (`POPOTE_JEU_PRIVE_CLE`) : ni le
+  tour ni la personne ne se lisent dans le dossier. Le fichier s'écrit avant que la transaction n'efface la
+  phrase : une écriture ratée laisse tout en base. La base garde le registre sans texte de ce qui est sorti
+  (`ia_phrase_sortie`) ; une phrase sortie compte comme gardée (`phrase_kept: true`) et n'est pas reprise.
+- **Le retrait** : renvoyer un tour sans accord, `DELETE /api/v1/assistant/retours/phrases` (tout l'accord d'un
+  geste) et le départ inscrivent la phrase sortie à retirer ; le ménage quotidien du dossier
+  (`ops/ia_efface_les_retours.py`) efface son fichier et les cas `retour-<clé>` qu'un jeu en a tirés, puis
+  l'oublie au registre. Il efface aussi ce que le registre ne connaît pas (une sortie annulée, un fichier
+  temporaire qu'un arrêt brutal a laissé). La sortie et le ménage passent sous un même verrou ; un retrait
+  pendant une sortie attend sa fin, puis voit sa ligne. Pointé vers une autre base, ou lancé avec une autre clé,
+  le ménage ne reconnaîtrait rien et viderait le dossier : à blanc d'abord, il dit combien il retirerait.
 - **Qui écrit** : `private.ia_note_un_retour`, à `popote_api` seul. Elle tient le foyer et la personne
   (`ia_tient_le_membre`), puis le tour, qui doit être à la personne, de ce fil et fini : sinon
   `404 reponse_introuvable`, sans dire lequel. La route lit le tour sous la RLS de la personne : celui de l'autre
@@ -275,8 +290,7 @@ répond à « Je garde cette phrase pour apprendre ? » (`keep_phrase`, non par 
   déjà comptés.
 - **La purge** (`private.ia_purge_les_retours()`, `pg_cron` `ia-retours-purge` à 04:27 UTC) : la phrase à 30
   jours, le retour à 90.
-- **Pas encore** : la sortie des phrases gardées vers le jeu privé hors dépôt (`ops/ia_exporte_les_retours.py`),
-  leur effacement à la reprise de l'accord et le rapport de la semaine.
+- **Pas encore** : le rapport de la semaine.
 
 ## Les compteurs de maillon
 
@@ -697,8 +711,8 @@ fait son temps.
 
 ## L'export
 
-La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, 0561 une quatrième,
-cadrées comme les autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
+La migration 0325 et `ia/export.py` ajoutent trois sections à `GET /me/export/{section}`, 0561 et 0562 deux
+autres, cadrées comme les autres sur la personne de la session (`private.qui_exporte()`), par pages de 500 au plus avec un curseur :
 
 - **`assistant_fils`** : chaque fil avec ses dates, ses tours (état, issue, ce qu'elle a écrit tant qu'il est
   gardé, reprise, dates) et ses blocs (genre, état, jour, la charge qu'elle a vue). La base rend à côté le dernier
@@ -711,6 +725,8 @@ cadrées comme les autres sur la personne de la session (`private.qui_exporte()`
   réservations ne font que sommer ces mêmes appels.
 - **`assistant_retours`** : ses « Ce n'est pas ça » (cause, nœud, maillon, accord, et si une phrase est gardée),
   sans la phrase : celle-ci est déjà dans le fil tant qu'il vit.
+- **`assistant_phrases`** : ses phrases sorties vers le jeu privé (`at`, et `removal_requested_at` quand leur
+  retrait attend le ménage du dossier), sans texte : la base ne lit pas le dossier.
 
 Restent dehors : le cache de résultats (une copie de lectures déjà dans ses recettes), le réglage de modèle et son
 journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le départ a tout effacé (0318).

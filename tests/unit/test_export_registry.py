@@ -103,8 +103,8 @@ def test_de_l_autre_jamais_ses_repas_notes_ses_habitudes_ni_ses_signalements() -
 
 
 def test_ce_que_l_assistant_garde_de_la_personne_sort_avec_elle_et_jamais_chez_l_autre() -> None:
-    """I11b et I14c : ses fils (et leurs points de contrôle), ses faits, ses appels et ses retours, servis par
-    `assistant_*`."""
+    """I11b et I14c : ses fils (et leurs points de contrôle), ses faits, ses appels, ses retours et ses
+    phrases sorties vers le jeu privé, servis par `assistant_*`."""
     assistant = {
         "public.ia_fil",
         "public.ia_tour",
@@ -115,6 +115,7 @@ def test_ce_que_l_assistant_garde_de_la_personne_sort_avec_elle_et_jamais_chez_l
         "public.ia_fait",
         "public.ia_appel",
         "public.ia_retour",
+        "public.ia_phrase_sortie",
     }
     assert {table for table, source in EXPORT_REGISTRY.items() if source == PersonalContent.ASSISTANT} == (
         assistant

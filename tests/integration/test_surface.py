@@ -52,6 +52,8 @@ TABLES = [
     # « Ce n'est pas ça » (0561, I14c) : écrit par sa fonction, sous la connexion de l'API.
     "public.ia_retour",
     "public.ia_retour_phrase",
+    # Le registre du jeu privé (0562, I14c) : écrit par ses fonctions, sous l'API ou l'admin.
+    "public.ia_phrase_sortie",
     "public.person_setting",
     # 0350 (« Ce que je mange ») : les goûts et les allergies, lus et écrits par leurs fonctions.
     "public.person_food_preference",
@@ -252,6 +254,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.mon_export_assistant_faits(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_usage(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_retours(timestamptz, uuid, integer)": {"authenticated"},
+    "public.mon_export_assistant_phrases(timestamptz, uuid, integer)": {"authenticated"},
     "public.mon_export_assistant_index()": {"authenticated"},
     "private.inscrit_a_export(regclass, text, name[], text)": set(),
     "private.requete_d_export(text, integer)": {"authenticated"},
@@ -634,6 +637,12 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # « Ce n'est pas ça » (0561, I14c) : noter à `popote_api` seul ; la purge, à personne.
     "private.ia_note_un_retour(uuid, uuid, uuid, uuid, text, boolean, text, text)": {"popote_api"},
     "private.ia_purge_les_retours()": set(),
+    # Le jeu privé (0562, I14c) : retirer son accord à `popote_api` seul ; la sortie et le ménage, à personne.
+    "private.ia_retire_mon_accord(uuid, uuid)": {"popote_api"},
+    "private.ia_verrouille_le_jeu_prive()": set(),
+    "private.ia_sort_les_phrases(integer)": set(),
+    "private.ia_retire_les_phrases()": set(),
+    "private.ia_phrase_gardee(uuid, uuid)": set(),
     # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
     # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
     "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},
