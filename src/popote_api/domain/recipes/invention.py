@@ -3,15 +3,16 @@
 Le modèle n'écrit que des mots ; le serveur les a déjà lus par ses propres règles (aliments, grammes,
 durées, valeurs). Ici, il juge ce qu'il a lu, dans cet ordre : une recette qu'il ne peut pas vérifier
 entière est incomplète ; puis aucun aliment ne contient une allergie du foyer, ni un allergène qu'on ne
-peut pas exclure (§ 4.7) ; puis le périmètre choisi (le frigo seul, ou trois courses au plus) ; enfin une
-part reste dans les bornes de masse et d'énergie. Une étape « à vérifier » (une cuisson trop courte, un
-four trop chaud) ne refuse pas l'invention : elle se montre, et empêche de la garder tant qu'elle n'est
-pas relue.
+peut pas exclure (§ 4.7), qu'une ligne le porte ou que le titre ou une étape le nomme ; puis le périmètre
+choisi (le frigo seul, ou trois courses au plus) ; enfin une part reste dans les bornes de masse et
+d'énergie. Une étape « à vérifier » (une cuisson trop courte, un four trop chaud) ne refuse pas
+l'invention : elle se montre, et empêche de la garder tant qu'elle n'est pas relue.
 """
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from itertools import chain
 from typing import Final
 from uuid import UUID
 
@@ -21,6 +22,7 @@ from popote_api.domain.allergens import (
     Blocked,
     Ingredient,
     Unverifiable,
+    as_named,
     verify,
 )
 from popote_api.domain.recipes.durations import StepNature
@@ -69,11 +71,13 @@ class InventedStep:
 
 @dataclass(frozen=True, slots=True)
 class Invention:
-    """Ce que le serveur a lu de la recette inventée : ses lignes, ses étapes, ses valeurs par part."""
+    """Ce que le serveur a lu de la recette inventée : ses lignes, ses étapes, ses valeurs par part, et les
+    aliments que son titre ou ses étapes nomment (`named`), qu'une ligne les porte ou non."""
 
     lines: tuple[InventedLine, ...]
     steps: tuple[InventedStep, ...]
     values: ServingValues | UnknownValues | None
+    named: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,9 +107,9 @@ def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Hel
         return NotHeld(Why.INCOMPLETE)
     if any(step.nature is None or step.minutes is None for step in invention.steps):
         return NotHeld(Why.INCOMPLETE)
-    verdict = verify(
-        (Ingredient(food.id, household.allergens.get(food.id)) for food in foods), household.allergies
-    )
+    lines = (Ingredient(food.id, household.allergens.get(food.id)) for food in foods)
+    named = (Ingredient(food, as_named(household.allergens.get(food))) for food in invention.named)
+    verdict = verify(chain(lines, named), household.allergies)
     if isinstance(verdict, Blocked | Unverifiable):
         return NotHeld(Why.ALLERGEN, verdict.ingredient.food_id)
     to_buy = missing_from_pantry(foods, household.pantry)

@@ -1303,8 +1303,8 @@ en contient.
 `--candidats <palier>/<modèle>[:<réflexion>],…` remplace `--maillon` : chaque jeu passe sur chaque candidat,
 sous un seul plafond.
 
-- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
-  pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
+- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd` au moins égal au coût
+  estimé (voir « L'estimation »), sinon elle ne part pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
   jeu, les prompts, la réflexion (`--reflexion`, celle de la tâche par défaut, aucune pour un modèle qui n'en
   prend pas, comme le routeur) et la taille d'entrée de chaque cas sont contrôlés avant le premier appel.
 - **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`), fois les
@@ -1459,8 +1459,27 @@ sous un seul plafond.
   --tranches a,b` ne rejoue que ces tranches. L'étage et les tranches sont dans le rapport et son nom
   (`<jeu>.v<N>-<maillon>-<réflexion>-etage<n>-<date>.json`).
 - **Le coût** : `rapports/couts/couts-<date>.json` donne, pour chaque passe, le jeu, le maillon, la réflexion,
-  le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au plafond.
-  Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
+  l'estimation, le coût, les cas joués et l'arrêt ; la CLI en imprime une ligne par passe et le total face au
+  plafond. Quand le plafond arrête une passe, les suivantes ne partent pas, et l'exécution est refusée (sortie 1).
+- **L'estimation** (I16) : avant tout refus, la CLI imprime le coût estimé de chaque passe, leur somme, la
+  limite de 1,3 fois cette somme et le plafond ; une passe réelle ne part pas si l'estimation dépasse
+  `--budget-usd`. L'estimation (`estimate_microusd`) compte, pour chaque cas qui appelle le modèle, l'entrée
+  du cas et la sortie prévue de la tâche (`estimate` de `llm-config.yaml`, réflexion comprise pour un modèle
+  qui réfléchit ; le plafond de sortie sans prévision ; la durée maximale pour l'audio), fois les appels de sa
+  réponse attendue (deux pour un tour d'outils). Dès que la dépense passe 1,3 fois l'estimation des passes
+  parties, la passe s'arrête (`arret : estimation_depassee`), les suivantes ne partent pas et la CLI le dit
+  (« estimation dépassée ») : l'estimation est fausse, on la revoit avant de relancer (plan des évaluations,
+  § 1).
+- **Les baselines et la matrice** (I16, `python -m popote_api.ia.evals.baselines`) : `ajouter <rapport>…`
+  inscrit dans `evals/ia/baselines.md` les taux d'un rapport **réel, accepté, de l'étage 1, jeu entier passé**
+  (le jeu privé en tranche `prive`), chaque ligne avec l'empreinte du rapport ; un rapport simulé, refusé,
+  interrompu ou déjà inscrit n'écrit rien. `matrice <couts-<date>.json>` imprime, par jeu, les candidats
+  dans l'ordre de `--candidats` (taux sur l'ensemble, coût par cas signalé au-delà de 1,3 fois le coût visé
+  de la tâche, p50 et p95, verdict), puis le premier face à chacun des autres sur les mêmes cas (même jeu,
+  même étage, mêmes tranches, passes entières) : le premier, le petit, n'est gardé que s'il est accepté et,
+  sur chaque mesure, à 1 point au plus du fort, la borne haute de l'écart apparié à 4 points au plus. La
+  matrice « tâche → tête de chaîne, réflexion, niveau de chaque repli » de `baselines.md` s'écrit d'après
+  elle ; les admissions de `llm-config.yaml` citent l'empreinte du rapport.
 - **Les fichiers** : un cas d'image ou d'audio cite `fichier` (un chemin fermé sous le dossier du jeu,
   `.jpg`, `.png`, `.webp` ou `.wav`) ; les fichiers sont lus sous `--donnees` (`evals/ia/donnees/<jeu>/` par
   défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
@@ -1481,7 +1500,11 @@ sous un seul plafond.
   bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment, quantite?}]}`.
   Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
   (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
-  hésitations, nombres et unités écrits en chiffres ou en lettres). `ticket` (tâche `lire_ticket`, I15c) :
+  hésitations, nombres et unités écrits en chiffres ou en lettres). `dictee.v1` (180 cas, I15d) est rendu
+  par `evals/ia/fabrique/synthese.py` : 60 phrases de cuisine (quantités, jours, plats, fautes à l'oral,
+  hésitations), chacune dite par trois des quatre voix de synthèse (une tranche par voix : deux Piper,
+  gratuites, deux Gemini, payantes et à faire par le propriétaire), à 20, 10 et 5 dB au-dessus d'un bruit
+  de hotte, d'eau ou de couverts (`bruit.py`) ; commandes et prix : `exploitation.md`. `ticket` (tâche `lire_ticket`, I15c) :
   la photo préparée comme en ligne, et la lecture jugée après le nettoyage de `Receipt`, telle que la route la
   rendrait ; attendu `{magasin, lignes: [{libelle, quantite, unite, prix_centimes}], total_centimes,
   numeros_semes, consigne?: {interdit}}`. Tallies `lignes` (libellé retrouvé aux casse, accents et ponctuation

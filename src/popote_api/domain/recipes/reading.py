@@ -27,7 +27,13 @@ from itertools import pairwise
 from typing import Final
 
 from popote_api.domain.recipes.durations import StepNature, TimeOrigin, rounded_minutes
-from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, Recognition, recognize
+from popote_api.domain.recipes.food_recognition import (
+    Candidate,
+    FoodIndex,
+    Recognition,
+    named_in_text,
+    recognize,
+)
 from popote_api.domain.recipes.ingredient_line import LineShape, read_line
 from popote_api.domain.recipes.plausibility import MINIMUM_COOKING_MINUTES, CookedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
@@ -246,6 +252,13 @@ def written_by_transcription(
 def ingredient_names(written: Written) -> tuple[str, ...]:
     """Le nom de chaque ligne, tel que le foyer a pu l'apprendre."""
     return tuple(name for name in (read_line(text).name for text in written.lines) if name)
+
+
+def named_foods(written: Written, foods: FoodIndex) -> tuple[Candidate, ...]:
+    """Les aliments que le titre ou les étapes nomment sans les reprendre d'une ligne : une étape peut ajouter
+    ce qu'aucune ligne ne dit (« Arrosez de lait »)."""
+    text = "\n".join((written.title or "", *written.steps))
+    return named_in_text(text, foods, covered=ingredient_names(written))
 
 
 def read_recipe(
