@@ -1,4 +1,4 @@
-"""Les preuves de charge de l'essai (`ops/_charge.py`, `ops/preuve_aujourdhui.py`, `ops/preuve_budget.py`).
+"""Les preuves de charge de l'essai (`ops/_charge.py` et `ops/preuve_*.py`).
 
 Les garde-fous avant toute connexion, k6 nourri sans qu'aucun jeton ne paraisse, et les verdicts.
 """
@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
+from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 import _charge
 import preuve_aujourdhui
 import preuve_budget
+import preuve_courses_sous_charge
+import preuve_recettes
+import preuve_semaine_frigo
+
+from popote_api.security.debit import ECRITURE, ECRITURE_PAR_ADRESSE
 
 PROD = "postgresql://postgres.mjlxfffdirlqmmjzhorg:x@aws-0-eu-west-1.pooler.supabase.com:6543/postgres"
 INCONNU = "postgresql://postgres.abcdefghijklmnopqrst:x@aws-0-eu-west-1.pooler.supabase.com:6543/postgres"
@@ -53,7 +59,16 @@ def k6_factice(
     return lance, vus
 
 
-@pytest.mark.parametrize("main", [preuve_aujourdhui.main, preuve_budget.main])
+@pytest.mark.parametrize(
+    "main",
+    [
+        preuve_aujourdhui.main,
+        preuve_budget.main,
+        preuve_semaine_frigo.main,
+        preuve_courses_sous_charge.main,
+        preuve_recettes.main,
+    ],
+)
 @pytest.mark.parametrize("dsn", ["", PROD, INCONNU])
 def test_une_base_hors_de_l_essai_est_refusee_avant_toute_connexion(
     main: Callable[..., int], dsn: str, monkeypatch: pytest.MonkeyPatch
@@ -115,11 +130,88 @@ def test_la_lecture_donne_sa_cible_a_k6_et_dit_le_p95_sans_aucun_jeton() -> None
     assert vu["contenu"]["path"] == "/api/v1/me/today"
     assert vu["contenu"]["tokens"] == [personne.token for personne in personnes]
     assert dit == ["   /api/v1/me/today : 1003 lectures, p95 212 ms (cible 300 ms), 0 refus : tenu."]
+    assert vu["contenu"]["revalidate"] is False
+
+
+def test_la_relecture_renvoie_l_etag_et_dit_la_part_de_304() -> None:
+    lance, vus = k6_factice(
+        returncode=_charge.THRESHOLDS_CROSSED,
+        metrics={
+            "http_req_duration": {"p(95)": 95.0},
+            "http_reqs": {"count": 1000},
+            "revalidees": {"rate": 0.42},
+            "checks": {"passes": 1000, "fails": 0, "value": 1},
+        },
+    )
+    dit: list[str] = []
+
+    tenu = _charge.read_load(
+        _charge.LOCAL,
+        [_charge.Person(uuid4(), JETON)],
+        "/api/v1/me/week",
+        dit.append,
+        revalidate=True,
+        run=lance,
+    )
+
+    assert not tenu
+    assert vus[0]["contenu"]["revalidate"] is True
+    assert dit == [
+        "   /api/v1/me/week : 1000 lectures, 42% en 304, p95 95 ms (cible 300 ms), 0 refus : DÉPASSÉ."
+    ]
+
+
+def test_une_course_donne_ses_ecritures_a_k6_sans_jeton_dans_la_commande_et_rend_ses_comptes() -> None:
+    lance, vus = k6_factice(metrics={"passes": {"count": 1}, "reprises": {"count": 2}})
+    ecriture = _charge.Write("PUT", "/api/v1/x", JETON, {"taken": []}, key="cle", if_match='"v3"')
+    passe, refuse = _charge.Outcome("passes", 200), _charge.Outcome("refuses", 409, "code", ("deja",))
+
+    course = _charge.race(_charge.LOCAL, [ecriture], [passe, refuse], run=lance)
+
+    (vu,) = vus
+    assert vu["contenu"]["writes"] == [
+        {
+            "method": "PUT",
+            "path": "/api/v1/x",
+            "token": JETON,
+            "body": {"taken": []},
+            "key": "cle",
+            "if_match": '"v3"',
+        }
+    ]
+    assert vu["contenu"]["outcomes"][1] == {
+        "name": "refuses",
+        "status": 409,
+        "field": "code",
+        "values": ["deja"],
+    }
+    assert JETON not in " ".join(vu["commande"]) and JETON not in repr(ecriture)
+    assert course == _charge.Race(counts={"passes": 1, "refuses": 0}, retries=2, unexpected=False)
+
+
+def test_une_reponse_que_la_course_n_attendait_pas_est_dite() -> None:
+    lance, _ = k6_factice(returncode=_charge.THRESHOLDS_CROSSED)
+
+    assert _charge.race(_charge.LOCAL, [], [_charge.Outcome("passes", 200)], run=lance).unexpected
 
 
 def test_le_debit_de_lecture_reste_sous_la_limite_par_adresse() -> None:
     lectures_par_minute = preuve_aujourdhui.HOUSEHOLDS * 2 * 60 / _charge.READ_PAUSE_S
     assert lectures_par_minute < 600  # `LECTURE_PAR_ADRESSE` de `security/debit.py`
+
+
+@pytest.mark.parametrize(
+    ("ecritures", "personnes"),
+    [
+        (preuve_aujourdhui.TAPS, 2),
+        (preuve_semaine_frigo.DISCARDS, 2),
+        (preuve_courses_sous_charge.PRESSES, 2),
+    ],
+)
+def test_une_course_reste_sous_les_limites_d_ecriture(ecritures: int, personnes: int) -> None:
+    # Au-delà, le débit refuserait des écritures (`429`) que la course compterait comme inattendues.
+    assert ecritures <= ECRITURE_PAR_ADRESSE.quota
+    assert -(-ecritures // personnes) <= ECRITURE.quota
 
 
 def test_chaque_mange_vise_un_repas_libre_des_sept_derniers_jours() -> None:
@@ -129,13 +221,13 @@ def test_chaque_mange_vise_un_repas_libre_des_sept_derniers_jours() -> None:
     appuis = preuve_aujourdhui.taps(personnes, aujourd_hui)
 
     assert len(appuis) == preuve_aujourdhui.TAPS
-    repas = {(appui["token"], appui["body"]["day"], appui["body"]["meal"]) for appui in appuis}
+    repas = {(appui.token, appui.body["day"], appui.body["meal"]) for appui in appuis}
     assert len(repas) == len(appuis)
-    jours = {date.fromisoformat(appui["body"]["day"]) for appui in appuis}
+    jours = {date.fromisoformat(str(appui.body["day"])) for appui in appuis}
     assert jours <= {aujourd_hui - timedelta(days=ecart) for ecart in range(1, 8)}
-    assert {appui["body"]["meal"] for appui in appuis} == {"lunch", "dinner"}
-    assert len({appui["key"] for appui in appuis}) == len({appui["body"]["id"] for appui in appuis}) == 25
-    assert all(appui["body"]["items"] == [preuve_aujourdhui.STOCK_DISH] for appui in appuis)
+    assert {appui.body["meal"] for appui in appuis} == {"lunch", "dinner"}
+    assert len({appui.key for appui in appuis}) == len({appui.body["id"] for appui in appuis}) == 25
+    assert all(appui.body["items"] == [preuve_aujourdhui.STOCK_DISH] for appui in appuis)
 
 
 @pytest.mark.parametrize(
@@ -153,3 +245,59 @@ def test_les_parts_ne_se_mangent_qu_une_fois(
     manges: int, refuses: int, saisies: int, restantes: int, ecart: str | None
 ) -> None:
     assert preuve_aujourdhui.portions_discrepancy(manges, refuses, saisies, restantes) == ecart
+
+
+@pytest.mark.parametrize(
+    ("jetes", "refuses", "en_base", "gestes", "ecart"),
+    [
+        (10, 15, 10, 10, None),
+        (11, 14, 10, 10, "11 « Jeter » acceptés pour 10 parts"),
+        (10, 14, 10, 10, "14 refus au lieu de 15"),
+        (10, 15, 9, 10, "la base garde 9 parts jetées et 10 gestes « Jeter » pour 10 parts"),
+        (10, 15, 10, 11, "la base garde 10 parts jetées et 11 gestes « Jeter » pour 10 parts"),
+    ],
+)
+def test_chaque_part_ne_se_jette_qu_une_fois(
+    jetes: int, refuses: int, en_base: int, gestes: int, ecart: str | None
+) -> None:
+    assert preuve_semaine_frigo.discard_discrepancy(jetes, refuses, en_base, gestes) == ecart
+
+
+@pytest.mark.parametrize(
+    ("coches", "deja", "au_placard", "ecart"),
+    [
+        (1, 24, 1, None),
+        (2, 23, 1, "2 cochages et 23 « déjà fait » pour 25 appuis sur la même ligne"),
+        (0, 24, 0, "0 cochages et 24 « déjà fait » pour 25 appuis sur la même ligne"),
+        (1, 24, 2, "la ligne a mis 2 articles au placard"),
+    ],
+)
+def test_une_ligne_ne_se_coche_qu_une_fois(
+    coches: int, deja: int, au_placard: int, ecart: str | None
+) -> None:
+    assert preuve_courses_sous_charge.check_discrepancy(coches, deja, au_placard) == ecart
+
+
+RANGEE = preuve_courses_sous_charge.Storage(
+    storages=1, portions=4, portions_listed=4, debits=3, debited_foods=3, state="stored"
+)
+
+
+@pytest.mark.parametrize(
+    ("rendus", "changement", "ecart"),
+    [
+        (25, {}, None),
+        (24, {}, "24 « Tout ranger » sur 25 ont rendu `200`"),
+        (25, {"storages": 0, "state": "ready"}, "0 rangements, et la session est `ready`"),
+        (25, {"state": "cooking"}, "1 rangements, et la session est `cooking`"),
+        (25, {"portions": 8}, "8 barquettes en base pour 4 rendues"),
+        (25, {"portions": 0, "portions_listed": 0}, "0 barquettes en base pour 0 rendues"),
+        (25, {"debits": 6}, "6 retraits du placard pour 3 aliments"),
+        (25, {"debits": 0, "debited_foods": 0}, "0 retraits du placard pour 0 aliments"),
+    ],
+)
+def test_une_session_ne_se_range_qu_une_fois(
+    rendus: int, changement: dict[str, Any], ecart: str | None
+) -> None:
+    rangee = preuve_courses_sous_charge.Storage(**{**asdict(RANGEE), **changement})
+    assert preuve_courses_sous_charge.storage_discrepancy(rendus, rangee) == ecart
