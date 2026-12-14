@@ -152,7 +152,7 @@ async def test_l_outil_retient_la_reference_de_l_aliment_jamais_ce_que_le_modele
     assert outcome.fact.content == FactContent(
         categorie="n_aime_pas", portee="moi", objet=FactObject(food_id=households.food)
     )
-    assert outcome.fact.label == f"N'aime pas : Champignon {households.word}"
+    assert outcome.fact.label == f"N'aime pas : champignon {households.word}"
     assert not UUID_PATTERN.search(outcome.content)
 
 
@@ -214,7 +214,7 @@ async def test_le_contexte_de_sam_porte_ses_dix_faits_les_plus_recents_jamais_ce
 
     context = (await read_household_context(households.base, households.sam.id)).content
 
-    assert f'{{"fact":"N\'aime pas : Champignon {households.word}","scope":"moi"}}' in context
+    assert f'{{"fact":"N\'aime pas : champignon {households.word}","scope":"moi"}}' in context
     assert '{"fact":"Matériel : four","scope":"foyer"}' in context
     assert "en avance" not in context
     assert context.count('"fact":') == 10
@@ -285,7 +285,7 @@ async def test_le_gout_propose_puis_valide_est_ecrit_et_relu(households: Househo
     assert response.status_code == 200, response.text
     listed = (await sam.client.get(FACTS, headers=sam.cookies)).json()["facts"]
     assert [(fact["category"], fact["scope"], fact["food_id"], fact["label"]) for fact in listed] == [
-        ("n_aime_pas", "moi", str(households.food), f"N'aime pas : Champignon {households.word}")
+        ("n_aime_pas", "moi", str(households.food), f"N'aime pas : champignon {households.word}")
     ]
 
 

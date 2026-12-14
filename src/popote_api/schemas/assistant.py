@@ -511,7 +511,7 @@ class Fact(Sortie):
     value: Value | None = Field(
         description="La valeur d'une habitude, du matériel ou du rythme ; `null` pour un goût."
     )
-    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).")
+    label: str = Field(description="Le fait dit par le serveur (« N'aime pas : champignon de Paris »).")
     review_at: datetime = Field(
         description="L'écran demande alors « Toujours vrai ? » ; sans réponse 30 jours plus tard, le fait "
         "s'efface. Le confirmer, c'est le corriger sans rien changer."

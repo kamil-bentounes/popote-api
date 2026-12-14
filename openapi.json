@@ -10322,7 +10322,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -12807,7 +12807,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
@@ -20632,7 +20632,7 @@
         "type": "string"
       },
       "PersonalFact": {
-        "description": "Un fait que l'assistant a retenu de la personne seule (« N'aime pas : Champignon de Paris »).",
+        "description": "Un fait que l'assistant a retenu de la personne seule (« N'aime pas : champignon de Paris »).",
         "properties": {
           "category": {
             "anyOf": [
@@ -20679,7 +20679,7 @@
             "type": "string"
           },
           "label": {
-            "description": "Le fait dit par le serveur (« N'aime pas : Champignon de Paris »).",
+            "description": "Le fait dit par le serveur (« N'aime pas : champignon de Paris »).",
             "title": "Label",
             "type": "string"
           },
