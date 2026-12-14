@@ -16,6 +16,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from psycopg.types.json import Jsonb
 
+from popote_api.api.budget_banque import NON_CONFIGUREE
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.banque import EnTetesPsu
 from popote_api.infra.banque_lecture import en_tetes_fournissables, lit_la_reservation
@@ -124,7 +125,7 @@ async def lance_une_lecture(
 ) -> LectureRendue:
     dispositif = request.app.state.banque_configuree
     if not dispositif.configure or dispositif.coffre is None or dispositif.cle_de_dedoublonnage is None:
-        raise Probleme(503, "banque_indisponible", "La banque n'est pas disponible pour le moment.")
+        raise Probleme(*NON_CONFIGUREE)
     base = request.app.state.base
     psu_possible = _en_tetes_de_la_personne(request)
 
