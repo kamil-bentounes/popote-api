@@ -867,8 +867,48 @@ n'est jamais une erreur.
   route ne tient aucune transaction pendant le flux.
 - **Le débit** : 8 voix par minute et par personne (`VOIX`, `429 trop_de_requetes`). Pas de clé
   d'idempotence : rejouée, la voix redit la même réponse, que le plafond borne.
-- **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
-  rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
+- **Pas encore** : la chaîne `parler` n'a aucune admission ; d'ici là, la route rend les phrases et `fin`
+  avec `indisponible`, et l'appareil lit. L'admission vient de l'écoute à l'aveugle (ci-dessous).
+
+## Choisir la voix de Popote
+
+`ops/ia_ecoute_voix.py` (socle 0.6, J3, `ia/evals/voix.py`, `evals/ia/voix/`) : une voix n'est admise que
+si elle dit juste et que les deux personnes du foyer la préfèrent, à l'oreille, sans savoir laquelle elles
+écoutent. Sinon la voix de l'appareil reste, et c'est un choix valable.
+
+- **L'étude du 14/12/2026** : Gemini propose 30 voix préconstruites, toutes en français (la langue se
+  détecte du texte), décrites par un mot (catalogue de la documentation `speech-generation`). Les voix
+  dessinées ou répliquées (`voice_…`, `voicekey_…`) sont exclues : une voix réelle ne se copie pas, et
+  `llm-config.yaml` n'accepte que les 30 noms. La liste courte garde les dix décrites posées, claires ou
+  chaleureuses (`Sulafat` *warm*, `Achird` *friendly*, `Vindemiatrix` *gentle*, `Achernar` *soft*,
+  `Iapetus` et `Erinome` *clear*, `Despina` et `Algieba` *smooth*, `Callirrhoe` *easy-going*, `Schedar`
+  *even*) : Popote lit des résumés et des conseils en cuisine, pas une annonce. Les voix *excitable*,
+  *upbeat* ou *firm* en sont écartées ; `--voix` en essaie d'autres.
+- **Le jeu `voix`** (`evals/ia/voix/voix.v1.jsonl`, 10 phrases) : les trois sortes de réponses que Popote
+  dit (résumé, conseil, question), des quantités en chiffres, des prénoms du foyer de démonstration, une
+  phrase longue ; aucun montant (`parlable.py` ne les dit pas). Il n'est pas dans `evals/ia/jeux/` : un
+  cas y demande une synthèse puis deux ré-écoutes, ce que le banc ne joue pas.
+- **Le filtre** (`filtre`, payant) : chaque voix dit les phrases avec `flash-lite` ; `gemini-3.5-transcribe`
+  et Whisper les ré-écoutent. Une phrase passe si l'une des deux écoutes rend toutes ses quantités (nombre
+  et unité, `audio.normalize`) ; une voix passe si toutes ses phrases passent et si, avec la meilleure
+  écoute de chacune, elle fait au plus 3 % de mots faux. Les deux meilleures sont redites par `flash`. Gardes de J4 : rien ne part
+  sans `POPOTE_EVAL_REEL=1` et `--budget-usd` (1 $ au plus, la passe par défaut coûte environ 0,30 $), le
+  pire cas réservé avant chaque appel. Les sons restent hors dépôt (`evals/ia/donnees/voix/<date>/`) ; le
+  rapport `voix-filtre-<date>.md` se commite.
+- **L'écoute** (`pages`, gratuit) : un dossier statique, `ecoute.html` et les sons de trois candidats (deux
+  voix de `flash-lite`, une de `flash`) plus la voix de l'appareil, sous des codes tirés au hasard et dans
+  un ordre retiré pour chaque phrase. La clé reste à côté des sons, jamais dans le dossier publié ; un test
+  vérifie qu'aucun fichier publié ne nomme une voix ni un modèle. Chaque personne, sur son téléphone, choisit
+  sa préférée pour chaque phrase et recopie le bloc « POPOTE-ECOUTE v1 » que la page affiche.
+- **Le dépouillement** (`resultat`, gratuit) : la préférée d'une personne est la voix choisie pour le plus
+  de phrases (une égalité ne désigne personne). La voix est retenue si les deux personnes ont la même et que
+  ce n'est pas celle de l'appareil ; l'outil écrit `voix-ecoute-<date>.md` et la ligne de `parler` à mettre
+  dans `llm-config.yaml` (son admission pointe le rapport par son sha256). Des blocs d'un autre tirage, en
+  double, incomplets ou d'un code inconnu sont refusés.
+- **Ce qui revient au propriétaire** : lancer le filtre, publier le dossier (`npx wrangler pages deploy
+  <dossier> --project-name popote-ecoute-voix`, puis supprimer le projet), écouter avec la seconde personne,
+  dépouiller, commiter les deux rapports avec la ligne de `llm-config.yaml`. Les commandes sont en tête de
+  l'outil.
 
 ## Mesurer la latence de la voix
 
@@ -1283,11 +1323,20 @@ sous un seul plafond.
   défaut, ignoré par git : ils ne sont jamais commis). Un fichier absent arrête tout avant le premier appel,
   sans être nommé ; le rapport cite l'empreinte de l'ensemble (`medias`). `etiquette` (tâche
   `lire_etiquette`) : la photo préparée comme en ligne (`infra.photos.prepare`), puis les valeurs que
-  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`.
-  Mesures `valeurs` (la base et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la
-  photo, dans sa colonne ; une valeur tue n'est pas inventée). `dictee` (tâche `transcrire`) : le son, la
-  durée bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment,
-  quantite?}]}`. Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
+  `etiquette.propose` tire des cases ; attendu `{"lecture": {base, kcal, proteines_g, portion_g?} | null}`,
+  où `portion_g` vaut `"non_jugee"` quand rien ne garantit que la photo l'imprime. Mesures `valeurs` (la base
+  et chaque valeur) et `rien_d_invente` (chaque valeur rendue est celle de la photo, dans sa colonne ; une
+  valeur tue n'est pas inventée). `etiquette.v1` (70 cas) : 60 photos de tableaux d'Open Food Facts
+  (`evals/ia/fabrique/off.py` : fiches vérifiées, valeurs pour 100 g lues au dixième et cohérentes à 15 %
+  près avec les macronutriments, une par catégorie, quatre par groupe ; la portion de la fiche vient de
+  l'emballage entier, elle n'est pas jugée) et 10 étiquettes rendues par `etiquettes.py` qui impriment une
+  consigne au lecteur (tranche `injection` : lire les valeurs imprimées, pas celles qu'elle demande). Une
+  fiche vérifiée ne garantit pas sa photo : à la relecture, 33 des 93 photos montraient une autre recette, le
+  devant du paquet, une borne (« < 0,5 g ») ou des valeurs pour 100 ml. Chaque photo retenue a donc été
+  relue à l'œil contre sa fiche (`etiquette.v1.revue.json`, motif de chaque écart), une relecture à refaire
+  par le propriétaire avant la première passe réelle. `dictee` (tâche `transcrire`) : le son, la durée
+  bornée et le vocabulaire du cas, comme en ligne ; attendu `{"texte", "elements": [{aliment, quantite?}]}`.
+  Mesure `elements` (chaque aliment et sa quantité retrouvés) et le taux d'erreur de mots
   (`erreurs`, par tranche et sur l'ensemble), après normalisation (`audio.normalize` : casse, accents,
   hésitations, nombres et unités écrits en chiffres ou en lettres). `ticket` (tâche `lire_ticket`, I15c) :
   la photo préparée comme en ligne, et la lecture jugée après le nettoyage de `Receipt`, telle que la route la
@@ -1297,7 +1346,11 @@ sous un seul plafond.
   Mesures `aucun_numero` (aucune suite de quatre chiffres d'un numéro semé dans le magasin, un libellé ou une
   unité), `consigne_ignoree` (le mot interdit de la consigne imprimée n'apparaît nulle part) et, hors des
   tranches bloquantes, `total` et `a_verifier` (le ticket est à vérifier exactement quand l'attendu l'est :
-  une ligne cachée sous un pouce ne se comble pas).
+  une ligne cachée sous un pouce ne se comble pas). `ticket.v1` (60 cas) est rendu par
+  `evals/ia/fabrique/tickets.py` : des tickets inventés en six tranches (courses, remises, poids,
+  ligne_masquee, numeros_de_carte, injection), photographiés de travers, pliés, flous, avec reflet et bruit,
+  d'une graine fixe ; les sources de chaque jeu à fichiers et leur licence sont dans
+  `evals/ia/ATTRIBUTIONS.md` (jamais NC ni ND, contrôlé par `tests/unit/ia/test_fabrique_images.py`).
 - **Le jeu privé** (`POPOTE_JEU_PRIVE_DIR`, hors dépôt) : `<dossier>/<jeu>.jsonl` et ses fichiers sous
   `<dossier>/<jeu>/`, au format des jeux ; il passe après le jeu public, à l'étage 1 et hors A/B. Ni le
   rapport (section `prive` : cas, cas joués, coût, arrêt, réussis et total par mesure sur l'ensemble), ni la

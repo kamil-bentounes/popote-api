@@ -267,6 +267,16 @@ Limite connue : un texte injecté qui écrit lui-même « 1 kg de caviar » peut
 désigné, puisque c'est dans la source ; la garantie est « rien hors de la
 source », et la personne relit le brouillon avant de le garder.
 
+Une recette en photos (1 à 3 pages d'un livre, d'une fiche) n'a pas de texte où
+pointer : le nœud `cuisiner_lire_photo` (`read_photos`, tâche
+`lire_recette_photo`) recopie le titre, les parts écrites, les lignes
+d'ingrédients et les étapes, que le serveur lit ensuite comme un texte collé.
+Rien n'y borne le modèle à la source ; la garantie se réduit à la relecture du
+brouillon par la personne, et des parts non écrites restent « supposées ». Les
+photos sont ré-encodées sans métadonnées par `infra/photos.py`, envoyées au
+modèle puis oubliées : ni la base ni le stockage n'en gardent rien. La photo
+d'un plat, elle, part du client vers le seau `photos-des-plats`.
+
 La route `POST /api/v1/recipe-readings` (`api/recipe_readings.py`) enchaîne :
 ouvrir le brouillon tiré par le client (son bail de 90 s fait l'idempotence),
 prendre un usage du mois (`quota_cuisiner`, rendu si la lecture n'aboutit pas),

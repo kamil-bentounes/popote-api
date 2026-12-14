@@ -1,6 +1,7 @@
 /**
- * L'état des mondes de l'écran « Aujourd'hui » : la tuile Semaine (0232, puis 0459), la tuile Cuisiner, la ligne du
- * repas et l'écran entier tel que `public.aujourdhui_etat` le compose (0233, puis 0459).
+ * L'état des mondes de l'écran « Aujourd'hui » : la tuile Semaine (0232, puis 0459), la tuile Cuisiner sans session
+ * ouverte (ses huit états : `tuile-cuisiner.test.ts`), la ligne du repas et l'écran entier tel que
+ * `public.aujourdhui_etat` le compose (0233, puis 0459).
  *
  * Les fonctions vivent dans `private` : seul leur propriétaire les exécute, comme le fera la fonction qui compose
  * l'écran. Une connexion directe en propriétaire (qui passe outre la RLS) les appelle : seul le foyer passé en
@@ -258,21 +259,23 @@ async function saisie(membre: Actor, kind: 'meal' | 'addition', jour = AUJOURDHU
   return id
 }
 
-describe('la tuile Cuisiner : session en cours, proposer une session, ou en commencer une', () => {
-  it('une session en cours : in_progress ; une semaine en cours n’en est pas une', async () => {
-    const enCuisine = await foyer('cuisine-en-cours')
-    await session(enCuisine.sam, '2027-03-08', 'en_cuisine', null)
-    expect((await ecran(enCuisine.sam))!.worlds.kitchen).toMatchObject({ state: 'in_progress', highlight: false })
+describe('la tuile Cuisiner sans session ouverte : commencer une session, mise en avant ou non', () => {
+  it('un cycle de l’ancienne appli, en cuisine ou en semaine, n’ouvre plus la tuile (0580 : la bulle de Cuisiner)',
+    async () => {
+      const enCuisine = await foyer('cuisine-en-cours')
+      await session(enCuisine.sam, '2027-03-08', 'en_cuisine', null)
+      expect((await ecran(enCuisine.sam))!.worlds.kitchen).toMatchObject({ state: 'new_session', highlight: true })
 
-    const enSemaine = await foyer('cuisine-semaine')
-    await session(enSemaine.sam, '2027-03-08', 'semaine', null)
-    expect((await ecran(enSemaine.sam))!.worlds.kitchen).toMatchObject({ state: 'suggest', highlight: true })
-  })
+      const enSemaine = await foyer('cuisine-semaine')
+      await session(enSemaine.sam, '2027-03-08', 'semaine', null)
+      expect((await ecran(enSemaine.sam))!.worlds.kitchen).toMatchObject({ state: 'new_session', highlight: true })
+    })
 
-  it('plus aucun repas prévu, ni ce soir ni ensuite : suggest, mise en avant, dimanche par défaut', async () => {
+  it('plus aucun repas prévu, ni ce soir ni ensuite : mise en avant, dimanche par défaut', async () => {
     const { sam } = await foyer('cuisine-rien')
     await repas(sam, AUJOURDHUI, 'dejeuner', 'prevu', await part(sam, 'Ce midi, déjà passé'))
-    expect((await ecran(sam))!.worlds.kitchen).toEqual({ state: 'suggest', highlight: true, suggested_day: '2027-03-14' })
+    expect((await ecran(sam))!.worlds.kitchen)
+      .toEqual({ state: 'new_session', highlight: true, suggested_day: '2027-03-14' })
   })
 
   it('rien ce soir mais des repas ensuite : new_session, et la ligne du repas dit « rien de prévu »', async () => {

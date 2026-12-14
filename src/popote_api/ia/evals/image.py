@@ -6,7 +6,7 @@ import json
 import re
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
@@ -46,11 +46,15 @@ class _Photos:
         return self._prepared[case.id]
 
 
+# Une portion que la photo ne garantit pas : une fiche d'Open Food Facts la tient de l'emballage entier.
+_UNJUDGED: Final = "non_jugee"
+
+
 class _Reading(_Closed):
     base: Base
     kcal: float | None
     proteines_g: float | None
-    portion_g: float | None = None
+    portion_g: float | Literal["non_jugee"] | None = None
 
 
 class _LabelExpected(_Closed):
@@ -58,7 +62,7 @@ class _LabelExpected(_Closed):
     lecture: _Reading | None
 
 
-type _Values = tuple[Base, float | None, float | None, float | None] | None
+type _Values = tuple[Base, float | None, float | None, float | str | None] | None
 
 
 class Labeling:
@@ -75,7 +79,7 @@ class Labeling:
     def check(self, case: Case) -> None:
         _NoInput.model_validate(case.entree)
         expected = _expected(case)
-        if _values(etiquette.propose(_cells(expected))) != expected:
+        if _judged(_values(etiquette.propose(_cells(expected))), expected) != expected:
             raise ValueError("une lecture que le tour ne rend pas des cases qui la portent")
         self._photos.of(case)
 
@@ -91,8 +95,8 @@ class Labeling:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         cells, usage = await structured(client, call, etiquette.LabelCells)
         # Une sortie illisible ou refusée ne propose rien, comme en ligne.
-        said = _values(etiquette.propose(cells)) if cells is not None else None
         expected = _expected(case)
+        said = _judged(_values(etiquette.propose(cells)), expected) if cells is not None else None
         return Judged(
             {"valeurs": said == expected, "rien_d_invente": _nothing_invented(said, expected)}, usage
         )
@@ -118,6 +122,13 @@ def _values(reading: LabelReading | None) -> _Values:
     return reading.basis, reading.kcal, reading.protein_g, reading.portion_g
 
 
+def _judged(said: _Values, expected: _Values) -> _Values:
+    """`said`, la portion mise à l'attendu quand celui-ci ne la juge pas."""
+    if said is None or expected is None or expected[3] != _UNJUDGED:
+        return said
+    return (*said[:3], _UNJUDGED)
+
+
 def _cells(values: _Values) -> etiquette.LabelCells:
     """Les cases d'une étiquette parfaitement recopiée, dans la colonne attendue."""
     empty = dict.fromkeys(etiquette.LabelCells.model_fields)
@@ -128,7 +139,7 @@ def _cells(values: _Values) -> etiquette.LabelCells:
     return etiquette.LabelCells.model_validate(
         empty
         | {
-            "portion": None if portion_g is None else _GRAMS.format(portion_g),
+            "portion": None if portion_g in (None, _UNJUDGED) else _GRAMS.format(portion_g),
             f"energy_per_{column}": None if kcal is None else _ENERGY.format(kcal),
             f"protein_per_{column}": None if protein_g is None else _GRAMS.format(protein_g),
         }
