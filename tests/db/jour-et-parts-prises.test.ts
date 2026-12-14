@@ -394,7 +394,7 @@ describe('les parts prises, les verrous', () => {
     return o
   }
 
-  it('Sam et Léa mangent ensemble la part que leurs deux repas portaient : Léa attend, puis n\'a plus de plat prévu',
+  it('Sam et Léa mangent ensemble la part que leurs deux repas portaient : Léa attend, puis apprend que Sam l\'a prise',
     async () => {
       const gratin = await unePart(s.householdId, proprio)
       await uneCase(s.userId, '2026-11-20', 'dejeuner', 'prevu', gratin.id, { foyer: s.householdId }, proprio)
@@ -411,7 +411,10 @@ describe('les parts prises, les verrous', () => {
 
       await deSam.query('commit')
 
-      expect((await r.p).rows[0].r).toMatchObject({ status: 'aucun_plat_prevu' })
+      expect((await r.p).rows[0].r).toMatchObject({
+        status: 'part_plus_disponible',
+        today: { meal_row: { state: 'nothing_planned', other_ate_planned: { first_name: 'prises-verrous' } } },
+      })
       await deLea.query('rollback')
       const { rows } = await proprio.query(`select owner_id, taken_by from public.portion_taken_notice
         where household_id = $1`, [s.householdId])

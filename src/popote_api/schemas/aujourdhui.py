@@ -59,7 +59,8 @@ class MealRow(Sortie):
     label: str | None = Field(description="Le libellé de `other_planned` (« Resto ») ; nul sinon.")
     last_entry: LastEntry | None = Field(description="Nul si rien n'a été noté par l'API pour ce repas.")
     other_ate_planned: OtherMember | None = Field(
-        description="L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu ; nul sinon."
+        description="L'autre membre, s'il a mangé à ce repas le plat que la personne a prévu, ou "
+        "s'il a pris la part prévue de la personne, dont le repas n'a plus de plat ; nul sinon."
     )
 
 
