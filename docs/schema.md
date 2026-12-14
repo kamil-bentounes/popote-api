@@ -500,7 +500,9 @@ remettrait `current_household()` à `NULL` et lui permettrait de créer un secon
 | autre (`passif`) | `gesture_min` seul : le four cuit seul, mais quelqu'un a versé la pâte dans le moule |
 
 `recipe.active_time_min` est la somme de ces nombres sur les étapes. Une étape à `gesture_min`
-nul compte comme avant la 0092. La même règle est écrite côté client dans
+nul compte comme avant la 0092. Une somme nulle, ou une recette sans étape, laisse le temps
+**inconnu** (`null`, 0660) : « aucun geste reconnu » n'est pas « zéro minute » (R6), et la
+liste range ces recettes après celles qui ont un temps. La même règle est écrite côté client dans
 `src/lib/recettes/temps.ts` (`minutesDeMains`), et `tests/recettes.test.ts` vérifie que les
 deux disent la même chose : si l'une change, l'autre doit suivre.
 
@@ -510,7 +512,7 @@ Après un recalcul, cette requête doit rendre **0** :
 select count(*) from recipe r
 where exists (select 1 from recipe_step s where s.recipe_id = r.id)
   and active_time_min is distinct from (
-    select coalesce(sum(case when load_type in ('actif','bloquant')
+    select nullif(sum(case when load_type in ('actif','bloquant')
            then greatest(coalesce(duration_min,0), coalesce(gesture_min,0))
            else coalesce(gesture_min,0) end), 0)
     from recipe_step s where s.recipe_id = r.id)
