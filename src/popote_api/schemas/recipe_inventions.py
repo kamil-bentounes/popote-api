@@ -1,5 +1,5 @@
 """Les corps de `POST /recipe-inventions` et de `POST /recipe-drafts/{id}/adjustments`, et leurs réponses
-(spec Cuisiner § 8.5)."""
+(spec Cuisiner § 8.4, § 8.5)."""
 
 from typing import Annotated, Literal
 from uuid import UUID
@@ -51,5 +51,33 @@ class InventionResult(Sortie):
     )
 
 
+class TitleChange(Sortie):
+    part: Literal["title"]
+    before: str | None = Field(description="Le titre d'avant ; nul si la recette n'en avait pas.")
+    after: str | None = Field(description="Le titre d'après.")
+
+
+class LineChange(Sortie):
+    part: Literal["ingredient", "step"]
+    change: Literal["added", "removed", "changed"]
+    id: UUID = Field(
+        description="La ligne dans le brouillon ajusté (`added`, `changed`), ou celle qui en est retirée "
+        "(`removed`)."
+    )
+    before: str | None = Field(description="Le texte d'avant ; nul pour `added`.")
+    after: str | None = Field(description="Le texte d'après ; nul pour `removed`.")
+
+
+DraftChange = Annotated[TitleChange | LineChange, Field(discriminator="part")]
+
+
 class AdjustmentResult(InventionResult):
     version: int = Field(description="La version du brouillon ajusté, celle de son `ETag`.")
+    allergy_notice: Literal["unknown"] | None = Field(
+        description="`unknown` : personne du foyer n'a dit ses allergies, la recette inventée n'en tient "
+        "aucune. Toujours nul pour une recette lue ou écrite, qui n'est pas jugée."
+    )
+    changes: list[DraftChange] = Field(
+        description="Ce que l'ajustement a changé, dans l'ordre de la recette : le titre, puis les "
+        "ingrédients, puis les étapes. Ce qui n'y est pas est resté tel quel, avec ses réponses."
+    )
