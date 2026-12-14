@@ -119,6 +119,15 @@ async def tout(client: GeminiClient, call: Call) -> list[TextDelta | Result]:
 # --- la requête émise -------------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("tache", "annonce"), [(5, "10"), (10, "10"), (20, "20")])
+async def test_le_delai_annonce_ne_descend_jamais_sous_le_minimum_de_google(tache: int, annonce: str) -> None:
+    transport = Transport(flux({"candidates": [candidat({"text": "Des pâtes."})], "usageMetadata": USAGE}))
+
+    await tout(client(transport), replace(appel(), timeout_seconds=tache))
+
+    assert transport.requests[0].headers["x-server-timeout"] == annonce
+
+
 async def test_la_requete_emise_porte_la_reflexion_les_outils_et_aucune_temperature() -> None:
     transport = Transport(flux({"candidates": [candidat({"text": "Des pâtes."})], "usageMetadata": USAGE}))
     outil = Tool(
