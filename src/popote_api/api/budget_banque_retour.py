@@ -9,7 +9,7 @@ personne : la route ne dit pas laquelle.
 
 from fastapi import APIRouter, Request
 
-from popote_api.api.budget_banque import INDISPONIBLE
+from popote_api.api.budget_banque import INDISPONIBLE, NON_CONFIGUREE
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.infra.banque import BanqueError
 from popote_api.infra.banque_fabrique import DispositifBancaire
@@ -46,7 +46,7 @@ async def revient_de_la_banque(corps: RetourDeBanque, request: Request) -> Retou
     app = request.app
     dispositif: DispositifBancaire = app.state.banque_configuree
     if not dispositif.configure or dispositif.coffre is None or dispositif.cle_de_dedoublonnage is None:
-        raise Probleme(*INDISPONIBLE)
+        raise Probleme(*NON_CONFIGUREE)
     moyens = Moyens(
         base=app.state.base,
         banque=dispositif.banque,
