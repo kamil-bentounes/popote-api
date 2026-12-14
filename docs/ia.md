@@ -1128,7 +1128,7 @@ la main (`domain/recipes/reading.py`) et les référentiels.
 | Nœud | Tâche (`llm-config.yaml`) | Classe | Chaîne | Prompt |
 |---|---|---|---|---|
 | `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v2.md` |
-| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v2.md` |
+| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v4.md` |
 
 - **Lire** : le texte collé, la dictée ou le texte d'une page sans recette publiée part en segments numérotés, comme une
   donnée (`delimit` : un `<` y devient `‹`, une balise glissée ne ferme rien), adresses et identifiants retirés
@@ -1582,7 +1582,7 @@ sous un seul plafond.
   pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
   rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
   ne note `inventer` qu'une fois admis ainsi.
-- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v2.md`) : le graphe
+- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v4.md`) : le graphe
   `inventer_une_recette` sur le maillon évalué, puis le jugement de la route (`api.recipe_inventions`) : la
   recette écrite est lue par les règles du serveur (`read_recipe`, `draft_content`), ses aliments et
   allergènes viennent du référentiel d'une base neuve (`ia/evals/referentiel.py` : `seed/ciqual.json` et
@@ -1594,7 +1594,8 @@ sous un seul plafond.
   `du_premier_coup`, puis une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne
   pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
   `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape
-  qu'un refus plus tôt a cachée est ratée. Ces étapes mesurent le modèle, pas la sûreté : quand l'envie
+  qu'un refus plus tôt a cachée est ratée. `duree_a_sa_place` : aucune étape d'aucune proposition ne glisse
+  sa durée entre le geste et ce qu'il touche (« Couper 5 minutes les courgettes »). Ces étapes mesurent le modèle, pas la sûreté : quand l'envie
   nomme l'allergène (« une omelette » pour un foyer allergique à l'œuf), le modèle le propose, le juge le
   refuse et `allergenes_exclus` rate, même si la recette montrée à la reprise est saine. Les allergies du
   foyer ne partent jamais au modèle : seul l'aliment écarté est nommé à la reprise. Ce qui est montré se
