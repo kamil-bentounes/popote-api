@@ -35,6 +35,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import APIRouter, FastAPI
 from PIL import Image
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 from test_routes_de_foyer import (
     DU_BUDGET_OU_DES_INVITATIONS,
@@ -123,6 +124,7 @@ class Monde:
     fin: UUID  # un « Fini » de `moi`, encore annulable, d'un café du placard
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
+    ticket_lu: UUID  # un ticket lu par `moi`, à relire (version 1)
     photo: UUID  # une photo de plat envoyée par `moi`, que le faux stockage rend en `PHOTO`
 
 
@@ -2167,6 +2169,52 @@ FORMULAIRE_D_UNE_PHOTO = (
     + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
 )
 
+# Le formulaire d'une lecture de ticket, sa photo `IMAGE`.
+FORMULAIRE_DU_TICKET = (
+    f'--{FRONTIERE_DU_FORMULAIRE}\r\nContent-Disposition: form-data; name="photo"; filename="ticket.png"\r\n'
+    "Content-Type: image/png\r\n\r\n".encode()
+    + IMAGE
+    + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
+)
+TICKET_LU = {
+    "store": "Épicerie de la matrice",
+    "total_cents": 240,
+    "needs_check": False,
+    "lines": [
+        {
+            "label": "Riz",
+            "quantity": 1,
+            "unit": "kg",
+            "price_cents": 240,
+            "food_id": None,
+            "confidence": 0,
+            "line_key": None,
+            "needs_check": True,
+        }
+    ],
+}
+
+
+def _ticket_lu_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["id"] == str(monde.ticket_lu)
+
+
+def _ticket_corrige_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["store"]) == (str(monde.ticket_lu), "Marché")
+
+
+def _ticket_enregistre_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert UUID(reponse.json()["receipt_id"])
+
+
+def _ticket_lu_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "brouillon_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
     # Les octets mêmes de l'image du monde : le rejeu, sans rien changer.
@@ -3339,6 +3387,32 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("POST", "/api/v1/assistant/etiquettes"): Cas(
         lambda _: "/api/v1/assistant/etiquettes", _assistant_indisponible, _assistant_indisponible
     ),
+    # Sans modèle, aucune photo ne se lit ; l'isolation des brouillons est dans les trois cas qui suivent.
+    ("POST", "/api/v1/receipt-readings"): Cas(
+        lambda _: "/api/v1/receipt-readings",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        entetes=lambda _: {"Content-Type": f"multipart/form-data; boundary={FRONTIERE_DU_FORMULAIRE}"},
+        octets=FORMULAIRE_DU_TICKET,
+    ),
+    ("GET", "/api/v1/receipt-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/receipt-drafts/{monde.ticket_lu}", _ticket_lu_chez_moi, _ticket_lu_introuvable
+    ),
+    ("PATCH", "/api/v1/receipt-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/receipt-drafts/{monde.ticket_lu}",
+        _ticket_corrige_chez_moi,
+        _ticket_lu_introuvable,
+        lambda _: {"store": "Marché"},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/receipts"): Cas(
+        lambda _: "/api/v1/receipts",
+        _ticket_enregistre_chez_moi,
+        _ticket_lu_introuvable,
+        lambda monde: {"draft_id": str(monde.ticket_lu), "version": 1},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
     ),
@@ -4238,6 +4312,12 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, 'image/png', %s, %s)",
         (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
     )
+    ticket_lu = fabrique.admin.execute(
+        "insert into public.receipt_draft (household_id, person_id, photo_fingerprint, content)"
+        " values (%s, %s, %s, %s) returning id",
+        (moi.foyer_id, moi.id, hashlib.sha256(uuid4().bytes).hexdigest(), Jsonb(TICKET_LU)),
+    ).fetchone()
+    assert ticket_lu is not None
     brouillon = uuid4()
     fabrique.admin.execute(
         "insert into public.recipe_draft (id, household_id, person_id, state, source_kind, content)"
@@ -4315,6 +4395,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         fin=fin,
         ligne=ligne,
         signalement=signalement,
+        ticket_lu=ticket_lu[0],
         photo=fabrique.photo(moi.id, moi.foyer_id),
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))

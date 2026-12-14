@@ -131,16 +131,18 @@ def _vue_il_y_a_une_heure() -> dict[str, Any]:
 
 
 @pytest.mark.parametrize(
-    "refus",
+    ("refus", "code"),
     [
-        {"echeance_dans": -timedelta(minutes=1)},
-        {"revoquee": True},
-        {"echeance_dans": -timedelta(days=1), "absolue_dans": -timedelta(seconds=1)},
+        ({"echeance_dans": -timedelta(minutes=1)}, "pas_de_session"),
+        ({"echeance_dans": -timedelta(days=1), "absolue_dans": -timedelta(seconds=1)}, "pas_de_session"),
+        # Fermée (déconnexion, appareil fermé ailleurs, départ) : « Cet appareil a été déconnecté ».
+        ({"revoquee": True}, "session_fermee"),
+        ({"revoquee": True, "echeance_dans": -timedelta(minutes=1)}, "session_fermee"),
     ],
-    ids=["echue", "revoquee", "au_bout_des_90_jours"],
+    ids=["echue", "au_bout_des_90_jours", "revoquee", "revoquee_puis_echue"],
 )
 async def test_une_session_refusee_rend_401(
-    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, refus: dict[str, Any]
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, refus: dict[str, Any], code: str
 ) -> None:
     session = fabrique.session(fabrique.personne(fabrique.foyer()).id, **refus)
     async with client_de(application_de_test(base, monkeypatch, routeur)) as client:
@@ -148,7 +150,7 @@ async def test_une_session_refusee_rend_401(
     assert reponse.status_code == 401
     assert reponse.headers["content-type"] == "application/problem+json"
     assert reponse.headers["www-authenticate"] == DEFI_D_AUTHENTIFICATION
-    assert reponse.json()["code"] == "pas_de_session"
+    assert reponse.json()["code"] == code
 
 
 async def test_un_jeton_inconnu_rend_401(base: Base, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,15 +169,17 @@ async def test_un_jeton_inconnu_rend_401(base: Base, monkeypatch: pytest.MonkeyP
     ],
     ids=["bannie", "supprimee"],
 )
+@pytest.mark.parametrize("revoquee", [False, True], ids=["ouverte", "fermee"])
 async def test_une_personne_bannie_ou_supprimee_rend_401(
-    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, bascule: str
+    base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique, bascule: str, revoquee: bool
 ) -> None:
     personne = fabrique.personne(fabrique.foyer())
-    session = fabrique.session(personne.id)
+    session = fabrique.session(personne.id, revoquee=revoquee)
     fabrique.admin.execute(bascule, (personne.id,))  # type: ignore[call-overload]  # texte constant du test
     async with client_de(application_de_test(base, monkeypatch, routeur)) as client:
         reponse = await client.get(URL, headers=cookie(session))
-    assert reponse.status_code == 401
+    # Même fermée, la session d'un compte banni ou supprimé ne dit rien de plus que l'absence de session.
+    assert (reponse.status_code, reponse.json()["code"]) == (401, "pas_de_session")
 
 
 def derniere_activite(fabrique: Fabrique, session_id: object) -> object:
