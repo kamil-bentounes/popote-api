@@ -1038,6 +1038,18 @@ le dossier, rend ce qui y reste) : à personne, sous le verrou consultatif `popo
 colonne `assistant_phrases` de `mon_export_assistant_index()`, aux règles de 0325. Compatible avec l'appli en
 ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Ce n'est pas ça ».
 
+## Les alertes du rapport de la semaine (migration 0563, plan des évaluations de l'IA I14c)
+
+`ia_alerte` gagne `noeud` (un nom de nœud, l'objet de `retours_eleves` et de lui seul) et trois types que seul
+le rapport de la semaine ouvre : `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part` (sans objet) et
+`retours_eleves`. La contrainte de l'objet (`ia_alerte_objet_check`, qui remplace `ia_alerte_check1`) et l'index
+unique partiel `ia_alerte_ouverte` comptent le nœud ; `private.ia_alerte_leve` est récrite sur la nouvelle clé
+(même signature, mêmes droits). `private.ia_alertes_de_la_semaine(p_cout, p_fort, p_noeuds)` résout celles des
+trois types que la semaine ne justifie plus, ouvre les autres et rend `(ouverte, objet)` pour celles qui viennent
+de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_hebdo.py`). Compatible avec
+l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
+semaine ».
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à

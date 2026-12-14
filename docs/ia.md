@@ -290,7 +290,41 @@ répond à « Je garde cette phrase pour apprendre ? » (`keep_phrase`, non par 
   déjà comptés.
 - **La purge** (`private.ia_purge_les_retours()`, `pg_cron` `ia-retours-purge` à 04:27 UTC) : la phrase à 30
   jours, le retour à 90.
-- **Pas encore** : le rapport de la semaine.
+
+## Le rapport de la semaine
+
+Migration 0563, `ops/ia_rapport_hebdo.py` (compte administrateur de la base), plan des évaluations § 5.2. Chaque
+lundi, il lit la semaine finie, du lundi 6 h au lundi 6 h de Paris (les fenêtres des plafonds), et l'écrit en
+Markdown, sans personne ni contenu :
+
+- le coût par tâche (et son rapport au coût visé) et par maillon, la semaine projetée sur 30 jours face au plafond
+  global du mois (converti au taux valable à la fin de la semaine) et le nombre de foyers dont la semaine
+  projetée dépasse leur plafond ;
+- les appels en mode réduit et au repos, les échecs par tâche et par issue, les chiffres retirés faute de
+  source ;
+- le premier mot par maillon (p50 et p95, rang le plus proche) : le pas qui le porte (`ia_trace`), rangé au
+  dernier maillon servi de son nœud dans le tour ;
+- « Ce n'est pas ça » par nœud : les retours de la semaine sur les tours qui y sont passés ;
+- la part des réponses (`repondre_directe`, `repondre_outils`, un tour pour une) où le modèle fort a servi : le
+  fort est le premier modèle du réglage `qualite` pour `repondre_outils` ;
+- le réveil du conteneur (`--wake-url`, la mesure de `ops/ia_mesure_latence.py`) et les alertes ouvertes.
+
+Trois alertes en sortent, que l'API n'ouvre jamais ; le rapport les ouvre, ou les résout quand la semaine ne les
+justifie plus :
+
+| Type | Objet | Ouverte quand la semaine… |
+|---|---|---|
+| `cout_projete_hors_plafond` | — | projetée sur 30 jours dépasse le plafond global du mois, ou celui d'un foyer |
+| `fort_au_dela_de_sa_part` | — | donne au fort plus de 6,5 % des réponses (1,3 fois sa part visée de 5 %) |
+| `retours_eleves` | nœud | a plus de 5 % de « Ce n'est pas ça » sur les tours du nœud |
+
+En deçà de 10 réponses (ou de 10 tours pour un nœud), une part ne dit rien et n'ouvre rien. Sans taux de change
+valable, le plafond global n'est pas comparé (le rapport le dit). Le rapport écrit, le propriétaire désigné est
+prévenu sur ses appareils (`ai_weekly_report`, « Le rapport de la semaine de l'assistant est prêt. », reporté
+après les heures calmes) ; relancé pour la même semaine, il récrit le rapport sans prévenir deux fois.
+
+- **Pas encore** : la banque (K9) : sa mesure, `ops/ia_banque_mesure.py`, n'existe pas ; le rapport la dit non
+  mesurée.
 
 ## Les compteurs de maillon
 
@@ -883,7 +917,7 @@ n'écrit rien.
 ## Les alertes
 
 Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
-depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
+noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
 du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à chaque
 appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
 
@@ -896,6 +930,7 @@ appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contr
 | `solde_bas` | — | erreur | le solde à 1 $ ou moins | idem |
 | `solde_a_prevoir` | — | avertissement | le solde à 3 $ ou moins | idem |
 | `cout_hors_cible` | tâche | avertissement | les 20 derniers appels de la tâche à plus de 1,3 fois leur coût visé | la moyenne revenue sous 1,3 |
+| `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part`, `retours_eleves` (nœud) | | | le rapport de la semaine (0563) | le rapport d'une semaine qui ne les justifie plus |
 
 - **La surveillance** (`private.ia_surveille(tâche)`) suit chaque appel qui a touché un modèle : le solde
   ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels (moins, il ne dit rien).
@@ -904,7 +939,8 @@ appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contr
   `ia_surveille`. Le propriétaire la lit avec le compte administrateur de la base (voir `docs/exploitation.md`,
   « Les gestes du propriétaire sur l'assistant »). Les alertes résolues restent : quelques lignes par mois.
 - **Pas encore** : la dérive d'un modèle (`modele_derive`, rien ne la mesure avant les évaluations) et la
-  notification au propriétaire (aucune identité de propriétaire n'existe encore) ; le journal en tient lieu.
+  notification au propriétaire à l'ouverture d'une alerte ; le journal en tient lieu, et le rapport de la
+  semaine, qui le prévient, liste les alertes ouvertes.
 
 ## Le cache de résultats
 

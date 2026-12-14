@@ -682,6 +682,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.ia_cout_evalue(text)": set(),
     "private.ia_recharge(bigint)": set(),
     "private.ia_remet_le_maillon(text)": set(),
+    # Le rapport de la semaine (0563, I14c) : le compte administrateur seul ouvre et résout ses alertes.
+    "private.ia_alertes_de_la_semaine(boolean, boolean, text[])": set(),
     # L'état de l'assistant (0317, I2a) : le fil, ses tours et ses blocs ne s'écrivent que par l'API, avec la
     # personne et le foyer de la session ; l'aide qui tient le fil, à personne.
     "private.ia_fil_du_membre(uuid, uuid, uuid)": set(),

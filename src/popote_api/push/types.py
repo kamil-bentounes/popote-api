@@ -47,11 +47,13 @@ class TypeDePush(StrEnum):
     BUDGET_ACCES_BANQUE = "budget_bank_access"
     BUDGET_POINT_DU_MOIS = "budget_month_review"
     BUDGET_PROPOSITION = "budget_proposal"
+    # Le rapport de la semaine de l'assistant, pour le propriétaire (`ops/ia_rapport_hebdo.py`).
+    IA_RAPPORT = "ai_weekly_report"
 
 
 Urgence = Literal["very-low", "low", "normal", "high"]
-# Le sujet sous lequel « Les derniers envois » rangent un type : son monde, la cuisine ou l'essai.
-SujetDesEnvois = Literal["fridge", "week", "budget", "household", "kitchen", "test"]
+# Le sujet sous lequel « Les derniers envois » rangent un type : son monde, la cuisine, l'assistant, l'essai.
+SujetDesEnvois = Literal["fridge", "week", "budget", "household", "kitchen", "assistant", "test"]
 # Due entre 22 h et 8 h (Paris) : elle part quand même, attend 8 h, ou est abandonnée (le moment est passé).
 Conduite = Literal["passer", "differer", "abandonner"]
 # Les formes d'un texte que la base choisit (paramètre `forme`), les seules que sa borne laisse passer (0298).
@@ -359,5 +361,17 @@ DEFINITIONS: Final[dict[TypeDePush, DefinitionDePush]] = {
         une_par_jour=False,
         sujet_des_envois="budget",
         condition="budget_proposition_ouverte",
+    ),
+    # Le lundi matin, au propriétaire seul ; sans interrupteur : il a demandé le rapport en le programmant.
+    TypeDePush.IA_RAPPORT: DefinitionDePush(
+        type=TypeDePush.IA_RAPPORT,
+        texte="Le rapport de la semaine de l'assistant est prêt.",
+        chemin="/reglages/popote",
+        ttl_s=86400,
+        urgence="normal",
+        monde=None,
+        aux_heures_calmes="differer",
+        une_par_jour=False,
+        sujet_des_envois="assistant",
     ),
 }

@@ -111,6 +111,8 @@ class TestUneDefinition:
         # d'interrupteur (sans lui, la lecture s'arrêterait en silence) mais se range sous le Budget.
         if definition.type is TypeDePush.BUDGET_ACCES_BANQUE:
             attendu = {"budget"}
+        elif definition.type is TypeDePush.IA_RAPPORT:
+            attendu = {"assistant"}
         else:
             attendu = {definition.monde.value} if definition.monde else {"kitchen", "test"}
         assert definition.sujet_des_envois in attendu
@@ -406,3 +408,19 @@ def test_un_texte_du_budget_ne_nomme_que_l_autre_membre(type_: TypeDePush) -> No
     assert parametres_du_gabarit(texte) <= {"prenom"}
     if parametres_du_gabarit(texte):
         assert forme_le_texte(texte, {"prenom": "Léa"}).startswith("Léa ")
+
+
+def test_le_rapport_de_la_semaine_previent_le_proprietaire_sans_interrupteur_et_attend_le_matin() -> None:
+    definition = DEFINITIONS[TypeDePush("ai_weekly_report")]
+    assert (definition.texte, definition.chemin) == (
+        "Le rapport de la semaine de l'assistant est prêt.",
+        "/reglages/popote",
+    )
+    # La durée de vie qu'en donne la mise en file (`ops/ia_rapport_hebdo.py`) : un jour.
+    assert definition.ttl_s == 86400
+    assert (definition.monde, definition.sujet_des_envois) == (None, "assistant")
+    assert (definition.aux_heures_calmes, definition.une_par_jour, definition.condition) == (
+        "differer",
+        False,
+        None,
+    )
