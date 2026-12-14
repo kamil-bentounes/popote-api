@@ -506,9 +506,7 @@ def code_au_hasard() -> str:
     return f"{secrets.randbelow(10**6):06d}"
 
 
-def bilan(
-    durees: Mapping[str, Sequence[float]], dire: Dire, cibles: Mapping[str, int] = CIBLES_MS
-) -> bool:
+def bilan(durees: Mapping[str, Sequence[float]], dire: Dire, cibles: Mapping[str, int] = CIBLES_MS) -> bool:
     """Le p95 de chaque route ; vrai si aucune route assez mesurée ne dépasse sa cible."""
     tenu = True
     for route, cible in cibles.items():
