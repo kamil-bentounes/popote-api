@@ -579,9 +579,9 @@ un réglage proposé.
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
 - **Le préchargement** (`ia/precharge.py`) : avant le premier appel, les données que l'aiguillage dit utiles
-  sont lues, deux à la fois, par les outils sans argument (`journee`, `semaine`, `frigo`, `courses`), qui
-  lisent la personne de la transaction ; `budget`, `recettes` et `foyer` demandent un argument et restent à la
-  boucle d'outils. Chaque résultat entre, masqué, avant la demande (« Résultat de `lire_le_frigo`, lu
+  sont lues, deux à la fois, par les outils sans argument (`journee`, `semaine`, `frigo`, `courses`,
+  `budget`), qui lisent la personne de la transaction ; `recettes` et `foyer` demandent un argument et restent
+  à la boucle d'outils. Chaque résultat entre, masqué, avant la demande (« Résultat de `lire_le_frigo`, lu
   d'avance : »). Il ne compte pas dans les 6 outils ; l'échéance du tour le compte.
 - **La retenue des chiffres** (`ia/retenue_chiffres.py`, annexe § 4) : chaque nombre du texte du modèle
   (chiffres, groupés ou décimaux, ordinaux, en lettres jusqu'à 999 999, « demi », « tiers », « douzaine »…,
@@ -944,11 +944,21 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   action grave hors de l'écran empêchent l'API de démarrer. Un graphe ne voit que ses outils
   (`Registry.tools_for`) ; aujourd'hui, seul `repondre` en a.
 - **Les lectures** (`lire_ma_journee`, `lire_la_semaine`, `lire_le_frigo`, `lire_les_courses`,
-  `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320, 0321) sous la session
-  de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
-  appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
-  tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
-  de la lecture reste dit).
+  `lire_le_budget`, `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320,
+  0321, 0581) sous la session de la personne, dans une transaction courte : aucune ne prend de personne, et le
+  seul SQL d'un outil est cet appel (`test_architecture.py`, point 13). Elles gardent une projection champ par
+  champ, posent un alias de tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à
+  tenir `tokens` (le total de la lecture reste dit).
+- **Le budget** (`lire_le_budget`, 0581 ; décision B-C4) : le mois, le reste pour finir le mois, les postes et
+  toutes les charges du foyer, celles « à moi » des deux membres comprises, chacune dite commune, à moi ou à
+  l'autre (jamais par le prénom), sous `origine="foyer"` ; ma part, sous `origine="moi"`. Les montants partent
+  en euros. Aucune opération : celles d'un perso ne se lisent que par `budget_lit_perso`, jamais dans un
+  agrégat (D40). Sans foyer, l'outil rend un refus.
+- **Une seule vérité** (règle X3, 0582) : les totaux et les objectifs de `lire_ma_journee` et de la journée du
+  contexte sont ceux de l'écran « Aujourd'hui » (`private.journee_de`, `journee_du_membre`), par l'enveloppe
+  `private.ia_journee_lue` ; un jour se juge contre l'objectif qui y valait. Le contexte porte aussi les 20
+  habitudes de la personne les plus reprises (nom, lignes : aliment, quantité, unité), sous `origine="moi"`,
+  jamais celles de l'autre membre. Un jeu d'évaluation figé avant elles se lit sans habitude.
 - **L'autre membre** (décision n° 22, 0471) : `lire_ma_journee` et `lire_la_semaine` prennent `qui`, `moi` ou
   `l_autre`, jamais un identifiant ; la base déduit l'autre membre du foyer courant (`private.ia_personne_lue`).
   Ce qui passe et ce qui ne passe jamais sont deux listes fermées (`charge.py`,
