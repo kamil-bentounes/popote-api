@@ -34,6 +34,7 @@ from popote_api.ia.adaptateurs.base import Image as ImageBlock
 from popote_api.ia.assistant import Assistant
 from popote_api.ia.config import ProviderTier
 from popote_api.ia.llm_config import CONFIG_PATH, LlmConfig
+from popote_api.ia.manuel import load_manual
 from popote_api.ia.outils.ecrans import load_catalogue
 from popote_api.ia.outils.registre import load_registry
 from popote_api.infra.db import Base
@@ -46,6 +47,7 @@ SHOPPING_LIST = "/api/v1/shopping-list"
 BOUNDARY = "frontiere-de-sam"
 CATALOGUE = load_catalogue()
 REGISTRY = load_registry(CATALOGUE)
+MANUAL = load_manual(CATALOGUE)
 LINK_TABLES = ("ia_maillon_reservation", "ia_maillon_conso", "ia_maillon_limite", "ia_maillon_etat")
 ADMITTED = {"report": "0" * 64, "level": "equivalent", "date": "2026-11-20"}
 MARKER = "PHOTO-SECRETE-" + uuid4().hex
@@ -150,7 +152,7 @@ class World:
     def serve(self, *steps: Step) -> SimulatedModel:
         model = SimulatedModel({self.link: list(steps)})
         self.app.state.assistant = Assistant(
-            receipt_config(self.link), {ProviderTier.GEMINI_PAID: model}, CATALOGUE, REGISTRY
+            receipt_config(self.link), {ProviderTier.GEMINI_PAID: model}, CATALOGUE, REGISTRY, MANUAL
         )
         return model
 
