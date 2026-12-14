@@ -224,7 +224,7 @@ async def test_sam_mange_avec_l_ancienne_appli_la_part_que_lea_note_sans_interbl
         foyer.sam, tient(celle_de_lea), foyer.lea, [mange(celle_de_lea)], foyer.mange_du_stock
     )
 
-    assert (reponse.status_code, reponse.json()["code"]) == (422, "aucun_plat_prevu")
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "part_plus_disponible")
     assert foyer.ce_qui_reste(celle_de_lea) == ("mangee", foyer.sam)
     assert (foyer.saisies(foyer.sam), foyer.saisies(foyer.lea)) == (0, 0)
 

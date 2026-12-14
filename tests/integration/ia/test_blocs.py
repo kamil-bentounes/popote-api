@@ -385,7 +385,7 @@ async def test_un_plat_qui_n_est_plus_prevu_se_recompose_sans_lui(world: World) 
     response = await validate(world.sam, thread, block["id"], 1)
 
     assert problem(response) == (409, "moment_change")
-    assert response.json()["block"]["recompose_reason"] == "aucun_plat_prevu"
+    assert response.json()["block"]["recompose_reason"] == "repas_change"
     pending = (await world.sam.lit(f"{THREADS}/{thread}")).json()["pending_block"]
     assert pending["version"] == 3 and pending["can_validate"]
     assert pending["content"]["target"] == lunch(world)
