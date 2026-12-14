@@ -58,7 +58,7 @@ from popote_api.ia.segments import Segment
 from popote_api.infra.db import Base
 from popote_api.schemas.valeurs import sans_controle
 
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "declarer_charges" / "ranger.v2.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "declarer_charges" / "ranger.v3.md"
 BUDGET_SCREEN: Final = "/budget"
 READ_DRAFT: Final = "select public.budget_lit_brouillon() as brouillon"
 
