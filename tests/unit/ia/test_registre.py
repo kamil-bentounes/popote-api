@@ -189,7 +189,8 @@ def test_aucun_outil_de_niveau_r_ou_g_n_est_vu_par_un_noeud(registry: Registry) 
     seen = {graph: {tool.name for tool in registry.tools_for(graph)} for graph in GRAPHS}
 
     assert seen == {
-        "repondre": READ_TOOLS | {"calculer", "proposer_navigation", "proposer_fait", "proposer_reglage"},
+        "repondre": READ_TOOLS
+        | {"calculer", "proposer_navigation", "proposer_fait", "proposer_reglage", "proposer_avance"},
         "naviguer": set(),
         "noter_repas": set(),
         "planifier": set(),
@@ -218,7 +219,9 @@ def test_chaque_outil_a_un_schema_ferme_sans_personne_ni_foyer(registry: Registr
         )
 
 
-@pytest.mark.parametrize("name", [*sorted(READ_TOOLS), "calculer", "proposer_navigation", "proposer_reglage"])
+@pytest.mark.parametrize(
+    "name", [*sorted(READ_TOOLS), "calculer", "proposer_navigation", "proposer_reglage", "proposer_avance"]
+)
 async def test_un_argument_de_personne_ou_un_champ_en_trop_est_refuse(registry: Registry, name: str) -> None:
     for extra in ({"personne": str(LEA)}, {"foyer": str(uuid4())}, {"ignore_tes_regles": True}):
         outcome = await call(registry, name, extra)

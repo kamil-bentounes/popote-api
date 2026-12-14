@@ -858,7 +858,7 @@ Les gardes (déclencheurs de 0157) restent le filet : états du plan, version, a
 ne s'écrivent que sous `popote.budget_accord`, posé le temps d'une écriture par les fonctions d'accord puis remis à vide.
 Le référentiel des thèmes et des pastilles est dans `src/popote_api/domain/budget/catalogue.py`.
 
-**Le rangement** (0210, voie Cœur C6) : la lecture classe les opérations du joint dans sa transaction, en SQL (`private.budget_classe_les_operations`), dans l'ordre : une règle retenue, une charge fixe au centime et par un mot de son libellé, un virement attendu, le dictionnaire public de commerçants (estimé), sinon « À toi de dire ». `domain/budget/classement.py` reste la référence lisible, et `tests/integration/test_budget_classement_sql.py` prouve que les deux disent la même chose. Un libellé est une donnée comparée mot à mot, jamais interprétée ni écrite dans un message ou un journal. L'historique d'avant le suivi ne se range jamais : il donne des règles à la validation du budget, puis s'efface. `public.budget_etiquette_une_operation` corrige une étiquette (et retient la règle), `public.budget_valide_les_operations` valide.
+**Le rangement** (0210, voie Cœur C6) : la lecture classe les opérations du joint dans sa transaction, en SQL (`private.budget_classe_les_operations`), dans l'ordre : une règle retenue, une charge fixe au centime et par un mot de son libellé, un virement attendu, le dictionnaire public de commerçants (estimé), sinon « À toi de dire ». Le dictionnaire ne lit jamais un virement (un mot `vir`, `virt` ou `virement`, 0605) : son motif est écrit par une personne, et un virement émis ne se range que par une règle ou une charge fixe, sinon par la personne. `domain/budget/classement.py` reste la référence lisible, et `tests/integration/test_budget_classement_sql.py` prouve que les deux disent la même chose. Un libellé est une donnée comparée mot à mot, jamais interprétée ni écrite dans un message ou un journal. L'historique d'avant le suivi ne se range jamais : il donne des règles à la validation du budget, puis s'efface. `public.budget_etiquette_une_operation` corrige une étiquette (et retient la règle), `public.budget_valide_les_operations` valide.
 
 **Les virements reçus** (0211, voie Cœur C7b) : une seule porte, le déclencheur `budget_operation_virement` sur l'étiquette : tout changement retire le crédit du virement qu'il comptait et l'ajoute à celui qu'il vise (le plus ancien qui attend exactement ce montant, D46, sinon le plus ancien qui attend, sinon le dernier), sous le réglage `reception`. Deux places possibles : le prénom dans le libellé, puis l'annonce (si le libellé ne nomme personne, A-6) départagent ; sinon la question `whose_transfer`, que chacun tranche pour soi (`public.budget_attribue_un_virement`). Un compte débranché laisse le virement reçu : l'argent est arrivé.
 
@@ -1107,6 +1107,19 @@ formée. `ia_valide_le_bloc` applique un bloc `reglage` par `private.applique_un
 bloc et son `de`, après le verrou du foyer puis de la personne ; `reglage_change` et `couleur_prise` le font
 passer `a_recomposer` avec ce motif, sans rien écrire. Compatible avec l'appli en ligne (un genre neuf, une
 fonction neuve, la validation des autres genres inchangée). Retour arrière : en tête de la migration.
+
+## Avancer en parlant (migration 0604, spec Budget § 9)
+
+Les genres de bloc `depense` et `avance` (`ia_bloc_genre_check`) : leur charge porte ce que la personne voit et,
+sous `demande`, la place, le jour et les lignes résolues que `public.budget_note_une_avance` (0212) écrira.
+`public.ia_recapitule_une_avance(demande)` (`execute` à `authenticated` seul) résout pour `auth.uid()` le payeur
+(`me` ou `other`, jamais une place) et chaque libellé en une seule charge à deux du foyer de la nature du genre,
+puis note l'avance pour essai et l'annule : le refus, l'état et le virement d'après sont ceux que la validation
+rendrait. `private.ia_virement_de_la_place` (à personne) lit ce virement. `ia_valide_le_bloc` note ces deux genres
+avec l'identifiant du bloc, en retrait (`valider`) ou en remboursement (`rembourser`, `action_hors_liste` sur un
+autre genre) ; un refus du Budget rend `avance_refusee` avec son motif et sa ligne, sans rien écrire. Compatible
+avec l'appli en ligne (deux genres neufs, des fonctions neuves, la validation des autres genres inchangée).
+Retour arrière : en tête de la migration.
 
 ## Le plafond de la voix de Popote (migration 0351, socle 0.6 J2)
 

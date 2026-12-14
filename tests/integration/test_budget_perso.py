@@ -46,6 +46,17 @@ def test_une_lecture_du_perso_range_avec_ce_qui_est_a_son_titulaire(perso: Perso
     assert perso.etat(perso.scene.f.sam)["household"] == 0
 
 
+def test_un_virement_emis_qui_nomme_une_enseigne_reste_a_ranger_au_joint_comme_au_perso(perso: Perso) -> None:
+    (joint,) = lis(perso, perso.joint, (perso.jour(1), -4520, "VIR SEPA EMIS VERS M SAM COURSES CARREFOUR"))
+    au_perso, pour_le_foyer = lis(
+        perso, perso.sam,
+        (perso.jour(1), -4000, "VIREMENT EMIS VERS LEA ZARA"),
+        (perso.jour(1), -4520, "VIR SEPA COURSES CARREFOUR"),
+    )  # fmt: skip
+    for op in (joint, au_perso, pour_le_foyer):
+        assert rangee(perso, op) == ("to_tell", None, None, False, None, perso.jour(1), 1)
+
+
 def test_l_historique_du_perso_donne_ses_regles_puis_s_efface_le_jour_meme(perso: Perso) -> None:
     f = perso.scene.f
     ops = lis(

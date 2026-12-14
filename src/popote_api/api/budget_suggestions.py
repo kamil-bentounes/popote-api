@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Response
 from psycopg.types.json import Jsonb
 
-from popote_api.api.budget_avances import REFUS_DES_AVANCES, _lit_l_avance
+from popote_api.api.budget_avances import REFUS_DES_AVANCES, lit_l_avance
 from popote_api.api.budget_mise_en_place import PersonneDuBudget, _appelle, _refus_de_charge
 from popote_api.api.budget_operations import REFUS_DU_RANGEMENT, _lit_une_operation
 from popote_api.domain.budget.catalogue import pastille
@@ -316,7 +316,7 @@ async def note_l_avance_de_l_operation(
     if resultat["status"] != "ok":
         raise _refus_du_bloc(resultat)
     return AvanceDepuisLOperation(
-        advance=await _lit_l_avance(personne.curseur, avance_id),
+        advance=await lit_l_avance(personne.curseur, avance_id),
         operation=await _lit_une_operation(personne.curseur, id),
     )
 

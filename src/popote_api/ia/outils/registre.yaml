@@ -101,6 +101,17 @@ tools:
     graphs: [repondre]
     rows: 1
     tokens: 100
+  # Ne fait que proposer, comme `proposer_reglage` (spec Budget § 9) : T56 reste `reserve`, son écriture
+  # n'étant pas un outil du modèle.
+  proposer_avance:
+    description: >-
+      Propose de noter une dépense payée en liquide (un poste du budget, les courses…) ou des charges à deux
+      payées du compte de la personne ou de l'autre au lieu du compte joint (une avance). Nomme les charges
+      comme le budget les nomme. N'écrit rien : l'appli montre le récapitulatif, et la personne le valide.
+    level: N
+    graphs: [repondre]
+    rows: 1
+    tokens: 150
 
 actions:
   - {id: T1, level: L, status: actif, tool: lire_ma_journee, label: "Lire le repas du moment"}

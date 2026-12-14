@@ -421,7 +421,7 @@ sont retirées par 0521 (§ 4.1) ; `password_set` reste.
   clé d'accès fonctionne) et se journalise sans adresse ni code ; un envoi qui échoue se journalise par son type seul.
   À surveiller en exploitation : une alerte sur « Mail (code) non envoyé » (coupe-circuit ouvert, base indisponible, fournisseur en
   panne) : la réponse est `202`, la personne ne reçoit rien et ne peut pas redemander avant 60 s. Le code existe en clair dans deux
-  variables locales (`demande_le_code`, `envoie_le_courrier`) : le suivi D4 (Sentry) devra désactiver ou masquer les variables locales.
+  variables locales (`demande_le_code`, `envoie_le_courrier`) : le suivi D4 (Sentry, `suivi.py`) ne lit aucune variable locale (§ 7.8).
   L'adresse est refusée en `422` si sa forme normalisée dépasse 254 **octets** (« é » en pèse deux ; NFKC peut allonger) : la base
   compte des octets et un refus de sa part annulerait aussi les créneaux déjà pris.
   Le code n'est ni dans une colonne (seul son HMAC l'est), ni dans un événement, ni dans un journal, ni dans l'objet du mail.
@@ -867,7 +867,52 @@ configuration, journalisation, protection des données.
 - Fournisseurs de modèles (Google, Groq, Cloudflare) : lieu, conservation et conditions dans
   [`docs/security/aipd-images-et-son.md`](security/aipd-images-et-son.md), § 1.2 ; l'avenant de Cloudflare et
   l'analyse des transferts restent à écrire.
+- **Sentry** (Functional Software, Inc., suivi des erreurs D4, § 7.8 ; texte **proposé**, à relire par Kamil) : reçoit, pour
+  une erreur inattendue de l'API, le type des exceptions et leur pile (fichier, ligne, fonction), le gabarit de la route,
+  l'identifiant de la requête, la version et l'environnement ; jamais un message d'erreur, une variable, la requête, une
+  adresse, un identifiant de personne ou de foyer. L'adresse IP de l'appel vers Sentry est celle du conteneur, et
+  l'organisation masque les adresses IP. Pour une erreur du navigateur (`popote-web`, `docs/exploitation-front.md` du front) :
+  le type et la pile (adresses de scripts de l'appli, sans requête ni fragment, identifiants remplacés), le gabarit de la
+  route, la référence de l'écran d'erreur, la version et l'environnement ; la requête d'envoi porte l'adresse IP et le
+  `User-Agent` du navigateur (IP masquée, `infer_ip: never`). La page publique `/confidentialite` du front le dit (fiche
+  « Les rapports d'erreur », proposée). Lieu : organisation de la région UE, données stockées à Francfort ; selon
+  Sentry, certaines métadonnées (comptes, réglages, clés DSN, usage) restent aux États-Unis et Sentry, société américaine,
+  peut accéder aux données de la région UE : transfert vers les États-Unis sous le cadre UE–États-Unis (DPF), avec les
+  clauses types de l'annexe 3 de son avenant en repli. Cet avenant ne vaut qu'une fois accepté en ligne par le compte
+  (https://www.sentry.help/en/articles/13965008-how-do-i-sign-your-data-processing-addendum) : **à signer par Kamil**
+  avant de poser le DSN en production. Garde : 30 jours pour les erreurs en offre gratuite (Developer). Sources, relues
+  le 14/12/2026 : https://docs.sentry.io/organization/data-storage-location/,
+  https://docs.sentry.io/security-legal-pii/security/data-retention-periods/, https://sentry.io/pricing/,
+  https://sentry.io/legal/dpa/.
 - Export et suppression du compte restent des routes de l'API.
+
+### 7.8 Le suivi des erreurs (D4 ; code : `suivi.py`, `errors.py`, `config.py`)
+
+- **Éteint sans `POPOTE_SENTRY_DSN`** : rien n'est envoyé (tests, CI, poste). Le réglage n'accepte que le DSN d'un projet de
+  la région UE (`https://<clé>@o<n>.ingest.de.sentry.io/<n>`) : un DSN américain, `http`, un autre hôte, un mot de passe ou
+  une requête empêchent de démarrer, et le message nomme le réglage sans sa valeur. `SENTRY_DSN`, `SENTRY_DEBUG` et
+  `SENTRY_SPOTLIGHT` (variables du SDK) sont sans effet : le SDK n'est initialisé qu'avec notre DSN, `debug` et `spotlight`
+  sont forcés à faux.
+- **Une seule entrée** : le gestionnaire des 500 (`errors._inattendue`) appelle `suivi.signale(exception, request_id,
+  gabarit)`. Aucune intégration du SDK n'est chargée (`default_integrations=False`, `auto_enabling_integrations=False`) :
+  ni journaux, ni `excepthook`, ni fils, ni en-têtes de trace sur les appels sortants ; ni traces, ni profils, ni
+  sessions, ni métriques, ni miettes (`max_breadcrumbs=0`).
+- **Liste blanche** (`before_send`) : l'événement est reconstruit avec `event_id`, `timestamp`, `platform`, `level`,
+  `release` (le SHA), `environment`, `transaction` et les étiquettes `route` (gabarit, forme contrôlée) et `request_id`
+  (32 hexadécimaux), et, pour chaque exception de la chaîne, `type`, `module`, le mécanisme et les cadres réduits à
+  `filename`, `module`, `function`, `lineno`, `in_app`. Jamais `value` (le message), `vars`, le contexte du code source,
+  la requête, l'utilisateur, `extra`, les contextes, les modules installés ni le nom du serveur. Un événement sans exception
+  (un `capture_message` d'ailleurs) est jeté ; une erreur dans le filtre jette l'événement.
+- **Plafond et dédoublonnage** (côté client, par processus) : la même erreur (type, route, ligne d'origine) une fois par
+  heure, et 80 envois par jour au plus. L'offre gratuite prend 5 000 erreurs par mois pour toute l'organisation (API et
+  front) ; au-delà, Sentry jette sans facturer (https://sentry.io/pricing/, https://docs.sentry.io/pricing/).
+- **Preuve** : `tests/unit/test_suivi_sentry.py`, par un faux transport qui garde chaque enveloppe : une 500 dont le
+  message, la cause, la note, une variable locale, un journal, l'en-tête `Authorization`, un cookie, un en-tête, la
+  requête, le corps, l'adresse réelle portent un identifiant de personne et de foyer, un montant, un libellé bancaire,
+  un texte de recette et une phrase dite à Popote n'en laisse sortir **aucun**, ni dans le corps, ni dans les en-têtes de
+  l'enveloppe. Le test d'architecture (§ 4.12, règle 9) garde les trois réglages de `sentry_sdk.init`.
+- **Limites dites** : le nom d'une exception et celui d'une fonction partent (ce sont des noms du code) ; un chemin de
+  fichier part relatif au paquet.
 
 ## État au 12/11/2026 (étape 0.2)
 
@@ -1115,7 +1160,7 @@ code, profil, session, événements. `429` + `Retry-After`.
   code** (sans toucher à `send_before`) : un code expiré pendant la pause n'est pas reposté. (9) **Règle globale : aucun outil ne capture les variables locales des cadres d'une pile.** La clé et l'adresse
   du destinataire sont des variables locales de `mail_scaleway.py` (`_transmet`, `_poste`) et des appelants (le message) pendant l'envoi,
   donc dans les cadres de toute pile qui traverse ces fonctions : aucun code ne peut les en retirer, on garantit donc qu'aucun outil ne les
-  lit. Sentry (décidé le 13/11) arrivera avec `include_local_variables=False`, `send_default_pii=False` et `max_request_body_size="never"` ;
+  lit. Sentry (décidé le 13/11, branché dans `suivi.py`, § 7.8) tourne avec `include_local_variables=False`, `send_default_pii=False` et `max_request_body_size="never"` ;
   un test d'architecture échoue si `sentry_sdk.init` apparaît sans ces trois réglages, ou si `show_locals`, `rich.traceback` ou
   `TracebackException(capture_locals=True)` apparaît dans `src/`. La clé reste un `SecretStr` jusqu'au dernier moment : la valeur brute
   n'existe que dans `_en_tetes_ou_rien` (nettoyage et contrôle de forme compris), le temps de construire les en-têtes ; la construction de l'envoi
@@ -2943,3 +2988,25 @@ Preuve de bout en bout : `tests/integration/test_cooking_end_to_end.py` (S14), d
   du foyer au modèle, « oui » ne valide pas, hors liste vers l'écran, double appui, `404` pour l'autre, repos,
   `reglage_change` et `couleur_prise` recomposés sans modèle) ; `tests/unit/ia/test_bloc_reglage.py` (schéma
   fermé, gabarits).
+
+### 4.74 Avancer en parlant : le serveur compte, la personne valide (spec Budget § 9, migration 0604)
+
+- **Menace** : une consigne glissée dans une donnée lue, ou un modèle qui se trompe, ferait noter une dépense ou
+  une avance que la personne n'a pas vue, pour un autre montant, sur une charge d'un autre foyer ou au nom de
+  l'autre sans son accord ; un récapitulatif trompeur annoncerait un virement faux ; un double appui noterait deux
+  fois ; une charge déjà payée par le joint serait payée une seconde fois.
+- **Parade** : `proposer_avance` n'écrit rien. Son schéma est fermé (genre, `moi` ou `l_autre`, jour, dix lignes
+  au plus, montants positifs au centime, sous 100 000 €), sans identifiant : le serveur résout le payeur et les
+  charges du foyer de la session (`ia_recapitule_une_avance`, sous `auth.uid()`), essaie l'avance par
+  `budget_note_une_avance` puis l'annule, et écrit le récapitulatif par un gabarit : les montants et le virement
+  montrés sont ceux que la base rendrait, la prose du modèle n'atteint jamais la réponse. Seule la route de
+  validation note, avec l'identifiant du bloc comme identifiant de l'avance (un double appui n'en note qu'une),
+  sous le verrou du foyer ; le Budget refuse encore à ce moment ce qu'il refuserait à l'écran (`409
+  avance_refusee`). Dite pour l'autre, l'avance attend sa confirmation et ne retire rien avant. Le bloc est celui
+  de la personne (un autre le voit `404`).
+- **Limite connue** : le modèle choisit la charge d'après la phrase ; un modèle qui se trompe propose une autre
+  charge à deux du foyer, que le récapitulatif nomme avant le toucher.
+- **Preuves** : `tests/integration/ia/test_avancer_en_parlant.py` (prose ignorée, rien avant le toucher, double
+  appui, rembourser, l'avance de l'autre, `avance_refusee`, `404` pour l'autre, `action_hors_liste`) ;
+  `tests/integration/test_budget_avances_ia.py` (récapitulatif sans écriture, refus, rejeu, autre foyer) ;
+  `tests/unit/ia/test_bloc_argent.py` (schéma fermé, gabarits).
