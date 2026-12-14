@@ -21,7 +21,7 @@ from pydantic import SecretStr
 from test_quitter_le_foyer_sql import quitte
 
 from popote_api.infra.db import Base
-from popote_api.infra.stockage import TAILLE_D_UN_MORCEAU, Stockage
+from popote_api.infra.storage import CHUNK_SIZE, Storage
 
 pytestmark = pytest.mark.integration
 
@@ -79,7 +79,7 @@ class Banc:
 def banc(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique) -> Iterator[Banc]:
     stockage = FauxStockage()
     app = application_de_test(base, monkeypatch)
-    app.state.stockage = Stockage(
+    app.state.storage = Storage(
         "https://projet.supabase.co",
         SecretStr("sb_secret_" + "k" * 30),
         transport=httpx.MockTransport(stockage.repond),
@@ -123,7 +123,7 @@ async def test_ma_photo_sort_entiere_en_piece_jointe_jamais_gardee(banc: Banc) -
     reponse = await banc.lit(la_mienne)
 
     assert reponse.status_code == 200
-    assert len(CONTENU) > TAILLE_D_UN_MORCEAU
+    assert len(CONTENU) > CHUNK_SIZE
     assert reponse.content == CONTENU
     assert reponse.headers["content-type"] == "image/jpeg"
     assert reponse.headers["content-length"] == str(len(CONTENU))
