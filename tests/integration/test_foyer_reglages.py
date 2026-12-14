@@ -259,8 +259,12 @@ async def test_sans_if_match_c_est_428_et_une_etiquette_mal_formee_400(
     entetes = (
         cookie(fabrique.session(foyer.sam)) | ECRITURE | MERGE_PATCH | {"Idempotency-Key": f'"{uuid4()}"'}
     )
-    mal_formee = await application.patch(
+    pas_une_version = await application.patch(
         FOYER, json={"custom_name": "La cabane"}, headers=entetes | {"If-Match": '"1"'}
+    )
+    assert (pas_une_version.status_code, pas_une_version.json()["code"]) == (412, "precondition_echouee")
+    mal_formee = await application.patch(
+        FOYER, json={"custom_name": "La cabane"}, headers=entetes | {"If-Match": '"v1", "v2"'}
     )
     assert (mal_formee.status_code, mal_formee.json()["code"]) == (400, "requete_mal_formee")
     assert nom_en_base(fabrique, foyer.sam)[:2] == (None, 1)

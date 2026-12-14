@@ -169,6 +169,13 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   - Un en-tête conditionnel **mal formé** (guillemets manquants, `w/` minuscule, `*` mêlé à une étiquette,
     deux étiquettes sans virgule) rend `400 requete_mal_formee`, jamais ignoré : ignorer un `If-Match` ouvrirait
     la mise à jour perdue.
+  - `exige_une_version(request)` sert les écritures dont la base compare la version sous verrou : elle rend
+    l'entier de `"v<n>"`, que la fonction SQL compare elle-même. Elle ne connaît pas la ressource, d'où deux
+    écarts à `exige_if_match` : `*` rend `428` (il ne dit pas quelle version a été lue) ; plus ou moins d'une
+    étiquette rend `400`, une écriture n'ayant lu qu'une version. Une étiquette faible, ou forte sans être une
+    version (l'`ETag` de contenu d'un `GET`, `"3"`), ne correspond à aucune : elle rend `AUCUNE_VERSION`, que
+    la base compare comme une version périmée, et la route répond comme à une version périmée (`412` avec la
+    ressource à jour et son `ETag`). Toute route qui déclare `If-Match` déclare `400` et `412` (`contrat.py`).
   - `If-Modified-Since`, `If-Unmodified-Since`, `Range`, `If-Range` sont ignorés : pas de date de modification.
     `If-Unmodified-Since` ne remplace pas `If-Match` (`428`).
   - Le client fait ses lectures conditionnelles lui-même (l'`ETag` gardé en mémoire et renvoyé dans
@@ -624,11 +631,11 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   une fois ramenées à 100 g comme la base les ramène (au dixième, la moitié vers le haut), pour que chaque refus soit un `422`
   qui pointe son champ. `public.apprend_un_aliment` (0240) : `201` ; `200` au rejeu de l'`id` ou pour un nom déjà pris au
   même contenu (l'existant) ; `409 aliment_existe` qui porte l'existant (`food`) ; `409 identifiant_deja_utilise`, le même
-  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui. La liste rend aussi
-  `version` et `eligible_as_supplement` (protéines au-dessus de 0).
+  pour un `id` d'un autre foyer. **Écart écrit** : pas de `Location`, un aliment n'a pas de route à lui. La liste et l'aliment
+  appris rendent aussi `version` (0750, pour le corriger aussitôt) et `eligible_as_supplement` (protéines au-dessus de 0).
 - **« Nos produits » : corriger et retirer** (Foyer et réglages G8b, `api/aliments.py`) : `PATCH /api/v1/foods/{id}` (merge-patch,
   `Idempotency-Key` et `If-Match: "v<version>"`), corps `{name?, kcal?, protein_g?, unit?, unit_g?}` pour 100 g : rien ne
-  s'efface (`null` : `422`), `unit` et `unit_g` vont ensemble, le gramme pèse 1 g ; `200` et le produit à jour, `ETag` de sa
+  s'efface (`null` : `422`), `unit` et `unit_g` vont ensemble (le `422` pointe celui qui manque), le gramme pèse 1 g ; `200` et le produit à jour, `ETag` de sa
   version. `DELETE /api/v1/foods/{id}` (`If-Match`, sans clé : un rejeu trouve `404`) : `204`. Refus : `404 produit_introuvable`
   (inconnu ou d'un autre foyer : le même corps) ; `409 aliment_existe` (nom pris) ; `409 produit_complement` (« C'est ton
   complément. Choisis-en un autre d'abord. ») ; `422 complement_sans_proteines` ; `412` avec `current` et l'`ETag` courant ;
@@ -805,9 +812,10 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   routeur répond avant elles pour une adresse ou une méthode inconnue : sans cette règle, un JSON invalide
   rendait `422`, une méthode inconnue `405` avec `Allow`, une adresse inconnue `404`, et la présence d'une
   route se devinait sans session. Le `401` est celui de l'absence de session, sans `Allow` ; le journal
-  garde la raison (`refus_405_avant_la_session`). Conséquence assumée : une méthode ou une adresse que le
-  routeur n'a pas servie rend `401` même pour une personne connectée (la dépendance n'a pas tourné) ; un
-  refus levé par une route qui a lu la session (`404` d'un objet, `422` d'un champ) garde son statut.
+  garde la raison (`refus_405_avant_la_session`). Avant de rendre ce `401`, le gestionnaire lit le cookie
+  (`session.session_ouverte`) : une personne connectée reçoit le vrai refus (`422` d'un JSON cassé, `404`,
+  `405`), car le front se déconnecte sur toute `401`. Un refus levé par une route qui a lu la session (`404`
+  d'un objet, `422` d'un champ) garde son statut.
   `413` et `415` des middlewares précèdent encore le `401` : ils ne disent rien de la route (taille et type
   du corps, vus avant toute lecture). Hors local, tout passe d'abord par le relais (en-tête secret), et le
   contrat est publié ; ce dernier risque est accepté. La limite par adresse compte les refus avant la session.
