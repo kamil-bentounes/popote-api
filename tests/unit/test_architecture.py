@@ -57,6 +57,8 @@ APPELANTS_DU_SERVICE: set[str] = {
     "security/lectures.py",
     # Le classement par un modèle : les fonctions de 0444 sont à `service_role` seul (C6b).
     "security/classement_modele.py",
+    # Le relais copie l'image d'un site sous `catalogue/`, que la garde de 0269 réserve au service (R13b).
+    "api/images.py",
 }
 # Idem pour `connexion()` : la connexion, les limites et les sessions ;
 # la file d'envoi push, dont les fonctions (`0191`) ne sont exécutables que par `popote_api` nu.
@@ -114,7 +116,7 @@ APPELANTS_DE_LA_CONNEXION: set[str] = {
     "ia/blocs.py",
     # Corriger et oublier un fait de l'assistant : `ia_corrige_un_fait` et `ia_supprime_un_fait` sont
     # réservées à `popote_api` et ne touchent qu'un fait de la personne ou de son foyer ; la lecture passe par
-    # la RLS (I11d).
+    # la RLS (I11d). Noter un retour : `ia_note_un_retour` aussi, sur un tour de la personne seulement (I14c).
     "api/assistant.py",
     # Prendre, lire, renouveler, abandonner et poser un travail de plan : des fonctions réservées à
     # `popote_api` ; le calcul a lieu entre deux transactions, dans un autre processus.

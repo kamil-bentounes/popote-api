@@ -1,6 +1,7 @@
 """Le client de lecture de Supabase Storage : un objet, en flux, pour l'export des photos (0.4ter F10b).
 
-Avec le client d'administration d'Auth, c'est le seul module qui lit la clé secrète du projet (spec § 5.1).
+Avec le client d'administration d'Auth et `infra/storage.py` (l'image d'une recette, entière et bornée), c'est
+l'un des trois modules qui lisent la clé secrète du projet (spec § 5.1).
 Elle va dans `apikey` seul, comme pour Auth, et ouvre l'objet quel que soit son seau : la route qui s'en sert
 a déjà vérifié en base, dans le contexte de la personne, que l'objet est à elle (`public.mon_export_photo`).
 

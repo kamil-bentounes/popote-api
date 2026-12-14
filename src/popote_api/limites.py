@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from popote_api.errors import reponse
 from popote_api.ia.transcription import WAV_MIME_TYPE
+from popote_api.infra.photos import PHOTO_MAX_BYTES
 
 journal = logging.getLogger(__name__)
 
@@ -29,6 +30,9 @@ PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
 IMAGE_PATH = re.compile(r"/api/v1/me/bug-reports/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/image")
 IMAGE_BODY_MAX_BYTES = 2 * MEBIBYTE + 64 * 1024
 IMAGE_TYPES = frozenset({"image/jpeg", "image/png"})  # sur `IMAGE_PATH`, en `PUT` seulement
+# La photo d'un plat gardée sur sa recette : une photo d'appareil, ré-encodée ensuite par `infra.photos`.
+RECIPE_PHOTO_PATH = re.compile(r"/api/v1/recipes/[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/photo")
+RECIPE_PHOTO_TYPES = frozenset({"image/jpeg", "image/png", "image/webp"})  # en `PUT` seulement
 # Le relais coupe l'amont à 30 s (`DELAI_AMONT_MS`) : l'API répond avant, avec sa propre 503, au lieu de
 # laisser le relais rendre la sienne pendant que le travail continue ici.
 DELAI_SECONDES = 25.0
@@ -140,7 +144,7 @@ def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
     """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré.
 
     Un formulaire multipart est accepté aussi sur `PHOTO_PATHS` (et lui seul sur `PHOTO_ONLY_PATHS`), une
-    image nue sur `IMAGE_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
+    image nue sur `IMAGE_PATH` et `RECIPE_PHOTO_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
     """
     if len(valeurs) != 1:
         return False
@@ -153,6 +157,8 @@ def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
         return True
     if methode == "PUT" and IMAGE_PATH.fullmatch(path):
         return type_media.lower() in IMAGE_TYPES and not parametres
+    if methode == "PUT" and RECIPE_PHOTO_PATH.fullmatch(path):
+        return type_media.lower() in RECIPE_PHOTO_TYPES and not parametres
     acceptes = {TYPE_JSON} | ({TYPE_MERGE_PATCH} if methode == "PATCH" else set())
     if type_media.lower() not in acceptes:
         return False
@@ -197,8 +203,8 @@ def _depasse_la_taille_declaree(longueur: str, limite: int) -> bool:
 
 
 class TailleMax:
-    """`413` au-delà de 1 Mio (8 Mio sur `PHOTO_PATHS`, 2 Mio et 64 Kio pour `PUT` sur `IMAGE_PATH`), que
-    `Content-Length` l'annonce ou non.
+    """`413` au-delà de 1 Mio (8 Mio sur `PHOTO_PATHS`, 2 Mio et 64 Kio pour `PUT` sur `IMAGE_PATH`, 4 Mio
+    pour `PUT` sur `RECIPE_PHOTO_PATH`), que `Content-Length` l'annonce ou non.
 
     Le corps est lu ici, octet compté par octet, avant que l'application ne le voie : une application
     qui lirait le flux elle-même ne pourrait pas rendre une 413 propre (son gestionnaire d'exceptions la
@@ -238,6 +244,8 @@ class TailleMax:
             return PHOTO_BODY_MAX_BYTES
         if methode == "PUT" and IMAGE_PATH.fullmatch(path):
             return IMAGE_BODY_MAX_BYTES
+        if methode == "PUT" and RECIPE_PHOTO_PATH.fullmatch(path):
+            return PHOTO_MAX_BYTES
         return TAILLE_MAX_OCTETS
 
     @staticmethod

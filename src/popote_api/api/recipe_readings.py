@@ -1,4 +1,5 @@
-"""`/api/v1/recipe-readings` : lire une recette collée, dictée ou d'une page (spec Cuisiner § 8.2, § 8.6).
+"""`/api/v1/recipe-readings` : lire une recette collée, dictée, d'une page ou en photos (spec Cuisiner § 8.2,
+§ 8.6).
 
 Une lecture ouvre le brouillon que le client a nommé (`cuisiner_ouvre_un_brouillon` : le bail de 90 s en
 fait l'idempotence), prend un usage du mois, lit, puis écrit le brouillon `ready` ou `failed`. Le modèle est
@@ -9,23 +10,31 @@ durées et les appareils se lisent ici, avec les référentiels et ce que le foy
 recette écrite à la main. Une page qui publie sa recette (JSON-LD) se lit sans modèle. Le texte source n'est
 pas gardé : le brouillon ne contient que les lignes et les étapes retenues.
 
+Le corps est du JSON (un texte, une dictée, un lien) ou un formulaire de 1 à 3 photos : FastAPI ne lit qu'un
+seul type de corps par route, il est donc lu ici. Les photos sont lues et préparées en mémoire avant
+d'ouvrir le brouillon (`infra.photos`), et ne sont écrites nulle part.
+
 Tout ce qui arrête une lecture ouverte l'écrit `failed` avec sa raison : sinon la même demande attendrait la
 fin du bail (`409 requete_en_cours`) pour reprendre.
 """
 
 import asyncio
+import json
 import logging
 import math
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Final, LiteralString
+from typing import Any, Final, Literal, LiteralString
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Request, Response
+from fastapi.exceptions import RequestValidationError
 from psycopg.types.json import Jsonb
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
+from popote_api.contrat import MODELE_DE_REFERENCE
 from popote_api.domain.recipes.durations import nature_from_load_type
 from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, IndexedFood
 from popote_api.domain.recipes.questions import ServingsOrigin
@@ -48,6 +57,8 @@ from popote_api.ia.quota_cuisiner import CookKind
 from popote_api.ia.routeur import Unavailable, UnavailableReason
 from popote_api.infra.db import Base
 from popote_api.infra.link_reading import LinkRefused
+from popote_api.infra.photos import MAX_PHOTOS, PHOTO_FIELD, PreparedPhoto, read_photo_form
+from popote_api.limites import FORM_TYPE
 from popote_api.schemas.recipe_drafts import (
     INGREDIENTS_MAX,
     LINE_MAX,
@@ -67,7 +78,13 @@ from popote_api.schemas.recipe_drafts import (
     StoredPart,
     StoredStep,
 )
-from popote_api.schemas.recipe_readings import LinkReading, ReadingResult, RecipeReading
+from popote_api.schemas.recipe_readings import (
+    LinkReading,
+    PhotoReadingFields,
+    ReadingResult,
+    RecipeReading,
+    TextReading,
+)
 from popote_api.security.session import PersonneDeLaSession, RouteSansTransaction
 
 router = APIRouter(prefix="/recipe-readings", tags=["cuisiner"], route_class=RouteSansTransaction)
@@ -107,6 +124,9 @@ TOO_LARGE: Final = Probleme(
 LINK_REFUSED: Final = Probleme(422, "lien_refuse", "Je ne peux pas lire cette page.")
 LIMITED: Final = "Popote se repose ; elle revient à l'heure dite."
 INSTANT: Final = TypeAdapter(datetime | None)
+JSON_READING: Final = TypeAdapter(RecipeReading)
+PHOTO_FIELDS: Final = TypeAdapter(PhotoReadingFields)
+ID_FIELD: Final = "id"
 
 # Le statut d'une écriture de la base qui arrête la lecture ; un statut absent est une faute de programmation.
 OPEN_REFUSALS: Final[Mapping[str, Probleme]] = {
@@ -130,6 +150,59 @@ FAILURES: Final[Mapping[str, ReadingFailure]] = {
     "quota_cuisiner_epuise": "quota_exhausted",
     "limite_assistant": "assistant_limited",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoReading:
+    id: UUID
+    photos: tuple[PreparedPhoto, ...]
+    kind: Literal["photo"] = "photo"
+
+
+type Source = TextReading | LinkReading | PhotoReading
+
+
+def _invalid_json(position: int) -> RequestValidationError:
+    return RequestValidationError(
+        [{"type": "json_invalid", "loc": ("body", position), "msg": "JSON decode error", "input": {}}]
+    )
+
+
+async def read_body(request: Request) -> Source:
+    """Le corps validé comme FastAPI l'aurait fait : une erreur est un `422` pointé sur son champ."""
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    try:
+        if media_type == FORM_TYPE:
+            form = await read_photo_form(request, frozenset({ID_FIELD}))
+            return PhotoReading(PHOTO_FIELDS.validate_python(form.fields).id, form.photos)
+        return JSON_READING.validate_python(json.loads(await request.body()))
+    except json.JSONDecodeError as error:
+        raise _invalid_json(error.pos) from error
+    except UnicodeDecodeError as error:
+        raise _invalid_json(error.start) from error
+    except ValidationError as error:
+        raise RequestValidationError(
+            [{**detail, "loc": ("body", *detail["loc"])} for detail in error.errors(include_url=False)]
+        ) from error
+
+
+def _request_body() -> dict[str, Any]:
+    """Les deux corps de la route, pour le contrat : `contrat` range les définitions dans ses composants."""
+    form = PHOTO_FIELDS.json_schema(ref_template=MODELE_DE_REFERENCE)
+    form["properties"][PHOTO_FIELD] = {
+        "type": "array",
+        "items": {"type": "string", "format": "binary"},
+        "minItems": 1,
+        "maxItems": MAX_PHOTOS,
+    }
+    form["required"] = [*form["required"], PHOTO_FIELD]
+    return {
+        "required": True,
+        "content": {
+            "application/json": {"schema": JSON_READING.json_schema(ref_template=MODELE_DE_REFERENCE)},
+            FORM_TYPE: {"schema": form},
+        },
+    }
 
 
 def draft_content(reading: Reading) -> DraftContent | Failure:
@@ -228,7 +301,48 @@ async def _write(
         return _status(await cursor.fetchone())
 
 
-class _Household:
+async def open_draft(
+    base: Base, person: UUID, opening: LiteralString, parameters: tuple[object, ...]
+) -> int | None:
+    """La version du brouillon ouvert par `opening` (`OPEN`, ou une ouverture qui l'appelle), ou `None`
+    s'il est déjà lu (`ready` ou `kept`)."""
+    async with base.personne(person) as cursor:
+        await cursor.execute(opening, parameters)
+        opened = _status(await cursor.fetchone())
+    if opened["status"] == "deja_lu":
+        return None
+    if opened["status"] != "ouvert":
+        raise _refused(OPEN_REFUSALS, opened)
+    version: int = opened["version"]
+    return version
+
+
+async def write_ready(base: Base, person: UUID, draft: UUID, version: int, content: DraftContent) -> None:
+    written = await asyncio.shield(_write(base, person, draft, version, content))
+    if written["status"] != "ok":
+        raise _refused(WRITE_REFUSALS, written)
+
+
+async def settle[T](
+    base: Base,
+    person: UUID,
+    draft: UUID,
+    version: int,
+    failures: Mapping[str, ReadingFailure],
+    work: Callable[[], Awaitable[T]],
+) -> T:
+    """Mène `work` sur le brouillon ouvert ; ce qui l'arrête l'écrit `failed` avec sa raison (`failures`,
+    selon le code de l'erreur ; toute autre : `unavailable`)."""
+    try:
+        return await work()
+    except BaseException as error:
+        reason = failures.get(error.code, "unavailable") if isinstance(error, Probleme) else "unavailable"
+        # Même annulée par le délai de la requête : sinon la même demande attendrait la fin du bail.
+        await asyncio.shield(_write(base, person, draft, version, FailedContent(reason=reason)))
+        raise
+
+
+class Household:
     """Ce que la lecture sait du foyer de la session et ce qu'elle lit des référentiels."""
 
     def __init__(self, base: Base, person: UUID) -> None:
@@ -269,6 +383,11 @@ class _Household:
         return FoodIndex(foods), StepReader(durations, aliases, non_actions), learned
 
 
+def unavailable(outcome: Unavailable, now: datetime) -> Probleme:
+    """Le modèle n'a pas répondu : `limite_assistant` jusqu'à l'heure dite, sinon `assistant_indisponible`."""
+    return _limited(outcome.back_at, now) if outcome.reason is UnavailableReason.LIMIT else UNAVAILABLE
+
+
 def _limited(back_at: datetime | None, now: datetime) -> Probleme:
     """`Retry-After` en secondes entières (RFC 9110 § 10.2.3), arrondi au-dessus et d'une au moins."""
     headers = (
@@ -291,14 +410,14 @@ class _Reading:
     """Une lecture ouverte : de la source au contenu du brouillon, sous un usage du mois."""
 
     def __init__(
-        self, request: Request, body: RecipeReading, person: UUID, household: UUID, names: tuple[str, ...]
+        self, request: Request, body: Source, person: UUID, household: UUID, names: tuple[str, ...]
     ) -> None:
         self._state = request.app.state
         self._body, self._person, self._household, self._names = body, person, household, names
 
     async def content(self) -> DraftContent:
         written = await self._written()
-        foods, steps, learned = await _Household(self._state.base, self._person).references(written)
+        foods, steps, learned = await Household(self._state.base, self._person).references(written)
         reading = await asyncio.to_thread(read_recipe, written, foods, steps, learned)
         content = Failure.ILLEGIBLE if isinstance(reading, Failure) else draft_content(reading)
         if isinstance(content, Failure):
@@ -307,81 +426,84 @@ class _Reading:
 
     async def _written(self) -> Written:
         body = self._body
-        if isinstance(body, LinkReading):
-            try:
-                page = await self._state.page_reader(body.url)
-            except LinkRefused as refused:
-                journal.info("Lien de recette refusé : %s.", refused.reason.value)
-                raise LINK_REFUSED from refused
-            web = await asyncio.to_thread(read_web_page, page)
-            if web.recipe is not None:
-                return written_by_web_recipe(web.recipe)
-            text = web.text
-        else:
-            text = body.text
+        source: str | tuple[PreparedPhoto, ...]
+        match body:
+            case LinkReading():
+                try:
+                    page = await self._state.page_reader(body.url)
+                except LinkRefused as refused:
+                    journal.info("Lien de recette refusé : %s.", refused.reason.value)
+                    raise LINK_REFUSED from refused
+                web = await asyncio.to_thread(read_web_page, page)
+                if web.recipe is not None:
+                    return written_by_web_recipe(web.recipe)
+                source = web.text
+            case TextReading():
+                source = body.text
+            case PhotoReading():
+                source = body.photos
         reader: RecipeReader | None = self._state.recipe_reader
         if reader is None:
             raise UNAVAILABLE
-        outcome = await reader.read(
-            text, household_id=self._household, person_id=self._person, member_names=self._names
-        )
+        household, person, names = self._household, self._person, self._names
+        if isinstance(source, str):
+            asked = reader.read(source, household_id=household, person_id=person, member_names=names)
+        else:
+            asked = reader.read_photos(source, household_id=household, person_id=person, member_names=names)
+        outcome = await asked
         if isinstance(outcome, Failure):
             raise _failure(outcome)
         if isinstance(outcome, Unavailable):
-            if outcome.reason is UnavailableReason.LIMIT:
-                raise _limited(outcome.back_at, self._state.horloge())
-            raise UNAVAILABLE
+            raise unavailable(outcome, self._state.horloge())
         return outcome
 
 
 @router.post(
     "",
     operation_id="read_recipe",
-    summary="Lire une recette collée, dictée ou d'une page",
+    summary="Lire une recette collée, dictée, d'une page ou en photos",
     description=(
+        "Un corps JSON (un texte, une dictée, un lien) ou un formulaire `multipart/form-data` : le champ "
+        "`id` et 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune au plus), les pages d'une même "
+        "recette dans l'ordre. "
         "Lit la source et écrit le brouillon `id`, tiré par le client, puis rend son identifiant : il se "
         "lit par `GET /recipe-drafts/{id}`. Le même `id` rejoué rend le brouillon déjà lu (`200`) sans "
         "relire, `409 requete_en_cours` pendant la lecture, et relit un brouillon `failed`. Une lecture "
         "prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. Le modèle ne "
         "fait que désigner ce que la source écrit : une consigne cachée dans le texte ou la page n'ajoute "
-        "ni ingrédient, ni quantité, ni étape. Une lecture arrêtée laisse le brouillon `failed` avec sa "
-        "raison : `422 lecture_illisible`, `422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, "
-        "`429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Aucun brouillon n'est "
-        "ouvert sans modèle pour un texte ou une dictée. Le texte source n'est pas gardé."
+        "ni ingrédient, ni quantité, ni étape ; une photo, elle, est recopiée par le modèle, à relire. Une "
+        "lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, "
+        "`422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à "
+        "`back_at`, `503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de "
+        "3, `422 photos_trop_nombreuses` ; une photo illisible, `422 lecture_illisible`. Aucun brouillon "
+        "n'est ouvert sans modèle pour un texte, une dictée ou des photos. Ni le texte source ni les photos "
+        "ne sont gardés."
     ),
     status_code=201,
     response_model=ReadingResult,
     responses={
         200: {"model": ReadingResult, "description": "Déjà lu : le même brouillon."},
-        **reponses_erreur(400, 403, 409, 422, 429, 503),
+        **reponses_erreur(400, 403, 409, 413, 422, 429, 503),
     },
+    openapi_extra={"requestBody": _request_body()},
 )
-async def read_a_recipe(
-    body: RecipeReading, request: Request, response: Response, person: PersonneDeLaSession
-) -> ReadingResult:
+async def read_a_recipe(request: Request, response: Response, person: PersonneDeLaSession) -> ReadingResult:
+    body = await read_body(request)
     state = request.app.state
     if state.recipe_reader is None and not isinstance(body, LinkReading):
         raise UNAVAILABLE
     base: Base = state.base
-    async with base.personne(person.id) as cursor:
-        await cursor.execute(OPEN, (body.id, body.kind))
-        opened = _status(await cursor.fetchone())
-    if opened["status"] == "deja_lu":
+    version = await open_draft(base, person.id, OPEN, (body.id, body.kind))
+    if version is None:
         response.status_code = 200
         return ReadingResult(draft_id=body.id)
-    if opened["status"] != "ouvert":
-        raise _refused(OPEN_REFUSALS, opened)
-    version: int = opened["version"]
 
-    try:
-        household, names = await _Household(base, person.id).members()
+    async def work() -> None:
+        household, names = await Household(base, person.id).members()
         reading = _Reading(request, body, person.id, household, names)
 
         async def attempt() -> None:
-            content = await reading.content()
-            written = await asyncio.shield(_write(base, person.id, body.id, version, content))
-            if written["status"] != "ok":
-                raise _refused(WRITE_REFUSALS, written)
+            await write_ready(base, person.id, body.id, version, await reading.content())
 
         await quota_cuisiner.spend(
             base,
@@ -391,11 +513,6 @@ async def read_a_recipe(
             state.horloge(),
             attempt,
         )
-    except BaseException as error:
-        reason: ReadingFailure = (
-            FAILURES.get(error.code, "unavailable") if isinstance(error, Probleme) else "unavailable"
-        )
-        # Même annulée par le délai de la requête : sinon la même demande attendrait la fin du bail.
-        await asyncio.shield(_write(base, person.id, body.id, version, FailedContent(reason=reason)))
-        raise
+
+    await settle(base, person.id, body.id, version, FAILURES, work)
     return ReadingResult(draft_id=body.id)

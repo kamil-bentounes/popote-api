@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; media-src 'self'" />
+    <title>Quelle voix pour Popote ?</title>
+    <style>
+      body { font: 1.05rem/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 40rem; padding: 1rem; }
+      fieldset { border: 1px solid #ccc; border-radius: 0.5rem; margin: 1rem 0; }
+      .phrase { font-style: italic; }
+      .option { align-items: center; display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 0.5rem 0; }
+      button { font: inherit; min-height: 2.75rem; padding: 0 1rem; }
+      label { min-height: 2.75rem; display: inline-flex; align-items: center; }
+      textarea { font: 0.85rem monospace; width: 100%; }
+    </style>
+  </head>
+  <body>
+    <h1>Quelle voix pour Popote ?</h1>
+    <p>
+      Pour chaque phrase, écoute les quatre voix, puis choisis celle que tu préfères entendre en cuisine. Les
+      voix n'ont pas de nom et changent d'ordre à chaque phrase : c'est voulu. Compte quatre minutes, le son du
+      téléphone allumé.
+    </p>
+    <main id="ecoute"></main>
+    <script type="module" src="ecoute.js"></script>
+  </body>
+</html>

@@ -1,10 +1,11 @@
-"""Une recette lue dans un texte, une dictée ou une page (spec Cuisiner § 8.2) : pur.
+"""Une recette lue dans un texte, une dictée, une page ou des photos (spec Cuisiner § 8.2) : pur.
 
 Le modèle ne recopie pas la recette, il la désigne : le texte part découpé en segments numérotés, et il
 rend le numéro du segment de chaque ingrédient avec ses mots, et les segments de chaque étape. Le serveur ne
 garde qu'un ingrédient dont les mots sont dans son segment, à des frontières de mots, et prend les étapes dans
 la source : un modèle qui obéit à une consigne cachée dans la page n'y ajoute ni « 1 kg de caviar », ni une
-quantité, ni une étape (critère 6). Une page qui publie sa recette (JSON-LD) se lit sans modèle.
+quantité, ni une étape (critère 6). Une page qui publie sa recette (JSON-LD) se lit sans modèle. Une photo n'a
+pas de texte à désigner : le modèle la recopie, et la personne relit le brouillon avant de le garder.
 
 Quantités, unités, aliments, durées et appareils se lisent ensuite ici, comme pour une recette écrite à la
 main (`ingredient_line`, `food_recognition`, `step_reading`) : le modèle n'en décide rien. Un mot que le foyer
@@ -217,12 +218,26 @@ def written_by_web_recipe(recipe: WebRecipe) -> Written:
     )
 
 
-def written_by_model(title: str, servings: int, lines: Iterable[str], steps: Iterable[str]) -> Written:
-    """Une recette que le modèle écrit lui-même (une invention), pour les parts qu'on lui a demandées."""
+def written_by_model(title: str, servings: int | None, lines: Iterable[str], steps: Iterable[str]) -> Written:
+    """Une recette que le modèle écrit lui-même (une invention, une correction), pour des parts que le
+    serveur connaît et ne lui laisse pas changer ; `None` : des parts que personne n'a dites."""
     return Written(
         title=_clean(title) or None,
         servings=servings,
-        servings_written=True,
+        servings_written=servings is not None,
+        lines=_cleaned_all(lines),
+        steps=_cleaned_all(steps),
+    )
+
+
+def written_by_transcription(
+    title: str | None, servings: int | None, lines: Iterable[str], steps: Iterable[str]
+) -> Written:
+    """Une recette recopiée de photos par le modèle ; `servings` : le nombre de parts écrit, sinon `None`."""
+    return Written(
+        title=_clean(title or "") or None,
+        servings=servings,
+        servings_written=servings is not None,
         lines=_cleaned_all(lines),
         steps=_cleaned_all(steps),
     )

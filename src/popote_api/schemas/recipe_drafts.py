@@ -167,7 +167,14 @@ class DraftContent(Entree):
 
 
 ReadingFailure = Literal[
-    "illegible", "too_large", "link_refused", "quota_exhausted", "assistant_limited", "unavailable"
+    "illegible",
+    "too_large",
+    "link_refused",
+    "not_held",
+    "declined",
+    "quota_exhausted",
+    "assistant_limited",
+    "unavailable",
 ]
 
 
@@ -486,7 +493,8 @@ class FailedDraft(_DraftHead):
     state: Literal["failed"] = "failed"
     reason: ReadingFailure = Field(
         description="`illegible` : « Je n'arrive pas à lire. » ; `too_large` : trop long ; `link_refused` : "
-        "la page ne se lit pas ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se "
+        "la page ne se lit pas ; `not_held` : aucune invention n'a tenu ; `declined` : le modèle a refusé "
+        "l'envie ; `quota_exhausted` : le mois est épuisé ; `assistant_limited` : Popote se "
         "repose ; `unavailable` : l'assistant est en pause, ou la lecture a été coupée."
     )
 

@@ -267,7 +267,7 @@ Un texte qui donne plusieurs recettes (une tarte et sa pâte) rend aussi, au
 plus, trois parties : le titre et le premier segment de chacune. Le serveur range chaque ligne et chaque étape dans la partie où elle
 commence et renonce à séparer si les départs ne se suivent pas ou si une partie
 reste vide. Le brouillon `ready` montre ces parties (`parts`) et ne se corrige,
-ne se complète ni ne se garde tant que la personne n'a pas choisi
+ne s'ajuste, ne se complète ni ne se garde tant que la personne n'a pas choisi
 (`409 plusieurs_recettes`) : `POST /api/v1/recipe-drafts/{id}/splits`
 (`If-Match`, `Idempotency-Key`) les garde ensemble (`together`) ou ouvre un
 brouillon par partie (`apart`, le premier reste le brouillon lu), sans nouvel
@@ -276,6 +276,16 @@ usage du mois.
 Limite connue : un texte injecté qui écrit lui-même « 1 kg de caviar » peut être
 désigné, puisque c'est dans la source ; la garantie est « rien hors de la
 source », et la personne relit le brouillon avant de le garder.
+
+Une recette en photos (1 à 3 pages d'un livre, d'une fiche) n'a pas de texte où
+pointer : le nœud `cuisiner_lire_photo` (`read_photos`, tâche
+`lire_recette_photo`) recopie le titre, les parts écrites, les lignes
+d'ingrédients et les étapes, que le serveur lit ensuite comme un texte collé.
+Rien n'y borne le modèle à la source ; la garantie se réduit à la relecture du
+brouillon par la personne, et des parts non écrites restent « supposées ». Les
+photos sont ré-encodées sans métadonnées par `infra/photos.py`, envoyées au
+modèle puis oubliées : ni la base ni le stockage n'en gardent rien. La photo
+d'un plat, elle, part du client vers le seau `photos-des-plats`.
 
 La route `POST /api/v1/recipe-readings` (`api/recipe_readings.py`) enchaîne :
 ouvrir le brouillon tiré par le client (son bail de 90 s fait l'idempotence),
@@ -286,3 +296,32 @@ durée, une température hors borne) ; ce qui ne tiendrait qu'en tronquant rend
 `422 recette_trop_grande`. Toute lecture arrêtée, quota épuisé ou délai de la
 requête compris, écrit le brouillon `failed` avec sa raison : la même demande le
 relit aussitôt, sans attendre la fin du bail. Le texte source n'est pas gardé.
+
+`POST /api/v1/recipe-inventions` (`api/recipe_inventions.py`) ouvre, paie et
+écrit son brouillon de la même façon. Le modèle écrit une recette pour l'envie,
+avec le nom des aliments de la cuisine ; le serveur la lit comme une recette
+collée, puis la juge (`domain/recipes/invention.py`) : tout lu, aucun allergène
+du foyer, pas plus de courses que le périmètre n'en permet, des parts
+vraisemblables. Ce qui ne tient pas est redemandé une fois avec sa raison et
+l'aliment en cause, puis refusé (`409 invention_non_tenue`). Les allergies ne
+partent jamais au modèle : seul l'aliment écarté est nommé. « Autre idée » est
+une nouvelle invention, avec les titres déjà proposés (`exclude_titles`, dix au
+plus).
+
+`POST /api/v1/recipe-drafts/{id}/adjustments` (`api/recipe_adjustments.py`)
+dit ce qui ne va pas dans un brouillon prêt, en parlant (« Sans crème », « Tu as
+coupé l'étape 1 en deux ») : la recette du brouillon et la phrase partent comme
+des données. Une recette inventée se réinvente, et la réponse se juge comme une
+invention, dans le périmètre retenu à l'ouverture (0501), sous un usage
+d'invention. Toute autre recette (lue, corrigée) est corrigée par le modèle
+(`cuisiner_corriger`), puis relue par le serveur comme une lecture, sous un usage
+de lecture ; ce qui n'a pas changé reste tel que la personne l'a laissé (l'aliment
+choisi, la durée dite, et l'étape que la relecture écarterait), une étape neuve
+que le serveur ne lit pas n'entre pas, et les parts restent celles du brouillon.
+Le correcteur qui ne rend rien de lisible donne `422 remarque_refusee`, un
+brouillon vide `409 brouillon_vide`. La réponse remplace la version lue
+(`If-Match`) et dit ce qui a changé (`changes` : le titre, chaque ligne ajoutée,
+modifiée ou retirée, avec son `id`) ; ce qui n'aboutit pas laisse la recette telle
+qu'elle était. L'`id` de l'ajustement, tiré par le client, rejoue sa version et
+son récapitulatif sans rappeler le modèle (0504). Une recette trop longue pour
+l'entrée de la tâche rend `422 recette_trop_grande`.

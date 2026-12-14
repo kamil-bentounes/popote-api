@@ -1,12 +1,14 @@
 """L'inventeur d'une recette (spec Cuisiner § 8.5, voie R10) : une envie devient une recette écrite
 (`domain.recipes.reading.Written`), que le serveur lit ensuite par ses propres règles et juge
-(`domain.recipes.invention.judge`) avant de la montrer.
+(`domain.recipes.invention.judge`) avant de la montrer. Ajuster, c'est la même demande avec la recette à
+changer et ce que la personne y change ; « Autre idée », la même avec les titres déjà proposés.
 
-Un appel au nœud `cuisiner_inventer` (tâche `inventer`), sans outil. L'envie part comme une donnée
-(`delimit`), les prénoms du foyer remplacés par un marqueur ; les aliments du stock ne partent que si le
-périmètre les demande. Le périmètre et la raison d'une reprise sont écrits par le serveur, hors des
-données. Le modèle ne rend que des mots : aucune quantité ni valeur qu'il écrit n'est crue sans être lue
-par le serveur.
+Un appel au nœud `cuisiner_inventer` (tâche `inventer`), sans outil. L'envie, la recette à ajuster et les
+titres partent comme des données (`delimit`), les prénoms du foyer remplacés par un marqueur ; les aliments
+du stock ne partent que si le périmètre les demande. Le périmètre et la raison d'une reprise sont écrits par
+le serveur, hors des données. Le modèle ne rend que des mots : aucune quantité ni valeur qu'il écrit n'est
+crue sans être lue par le serveur. Une demande trop longue pour la tâche ne part pas : la recette à ajuster
+est alors « trop grande ».
 
 Les allergies du foyer ne partent jamais : le serveur les vérifie après coup. Une reprise pour un allergène
 nomme seulement l'aliment à éviter, sans dire pourquoi, et passe tout de même en classe santé (D5).
@@ -20,8 +22,8 @@ from uuid import UUID, uuid4
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from popote_api.domain.recipes.invention import Scope, Why
-from popote_api.domain.recipes.reading import Written, written_by_model
-from popote_api.ia.adaptateurs.base import Message, Role, Text
+from popote_api.domain.recipes.reading import Failure, Written, written_by_model
+from popote_api.ia.adaptateurs.base import InputTooLongError, Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit, redact_contacts
 from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer, Unavailable
 from popote_api.schemas.recipe_drafts import (
@@ -35,7 +37,7 @@ from popote_api.schemas.recipe_drafts import (
 
 GRAPH: Final = "inventer_une_recette"
 NODE: Final = "cuisiner_inventer"  # sa tâche, `inventer`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v1.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v2.md"
 
 SERVINGS: Final = 4  # la fiche propose 4 parts ; la personne en choisit d'autres ensuite
 # Assez pour un frigo bien garni, et l'entrée de la tâche tient : le serveur juge sur tout le stock.
@@ -78,13 +80,16 @@ class Correction:
 
 @dataclass(frozen=True, slots=True)
 class Brief:
-    """`wish` : au plus `WISH_MAX` caractères ; `pantry` : le nom des aliments du stock, ceux qui
-    périment d'abord en tête."""
+    """`wish` : l'envie, ou ce que la personne change à `adjusting`, au plus `WISH_MAX` caractères ;
+    `pantry` : le nom des aliments du stock, ceux qui périment d'abord en tête ; `excluded_titles` : les
+    recettes déjà proposées pour la même envie, au plus `EXCLUDED_TITLES_MAX`."""
 
     scope: Scope
     wish: str
     pantry: tuple[str, ...]
     correction: Correction | None = None
+    adjusting: Written | None = None
+    excluded_titles: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +101,7 @@ class RecipeInventor:
 
     async def invent(
         self, brief: Brief, *, household_id: UUID, person_id: UUID, member_names: tuple[str, ...]
-    ) -> Written | Declined | Unavailable:
+    ) -> Written | Declined | Unavailable | Failure:
         pseudonyms = Pseudonyms(member_names)
         correction = brief.correction
         request = Request(
@@ -110,7 +115,10 @@ class RecipeInventor:
             member_names=member_names,
             carries_health_data=correction is not None and correction.why is Why.ALLERGEN,
         )
-        outcome = await self.router.structure(request, InventedRecipe)
+        try:
+            outcome = await self.router.structure(request, InventedRecipe)
+        except InputTooLongError:
+            return Failure.TOO_LARGE
         match outcome:
             case Served(value=structured):
                 recipe = structured.value
@@ -128,15 +136,32 @@ class RecipeInventor:
 
 
 def _message(brief: Brief, pseudonyms: Pseudonyms) -> str:
-    wish = pseudonyms.mask(redact_contacts(brief.wish))
+    def said(origin: Provenance, text: str) -> str:
+        # Borné par l'entrée de la tâche, pas par `delimit` : une donnée n'est jamais tronquée en silence.
+        return delimit(origin, pseudonyms.mask(redact_contacts(text)), max_chars=None)
+
     parts = [f"Périmètre : {SCOPES[brief.scope]}"]
     if brief.scope is not Scope.FREE:
         pantry = list(dict.fromkeys(brief.pantry))[:PANTRY_MAX]
         parts.append(f"La cuisine du foyer : {delimit(Provenance.HOUSEHOLD, '\n'.join(pantry))}")
-    parts.append(f"L'envie : {delimit(Provenance.MINE, wish, max_chars=None)}")
+    if brief.adjusting is None:
+        parts.append(f"L'envie : {said(Provenance.MINE, brief.wish)}")
+    else:
+        parts.append(f"La recette à ajuster : {said(Provenance.HOUSEHOLD, recipe_text(brief.adjusting))}")
+        parts.append(f"L'ajustement : {said(Provenance.MINE, brief.wish)}")
+    if brief.excluded_titles:
+        parts.append(f"Déjà proposées : {said(Provenance.MINE, '\n'.join(brief.excluded_titles))}")
     if brief.correction is not None:
         parts.append(f"Reprise : {_correction(brief.correction, brief.scope)}")
     return "\n".join(parts)
+
+
+def recipe_text(written: Written) -> str:
+    """La recette telle que le modèle la lit : ses étapes numérotées, pour qu'on puisse dire « l'étape 3 »."""
+    ingredients = "\n".join(f"- {line}" for line in written.lines)
+    steps = "\n".join(f"{number}. {step}" for number, step in enumerate(written.steps, start=1))
+    title = "" if written.title is None else f"{written.title}\n\n"
+    return f"{title}Ingrédients :\n{ingredients}\n\nÉtapes :\n{steps}"
 
 
 def _correction(correction: Correction, scope: Scope) -> str:

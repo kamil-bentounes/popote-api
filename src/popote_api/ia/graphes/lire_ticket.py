@@ -19,6 +19,7 @@ from popote_api.infra.photos import PreparedPhoto
 GRAPH: Final = "lire_ticket"
 # Le nom du nœud est celui du plan Cuisiner ; `llm-config.yaml` le mène à la tâche `lire_ticket`.
 NODE: Final = "cuisiner_ticket"
+TASK: Final = "lire_ticket"
 PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "lire_ticket" / "lire.v1.md"
 PROMPT_VERSION: Final = "lire_ticket/lire.v1"
 # La lecture ne passe par aucune table de correspondance : la clé du cache n'en a pas de version.
@@ -41,9 +42,14 @@ def receipt_request(
         person_id=person_id,
         turn_id=reading_id,
         system=PROMPT_PATH.read_text(encoding="utf-8"),
-        messages=(Message(Role.USER, (Image(photo.jpeg, JPEG),)),),
+        messages=(receipt_message(photo),),
         member_names=member_names,
     )
+
+
+def receipt_message(photo: PreparedPhoto) -> Message:
+    """La photo seule : la route et les évaluations (`ia.evals.image`) envoient la même."""
+    return Message(Role.USER, (Image(photo.jpeg, JPEG),))
 
 
 def cache_input(photo: PreparedPhoto) -> CacheInput:

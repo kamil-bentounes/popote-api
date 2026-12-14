@@ -379,6 +379,42 @@ transaction annulée : rien ne reste sur la base.
 déplie pas. Pour voir le détail de ses requêtes, il faut `auto_explain` avec `log_nested_statements`, que seul un
 superutilisateur peut charger.
 
+## « Aujourd'hui » et le Budget sous charge (plan « Aujourd'hui » A11b, Budget cœur C14)
+
+Ce qu'il faut prouver, sur l'essai et par les routes (pas seulement la base) :
+- 50 personnes lisent `GET /api/v1/me/today`, puis `GET /api/v1/me/budget` : p95 sous 300 ms (spec
+  « Aujourd'hui » § 9.3, spec Budget v4), et rien d'autre que `200` ;
+- 25 « Mangé » partent ensemble sur les 10 parts d'un plat : exactement autant de succès que de parts.
+
+Les outils : `ops/preuve_aujourdhui.py` et `ops/preuve_budget.py`, sur le cadre commun `ops/_charge.py` et les
+scripts k6 de `ops/charge/`.
+- **Le volume.** 25 foyers de deux personnes, chacun chargé comme celui de la mesure côté base
+  (`ops/mesure_today.py`, `ops/mesure_budget.py` : un an d'historique), et une session d'une heure pour chacune
+  des 50 personnes. Chaque lecteur lit toutes les 6 s pendant 2 minutes : 500 lectures par minute, sous le
+  débit par adresse (600) de la machine qui lance k6.
+- **La course aux parts.** Un foyer de deux a 10 parts de chili au frigo. Chaque « Mangé » vise un repas libre
+  des 7 derniers jours : seules les parts peuvent manquer. Attendu : 10 `201`, 15 `409 part_plus_disponible`,
+  et la base qui garde 10 saisies et plus aucune part. Un 502, 503 ou 504 est repris deux fois avec la même clé,
+  comme le fait le front (popote-web, `src/api/reprises.ts`) ; un « Mangé » qui échoue encore est un écart.
+- **Les garde-fous.** L'API visée est écrite en dur ; la base doit être celle de l'essai (empreinte de sa
+  référence), jamais la prod. Les jetons passent à k6 par un fichier `0600` effacé après lui ; ni eux ni la
+  chaîne de connexion ne sont affichés. Tout ce que la preuve pose porte la marque `preuve-charge-` et
+  s'efface au début et à la fin, même après un échec ; le réglage de création de foyer est remis. `--a-blanc`
+  ne fait que lire. Sortie 0 si tout tient, 1 sur un écart ou un reste, 2 sur un refus (k6 absent compris).
+- **Les tests.** `tests/unit/test_preuves_de_charge.py` (garde-fous, k6 nourri sans jeton, verdicts) ;
+  `tests/e2e_api/test_charge_contre_l_api.py` envoie les 25 « Mangé » ensemble à l'API locale et vérifie que les
+  foyers chargés se lisent puis s'effacent sans reste.
+
+- **Essai : pas encore fait** (geste du propriétaire, `gestes-kamil.md`) : `uv run python
+  ops/preuve_aujourdhui.py --a-blanc`, puis sans `--a-blanc` ; de même `ops/preuve_budget.py`.
+- Répétition locale (14/12/2026, k6 2.4.0, une instance uvicorn sur la pile locale, machine chargée, charge
+  entre 8 et 17), `--locale` :
+  - « Aujourd'hui » : p95 1 427 ms et 18 `503 base_indisponible` sur 917 lectures : **dépassé**. Le pool de
+    l'API (8 connexions, 2 s d'attente) sature sous 50 lecteurs d'un an d'historique. Une seule instance sur
+    une machine chargée ne dit pas ce que fera l'essai, mais c'est le premier chiffre à regarder là-bas ;
+  - la course : 10 acceptés, 15 refusés, 26 reprises après un `503` ; la base garde 10 saisies et aucune part ;
+  - le Budget : 1 000 lectures, p95 184 ms, aucun refus : tenu.
+
 ## L'écran « Semaine » en 100 ms (plan « Semaine et Frigo », W7d)
 
 Ce qu'il faut prouver : sur l'essai, `public.semaine_etat` (la lecture de `GET /api/v1/me/week`) répond en
@@ -653,12 +689,12 @@ La mesure fait 300 appels par volume sous `authenticated`, à l'heure jouée de 
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
 
-Deux preuves du plan n'ont pas encore d'outil dans ce dépôt, et restent des gestes du propriétaire :
-- **la charge** : 50 utilisateurs sur `GET /me/budget`, lecture p95 sous 300 ms. Aucun script k6 n'existe
-  encore (les preuves de charge viennent en 0.8) ;
-- **les neuf notifications reçues sur un téléphone** : le contenu de chacune est prouvé sans montant dans
-  `push_outbox` (critère 16) ; leur réception demande un téléphone abonné à l'essai et un déclencheur qui
-  n'existe pas encore (jamais en prod).
+La charge (50 personnes sur `GET /me/budget`) a son outil, décrit plus haut avec celle d'« Aujourd'hui ».
+**Les neuf notifications reçues sur un téléphone** ont le leur, le faux déclencheur de l'essai (jamais en
+prod) : `ops/demontre_les_pushs_budget.py` envoie chacune une fois, avec son vrai texte et son écran, aux
+appareils abonnés du propriétaire (`docs/exploitation.md`, « Le faux déclencheur de l'essai ») ; le contenu sans
+montant reste prouvé dans `push_outbox` (critère 16). `tests/integration/test_push_demonstration.py` déchiffre
+les neuf charges en local. Regarder le téléphone est le geste du propriétaire.
 
 ## La liste de courses et « Tout ranger » en 100 ms (Cuisiner C10)
 
@@ -755,3 +791,25 @@ courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se
     - 25 « Fait » concurrents sur 12 étapes, dont exactement 12 acceptés ;
     - 50 utilisateurs sur `GET …/kitchen` : p95 sous 300 ms, réponses 304 en majorité ;
     - 10 plans de taille maximale en même temps : `GET /healthz` garde un p95 sous 300 ms pendant le calcul.
+
+## « Foyer et réglages » : les critères qui passent par l'assistant (G24)
+
+Les critères de la spec Foyer (v2) que l'API porte et qui demandent l'assistant, et le test qui prouve
+chacun ; modèles simulés, aucun appel payant.
+
+| Critère | Preuve |
+|---|---|
+| 1 : la carte « Popote et moi » dit son état | `test_etat_des_reglages.py` (§ « Popote et moi », 0543), `test_reglages_http.py` |
+| 14 : les restes du foyer, sans plafond chiffré, les mêmes pour Léa | `ia/test_popote_usage.py`, `ia/test_limite.py` |
+| 15 : régler en parlant, rien avant « Valider » au toucher | `ia/test_regler_en_parlant.py` (G22) ; « supprime mon compte » : `unit/ia/test_naviguer.py` |
+| 29 : le fil et les faits de Léa hors de l'export de Sam | `ia/test_export.py` ; ses habitudes, avec leur table (plan IA) |
+| 35 : la limite du jour coupe les réponses et les réglages à la voix | `ia/test_sse_base.py` (limite en route), `ia/test_regler_en_parlant.py` (au repos) |
+| 40 : « Ce que je sais », une seule source avec le pare-feu | `ia/test_popote_connait.py`, `unit/ia/test_charge.py`, `ia/test_repondre_base.py` (nom du foyer) |
+| 47 : « Ce que j'ai retenu » montre ses faits et ses habitudes | `authz/test_ia_faits.py` (G9b, avec les faits du plan IA) |
+
+Critère 40 : le prénom et l'adresse, le pare-feu les cherche dans chaque appel et refuse l'appel ; le nom du
+foyer, aucune projection ne le porte (prouvé sur le graphe `repondre`, qui lit tout ce qu'il peut) ; le poids, le
+serveur n'en tient aucun. Ce n'est pas le pare-feu qui retient ces deux-là, mais la liste blanche des
+projections : un nom de foyer écrit par la personne elle-même part comme une phrase. Les objectifs, les jauges et
+les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
+part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
