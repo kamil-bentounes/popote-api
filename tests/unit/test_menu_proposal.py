@@ -32,6 +32,7 @@ def _recipe(recipe_id: str, title: str, foods: list[str | None], **overrides: An
         "liked": False,
         "last_cooked": None,
         "foods": foods,
+        "doubtful": [False] * len(foods),
         "main_food": None,
         "stock": [],
         "flesh": False,
@@ -87,6 +88,14 @@ def test_an_ingredient_without_food_or_whose_food_was_never_read_cannot_be_check
     foods = _inputs()["foods"] | {SAUCE: {"name": "Sauce curry", "contains": None, "unverifiable": None}}
 
     assert _offered(_inputs(allergies=["gluten"], foods=foods)) == {GRATIN}
+
+
+def test_a_food_popote_is_unsure_it_recognized_cannot_be_checked() -> None:
+    unsure = _recipe(SOUP, "Velouté de lentilles", [LENTILS], doubtful=[True])
+    inputs = _inputs(recipes=[*_inputs()["recipes"][:2], unsure])
+
+    assert _offered(inputs) == {GRATIN, CURRY, SOUP}
+    assert _offered(inputs | {"allergies": ["gluten"]}) == {GRATIN, CURRY}
 
 
 def test_a_vegetarian_household_is_not_offered_a_recipe_the_base_found_meat_or_fish_in() -> None:

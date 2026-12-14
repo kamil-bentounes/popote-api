@@ -84,8 +84,14 @@ describe('le contexte du tour', () => {
 
 type Trouvees = { recipes: { title: string }[]; total: number }
 
-/** Des aliments de référence et des recettes de Sam ; chaque recette nomme ses aliments (`null` : non reconnu). */
-const recettes = (posees: Record<string, (string | null)[]>) => async () => {
+/** Une ligne reconnue sans certitude (moins de 0,80), que la personne a pu confirmer depuis. */
+type Douteuse = { aliment: string; state?: string }
+
+/**
+ * Des aliments de référence et des recettes de Sam ; chaque recette nomme ses aliments (`null` : non reconnu), sûrs
+ * ou reconnus à 0,5.
+ */
+const recettes = (posees: Record<string, (string | Douteuse | null)[]>) => async () => {
   const aliments: Record<string, string> = {}
   for (const [nom, contient, nonVerifiable] of [
     ['neutre', [], []],
@@ -99,10 +105,14 @@ const recettes = (posees: Record<string, (string | null)[]>) => async () => {
     const { rows } = await c.query(
       `insert into public.recipe (origin, owner_household_id, visibility, title)
        values ('manuelle', $1, 'privee', $2) returning id`, [sam.householdId, `${PLAT} ${titre}`])
-    for (const [rang, nom] of ingredients.entries()) {
+    for (const [rang, ligne] of ingredients.entries()) {
+      const douteuse = typeof ligne === 'object' && ligne !== null
+      const nom = douteuse ? ligne.aliment : ligne
       await c.query(
-        'insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id) values ($1, $2, $3, $4)',
-        [rows[0].id, rang, nom ?? 'un reste', nom === null ? null : aliments[nom]])
+        `insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, confidence, state)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [rows[0].id, rang, nom ?? 'un reste', nom === null ? null : aliments[nom], douteuse ? 0.5 : null,
+         douteuse ? ligne.state ?? null : null])
     }
   }
 }
@@ -125,6 +135,8 @@ const POSEES = {
   inconnu: ['inconnu'],
   libre: [null],
   vide: [],
+  douteuse: [{ aliment: 'neutre' }],
+  confirmee: [{ aliment: 'neutre', state: 'recognized' }],
 }
 
 const cherche = (personne: string, decor: () => Promise<void>) =>
@@ -134,19 +146,19 @@ const titres = (lu: Trouvees) => lu.recipes.map(r => r.title.replace(`${PLAT} `,
 describe('les recettes que l’assistant trouve', () => {
   it('sans allergie, toutes', async () => {
     const lu = await cherche(sam.userId, recettes(POSEES))
-    expect(titres(lu)).toEqual(['arachide', 'inconnu', 'libre', 'neutre', 'sauce', 'vide'])
-    expect(lu.total).toBe(6)
+    expect(titres(lu)).toEqual(['arachide', 'confirmee', 'douteuse', 'inconnu', 'libre', 'neutre', 'sauce', 'vide'])
+    expect(lu.total).toBe(8)
   })
 
   it('écarte celle qui contient l’allergène, et celle qu’on ne peut pas vérifier', async () => {
     const decor = async () => { await allergies('peanut')(); await recettes(POSEES)() }
     const lu = await cherche(sam.userId, decor)
-    expect(titres(lu)).toEqual(['neutre', 'vide'])
-    expect(lu.total).toBe(2)
+    expect(titres(lu)).toEqual(['confirmee', 'neutre', 'vide'])
+    expect(lu.total).toBe(3)
   })
 
   it('un autre allergène n’écarte que ce qui ne se vérifie pas', async () => {
     const decor = async () => { await allergies('milk')(); await recettes(POSEES)() }
-    expect(titres(await cherche(sam.userId, decor))).toEqual(['arachide', 'neutre', 'sauce', 'vide'])
+    expect(titres(await cherche(sam.userId, decor))).toEqual(['arachide', 'confirmee', 'neutre', 'sauce', 'vide'])
   })
 })
