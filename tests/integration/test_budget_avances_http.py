@@ -536,8 +536,8 @@ def prenom(monde: Monde, qui: Acteur) -> str:
     return str(ligne[0])
 
 
-async def avances_lues(qui: Acteur) -> list[dict[str, Any]]:
-    reponse = await qui.lit(ADVANCES)
+async def avances_lues(qui: Acteur, *, repetees: bool = False) -> list[dict[str, Any]]:
+    reponse = await qui.lit(f"{ADVANCES}?recurring=true" if repetees else ADVANCES)
     assert reponse.status_code == 200
     return list(reponse.json()["advances"])
 
@@ -567,6 +567,7 @@ async def test_les_avances_du_mois_se_lisent_la_plus_recente_d_abord(monde: Mond
             "payer": {"first_name": lea, "is_me": False},
             "incurred_on": aujourd_hui().isoformat(),
             "state": "pending_confirmation",
+            "recurring": False,
             "can_cancel": True,
         },
         {
@@ -578,6 +579,7 @@ async def test_les_avances_du_mois_se_lisent_la_plus_recente_d_abord(monde: Mond
             "payer": {"first_name": sam, "is_me": True},
             "incurred_on": aujourd_hui().isoformat(),
             "state": "confirmed",
+            "recurring": False,
             "can_cancel": True,
         },
         {
@@ -589,6 +591,7 @@ async def test_les_avances_du_mois_se_lisent_la_plus_recente_d_abord(monde: Mond
             "payer": {"first_name": sam, "is_me": True},
             "incurred_on": aujourd_hui().isoformat(),
             "state": "confirmed",
+            "recurring": False,
             "can_cancel": True,
         },
     ]
@@ -650,3 +653,39 @@ async def test_les_avances_d_un_autre_foyer_ne_se_lisent_pas(monde: Monde) -> No
     assert (reponse.status_code, reponse.json()) == (200, {"advances": []})
     assert str(avance) not in reponse.text
     assert refus(await monde.orpheline.lit(ADVANCES)) == (403, "aucun_foyer")
+
+
+def repetee(monde: Monde, avance: UUID, *, copie_de: UUID | None = None) -> UUID:
+    monde.fabrique.admin.execute(
+        "update public.budget_advance set recurring = true, repeat_of = %s where id = %s", (copie_de, avance)
+    )
+    return avance
+
+
+async def test_les_avances_repetees_se_lisent_par_serie_pour_etre_arretees(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    de_sam, de_lea = await monde.sam.ma_place(), await monde.sam.sa_place()
+    electricite = [("fixed", "Électricité", 4500)]
+    origine = repetee(monde, avance_du_mois(monde, de_sam, monde.sam, electricite, du_mois_passe=True))
+    copie = repetee(
+        monde, avance_du_mois(monde, de_sam, monde.sam, electricite, il_y_a_minutes=10), copie_de=origine
+    )
+    loyer = repetee(monde, avance_du_mois(monde, de_lea, monde.lea, [("fixed", "Loyer", 90000)]))
+    a_confirmer = avance_du_mois(monde, de_sam, monde.lea, electricite, etat="pending_confirmation")
+    repetee(monde, a_confirmer)
+    annulee = repetee(monde, avance_du_mois(monde, de_sam, monde.sam, electricite, etat="cancelled"))
+    avance_du_mois(monde, de_sam, monde.sam, [("post", "Courses", 2350)])
+
+    repetees = await avances_lues(monde.lea, repetees=True)
+
+    # La dernière de chaque série suffit : arrêter l'une arrête toute la série (0212).
+    assert [(a["id"], a["recurring"], a["payer"]["is_me"], a["label"]) for a in repetees] == [
+        (str(loyer), True, True, "Loyer"),
+        (str(copie), True, False, "Électricité"),
+    ]
+    assert str(origine) not in str(repetees) and str(annulee) not in str(repetees)
+    version = repetees[1]["version"]
+    arretee = await repete(monde.sam, copie, {"recurring": False}, **{"If-Match": f'"v{version}"'})
+    assert arretee.status_code == 200
+    assert [a["id"] for a in await avances_lues(monde.sam, repetees=True)] == [str(loyer)]
+    assert (await monde.eve.lit(f"{ADVANCES}?recurring=true")).json() == {"advances": []}

@@ -71,8 +71,11 @@ LIT_UNE_AVANCE: Final[LiteralString] = """
 """
 DERNIERES_AVANCES: Final = 50
 # `can_cancel` reprend la règle de `budget_annule_une_avance` (0212) : payeur ou auteur, point non validé.
-LIT_LES_AVANCES_DU_MOIS: Final[LiteralString] = """
-    select a.id, a.version, a.state, a.incurred_on, a.total_cents, lignes.postes_seulement, lignes.libelle,
+# Une série : l'avance d'origine et ses copies des mois suivants (`repeat_of`, 0212). La dernière la
+# représente, comme dans les réglages (0225) : `budget_regle_une_avance` arrête la série depuis l'une d'elles.
+LIT_LES_AVANCES: Final[LiteralString] = """
+    select a.id, a.version, a.state, a.recurring, a.incurred_on, a.total_cents, lignes.postes_seulement,
+           lignes.libelle,
            coalesce(p.display_name, s.display_name) as payer_name,
            coalesce(s.person_id = auth.uid(), false) as payer_is_me,
            coalesce(a.created_by = auth.uid() or s.person_id = auth.uid(), false)
@@ -86,9 +89,15 @@ LIT_LES_AVANCES_DU_MOIS: Final[LiteralString] = """
         select bool_and(l.kind = 'post') as postes_seulement,
                string_agg(l.label, ', ' order by l.position) as libelle
           from public.budget_advance_line l where l.advance_id = a.id) as lignes
-     where a.household_id = %s and a.counted_month = public.budget_mois_courant() and a.state <> 'cancelled'
+     where a.household_id = %(foyer)s and a.state <> 'cancelled'
+       and case when %(repetees)s
+                then a.id in (select distinct on (coalesce(r.repeat_of, r.id)) r.id
+                                from public.budget_advance r
+                               where r.household_id = %(foyer)s and r.recurring and r.state = 'confirmed'
+                               order by coalesce(r.repeat_of, r.id), r.counted_month desc, r.created_at desc)
+                else a.counted_month = public.budget_mois_courant() end
      order by a.incurred_on desc, a.created_at desc, a.id desc
-     limit %s
+     limit %(limite)s
 """
 CONFIRME: Final[LiteralString] = "select public.budget_confirme_une_avance(%s::uuid) as resultat"
 ANNULE: Final[LiteralString] = "select public.budget_annule_une_avance(%s::uuid) as resultat"
@@ -160,18 +169,23 @@ async def _geste(
 @router.get(
     "",
     operation_id="list_budget_advances",
-    summary="Les avances et dépenses à la main du mois",
+    summary="Les avances et dépenses à la main du mois, ou les avances répétées",
     description=(
         "Celles qui comptent dans le mois courant, confirmées ou à confirmer (jamais une annulée), la plus "
         "récente d'abord, 50 au plus. `can_cancel` dit si la personne peut l'annuler : elle l'a payée ou "
-        "l'a dite, et le point du mois n'est pas validé. Rien d'un autre foyer. `403 aucun_foyer` sans foyer."
+        "l'a dite, et le point du mois n'est pas validé. Avec `recurring=true` : les avances répétées de "
+        "chacun (ligne « Avances » des réglages), la dernière de chaque série, de quelque mois qu'elle "
+        "soit ; son payeur l'arrête par `PATCH /budget/advances/{id}` sous sa `version`, et toute la série "
+        "s'arrête. Rien d'un autre foyer. `403 aucun_foyer` sans foyer."
     ),
     response_model=AvancesDuMois,
     responses=reponses_erreur(403),
 )
-async def liste_les_avances_du_mois(membre: PersonneDuFoyer) -> AvancesDuMois:
+async def liste_les_avances_du_mois(membre: PersonneDuFoyer, recurring: bool = False) -> AvancesDuMois:
     curseur = membre.personne.curseur
-    await curseur.execute(LIT_LES_AVANCES_DU_MOIS, (membre.foyer, DERNIERES_AVANCES))
+    await curseur.execute(
+        LIT_LES_AVANCES, {"foyer": membre.foyer, "repetees": recurring, "limite": DERNIERES_AVANCES}
+    )
     return AvancesDuMois(
         advances=[
             AvanceDuMois(
@@ -183,6 +197,7 @@ async def liste_les_avances_du_mois(membre: PersonneDuFoyer) -> AvancesDuMois:
                 payer=PersonneNommee(first_name=ligne["payer_name"], is_me=ligne["payer_is_me"]),
                 incurred_on=ligne["incurred_on"],
                 state=ligne["state"],
+                recurring=ligne["recurring"],
                 can_cancel=ligne["can_cancel"],
             )
             for ligne in await curseur.fetchall()
