@@ -48,12 +48,14 @@ class Choice:
 
 @dataclass(frozen=True, slots=True)
 class Batch:
-    """Un lot d'un foyer. `person_id` : celle dont l'accord a branché le joint, à qui la dépense se compte."""
+    """Un lot d'un foyer. `person_id` : celle dont l'accord a branché le joint, à qui la dépense se compte.
+    `member_names` ne part jamais : le pare-feu de la charge refuse l'appel qui en porterait un."""
 
     household_id: UUID
     person_id: UUID
     labels: tuple[str, ...]
     choices: tuple[Choice, ...]
+    member_names: tuple[str, ...]
 
 
 class LabelClassifier(Protocol):
@@ -126,6 +128,7 @@ async def _answers(
             UUID(household["person_id"]),
             tuple(item.label for item in chunk),
             choices,
+            tuple(names),
         )
         result = await _ask(classifier, batch, deadline - loop.time())
         if result is None:
