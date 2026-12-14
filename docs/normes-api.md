@@ -381,12 +381,14 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   de l'accord, en codes) ; `403 aucun_foyer`, `403 acces_d_un_autre` (`renew` d'un accès donné par l'autre) ; `404 connexion_introuvable` ;
   `409 budget_non_commence`, `plan_en_pause`, `connexion_existante`, `demande_en_cours`, `identifiant_pris` ; `422 banque_inconnue`,
   `reprise_de_soi`, `reprise_impossible` (`take_over` : le joint seul) ; `503 banque_indisponible` (la banque n'a pas répondu en 12 s :
-  rien n'est écrit). Détail : `docs/securite.md`, « La banque : choisir sa banque et partir vers elle ».
+  rien n'est écrit). Sur toutes les routes de la banque, `503 banque_non_configuree` (sans `Retry-After`) dit qu'un réglage manque sur
+  ce conteneur (prestataire, coffre, clé de dédoublonnage, origine du front) : réessayer n'y change rien, le front annonce le branchement
+  pour plus tard au lieu d'offrir « Réessayer ». Détail : `docs/securite.md`, « La banque : choisir sa banque et partir vers elle ».
 - **Le retour de la banque** (voie Banque K4b, publique, `api/budget_banque_retour.py`) : `POST /api/v1/budget/bank-authorizations/returns` `{state, code?, error?}` (le front
   recopie les paramètres de l'adresse de retour) : `200 {outcome: received | refused | no_accounts}`, jamais un compte ; **jamais `401`** : la session est lue sans être exigée,
   celle d'une autre personne, une demande inconnue, périmée, en cours d'échange, dont le foyer ou l'adhésion a changé, ou dont la banque n'est pas celle demandée rendent le même
   `404 autorisation_introuvable` ; un `state` mal formé aussi, sans toucher la base. Recharger la page rend la même issue sans second échange pendant les 15 minutes de la demande.
-  `422` ; `429` (débit par adresse) ; `503 banque_indisponible`. Sans `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py` : sans personne, pas de clé ;
+  `422` ; `429` (débit par adresse) ; `503 banque_indisponible`, `banque_non_configuree`. Sans `Idempotency-Key` (exemption écrite dans `tests/unit/test_posts_idempotents.py` : sans personne, pas de clé ;
   la demande rejoue son issue). Détail : `docs/securite.md`, « La banque : revenir de la banque ».
 - **Les banques branchées** (voie Banque K4c, `api/budget_banque_choix.py`) : `GET /api/v1/budget/bank-connections` (page, `no-store`, sans les
   consentements révoqués ni les échus dont le remplaçant a repris les comptes) : le joint d'abord, puis
@@ -396,7 +398,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   consentement ; joint : un seul compte courant (`422 un_seul_compte`, `422 compte_non_courant`) ; la mauvaise confirmation `422 confirmation_requise` (`expected`) ;
   `422 compte_inconnu` ; `409 compte_deja_branche`, `connexion_existante`, `budget_non_commence`, `plan_en_pause`, `acces_arrete`, `compte_absent`,
   `comptes_changes` (l'accès remplacé a changé pendant le choix : réessayer) ; `503
-  banque_indisponible` (rien n'est écrit). Le même choix rejoué rend le même résultat. `DELETE /budget/bank-connections/{id}` (`If-Match`) : `204`, rejoué `204`.
+  banque_indisponible`, `banque_non_configuree` (rien n'est écrit). Le même choix rejoué rend le même résultat. `DELETE /budget/bank-connections/{id}` (`If-Match`) : `204`, rejoué `204`.
   Pour les deux écritures : `404 connexion_introuvable` hors du foyer, `403 compte_d_un_autre` pour l'autre membre, `428`, `400`, `412 precondition_echouee` avec
   `current` et l'`ETag` courant. `confirmation` est une valeur et non deux booléens : elle suit `p_confirm` de la base et ne peut pas être incohérente. Sans
   `Idempotency-Key` (`PUT` et `DELETE`). Détail : `docs/securite.md`, « La banque : choisir les comptes et débrancher ».
@@ -405,7 +407,7 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   new_operations, pending, pages, with_person}` ; `outcome` : `ok`, `partial` (coupée à 8 pages), `unreachable`, `rate_limited`,
   `lost_access`, `failed`. Rejouer le même `id` rend la même lecture. `403 aucun_foyer`, `compte_d_un_autre` ; `404 introuvable` ;
   `409 banque_non_branchee`, `acces_arrete`, `lecture_en_cours`, `identifiant_pris` ; `429 lecture_en_pause` (10 minutes par compte),
-  `lecture_bloquee` (la banque a limité le débit), `lecture_hors_quota` (D7), avec `Retry-After` ; `503 banque_indisponible`.
+  `lecture_bloquee` (la banque a limité le débit), `lecture_hors_quota` (D7), avec `Retry-After` ; `503 banque_non_configuree`.
   `GET /api/v1/budget/bank-readings/{reading_id}` : `200` (même corps) ; `404` hors du foyer. Détail : `docs/securite.md`, « La banque :
   « Actualiser » ».
 - **Les routes internes de la banque** (voie Banque K6 et K9, `api/internes_budget.py`, signées, hors du relais et hors du contrat, `404`
