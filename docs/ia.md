@@ -1219,8 +1219,8 @@ en contient.
 `--candidats <palier>/<modèle>[:<réflexion>],…` remplace `--maillon` : chaque jeu passe sur chaque candidat,
 sous un seul plafond.
 
-- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd`, sinon elle ne part
-  pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
+- **Le départ** : une passe réelle demande `POPOTE_EVAL_REEL=1` **et** `--budget-usd` au moins égal au coût
+  estimé (voir « L'estimation »), sinon elle ne part pas (sortie 2) ; `--simule` rejoue la réponse parfaite de chaque cas, sans clé, réseau ni coût (la CI). Le
   jeu, les prompts, la réflexion (`--reflexion`, celle de la tâche par défaut, aucune pour un modèle qui n'en
   prend pas, comme le routeur) et la taille d'entrée de chaque cas sont contrôlés avant le premier appel.
 - **Le plafond** : avant chaque cas, la réserve du pire cas de la tâche (`worst_case_microusd`), fois les

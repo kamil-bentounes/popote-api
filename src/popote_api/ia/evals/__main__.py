@@ -308,7 +308,8 @@ def _announce(passes: Sequence[_Pass], budget: int | None) -> int:
             print(f"estimé {_pass_name(private, planned)} : {usd(planned.private_estimate_microusd)}")
     total = sum(planned.estimate_microusd + planned.private_estimate_microusd for planned in passes)
     ceiling = f", plafond {usd(budget)}" if budget is not None else ""
-    print(f"coût estimé : {usd(total)}, arrêt au-delà de {usd(overrun_limit(total))}{ceiling}")
+    # Le refus qui suit part sur la sortie d'erreur : l'estimation le précède, même à travers un tube.
+    print(f"coût estimé : {usd(total)}, arrêt au-delà de {usd(overrun_limit(total))}{ceiling}", flush=True)
     return total
 
 
