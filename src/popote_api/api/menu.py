@@ -23,6 +23,10 @@ prénoms du foyer à masquer ; `menu_filters.understand` ne garde de sa lecture 
 l'énumération, le catalogue et les aliments des recettes proposables. La proposition lit la phrase hors de
 toute transaction (`RouteSansTransaction`) : un modèle lent n'affame pas le pool. Elle n'a donc pas de réponse
 gardée : la même demande redonne le même menu, gardé sous la même empreinte.
+
+Les goûts du foyer passent par la base et le classement, jamais par le modèle : un foyer végétarien ne se voit
+proposer aucune recette où la base trouve de la viande ou du poisson, et « plus protéiné » fait de l'objectif
+de protéines un plancher (`domain/menu.py`).
 """
 
 import math

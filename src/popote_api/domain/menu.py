@@ -6,6 +6,10 @@ meilleurs. Un menu se note comme un tout : un aliment du placard ou un ingrédie
 fois. Ses parts se répartissent ensuite au plus égal : leur somme fait la cible ou, si aucun menu ne la fait,
 le plus grand total qu'un menu atteint. À note égale, les plus petits `recipe_id` passent devant.
 
+Un foyer végétarien ne se voit jamais proposer une recette où la base a trouvé de la viande ou du poisson ;
+« plus protéiné » ne compte pas contre une part qui dépasse l'objectif de protéines, et vise sans objectif une
+part riche en protéines (le filtre « Protéiné » du catalogue, § 7.1).
+
 Les filtres de la personne écartent une recette (type de plat, aliment, temps), sauf l'appareil voulu, qui
 porte sur le menu entier : au moins un de ses plats s'en sert. Le faisceau garde alors à part les meilleurs
 menus qui ne s'en servent pas encore, pour qu'ils puissent l'ajouter sans céder leur place à ceux qui s'en
@@ -26,6 +30,7 @@ from uuid import UUID
 
 from popote_api.domain.allergens import Allergen, Ingredient, Safe, verify
 from popote_api.domain.dish_type import DishType
+from popote_api.domain.tastes import Tastes
 
 SERVING_SIZES: Final = (1, 2, 3, 4, 6, 8, 10, 12)
 MAX_BATCHES: Final = 3
@@ -38,6 +43,7 @@ RECENT: Final = timedelta(weeks=3)
 FRESH_DAYS: Final = 4
 EXPIRY_SCALE_DAYS: Final = 7  # un aliment qui périme dans 7 jours compte 1,5 ; aujourd'hui, 2 ; sans date, 1
 SCORE_DIGITS: Final = 9  # deux notes égales au calcul près restent égales : l'identifiant les départage
+PROTEIN_RICH_GRAMS: Final = 30.0  # par part, comme le filtre « Protéiné » du catalogue
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +82,7 @@ class Candidate:
     liked: bool
     last_cooked: date | None
     freezable: bool | None  # nul : on ne sait pas, ce qui ne vaut jamais oui
+    flesh: bool  # de la viande ou du poisson dans son titre ou ses lignes, cherché pour un foyer végétarien
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,6 +106,7 @@ class MenuContext:
     allergies: frozenset[Allergen] | None  # nul : rien n'est connu, aucun filtre (D7)
     appliances: frozenset[str] | None  # nul : aucune session rangée, aucun filtre (A18)
     filters: MenuFilters
+    tastes: Tastes
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,7 +336,8 @@ def _offered(
     recipes: dict[UUID, _Recipe], context: MenuContext, keep: Callable[[_Recipe], bool]
 ) -> list[_Recipe]:
     """Celles que `keep` garde et qu'une proposition peut ajouter, rangées par `recipe_id` : aucun appareil ne
-    manque, aucun filtre de la personne ne les exclut, aucun allergène connu n'est à craindre."""
+    manque, aucun filtre de la personne ne les exclut, aucun allergène connu n'est à craindre, et ni viande ni
+    poisson pour un foyer végétarien."""
     return sorted(
         (recipe for recipe in recipes.values() if keep(recipe) and _allowed(recipe.candidate, context)),
         key=lambda recipe: recipe.candidate.recipe_id,
@@ -337,6 +346,8 @@ def _offered(
 
 def _allowed(candidate: Candidate, context: MenuContext) -> bool:
     if context.appliances is not None and not candidate.appliances <= context.appliances:
+        return False
+    if context.tastes.vegetarian and candidate.flesh:
         return False
     filters = context.filters
     if filters.max_minutes is not None and candidate.minutes > filters.max_minutes:
@@ -395,13 +406,31 @@ def _pantry_weight(food: StockFood, today: date) -> float:
 
 
 def _goals(candidate: Candidate, context: MenuContext) -> float:
-    """La proximité d'une part aux objectifs connus d'un repas : 1 pile dessus, 0 à zéro ou au double."""
-    pairs = (
-        (candidate.protein_grams, context.protein_target),
-        (candidate.energy_kcal, context.energy_target),
-    )
-    known = [max(0.0, 1 - abs(value - goal) / goal) for value, goal in pairs if value is not None and goal]
+    """La proximité moyenne d'une part aux objectifs connus d'un repas."""
+    known = [
+        closeness
+        for closeness in (
+            _closeness(candidate.protein_grams, _protein_goal(context), floor=context.tastes.more_protein),
+            _closeness(candidate.energy_kcal, context.energy_target, floor=False),
+        )
+        if closeness is not None
+    ]
     return sum(known) / len(known) if known else 0.0
+
+
+def _closeness(value: float | None, goal: float | None, *, floor: bool) -> float | None:
+    """1 pile sur l'objectif, 0 à zéro ou au double ; un plancher ne compte pas ce qui le dépasse. Nul sans
+    valeur ou sans objectif."""
+    if value is None or not goal:
+        return None
+    gap = max(goal - value, 0.0) if floor else abs(value - goal)
+    return max(0.0, 1 - gap / goal)
+
+
+def _protein_goal(context: MenuContext) -> float | None:
+    if context.protein_target is None and context.tastes.more_protein:
+        return PROTEIN_RICH_GRAMS
+    return context.protein_target
 
 
 def _seed(recipes: Iterable[_Recipe]) -> _Draft:
@@ -527,7 +556,7 @@ def _reason(candidate: Candidate, context: MenuContext) -> Reason:
         return Liked()
     if candidate.last_cooked is None:
         return NeverTried(math.ceil(candidate.minutes / context.cooks))
-    goal = context.protein_target
+    goal = _protein_goal(context)
     if goal is not None and candidate.protein_grams is not None and candidate.protein_grams >= goal:
         return Protein(round(candidate.protein_grams))
     if candidate.freezable:

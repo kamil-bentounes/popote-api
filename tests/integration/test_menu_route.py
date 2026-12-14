@@ -366,6 +366,33 @@ async def test_recipes_without_servings_unplannable_never_again_or_lacking_an_ap
     )
 
 
+@pytest.mark.parametrize("vegetarian", [True, False])
+async def test_a_vegetarian_household_is_offered_no_meat_nor_fish_in_a_title_a_food_or_a_line(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen, vegetarian: bool
+) -> None:
+    member = kitchen.member()
+    fabrique.admin.execute(
+        "insert into public.person_food_preference (person_id, vegetarian) values (%s, %s)",
+        (member.person, vegetarian),
+    )
+    curry = kitchen.recipe(member.household, "Curry de légumes")
+    kitchen.ingredient(curry, 0, kitchen.food("Lait de coco"), 200)
+    roast = kitchen.recipe(member.household, "Poulet rôti")
+    gratin = kitchen.recipe(member.household, "Gratin")
+    kitchen.ingredient(gratin, 0, kitchen.food("Lardons"), 100)
+    pie = kitchen.recipe(member.household, "Tarte")
+    fabrique.admin.execute(
+        "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text) values (%s, 0, %s)",
+        (pie, "200 g de saumon fumé"),
+    )
+    session = kitchen.session(member.household, servings=3)
+
+    menus = await _every_menu(application, member, session)
+
+    offered = {item["recipe_id"] for menu in menus for item in menu["menu"]}
+    assert offered == ({str(curry)} if vegetarian else {str(curry), str(roast), str(gratin), str(pie)})
+
+
 async def test_without_a_past_session_no_appliance_is_missing(
     application: httpx.AsyncClient, kitchen: Kitchen
 ) -> None:
