@@ -1127,6 +1127,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.aliment_avec_chair(text, text)": {"authenticated"},
     "private.gouts_du_foyer(uuid)": set(),
     "private.ia_gouts_du_contexte()": {"authenticated"},
+    # 0662 : l'aliment d'une ligne est-il sûr ? La recherche de l'assistant, `security invoker`, la lit.
+    "private.aliment_sur(text, numeric)": {"authenticated"},
     # Le nom du foyer et la couleur de chacun (0303) : deux écritures gardées par le foyer, le reste fermé.
     "private.tg_household_version()": set(),
     "private.premiere_couleur_libre(uuid, uuid)": set(),

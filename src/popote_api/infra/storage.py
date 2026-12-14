@@ -283,7 +283,7 @@ async def _read_bounded(response: httpx.Response) -> bytes:
 def _stream_path(bucket: str, name: str) -> str:
     """Le chemin d'un objet lu en flux : le seau en un seul segment, le nom segment par segment, encodés."""
     segments = name.split("/")
-    if not bucket or any(segment in FORBIDDEN_SEGMENTS for segment in segments):
+    if any(segment in FORBIDDEN_SEGMENTS for segment in (bucket, *segments)):
         raise ObjectNotFound("Ce nom ne désigne pas un objet de son seau.")
     return "/".join(
         ["/storage/v1/object/authenticated", quote(bucket, safe=""), *(quote(s, safe="") for s in segments)]

@@ -137,11 +137,21 @@ class Kitchen:
         self._foods.append(row[0])  # type: ignore[arg-type]
         return row[0]  # type: ignore[return-value]
 
-    def ingredient(self, recipe: UUID, ordinal: int, food: UUID, grams: int) -> None:
+    def ingredient(
+        self,
+        recipe: UUID,
+        ordinal: int,
+        food: UUID,
+        grams: int,
+        *,
+        confidence: float | None = None,
+        state: str | None = None,
+    ) -> None:
         self._admin.execute(
-            "insert into public.recipe_ingredient (recipe_id, ordinal, raw_text, food_id, grams_reference)"
-            " values (%s, %s, 'ingrédient', %s, %s)",
-            (recipe, ordinal, food, grams),
+            "insert into public.recipe_ingredient"
+            " (recipe_id, ordinal, raw_text, food_id, grams_reference, confidence, state)"
+            " values (%s, %s, 'ingrédient', %s, %s, %s, %s)",
+            (recipe, ordinal, food, grams, confidence, state),
         )
 
     def stock(self, household: UUID, food: UUID) -> None:
@@ -393,6 +403,34 @@ async def test_a_vegetarian_household_is_offered_no_meat_nor_fish_in_a_title_a_f
 
     offered = {item["recipe_id"] for menu in menus for item in menu["menu"]}
     assert offered == ({str(curry)} if vegetarian else {str(curry), str(roast), str(gratin), str(pie)})
+
+
+async def test_an_allergic_household_is_not_offered_a_recipe_whose_food_popote_is_unsure_of(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    member = kitchen.member()
+    fabrique.admin.execute(
+        "insert into public.person_allergy (person_id, allergens) values (%s, '{peanut}')",
+        (member.person,),
+    )
+    lentils = kitchen.food("Lentilles corail")
+    fabrique.admin.execute(
+        "insert into public.food_allergen (food_id, contains, unverifiable) values (%s, '{}', '{}')",
+        (lentils,),
+    )
+    sure = kitchen.recipe(member.household, "Dahl")
+    kitchen.ingredient(sure, 0, lentils, 200, confidence=0.9)
+    # « Beurre de cacahuète » lu comme des lentilles : Popote hésite, la ligne est à confirmer.
+    unsure = kitchen.recipe(member.household, "Dahl au beurre")
+    kitchen.ingredient(unsure, 0, lentils, 200, confidence=0.5)
+    confirmed = kitchen.recipe(member.household, "Dahl confirmé")
+    kitchen.ingredient(confirmed, 0, lentils, 200, confidence=0.5, state="recognized")
+    session = kitchen.session(member.household, servings=3)
+
+    menus = await _every_menu(application, member, session)
+
+    offered = {item["recipe_id"] for menu in menus for item in menu["menu"]}
+    assert offered == {str(sure), str(confirmed)}
 
 
 async def test_without_a_past_session_no_appliance_is_missing(

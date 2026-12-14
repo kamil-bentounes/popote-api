@@ -149,7 +149,7 @@ class DishPortion(Sortie):
     for_person_id: UUID | None = Field(
         description="Le membre pour qui la part a été dressée ; nul pour tous."
     )
-    grams: float = Field(gt=0)
+    grams: float | None = Field(gt=0, description="Nul pour une part achetée sans poids.")
     kcal: float = Field(ge=0)
     protein_g: float = Field(ge=0)
     place: Literal["fridge", "freezer"]

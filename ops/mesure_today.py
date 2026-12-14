@@ -15,6 +15,8 @@ les statistiques de `analyze`.
    planification plus exécution, sans le trajet réseau.
 3. La sortie : p50, p95 et p99 (rang le plus proche), puis le plan de l'appel le plus lent. Ce plan ne
    montre que l'appel (durée et pages lues) : une fonction `security definer` ne se déplie pas.
+`mesure(..., voisins=True)` ajoute un autre foyer dont les lignes remplissent les tables lues : le test compte
+les pages lues avec et sans lui (une lecture qui parcourt toute une table grandit avec les voisins).
 
 Usage :
     uv run python ops/mesure_today.py      # la base locale
@@ -55,6 +57,9 @@ APPELS: Final = 300
 SEUIL_P95_MS: Final = 100.0
 JOURS_D_HISTORIQUE: Final = 365
 DUREE = re.compile(r"(Planning|Execution) Time: ([0-9.]+) ms")
+# Le premier « Buffers » du plan est celui de l'appel : les pages qu'il a touchées, fonctions comprises. Un
+# appel qui n'a touché aucune page n'a pas cette ligne.
+PAGES = re.compile(r"Buffers: shared(?: hit=([0-9]+))?(?: read=([0-9]+))?")
 
 # Les identifiants dérivent de la graine, le foyer en texte (`md5(graine || ...)::uuid`) : les lignes se
 # relient sans table de passage. Paramètres : foyer, graine, sam, lea, jour (le jour de Paris), repas (le
@@ -158,6 +163,42 @@ CHARGEMENT: Final[tuple[LiteralString, ...]] = (
     "analyze public.portion, public.meal_slot, public.meal_extra, public.meal_entry, public.meal_entry_line",
 )
 
+# Les voisins : un autre foyer, dont les extras et les barquettes remplissent les tables que l'écran lit. Une
+# lecture qui parcourt une table entière grandit avec eux, quand celle qui suit un index ne bouge pas.
+# Paramètres : voisin (le foyer), voisine (sa personne), graine_voisine, jour, lignes_voisines.
+VOISINAGE: Final[tuple[LiteralString, ...]] = (
+    "insert into public.household (id, name) values (%(voisin)s, 'Mesure, les voisins')",
+    """
+    insert into auth.users (instance_id, id, aud, role, email, email_confirmed_at, created_at, updated_at)
+    values ('00000000-0000-0000-0000-000000000000', %(voisine)s, 'authenticated', 'authenticated',
+            'mesure-' || replace(%(voisine)s::text, '-', '') || '@example.com', now(), now(), now())
+    """,
+    """
+    insert into public.user_profile (id, household_id, display_name)
+    values (%(voisine)s, %(voisin)s, 'Voisine')
+    """,
+    """
+    insert into public.meal_slot (id, household_id, user_profile_id, day, meal, state)
+    select md5(%(graine_voisine)s || ':case:' || jour)::uuid, %(voisin)s, %(voisine)s, %(jour)s::date - jour,
+           'diner', 'saute'
+      from generate_series(1, 365) as jour
+    """,
+    """
+    insert into public.meal_extra (household_id, meal_slot_id, label, kcal, planifie)
+    select %(voisin)s, md5(%(graine_voisine)s || ':case:' || 1 + n %% 365)::uuid, 'Pain', 90, n %% 2 = 0
+      from generate_series(1, %(lignes_voisines)s) as n
+    """,
+    """
+    insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g, state,
+                                prepared_at, expires_at)
+    select %(voisin)s, 'Plat voisin', 340, 480, 31, 5, 40, 15, 'jetee', %(jour)s::date - n %% 365,
+           %(jour)s::date - n %% 365 + 4
+      from generate_series(1, %(lignes_voisines)s) as n
+    """,
+    "analyze public.portion, public.meal_slot, public.meal_extra",
+)
+LIGNES_VOISINES: Final = 2000
+
 COMPTE_LE_VOLUME: Final[LiteralString] = """
     select (select count(*) from public.meal_slot where household_id = %(foyer)s),
            (select count(*) from public.meal_extra where household_id = %(foyer)s),
@@ -187,6 +228,7 @@ class Resultat:
     volume: Volume
     ecran: Mapping[str, Any]
     durees_ms: tuple[float, ...]
+    pages: tuple[int, ...]
     plan_le_plus_lent: str
 
     def centile(self, rang: int) -> float:
@@ -195,11 +237,14 @@ class Resultat:
         return triees[math.ceil(rang / 100 * len(triees)) - 1]
 
 
-def mesure(connexion: psycopg.Connection[Any], maintenant: datetime) -> Resultat:
-    """Charge le foyer, mesure, puis annule tout : la base ressort telle qu'elle était entrée."""
+def mesure(
+    connexion: psycopg.Connection[Any], maintenant: datetime, *, voisins: bool = False, appels: int = APPELS
+) -> Resultat:
+    """Charge le foyer (et ses voisins si demandé), mesure, puis annule tout : la base ressort telle qu'elle
+    était entrée."""
     moment = moment_de(maintenant)
     repas = REPAS_BASE[moment.meal]
-    foyer, sam, lea = uuid4(), uuid4(), uuid4()
+    foyer, sam, lea, voisin = uuid4(), uuid4(), uuid4(), uuid4()
     parametres = {
         "foyer": foyer,
         "graine": str(foyer),
@@ -208,10 +253,14 @@ def mesure(connexion: psycopg.Connection[Any], maintenant: datetime) -> Resultat
         "jour": moment.day,
         "repas": repas,
         "historique": JOURS_D_HISTORIQUE,
+        "voisin": voisin,
+        "voisine": uuid4(),
+        "graine_voisine": str(voisin),
+        "lignes_voisines": LIGNES_VOISINES,
     }
     with connexion.transaction(force_rollback=True):
         connexion.execute("set local statement_timeout = '30s'; set local lock_timeout = '5s'")
-        for instruction in CHARGEMENT:
+        for instruction in CHARGEMENT + (VOISINAGE if voisins else ()):
             connexion.execute(instruction, parametres)
         compte = connexion.execute(COMPTE_LE_VOLUME, parametres).fetchone()
         assert compte is not None  # noqa: S101  # un `select` sans `from` rend une ligne
@@ -221,20 +270,23 @@ def mesure(connexion: psycopg.Connection[Any], maintenant: datetime) -> Resultat
         ligne = connexion.execute(LIT_L_ECRAN, (moment.day, repas)).fetchone()
         if ligne is None or ligne[0] is None:
             raise EcranVide("l'écran de Sam est vide : la mesure ne mesurerait rien")
-        plans = [_explique(connexion, moment.day, repas) for _ in range(APPELS)]
-    _, plan_le_plus_lent = max(plans, key=lambda plan: plan[0])
+        plans = [_explique(connexion, moment.day, repas) for _ in range(appels)]
+    _, _, plan_le_plus_lent = max(plans, key=lambda plan: plan[0])
     return Resultat(
         foyer=foyer,
         volume=volume,
         ecran=ligne[0],
-        durees_ms=tuple(duree for duree, _ in plans),
+        durees_ms=tuple(duree for duree, _, _ in plans),
+        pages=tuple(pages for _, pages, _ in plans),
         plan_le_plus_lent=plan_le_plus_lent,
     )
 
 
-def _explique(connexion: psycopg.Connection[Any], jour: object, repas: str) -> tuple[float, str]:
+def _explique(connexion: psycopg.Connection[Any], jour: object, repas: str) -> tuple[float, int, str]:
     plan = "\n".join(str(ligne[0]) for ligne in connexion.execute(EXPLIQUE_L_ECRAN, (jour, repas)))
-    return sum(float(duree) for _, duree in DUREE.findall(plan)), plan
+    lues = PAGES.search(plan)
+    pages = int(lues[1] or 0) + int(lues[2] or 0) if lues else 0
+    return sum(float(duree) for _, duree in DUREE.findall(plan)), pages, plan
 
 
 def main() -> int:

@@ -96,7 +96,8 @@ LIT_LES_PLACES: Final[LiteralString] = """
      order by s.slot
 """
 CHAMPS_DE_CHARGE: Final[LiteralString] = (
-    "id, scope, owner_seat_id, label, code, theme, amount_cents, period, due_month, nature, version"
+    "id, scope, owner_seat_id, label, code, theme, amount_cents,"
+    " public.budget_mensualise(amount_cents, period) as monthly_cents, period, due_month, nature, version"
 )
 LIT_UNE_PLACE: Final[LiteralString] = """
     select coalesce(u.display_name, s.display_name) as display_name
