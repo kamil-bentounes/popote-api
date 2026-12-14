@@ -634,7 +634,7 @@ ne s'y pose avant la validation d'un bloc `charges`.
   le bouton du Budget, sans modèle. L'état du fil (`charges`) ne garde que ce que le brouillon ne sait pas :
   le thème demandé, les thèmes où il n'y a rien, les lignes dites mais pas encore validées, le bloc qui les
   porte et si les oublis ont été rappelés. Un conteneur mort ne perd que ces lignes en attente.
-- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v1.md`) : les charges que la phrase
+- **`ranger`** (tâche `declarer_charges`, `prompts/declarer_charges/ranger.v2.md`) : les charges que la phrase
   dit, en vrac ou à cheval sur deux thèmes, et les thèmes où il n'y a rien. La phrase part masquée et
   délimitée, avec ce que Popote vient de demander ; un libellé qui ressemble à un ordre reste un nom.
 - **Les lignes** : un montant que la phrase ne porte pas (retenue des chiffres) est écarté et redemandé ; une
@@ -1365,7 +1365,7 @@ sous un seul plafond.
   catalogue des appareils de la référence, puis ce que le serveur garde de la lecture (`understand` : un
   appareil hors du catalogue ou un temps hors des bornes est perdu). Mesures : `types_de_plat`, `aliments`
   (comparés comme le serveur les cherche, sans accents ni pluriel), `appareil` et `duree`. `ranger` (tâche
-  `repas_dit`, `prompts/ranger/lire.v1.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
+  `repas_dit`, `prompts/ranger/lire.v2.md`) : la phrase de rangement et le brouillon du lecteur, avant que le
   récapitulatif ne le confronte au stock ; une ligne attendue est retrouvée parmi celles du même genre (plat,
   produit, changement) par un fragment de son nom. Mesures : `sans_ligne_inventee` toujours ; puis, si le cas
   attend des lignes, `lignes`, `lieux` et `quantites` (les parts, la quantité et l'unité, ou ce qu'il reste) ;
