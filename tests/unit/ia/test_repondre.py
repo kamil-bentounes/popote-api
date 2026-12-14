@@ -36,12 +36,14 @@ from popote_api.ia.graphes.etat import (
     Answer,
     BlockRef,
     Difficulty,
+    HouseholdContext,
     NeededData,
     ThreadMessage,
     ThreadState,
     TurnContext,
 )
-from popote_api.ia.graphes.repondre import CORRECTION, PROMPT_PATH, build_answer_branch
+from popote_api.ia.graphes.repondre import CORRECTION, PROMPT_PATH, TASKS, build_answer_branch
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.outils.outil import Arguments, Implementation, Limits, Outcome, ToolContext
 from popote_api.ia.outils.registre import Registry, load_registry
@@ -142,6 +144,7 @@ class Turn:
     earlier: list[ThreadMessage] = field(default_factory=list)
     summary: str | None = None
     household_context: str = delimit(Provenance.MINE, "contexte-du-tour")
+    carries_health_data: bool = False
     clock: Callable[[], float] | None = None
     time_limit: float = 60
     # La boucle d'outils, que la plupart des tests exercent ; `directe` est essayé par ses propres tests.
@@ -154,6 +157,14 @@ class Turn:
     # Les outils simulés qui remplacent ceux du registre, au-delà des lectures.
     tools: Mapping[str, Implementation[Any]] = field(default_factory=dict)
     blocks: Blocks = field(default_factory=Blocks)
+    # Ce que les compteurs disent du mode réduit ; `None` : le tour ne doit pas les lire.
+    reduced: Reduced | None = None
+    reduced_reads: list[tuple[UUID, str, str]] = field(default_factory=list)
+
+    async def read_reduced(self, person: UUID, task: str, link: str) -> Reduced:
+        self.reduced_reads.append((person, task, link))
+        assert self.reduced is not None, "le mode réduit lu hors du mode réduit"
+        return self.reduced
 
     @property
     def registry(self) -> Registry:
@@ -175,6 +186,7 @@ class Turn:
             registry=self.registry,
             base=cast(Base, self.base),
             blocks=self.blocks,
+            read_reduced=self.read_reduced,
             time_limit=self.time_limit,
             **({"clock": self.clock} if self.clock is not None else {}),
         )
@@ -184,7 +196,7 @@ class Turn:
             messages=self.history,
             earlier=self.earlier,
             summary=self.summary,
-            household_context=self.household_context,
+            household_context=HouseholdContext(self.household_context, self.carries_health_data),
             difficulty=self.difficulty,
             data_needed=self.data_needed,
         )
@@ -357,7 +369,7 @@ async def test_un_appel_qui_ne_tiendrait_plus_dans_le_temps_du_tour_n_est_pas_la
     [
         (
             Unavailable("repondre_directe", UnavailableReason.LIMIT, None),
-            "J'ai atteint ma limite pour le moment. Réessaie un peu plus tard.",
+            "Je me repose pour le moment.",
         ),
         (Declined("repondre_directe"), "Je ne peux pas répondre à cette demande."),
         (
@@ -379,11 +391,52 @@ async def test_un_modele_indisponible_ou_qui_refuse_a_sa_phrase(
     assert answer["action"] is None
 
 
-@pytest.mark.parametrize("mode", [Mode.NORMAL, Mode.REDUCED])
-async def test_la_reponse_dit_le_mode_du_modele_qui_l_a_servie(mode: Mode) -> None:
-    answer = await Turn(Router([calls("lire_ma_journee"), reply("Voilà.")], mode=mode)).play("ma journée ?")
+REDUCED = Reduced(
+    served_by="Un service (petit-modele)",
+    reason="day",
+    remaining_today=12,
+    remaining_until=datetime(2026, 11, 21, 8, tzinfo=UTC),
+    back_at=datetime(2026, 11, 21, 5, tzinfo=UTC),
+)
 
-    assert (answer["mode"], answer["back_at"]) == (mode, None)
+
+async def test_un_maillon_equivalent_sert_sans_rien_annoncer_ni_lire_les_compteurs() -> None:
+    turn = Turn(Router([calls("lire_ma_journee"), reply("Voilà.")]))
+
+    answer = await turn.play("ma journée ?")
+
+    assert turn.reduced_reads == []
+    assert text_of(answer) == "Voilà."
+    assert (answer["mode"], answer["back_at"]) == (Mode.NORMAL, None)
+    assert (answer["served_by"], answer["reduced_reason"], answer["remaining_today"]) == (None, None, None)
+
+
+async def test_le_mode_reduit_dit_le_nom_le_reste_et_l_heure_lus_des_compteurs_du_maillon_servi() -> None:
+    turn = Turn(Router([calls("lire_ma_journee"), reply("Voilà.")], mode=Mode.REDUCED), reduced=REDUCED)
+
+    answer = await turn.play("ma journée ?")
+
+    assert turn.reduced_reads == [(PERSON, TASKS["outils"], LINK)]
+    assert text_of(answer) == (
+        "Je suis en mode réduit. Je réponds avec un autre modèle (Un service (petit-modele)) ; il me reste "
+        "12 réponses d'ici demain à 9 h. Retour à la normale demain à 6 h. Voilà."
+    )
+    assert answer["mode"] == Mode.REDUCED
+    assert (answer["served_by"], answer["reduced_reason"], answer["remaining_today"], answer["back_at"]) == (
+        "Un service (petit-modele)",
+        "day",
+        12,
+        "2026-11-21T05:00:00+00:00",
+    )
+
+
+async def test_le_mode_reduit_se_lit_pour_le_maillon_de_l_escalade() -> None:
+    router = Router([calls("lire_ma_journee"), reply("Tu as mangé.")], mode=Mode.REDUCED)
+    turn = Turn(router, difficulty="directe", reduced=REDUCED)
+
+    await turn.play("ma journée ?")
+
+    assert turn.reduced_reads == [(PERSON, TASKS["outils"], LINK)]
 
 
 async def test_une_limite_qui_tombe_en_route_met_la_reponse_au_repos_jusqu_a_son_retour() -> None:
@@ -395,6 +448,7 @@ async def test_une_limite_qui_tombe_en_route_met_la_reponse_au_repos_jusqu_a_son
     answer = await Turn(router).play("ma journée ?")
 
     assert (answer["mode"], answer["back_at"]) == (Mode.REST, back_at.isoformat())
+    assert text_of(answer) == "Je me repose. De retour demain à 6 h."
 
 
 async def test_une_panne_sans_limite_laisse_le_mode_du_dernier_modele_servi() -> None:
@@ -403,9 +457,9 @@ async def test_une_panne_sans_limite_laisse_le_mode_du_dernier_modele_servi() ->
         mode=Mode.REDUCED,
     )
 
-    answer = await Turn(router).play("ma journée ?")
+    answer = await Turn(router, reduced=REDUCED).play("ma journée ?")
 
-    assert (answer["mode"], answer["back_at"]) == (Mode.REDUCED, None)
+    assert (answer["mode"], answer["served_by"]) == (Mode.REDUCED, REDUCED.served_by)
 
 
 async def test_ce_qui_est_deja_dit_reste_quand_la_limite_tombe_en_route() -> None:
@@ -418,10 +472,7 @@ async def test_ce_qui_est_deja_dit_reste_quand_la_limite_tombe_en_route() -> Non
 
     answer = await Turn(router).play("ma journée ?")
 
-    assert (
-        text_of(answer)
-        == "Je regarde ta journée. J'ai atteint ma limite pour le moment. Réessaie un peu plus tard."
-    )
+    assert text_of(answer) == "Je regarde ta journée. Je me repose pour le moment."
 
 
 async def test_un_maillon_garde_qui_lache_fait_repartir_le_tour_de_son_debut() -> None:
@@ -482,6 +533,15 @@ async def test_le_modele_lit_le_contexte_du_tour_le_fil_et_la_date_apres_le_pref
     assert (request.graph, request.node, request.task) == ("repondre", "appeler_modele", "repondre_outils")
     assert request.reason is None
     assert (request.person_id, request.household_id) == (PERSON, HOUSEHOLD)
+
+
+@pytest.mark.parametrize("health", [False, True])
+async def test_une_allergie_du_contexte_passe_chaque_appel_du_tour_en_sante(health: bool) -> None:
+    router = Router([calls("lire_le_frigo", text="Je regarde."), reply("Voilà ton frigo.")])
+
+    await Turn(router, carries_health_data=health).play("il reste quoi ?")
+
+    assert [request.carries_health_data for request in router.requests] == [health, health]
 
 
 async def test_le_resume_du_fil_puis_les_messages_a_replier_viennent_avant_la_fenetre() -> None:

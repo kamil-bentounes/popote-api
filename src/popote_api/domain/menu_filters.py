@@ -9,7 +9,7 @@ et « Chocolat au lait », pas « Laitue ». Mieux vaut écarter un plat de trop
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Final, Protocol
+from typing import Final
 from uuid import UUID
 
 from popote_api.domain.dish_type import DishType, words
@@ -29,19 +29,13 @@ class FilterReading:
     max_minutes: int | None
 
 
-class MenuFilterReader(Protocol):
-    async def read(self, phrase: str, appliances: frozenset[str]) -> FilterReading:
-        """`appliances` : les codes du catalogue, les seuls que le modèle peut rendre."""
-        ...
-
-
 def understand(
     reading: FilterReading, foods: Mapping[UUID, str], appliances: frozenset[str]
 ) -> MenuFilters | None:
     """Les filtres que la phrase dit vraiment, lus parmi les aliments `foods` et le catalogue `appliances` ;
     rien si elle n'en dit aucun."""
-    keys = {food_id: _key(name) for food_id, name in foods.items()}
-    named = (_key(name) for name in reading.foods)
+    keys = {food_id: food_key(name) for food_id, name in foods.items()}
+    named = (food_key(name) for name in reading.foods)
     understood = MenuFilters(
         excluded_dish_types=frozenset(DishType(value) for value in reading.dish_types if value in DishType),
         excluded_foods=frozenset(
@@ -66,7 +60,7 @@ def combine(current: MenuFilters, said: MenuFilters) -> MenuFilters:
     )
 
 
-def _key(name: str) -> tuple[str, ...]:
+def food_key(name: str) -> tuple[str, ...]:
     """Les mots du nom sans accents ni pluriel : « Pommes de terre » et « pomme de terre » se valent."""
     return tuple(re.sub(r"(?<=.)[sx]$", "", word) for word in words(name).split())
 

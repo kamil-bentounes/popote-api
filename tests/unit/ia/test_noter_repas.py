@@ -18,9 +18,9 @@ from langgraph.runtime import Runtime
 from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
-from popote_api.ia.blocs import MEAL_QUESTION, MealRecap, Quantity, StaleTurnError
+from popote_api.ia.blocs import MEAL_QUESTION, MealRecap, RecapQuantity, StaleTurnError
 from popote_api.ia.charge import GuardedClient
-from popote_api.ia.graphes.etat import BlockRef, MealTarget, TurnContext
+from popote_api.ia.graphes.etat import BlockRef, HouseholdContext, MealTarget, TurnContext
 from popote_api.ia.graphes.noter_repas import (
     AT_LIMIT,
     FOR_OTHER,
@@ -32,6 +32,7 @@ from popote_api.ia.graphes.noter_repas import (
     meal_target,
 )
 from popote_api.ia.graphes.parent import Branch, build_thread_graph
+from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
 from popote_api.ia.rapprochement import (
     QUANTITY_QUESTION,
@@ -154,8 +155,8 @@ class Blocks:
         return BlockRef(id=str(uuid4()), version=1)
 
 
-async def no_context(person: UUID) -> str:
-    return '<donnee origine="moi">contexte</donnee>'
+async def no_context(person: UUID) -> HouseholdContext:
+    return HouseholdContext('<donnee origine="moi">contexte</donnee>', carries_health_data=False)
 
 
 async def no_effect(turn: TurnContext, block: UUID) -> None:
@@ -167,10 +168,17 @@ class Meal:
     router: Router = field(default_factory=Router)
     finder: Finder = field(default_factory=Finder)
     blocks: Blocks = field(default_factory=Blocks)
+    reduced: Reduced | None = None
+    reduced_reads: list[tuple[UUID, str, str]] = field(default_factory=list)
+
+    async def read_reduced(self, person: UUID, task: str, link: str) -> Reduced:
+        self.reduced_reads.append((person, task, link))
+        assert self.reduced is not None, "le mode réduit lu hors du mode réduit"
+        return self.reduced
 
     @property
     def branch(self) -> Branch:
-        return meal_branch(build_meal_graph(self.router, self.finder, self.blocks))
+        return meal_branch(build_meal_graph(self.router, self.finder, self.blocks), self.read_reduced)
 
     def context(self, target: MealTarget | None) -> TurnContext:
         return TurnContext(
@@ -448,7 +456,7 @@ async def test_le_debut_du_nom_du_plat_prevu_prend_ses_valeurs_avant_un_aliment_
 
     (line,) = meal.recap.lines
     assert (line.mark, line.source, line.kcal, line.protein_g) == ("compris", "plat_prevu", 613, 31.3)
-    assert line.quantity == Quantity(value=1, unit="portion")
+    assert line.quantity == RecapQuantity(value=1, unit="portion")
     assert (line.food_id, line.already_noted) == (None, False)
     assert meal.recap.target == WITH_DISH
 
@@ -494,7 +502,7 @@ def test_le_plat_prevu_se_reconnait_par_le_debut_de_son_nom(label: str, expected
 
 
 def said_line(
-    label: str, quantity: Quantity | None, kcal: int | None = None, protein_g: str | None = None
+    label: str, quantity: RecapQuantity | None, kcal: int | None = None, protein_g: str | None = None
 ) -> SaidLine:
     return SaidLine(
         label=label, quantity=quantity, kcal=kcal, protein_g=None if protein_g is None else Decimal(protein_g)
@@ -507,15 +515,18 @@ YOGURT = HouseholdFood(FOOD, Decimal("60"), Decimal("4"), Decimal("125"))
 @pytest.mark.parametrize(
     ("quantity", "expected"),
     [
-        (Quantity(value=2, unit="piece"), ("compris", Quantity(value=250, unit="g"), 150, 10.0)),
-        (Quantity(value=100, unit="g"), ("compris", Quantity(value=100, unit="g"), 60, 4.0)),
-        (Quantity(value=50, unit="piece"), ("a_preciser", Quantity(value=50, unit="piece"), None, None)),
+        (RecapQuantity(value=2, unit="piece"), ("compris", RecapQuantity(value=250, unit="g"), 150, 10.0)),
+        (RecapQuantity(value=100, unit="g"), ("compris", RecapQuantity(value=100, unit="g"), 60, 4.0)),
+        (
+            RecapQuantity(value=50, unit="piece"),
+            ("a_preciser", RecapQuantity(value=50, unit="piece"), None, None),
+        ),
         (None, ("a_preciser", None, None, None)),
     ],
     ids=["pieces", "grammes", "au-dela-de-5-kg", "sans-quantite"],
 )
 def test_un_aliment_du_foyer_s_ecrit_au_gramme_ou_demande_sa_quantite(
-    quantity: Quantity | None, expected: tuple[Any, ...]
+    quantity: RecapQuantity | None, expected: tuple[Any, ...]
 ) -> None:
     line = reconcile(said_line("yaourt", quantity), Found(household=YOGURT), None)
 
@@ -524,8 +535,12 @@ def test_un_aliment_du_foyer_s_ecrit_au_gramme_ou_demande_sa_quantite(
 
 
 def test_les_valeurs_dites_font_foi_et_un_aliment_connu_complete_le_reste() -> None:
-    both = reconcile(said_line("pain", Quantity(value=60, unit="g"), 200, "7"), Found(reference=BREAD), None)
-    kcal_only = reconcile(said_line("pain", Quantity(value=60, unit="g"), 200), Found(reference=BREAD), None)
+    both = reconcile(
+        said_line("pain", RecapQuantity(value=60, unit="g"), 200, "7"), Found(reference=BREAD), None
+    )
+    kcal_only = reconcile(
+        said_line("pain", RecapQuantity(value=60, unit="g"), 200), Found(reference=BREAD), None
+    )
 
     assert (both.mark, both.source, both.kcal, both.protein_g) == ("compris", "dit", 200, 7.0)
     assert (kcal_only.mark, kcal_only.source, kcal_only.kcal, kcal_only.protein_g) == (
@@ -537,7 +552,7 @@ def test_les_valeurs_dites_font_foi_et_un_aliment_connu_complete_le_reste() -> N
 
 
 def test_une_reference_sans_grammes_ne_se_calcule_pas_et_part_a_l_estimation() -> None:
-    line = reconcile(said_line("pomme", Quantity(value=2, unit="piece")), Found(reference=APPLE), None)
+    line = reconcile(said_line("pomme", RecapQuantity(value=2, unit="piece")), Found(reference=APPLE), None)
 
     assert (line.mark, line.source, line.kcal) == ("estime", "modele", None)
 
@@ -590,15 +605,76 @@ async def test_comprendre_hors_service_repond_sans_bloc() -> None:
     assert meal.blocks.created == []
 
 
-async def test_le_mode_reduit_du_modele_passe_a_la_reponse() -> None:
+REDUCED = Reduced(
+    served_by="Un service (petit-modele)",
+    reason="day",
+    remaining_today=12,
+    remaining_until=datetime(2026, 11, 21, 8, tzinfo=UTC),
+    back_at=datetime(2026, 11, 21, 5, tzinfo=UTC),
+)
+REDUCED_NOTICE = (
+    "Je suis en mode réduit. Je réponds avec un autre modèle (Un service (petit-modele)) ; il me reste "
+    "12 réponses d'ici demain à 9 h. Retour à la normale demain à 6 h. "
+)
+
+
+async def test_un_modele_du_niveau_de_la_tache_ne_s_annonce_pas_ni_ne_lit_les_compteurs() -> None:
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("pomme", (150, "g")))]}), Finder({"pomme": Found(reference=APPLE)})
+    )
+
+    answer = (await meal.say())["answer"]
+
+    assert meal.reduced_reads == []
+    assert (answer["mode"], answer["back_at"]) == ("normal", None)
+    assert (answer["served_by"], answer["reduced_reason"], answer["remaining_today"]) == (None, None, None)
+
+
+async def test_le_mode_reduit_dit_le_nom_le_reste_et_l_heure_avant_le_recapitulatif() -> None:
     meal = Meal(
         Router({"repas_dit": [phrase(said("pomme", (150, "g")))]}, mode=Mode.REDUCED),
         Finder({"pomme": Found(reference=APPLE)}),
+        reduced=REDUCED,
     )
 
     update = await meal.say()
 
-    assert update["answer"]["mode"] == "reduced"
+    answer = update["answer"]
+    assert meal.reduced_reads == [(PERSON, "repas_dit", QWEN)]
+    assert text(update) == REDUCED_NOTICE + "Voici ton déjeuner : vérifie, puis valide."
+    assert answer["mode"] == "reduced"
+    assert (answer["served_by"], answer["reduced_reason"], answer["remaining_today"], answer["back_at"]) == (
+        "Un service (petit-modele)",
+        "day",
+        12,
+        "2026-11-21T05:00:00+00:00",
+    )
+    assert len(meal.blocks.created) == 1
+
+
+async def test_en_mode_reduit_les_compteurs_lus_sont_ceux_du_dernier_appel() -> None:
+    meal = Meal(
+        Router(
+            {"repas_dit": [phrase(said("tarte", (150, "g")))], "estimer": [estimates((1, 300, 4.0))]},
+            mode=Mode.REDUCED,
+        ),
+        reduced=REDUCED,
+    )
+
+    await meal.say()
+
+    assert meal.reduced_reads == [(PERSON, "estimer", QWEN)]
+
+
+async def test_une_reponse_sans_bloc_en_mode_reduit_le_dit_aussi() -> None:
+    meal = Meal(
+        Router({"repas_dit": [phrase(said("pomme"), for_other=True)]}, mode=Mode.REDUCED), reduced=REDUCED
+    )
+
+    update = await meal.say()
+
+    assert text(update) == REDUCED_NOTICE + FOR_OTHER
+    assert update["answer"]["served_by"] == "Un service (petit-modele)"
 
 
 async def test_un_tour_dont_le_jeton_a_change_est_une_panne_que_le_journal_dit_sans_la_phrase(

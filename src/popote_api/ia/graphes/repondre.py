@@ -1,6 +1,6 @@
 """Le graphe `repondre` : répondre sur les données du foyer (plan 0.5 IA, I8 et I18).
 
-`appeler_modele` envoie le préfixe fixe (`systeme.v3.md` et les outils), puis le contexte du foyer, le résumé
+`appeler_modele` envoie le préfixe fixe (`systeme.v4.md` et les outils), puis le contexte du foyer, le résumé
 du fil, le fil, les lectures d'avance (`precharge.py`), la demande et la date en dernier : ce qui varie suit
 ce qui ne varie pas, pour le cache des fournisseurs. Le modèle ne voit que les lectures et les propositions
 du registre : aucun outil d'écriture, la défense contre un ordre glissé dans une donnée ne repose pas sur sa
@@ -28,9 +28,9 @@ import logging
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import Final, Literal, Protocol, TypedDict
+from typing import Any, Final, Literal, Protocol, TypedDict
 from uuid import UUID
 
 from langgraph.graph import END, START, StateGraph
@@ -51,6 +51,7 @@ from popote_api.ia.graphes.etat import (
 )
 from popote_api.ia.graphes.naviguer import WEEKDAYS, Go
 from popote_api.ia.graphes.parent import BRANCH_TIMEOUT, Branch
+from popote_api.ia.mode_reduit import ReducedReader, announcement, rest_notice
 from popote_api.ia.outils.outil import Destination, ToolContext
 from popote_api.ia.outils.registre import Graph, Registry
 from popote_api.ia.outils.sante import load_health_lexicon
@@ -88,7 +89,7 @@ CORRECTION: Final = (
     "Un nombre de ta réponse ne vient ni de tes données ni de `calculer` : il a été retiré. Réécris toute ta "
     "réponse, sans appeler d'outil, avec seulement des nombres lus dans tes données ; sinon, sans nombre."
 )
-PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v3.md"
+PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "repondre" / "systeme.v4.md"
 # Le prompt ne connaît pas ce bloc : le serveur dit ce qu'il est.
 SUMMARY_LABEL: Final = "Le résumé des messages plus anciens du fil, écrit par un modèle : "
 
@@ -99,9 +100,9 @@ HEALTH_REPLY: Final = "Je ne retiens rien de médical. Si c'est un simple goût,
 
 AnswerIssue = Literal["ok", "quota", "limite_du_tour", "refus_modele", "panne"]
 
+# Au repos (`quota`), la fin dit l'heure de retour : `mode_reduit.rest_notice`.
 _CLOSINGS: Final[Mapping[AnswerIssue, str]] = {
     "ok": "",
-    "quota": "J'ai atteint ma limite pour le moment. Réessaie un peu plus tard.",
     "limite_du_tour": "Je n'ai pas fini de chercher : demande-moi de continuer.",
     "refus_modele": "Je ne peux pas répondre à cette demande.",
     "panne": "Je ne peux pas répondre pour le moment. Réessaie dans un instant.",
@@ -116,17 +117,21 @@ class FactWriter(Protocol):
     async def create_fact(self, turn: TurnContext, fact: FactContent) -> BlockRef: ...
 
 
+# Ce que les compteurs disent du maillon servi en mode réduit : la personne, la tâche, le maillon.
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AnswerContext:
     """Ce que le tour sait, hors de l'état. `opening` : ce que le modèle lit avant les échanges du tour ;
     `pseudonyms` et `tools` : les marqueurs de prénoms et ce que les outils savent du tour (ses références),
-    les mêmes à chaque appel ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus
-    d'appel."""
+    les mêmes à chaque appel ; `carries_health_data` : `opening` porte une allergie, chaque appel passe en
+    D5 ; `deadline` : l'heure, sur `clock`, après laquelle le tour ne lance plus d'appel."""
 
     household: UUID
     turn: UUID
     member_names: tuple[str, ...]
     opening: tuple[Message, ...]
+    carries_health_data: bool
     pseudonyms: Pseudonyms
     tools: ToolContext
     deadline: float
@@ -148,8 +153,11 @@ class AnswerState(TypedDict, total=False):
     correcting: bool
     destination: Destination | None
     fact: ProposedFact | None
-    # Le mode du dernier appel au modèle ; `back_at` : le retour d'un maillon quand la chaîne est au repos.
+    # Le mode du dernier appel au modèle, sa tâche et son maillon ; `back_at` : le retour d'un maillon quand
+    # la chaîne est au repos.
     mode: AnswerMode
+    served_task: str
+    served_link: str
     back_at: str | None
     issue: AnswerIssue | None
 
@@ -169,7 +177,7 @@ def _alternate(messages: list[Message]) -> tuple[Message, ...]:
     return tuple(merged)
 
 
-def _opening(
+def turn_opening(
     state: ThreadState, today: date, pseudonyms: Pseudonyms, read_ahead: Sequence[Text]
 ) -> tuple[Message, ...]:
     """Le contexte du foyer, le fil, les lectures d'avance, puis la demande et la date : ce qui change le plus
@@ -178,7 +186,7 @@ def _opening(
     def mine(text: str) -> Text:
         return Text(delimit(Provenance.MINE, pseudonyms.mask(text)))
 
-    opening = [Text(pseudonyms.mask(state["household_context"]))]
+    opening = [Text(pseudonyms.mask(state["household_context"].content))]
     if summary := state.get("summary"):
         opening.append(Text(f"{SUMMARY_LABEL}{delimit(Provenance.SUMMARY, pseudonyms.mask(summary))}"))
     messages = [Message(Role.USER, tuple(opening))]
@@ -194,7 +202,7 @@ def _opening(
     return _alternate(messages)
 
 
-def _sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
+def number_sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator[str]:
     """Ce dont un nombre de la réponse peut venir : ce que le modèle a lu (contexte, fil, lectures d'avance,
     demande, date) et les résultats de ses outils, `calculer` compris ; jamais ce qu'il écrit dans ce tour."""
     for message in opening:
@@ -203,16 +211,49 @@ def _sources(opening: tuple[Message, ...], exchanges: list[Message]) -> Iterator
         yield from (block.content for block in message.blocks if isinstance(block, ToolResult))
 
 
-def _segments(said: str, issue: AnswerIssue, destination: Destination | None) -> list[Segment]:
-    if not said and destination is not None and issue == "ok":
+def _segments(said: str, closing: str, destination: Destination | None) -> list[Segment]:
+    if not said and not closing and destination is not None:
         return [
             Segment(t="txt", v="Je te propose d'ouvrir "),
             Segment(t="gras", v=destination.title),
             Segment(t="txt", v="."),
         ]
     parser = SegmentParser()
-    text = " ".join(part for part in (said, _CLOSINGS[issue]) if part)
+    text = " ".join(part for part in (said, closing) if part)
     return merge([*parser.feed(text), *parser.close()])
+
+
+async def _answer(
+    segments: list[Segment],
+    action: Go | None,
+    result: Mapping[str, Any],
+    turn: TurnContext,
+    read_reduced: ReducedReader,
+) -> Answer:
+    """Servie en mode réduit, la réponse le dit d'abord : le modèle qui a répondu, ce qu'il lui reste, l'heure
+    du retour à la normale."""
+    mode = result.get("mode", "normal")
+    if mode != "reduced":
+        return Answer(
+            segments=segments,
+            action=action,
+            mode=mode,
+            back_at=result.get("back_at"),
+            served_by=None,
+            reduced_reason=None,
+            remaining_today=None,
+        )
+    reduced = await read_reduced(turn.person, result["served_task"], result["served_link"])
+    notice = announcement(reduced, turn.started_at) + (" " if segments else "")
+    return Answer(
+        segments=merge([Segment(t="txt", v=notice), *segments]),
+        action=action,
+        mode=mode,
+        back_at=None if reduced.back_at is None else reduced.back_at.isoformat(),
+        served_by=reduced.served_by,
+        reduced_reason=reduced.reason,
+        remaining_today=reduced.remaining_today,
+    )
 
 
 def _guarded_texts(state: ThreadState, fact: ProposedFact) -> Iterator[str]:
@@ -244,13 +285,17 @@ def build_answer_branch(
     registry: Registry,
     base: Base,
     blocks: FactWriter,
+    read_reduced: ReducedReader,
     clock: Callable[[], float] = time.monotonic,
     time_limit: float = BRANCH_TIMEOUT,
+    prompt: Path = PROMPT_PATH,
 ) -> Branch:
     """La branche `repondre` du fil. `time_limit` : le temps du tour, depuis l'entrée dans la branche ; un
     appel au modèle ne part que si son échéance (`DEADLINE_SECONDS`) y tient, pour que le fil, qui coupe la
-    branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel."""
-    system = PROMPT_PATH.read_text(encoding="utf-8")
+    branche à `BRANCH_TIMEOUT`, ne la coupe jamais au milieu d'un appel. Servie en mode réduit, la réponse
+    le dit d'abord, avec ce que `read_reduced` lit des compteurs. `prompt` : la consigne, qu'une évaluation
+    compare à une autre."""
+    system = prompt.read_text(encoding="utf-8")
     lexicon = load_health_lexicon()
     tools = registry.tools_for(GRAPH)
     tool_names = frozenset(tool.name for tool in tools)
@@ -258,7 +303,7 @@ def build_answer_branch(
     def served(state: AnswerState, turn: AnswerContext, result: Result, link: str) -> AnswerState:
         message = result.as_message()
         requested = [block for block in message.blocks if isinstance(block, ToolCall)]
-        guard = NumberGuard(allowed_numbers(_sources(turn.opening, state["exchanges"])))
+        guard = NumberGuard(allowed_numbers(number_sources(turn.opening, state["exchanges"])))
         text = guard.feed(result.text.strip()) + guard.close()
         if guard.withdrawn:
             logger.info(
@@ -319,6 +364,7 @@ def build_answer_branch(
                 messages=(*turn.opening, *state["exchanges"]),
                 tools=tools,
                 member_names=turn.member_names,
+                carries_health_data=turn.carries_health_data,
                 keep_link=state.get("link"),
                 reason=state.get("reason"),
             )
@@ -326,7 +372,12 @@ def build_answer_branch(
         model_calls += 1
         match outcome:
             case Served(value=result, link=link, mode=mode):
-                return served(state, turn, result, link) | {"model_calls": model_calls, "mode": mode.value}
+                return served(state, turn, result, link) | {
+                    "model_calls": model_calls,
+                    "mode": mode.value,
+                    "served_task": state["task"],
+                    "served_link": link,
+                }
             case Unavailable(reason=UnavailableReason.LIMIT, back_at=back_at):
                 rest: AnswerState = {
                     "model_calls": model_calls,
@@ -430,7 +481,8 @@ def build_answer_branch(
                 household=turn.household,
                 turn=turn.turn,
                 member_names=turn.member_names,
-                opening=_opening(state, turn.today, pseudonyms, read_ahead),
+                opening=turn_opening(state, turn.today, pseudonyms, read_ahead),
+                carries_health_data=state["household_context"].carries_health_data,
                 pseudonyms=pseudonyms,
                 tools=tool_context,
                 deadline=deadline,
@@ -440,7 +492,6 @@ def build_answer_branch(
         )
         issue = result["issue"]
         assert issue is not None  # noqa: S101  # chaque fin du graphe pose son issue
-        mode, back_at = result.get("mode", "normal"), result.get("back_at")
         said = pseudonyms.unmask(result.get("said", ""))
         fact = result.get("fact")
         if fact is not None and issue == "ok":
@@ -449,10 +500,10 @@ def build_answer_branch(
             if content.categorie in AVOIDANCE:
                 if lexicon.mentioned_in(_guarded_texts(state, fact)):
                     segments = [Segment(t="txt", v=HEALTH_REPLY)]
-                    return {"answer": Answer(segments=segments, action=None, mode=mode, back_at=back_at)}
+                    return {"answer": await _answer(segments, None, result, turn, read_reduced)}
                 content = content.model_copy(update={"garde_sante": False})
             block = await blocks.create_fact(turn, content)
-            answer = Answer(segments=_fact_segments(said, fact), action=None, mode=mode, back_at=back_at)
+            answer = await _answer(_fact_segments(said, fact), None, result, turn, read_reduced)
             return {"answer": answer, "pending_block": block}
         destination = result.get("destination")
         action = (
@@ -462,10 +513,15 @@ def build_answer_branch(
                 type="go", screen=destination.screen, title=destination.title, params=dict(destination.params)
             )
         )
-        return {
-            "answer": Answer(
-                segments=_segments(said, issue, destination), action=action, mode=mode, back_at=back_at
+        if issue == "quota":
+            back_at = result.get("back_at")
+            closing = rest_notice(
+                None if back_at is None else datetime.fromisoformat(back_at), turn.started_at
             )
+        else:
+            closing = _CLOSINGS[issue]
+        return {
+            "answer": await _answer(_segments(said, closing, destination), action, result, turn, read_reduced)
         }
 
     return answer

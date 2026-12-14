@@ -38,9 +38,7 @@ LIGNE = (
 
 @pytest.fixture(autouse=True)
 def compteurs_propres(fabrique: Fabrique) -> Iterator[None]:
-    supprime = (
-        "delete from public.login_throttle where scope in ('mail_global', 'invitation_ip', 'invitation_link')"
-    )
+    supprime = "delete from public.login_throttle where scope = 'mail_global'"
     fabrique.admin.execute(supprime)
     yield
     fabrique.admin.execute(supprime)
@@ -54,6 +52,8 @@ def app(base: Base, monkeypatch: pytest.MonkeyPatch) -> FastAPI:
         identity_pepper=POIVRE,
         public_base_url="http://localhost:5173",
         mail_provider="local",
+        # Le client de test a l'adresse de tous les autres : son créneau d'inspection est commun à la base.
+        invitation_essais_par_ip=10000,
     )
 
 

@@ -39,7 +39,9 @@ from PIL import Image
 from popote_api.api import v1
 from popote_api.formats import PARIS, aujourdhui_a_paris
 from popote_api.infra.db import Base
+from popote_api.infra.photos import PreparedPhoto
 from popote_api.main import ROUTES_PUBLIQUES, create_app
+from popote_api.schemas.recapitulatif import PhotoDraft, PhotoKind, RecapDraft
 from popote_api.security.session import DEFI_D_AUTHENTIFICATION
 
 PRIVEE_VAPID, PUBLIQUE_VAPID = paire_vapid()
@@ -95,17 +97,21 @@ class Monde:
     version_du_dejeuner: int
     geste: UUID  # un geste de la fiche, fait par `moi` à l'instant, sans part : annulable
     recette: UUID  # une recette privée du foyer de `moi`
+    brouillon: UUID  # un brouillon de recette lu de `moi`, vide (version 1)
     cuisine: UUID  # une session de cuisine du foyer de `moi`, au menu (version 1)
     au_menu: UUID  # une autre recette de son foyer, retenue pour 4 parts dans `cuisine`
     calcul: UUID  # un calcul de plan échoué de la session `cuisine`
     aliment_du_foyer: UUID  # un aliment du foyer de `moi`
     saisie: UUID  # un ajout de `moi` au déjeuner d'aujourd'hui, à annuler (version 1)
+    ligne_de_repas: UUID  # la ligne de 100 g d'un ajout de `moi` au dîner d'avant-hier (version 1)
     a_jeter: UUID  # une part décongelée du foyer de `moi`, due aujourd'hui
     plat_a_jeter: UUID  # le plat de cette part, au frigo lui aussi
     jete: UUID  # un « Jeté » du foyer de `moi`, encore annulable, qui a jeté une part
     habitude: UUID  # une habitude de `moi` : 2 pots de l'aliment
     prise: UUID  # un avis non lu à `moi` : on a mangé sa part du chili
     aliment: UUID  # un aliment du référentiel, partagé par tous les foyers
+    produit: UUID  # un produit du placard du foyer de `moi` (version 1)
+    fin: UUID  # un « Fini » de `moi`, encore annulable, d'un café du placard
     ligne: str  # une ligne ajoutée à la main sur la liste de courses de son foyer (version 1)
     signalement: UUID  # un signalement de bug de `moi`, reçu, sans mot, avec l'image `IMAGE`
 
@@ -575,6 +581,16 @@ def _part_corrigee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.json()["dish"]["portions"][0]["for_person_id"] is None
 
 
+def _ma_part_mangee_hier_soir(monde: Monde) -> dict[str, Any]:
+    return _ma_part(monde) | {"day": _hier().isoformat(), "meal": "dinner"}
+
+
+def _part_mangee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert (reponse.json()["entry"]["kind"], reponse.json()["entry"]["day"]) == ("meal", _hier().isoformat())
+    assert reponse.json()["dish"] is None  # sa seule part mangée, le plat n'a plus rien à montrer
+
+
 def _part_retiree_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["dish"] is None  # sa seule part retirée, le plat n'a plus rien à montrer
@@ -604,6 +620,123 @@ def _part_sans_question_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
 def _part_congelee_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
     assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
     assert reponse.json()["dish"]["portions"][0]["place"] == "freezer"
+
+
+def _mon_produit_fini(monde: Monde) -> dict[str, Any]:
+    return {
+        "id": str(uuid4()),
+        "items": [
+            {
+                "type": "stock_change",
+                "product_id": str(monde.produit),
+                "product_version": 1,
+                "change": "finish",
+            }
+        ],
+    }
+
+
+def _produit_fini_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 201
+    assert [offre["product_id"] for offre in reponse.json()["shopping_offers"]] == [str(monde.produit)]
+
+
+def _produit_d_un_autre_foyer_change(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit d'un autre foyer se lit comme un produit changé : rien de lui, ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (409, "produit_change")
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+class LecteurDuRiz:
+    """Le modèle de « Ranger » : quelle que soit la phrase, il reste un paquet de riz au placard."""
+
+    async def read(
+        self, text: str, *, household_id: UUID, person_id: UUID, recap_id: UUID, member_names: tuple[str, ...]
+    ) -> RecapDraft:
+        after = {"quantity": 1, "unit": "paquet"}
+        return RecapDraft.model_validate(
+            {"items": [{"type": "stock_change", "name": "Riz", "place": "pantry", "after": after}]}
+        )
+
+
+class LecteurDuRizEnPhoto:
+    """Le modèle d'une photo de placard : quelle que soit la photo, il y voit un paquet de riz."""
+
+    async def read(
+        self,
+        photos: tuple[PreparedPhoto, ...],
+        kind: PhotoKind,
+        *,
+        household_id: UUID,
+        person_id: UUID,
+        recap_id: UUID,
+        member_names: tuple[str, ...],
+    ) -> PhotoDraft:
+        riz = {"name": "Riz", "quantity": 1, "unit": "paquet", "place": "pantry", "confidence": "sure"}
+        return PhotoDraft.model_validate({"items": [riz]})
+
+
+def _mon_riz_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is True
+
+
+def _riz_d_un_autre_foyer_pas_deja_la(monde: Monde, reponse: httpx.Response) -> None:
+    # « Déjà là » ne lit que le stock du foyer : le riz de `moi` n'est pas dans celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["already_there"] is False
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _mon_riz_rapproche(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    ligne = reponse.json()["items"][0]
+    assert (ligne["product_id"], ligne["before"]) == (str(monde.produit), {"quantity": 1, "unit": "paquet"})
+
+
+def _riz_d_un_autre_foyer_pas_trouve(monde: Monde, reponse: httpx.Response) -> None:
+    # Le rapprochement ne lit que le foyer : le riz de `moi` n'est pas celui de l'autre foyer.
+    assert reponse.status_code == 200
+    assert reponse.json()["items"][0]["product_id"] is None
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+
+
+def _feuille_du_produit_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["product_id"], reponse.json()["version"]) == (str(monde.produit), 1)
+
+
+def _produit_change_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["product"]["quantity"], reponse.json()["product"]["version"]) == (2, 2)
+
+
+def _mon_produit_dit_fini(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["outcome"]) == (201, "done")
+    assert reponse.json()["shopping_offer"]["product_id"] == str(monde.produit)
+
+
+def _produit_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le produit d'un autre foyer se lit comme un produit inconnu : rien de lui, ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "produit_introuvable")
+    for trace in (monde.produit, monde.moi.foyer_id):
+        assert str(trace) not in reponse.text
+    assert "Riz" not in reponse.text
+
+
+def _fini_annule_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["product"]["label"], reponse.json()["product"]["version"]) == ("Café", 2)
+
+
+def _fini_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Le « Fini » d'un autre foyer se lit comme un « Fini » inconnu : rien du produit, ni de son foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "reglement_introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
+    assert "Café" not in reponse.text
 
 
 def _part_d_un_autre_foyer_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -761,6 +894,25 @@ def _saisie_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _ligne_changee(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.headers["etag"]) == (200, '"v2"')
+    assert (reponse.json()["line"]["line_id"], reponse.json()["line"]["quantity"]["amount"]) == (
+        str(monde.ligne_de_repas),
+        150,
+    )
+
+
+def _ligne_du_jour_retiree(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()["removed"]) == (200, "entry")
+
+
+def _ligne_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    # Une ligne désignée par son identifiant : introuvable, sans dire qu'elle existe ni rien du foyer.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert "today" not in reponse.json()
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _rien_pour_hier_soir(monde: Monde) -> dict[str, Any]:
     hier = datetime.now(PARIS).date() - timedelta(days=1)
     return {
@@ -775,6 +927,18 @@ def _rien_pour_hier_soir(monde: Monde) -> dict[str, Any]:
 
 def _hier() -> date:
     return datetime.now(PARIS).date() - timedelta(days=1)
+
+
+def _jour_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.headers["cache-control"] == "no-store"
+    assert (reponse.json()["person_id"], reponse.json()["day"]) == (str(monde.moi.id), _hier().isoformat())
+
+
+def _jour_introuvable_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Mon jour, demandé par l'autre foyer : le même `404` qu'une personne inconnue.
+    assert (reponse.status_code, reponse.json()["code"]) == (404, "introuvable")
+    assert str(monde.moi.foyer_id) not in reponse.text
 
 
 def _jour_marque_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
@@ -1154,6 +1318,31 @@ def _recette_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
+def _brouillon_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert (reponse.json()["id"], reponse.json()["state"]) == (str(monde.brouillon), "ready")
+
+
+def _brouillon_ecrit(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"id": str(monde.brouillon), "version": 2}
+
+
+def _brouillon_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "brouillon_introuvable"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _lecture_d_un_brouillon_pris(monde: Monde, reponse: httpx.Response) -> None:
+    # Le brouillon de `moi` est lu d'un texte : un lien sous son identifiant est refusé avant toute lecture,
+    # chez moi comme chez l'autre foyer, par la même réponse. Le reste est éprouvé de bout en bout dans
+    # `tests/integration/test_recipe_readings_http.py`.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "identifiant_pris"
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
 def _equipage_par_defaut(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert reponse.json()["cooks"] == [{"person_id": str(monde.moi.id), "name": None}]
@@ -1229,6 +1418,11 @@ def _session_au_menu_refusee(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 409
     assert reponse.json()["code"] == "session_etat_incompatible"
     assert reponse.json()["state"] == "menu"
+
+
+def _ecoute_deja_rendue(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"outcome": "already_done"}
 
 
 def _cuisinier_introuvable(monde: Monde, reponse: httpx.Response) -> None:
@@ -1349,6 +1543,45 @@ def _ligne_deja_sortie_du_placard(monde: Monde, reponse: httpx.Response) -> None
     # Le placard du monde n'a rien de la ligne : le geste l'atteint et n'a rien à en sortir.
     assert reponse.status_code == 200
     assert reponse.json() == {"outcome": "already_done", "line_key": monde.ligne, "version": 1}
+
+
+def _ligne_a_reprendre(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["outcome"] == "resume_later"
+
+
+def _remplacant_refuse_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : un aliment inventé n'en est pas un remplaçant sûr.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "remplacant_refuse"
+    assert monde.ligne in reponse.text
+
+
+def _ligne_pas_une_recette_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    # Le geste atteint ma ligne : ajoutée à la main, aucune recette ne la demande.
+    assert reponse.status_code == 409
+    assert reponse.json()["code"] == "pas_une_recette"
+    assert monde.ligne in reponse.text
+
+
+def _courses_finies(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json()["blocking"] == []
+
+
+def _aucune_course_proposee(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"items": [], "speakable": False}
+
+
+def _pas_encore_de_cout(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert reponse.json() == {"cents_per_part": None, "approximate": False, "speakable": False}
+
+
+def _operation_de_courses_introuvable(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "operation_introuvable"
 
 
 def _ligne_changee_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
@@ -1882,6 +2115,16 @@ def _png() -> bytes:
 
 
 IMAGE = _png()
+FRONTIERE_DU_FORMULAIRE = "frontiere-de-la-matrice"
+FORMULAIRE_D_UNE_PHOTO = (
+    (
+        f'--{FRONTIERE_DU_FORMULAIRE}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nfridge\r\n'
+        f"--{FRONTIERE_DU_FORMULAIRE}\r\n"
+        'Content-Disposition: form-data; name="photo"; filename="placard.png"\r\n\r\n'
+    ).encode()
+    + IMAGE
+    + f"\r\n--{FRONTIERE_DU_FORMULAIRE}--\r\n".encode()
+)
 
 
 def _image_deja_jointe(monde: Monde, reponse: httpx.Response) -> None:
@@ -2016,6 +2259,13 @@ def _fait_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     assert str(monde.fait) not in reponse.text
 
 
+def _tour_introuvable(_: Monde, reponse: httpx.Response) -> None:
+    # Le fil de la personne, sans ce tour : la voix n'a rien à dire. Une réponse dite est dans
+    # `tests/integration/ia/test_voix_route.py`.
+    assert reponse.status_code == 404
+    assert reponse.json()["code"] == "tour_introuvable"
+
+
 def _bloc_valide(monde: Monde, reponse: httpx.Response) -> None:
     assert reponse.status_code == 200
     assert (reponse.json()["block"]["id"], reponse.json()["block"]["state"]) == (str(monde.bloc), "validated")
@@ -2036,6 +2286,13 @@ def _limite_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
     # Chaque foyer lit la limite de son assistant : rien de l'autre n'y entre.
     assert reponse.status_code == 200
     assert reponse.json()["mode"] in {"normal", "reduced", "rest"}
+    assert str(monde.moi.foyer_id) not in reponse.text
+
+
+def _compteur_du_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    # Chaque foyer lit le compteur de son assistant, en pourcentages : rien de l'autre n'y entre.
+    assert reponse.status_code == 200
+    assert reponse.json().keys() == {"today", "month", "blocking", "warn_threshold"}
     assert str(monde.moi.foyer_id) not in reponse.text
 
 
@@ -2219,6 +2476,11 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _bilan_chez_moi,
         _bilan_introuvable_chez_un_autre_foyer,
     ),
+    ("GET", "/api/v1/days/{day}"): Cas(
+        lambda monde: f"/api/v1/days/{_hier().isoformat()}?person_id={monde.moi.id}",
+        _jour_chez_moi,
+        _jour_introuvable_chez_un_autre_foyer,
+    ),
     ("GET", "/api/v1/me/placement-settings"): Cas(
         lambda _: "/api/v1/me/placement-settings", _reglage_chez_moi, _reglage_chez_moi
     ),
@@ -2274,6 +2536,53 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _parts_choisies_chez_moi,
         _plat_introuvable,
     ),
+    ("POST", "/api/v1/stock-batches"): Cas(
+        lambda _: "/api/v1/stock-batches",
+        _produit_fini_chez_moi,
+        _produit_d_un_autre_foyer_change,
+        corps=_mon_produit_fini,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/stock-recaps"): Cas(
+        lambda _: "/api/v1/stock-recaps",
+        _mon_riz_rapproche,
+        _riz_d_un_autre_foyer_pas_trouve,
+        corps=lambda _: {"id": str(uuid4()), "text": "Il me reste un paquet de riz."},
+    ),
+    ("POST", "/api/v1/stock-photo-recaps"): Cas(
+        lambda _: "/api/v1/stock-photo-recaps",
+        _mon_riz_deja_la,
+        _riz_d_un_autre_foyer_pas_deja_la,
+        entetes=lambda _: {"Content-Type": f"multipart/form-data; boundary={FRONTIERE_DU_FORMULAIRE}"},
+        octets=FORMULAIRE_D_UNE_PHOTO,
+    ),
+    ("GET", "/api/v1/products/{product_id}"): Cas(
+        lambda monde: f"/api/v1/products/{monde.produit}",
+        _feuille_du_produit_chez_moi,
+        _produit_d_un_autre_foyer_introuvable,
+    ),
+    ("PATCH", "/api/v1/products/{product_id}"): Cas(
+        lambda monde: f"/api/v1/products/{monde.produit}",
+        _produit_change_chez_moi,
+        _produit_d_un_autre_foyer_introuvable,
+        lambda _: {"quantity": 2},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/products/{product_id}/finishes"): Cas(
+        lambda monde: f"/api/v1/products/{monde.produit}/finishes",
+        _mon_produit_dit_fini,
+        _produit_d_un_autre_foyer_introuvable,
+        lambda _: {"id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/product-finishes/{finish_id}/cancellations"): Cas(
+        lambda monde: f"/api/v1/product-finishes/{monde.fin}/cancellations",
+        _fini_annule_chez_moi,
+        _fini_introuvable,
+        corps=lambda _: {},
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/dishes/{dish_id}/discards"): Cas(
         lambda monde: f"/api/v1/dishes/{monde.plat}/discards",
         _part_jetee_chez_moi,
@@ -2309,6 +2618,13 @@ MATRICE: dict[tuple[str, str], Cas] = {
         corps=_ma_part_en_moins,
         avec_cle_d_idempotence=True,
     ),
+    ("POST", "/api/v1/dishes/{dish_id}/eatings"): Cas(
+        lambda monde: f"/api/v1/dishes/{monde.plat}/eatings",
+        _part_mangee_chez_moi,
+        _part_d_un_autre_foyer_introuvable,
+        corps=_ma_part_mangee_hier_soir,
+        avec_cle_d_idempotence=True,
+    ),
     ("POST", "/api/v1/parts/{portion_id}/fates"): Cas(
         lambda monde: f"/api/v1/parts/{monde.part}/fates",
         _part_sans_question_chez_moi,
@@ -2335,6 +2651,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _saisie_annulee,
         _saisie_introuvable,
         lambda _: {"entry_version": 1},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PATCH", "/api/v1/meal-lines/{line_id}"): Cas(
+        lambda monde: f"/api/v1/meal-lines/{monde.ligne_de_repas}",
+        _ligne_changee,
+        _ligne_introuvable,
+        lambda _: {"quantity": {"amount": 150, "unit": "g"}},
+        avec_cle_d_idempotence=True,
+        entetes=lambda _: {"If-Match": '"v1"'},
+    ),
+    ("POST", "/api/v1/meal-lines/{line_id}/removals"): Cas(
+        lambda monde: f"/api/v1/meal-lines/{monde.ligne_de_repas}/removals",
+        _ligne_du_jour_retiree,
+        _ligne_introuvable,
+        lambda _: {"line_version": 1},
         avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/members/{person_id}/meal-entries"): Cas(
@@ -2919,6 +3250,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ("GET", "/api/v1/assistant/limite"): Cas(
         lambda _: "/api/v1/assistant/limite", _limite_du_foyer, _limite_du_foyer
     ),
+    ("GET", "/api/v1/me/popote-usage"): Cas(
+        lambda _: "/api/v1/me/popote-usage", _compteur_du_foyer, _compteur_du_foyer
+    ),
     ("GET", "/api/v1/assistant/ecrans"): Cas(lambda _: "/api/v1/assistant/ecrans", _ecrans, _ecrans),
     ("GET", "/api/v1/assistant/faits"): Cas(
         lambda _: "/api/v1/assistant/faits", _faits_chez_moi, _faits_chez_un_autre_foyer
@@ -2933,6 +3267,21 @@ MATRICE: dict[tuple[str, str], Cas] = {
     ),
     ("DELETE", "/api/v1/assistant/faits/{id}"): Cas(
         lambda monde: f"/api/v1/assistant/faits/{monde.fait}", _fait_oublie, _fait_introuvable
+    ),
+    ("POST", "/api/v1/assistant/transcriptions"): Cas(
+        lambda _: "/api/v1/assistant/transcriptions",
+        _assistant_indisponible,
+        _assistant_indisponible,
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/assistant/voix"): Cas(
+        lambda _: "/api/v1/assistant/voix",
+        _tour_introuvable,
+        _fil_introuvable,
+        lambda monde: {"thread_id": str(monde.fil), "turn_id": str(uuid4())},
+    ),
+    ("POST", "/api/v1/assistant/etiquettes"): Cas(
+        lambda _: "/api/v1/assistant/etiquettes", _assistant_indisponible, _assistant_indisponible
     ),
     ("POST", "/api/v1/threads"): Cas(
         lambda _: "/api/v1/threads", _fil_cree, _fil_cree, avec_cle_d_idempotence=True
@@ -3005,6 +3354,23 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _recette_introuvable,
         entetes=lambda _: {"If-Match": '"v1"'},
     ),
+    ("GET", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}", _brouillon_chez_moi, _brouillon_introuvable
+    ),
+    ("PUT", "/api/v1/recipe-drafts/{id}"): Cas(
+        lambda monde: f"/api/v1/recipe-drafts/{monde.brouillon}",
+        _brouillon_ecrit,
+        _brouillon_introuvable,
+        lambda _: {"title": "Tarte"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/recipe-readings"): Cas(
+        lambda _: "/api/v1/recipe-readings",
+        _lecture_d_un_brouillon_pris,
+        _lecture_d_un_brouillon_pris,
+        lambda monde: {"id": str(monde.brouillon), "kind": "link", "url": "https://exemple.fr/tarte"},
+    ),
     ("GET", "/api/v1/cooking-sessions/{id}/crew"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/crew",
         _equipage_par_defaut,
@@ -3024,7 +3390,6 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _plus_de_menu,
         _session_de_cuisine_introuvable,
         lambda _: {"mode": "another", "rank": 9},
-        avec_cle_d_idempotence=True,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/menu-confirmations"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/menu-confirmations",
@@ -3114,6 +3479,16 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _cuisinier_introuvable,
         _session_de_cuisine_introuvable,
         avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _session_au_menu_refusee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("DELETE", "/api/v1/cooking-sessions/{id}/hands-free"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/hands-free",
+        _ecoute_deja_rendue,
+        _session_de_cuisine_introuvable,
     ),
     ("POST", "/api/v1/cooking-sessions/{id}/appliance-outages"): Cas(
         lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/appliance-outages",
@@ -3316,6 +3691,60 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _ligne_deja_sortie_du_placard,
         _ligne_changee_chez_un_autre_foyer,
         entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/not-found"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/not-found",
+        _ligne_a_reprendre,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"choice": "later"},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/shopping-lines/{line_key}/substitutions"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/substitutions",
+        _remplacant_refuse_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        lambda _: {"food_id": str(uuid4())},
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("PUT", "/api/v1/shopping-lines/{line_key}/at-home"): Cas(
+        lambda monde: f"/api/v1/shopping-lines/{monde.ligne}/at-home",
+        _ligne_pas_une_recette_chez_moi,
+        _ligne_changee_chez_un_autre_foyer,
+        entetes=lambda _: {"If-Match": '"v1"'},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/shopping-completions"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/shopping-completions",
+        _courses_finies,
+        _session_de_cuisine_introuvable,
+        lambda _: {"mode": "have_them"},
+        avec_cle_d_idempotence=True,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost-candidates"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-candidates",
+        _aucune_course_proposee,
+        _session_de_cuisine_introuvable,
+    ),
+    ("GET", "/api/v1/cooking-sessions/{id}/cost"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost",
+        _pas_encore_de_cout,
+        _session_de_cuisine_introuvable,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
+        avec_cle_d_idempotence=True,
+    ),
+    ("POST", "/api/v1/cooking-sessions/{id}/cost-links/refusals"): Cas(
+        lambda monde: f"/api/v1/cooking-sessions/{monde.cuisine}/cost-links/refusals",
+        _operation_de_courses_introuvable,
+        _session_de_cuisine_introuvable,
+        lambda _: {"operation_id": str(uuid4())},
         avec_cle_d_idempotence=True,
     ),
 }
@@ -3548,6 +3977,25 @@ def _calcul_echoue_de(fabrique: Fabrique, session: UUID) -> UUID:
     return job
 
 
+def _fini_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un café du placard de `moi`, dit « Fini » à l'instant : annulable."""
+    fin = uuid4()
+    cafe = fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, quantity, unit, location)"
+        " values (%s, 'Café', 250, 'g', 'placard') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert cafe is not None
+    fabrique.admin.execute(
+        "insert into public.product_finish (id, household_id, person_id, product_id, product, created_at)"
+        " select %s, s.household_id, %s, s.id, to_jsonb(s), public.maintenant()"
+        " from public.stock_item s where s.id = %s",
+        (fin, moi.id, cafe[0]),
+    )
+    fabrique.admin.execute("delete from public.stock_item where id = %s", (cafe[0],))
+    return fin
+
+
 @pytest.fixture
 def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
     del popote_available  # Popote disponible (0322, 0323) : le dosage et l'accueil répondent en entier
@@ -3592,6 +4040,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, %s, %s, %s, 'dejeuner', 'addition', true, %s)",
         (saisie, moi.foyer_id, moi.id, datetime.now(PARIS).date(), bytes(32)),
     )
+    ligne_de_repas = _ligne_de(fabrique, moi)
     a_jeter, jetee = (
         fabrique.admin.execute(
             "insert into public.portion (household_id, label, grams, kcal, protein_g, fiber_g, carb_g, fat_g,"
@@ -3679,12 +4128,25 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         " values (%s, 'image/png', %s, %s)",
         (signalement, hashlib.sha256(IMAGE).digest(), IMAGE),
     )
+    brouillon = uuid4()
+    fabrique.admin.execute(
+        "insert into public.recipe_draft (id, household_id, person_id, state, source_kind, content)"
+        " values (%s, %s, %s, 'ready', 'text', '{}')",
+        (brouillon, moi.foyer_id, moi.id),
+    )
     aliment = fabrique.admin.execute(
         "insert into public.food (source, source_code, name) values ('ciqual', %s, 'Aliment de la matrice')"
         " returning id",
         (f"matrice-{uuid4().hex}",),
     ).fetchone()
     assert aliment is not None
+    produit = fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, quantity, unit, location)"
+        " values (%s, 'Riz', 1, 'paquet', 'placard') returning id",
+        (moi.foyer_id,),
+    ).fetchone()
+    assert produit is not None
+    fin = _fini_de(fabrique, moi)
     ligne = "label:matrice"
     fabrique.admin.execute(
         "insert into public.shopping_line (household_id, line_key, label, detached)"
@@ -3721,6 +4183,7 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         magasin=magasin(fabrique.admin, moi.foyer_id, "Le marché", "Frais", "Épicerie"),
         oubli=_oubli_de(fabrique, moi),
         recette=fabrique.recette(moi.foyer_id),
+        brouillon=brouillon,
         cuisine=cuisine,
         au_menu=_recette_au_menu(fabrique, moi, cuisine),
         calcul=_calcul_echoue_de(fabrique, cuisine),
@@ -3732,15 +4195,43 @@ def monde(fabrique: Fabrique, popote_available: str) -> Iterator[Monde]:
         version_du_dejeuner=version_du_dejeuner[0],
         geste=geste,
         saisie=saisie,
+        ligne_de_repas=ligne_de_repas,
         a_jeter=a_jeter[0],
         plat_a_jeter=a_jeter[1],
         jete=jete[0],
         habitude=habitude,
         prise=prise,
+        produit=produit[0],
+        fin=fin,
         ligne=ligne,
         signalement=signalement,
     )
     fabrique.admin.execute("delete from public.food where id = %s", (aliment[0],))
+
+
+def _ligne_de(fabrique: Fabrique, moi: Personne) -> UUID:
+    """Un ajout finalisé de `moi` au dîner d'avant-hier, d'une ligne libre de 100 g ; rend la ligne."""
+    avant_hier = datetime.now(PARIS).date() - timedelta(days=2)
+    saisie = uuid4()
+    fabrique.admin.execute(
+        "insert into public.meal_entry (id, household_id, person_id, day, meal, kind, finalisee, contenu)"
+        " values (%s, %s, %s, %s, 'diner', 'addition', true, %s)",
+        (saisie, moi.foyer_id, moi.id, avant_hier, bytes(32)),
+    )
+    ligne = fabrique.admin.execute(
+        "with c as (insert into public.meal_slot (household_id, user_profile_id, day, meal, state)"
+        " values (%s, %s, %s, 'diner', 'prevu') returning id)"
+        " insert into public.meal_extra (household_id, meal_slot_id, label, grams, kcal, protein_g)"
+        " select %s, c.id, 'Pain', 100, 250, 8 from c returning id",
+        (moi.foyer_id, moi.id, avant_hier, moi.foyer_id),
+    ).fetchone()
+    assert ligne is not None
+    fabrique.admin.execute(
+        "insert into public.meal_entry_line (entry_id, extra_id, item_index, amount, unit, unit_g)"
+        " values (%s, %s, 0, 100, 'g', 1)",
+        (saisie, ligne[0]),
+    )
+    return ligne[0]  # type: ignore[no-any-return]
 
 
 def _cas(methode: str, chemin: str) -> Cas:
@@ -3761,8 +4252,10 @@ def client(base: Base, monkeypatch: pytest.MonkeyPatch) -> httpx.AsyncClient:
         mail_provider="local",
         **VAPID,
     )
-    # Ni réseau ni Auth ni service de push : la matrice garde l'autorisation.
+    # Ni réseau ni Auth ni service de push ni modèle : la matrice garde l'autorisation.
     app.state.auth_admin = AuthSansEffet()
+    app.state.stock_recap_reader = LecteurDuRiz()
+    app.state.stock_photo_reader = LecteurDuRizEnPhoto()
     app.state.client_push = httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(201)), trust_env=False
     )

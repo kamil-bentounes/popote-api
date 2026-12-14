@@ -15,13 +15,14 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from popote_api.errors import reponse
+from popote_api.ia.transcription import WAV_MIME_TYPE
 
 journal = logging.getLogger(__name__)
 
 MEBIBYTE = 1024 * 1024
 TAILLE_MAX_OCTETS = MEBIBYTE
 # Les lectures de photos (spec § 6.1) : jusqu'à 3 photos, chacune bornée à son tour par `infra.photos`.
-PHOTO_PATHS = re.compile(r"/api/v1/(recipe|receipt)-readings")
+PHOTO_PATHS = re.compile(r"/api/v1/((recipe|receipt)-readings|stock-photo-recaps|assistant/etiquettes)")
 PHOTO_BODY_MAX_BYTES = 8 * MEBIBYTE
 # L'image d'un signalement est son corps entier : 2 Mio, refusés par la route (`image_trop_lourde`), plus une
 # marge pour que ce refus-là, plus clair, passe avant celui du middleware.
@@ -43,6 +44,14 @@ METHODES_AVEC_CORPS = frozenset({"POST", "PUT", "PATCH"})
 TYPE_JSON = "application/json"
 TYPE_MERGE_PATCH = "application/merge-patch+json"  # RFC 7396, `PATCH` seulement
 FORM_TYPE = "multipart/form-data"  # sur `PHOTO_PATHS` seulement ; la frontière est lue par `infra.photos`
+# La dictée envoie son son brut, lu en mémoire par `ia.transcription` : ce type seul, sur ce chemin seul.
+DICTATION_PATH = "/api/v1/assistant/transcriptions"
+# Une étiquette ne se lit que sur photo : le formulaire seul, jamais du JSON.
+LABEL_PATH = "/api/v1/assistant/etiquettes"
+EXPECTED_BODY = {
+    DICTATION_PATH: "Le corps doit être un son WAV (audio/wav).",
+    LABEL_PATH: "Le corps doit être un formulaire de photos (multipart/form-data).",
+}
 LONGUEUR_MAX_DU_CHIFFRE = 18  # au-delà, la taille déclarée dépasse de toute façon toute limite
 
 
@@ -130,11 +139,16 @@ class Delai:
 def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
     """Un seul `Content-Type`, `application/json` (ou merge-patch pour `PATCH`), `charset` utf-8 toléré.
 
-    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS`, une image nue sur `IMAGE_PATH` en `PUT`.
+    Un formulaire multipart est accepté aussi sur `PHOTO_PATHS` (et lui seul sur `LABEL_PATH`), une image nue
+    sur `IMAGE_PATH` en `PUT`, et seulement un WAV sur `DICTATION_PATH`.
     """
     if len(valeurs) != 1:
         return False
     type_media, *parametres = (morceau.strip() for morceau in valeurs[0].split(";"))
+    if path == DICTATION_PATH:
+        return type_media.lower() == WAV_MIME_TYPE and not parametres
+    if path == LABEL_PATH:
+        return type_media.lower() == FORM_TYPE
     if type_media.lower() == FORM_TYPE and PHOTO_PATHS.fullmatch(path):
         return True
     if methode == "PUT" and IMAGE_PATH.fullmatch(path):
@@ -150,22 +164,16 @@ def _type_json_accepte(valeurs: list[str], methode: str, path: str) -> bool:
 
 
 class TypeJson:
-    """`415` si une écriture qui porte un corps n'est ni en JSON, ni un formulaire de photos, ni une image."""
+    """`415` si une écriture qui porte un corps n'est ni en JSON, ni un formulaire de photos, ni une image, ni
+    le WAV d'une dictée."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and self._refuse(scope):
-            await _refuse(
-                scope,
-                receive,
-                send,
-                415,
-                "type_non_supporte",
-                "Le corps doit être du JSON (application/json).",
-                {},
-            )
+            attendu = EXPECTED_BODY.get(scope["path"], "Le corps doit être du JSON (application/json).")
+            await _refuse(scope, receive, send, 415, "type_non_supporte", attendu, {})
             return
         await self.app(scope, receive, send)
 

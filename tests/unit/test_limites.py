@@ -265,7 +265,7 @@ async def test_une_ecriture_sans_corps_ni_type_passe(methode: str) -> None:
     assert r.status_code == 200
 
 
-PHOTO_PATHS = ["/api/v1/recipe-readings", "/api/v1/receipt-readings"]
+PHOTO_PATHS = ["/api/v1/recipe-readings", "/api/v1/receipt-readings", "/api/v1/stock-photo-recaps"]
 NEAR_MISSES = [
     "/api/v1/recipe-readings/",
     "/api/v1/recipe-readings/abc",
@@ -273,6 +273,8 @@ NEAR_MISSES = [
     "/api/v2/recipe-readings",
     "/recipe-readings",
     "/api/v1/recipe-drafts",
+    "/api/v1/stock-photo-recaps/abc",
+    "/api/v1/stock-recaps",
 ]
 FORM = {"Content-Type": "multipart/form-data; boundary=x"}
 
@@ -321,6 +323,69 @@ async def test_a_photo_path_counts_a_stream_without_content_length() -> None:
 async def test_any_other_path_keeps_one_mebibyte(path: str) -> None:
     r = await client(TailleMax(lit_tout)).post(path, content=b"x" * (TAILLE_MAX_OCTETS + 1))
     assert (r.status_code, r.json()["detail"]) == (413, "Le corps dépasse 1 Mio.")
+
+
+DICTATION = "/api/v1/assistant/transcriptions"
+WAV = {"Content-Type": "audio/wav"}
+
+
+@pytest.mark.parametrize("type_media", ["audio/wav", "Audio/WAV"])
+async def test_the_dictation_path_takes_a_wav(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(
+        DICTATION, content=b"RIFF", headers={"Content-Type": type_media}
+    )
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize(
+    "type_media",
+    ["application/json", "audio/wav; codecs=1", "audio/x-wav", "audio/webm", "multipart/form-data"],
+)
+async def test_the_dictation_path_refuses_anything_but_a_wav(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(DICTATION, content=b"{}", headers={"Content-Type": type_media})
+    assert (r.status_code, r.json()["detail"]) == (415, "Le corps doit être un son WAV (audio/wav).")
+
+
+@pytest.mark.parametrize("path", [f"{DICTATION}/", f"{DICTATION}x", "/api/v1/assistant", PHOTO_PATHS[0]])
+async def test_a_wav_is_refused_outside_the_dictation_path(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"RIFF", headers=WAV)
+    assert (r.status_code, r.json()["detail"]) == (415, "Le corps doit être du JSON (application/json).")
+
+
+async def test_the_dictation_path_keeps_one_mebibyte() -> None:
+    r = await client(TailleMax(lit_tout)).post(DICTATION, content=b"x" * (TAILLE_MAX_OCTETS + 1), headers=WAV)
+    assert (r.status_code, r.json()["code"]) == (413, "corps_trop_gros")
+
+
+LABELS = "/api/v1/assistant/etiquettes"
+
+
+@pytest.mark.parametrize("type_media", ["multipart/form-data; boundary=x", "Multipart/Form-Data; boundary=x"])
+async def test_the_label_path_takes_a_photo_form(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"x", headers={"Content-Type": type_media})
+    assert r.status_code == 200
+
+
+@pytest.mark.parametrize("type_media", ["application/json", "image/jpeg", "multipart/mixed; boundary=x"])
+async def test_the_label_path_refuses_anything_but_a_photo_form(type_media: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(LABELS, content=b"{}", headers={"Content-Type": type_media})
+    assert (r.status_code, r.json()["detail"]) == (
+        415,
+        "Le corps doit être un formulaire de photos (multipart/form-data).",
+    )
+
+
+@pytest.mark.parametrize("path", [f"{LABELS}/", f"{LABELS}x", "/api/v1/assistant"])
+async def test_a_photo_form_is_refused_beside_the_label_path(path: str) -> None:
+    r = await client(TypeJson(lit_tout)).post(path, content=b"x", headers=FORM)
+    assert r.status_code == 415
+
+
+async def test_the_label_path_takes_eight_mebibytes() -> None:
+    app = TailleMax(lit_tout)
+    exact = await client(app).post(LABELS, content=b"x" * PHOTO_BODY_MAX_BYTES, headers=FORM)
+    over = await client(app).post(LABELS, content=b"x" * (PHOTO_BODY_MAX_BYTES + 1), headers=FORM)
+    assert (exact.status_code, over.status_code) == (200, 413)
 
 
 IMAGE_PATH = "/api/v1/me/bug-reports/0b8f4a52-7c1e-4d3a-9f6b-2a5c8e1d4b7f/image"

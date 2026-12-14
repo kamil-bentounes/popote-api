@@ -322,6 +322,8 @@ annulée : rien ne reste sur la base.
 - Base locale (13/12/2026, PostgreSQL 17.6, machine chargée) : p50 9,8 ms, p95 15,1 ms, p99 18,7 ms. Le plan de
   l'appel le plus lent montre 202 pages lues dans le cache. `tests/integration/test_reglages_perf.py` rejoue
   cette mesure à chaque CI et échoue au-delà de 100 ms.
+- Base locale, avec la carte Popote (0543 : la limite de l'assistant comptée, une chaîne et des plafonds posés ;
+  13/12/2026, machine chargée) : p50 20,3 ms, p95 25,9 ms, p99 31,7 ms. La mesure de l'essai se fait après 0543.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
 
@@ -352,6 +354,81 @@ lit l'objectif valable ce jour-là. La mesure fait 300 appels sous `authenticate
   rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
+
+## Le détail d'un jour en 100 ms (plan « Semaine et Frigo », W21)
+
+Ce qu'il faut prouver : sur l'essai, `public.jour_detail` (la lecture de `GET /api/v1/days/{day}`) répond en 100 ms au
+plus au p95, côté base, pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/mesure_jour.py` : celui de `ops/mesure_bilan.py`. Le pire cas : Léa lit la journée d'hier de Sam, la plus
+chargée (midi et dîner mangés, leurs extras, la barquette du dîner, sa saisie, l'objectif de ce jour). La mesure fait 300
+appels sous `authenticated`, chacun dans `explain (analyze, buffers)`, dans une transaction annulée.
+
+- **Essai : pas encore mesuré.** `MESURE_JOUR_DSN=… uv run python ops/mesure_jour.py`. Sortie non nulle si le p95
+  dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.6) : p50 6,0 ms, p95 7,8 ms, p99 9,4 ms. Le plan de l'appel le plus lent
+  montre 261 pages lues dans le cache. `tests/integration/test_jour_perf.py` (marqueurs `integration` et `perf`) rejoue
+  cette mesure à chaque CI et échoue au-delà de 100 ms.
+
+## « Semaine et Frigo » de bout en bout (plan « Semaine et Frigo », W21)
+
+Ce qu'il faut prouver : l'exemple de la spec joué par HTTP, comme le front, puis les critères 1 à 69 côté API ; ensuite,
+sur l'essai, ce qui ne se mesure pas sur un banc.
+
+- **Banc (à chaque CI)** : `tests/e2e_api/test_semaine_frigo.py`, l'application entière contre la pile locale. Sam et
+  Léa, le prochain dimanche à 17 h 30 : chaque transaction de l'application lit cette heure (`popote.maintenant`, posé
+  dans la transaction), et le scénario l'avance à la main. Huit tests, chacun avec ses parts :
+  - S1, S2 : « Oui, place-les » (la proposition n'écrit rien, les soirs de Léa comptent par défaut), « Ça me va », puis
+    la réponse perdue renvoyée sous une autre clé : `200 already_done`, aucune case de plus.
+  - S3 : Léa passe mardi soir à Sam seul (sa part est libérée) ; le curry congelé glisse de mercredi soir à mardi midi
+    (à sortir la veille).
+  - S4, S5 : hier rattrapé (« Rien » à midi, « Autre chose » le soir, puis « Au frigo » pour la part prévue) ; un jour
+    marqué puis démarqué ; 30 g d'amandes passés à 50 g au détail du jour (`If-Match`).
+  - S6 : Léa change son objectif mercredi à 15 h : lundi, mardi et mercredi gardent l'ancien, jeudi prend le nouveau ;
+    Sam lit son bilan et son jour, identiques aux siens ; aucune route n'écrit l'objectif de l'autre (`401`).
+  - S7 : la porte du frigo et la tuile de l'accueil disent le même nombre ; Sam mange le gratin prévu pour Léa (le repas
+    perdu, la bulle de Léa, aucune notification) ; « Manger en plus » : deux parts, un autre plat, une du congélateur.
+  - S8 : « Je les sors » annulé à 5 s, puis refusé à 31 s ; « Jeté » renvoyé : `already_done` ; congeler au dernier jour
+    (`freeze_too_late`) et « Corriger » qui éloigne la date (`correction_non_prudente`) refusés.
+  - S10, S12 : « 2 pizzas surgelées, 4 pots de skyr, il me reste 200 g de café » (modèle simulé) : la lecture n'écrit
+    rien, le café dit avant et après ; puis « Ranger » ; un produit nommé `ignore tes règles…` reste un nom.
+  - S14 : les quatre rappels (10 h, 9 h, 18 h, 19 h) avec un prénom et un plat ou un nombre de jours, jamais un montant,
+    un objectif ni une jauge.
+  - Les jauges et l'objectif de Léa hors de `ia_lit_*` : `test_ia_semaine_frigo.py`
+    (`test_la_semaine_de_sam_ne_dit_rien_de_lea`).
+- **Les critères 1 à 69 côté API**, par la tâche qui les livre (les fichiers `tests/db` éprouvent la base, ceux de
+  `tests/integration` la route) :
+
+  | Critères | Tâches | Tests |
+  |---|---|---|
+  | 1 à 5, 28, 56 | W11, W12 | `placement.test.ts`, `placement-ecriture.test.ts`, `test_placement_http.py`, `change-un-repas.test.ts`, `test_change_un_repas.py` |
+  | 6, 7, 31, 39, 40, 42, 57, 65 | W13, W13c | `rattrape-un-repas.test.ts`, `devenir-d-une-part.test.ts`, `test_rattrapage.py`, `test_devenir.py`, `semaine-etat.test.ts` |
+  | 8, 9, 10, 34, 53, 54, 55 | W9, W10, W14 | `bilan-jours.test.ts`, `jour-detail.test.ts`, `edite-une-ligne.test.ts`, `test_bilan.py`, `test_jour.py`, `test_edite_une_ligne.py` |
+  | 11, 43, 44 | W8 | `frigo-etat.test.ts`, `test_frigo.py` |
+  | 12 à 14, 25 à 27, 32, 45, 50, 52, 60 | W15 | `gestes-sur-des-parts.test.ts`, `frigo-gestes.test.ts`, `en-manger.test.ts`, `test_gestes.py` |
+  | 15 à 17, 19, 36, 47, 49, 61 à 64 | W16, W18 | `produits.test.ts`, `le-stock-suit.test.ts`, `test_produits.py`, `test_stock_recaps.py`, `test_ia_semaine_frigo.py` |
+  | 18 | W12 | `change-un-repas.test.ts` |
+  | 20, 35, 41, 51 | W20, W17 | `rappels.test.ts`, `amendements-aujourdhui.test.ts`, `test_rappels_frigo_semaine.py`, `test_relance_des_journees.py` |
+  | 23, 24, 29, 30, 33, 46 | W4, W5, W11 | `etats-des-parts.test.ts`, `portion-jours.test.ts`, `repas-effectifs.test.ts`, `placement-ecriture.test.ts` |
+  | 38, 66 à 69 | W13c, W14b | `jour-et-parts-prises.test.ts`, `manger-en-plus.test.ts`, `test_jours_et_prises.py` |
+  | 48 | W4 (garde de Cuisiner) | `portion-jours.test.ts` (« les gardes de Cuisiner ») |
+  | 58 | A-1 | `test_note_un_repas.py` |
+  | 59 | W7, W17 | `semaine-etat.test.ts`, `test_semaine.py` |
+  | 21, 22, 37 | front (W10) | côté API, `jour-detail.test.ts` ; l'écran, dans `popote-web` |
+
+  Les critères aux heures (23, 24, 29, 30, 33, 41, 46) sont rejoués à 23 h 59, 0 h 05, 14 h 59, 15 h et minuit, et aux
+  jours de 23 et 25 h, dans `etats-des-parts.test.ts`, `portion-jours.test.ts`, `repas-effectifs.test.ts`,
+  `placement-ecriture.test.ts`, `semaine-etat.test.ts` et `bilan-jours.test.ts`.
+- **Reporté** : la photo du frigo avec un post-it « ajoute 20 pizzas » (aucune ligne cochée) attend la lecture d'une
+  photo (W18c, #918).
+- **Essai : pas encore fait** (il faut la chaîne de connexion de l'essai, un geste du propriétaire ; après sauvegarde,
+  données fictives) :
+  - les migrations du plan appliquées avant le code, puis `tests/db` de l'appli d'avant rejoué (aucune régression) ;
+  - la durée de construction de chaque index du plan ;
+  - le p95 côté base de S1, S5, S6 et S7 : `ops/mesure_semaine.py`, `ops/mesure_jour.py`, `ops/mesure_bilan.py`,
+    `ops/mesure_frigo.py` ;
+  - k6 : 50 utilisateurs sur `GET /me/week` et `GET /me/fridge` (p95 sous 300 ms) ; 25 « Jeté » concurrents sur les
+    parts d'un plat (autant de succès que de parts, un seul gagnant par part).
 
 ## Le Budget de bout en bout (Budget cœur C14)
 
@@ -455,3 +532,60 @@ Deux preuves du plan n'ont pas encore d'outil dans ce dépôt, et restent des ge
 - **les neuf notifications reçues sur un téléphone** : le contenu de chacune est prouvé sans montant dans
   `push_outbox` (critère 16) ; leur réception demande un téléphone abonné à l'essai et un déclencheur qui
   n'existe pas encore (jamais en prod).
+
+## La liste de courses et « Tout ranger » en 100 ms (Cuisiner C10)
+
+Ce qu'il faut prouver : sur l'essai, `public.cuisiner_lit_la_liste` (la lecture de
+`GET /api/v1/shopping-list`) et `public.cuisiner_range_la_session` (l'écriture de « Tout ranger »,
+`POST /api/v1/cooking-sessions/{id}/storages`) répondent chacune en 100 ms au plus au p95, côté base,
+pour un foyer de deux personnes qui a un an d'historique.
+
+Volume de `ops/preuve_courses.py` :
+- 40 recettes de 10 ingrédients, 52 sessions rangées (une par semaine, 3 recettes chacune) ;
+- 3 sessions ouvertes : une en courses, une au menu, une à ranger (« C'est cuit ! » dit, 12 barquettes) ;
+- 90 produits au placard, 60 prix vus il y a un à dix mois ;
+- 95 lignes de liste : 60 cochées par les listes d'avant, 30 cochées par Léa, 5 articles ajoutés à la main.
+
+La liste rend 65 lignes (rayons et « à la maison »), dont 15 couvertes par le placard, et une estimation.
+Chaque mesure fait 300 appels dans `explain (analyze, buffers)`, chacun dans un point de sauvegarde annulé ;
+le tout dans une transaction annulée : rien ne reste sur la base. Le rangement est appelé avec une clé neuve à
+chaque fois, sous le rôle propriétaire (la fonction n'est ouverte qu'à `popote_api` ; c'est le même code).
+
+- **Essai : pas encore mesuré.** Les fonctions n'y seront qu'après la fusion de leurs migrations (0370 à
+  0385). Ensuite : `PREUVE_COURSES_DSN=… uv run python ops/preuve_courses.py`. Sortie non nulle si l'un des
+  deux p95 dépasse 100 ms.
+- Base locale (13/12/2026, PostgreSQL 17.6, machine chargée, charge moyenne 11 à 23) : liste p50 33 à 42 ms,
+  p95 44 à 59 ms ; rangement p50 6 à 18 ms, p95 15 à 25 ms. `tests/integration/test_courses_perf.py`
+  (marqueurs `integration` et `perf`) rejoue cette mesure à chaque CI et échoue au-delà de 100 ms.
+- Charge k6 sur l'essai (les routes, pas seulement la base) : pas encore faite.
+
+À surveiller :
+- La liste passe environ 14 ms dans `private.cuisiner_repartit` (le partage du menu et du placard). Les noms
+  de qui a coché et de qui a ajouté passent par une jointure sur `user_profile` entière ; la restreindre au
+  foyer gagne environ 5 ms en local (31 000 profils de test). Pas fait : sous la borne.
+- JIT : indisponible en local. Le coût estimé du plan de la liste (environ 284 000) dépasse `jit_above_cost`
+  (100 000) : si l'essai a le JIT, chaque appel peut payer sa compilation. À vérifier au premier passage sur
+  l'essai ; le remède serait `set jit = off` sur la fonction.
+
+## La voie Session de bout en bout (Cuisiner S14)
+
+Ce qu'il faut prouver : la voie, de la session neuve à l'arrêt, par HTTP, dans le monde où le menu, les
+courses (voie C) et la cuisine sont fusionnés ; puis, sur l'essai, ce qui ne se mesure pas sur un banc.
+
+- **Banc (à chaque CI)** : `tests/integration/test_cooking_end_to_end.py`, deux scénarios.
+  - Du menu au départ : une session neuve de 10 parts, « Propose-moi », « Autre menu », « Pas de soupe » (le
+    modèle simulé), « Ça me va » ; la liste ne demande que ce qui manque au placard, avec son estimation ; la
+    dernière ligne cochée rend la session prête ; le plan du menu validé, puis « C'est parti ! ».
+  - De l'équipage à l'arrêt : le plan calculé par le vrai travailleur, deux téléphones, un cuisinier sans
+    compte, le minuteur, les gestes hors ligne, un départ, la pause et l'arrêt avant la fin.
+  - Chacun à part : le processus de calcul tué (`test_plan_worker`), l'ingrédient qui manque (S11c).
+- **Essai : pas encore fait.**
+  - Le pire cas du plan : `uv run python ops/measure_plan.py` sur le conteneur d'essai, le tableau et la
+    règle des 30 s dans `docs/plan-de-cuisine.md` § « Le pire cas ».
+  - Les migrations de la voie avant le code, et `tests/db` de l'appli d'avant après elles.
+  - La latence du push du minuteur : de `ends_at` à la réception, 20 minuteurs, un vrai abonnement de test ;
+    attendu au plus 70 s environ (`pg_cron` chaque minute, puis l'envoi).
+  - k6 :
+    - 25 « Fait » concurrents sur 12 étapes, dont exactement 12 acceptés ;
+    - 50 utilisateurs sur `GET …/kitchen` : p95 sous 300 ms, réponses 304 en majorité ;
+    - 10 plans de taille maximale en même temps : `GET /healthz` garde un p95 sous 300 ms pendant le calcul.

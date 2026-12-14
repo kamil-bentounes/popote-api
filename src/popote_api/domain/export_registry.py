@@ -74,7 +74,7 @@ _COOKING_NOT_YET_REGISTERED: Final = NotExported(
 _SHOPPING_NOT_YET_REGISTERED: Final = NotExported(
     "liste de courses du foyer, servie par `export_my_data` jusqu'à son inscription à l'export du foyer"
 )
-# Celles que les migrations 0398 à 0412 ont ajoutées : aucune section `foyer.<table>` ne les sert encore.
+# Celles des migrations 0384 et 0398 à 0412 : aucune section `foyer.<table>` ne les sert encore.
 _COOKING_TO_REGISTER: Final = NotExported(
     "table de la cuisine du foyer, pas encore inscrite à l'export du foyer (`private.inscrit_a_export`) : "
     "son inscription revient à une migration du plan Cuisiner"
@@ -243,11 +243,17 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.recipe_draft": NotExported(
         "brouillon d'une lecture, purgé au bout de sept jours ; la recette gardée sort dans `recipe`"
     ),
-    "public.chore_resolution": _UNDO,
-    "public.chore_resolution_portion": _UNDO,
     "public.portion_gesture": _UNDO,
     "public.portion_gesture_item": _UNDO,
     "public.meal_entry_portion": _UNDO,
+    "public.product_finish": NotExported(
+        "« Fini » d'un produit, annulable 30 s et purgé à 24 h : `export_my_data` le sert à qui l'a dit,"
+        " avec le produit retiré"
+    ),
+    "public.meal_line_stock": NotExported(
+        "stock qu'une ligne de repas a pris, rendu si la saisie est annulée et purgé à 8 jours :"
+        " `export_my_data` le sert à qui a mangé"
+    ),
     "public.week_operation": NotExported(
         "unité du rejeu de la semaine, un type et une empreinte : la case écrite sort dans `meal_slot`"
     ),
@@ -272,6 +278,8 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     "public.cook_dressing_recipe": _COOKING_TO_REGISTER,
     "public.cook_storage": _COOKING_TO_REGISTER,
     "public.cook_pantry_debit": _COOKING_TO_REGISTER,
+    "public.cook_cost_link": _COOKING_TO_REGISTER,
+    "public.cook_cost_refusal": _COOKING_TO_REGISTER,
     "public.shopping_line": _SHOPPING_NOT_YET_REGISTERED,
     "public.invitation": _INVITATION,
     "public.invite_link": _INVITATION,
@@ -291,6 +299,9 @@ EXPORT_REGISTRY: Final[Mapping[str, Source]] = {
     ),
     "public.ia_reservation": NotExported(
         "réservation du pire coût d'un appel en cours, réglée ou imputée en quelques minutes"
+    ),
+    "public.ia_voix_du_jour": NotExported(
+        "réponses dites par la voix de Popote ce jour, effacées le lendemain : un nombre, sans contenu"
     ),
     "public.ia_cache_resultat": NotExported(
         "lecture déjà faite, gardée pour ne pas rappeler le modèle : la recette validée est exportée"

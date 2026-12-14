@@ -6,10 +6,14 @@ faite par Noé. Le plan est calculé par le vrai `PlanWorker` ; à deux téléph
 rallonge et sort ; Léa passe hors ligne, puis s'en va ; Sam met en pause, reprend, et arrête la session avant
 que le gratin soit cuit.
 
-Hors de ce banc, chacun prouvé par le sien : le menu proposé (`test_menu_route`), les courses (voie C),
-l'ingrédient qui manque (S11c), le processus de calcul tué (`test_plan_worker`), et ce qui se mesure sur
-l'essai (taille du plan, latence du push, k6). Le temps est celui de l'horloge réelle : la file des pushs
-refuse une ligne déjà échue. Données inventées ; un foyer neuf.
+Un second scénario, dans un autre foyer, prouve le chemin qui y mène : une session neuve de 10 parts,
+« Propose-moi », « Autre menu », « Pas de soupe » lu par le modèle simulé, « Ça me va », la liste de courses
+de la voie C, la dernière ligne cochée qui rend la session prête, puis le plan et « C'est parti ! ».
+
+Hors de ce banc, chacun prouvé par le sien : le détail du menu (`test_menu_route`) et des courses
+(`test_shopping_list_http`), l'ingrédient qui manque (S11c), le processus de calcul tué (`test_plan_worker`),
+et ce qui se mesure sur l'essai (taille du plan, latence du push, k6). Le temps est celui de l'horloge
+réelle : la file des pushs refuse une ligne déjà échue. Données inventées ; un foyer neuf par scénario.
 """
 
 import asyncio
@@ -26,11 +30,13 @@ from _client import application_de_test, client_de
 from _dressage import Eater, Table
 from _fabrique import Fabrique, Personne
 from _plan import add_step, add_to_menu, ready_session
+from test_menu_route import SimulatedReader
 from test_plan_jobs_http import WRITE
 from test_push_file import abonne
 
 from popote_api.domain.gestures import read_sync_token, sign_sync_token
-from popote_api.infra.db import Base
+from popote_api.domain.menu_filters import FilterReading
+from popote_api.infra.db import Base, Pool
 from popote_api.infra.plan_worker import PlanWorker
 
 pytestmark = pytest.mark.integration
@@ -66,6 +72,26 @@ class Phone:
     async def gesture(self, body: dict[str, Any]) -> httpx.Response:
         return await self.post("gestures", body)
 
+    async def open(self, servings: int) -> httpx.Response:
+        return await self.client.post(
+            "/api/v1/cooking-sessions",
+            json={"id": str(self.session), "target_servings": servings},
+            headers=self._write(),
+        )
+
+    async def shopping_list(self) -> dict[str, Any]:
+        response = await self.client.get("/api/v1/shopping-list", headers=self.eater.headers)
+        assert response.status_code == 200, response.text
+        read: dict[str, Any] = response.json()
+        return read
+
+    async def take(self, line_key: str, grams: int, version: int) -> httpx.Response:
+        return await self.client.put(
+            f"/api/v1/shopping-lines/{line_key}/taken",
+            json={"taken": [{"amount": grams, "unit": "g"}]},
+            headers=self._write() | {"If-Match": f'"v{version}"'},
+        )
+
     def _url(self, path: str) -> str:
         return f"/api/v1/cooking-sessions/{self.session}/{path}"
 
@@ -98,9 +124,17 @@ class Home:
 
 
 @pytest.fixture
-async def application(base: Base, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[httpx.AsyncClient]:
+def reader(pools: tuple[Pool, Pool]) -> SimulatedReader:
+    return SimulatedReader(pools[0])
+
+
+@pytest.fixture
+async def application(
+    base: Base, monkeypatch: pytest.MonkeyPatch, reader: SimulatedReader
+) -> AsyncIterator[httpx.AsyncClient]:
     application = application_de_test(base, monkeypatch, sync_token_key=base64.b64encode(KEY).decode())
     application.state.plan_worker = worker = PlanWorker(base)
+    application.state.menu_filter_reader = reader
     try:
         yield client_de(application)
     finally:
@@ -509,3 +543,123 @@ async def stop_before_the_gratin_is_cooked(home: Home, oven: dict[str, Any]) -> 
         (home.table.household, home.table.rice),
     ).fetchone()
     assert held == (600,)
+
+
+@dataclass(frozen=True)
+class Market:
+    """Un foyer neuf qui ne veut que ses recettes, et la session que Sam va ouvrir."""
+
+    table: Table
+    soups: tuple[UUID, ...]
+    gratin: UUID
+    salad: UUID
+    sam: Phone
+    lea: Phone
+
+
+@pytest.fixture
+def market(application: httpx.AsyncClient, table: Table) -> Iterator[Market]:
+    """Deux soupes, un gratin de riz et une salade verte, de 4 parts chacun ; 300 g de riz au placard, à
+    2,40 € le kilo. Le foyer a dit « Plus jamais » au catalogue : seules ses recettes peuvent sortir."""
+    fabrique, kitchen = table.fabrique, table.kitchen
+    fabrique.admin.execute(
+        "insert into public.recipe_preference (household_id, recipe_id, kind)"
+        " select %s, r.id, 'never' from public.recipe r where r.owner_household_id is null",
+        (table.household,),
+    )
+    soups = tuple(
+        kitchen.recipe(title, household=table.household, servings=4)
+        for title in ("Velouté de poireaux", "Soupe à l'oignon")
+    )
+    kitchen.ingredient(soups[0], 1, "600 g de poireaux", food=kitchen.food("poireau"), quantity=600, unit="g")
+    gratin = kitchen.recipe("Gratin de riz", household=table.household, servings=4)
+    kitchen.ingredient(gratin, 1, "400 g de riz", food=table.rice, quantity=400, unit="g", grams=400)
+    add_step(fabrique, gratin, 1, load_type="actif", duration_min=5)
+    add_step(fabrique, gratin, 2, load_type="passif", duration_min=20, appliance_type="four")
+    salad = kitchen.recipe("Salade verte", household=table.household, servings=4)
+    add_step(fabrique, salad, 1, load_type="actif", duration_min=3)
+    recipes = [*soups, gratin, salad]
+    fabrique.admin.execute("update public.recipe set plannable = true where id = any(%s)", (recipes,))
+    fabrique.admin.execute(
+        "insert into public.stock_item (household_id, label, food_id, quantity, unit, location)"
+        " values (%s, 'Au placard', %s, 300, 'g', 'placard')",
+        (table.household, table.rice),
+    )
+    fabrique.admin.execute(
+        "insert into public.household_price"
+        " (household_id, label, food_id, unit, avg_price_eur, last_price_eur)"
+        " values (%s, 'Riz', %s, 'kg', 2.4, 2.4)",
+        (table.household, table.rice),
+    )
+    session = uuid4()
+    sam, lea = table.eater(), table.eater()
+    yield Market(
+        table, soups, gratin, salad, Phone(application, session, sam), Phone(application, session, lea)
+    )
+    # Avant les aliments du banc, que `table` retire.
+    fabrique.admin.execute("delete from public.recipe_ingredient where recipe_id = any(%s)", (recipes,))
+
+
+async def proposed(phone: Phone, demand: dict[str, Any]) -> dict[str, Any]:
+    response = await phone.post("menu-proposals", demand)
+    assert response.status_code == 200, response.text
+    menu: dict[str, Any] = response.json()
+    return menu
+
+
+async def test_a_new_session_goes_from_the_menu_through_the_shopping_to_the_start(
+    market: Market, reader: SimulatedReader
+) -> None:
+    """(1) et (2) : Sam ouvre une session de 10 parts ; Popote propose, Léa demande un autre menu, Sam dit
+    « Pas de soupe » et valide. La liste ne demande que le riz qui manque au placard ; Léa le coche, et la
+    session est prête. (3) et (4) en bref : le plan de ce menu, puis « C'est parti ! »."""
+    sam, lea, gratin, salad = market.sam, market.lea, market.gratin, market.salad
+
+    opened = await sam.open(10)
+
+    assert opened.status_code == 201, opened.text
+    assert opened.json()["state"] == "menu"
+    first = await proposed(sam, {"mode": "propose"})
+    other = await proposed(lea, {"mode": "another", "rank": first["rank"]})
+    reader.reading = FilterReading(dish_types=("soup",), foods=(), appliance=None, max_minutes=None)
+    no_soup = await proposed(sam, {"mode": "propose", "phrase": "Pas de soupe"})
+
+    assert other["menu_hash"] != first["menu_hash"]
+    offered = {item["recipe_id"] for menu in (first, other) for item in menu["menu"]}
+    assert {str(soup) for soup in market.soups} & offered
+    servings = {UUID(item["recipe_id"]): item["servings"] for item in no_soup["menu"]}
+    assert servings.keys() == {gratin, salad}
+    assert sum(servings.values()) == 10
+
+    confirmed = await sam.post("menu-confirmations", {"key": str(uuid4()), "menu_hash": no_soup["menu_hash"]})
+
+    assert confirmed.status_code == 200, confirmed.text
+    assert confirmed.json()["state"] == "shopping"
+    shopping = await lea.shopping_list()
+    [aisle] = shopping["aisles"]
+    [line] = aisle["lines"]
+    rice, needed = f"food:{market.table.rice}", 100 * servings[gratin]  # 400 g pour 4 parts
+    assert (line["line_key"], line["to_buy"], line["at_home"], line["needs"], line["for"]) == (
+        rice,
+        [{"amount": needed - 300, "unit": "g"}],
+        [{"amount": 300, "unit": "g"}],
+        [{"session_id": str(sam.session), "amount": needed, "unit": "g"}],
+        {"recipes": [{"recipe_id": str(gratin), "title": "Gratin de riz"}], "manual": False},
+    )
+    assert shopping["estimate_cents"] == round(0.24 * (needed - 300))  # à 2,40 € le kilo
+
+    taken = await lea.take(rice, needed - 300, line["version"])
+
+    assert taken.status_code == 200, taken.text
+    assert taken.json()["ready_sessions"] == [str(sam.session)]
+    await pose_crew(sam, [member(sam), member(lea)])
+    plan = await planned(sam)
+    assert {step["step_id"] for step in plan["plan"]["steps"]} == {
+        f"{gratin}:1",
+        f"{gratin}:2",
+        f"{gratin}:2:exit",
+        f"{salad}:1",
+    }
+    started = await lea.post("starts", {"plan_version": plan["version"]})
+    assert started.status_code == 200, started.text
+    assert started.json()["state"] == "cooking"

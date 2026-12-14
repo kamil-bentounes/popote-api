@@ -372,6 +372,7 @@ def test_tout_oublier_vide_les_durees_et_annuler_les_rend(fabrique: Fabrique, sa
     assert lignes(fabrique.admin, "duration_observation", sam.foyer_id) == avant
 
 
+@pytest.mark.serie("ajoute puis retire un appareil du catalogue commun, que toute nouvelle cuisine recopie")
 def test_une_duree_revient_sans_l_appareil_retire_du_catalogue_entre_temps(
     fabrique: Fabrique, sam: Personne
 ) -> None:

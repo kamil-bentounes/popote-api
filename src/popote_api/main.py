@@ -27,8 +27,12 @@ from popote_api.config import Env, Settings
 from popote_api.domain.news import NEWS_FILE, latest_news
 from popote_api.ia import maillons
 from popote_api.ia.assistant import build_assistant
+from popote_api.ia.graphes.filtres_du_menu import PhraseFilterReader
+from popote_api.ia.graphes.lire_une_photo import PhotoReader
+from popote_api.ia.graphes.ranger_une_phrase import PhraseReader
 from popote_api.ia.llm_config import load_llm_config
 from popote_api.ia.outils.ecrans import load_catalogue
+from popote_api.ia.routeur import DatabaseStore, Router
 from popote_api.ia.telemetrie import cut_telemetry
 from popote_api.identifiant import Identifiant
 from popote_api.infra.auth_admin import cree_auth_admin
@@ -36,6 +40,7 @@ from popote_api.infra.banque_fabrique import construit_la_banque
 from popote_api.infra.banque_liste import ListeDesBanques
 from popote_api.infra.db import Base, SondeBase
 from popote_api.infra.fuites import fuites_pour
+from popote_api.infra.link_reading import read_page
 from popote_api.infra.mails import cree_envoi_mail
 from popote_api.infra.plan_worker import PlanWorker
 from popote_api.push.envoi import nouveau_client
@@ -169,10 +174,16 @@ def create_app(settings: Settings | None = None, *, horloge: Callable[[], float]
     app.state.auth_admin = auth_admin
     app.state.mails = mails
     app.state.plan_worker = plan_worker
-    # Aucun modèle ne lit encore une phrase du menu (le routeur, le quota et le jeu d'essai `extraire_filtres`
-    # sont à venir) : une phrase y est refusée en `503`, les filtres choisis passent. Les tests y posent un
-    # lecteur simulé.
-    app.state.menu_filter_reader = None
+    # Sans clé de modèle, une phrase du menu est refusée en `503` et les filtres choisis passent ; « Ranger »
+    # en une phrase ou en photos rend `503 lecture_indisponible`. Les tests y posent un lecteur simulé.
+    # Les lecteurs partagent les clients de l'assistant, qui les ferme à l'arrêt.
+    router = Router(llm_config, assistant.clients, DatabaseStore(base)) if assistant is not None else None
+    app.state.menu_filter_reader = PhraseFilterReader(router) if router is not None else None
+    app.state.stock_recap_reader = PhraseReader(router) if router is not None else None
+    app.state.stock_photo_reader = PhotoReader(router) if router is not None else None
+    # Sans clé de modèle, seule une page qui publie sa recette se lit. Les tests y posent des faux.
+    app.state.recipe_reader = None if assistant is None else assistant.recipe_reader(base)
+    app.state.page_reader = read_page
     app.state.fuites = fuites_pour(settings)  # les tests le remplacent par un faux
     app.state.banque_configuree = construit_la_banque(settings)  # les tests y posent une banque en mémoire
     app.state.liste_des_banques = ListeDesBanques()

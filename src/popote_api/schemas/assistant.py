@@ -1,22 +1,33 @@
 """`/api/v1/assistant` et `/api/v1/threads` : le réglage de modèle du foyer et les services où ses données
 peuvent partir (plan socle 0.5 IA, § 11 et § 13), les écrans que l'assistant ouvre et les fils de la personne
-(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b) et les faits que
-l'assistant retient (I11d). Tout ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
+(I9a), un tour de l'assistant (I9b), la validation ou la correction d'un bloc (I13b), les faits que
+l'assistant retient (I11d), la dictée et la voix (socle 0.6, J1 et J2), la lecture d'une étiquette (J7). Tout
+ce qui est dit d'un fournisseur vient de `llm-config.yaml`."""
 
 from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 
 from popote_api.domain.moment import Repas
 from popote_api.errors import ProblemDetails, ValeurRefusee
 from popote_api.formats import Montant
-from popote_api.ia.blocs import MAX_KCAL, MAX_LINES, MAX_PROTEIN_G, MAX_QUANTITY, Unit
-from popote_api.ia.faits import Category, Scope, Value
+from popote_api.ia.blocs import (
+    MAX_KCAL,
+    MAX_LINES,
+    MAX_PROTEIN_G,
+    MAX_QUANTITY,
+    DeclaredCharges,
+    MealRecap,
+    Unit,
+)
+from popote_api.ia.faits import Category, FactContent, Scope, Value
 from popote_api.ia.llm_config import PresetName
 from popote_api.ia.outils.ecrans_ids import ScreenId
+from popote_api.ia.trace import LimitCause
+from popote_api.schemas.aliments import Base
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.repas import MealEntryNoted
 
@@ -117,7 +128,7 @@ class AssistantLimit(Sortie):
     mode: Literal["normal", "reduced", "rest"] = Field(
         description="`reduced` : seuls des maillons sous le niveau de la tâche peuvent répondre."
     )
-    cause: Literal["day", "month", "global", "balance", "removed", "off", "outage"] | None = Field(
+    cause: LimitCause | None = Field(
         description="Ce qui écarte le premier maillon fermé ; `null` en mode `normal`."
     )
     back_at: datetime | None = Field(
@@ -133,6 +144,33 @@ class AssistantLimit(Sortie):
         description="La fin du mois payant : le 1er du mois suivant à 6 h."
     )
     warn_below_pct: Percent | None = Field(description="Sous ce reste, l'écran prévient ; `null` : jamais.")
+
+
+class UsageToday(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du jour payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_at: datetime = Field(description="Le prochain 6 h de Paris.")
+
+
+class UsageMonth(Sortie):
+    remaining: Percent = Field(description="Ce qui reste du mois payant du foyer, arrondi bas.")
+    unit: Literal["percent"]
+    resets_on: date = Field(description="Le 1er du mois suivant, en jour de Paris.")
+
+
+class PopoteUsage(Sortie):
+    """Le compteur de « Popote et moi » (R7) : la limite du foyer (P9) telle que l'écran la montre."""
+
+    today: UsageToday | None = Field(description="`null` : la base n'a pas pu compter.")
+    month: UsageMonth | None = Field(description="`null` : la base n'a pas pu compter.")
+    blocking: Literal["today", "month"] | None = Field(
+        description="La limite atteinte qui fait taire Popote ; `null` tant qu'un maillon répond encore, "
+        "ou quand elle se tait pour une autre raison (coupée, panne). Le plafond de toute l'instance repart "
+        "avec le mois : il se lit `month`."
+    )
+    warn_threshold: Percent | None = Field(
+        description="Sous ce reste, la jauge passe au jaune ; `null` : jamais."
+    )
 
 
 class CreatedThread(Sortie):
@@ -180,10 +218,9 @@ RecomposeReason = Literal[
 ]
 
 
-class Block(Sortie):
+class _Block(Sortie):
     id: UUID
     version: int = Field(description="À rendre avec la validation : une version dépassée est refusée.")
-    kind: Literal["recapitulatif", "navigation", "fait", "dosage"]
     day: date = Field(description="Le jour du bloc (Paris) : il échoit à minuit.")
     expires_at: datetime
     state: BlockState = Field(description="`expired` : minuit de son jour est passé, il est à refaire.")
@@ -192,22 +229,45 @@ class Block(Sortie):
         description="Le repas a changé depuis le récapitulatif : le serveur le recompose, sans modèle, et le "
         "bloc ne se valide pas d'ici là. `null` sinon."
     )
-    content: dict[str, Any] = Field(description="La charge typée du bloc, selon `kind`.")
 
-    @classmethod
-    def from_row(cls, row: Mapping[str, Any]) -> Self:
-        """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`)."""
-        return cls(
-            id=row["id"],
-            version=row["version"],
-            kind=row["genre"],
-            day=row["jour_bloc"],
-            expires_at=row["expire_a"],
-            state=_BLOCK_STATES[row["etat"]],
-            can_validate=row["valide_possible"],
-            recompose_reason=row["a_recomposer"],
-            content=row["charge"],
-        )
+
+class RecapBlock(_Block):
+    kind: Literal["recapitulatif"]
+    content: MealRecap
+
+
+class FactBlock(_Block):
+    kind: Literal["fait"]
+    content: FactContent
+
+
+class ChargesBlock(_Block):
+    kind: Literal["charges"]
+    content: DeclaredCharges
+
+
+# Les genres qu'un tour compose : `navigation` passe par la réponse du tour (`action`), et le plan voisin
+# ajoutera `dosage` avec ce qui le produit.
+Block = Annotated[RecapBlock | FactBlock | ChargesBlock, Field(discriminator="kind")]
+_BLOCK: Final = TypeAdapter[RecapBlock | FactBlock | ChargesBlock](Block)
+
+
+def block_from_row(row: Mapping[str, Any]) -> RecapBlock | FactBlock | ChargesBlock:
+    """Une ligne de `ia_bloc`, lue ou rendue par la base (`to_jsonb`) ; une charge qui ne suit pas son genre
+    est une erreur du serveur."""
+    return _BLOCK.validate_python(
+        {
+            "id": row["id"],
+            "version": row["version"],
+            "kind": row["genre"],
+            "day": row["jour_bloc"],
+            "expires_at": row["expire_a"],
+            "state": _BLOCK_STATES[row["etat"]],
+            "can_validate": row["valide_possible"],
+            "recompose_reason": row["a_recomposer"],
+            "content": row["charge"],
+        }
+    )
 
 
 TurnState = Literal["running", "finished", "interrupted"]
@@ -277,6 +337,19 @@ class ProblemeDuBloc(ProblemDetails, Sortie):
     block: Block | None = Field(None, description="Absent pour `bloc_introuvable`.")
 
 
+# `budget_deja_pose` : un budget posé change ses charges dans le Budget ; `plan_non_modifiable` : en pause.
+ChargeRefusal = Literal["charge_existe", "budget_deja_pose", "plan_non_modifiable", "sans_place", "sans_plan"]
+
+
+class ProblemeDesCharges(ProblemeDuBloc):
+    """`charges_refusees` : le Budget refuse une ligne d'un bloc `charges` ; aucune n'est posée."""
+
+    reason: ChargeRefusal | None = Field(None, description="Présent pour `charges_refusees`.")
+    line: int | None = Field(
+        None, ge=1, description="La ligne refusée, à partir de 1 ; pour `charges_refusees`."
+    )
+
+
 MAX_MESSAGE_LENGTH: Final = 2000
 
 
@@ -322,10 +395,27 @@ class TurnReply(Sortie):
         description="Un bouton vers un écran, ou une question à deux boutons ; le serveur n'exécute rien."
     )
     mode: Literal["normal", "reduced", "rest"] = Field(
-        description="`reduced` : servi par un modèle plus léger ; `rest` : l'assistant se repose jusqu'à "
-        "`back_at`. Jamais une erreur."
+        description="`reduced` : servi par un modèle sous le niveau de la tâche, ce que `segments` dit "
+        "d'abord ; un modèle équivalent ne s'annonce pas. `rest` : l'assistant se repose jusqu'à `back_at`. "
+        "Jamais une erreur."
     )
-    back_at: datetime | None = Field(description="Quand l'assistant revient, en mode `rest` ; sinon `null`.")
+    back_at: datetime | None = Field(
+        description="En `rest`, quand l'assistant revient ; en `reduced`, quand le mode normal revient. "
+        "`null` sans heure connue, et en `normal`."
+    )
+    served_by: str | None = Field(
+        description="En `reduced`, le fournisseur et le modèle qui ont répondu, à montrer tels quels ; "
+        "`null` sinon."
+    )
+    reduced_reason: LimitCause | None = Field(
+        description="En `reduced`, ce qui écarte les modèles du niveau de la tâche (la `cause` de "
+        "`GET /assistant/limite`) ; `null` sinon, ou quand rien ne les écarte."
+    )
+    remaining_today: int | None = Field(
+        ge=0,
+        description="En `reduced`, les réponses que le modèle servi peut encore donner avant la fin de son "
+        "jour chez le fournisseur ; `null` sinon, ou quand aucun compteur d'un jour ne le borne.",
+    )
 
 
 class Fact(Sortie):
@@ -369,3 +459,42 @@ class ProblemeDuFait(ProblemDetails, Sortie):
     """Le `412` d'un fait : il est dans `current`, à sa version courante."""
 
     current: Fact | None = Field(None, description="Le fait à jour.")
+
+
+class TranscriptionUsage(Sortie):
+    audio_seconds: float = Field(description="La durée du son, calculée des octets reçus.")
+
+
+class Transcription(Sortie):
+    """Le texte dit ; rien du son n'est gardé, ni sur disque ni dans le journal."""
+
+    text: str = Field(description="Ce que la personne a dit, à relire avant de l'envoyer.")
+    usage: TranscriptionUsage
+
+
+class VoiceRequest(Entree):
+    thread_id: UUID = Field(description="Le fil du tour.")
+    turn_id: UUID = Field(description="Le tour fini dont la réponse est dite.")
+
+
+class DictationResting(ProblemDetails, Sortie):
+    """`popote_au_repos` dit quand Popote revient."""
+
+    back_at: datetime | None = Field(
+        None, description="Pour `popote_au_repos` seulement : quand Popote revient."
+    )
+
+
+class LabelReading(Sortie):
+    """Ce que l'étiquette dit, à la forme de `POST /foods` (sans `id` ni `source`, que le client pose) : rien
+    n'est appris avant que la personne relise et envoie. Une valeur que l'étiquette ne donne pas, ou pas
+    lisiblement, est nulle : la personne la dit."""
+
+    name: str | None = Field(description="Le produit tel qu'imprimé, gardé comme une donnée.")
+    basis: Base = Field(
+        description="La colonne lue : pour 100 g, ou pour une portion de `portion_g` grammes."
+    )
+    portion_g: float | None = Field(description="Le poids d'une portion, en grammes, s'il est imprimé.")
+    unit: str | None = Field(description="Ce qui pèse `portion_g` (`pot`, `barre`) ; jamais sans lui.")
+    kcal: float | None = Field(description="Dans la colonne `basis`, au dixième.")
+    protein_g: float | None = Field(description="Dans la colonne `basis`, au dixième.")

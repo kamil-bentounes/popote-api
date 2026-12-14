@@ -1,21 +1,49 @@
 """Le contexte du foyer d'un tour (plan 0.5 IA, I7b) : une lecture, `public.ia_lit_contexte()` (0320), à
 chaque tour et sous la session de la personne ; aucun cache, qui survivrait à un changement de foyer.
 
-La lecture rend la journée de la personne, les plats du frigo qui périment et les 10 faits les plus récents
-qu'elle voit (0324, I11d) ; on en garde une projection en liste blanche, sans identifiant, délimitée comme
-donnée et tenue dans environ 700 jetons.
+La lecture rend la journée de la personne, les plats du frigo qui périment, les 10 faits les plus récents
+qu'elle voit (0324, I11d) et les allergies du foyer (0329, I17f) ; on en garde une projection en liste
+blanche, sans identifiant, délimitée comme donnée et tenue dans environ 700 jetons. Les allergies sont
+absolues : elles viennent en tête, hors de ce budget, et font passer le tour en classe D5.
 """
 
+from collections.abc import Mapping
 from typing import Final, Literal, Self
 from uuid import UUID
 
+from popote_api.domain.allergens import Allergen
 from popote_api.ia import faits
 from popote_api.ia.charge import Projection, Provenance
+from popote_api.ia.graphes.etat import HouseholdContext
 from popote_api.ia.outils.lecture import Data, Day, fit
 from popote_api.ia.outils.outil import Limits
 from popote_api.infra.db import Base
 
 CONTEXT_LIMITS: Final = Limits(rows=5, tokens=700)
+ALLERGEN_NAMES: Final[Mapping[Allergen, str]] = {
+    Allergen.PEANUT: "arachide",
+    Allergen.TREE_NUT: "fruits à coque",
+    Allergen.MILK: "lait",
+    Allergen.EGG: "œuf",
+    Allergen.GLUTEN: "gluten",
+    Allergen.FISH: "poisson",
+    Allergen.SHELLFISH: "crustacés",
+    Allergen.SOY: "soja",
+    Allergen.SESAME: "sésame",
+    Allergen.MUSTARD: "moutarde",
+    Allergen.CELERY: "céleri",
+    Allergen.LUPIN: "lupin",
+    Allergen.MOLLUSC: "mollusques",
+    Allergen.SULPHITE: "sulfites",
+}
+
+
+class Allergies(Projection):
+    """Ce que le foyer a dit ne jamais manger, sans dire qui."""
+
+    provenance = Provenance.HOUSEHOLD
+
+    allergies: tuple[str, ...]
 
 
 class ExpiringDish(Projection):
@@ -82,14 +110,23 @@ class KnownFacts(Projection):
         )
 
 
-async def read_household_context(base: Base, person: UUID) -> str:
+def household_context(data: Data) -> HouseholdContext:
+    """La projection de `ia_lit_contexte()`, telle que le modèle la lit."""
+    rest = fit(
+        lambda rows: (Day.of(data["today"], rows), Expiring.of(data, rows), KnownFacts.of(data, rows)),
+        CONTEXT_LIMITS,
+    ).content
+    if not data["allergies"]:
+        return HouseholdContext(rest, carries_health_data=False)
+    # Un code inconnu lève : une allergie ne se tait jamais.
+    allergies = Allergies(allergies=tuple(ALLERGEN_NAMES[Allergen(code)] for code in data["allergies"]))
+    return HouseholdContext(f"{allergies.render()}\n{rest}", carries_health_data=True)
+
+
+async def read_household_context(base: Base, person: UUID) -> HouseholdContext:
     async with base.personne(person) as cursor:
         await cursor.execute("select public.ia_lit_contexte() as result")
         row = await cursor.fetchone()
     if row is None:
         raise RuntimeError("une lecture de l'assistant rend toujours une ligne")
-    data = row["result"]
-    return fit(
-        lambda rows: (Day.of(data["today"], rows), Expiring.of(data, rows), KnownFacts.of(data, rows)),
-        CONTEXT_LIMITS,
-    ).content
+    return household_context(row["result"])

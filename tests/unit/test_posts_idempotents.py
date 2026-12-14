@@ -20,6 +20,8 @@ LISTE_BLANCHE: dict[str, str] = {
     "/api/v1/invitations/acceptances": "acceptation d'un lien : publique ; le lien n'entre pas en base",
     "/api/v1/invitations/renewal-requests": "nouveau lien : public ; rejouer ne met aucun mail de plus",
     "/api/v1/me/reauthentication": "réauthentification : effet naturellement idempotent",
+    "/api/v1/cooking-sessions/{id}/menu-proposals": "proposer un menu : la même demande garde le même menu"
+    " sous la même empreinte ; garder la réponse tiendrait la transaction pendant la lecture de la phrase",
     "/api/v1/me/household-departure": "quitter le foyer : le départ efface les réponses gardées (C6) ;"
     " rejouer rend 403 aucun_foyer",
     "/api/v1/me/reauthentication-codes": "demande de code : comptée et limitée par personne",
@@ -34,8 +36,20 @@ LISTE_BLANCHE: dict[str, str] = {
     " levés, pour garder ce que la base a constaté ; la version la rend idempotente (`ia_bloc.resultat`)",
     "/api/v1/threads/{id}/blocks/{block_id}/modifications": "correction d'un bloc : à la version vue, une"
     " seule fois ; rejouée, la version dépassée est refusée avec le bloc à jour",
+    "/api/v1/assistant/voix": "voix de Popote : un flux, sans corps connu d'avance ; rejouée, elle redit la"
+    " même réponse, que le plafond du jour du foyer borne",
     "/api/v1/budget/bank-readings": "« Actualiser » : l'`id` du client rejoue sa lecture ; garder la réponse"
     " tiendrait la transaction de la session pendant l'appel à la banque",
+    "/api/v1/recipe-readings": "lire une recette : l'`id` du brouillon tiré par le client rejoue sa lecture ;"
+    " garder la réponse tiendrait la transaction de la session pendant l'appel au modèle",
+    "/api/v1/assistant/etiquettes": "lecture d'une étiquette : elle n'écrit rien, et les mêmes photos"
+    " relues sortent du cache sans modèle ; garder la réponse tiendrait la session pendant l'appel",
+    "/api/v1/stock-recaps": "« Ranger » en une phrase : un récapitulatif sans écriture ; garder la réponse"
+    " tiendrait la transaction de la session pendant la lecture du modèle",
+    "/api/v1/stock-photo-recaps": "« Ranger » d'une photo : un récapitulatif sans écriture ; garder la"
+    " réponse tiendrait la transaction de la session pendant la lecture du modèle",
+    "/api/v1/cooking-sessions/{id}/hands-free": "écoute en mains libres : reprise toutes les 20 s, effet"
+    " naturellement idempotent (prolonger le bail de l'appareil) ; garder chaque réponse n'apprendrait rien",
 }
 # Les `PUT` publiés avant que la clé ne les couvre : le front les envoie sans clé, les y obliger casserait
 # l'appli en ligne. Liste fermée : un `PUT` neuf a sa clé.

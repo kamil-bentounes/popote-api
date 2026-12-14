@@ -11,7 +11,7 @@ import json
 import math
 import os
 import re
-from collections.abc import AsyncIterator, Iterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any
 
@@ -25,6 +25,7 @@ from pydantic import BaseModel, SecretStr
 from popote_api.ia.adaptateurs import chat_completions
 from popote_api.ia.adaptateurs.base import (
     AccessDeniedError,
+    AudioChunk,
     Call,
     DailyQuotaError,
     InputTooLongError,
@@ -139,6 +140,10 @@ class GroqClient:
         answer.add_completion(completion)
         result = answer.result(call.link, _remaining(raw.headers))
         return Structured(parse_output(schema, result.text), result)
+
+    def speak(self, call: Call) -> AsyncGenerator[AudioChunk | Result]:
+        # La configuration ne donne la capacité `voice` à aucun de ses modèles : un appel ici est un défaut.
+        raise ValueError(f"{call.link} ne parle pas : Groq n'a aucune voix")
 
     async def transcribe(self, call: TranscriptionCall) -> Result:
         model = _model(call.link)

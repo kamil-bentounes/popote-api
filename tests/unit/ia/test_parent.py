@@ -23,7 +23,7 @@ from pydantic import BaseModel
 
 from popote_api.ia.adaptateurs.base import Call, SimulatedModel, Text, reply
 from popote_api.ia.charge import GuardedClient
-from popote_api.ia.graphes.etat import Answer, Route, ThreadState, TurnContext
+from popote_api.ia.graphes.etat import Answer, HouseholdContext, Route, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import build_navigate_graph
 from popote_api.ia.graphes.parent import (
     Branch,
@@ -40,7 +40,7 @@ OTHER = UUID("00000000-0000-4000-8000-0000000000b2")
 HOUSEHOLD = UUID("00000000-0000-4000-8000-0000000000f0")
 THREAD = UUID("00000000-0000-4000-8000-0000000000c3")
 STARTED_AT = datetime(2026, 11, 20, 11, 30, tzinfo=UTC)
-CONTEXT = '<donnee origine="moi">contexte-de-sam</donnee>'
+CONTEXT = HouseholdContext('<donnee origine="moi">contexte-de-sam</donnee>', carries_health_data=False)
 PROVIDER_TEXT = "texte-du-fournisseur"
 CATALOGUE = load_catalogue()
 
@@ -81,7 +81,7 @@ class FakeBranch:
 
     name: str
     error: Exception | None = None
-    contexts: list[str | None] = field(default_factory=list)
+    contexts: list[HouseholdContext | None] = field(default_factory=list)
 
     async def __call__(self, state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         self.contexts.append(state.get("household_context"))
@@ -93,6 +93,9 @@ class FakeBranch:
                 action=None,
                 mode="normal",
                 back_at=None,
+                served_by=None,
+                reduced_reason=None,
+                remaining_today=None,
             )
         }
 
@@ -103,7 +106,7 @@ class ContextReader:
     delay: float = 0
     persons: list[UUID] = field(default_factory=list)
 
-    async def __call__(self, person: UUID) -> str:
+    async def __call__(self, person: UUID) -> HouseholdContext:
         self.persons.append(person)
         await asyncio.sleep(self.delay)
         if self.error is not None:

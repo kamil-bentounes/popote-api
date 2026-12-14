@@ -1,13 +1,15 @@
 """Le menu que Popote propose et sa validation (spec Cuisiner § 6.2, K3)."""
 
+from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
 from pydantic import Field, StringConstraints, model_validator
 
 from popote_api.domain.dish_type import DishType
-from popote_api.domain.menu import MENU_COUNT
+from popote_api.domain.menu import MAX_SERVINGS, MENU_COUNT
 from popote_api.domain.menu_filters import MAX_EXCLUDED_FOODS, MAX_MINUTES
+from popote_api.errors import ProblemDetails
 from popote_api.schemas.base import Entree, Sortie
 from popote_api.schemas.cooking_sessions import SessionState
 
@@ -30,11 +32,12 @@ class MenuFilterChoice(Entree):
 
 
 class MenuDemand(Entree):
-    mode: Literal["propose", "another", "change", "complete"] = Field(
+    mode: Literal["propose", "another", "change", "resize", "complete"] = Field(
         description=(
             "`propose` : le meilleur menu ; `another` : celui qui suit le menu de rang `rank` ; `change` : "
-            "le menu `menu_hash` où la recette `card` cède sa place ; `complete` : les recettes retenues, "
-            "complétées jusqu'à la cible (avec `rank`, la complétion qui suit)."
+            "le menu `menu_hash` où la recette `card` cède sa place ; `resize` (« moins » et « plus ») : "
+            "le menu `menu_hash` où la recette `card` fait `servings` parts, ou s'en va à 0 ; `complete` : "
+            "les recettes retenues, complétées jusqu'à la cible (avec `rank`, la complétion qui suit)."
         )
     )
     rank: int | None = Field(
@@ -44,9 +47,15 @@ class MenuDemand(Entree):
         description="Le rang du menu affiché : avec `another`, ou `complete` pour la complétion suivante.",
     )
     menu_hash: str | None = Field(
-        default=None, pattern="^[0-9a-f]{64}$", description="Le menu affiché : avec `change` seulement."
+        default=None, pattern="^[0-9a-f]{64}$", description="Le menu affiché : avec `change` ou `resize`."
     )
-    card: UUID | None = Field(default=None, description="La recette à changer : avec `change` seulement.")
+    card: UUID | None = Field(default=None, description="La recette à changer : avec `change` ou `resize`.")
+    servings: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_SERVINGS,
+        description=f"Les nouvelles parts de `card`, de 0 à {MAX_SERVINGS} : avec `resize` seulement.",
+    )
     phrase: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)] | None = (
         Field(
             default=None,
@@ -60,18 +69,21 @@ class MenuDemand(Entree):
 
     @model_validator(mode="after")
     def _fields_follow_the_mode(self) -> Self:
-        changing = self.mode == "change"
+        on_a_card = self.mode in {"change", "resize"}
         if self.phrase is not None and self.mode != "propose":
             msg = "`phrase` accompagne `propose`"
             raise ValueError(msg)
         if self.mode == "another" and self.rank is None:
             msg = "`another` demande `rank`"
             raise ValueError(msg)
-        if self.mode in {"propose", "change"} and self.rank is not None:
+        if self.mode not in {"another", "complete"} and self.rank is not None:
             msg = "`rank` accompagne `another` ou `complete`"
             raise ValueError(msg)
-        if changing != (self.menu_hash is not None) or changing != (self.card is not None):
-            msg = "`menu_hash` et `card` accompagnent `change`, et lui seul"
+        if on_a_card != (self.menu_hash is not None) or on_a_card != (self.card is not None):
+            msg = "`menu_hash` et `card` accompagnent `change` ou `resize`, et eux seuls"
+            raise ValueError(msg)
+        if (self.mode == "resize") != (self.servings is not None):
+            msg = "`servings` accompagne `resize`, et lui seul"
             raise ValueError(msg)
         return self
 
@@ -147,7 +159,11 @@ class MenuSummary(Sortie):
         )
     )
     estimate_cents: int | None = Field(
-        description="L'estimation de ce qu'il faut acheter ; nulle quand un prix manque."
+        description=(
+            "Ce que le menu ajoute à la liste du foyer, en centimes, aux derniers prix du foyer ; nulle "
+            "quand un aliment à acheter n'a pas de prix de moins de 12 mois, ou quand le menu ne fait rien "
+            "acheter."
+        )
     )
 
 
@@ -208,4 +224,13 @@ class ConfirmedMenu(Sortie):
     version: int = Field(description='La version de la session, à rendre dans `If-Match: "v<version>"`.')
     state: SessionState = Field(
         description="`shopping` s'il manque un article, `ready` sinon ; rejouée, l'état du moment."
+    )
+
+
+class AssistantLimited(ProblemDetails, Sortie):
+    """`limite_assistant` dit quand Popote revient : sa limite est atteinte, la phrase n'est pas lue."""
+
+    back_at: datetime | None = Field(
+        None,
+        description="Pour `limite_assistant` seulement : quand Popote revient ; nul si on ne le sait pas.",
     )
