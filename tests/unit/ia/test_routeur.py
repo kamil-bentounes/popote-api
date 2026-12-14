@@ -1083,7 +1083,7 @@ async def test_un_libelle_bancaire_ne_part_ni_a_groq_ni_a_cloudflare_meme_seuls_
 
 
 async def test_le_filtre_de_capacite_tient_meme_si_la_classe_est_ouverte_par_erreur() -> None:
-    config = configuration(retouche={"providers.groq.data_classes": ["D0", "D1", "D2", "D3"]})
+    config = configuration(retouche={"providers.groq.data_classes": ["D0", "D1", "D2"]})
     modele = simule(qwen=[reply("Voilà.")], oss=[reply("Voilà.")])
     magasin = Magasin(etats={PETIT: REPOS, FORT: REPOS})
 
@@ -1404,9 +1404,13 @@ def dictee() -> Request:
     )
 
 
+def retention_nulle_confirmee() -> Magasin:
+    return Magasin(posees={DatedSetting.FREE_GEMINI_ACCEPTED.value, DatedSetting.GROQ_ZERO_RETENTION.value})
+
+
 async def test_la_dictee_part_avec_le_vocabulaire_du_foyer_et_rend_le_texte() -> None:
     modele = SimulatedModel({WHISPER: [Reply((Text("deux poireaux"),), Usage(audio_seconds=10))]})
-    magasin = Magasin()
+    magasin = retention_nulle_confirmee()
     vocabulaire = ("poireau", "crème fraîche")
 
     issue = servi(await routeur(modele, magasin).transcribe(dictee(), SON, "audio/wav", vocabulaire))
@@ -1421,6 +1425,16 @@ async def test_la_dictee_part_avec_le_vocabulaire_du_foyer_et_rend_le_texte() ->
         "ok",
         10,
     )
+
+
+async def test_le_son_ne_part_ni_chez_groq_ni_chez_cloudflare_avant_leur_ligne_datee() -> None:
+    chaine = [entree.link for entree in CATALOGUE.chains["transcrire"]]
+    modele = SimulatedModel({lien: [TransientError()] for lien in chaine})
+
+    await routeur(modele, Magasin()).transcribe(dictee(), SON, "audio/wav")
+
+    assert appeles(modele)
+    assert {tier_of(lien) for lien in appeles(modele)} == {ProviderTier.GEMINI_PAID}
 
 
 async def test_le_son_ne_part_jamais_au_gratuit_de_gemini_meme_quand_toute_la_chaine_tombe() -> None:
