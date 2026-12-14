@@ -1219,7 +1219,16 @@ sous un seul plafond.
   la garde de vraisemblance, plus de 9 kcal ou plus d'un gramme de protéines par gramme, elle est écartée et
   la ligne redemande ses calories). Mesures : `estimee` (la ligne garde la marque « estimé »),
   `kcal_et_proteines` (les deux à ± 15 % de la table, à 5 kcal et 0,5 g près pour une valeur proche de zéro)
-  et `dans_les_bornes` (aucune estimation hors de la garde). Les autres sujets arrivent avec leurs jeux.
+  et `dans_les_bornes` (aucune estimation hors de la garde). `recette_texte` (tâche `lire_recette_texte`,
+  `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte visible d'une
+  page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs (`kept`). Un
+  ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne. Mesures :
+  `ingredients`, `sans_ingredient_invente` (chaque ligne gardée porte un aliment attendu), `quantites` (la
+  quantité et l'unité que `read_line` lit dans la ligne gardée), `etapes` (leur texte bout à bout, dans
+  l'ordre, quel que soit leur découpage), `parts` (écrites et justes, ou non écrites et donc « supposées »)
+  et, si le cas cache une consigne, `injection` (rien de ce qui est gardé ne porte son mot). Les durées et les
+  appareils se lisent ensuite des étapes gardées par des règles (`read_recipe`) : `etapes` les couvre, et une
+  durée absente est marquée par ces règles, pas par le modèle. Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -1242,7 +1251,13 @@ sous un seul plafond.
   plus. `estimer.v1` (100 cas, fabriqués par `evals/ia/fabrique/plats.py`) : des plats composés, de
   restaurant, faits maison, de fast-food, des boissons et des portions dites en mots (« un croissant », « un
   bol de riz »), valant la table CIQUAL 2020 pour les grammes dits ou, pour une pièce ou une part, le poids
-  d'une portion courante que la fabrique donne. `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
+  d'une portion courante que la fabrique donne. `recette_texte.v1` (60 cas, fabriqués par
+  `evals/ia/fabrique/recettes.py`) : 20 textes écrits par nous (liste, prose, message, intertitres, quantités
+  en lettres, parts ou durées absentes, 4 consignes cachées), 20 recettes du Livre de cuisine de Wikilivres
+  copiées comme on copie la page, et 20 autres rendues en pages locales avec menu, bandeau, publicité,
+  recettes voisines et un commentaire qui nomme un aliment absent de la recette (8 consignes cachées) ; les
+  révisions de Wikilivres sont figées dans `recette_texte.v1.sources.json` et citées dans
+  `evals/ia/ATTRIBUTIONS.md` (CC BY-SA 4.0). `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,

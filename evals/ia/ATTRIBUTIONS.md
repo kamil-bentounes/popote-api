@@ -88,3 +88,49 @@ fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une person
 |---|---|---|---|
 | Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
 | Plats, quantités dites et poids des portions | Popote | rendu par nous | evals/ia/fabrique/plats.py |
+
+## recette_texte
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Textes `a_nous`, pages de blog autour des recettes, commentaires et consignes cachées | Popote | rendu par nous | evals/ia/fabrique/recettes.py |
+| rt-021, « Anchois aux pommes reinettes » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=327703 |
+| rt-022, « Beignets aux cèpes » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=674378 |
+| rt-023, « Beignets de pommes de terre » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640710 |
+| rt-024, « Cake moelleux au chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=647912 |
+| rt-025, « Champignons farcis » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=647625 |
+| rt-026, « Clafoutis aux abricots » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=516809 |
+| rt-027, « Cookies aux pépites de chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=638583 |
+| rt-028, « Croquettes de morue et pommes de terre » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=451907 |
+| rt-029, « Crème de citron » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=680867 |
+| rt-030, « Crème dessert au chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=493860 |
+| rt-031, « Flan blanc » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=766304 |
+| rt-032, « Frangipane » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640544 |
+| rt-033, « Gaspacho andalou » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=649866 |
+| rt-034, « Gratinée à la bière » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=660731 |
+| rt-035, « Gâteaux de foies de volailles » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=658350 |
+| rt-036, « Lapin en terrine » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=648137 |
+| rt-037, « Mousse au chocolat » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=742140 |
+| rt-038, « Mousse aux fraises » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=650293 |
+| rt-039, « Paillassons de pommes de terre » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644087 |
+| rt-040, « Pain perdu » (modifié : mise en texte) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=675045 |
+| rt-041, « Panna cotta » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644958 |
+| rt-042, « Poivrons rouges aux anchois » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452089 |
+| rt-043, « Pommes à la canadienne » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452770 |
+| rt-044, « Porc au lait de coco » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=649875 |
+| rt-045, « Potée de chou blanc » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=643616 |
+| rt-046, « Pouding au pain » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=640556 |
+| rt-047, « Pâtes à la carbonara » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=682814 |
+| rt-048, « Riz au chocolat » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=644953 |
+| rt-049, « Salade de macaronis » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452186 |
+| rt-050, « Salade de riz » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=330019 |
+| rt-051, « Soupe d'ortie » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=601160 |
+| rt-052, « Soupe de potiron » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=359778 |
+| rt-053, « Tarte au chèvre » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=645024 |
+| rt-054, « Tarte au saumon et aux épinards » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=330082 |
+| rt-055, « Tarte aux mirabelles » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=684297 |
+| rt-056, « Torti aux crevettes et à la feta » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=452267 |
+| rt-057, « Bananes et patates douces en feuilles de bananier » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=361125 |
+| rt-058, « Brownies » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=661077 |
+| rt-059, « Navarin » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=601174 |
+| rt-060, « Salade au navet » (modifié : mise en page) | contributeurs du Livre de cuisine, voir l'historique de la page | CC BY-SA 4.0 | https://fr.wikibooks.org/w/index.php?oldid=424386 |

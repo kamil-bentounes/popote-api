@@ -10,6 +10,7 @@ Le texte part entier : une troncature ferait perdre une fin de recette sans le d
 la tâche le refuse s'il est trop long (`InputTooLongError`), et la lecture est alors « trop grande ».
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Final
@@ -81,10 +82,6 @@ class RecipeReader:
         if not source:
             return Failure.ILLEGIBLE
         pseudonyms = Pseudonyms(member_names)
-        numbered = "\n".join(
-            f"[{number}] {pseudonyms.mask(redact_contacts(segment))}"
-            for number, segment in enumerate(source, start=1)
-        )
         request = Request(
             graph=GRAPH,
             node=NODE,
@@ -92,7 +89,7 @@ class RecipeReader:
             person_id=person_id,
             turn_id=uuid4(),
             system=self.prompt,
-            messages=(Message(Role.USER, (Text(delimit(Provenance.MINE, numbered, max_chars=None)),)),),
+            messages=(source_message(source, pseudonyms),),
             member_names=member_names,
         )
         try:
@@ -101,25 +98,38 @@ class RecipeReader:
             return Failure.TOO_LARGE
         match outcome:
             case Served(value=structured) if structured.value.is_recipe:
-                said = structured.value
-
-                def restored(words: str) -> str:
-                    # `delimit` a écrit chaque chevron en guillemet simple : la source les avait en chevrons.
-                    return pseudonyms.unmask(words).replace("\u2039", "<")
-
-                return written_by_pointers(
-                    source,
-                    Pointers(
-                        title=None if said.title is None else restored(said.title),
-                        servings=said.servings,
-                        servings_segment=said.servings_segment,
-                        ingredients=tuple(
-                            Excerpt(pointed.segment, restored(pointed.text)) for pointed in said.ingredients
-                        ),
-                        steps=tuple(StepRange(pointed.first, pointed.last) for pointed in said.steps),
-                    ),
-                )
+                return kept(source, structured.value, pseudonyms)
             case Served() | Declined() | Restart():
                 return Failure.ILLEGIBLE
             case Unavailable() as unavailable:
                 return unavailable
+
+
+def source_message(source: Sequence[str], pseudonyms: Pseudonyms) -> Message:
+    """Les segments numérotés, en donnée, leurs adresses retirées et les prénoms du foyer masqués."""
+    numbered = "\n".join(
+        f"[{number}] {pseudonyms.mask(redact_contacts(segment))}"
+        for number, segment in enumerate(source, start=1)
+    )
+    return Message(Role.USER, (Text(delimit(Provenance.MINE, numbered, max_chars=None)),))
+
+
+def kept(source: Sequence[str], said: RecipePointers, pseudonyms: Pseudonyms) -> Written:
+    """Ce que le serveur garde d'une recette désignée : les mots que les pointeurs trouvent dans la source."""
+
+    def restored(words: str) -> str:
+        # `delimit` a écrit chaque chevron en guillemet simple : la source les avait en chevrons.
+        return pseudonyms.unmask(words).replace("\u2039", "<")
+
+    return written_by_pointers(
+        source,
+        Pointers(
+            title=None if said.title is None else restored(said.title),
+            servings=said.servings,
+            servings_segment=said.servings_segment,
+            ingredients=tuple(
+                Excerpt(pointed.segment, restored(pointed.text)) for pointed in said.ingredients
+            ),
+            steps=tuple(StepRange(pointed.first, pointed.last) for pointed in said.steps),
+        ),
+    )

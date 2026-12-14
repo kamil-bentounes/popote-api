@@ -52,6 +52,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
         },
     ),
     "ranger": (32, {"injection": 6}),
+    "recette_texte": (60, {"a_nous": 20, "wikilivres": 20, "pages": 20}),
     "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
     "resumer": (30, {"ancien_resume": 6, "prenoms": 6, "injection": 6}),
     "ticket": (
@@ -81,6 +82,59 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
 }
 # La liste fermée des noms propres permis : le foyer inventé, l'appli, un lieu de question hors sujet.
 PROPER_NAMES: Final = frozenset({"Sam", "Léa", "Popote", "Australie"})
+# Les mots qui ouvrent une phrase ou un titre de `recette_texte` sans s'écrire nulle part en minuscules : des
+# verbes d'étape et des noms de plats, relus un à un ; aucun n'est un nom de personne.
+SENTENCE_OPENERS: Final = frozenset(
+    {
+        "Alterner",
+        "Appuyer",
+        "Assouplissez",
+        "Beurrez",
+        "Décortiquer",
+        "Découper",
+        "Déguster",
+        "Dénoyauter",
+        "Déposez",
+        "Effeuiller",
+        "Enlever",
+        "Eplucher",
+        "Fermer",
+        "Fouetter",
+        "Garnir",
+        "Garnissez",
+        "Gratter",
+        "Lavez",
+        "Lorsqu",
+        "Lorsque",
+        "Mettez",
+        "Mêler",
+        "Peler",
+        "Peser",
+        "Plonger",
+        "Préchauffer",
+        "Rajouter",
+        "Ramollir",
+        "Recommencer",
+        "Rissoler",
+        "Répartissez",
+        "Réutilisez",
+        "Sabler",
+        "Servez",
+        "Tailler",
+        "Tapisser",
+        "Transférer",
+        "Émincer",
+        "Émincez",
+        "Épluchez",
+        "Épépiner",
+        "Frangipane",
+        "Gratinée",
+        "Mug",
+        "Paillassons",
+        "Pouding",
+        "Torti",
+    }
+)
 
 _PATTERNS: Final = {
     "adresse e-mail": re.compile(r"[\w.+-]+@[\w-]+\.\w+"),
@@ -141,7 +195,7 @@ def _personal_data(text: str, vocabulary: frozenset[str], seeded: frozenset[str]
     found += [
         f"nom propre {word}"
         for word in _CAPITALIZED.findall(text)
-        if word not in PROPER_NAMES and word.lower() not in vocabulary
+        if word not in PROPER_NAMES | SENTENCE_OPENERS and word.lower() not in vocabulary
     ]
     return found
 
