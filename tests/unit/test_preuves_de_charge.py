@@ -139,7 +139,7 @@ def test_la_relecture_renvoie_l_etag_et_dit_la_part_de_304() -> None:
         metrics={
             "http_req_duration": {"p(95)": 95.0},
             "http_reqs": {"count": 1000},
-            "revalidees": {"rate": 0.42},
+            "revalidees": {"passes": 420, "fails": 580, "value": 0.42},
             "checks": {"passes": 1000, "fails": 0, "value": 1},
         },
     )

@@ -245,7 +245,7 @@ def read_load(
         },
         run=run,
     )
-    unchanged = f", {result.value('revalidees', 'rate'):.0%} en 304" if revalidate else ""
+    unchanged = f", {result.value('revalidees', 'value'):.0%} en 304" if revalidate else ""
     say(
         f"   {path} : {result.value('http_reqs', 'count'):.0f} lectures{unchanged},"
         f" p95 {result.value('http_req_duration', 'p(95)'):.0f} ms (cible {READ_P95_TARGET_MS} ms),"
