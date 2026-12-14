@@ -79,6 +79,8 @@ _MEASURE: Final = re.compile(
     re.IGNORECASE,
 )
 _MAX_UNIT_WORDS: Final = 4
+# « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
+_NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 
 _TABLESPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:s|soupe)|c[àa]s")
 _TEASPOON: Final = re.compile(r"(?:c|cuill?[eè]?re?s?)\s*[àa]\s*(?:c|caf[ée])|c[àa]c")
@@ -211,6 +213,8 @@ def _ratio(numerator: str, denominator: str) -> Decimal | None:
 
 def _leading_unit(rest: str) -> tuple[str, str | None]:
     """L'unité connue en tête du reste, la plus longue d'abord : « c. à soupe » avant « c »."""
+    if _NAMED_WITH_A_UNIT.match(rest.lstrip()):
+        return rest, None
     words = rest.split()
     for count in range(min(_MAX_UNIT_WORDS, len(words)), 0, -1):
         candidate = " ".join(words[:count]).rstrip(",;")

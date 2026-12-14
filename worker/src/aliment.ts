@@ -205,6 +205,7 @@ export const SYNONYMES: Record<string, string> = {
   'steak hache': 'boeuf hache 15',
   'viande hachee': 'boeuf hache 15',
   'boeuf hache': 'boeuf hache 15',
+  'boeuf hachee': 'boeuf hache 15',
   'lardon': 'lardon fume cru',
   'creme fraiche': 'creme de lait 30 mg epaisse rayon frais',
   'creme epaisse': 'creme de lait 30 mg epaisse rayon frais',
@@ -299,6 +300,8 @@ export const SYNONYMES: Record<string, string> = {
   'sucre glace': 'sucre blanc',
   'chevre frais': 'fromage de chevre frais lait pasteurise ou cru',
   'sauce mayonnaise': 'mayonnaise preemballee',
+  // Le référentiel n'a pas de bouquet garni : le thym en est l'herbe principale.
+  'bouquet garni': 'thym frais',
 }
 
 const ARTICLES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'un', 'une', 'au', 'aux', 'en', 'et'])
@@ -465,8 +468,10 @@ export function rattacher(
    * passe à côté. On cherche les deux, le texte brut d'abord — il peut porter
    * une expression que le nettoyage casserait.
    */
-  const nettoye = mots(nomRecette).join(' ')
-  const canonique = SYNONYMES[pliure(nomRecette)] ?? synonymesParMots()[nettoye] ?? nomRecette
+  // « Viande de bœuf » est du bœuf : « viande » en tête choisissait « Viande des Grisons ».
+  const nom = pliure(nomRecette).replace(/^viandes? d(?:e|u)? (?=\S)/, '')
+  const nettoye = mots(nom).join(' ')
+  const canonique = SYNONYMES[nom] ?? synonymesParMots()[nettoye] ?? nom
   const recherche = mots(canonique)
   if (!recherche.length) return null
 

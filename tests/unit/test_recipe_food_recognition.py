@@ -531,3 +531,39 @@ def test_un_mot_commun_seul_ne_nomme_jamais_l_aliment(index: FoodIndex, raw: str
 
 def test_un_intertitre_sans_deux_points_ne_nomme_aucun_aliment(index: FoodIndex) -> None:
     assert _read("Préparation", index) is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("1,5 kg Viande de boeuf", "Boeuf, "),
+        ("500 g viande de veau", "Veau, "),
+        ("500 g de viande de porc", "Porc, "),
+        ("200 g Viande d'agneau", "Agneau, "),
+        ("250 g Viande de boeuf hachée", "Boeuf, steak haché "),
+    ],
+)
+def test_la_viande_d_un_animal_est_cet_animal(index: FoodIndex, raw: str, expected: str) -> None:
+    """« Viande » en tête choisissait « Viande des Grisons » (essai du 14/12/2026)."""
+    found = _read(raw, index)
+
+    assert found is not None
+    assert (found.candidates[0].name.startswith(expected), found.confidence >= SURE_CONFIDENCE) == (
+        True,
+        True,
+    )
+
+
+def test_la_viande_des_grisons_reste_elle_meme(index: FoodIndex) -> None:
+    found = _read("100 g de viande des Grisons", index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Viande des Grisons"
+
+
+@pytest.mark.parametrize("raw", ["1 Bouquet garni", "1 bouquet garni", "Bouquet garni"])
+def test_un_bouquet_garni_est_une_herbe_pas_une_brick_garnie(index: FoodIndex, raw: str) -> None:
+    found = _read(raw, index)
+
+    assert found is not None
+    assert found.candidates[0].name == "Thym, frais"

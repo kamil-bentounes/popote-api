@@ -49,6 +49,8 @@ const LIGNES = [
   '100 g de raisins secs', '3 c. à soupe Vin blanc sec', '2 pommes de terre non cuites', 'Lait végétal',
   '200 g de haricots noirs', '1 c. à café de poudre de chili', '40 g Chèvre frais', 'Préparation',
   '30 g de sucre glace', '2 c. à soupe de sauce mayonnaise', '200 g de pâtes cuites',
+  '1,5 kg Viande de boeuf', '500 g de viande de porc', "200 g Viande d'agneau", '100 g de viande des Grisons',
+  '1 Bouquet garni', '250 g Viande de boeuf hachée',
 ]
 
 const attendus = [

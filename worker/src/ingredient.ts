@@ -134,7 +134,9 @@ export function analyser(brut: string): LigneAnalysee {
     // « c. à soupe » avant « c ». Un motif générique échouerait sur les unités
     // en plusieurs mots.
     const mots = reste.split(/\s+/)
-    for (let n = Math.min(4, mots.length); n >= 1; n--) {
+    // « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
+    const nommeAvecUneUnite = /^\s*bouquets?\s+garnis?\b/i.test(reste)
+    for (let n = Math.min(4, mots.length); n >= 1 && !nommeAvecUneUnite; n--) {
       const candidat = mots.slice(0, n).join(' ').replace(/[,;]$/, '')
       if (MASSE.test(candidat) || VOLUME.test(candidat) || CUILLERE.test(candidat)) {
         unite = normaliseUnite(candidat)
