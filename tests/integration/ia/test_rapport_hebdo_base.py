@@ -304,8 +304,10 @@ class TestLesAlertesDuRapport:
         assert fabrique.admin.execute(
             "select count(*) from public.ia_alerte where type = any(%s)", (list(REPORT_ALERTS),)
         ).fetchone() == (0,)
+        # Le type du rapport seul : une alerte ouverte ailleurs entre-temps prévient aussi le propriétaire.
         assert fabrique.admin.execute(
-            "select count(*) from public.push_outbox where person_id = %s", (owner,)
+            "select count(*) from public.push_outbox where person_id = %s and kind = 'ai_weekly_report'",
+            (owner,),
         ).fetchone() == (0,)
 
     def test_sans_proprietaire_le_rapport_s_ecrit_sans_notification(
