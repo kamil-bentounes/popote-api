@@ -46,6 +46,7 @@ SANS_FOYER: dict[tuple[str, str], str] = {
     ("DELETE", "/api/v1/me/passkeys/{id}"): DE_COMPTE,
     ("GET", "/api/v1/me/export"): DE_SES_DONNEES,
     ("GET", "/api/v1/me/export/{section}"): DE_SES_DONNEES,
+    ("GET", "/api/v1/me/export/photos/{id}"): DE_SES_DONNEES,
     ("GET", "/api/v1/me/data-contents"): LE_MEME_POUR_TOUS,
     ("GET", "/api/v1/me/data-retention"): LA_MEME_POUR_TOUS,
     ("GET", "/api/v1/about"): LA_MEME_POUR_TOUS,

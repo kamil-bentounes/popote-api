@@ -43,6 +43,7 @@ def test_une_exception_dit_pourquoi(reason: str) -> None:
         ("public.person_food_preference", PersonalContent.FOOD_PREFERENCES),
         ("public.person_allergy", PersonalContent.FOOD_PREFERENCES),
         ("auth.users", PersonalContent.EMAIL_ADDRESS),
+        ("storage.objects", PersonalContent.PHOTOS),
         ("public.meal_slot", HouseholdContent.MEALS),
         ("public.meal_extra", HouseholdContent.MEALS),
         ("public.nutrition_target", HouseholdContent.GOALS),
