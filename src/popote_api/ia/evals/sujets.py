@@ -3,6 +3,7 @@ en tire, règles sans modèle comprises. Un sujet par jeu, livré avec son jeu."
 
 import json
 import re
+from calendar import monthrange
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
@@ -838,6 +839,8 @@ def _empty_readings(day: date) -> dict[str, Data]:
             "facts": [],
             "facts_total": 0,
             "allergies": [],
+            "habits": [],
+            "habits_total": 0,
         },
         "ia_lit_ma_journee": today,
         "ia_lit_la_semaine": {"from": day.isoformat(), "days": []},
@@ -849,6 +852,18 @@ def _empty_readings(day: date) -> dict[str, Data]:
             "products_total": 0,
         },
         "ia_lit_les_courses": {"items": [], "items_total": 0, "checked": 0},
+        "ia_lit_le_budget": {
+            "status": "ok",
+            "month": day.strftime("%Y-%m"),
+            "days_left": monthrange(day.year, day.month)[1] - day.day + 1,
+            "setup": "not_posed",
+            "to_finish": None,
+            "my_share": None,
+            "posts": [],
+            "posts_total": 0,
+            "charges": [],
+            "charges_total": 0,
+        },
         "ia_lit_recettes": {"recipes": [], "total": 0},
     }
 
@@ -871,7 +886,10 @@ class _AnswerInput(_Closed):
         return self
 
     def readings(self) -> dict[str, Data]:
-        return _empty_readings(self.jour) | self.lectures
+        empty = _empty_readings(self.jour)
+        # Un jeu figé avant une clé du contexte (les habitudes, I5c) ne la donne pas : la personne n'en a pas.
+        context = {**empty[_CONTEXT_READING], **self.lectures.get(_CONTEXT_READING, {})}
+        return empty | self.lectures | {_CONTEXT_READING: context}
 
     def other_member_readings(self) -> dict[str, Data]:
         return {
