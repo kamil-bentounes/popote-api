@@ -1180,6 +1180,16 @@ def _geste_sur_l_avance(statut: int, issue: str) -> Callable[[Monde, httpx.Respo
     return verifie
 
 
+def _avances_chez_moi(monde: Monde, reponse: httpx.Response) -> None:
+    assert reponse.status_code == 200
+    assert [(a["id"], a["can_cancel"]) for a in reponse.json()["advances"]] == [(str(monde.avance), True)]
+
+
+def _avances_chez_un_autre_foyer(monde: Monde, reponse: httpx.Response) -> None:
+    assert (reponse.status_code, reponse.json()) == (200, {"advances": []})
+    assert str(monde.avance) not in reponse.text
+
+
 def _avance_introuvable(monde: Monde, reponse: httpx.Response) -> None:
     # Une avance désignée par son identifiant : introuvable, sans dire qu'elle existe.
     assert reponse.status_code == 404
@@ -3083,6 +3093,9 @@ MATRICE: dict[tuple[str, str], Cas] = {
         _budget_virement_introuvable,
         avec_cle_d_idempotence=True,
     ),
+    ("GET", "/api/v1/budget/advances"): Cas(
+        lambda _: "/api/v1/budget/advances", _avances_chez_moi, _avances_chez_un_autre_foyer
+    ),
     ("PATCH", "/api/v1/budget/advances/{avance_id}"): Cas(
         lambda monde: f"/api/v1/budget/advances/{monde.avance}",
         _avance_reglee,
@@ -4003,11 +4016,15 @@ def _budget_de(fabrique: Fabrique, moi: Personne) -> tuple[UUID, UUID, int, UUID
 
 
 def _avance_de(fabrique: Fabrique, moi: Personne, place: UUID, charge: UUID) -> UUID:
-    """Une avance de `moi` sur la charge, confirmée et à se faire rembourser : aucun virement n'en dépend."""
+    """Une avance de `moi` sur la charge, confirmée, à se faire rembourser : aucun virement n'en dépend.
+
+    Elle compte dans le mois courant de Paris, celui que lit `GET /budget/advances`.
+    """
     avance = fabrique.admin.execute(
         "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
-        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s, current_date,"
-        " date_trunc('month', current_date), 'reimburse', 'confirmed', %s, 6500) returning id",
+        " mode, state, created_by, total_cents) values (gen_random_uuid(), %s, %s,"
+        " (public.maintenant() at time zone 'Europe/Paris')::date, public.budget_mois_courant(), 'reimburse',"
+        " 'confirmed', %s, 6500) returning id",
         (moi.foyer_id, place, moi.id),
     ).fetchone()
     assert avance is not None

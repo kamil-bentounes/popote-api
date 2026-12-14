@@ -477,3 +477,176 @@ async def test_sans_budget_pose_rien_ne_se_note_et_rien_ne_se_dit_d_une_operatio
         assert str(debit) not in reponse.text
     assert refus(await monde.orpheline.ecrit("POST", pour_le_foyer(debit), corps)) == (403, "aucun_foyer")
     assert version_de_l_operation(monde, debit) == 1
+
+
+# ── Les avances et dépenses à la main du mois (« Les dernières opérations », G8) ──────────────────────
+
+
+def avance_du_mois(
+    monde: Monde,
+    place: UUID,
+    dite_par: Acteur,
+    lignes: list[tuple[str, str, int]],
+    *,
+    etat: str = "confirmed",
+    il_y_a_minutes: int = 0,
+    du_mois_passe: bool = False,
+) -> UUID:
+    """Une avance de la place, dite par `dite_par`, aux lignes `(genre, libellé, centimes)` dans l'ordre dit.
+
+    Elle compte dans le mois courant (ou le précédent) ; une ligne de charge fixe porte la charge du même nom.
+    """
+    admin = monde.fabrique.admin
+    ligne = admin.execute(
+        "insert into public.budget_advance (id, household_id, payer_seat_id, incurred_on, counted_month,"
+        " mode, state, created_by, total_cents, created_at, cancelled_at)"
+        " select gen_random_uuid(), s.household_id, s.id, case when %(passe)s then m.mois"
+        " else (public.maintenant() at time zone 'Europe/Paris')::date end, m.mois, 'reimburse', %(etat)s,"
+        " %(par)s, %(total)s, now() - make_interval(mins => %(minutes)s),"
+        " case when %(etat)s = 'cancelled' then now() end"
+        " from public.budget_seat s, lateral (select (public.budget_mois_courant()"
+        " - case when %(passe)s then interval '1 month' else interval '0' end)::date as mois) as m"
+        " where s.id = %(place)s returning id",
+        {
+            "passe": du_mois_passe,
+            "etat": etat,
+            "par": dite_par.id,
+            "total": sum(centimes for _, _, centimes in lignes),
+            "minutes": il_y_a_minutes,
+            "place": place,
+        },
+    ).fetchone()
+    assert ligne is not None
+    for rang, (genre, libelle, centimes) in enumerate(lignes, start=1):
+        admin.execute(
+            "insert into public.budget_advance_line (advance_id, position, kind, charge_id, label,"
+            " amount_cents) select a.id, %s, %s, (select c.id from public.budget_charge c"
+            " where c.household_id = a.household_id and c.label = %s and %s = 'fixed'), %s, %s"
+            " from public.budget_advance a where a.id = %s",
+            (rang, genre, libelle, genre, libelle, centimes, ligne[0]),
+        )
+    return UUID(str(ligne[0]))
+
+
+def prenom(monde: Monde, qui: Acteur) -> str:
+    ligne = monde.fabrique.admin.execute(
+        "select display_name from public.user_profile where id = %s", (qui.id,)
+    ).fetchone()
+    assert ligne is not None
+    return str(ligne[0])
+
+
+async def avances_lues(qui: Acteur) -> list[dict[str, Any]]:
+    reponse = await qui.lit(ADVANCES)
+    assert reponse.status_code == 200
+    return list(reponse.json()["advances"])
+
+
+async def test_les_avances_du_mois_se_lisent_la_plus_recente_d_abord(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    de_sam, de_lea = await monde.sam.ma_place(), await monde.sam.sa_place()
+    depense = avance_du_mois(monde, de_sam, monde.sam, [("post", "Courses", 2350)], il_y_a_minutes=30)
+    charges = [("fixed", "Électricité", 4500), ("fixed", "Loyer", 90000)]
+    avance = avance_du_mois(monde, de_sam, monde.sam, charges, il_y_a_minutes=20)
+    dite_pour_lea = avance_du_mois(
+        monde, de_lea, monde.sam, [("fixed", "Électricité", 4500)], etat="pending_confirmation"
+    )
+    avance_du_mois(monde, de_sam, monde.sam, [("post", "Courses", 900)], etat="cancelled")
+    avance_du_mois(monde, de_sam, monde.sam, [("post", "Courses", 700)], du_mois_passe=True)
+    sam, lea = prenom(monde, monde.sam), prenom(monde, monde.lea)
+
+    pour_sam = await avances_lues(monde.sam)
+
+    assert pour_sam == [
+        {
+            "id": str(dite_pour_lea),
+            "version": 1,
+            "kind": "advance",
+            "label": "Électricité",
+            "amount": euros(4500),
+            "payer": {"first_name": lea, "is_me": False},
+            "incurred_on": aujourd_hui().isoformat(),
+            "state": "pending_confirmation",
+            "can_cancel": True,
+        },
+        {
+            "id": str(avance),
+            "version": 1,
+            "kind": "advance",
+            "label": "Électricité, Loyer",
+            "amount": euros(94500),
+            "payer": {"first_name": sam, "is_me": True},
+            "incurred_on": aujourd_hui().isoformat(),
+            "state": "confirmed",
+            "can_cancel": True,
+        },
+        {
+            "id": str(depense),
+            "version": 1,
+            "kind": "expense",
+            "label": "Courses",
+            "amount": euros(2350),
+            "payer": {"first_name": sam, "is_me": True},
+            "incurred_on": aujourd_hui().isoformat(),
+            "state": "confirmed",
+            "can_cancel": True,
+        },
+    ]
+    # Léa n'annule que ce qu'elle a payé ; ce que Sam a payé et dit lui-même reste à lui.
+    pour_lea = await avances_lues(monde.lea)
+    assert [(a["id"], a["payer"]["is_me"], a["can_cancel"]) for a in pour_lea] == [
+        (str(dite_pour_lea), True, True),
+        (str(avance), False, False),
+        (str(depense), False, False),
+    ]
+
+
+async def test_une_avance_qui_mele_postes_et_charges_est_une_avance(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    lignes = [("post", "Courses", 1200), ("fixed", "Électricité", 4500)]
+    avance_du_mois(monde, await monde.sam.ma_place(), monde.sam, lignes)
+
+    [lue] = await avances_lues(monde.sam)
+
+    assert (lue["kind"], lue["label"], lue["amount"]) == ("advance", "Courses, Électricité", euros(5700))
+
+
+async def test_le_point_du_mois_valide_ferme_l_annulation(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    avance = avance_du_mois(monde, await monde.sam.ma_place(), monde.sam, [("post", "Courses", 2350)])
+    assert (await monde.sam.lit(ETAT)).status_code == 200  # la première lecture ouvre le mois du point
+    monde.fabrique.admin.execute(
+        "insert into public.budget_review (household_id, month, opened_at, validated_at)"
+        " select household_id, public.budget_mois_courant(), now(), now() from public.user_profile"
+        " where id = %s",
+        (monde.sam.id,),
+    )
+
+    [lue] = await avances_lues(monde.sam)
+
+    assert (lue["id"], lue["can_cancel"]) == (str(avance), False)
+    assert refus(await geste(monde.sam, avance, "cancellations")) == (409, "mois_valide")
+
+
+async def test_la_liste_garde_les_50_plus_recentes(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    place = await monde.sam.ma_place()
+    avances = [
+        avance_du_mois(monde, place, monde.sam, [("post", "Courses", 100 + minutes)], il_y_a_minutes=minutes)
+        for minutes in range(51)
+    ]
+
+    lues = await avances_lues(monde.sam)
+
+    assert [a["id"] for a in lues] == [str(avance) for avance in avances[:50]]
+
+
+async def test_les_avances_d_un_autre_foyer_ne_se_lisent_pas(monde: Monde) -> None:
+    await budget_pose_et_accepte(monde)
+    avance = avance_du_mois(monde, await monde.sam.ma_place(), monde.sam, [("post", "Courses", 2350)])
+
+    reponse = await monde.eve.lit(ADVANCES)
+
+    assert (reponse.status_code, reponse.json()) == (200, {"advances": []})
+    assert str(avance) not in reponse.text
+    assert refus(await monde.orpheline.lit(ADVANCES)) == (403, "aucun_foyer")
