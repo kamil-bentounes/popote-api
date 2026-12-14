@@ -21,7 +21,7 @@ from _tour_d_essai import Session, open_turn
 from langgraph.graph import END, START, StateGraph
 from test_export_http import ROUTE, section_entiere
 from test_quitter_le_foyer_sql import quitte
-from test_threads_crud import PROVIDER_TEXT, create_block, message
+from test_threads_crud import PROVIDER_TEXT, RECAP, create_block, message
 
 from popote_api.ia import fil
 from popote_api.ia.export import thread_item
@@ -197,7 +197,7 @@ async def test_l_export_de_lea_porte_ses_fils_ses_faits_et_son_usage_et_rien_de_
         1,
         "recapitulatif",
         "attente",
-        {"lignes": []},
+        RECAP,
     )
     assert exported["summary"] == "résumé de un dîner léger"
     assert exported["messages"] == [
