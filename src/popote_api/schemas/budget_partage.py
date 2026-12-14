@@ -9,7 +9,7 @@ from pydantic import Field
 from popote_api.errors import ProblemDetails
 from popote_api.formats import Montant
 from popote_api.schemas.base import Entree, Sortie
-from popote_api.schemas.budget_mise_en_place import Setup, SuiteDuChangement
+from popote_api.schemas.budget_mise_en_place import SuiteDuChangement
 
 ReglePartage = Literal["income", "half", "custom"]
 Incompletude = Literal[
@@ -76,12 +76,7 @@ class BudgetPose(Sortie):
 
 
 class ProblemeBudgetIncomplet(ProblemDetails, Sortie):
-    """Le `422 budget_incomplet` dit tout ce qui manque pour poser le budget."""
+    """Le `422` de la validation : `budget_incomplet` dit tout ce qui manque pour poser le budget ; un corps
+    mal formé (`donnees_invalides`) dit le champ en cause dans `errors`."""
 
-    reasons: list[Incompletude]
-
-
-class ProblemeDeValidation(ProblemDetails, Sortie):
-    """Le `409` de la validation : `plan_perime` rend le brouillon, les autres non."""
-
-    draft: Setup | None = Field(None, description="Présent pour `plan_perime`.")
+    reasons: list[Incompletude] | None = Field(None, description="Présent pour `budget_incomplet`.")

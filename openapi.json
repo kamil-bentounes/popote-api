@@ -22896,7 +22896,7 @@
         "type": "object"
       },
       "ProblemeBudgetIncomplet": {
-        "description": "Le `422 budget_incomplet` dit tout ce qui manque pour poser le budget.",
+        "description": "Le `422` de la validation : `budget_incomplet` dit tout ce qui manque pour poser le budget ; un corps\nmal formé (`donnees_invalides`) dit le champ en cause dans `errors`.",
         "properties": {
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -22928,20 +22928,28 @@
             "type": "string"
           },
           "reasons": {
-            "items": {
-              "enum": [
-                "revenu_manquant",
-                "place_de_l_autre_manquante",
-                "aucune_charge_a_deux",
-                "regle_manquante",
-                "revenus_nuls",
-                "parts_manquantes",
-                "echeance_manquante"
-              ],
-              "type": "string"
-            },
-            "title": "Reasons",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "revenu_manquant",
+                    "place_de_l_autre_manquante",
+                    "aucune_charge_a_deux",
+                    "regle_manquante",
+                    "revenus_nuls",
+                    "parts_manquantes",
+                    "echeance_manquante"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Présent pour `budget_incomplet`.",
+            "title": "Reasons"
           },
           "status": {
             "title": "Status",
@@ -22963,8 +22971,7 @@
           "status",
           "detail",
           "instance",
-          "code",
-          "reasons"
+          "code"
         ],
         "title": "ProblemeBudgetIncomplet",
         "type": "object"
@@ -23388,74 +23395,6 @@
           "code"
         ],
         "title": "ProblemeDeStock",
-        "type": "object"
-      },
-      "ProblemeDeValidation": {
-        "description": "Le `409` de la validation : `plan_perime` rend le brouillon, les autres non.",
-        "properties": {
-          "code": {
-            "description": "Code machine stable, par exemple `base_indisponible`.",
-            "title": "Code",
-            "type": "string"
-          },
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "draft": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Setup"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Présent pour `plan_perime`."
-          },
-          "errors": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ErreurDeChamp"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Seulement pour `422`.",
-            "title": "Errors"
-          },
-          "instance": {
-            "description": "Identifiant de la requête, repris dans le journal.",
-            "title": "Instance",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "integer"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "type": {
-            "description": "URI stable du problème : `https://notre-popote.fr/problemes/<code>`.",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type",
-          "title",
-          "status",
-          "detail",
-          "instance",
-          "code"
-        ],
-        "title": "ProblemeDeValidation",
         "type": "object"
       },
       "ProblemeDejaPassee": {
@@ -24437,7 +24376,7 @@
         "type": "object"
       },
       "ProblemePlanPerime": {
-        "description": "Un `409 plan_perime` rend le brouillon à jour : le client le recharge sans second appel.",
+        "description": "Le `409` d'une écriture du plan : `plan_perime` rend le brouillon à jour, que le client recharge sans\nsecond appel ; les autres refus du même statut (en pause, pas encore posé…) n'en ont pas.",
         "properties": {
           "code": {
             "description": "Code machine stable, par exemple `base_indisponible`.",
@@ -24449,7 +24388,15 @@
             "type": "string"
           },
           "draft": {
-            "$ref": "#/components/schemas/Setup"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Setup"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Présent pour `plan_perime`."
           },
           "errors": {
             "anyOf": [
@@ -24491,8 +24438,7 @@
           "status",
           "detail",
           "instance",
-          "code",
-          "draft"
+          "code"
         ],
         "title": "ProblemePlanPerime",
         "type": "object"
@@ -50592,7 +50538,7 @@
             "content": {
               "application/problem+json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ProblemeDeValidation"
+                  "$ref": "#/components/schemas/ProblemePlanPerime"
                 }
               }
             },

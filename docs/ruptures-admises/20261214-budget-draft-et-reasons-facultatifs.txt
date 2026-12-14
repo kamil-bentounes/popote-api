@@ -1,0 +1,51 @@
+# Raison : le 409 d'une écriture du plan ne rend « draft » que pour plan_perime, et le 422 de la validation « reasons » que pour budget_incomplet : le contrat les exigeait pour tous les codes du statut (plan_non_pose, en pause, donnees_invalides), ce que la réponse réelle n'a jamais fait
+error at revision.json, in API POST /api/v1/budget/acceptances added `#/components/schemas/Setup, subschema #2` to the `draft` response property `anyOf` list for the response status `409` [response-property-any-of-added].
+error at revision.json, in API POST /api/v1/budget/acceptances the response property `draft` became optional for the status `409` [response-property-became-optional].
+error at revision.json, in API POST /api/v1/budget/acceptances the `draft` response's property `type` changed from `object` to `any` for status `409` [response-property-type-changed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/charges` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/forgotten` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/places` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/plan_version` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/share_rule` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/state` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/step` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/theme` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/acceptances removed the required property `draft/totals` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan added `#/components/schemas/Setup, subschema #2` to the `draft` response property `anyOf` list for the response status `409` [response-property-any-of-added].
+error at revision.json, in API PATCH /api/v1/budget/plan the response property `draft` became optional for the status `409` [response-property-became-optional].
+error at revision.json, in API PATCH /api/v1/budget/plan the `draft` response's property `type` changed from `object` to `any` for status `409` [response-property-type-changed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/charges` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/forgotten` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/places` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/plan_version` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/share_rule` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/state` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/step` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/theme` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PATCH /api/v1/budget/plan removed the required property `draft/totals` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API POST /api/v1/budget/plan-validations the response property `reasons` became optional for the status `422` [response-property-became-optional].
+error at revision.json, in API POST /api/v1/budget/plan-validations response property `reasons` list-of-types was widened by adding types `null` to media type `application/problem+json` of response `422` [response-property-list-of-types-widened].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income added `#/components/schemas/Setup, subschema #2` to the `draft` response property `anyOf` list for the response status `409` [response-property-any-of-added].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income the response property `draft` became optional for the status `409` [response-property-became-optional].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income the `draft` response's property `type` changed from `object` to `any` for status `409` [response-property-type-changed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/charges` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/forgotten` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/places` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/plan_version` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/share_rule` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/state` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/step` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/theme` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/seats/{seat_id}/income removed the required property `draft/totals` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share added `#/components/schemas/Setup, subschema #2` to the `draft` response property `anyOf` list for the response status `409` [response-property-any-of-added].
+error at revision.json, in API PUT /api/v1/budget/share the response property `draft` became optional for the status `409` [response-property-became-optional].
+error at revision.json, in API PUT /api/v1/budget/share the `draft` response's property `type` changed from `object` to `any` for status `409` [response-property-type-changed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/charges` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/forgotten` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/places` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/plan_version` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/share_rule` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/state` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/step` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/theme` from the response with the `409` status [response-required-property-removed].
+error at revision.json, in API PUT /api/v1/budget/share removed the required property `draft/totals` from the response with the `409` status [response-required-property-removed].

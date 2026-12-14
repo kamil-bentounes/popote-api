@@ -26,7 +26,6 @@ from popote_api.schemas.budget_partage import (
     PartageDit,
     PartDeLaRegle,
     ProblemeBudgetIncomplet,
-    ProblemeDeValidation,
     RegleDePartage,
     ValidationDemandee,
 )
@@ -138,7 +137,7 @@ async def choisit_le_partage(
     responses={
         200: {"model": BudgetPose, "description": "Déjà posé à cette version : rien ne change."},
         409: {
-            "model": ProblemeDeValidation,
+            "model": ProblemePlanPerime,
             "description": "Le plan est périmé (`plan_perime`, avec `draft`), déjà posé ou en pause.",
         },
         **reponses_erreur(403),
