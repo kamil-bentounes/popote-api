@@ -871,7 +871,11 @@ configuration, journalisation, protection des données.
   une erreur inattendue de l'API, le type des exceptions et leur pile (fichier, ligne, fonction), le gabarit de la route,
   l'identifiant de la requête, la version et l'environnement ; jamais un message d'erreur, une variable, la requête, une
   adresse, un identifiant de personne ou de foyer. L'adresse IP de l'appel vers Sentry est celle du conteneur, et
-  l'organisation masque les adresses IP. Lieu : organisation de la région UE, données stockées à Francfort ; selon
+  l'organisation masque les adresses IP. Pour une erreur du navigateur (`popote-web`, `docs/exploitation-front.md` du front) :
+  le type et la pile (adresses de scripts de l'appli, sans requête ni fragment, identifiants remplacés), le gabarit de la
+  route, la référence de l'écran d'erreur, la version et l'environnement ; la requête d'envoi porte l'adresse IP et le
+  `User-Agent` du navigateur (IP masquée, `infer_ip: never`). Texte pour la page de confidentialité : `docs/confidentialite.md`
+  du front (proposé). Lieu : organisation de la région UE, données stockées à Francfort ; selon
   Sentry, certaines métadonnées (comptes, réglages, clés DSN, usage) restent aux États-Unis et Sentry, société américaine,
   peut accéder aux données de la région UE : **transfert hors UE à qualifier** (clauses types de son avenant). Garde :
   30 jours pour les erreurs en offre gratuite (Developer). Sources, relues le 14/12/2026 :
