@@ -3789,6 +3789,10 @@
             "title": "Label",
             "type": "string"
           },
+          "monthly": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période, au centime supérieur, comme dans les totaux."
+          },
           "nature": {
             "enum": [
               "fixed",
@@ -3844,6 +3848,7 @@
           "code",
           "theme",
           "amount",
+          "monthly",
           "period",
           "due_month",
           "nature",
@@ -3892,6 +3897,10 @@
           "label": {
             "title": "Label",
             "type": "string"
+          },
+          "monthly": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période, au centime supérieur, comme dans les totaux."
           },
           "nature": {
             "enum": [
@@ -3963,6 +3972,7 @@
           "code",
           "theme",
           "amount",
+          "monthly",
           "period",
           "due_month",
           "nature",
@@ -4225,6 +4235,10 @@
             "title": "Label",
             "type": "string"
           },
+          "monthly": {
+            "$ref": "#/components/schemas/Montant",
+            "description": "Sa part d'un mois : le montant divisé par 1, 3 ou 12 selon la période, au centime supérieur, comme dans les totaux."
+          },
           "nature": {
             "enum": [
               "fixed",
@@ -4304,6 +4318,7 @@
           "code",
           "theme",
           "amount",
+          "monthly",
           "period",
           "due_month",
           "nature",
