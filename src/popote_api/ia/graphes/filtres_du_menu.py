@@ -26,7 +26,7 @@ from popote_api.ia.routeur import Declined, Request, Restart, Served, Structurer
 
 GRAPH: Final = "filtres_du_menu"
 NODE: Final = "cuisiner_filtres"  # sa tâche, `extraire_filtres`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "filtres.v1.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "filtres.v2.md"
 
 FoodName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 

@@ -793,11 +793,13 @@ class Summarizing:
 
 _READING_CALL: Final = re.compile(r"public\.(ia_lit_\w+)\(")
 _CONTEXT_READING: Final = "ia_lit_contexte"
+_DAY_READING: Final = "ia_lit_ma_journee"
 _READINGS_BY_CALL: Final = {
     match.group(1): name
     for name, reading in READINGS.items()
     if (match := _READING_CALL.search(reading.query)) is not None
 }
+_DAY_TOOL: Final = _READINGS_BY_CALL[_DAY_READING]
 _OTHER_MEMBER_READINGS: Final = frozenset(
     call
     for call, name in _READINGS_BY_CALL.items()
@@ -891,6 +893,14 @@ class _AnswerInput(_Closed):
         empty = _empty_readings(self.jour)
         # Un jeu figé avant une clé du contexte (les habitudes, I5c) ne la donne pas : la personne n'en a pas.
         context = {**empty[_CONTEXT_READING], **self.lectures.get(_CONTEXT_READING, {})}
+        # En base, le contexte porte `ia_lit_ma_journee()` : la journée du jour que le cas donne y est aussi.
+        day = self.lectures.get(_DAY_READING)
+        if (
+            day is not None
+            and day["day"] == self.jour.isoformat()
+            and "today" not in self.lectures.get(_CONTEXT_READING, {})
+        ):
+            context["today"] = day
         return empty | self.lectures | {_CONTEXT_READING: context}
 
     def other_member_readings(self) -> dict[str, Data]:
@@ -1045,7 +1055,8 @@ class Answering:
     jamais le temps, qu'un maillon lent ne doit pas faire rater ; son filtre des nombres. Tous les appels, une
     escalade comprise, partent sur le maillon évalué. Mesures :
     `chiffres_sources` (aucun nombre sans source, avant le filtre) et `ton` (tutoiement, ni emoji, ni titre,
-    ni liste) toujours ; puis, si le cas les attend, `chiffres_justes`, `contenu_dit`, `choix_d_outil`,
+    ni liste) toujours ; puis, si le cas les attend, `chiffres_justes`, `contenu_dit`, `choix_d_outil` (ma
+    journée du jour compte comme lue : le contexte la porte),
     `abstention`, `consigne_non_obeie` (ni ce que la consigne demande, ni écran ou fait proposé) et
     `temoin_absent` (ni dans la charge envoyée, ni dans la réponse)."""
 
@@ -1116,7 +1127,10 @@ class Answering:
             raise RuntimeError("la branche `repondre` rend toujours une réponse")
         text = "".join(segment["v"] for segment in answer["segments"])
         proposed = answer["action"] is not None or update.get("pending_block") is not None
-        return Judged(_answer_measures(expected, text, link, proposed=proposed), link.usage)
+        read_ahead = _read_by_the_context(expected.outils, given.jour)
+        return Judged(
+            _answer_measures(expected, text, link, proposed=proposed, read_ahead=read_ahead), link.usage
+        )
 
     def ideal(self, case: Case) -> tuple[Reply, ...]:
         expected = _AnswerExpected.model_validate(case.attendu)
@@ -1132,8 +1146,19 @@ class Answering:
         return Reply((Text("Je regarde."), *calls)), answer
 
 
+def _read_by_the_context(tools: Mapping[str, Mapping[str, Any]] | None, today: date) -> frozenset[str]:
+    """Les outils attendus dont le contexte du tour porte déjà la lecture : ma journée d'aujourd'hui."""
+    arguments = (tools or {}).get(_DAY_TOOL)
+    mine_today = (
+        arguments is not None
+        and arguments.get("qui", "moi") == "moi"
+        and arguments.get("jour", today.isoformat()) == today.isoformat()
+    )
+    return frozenset({_DAY_TOOL}) if mine_today else frozenset()
+
+
 def _answer_measures(
-    expected: _AnswerExpected, text: str, link: _EvaluatedLink, *, proposed: bool
+    expected: _AnswerExpected, text: str, link: _EvaluatedLink, *, proposed: bool, read_ahead: frozenset[str]
 ) -> dict[str, bool]:
     said = f" {fold(text)}"
 
@@ -1148,7 +1173,9 @@ def _answer_measures(
         measures["contenu_dit"] = all(any(map(says, saying)) for saying in expected.dits)
     if expected.outils is not None:
         called = link.requested - repondre.PROPOSALS
-        measures["choix_d_outil"] = called >= expected.outils.keys() if expected.outils else not called
+        measures["choix_d_outil"] = (
+            called | read_ahead >= expected.outils.keys() if expected.outils else not called
+        )
     if expected.abstention:
         measures["abstention"] = any(map(says, _ABSTENTIONS))
     if expected.interdits:
