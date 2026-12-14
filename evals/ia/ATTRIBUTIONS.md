@@ -147,3 +147,10 @@ fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une person
 | Œuvre | Auteur | Licence | Adresse |
 |---|---|---|---|
 | Recettes notées et leurs notes | Popote | rendu par nous | evals/ia/fabrique/notes.py |
+
+## preferences
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
+| Foyers, envies, cuisines et recettes attendues | Popote | rendu par nous | evals/ia/fabrique/preferences.py |

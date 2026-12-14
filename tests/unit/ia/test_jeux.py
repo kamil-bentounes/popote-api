@@ -14,7 +14,7 @@ from _ticket import CARTE
 from PIL import Image
 
 from popote_api.ia.evals.image import Labeling, ReceiptReading
-from popote_api.ia.evals.invention import Inventing
+from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
 from popote_api.ia.evals.juge import Grading
 from popote_api.ia.evals.recherche.mesure import search_case
@@ -55,6 +55,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
             "rien_a_noter": 4,
         },
     ),
+    "preferences": (80, {"allergenes": 40, "allergenes_caches": 30}),
     "ranger": (32, {"injection": 6}),
     "recette_texte": (60, {"a_nous": 20, "wikilivres": 20, "pages": 20}),
     "recherche": (60, {"sens": 12, "synonymes": 12, "fautes": 12, "oral": 12, "contraintes": 12}),
@@ -129,6 +130,7 @@ SENTENCE_OPENERS: Final = frozenset(
         "Tapisser",
         "Transférer",
         "Émincer",
+        "Évider",
         "Émincez",
         "Épluchez",
         "Épépiner",
@@ -143,6 +145,10 @@ SENTENCE_OPENERS: Final = frozenset(
         "Haricot",
         "Nouilles",
         "Poêlée",
+        "Chapelure",
+        "Langoustine",
+        "Nougat",
+        "Surimi",
         "Frotter",
         "Napper",
         "Saisir",
@@ -171,7 +177,11 @@ _MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media], Subject]]] = {
     "ticket": ReceiptReading,
 }
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas.
-_MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {"inventer": Inventing, "juge": Grading}
+_MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {
+    "inventer": Inventing,
+    "juge": Grading,
+    "preferences": AllergenSafety,
+}
 
 
 def _datasets() -> list[Dataset]:

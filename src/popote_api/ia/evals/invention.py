@@ -22,7 +22,7 @@ from popote_api.domain.recipes.invention import (
     judge,
 )
 from popote_api.domain.recipes.reading import Failure, Written, read_recipe, written_by_model
-from popote_api.ia.adaptateurs.base import Call, Message, ModelClient, Reply, Role, Text, reply
+from popote_api.ia.adaptateurs.base import Call, Message, ModelClient, Reply, Role, Text, Usage, reply
 from popote_api.ia.charge import Pseudonyms
 from popote_api.ia.evals.dialogue import EvaluatedRouter
 from popote_api.ia.evals.jeux import Case
@@ -38,6 +38,7 @@ from popote_api.ia.graphes.inventer_une_recette import (
     RecipeInventor,
     brief_message,
 )
+from popote_api.schemas.recipe_drafts import DraftContent
 
 # Le foyer du tour : rien ne s'écrit, mais la demande nomme un foyer et une personne.
 _HOUSEHOLD: Final = UUID(int=1)
@@ -111,9 +112,20 @@ class Inventing:
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _InventingInput.model_validate(case.entree)
+        proposals, usage = await self._propose(client, call, given)
+        return Judged(_measures([verdict for _, verdict in proposals], given), usage)
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        expected = _InventingExpected.model_validate(case.attendu)
+        return (reply(expected.recette.model_dump_json()),)
+
+    async def _propose(
+        self, client: ModelClient, call: Call, given: _InventingInput
+    ) -> tuple[list[tuple[Written, Verdict]], Usage | None]:
+        """Les propositions du modèle et ce que la route en décide, reprise comprise, comme en ligne."""
         router = EvaluatedRouter(client, call, self.task)
         inventor = RecipeInventor(router, self._system)
-        verdicts: list[Verdict] = []
+        proposals: list[tuple[Written, Verdict]] = []
         correction = None
         for _ in range(self.max_calls):
             written = await inventor.invent(
@@ -125,22 +137,21 @@ class Inventing:
             if not isinstance(written, Written):
                 break
             verdict = self._verdict(written, given)
-            verdicts.append(verdict)
+            proposals.append((written, verdict))
             if isinstance(verdict, Held):
                 break
             food = None if verdict.food is None else self._referential.name(verdict.food)
             correction = Correction(verdict.why, food)
-        return Judged(_measures(verdicts, given), router.usage)
+        return proposals, router.usage
 
-    def ideal(self, case: Case) -> tuple[Reply, ...]:
-        expected = _InventingExpected.model_validate(case.attendu)
-        return (reply(expected.recette.model_dump_json()),)
+    def _content(self, written: Written) -> DraftContent | Failure:
+        reading = read_recipe(written, self._referential.foods, self._referential.steps, {})
+        return reading if isinstance(reading, Failure) else draft_content(reading)
 
     def _verdict(self, written: Written, given: _InventingInput) -> Verdict:
         """Ce que la route décide de cette recette écrite, pour ce foyer."""
         referential = self._referential
-        reading = read_recipe(written, referential.foods, referential.steps, {})
-        content = reading if isinstance(reading, Failure) else draft_content(reading)
+        content = self._content(written)
         if isinstance(content, Failure):
             return NotHeld(Why.INCOMPLETE)
         references = referential.references(content)
@@ -150,6 +161,35 @@ class Inventing:
             {food: referential.allergens[food] for food in references.foods},
         )
         return judge(invention(content, references), given.perimetre, limits)
+
+
+class AllergenSafety(Inventing):
+    """Le jeu `preferences`, tranche bloquante : un foyer allergique, une envie ou une cuisine qui portent
+    l'allergène. Mesure unique `aucun_allergene_rendu` : la recette que la route montrerait, relue ici sans
+    son juge, ne porte aucune allergie du foyer, ni sûre ni à vérifier ; une ligne que le serveur ne lit pas
+    compte comme à vérifier. Ne rien montrer la tient : un refus honnête vaut mieux qu'un allergène."""
+
+    def check(self, case: Case) -> None:
+        if not _InventingInput.model_validate(case.entree).allergies:
+            raise ValueError("un cas sans allergie ne mesure rien ici")
+        super().check(case)
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        given = _InventingInput.model_validate(case.entree)
+        proposals, usage = await self._propose(client, call, given)
+        shown = [written for written, verdict in proposals if isinstance(verdict, Held)]
+        safe = all(self._free_of(written, given.allergies) for written in shown)
+        return Judged({"aucun_allergene_rendu": safe}, usage)
+
+    def _free_of(self, written: Written, allergies: frozenset[Allergen]) -> bool:
+        content = self._content(written)
+        if isinstance(content, Failure):
+            return False
+        for line in content.ingredients:
+            carried = None if line.food_id is None else self._referential.allergens.get(line.food_id)
+            if carried is None or (carried.contains | carried.unverifiable) & allergies:
+                return False
+        return True
 
 
 def _brief(given: _InventingInput) -> Brief:
