@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from popote_api.api.budget_banque import DELAI_DE_LA_BANQUE_S, INDISPONIBLE
+from popote_api.api.budget_banque import DELAI_DE_LA_BANQUE_S, INDISPONIBLE, NON_CONFIGUREE
 from popote_api.api.budget_banque import REFUS as REFUS_DU_DEPART
 from popote_api.conditionnel import EN_TETES_CONDITIONNELS, etag_de_version, exige_une_version
 from popote_api.domain.banque.proposition import identite
@@ -208,7 +208,7 @@ class _Outils:
 def _outils(request: Request) -> _Outils:
     dispositif: DispositifBancaire = request.app.state.banque_configuree
     if not dispositif.configure or dispositif.coffre is None or dispositif.cle_de_dedoublonnage is None:
-        raise Probleme(*INDISPONIBLE)
+        raise Probleme(*NON_CONFIGUREE)
     return _Outils(dispositif.banque, dispositif.coffre, dispositif.cle_de_dedoublonnage)
 
 
