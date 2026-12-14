@@ -825,8 +825,8 @@ async def test_a_preference_needs_a_version_and_a_known_kind(
     path = f"/api/v1/recipes/{recipe}/preference"
 
     missing = await _prefer(application, member, recipe, "like", None)
-    malformed = [
-        await _prefer(application, member, recipe, "like", value) for value in ("*", 'W/"v0"', '"0"')
+    not_a_version = [
+        await _prefer(application, member, recipe, "like", value) for value in ("*", 'W/"v0"', '"0"', "v0")
     ]
     invalid = [
         await application.put(
@@ -838,7 +838,7 @@ async def test_a_preference_needs_a_version_and_a_known_kind(
     ]
 
     assert (missing.status_code, missing.json()["code"]) == (428, "precondition_requise")
-    assert [response.status_code for response in malformed] == [400, 400, 400]
+    assert [response.status_code for response in not_a_version] == [428, 412, 412, 400]
     assert [response.status_code for response in invalid] == [422, 422, 422]
     assert (await _sheet(application, member, recipe)).json()["preference"] == {"kind": None, "version": 0}
 

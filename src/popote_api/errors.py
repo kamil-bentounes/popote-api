@@ -8,7 +8,7 @@ compter aussi les routes inconnues ; son middleware rend `reponse(...)` et ne l�
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime
 from typing import Any, Final
 from uuid import uuid4
@@ -34,6 +34,8 @@ MEDIA = "application/problem+json"
 PREFIXE_V1: Final = "/api/v1/"
 # Posé dans l'état de la requête quand `personne_connectee` a validé la session.
 ETAT_SESSION_VALIDEE: Final = "session_validee"
+# Vrai si le cookie de la requête ouvre une session (`security.session.session_ouverte`).
+type LectureDeSession = Callable[[Request], Awaitable[bool]]
 # RFC 9110 § 15.5.2 : un `401` porte au moins un défi. Aucun schéma enregistré ne décrit un cookie de
 # session ; `Cookie` est un nom à nous (jamais `Basic`, `Digest` ou `Negotiate` : le navigateur ouvrirait
 # une fenêtre de saisie).
@@ -361,17 +363,23 @@ def pas_de_session(request: Request) -> JSONResponse:
     )
 
 
-def _route_fermee(request: Request) -> bool:
+async def _route_fermee(request: Request, session_ouverte: LectureDeSession) -> bool:
     """Vrai sous `/api/v1/` tant qu'aucune session n'a été validée.
 
     Un `404` (adresse inconnue), une `405` (mauvaise méthode, avec son `Allow`) ou une `422` (JSON invalide,
     lu avant les dépendances) répondrait à qui n'a pas de session que la route existe : sous `/api/v1/`,
     ces refus se rendent `401`, comme l'absence de session. Une route qui a validé la session rend ses
-    refus tels quels.
+    refus tels quels ; avant la dépendance, le cookie est lu ici, car un `401` déconnecterait le front.
     """
     validee = getattr(request.state, ETAT_SESSION_VALIDEE, False)
     chemin = request.scope["path"]
-    return chemin.startswith(PREFIXE_V1) and chemin not in PUBLIQUES_DE_V1 and not validee
+    if not chemin.startswith(PREFIXE_V1) or chemin in PUBLIQUES_DE_V1 or validee:
+        return False
+    return not await session_ouverte(request)
+
+
+async def _aucune_session(request: Request) -> bool:
+    return False
 
 
 def _refus_sans_session(request: Request, raison: str) -> JSONResponse:
@@ -379,7 +387,8 @@ def _refus_sans_session(request: Request, raison: str) -> JSONResponse:
     return pas_de_session(request)
 
 
-def installe(app: FastAPI) -> None:
+def installe(app: FastAPI, session_ouverte: LectureDeSession = _aucune_session) -> None:
+    """Les gestionnaires d'erreur de l'application ; `session_ouverte` lit le cookie d'un refus précoce."""
     logging.getLogger("uvicorn.error").addFilter(FILTRE_UVICORN)  # sans doublon : même instance
 
     @app.exception_handler(Probleme)
@@ -429,7 +438,7 @@ def installe(app: FastAPI) -> None:
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         if _route_cachee(request):
             return _introuvable(request)
-        if _route_fermee(request):
+        if await _route_fermee(request, session_ouverte):
             return _refus_sans_session(request, f"refus_{exc.status_code}_avant_la_session")
         titre, code = STATUTS.get(exc.status_code, (TITRE_PAR_DEFAUT, CODE_PAR_DEFAUT))
         detail = "Cette adresse n'existe pas." if exc.status_code == 404 else titre
@@ -439,7 +448,7 @@ def installe(app: FastAPI) -> None:
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
         if _route_cachee(request):
             return _introuvable(request)
-        if _route_fermee(request):
+        if await _route_fermee(request, session_ouverte):
             return _refus_sans_session(request, "refus_422_avant_la_session")
         erreurs = [_erreur_de_validation(e) for e in exc.errors()]
         return reponse(request, 422, "donnees_invalides", "Certaines données ne sont pas valides.", erreurs)

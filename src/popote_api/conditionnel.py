@@ -201,13 +201,16 @@ def _evalue(request: Request, etag_actuel: str) -> Verdict:
     return Verdict.CONTINUER
 
 
+PRECONDITION_REQUISE: Final = "Cette modification demande la version que tu as lue (en-tête If-Match)."
+PRECONDITION_ECHOUEE: Final = "Ça a changé depuis que tu l'as lu : relis avant de réessayer."
+
+
+def _precondition_requise() -> Probleme:
+    return Probleme(428, "precondition_requise", PRECONDITION_REQUISE)
+
+
 def _precondition_echouee(etag_actuel: str) -> Probleme:
-    return Probleme(
-        412,
-        "precondition_echouee",
-        "La ressource a changé depuis que vous l'avez lue : relisez-la avant de réessayer.",
-        headers={"ETag": etag_actuel},
-    )
+    return Probleme(412, "precondition_echouee", PRECONDITION_ECHOUEE, headers={"ETag": etag_actuel})
 
 
 def exige_if_match(request: Request, etag_actuel: str) -> None:
@@ -218,40 +221,38 @@ def exige_if_match(request: Request, etag_actuel: str) -> None:
     if request.method in METHODES_SURES:
         raise ValueError("exige_if_match garde une écriture ; une lecture passe par repond_ou_304.")
     if not request.headers.getlist("if-match"):
-        raise Probleme(
-            428,
-            "precondition_requise",
-            "Cette modification exige l'en-tête If-Match avec la version que vous avez lue.",
-        )
+        raise _precondition_requise()
     if _evalue(request, etag_actuel) is not Verdict.CONTINUER:
         raise _precondition_echouee(etag_actuel)
 
 
 _VERSION_LUE = re.compile(r"v([0-9]{1,9})")
+# La première version que neuf chiffres n'écrivent pas : aucune ligne n'y arrive. Loin du plus grand
+# `integer` de Postgres, pour qu'un `p_version + 1` (0202) ne déborde pas en `500`.
+AUCUNE_VERSION: Final = 10**9
 
 
 def exige_une_version(request: Request) -> int:
     """Pour `PUT`, `PATCH`, `DELETE` dont la base juge la version : celle que le client dit avoir lue.
 
     `If-Match: "v3"` rend 3 ; la base compare sous verrou et refuse une version périmée (le client reçoit
-    alors la ressource à jour, plus fidèle qu'un `412` sans corps). Absent : `428` ; ni `*`, ni étiquette
-    faible, ni liste, ni autre forme que `"v<entier>"` : `400`.
+    alors la ressource à jour, plus fidèle qu'un `412` sans corps). Absent, ou `*` (qui ne dit pas quelle
+    version a été lue) : `428`. Hors grammaire, ou plus ou moins d'une étiquette : `400`. Une autre étiquette
+    (faible, ou l'empreinte d'une lecture) ne peut égaler l'étiquette forte d'une version : `AUCUNE_VERSION`,
+    pour que la route rende son `412` habituel, la ressource à jour et son `ETag` compris.
     """
-    if not request.headers.getlist("if-match"):
-        raise Probleme(
-            428,
-            "precondition_requise",
-            "Cette modification exige l'en-tête If-Match avec la version que vous avez lue.",
-        )
     condition = _lire(request, "If-Match")
-    assert condition is not None  # noqa: S101  # l'en-tête est présent : `_lire` rend une condition
-    if len(condition.etiquettes) == 1 and not condition.etoile and not condition.etiquettes[0].faible:
-        lue = _VERSION_LUE.fullmatch(condition.etiquettes[0].opaque)
-        if lue:
-            return int(lue.group(1))
-    raise Probleme(
-        400, "requete_mal_formee", 'L\'en-tête If-Match doit porter une version, par exemple "v3".'
-    )
+    if condition is None or condition.etoile:
+        raise _precondition_requise()
+    if len(condition.etiquettes) != 1:
+        raise Probleme(
+            400, "requete_mal_formee", 'L\'en-tête If-Match porte une seule version, par exemple "v3".'
+        )
+    [etiquette] = condition.etiquettes
+    lue = _VERSION_LUE.fullmatch(etiquette.opaque)
+    if lue is None or etiquette.faible:
+        return AUCUNE_VERSION
+    return int(lue.group(1))
 
 
 def repond_ou_304(
