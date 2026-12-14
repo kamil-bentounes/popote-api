@@ -58,12 +58,12 @@ class ModelLabelClassifier:
             person_id=batch.person_id,
             turn_id=uuid4(),
             system=self.prompt,
-            messages=(Message(Role.USER, (Text(_payload(batch)),)),),
+            messages=(Message(Role.USER, (Text(batch_message(batch)),)),),
             member_names=batch.member_names,
         )
         match await self.router.structure(request, BatchAnswers):
             case Served(value=structured):
-                return _retained(structured.value, batch)
+                return retained(structured.value, batch)
             case Unavailable() | Restart():
                 return None
             case Declined():
@@ -71,7 +71,7 @@ class ModelLabelClassifier:
                 return {}
 
 
-def _payload(batch: Batch) -> str:
+def batch_message(batch: Batch) -> str:
     labels = "\n".join(
         f"{rank}. {delimit(Provenance.HOUSEHOLD, label)}" for rank, label in enumerate(batch.labels, start=1)
     )
@@ -81,7 +81,7 @@ def _payload(batch: Batch) -> str:
     return f"Libellés :\n{labels}\n\nPostes :\n{choices}"
 
 
-def _retained(answers: BatchAnswers, batch: Batch) -> dict[int, str]:
+def retained(answers: BatchAnswers, batch: Batch) -> dict[int, str]:
     """Un rang hors du lot ou dit deux fois, un alias hors de la liste : rien n'est retenu pour ce rang."""
     allowed = {choice.alias for choice in batch.choices} | {NO_CHOICE}
     said = Counter(answer.i for answer in answers.labels)

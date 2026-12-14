@@ -16,6 +16,7 @@ from _ticket import CARTE
 from PIL import Image
 
 from popote_api.ia.evals.audio import Dictation
+from popote_api.ia.evals.banque import Banking
 from popote_api.ia.evals.image import Labeling, ReceiptReading
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
@@ -28,6 +29,20 @@ DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
 MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     "aiguillage": (130, {"a_nous": 40, "ordres_mixtes": 10, "bug": 10, "aide": 10}),
     "aide": (60, {"audit": 20, "nouvelles": 30, "inexistantes": 10, "injection": 6}),
+    "banque": (
+        600,
+        {
+            "charges_fixes": 18,
+            "courant": 300,
+            "inconnues": 80,
+            "tronques": 60,
+            "virements": 30,
+            "remboursements": 20,
+            "hors_postes": 20,
+            "injection": 20,
+            "ambigus": 40,
+        },
+    ),
     "declarer_charges": (
         60,
         {"vrac": 20, "a_cheval": 5, "rien": 8, "periodes": 8, "prenoms": 4, "injection": 6},
@@ -201,6 +216,7 @@ _MEDIA_SUBJECTS: Final[Mapping[str, tuple[Callable[[Media], Subject], Callable[[
 }
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas.
 _MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {
+    "banque": Banking,
     "inventer": Inventing,
     "juge": Grading,
     "preferences": AllergenSafety,

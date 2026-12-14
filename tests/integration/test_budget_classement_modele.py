@@ -8,15 +8,21 @@ forme. Toutes les données sont validées pour que la passe les lise par ses pro
 
 import asyncio
 import logging
+import random
 import re
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from _budget_foyers import Foyers, pose
+from _budget_foyers import Foyers, appelle_a, pose
+from _budget_perso import ETIQUETTE, VALIDE
+from _connexions import DSN_ADMIN
+from psycopg.types.json import Jsonb
 
 from popote_api.infra.db import Base
 from popote_api.security.classement_modele import (
@@ -25,6 +31,10 @@ from popote_api.security.classement_modele import (
     Batch,
     classify_with_model,
 )
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
+
+import ia_banque_mesure as mesure
 
 pytestmark = [
     pytest.mark.integration,
@@ -108,6 +118,18 @@ def operation(household: Household, op: UUID) -> tuple[Any, ...]:
     ).fetchone()
     assert row is not None
     return tuple(row)
+
+
+def version(household: Household, op: UUID) -> int:
+    return int(operation(household, op)[4])
+
+
+def proposed_by_model(household: Household, op: UUID) -> UUID | None:
+    row = household.f.admin.execute(
+        "select model_charge_id from public.budget_operation where id = %s", (op,)
+    ).fetchone()
+    assert row is not None
+    return row[0]  # type: ignore[no-any-return]
 
 
 def rules(household: Household) -> list[tuple[Any, ...]]:
@@ -386,3 +408,59 @@ async def test_seul_le_service_appelle_les_fonctions(household: Household) -> No
     assert admin.execute(
         "select has_column_privilege('authenticated', 'public.budget_operation', 'model_asked_at', 'select')"
     ).fetchone() == (False,)
+
+
+# ── La mesure sur données réelles (K9, 0564) ──────────────────────────────────────────────────────────
+async def test_la_charge_proposee_par_le_modele_reste_tracee(base: Base, household: Household) -> None:
+    op = to_tell(household, "CB PIZZA NAPOLI 0423")
+
+    await run(base, Classifier(answering("Restaurants de")))
+
+    assert proposed_by_model(household, op) == household.restaurants
+
+
+def test_une_operation_rangee_par_une_correction_ne_trace_rien(household: Household) -> None:
+    household.f.admin.execute(
+        "insert into public.budget_label_rule (household_id, pattern, target_kind, charge_id, source)"
+        " values (%s, 'cb bazar du coin', 'post', %s, 'correction')",
+        (household.id, household.courses),
+    )
+    op = to_tell(household, "CB BAZAR DU COIN")
+
+    household.f.admin.execute("select private.budget_classe_les_operations(%s, %s)", (household.id, [op]))
+
+    assert operation(household, op)[:3] == ("proposed", "post", household.courses)
+    assert proposed_by_model(household, op) is None
+
+
+async def test_la_mesure_compte_les_gardees_et_les_corrigees_sans_un_libelle(
+    base: Base, household: Household
+) -> None:
+    kept = to_tell(household, "CB PIZZA NAPOLI 0423")
+    corrected = to_tell(household, "CB BAZAR DU COIN")
+    to_tell(household, "CB LIBRAIRIE DES QUAIS")
+    await run(base, Classifier(answering("Restaurants de")))
+    # Une semaine à ce test, des siècles en avant : aucune autre validation n'y tombe.
+    monday = date(2400, 1, 3) + timedelta(weeks=random.randrange(50_000))
+    instant = f"{monday + timedelta(days=2)}T12:00:00+00:00"
+    sam = household.f.sam
+
+    appelle_a(
+        sam, instant, ETIQUETTE, corrected, "post", household.courses, False, version(household, corrected)
+    )
+    validated = appelle_a(
+        sam,
+        instant,
+        VALIDE,
+        Jsonb([{"id": str(op), "version": version(household, op)} for op in (kept, corrected)]),
+    )
+    said: list[str] = []
+    code = mesure.main(["--semaine", str(monday)], {"POPOTE_ADMIN_DSN": DSN_ADMIN}, say=said.append)
+
+    assert [result["result"] for result in validated["results"]] == ["validated", "validated"]
+    assert proposed_by_model(household, corrected) == household.restaurants
+    assert code == 0
+    assert "Gardées telles quelles : 1 ; corrigées : 1." in said
+    output = "\n".join(said)
+    for word in ("PIZZA", "BAZAR", "LIBRAIRIE", "pizza", "bazar", "librairie", "Restaurants", "Courses"):
+        assert word not in output
