@@ -34,9 +34,10 @@ from fastapi.exceptions import RequestValidationError
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter, ValidationError
 
+from popote_api.api.food_index import FOOD_INDEXES
 from popote_api.contrat import MODELE_DE_REFERENCE
 from popote_api.domain.recipes.durations import nature_from_load_type
-from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex, IndexedFood
+from popote_api.domain.recipes.food_recognition import Candidate, FoodIndex
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.domain.recipes.reading import (
     Failure,
@@ -110,7 +111,6 @@ DURATIONS: Final[LiteralString] = (
 )
 ALIASES: Final[LiteralString] = "select depuis, vers from public.verbe_alias"
 NON_ACTIONS: Final[LiteralString] = "select pattern from public.non_action_pattern"
-FOODS: Final[LiteralString] = "select id, name, state from public.food"
 LEARNED: Final[LiteralString] = """
 select n.name, t.food_id, f.name as food_name
   from unnest(%s::text[]) as n(name)
@@ -372,14 +372,13 @@ class Household:
             aliases = {row["depuis"]: row["vers"] for row in await cursor.fetchall()}
             await cursor.execute(NON_ACTIONS)
             non_actions = [row["pattern"] for row in await cursor.fetchall()]
-            await cursor.execute(FOODS)
-            foods = [IndexedFood(row["id"], row["name"], row["state"]) for row in await cursor.fetchall()]
+            foods = await FOOD_INDEXES.current(cursor)
             await cursor.execute(LEARNED, (list(ingredient_names(written)),))
             learned = {
                 row["name"]: Candidate(row["food_id"], row["food_name"], Decimal(1))
                 for row in await cursor.fetchall()
             }
-        return FoodIndex(foods), StepReader(durations, aliases, non_actions), learned
+        return foods, StepReader(durations, aliases, non_actions), learned
 
 
 def unavailable(outcome: Unavailable, now: datetime) -> Probleme:
