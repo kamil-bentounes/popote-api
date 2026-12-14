@@ -208,7 +208,7 @@ export function preparerIngredients(brute: RecetteBrute, ctx: Contexte): Ingredi
         grams_reference: null, resolution_source: 'aucune' as const, confidence: 0,
       }
     }
-    const corr = rattacher(ligne.aliment, ctx.aliments)
+    const corr = rattacher(ligne.aliment, ctx.aliments, { etats: ligne.etats })
     const grammes = enGrammes(ligne, corr?.foodId ?? null, ctx)
     return {
       ordinal: i + 1,
