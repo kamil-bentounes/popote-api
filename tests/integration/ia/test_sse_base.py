@@ -694,6 +694,25 @@ async def test_un_tour_rejoue_n_ecrit_aucun_pas_de_plus(world: World) -> None:
     assert path(world, turn) == written
 
 
+async def test_reessayer_un_tour_coupe_continue_son_chemin(world: World) -> None:
+    world.serve({world.links.routing: [reply(TO_ANSWER)]})
+    thread, turn = world.thread(), uuid4()
+    assert events(await send(world.sam, thread, body("Une idée ?", turn)))[-1] == (
+        "erreur",
+        {"issue": "panne"},
+    )
+    cut = path(world, turn)
+    world.answers(reply("Un gratin."))
+
+    events(await send(world.sam, thread, body("Une idée ?", turn)))
+
+    steps = path(world, turn)
+    assert steps[: len(cut)] == cut
+    assert [step["rang"] for step in steps] == list(range(1, len(steps) + 1))
+    assert [step["noeud"] for step in steps].count("ouvrir_tour") == 2
+    assert steps[-1]["noeud"] == "conclure_tour"
+
+
 async def test_une_trace_en_panne_ne_coupe_pas_le_tour_et_n_est_plus_tentee(
     world: World, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

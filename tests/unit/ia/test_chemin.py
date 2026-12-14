@@ -36,11 +36,11 @@ def test_un_noeud_qui_finit_est_un_pas_qui_dit_son_graphe_son_noeud_et_sa_duree(
     step = path.read((), "tasks", finish("t1", "ouvrir_tour"))
 
     assert step == Step(
-        rank=1, graph="fil", node="ouvrir_tour", duration_ms=42, first_word_ms=None, withdrawn_numbers=0
+        graph="fil", node="ouvrir_tour", duration_ms=42, first_word_ms=None, withdrawn_numbers=0
     )
 
 
-def test_un_noeud_d_une_branche_est_du_graphe_de_la_branche_et_les_rangs_suivent_l_ordre_de_fin() -> None:
+def test_un_noeud_d_une_branche_est_du_graphe_de_la_branche_et_les_pas_suivent_l_ordre_de_fin() -> None:
     clock = Clock()
     path = TurnPath(clock)
     branch = ("repondre:a1b2",)
@@ -50,8 +50,8 @@ def test_un_noeud_d_une_branche_est_du_graphe_de_la_branche_et_les_rangs_suivent
     inner = path.read(branch, "tasks", finish("t2", "appeler_modele"))
     outer = path.read((), "tasks", finish("t1", "repondre"))
 
-    assert inner is not None and (inner.rank, inner.graph, inner.node) == (1, "repondre", "appeler_modele")
-    assert outer is not None and (outer.rank, outer.graph, outer.node) == (2, "fil", "repondre")
+    assert inner is not None and (inner.graph, inner.node) == ("repondre", "appeler_modele")
+    assert outer is not None and (outer.graph, outer.node) == ("fil", "repondre")
 
 
 def test_deux_noeuds_paralleles_ont_chacun_leur_duree() -> None:

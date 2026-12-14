@@ -626,7 +626,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # Le chemin d'un tour (0560, I14c) : la trace qui nomme son tour et chaque pas, à `popote_api` seul.
     "private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer,"
     " integer, integer, integer, bigint, bigint, bigint, integer, text, uuid)": {"popote_api"},
-    "private.ia_trace_le_pas(uuid, integer, text, text, integer, integer, integer)": {"popote_api"},
+    "private.ia_trace_le_pas(uuid, text, text, integer, integer, integer)": {"popote_api"},
     # Les compteurs de maillon (0312, I4c) : publier, réserver, régler, recaler et marquer à `popote_api`
     # seul ; les fenêtres, les quantités, l'imputation et l'expiration, à personne.
     "private.ia_publie_les_chaines(text, text, jsonb, jsonb)": {"popote_api"},

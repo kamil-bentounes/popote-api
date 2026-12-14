@@ -245,7 +245,8 @@ délai du premier mot depuis le début du tour.
   `domain/export_registry.py`). 90 jours, par la même purge que `ia_appel`.
 - **Discret** : chaque pas s'écrit par `private.ia_trace_le_pas`, dans sa propre transaction, en 2 s au plus. Une
   écriture qui échoue ne coupe pas le tour : le type de l'erreur va au journal et le reste du chemin n'est pas
-  écrit. Un tour rejoué (même `turn_id`, la réponse gardée) ne joue aucun nœud et n'écrit rien.
+  écrit. Le rang suit le dernier pas du tour : « Réessayer » (le même `turn_id` après une coupure) continue le
+  chemin de l'essai coupé. Un tour rejoué (la réponse gardée) ne joue aucun nœud et n'écrit rien.
 - **La vue `ia_chemin_du_tour`** (`security_invoker`, lue par le propriétaire) : chaque pas avec ses appels
   (`ia_appel` du même tour, graphe et nœud, écrits après le pas précédent de ce nœud et avant lui). Les noms de
   nœud des appels sont donc ceux des nœuds du graphe ; une branche jouée d'un seul nœud racine (`aider`,

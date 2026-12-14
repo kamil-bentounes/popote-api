@@ -25,7 +25,7 @@
 --   drop view public.ia_chemin_du_tour;
 --   drop function private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text,
 --     integer, integer, integer, integer, bigint, bigint, bigint, integer, text, uuid),
---     private.ia_trace_le_pas(uuid, integer, text, text, integer, integer, integer);
+--     private.ia_trace_le_pas(uuid, text, text, integer, integer, integer);
 --   drop table public.ia_trace;
 --   drop index public.ia_appel_tour;
 --   alter table public.ia_appel drop column tour_id;
@@ -76,14 +76,21 @@ begin
 end $$;
 
 -- Un pas s'écrit quand il finit, pendant le tour : son heure, celle de la base comme celle des appels, range
--- chaque appel dans le pas de son nœud qui l'a suivi, même quand un nœud joue deux fois. Un tour rejoué (même
--- `turn_id`, la réponse gardée) ne joue aucun pas : rien ne s'écrit.
+-- chaque appel dans le pas de son nœud qui l'a suivi, même quand un nœud joue deux fois. Le rang suit le dernier
+-- pas du tour : « Réessayer » rejoue le même `turn_id` après une coupure, et son chemin continue celui de
+-- l'essai coupé. Au-delà de 200 pas, rien ne s'écrit. Un tour rejoué (la réponse gardée) ne joue aucun pas.
+-- Deux essais du même tour ne tournent pas ensemble (le bail du fil) ; s'ils se croisaient, la clé primaire
+-- refuserait le pas de l'un, et l'API cesse alors de tracer ce tour.
 create function private.ia_trace_le_pas(
-  p_tour uuid, p_rang integer, p_graphe text, p_noeud text, p_duree_ms integer, p_premier_mot_ms integer,
+  p_tour uuid, p_graphe text, p_noeud text, p_duree_ms integer, p_premier_mot_ms integer,
   p_chiffres_retires integer)
 returns void language sql volatile security definer set search_path = '' as $$
   insert into public.ia_trace (tour_id, rang, cree_le, graphe, noeud, duree_ms, premier_mot_ms, chiffres_retires)
-  values (p_tour, p_rang, public.maintenant(), p_graphe, p_noeud, p_duree_ms, p_premier_mot_ms, p_chiffres_retires)
+  select p_tour, coalesce(pg_catalog.max(t.rang), 0) + 1, public.maintenant(), p_graphe, p_noeud, p_duree_ms,
+         p_premier_mot_ms, p_chiffres_retires
+    from public.ia_trace t
+   where t.tour_id = p_tour
+  having coalesce(pg_catalog.max(t.rang), 0) < 200
 $$;
 
 -- ── La purge ────────────────────────────────────────────────────────────────
@@ -98,12 +105,12 @@ $$;
 revoke all on function
   private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer, integer,
     integer, integer, bigint, bigint, bigint, integer, text, uuid),
-  private.ia_trace_le_pas(uuid, integer, text, text, integer, integer, integer), private.ia_appel_purge()
+  private.ia_trace_le_pas(uuid, text, text, integer, integer, integer), private.ia_appel_purge()
   from public, anon, authenticated, service_role, popote_api, popote_internal;
 grant execute on function
   private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, integer, integer,
     integer, integer, bigint, bigint, bigint, integer, text, uuid),
-  private.ia_trace_le_pas(uuid, integer, text, text, integer, integer, integer)
+  private.ia_trace_le_pas(uuid, text, text, integer, integer, integer)
   to popote_api;
 
 -- ── La vue ──────────────────────────────────────────────────────────────────

@@ -28,9 +28,8 @@ select private.ia_trace_appel(
 
 RECORD_STEP = """
 select private.ia_trace_le_pas(
-  p_tour => %(turn_id)s, p_rang => %(rank)s, p_graphe => %(graph)s, p_noeud => %(node)s,
-  p_duree_ms => %(duration_ms)s, p_premier_mot_ms => %(first_word_ms)s,
-  p_chiffres_retires => %(withdrawn_numbers)s)
+  p_tour => %(turn_id)s, p_graphe => %(graph)s, p_noeud => %(node)s, p_duree_ms => %(duration_ms)s,
+  p_premier_mot_ms => %(first_word_ms)s, p_chiffres_retires => %(withdrawn_numbers)s)
 """
 
 
@@ -104,10 +103,9 @@ async def record(base: Base, trace: CallTrace) -> None:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Step:
-    """Un nœud qui a fini, `rank`-ième du tour. `first_word_ms` : sur le seul nœud qui a rendu la réponse,
-    depuis le début du tour."""
+    """Un nœud qui a fini ; la base le range à la suite des pas du tour. `first_word_ms` : sur le seul nœud
+    qui a rendu la réponse, depuis le début du tour."""
 
-    rank: int
     graph: str
     node: str
     duration_ms: int
@@ -121,7 +119,6 @@ async def record_step(base: Base, turn_id: UUID, step: Step) -> None:
             RECORD_STEP,
             {
                 "turn_id": turn_id,
-                "rank": step.rank,
                 "graph": step.graph,
                 "node": step.node,
                 "duration_ms": step.duration_ms,

@@ -1,6 +1,6 @@
 """Le chemin d'un tour de l'assistant (plan des évaluations de l'IA, § 5.2, I14c), lu dans le flux du graphe.
 
-Le mode `tasks` dit quand un nœud part et quand il finit ; chaque nœud qui finit est un pas, rangé dans
+Le mode `tasks` dit quand un nœud part et quand il finit ; chaque nœud qui finit est un pas, rendu dans
 l'ordre où il finit, au graphe de la branche qui l'a joué (`fil` à la racine). Le mode `updates` dit quand la
 réponse est écrite : le premier mot va au nœud racine qui l'a rendue. Un nœud qui retire des chiffres sans
 source le dit par un événement `custom` (`WITHDRAWN`), compté au dernier nœud parti dans sa branche : une
@@ -15,7 +15,7 @@ from typing import Any, Final
 from popote_api.ia.trace import Step
 
 ROOT_GRAPH: Final = "fil"
-# Le plafond du rang d'un pas (migration 0560) : une boucle d'outils sans fin ne remplit pas la trace.
+# Le plafond des pas d'un tour (migration 0560) : une boucle d'outils sans fin ne remplit pas la trace.
 MAX_STEPS: Final = 200
 WITHDRAWN: Final = "chiffre_retire"
 
@@ -34,7 +34,7 @@ class TurnPath:
         self._clock = clock
         self._started = clock()
         self._running: dict[str, _Running] = {}
-        self._rank = 0
+        self._steps = 0
         self._answered_by: str | None = None
         self._first_word_ms: int | None = None
 
@@ -60,14 +60,13 @@ class TurnPath:
             self._running[task] = _Running(namespace, self._clock())
             return None
         running = self._running.pop(task, None) or _Running(namespace, self._started)
-        if self._rank == MAX_STEPS:
+        if self._steps == MAX_STEPS:
             return None
-        self._rank += 1
+        self._steps += 1
         answered = not namespace and node == self._answered_by
         if answered:
             self._answered_by = None
         return Step(
-            rank=self._rank,
             graph=namespace[-1].split(":", 1)[0] if namespace else ROOT_GRAPH,
             node=node,
             duration_ms=self._elapsed_ms(running.started),

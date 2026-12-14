@@ -12,7 +12,7 @@ import { connexion, URL_PG_ADMIN } from './helpers/pg'
 
 const TRACE = 'private.ia_trace_appel(uuid, text, text, text, text, text, text, text, boolean, integer, text, '
   + 'integer, integer, integer, integer, bigint, bigint, bigint, integer, text, uuid)'
-const PAS = 'private.ia_trace_le_pas(uuid, integer, text, text, integer, integer, integer)'
+const PAS = 'private.ia_trace_le_pas(uuid, text, text, integer, integer, integer)'
 
 let admin: pg.Client
 const tours: string[] = []
@@ -25,7 +25,6 @@ function tourNeuf(): string {
 }
 
 type Pas = {
-  rang: number
   graphe?: string
   noeud: string
   duree_ms?: number
@@ -50,9 +49,9 @@ async function enTantQueLApi(maintenant: string | undefined, sql: string, valeur
 }
 
 const pas = (tour: string, p: Pas, maintenant?: string) => enTantQueLApi(maintenant,
-  `select private.ia_trace_le_pas(p_tour => $1, p_rang => $2, p_graphe => $3, p_noeud => $4, p_duree_ms => $5,
-     p_premier_mot_ms => $6, p_chiffres_retires => $7)`,
-  [tour, p.rang, p.graphe ?? 'fil', p.noeud, p.duree_ms ?? 12, p.premier_mot_ms ?? null, p.chiffres_retires ?? 0])
+  `select private.ia_trace_le_pas(p_tour => $1, p_graphe => $2, p_noeud => $3, p_duree_ms => $4,
+     p_premier_mot_ms => $5, p_chiffres_retires => $6)`,
+  [tour, p.graphe ?? 'fil', p.noeud, p.duree_ms ?? 12, p.premier_mot_ms ?? null, p.chiffres_retires ?? 0])
 
 const appel = (tour: string | null, graphe: string, noeud: string, maillon: string, maintenant: string) =>
   enTantQueLApi(maintenant,
@@ -145,21 +144,50 @@ describe('aucun contenu', () => {
     ['noeud', 'Repondre'],
     ['noeud', `a${'b'.repeat(63)}`],
   ])('un texte libre dans « %s » est refusé', async (champ, valeur) => {
-    await expect(pas(tourNeuf(), { rang: 1, noeud: 'contexte', [champ]: valeur }))
+    await expect(pas(tourNeuf(), { noeud: 'contexte', [champ]: valeur }))
       .rejects.toMatchObject({ code: '23514' })
   })
 
   it.each([
-    ['rang', 0], ['rang', 201], ['duree_ms', -1], ['premier_mot_ms', -1], ['chiffres_retires', -1],
+    ['duree_ms', -1], ['premier_mot_ms', -1], ['chiffres_retires', -1],
   ])('« %s » à %i est refusé', async (champ, valeur) => {
-    await expect(pas(tourNeuf(), { rang: 1, noeud: 'contexte', [champ]: valeur }))
+    await expect(pas(tourNeuf(), { noeud: 'contexte', [champ]: valeur }))
       .rejects.toMatchObject({ code: '23514' })
   })
 
-  it('un rang ne s’écrit qu’une fois par tour', async () => {
+})
+
+describe('le rang', () => {
+  it('suit le dernier pas du tour : un essai repris continue le chemin de l’essai coupé', async () => {
     const tour = tourNeuf()
-    await pas(tour, { rang: 1, noeud: 'ouvrir_tour' })
-    await expect(pas(tour, { rang: 1, noeud: 'contexte' })).rejects.toMatchObject({ code: '23505' })
+    await pas(tour, { noeud: 'ouvrir_tour' })
+    await pas(tour, { noeud: 'contexte' })
+    await pas(tourNeuf(), { noeud: 'ouvrir_tour' })
+    await pas(tour, { noeud: 'ouvrir_tour' })
+
+    expect((await chemin(tour)).map(l => [l.rang, l.noeud])).toEqual([
+      [1, 'ouvrir_tour'], [2, 'contexte'], [3, 'ouvrir_tour'],
+    ])
+  })
+
+  it('s’arrête à 200 : au-delà, le pas ne s’écrit pas et ne fait pas échouer le tour', async () => {
+    const tour = tourNeuf()
+    await admin.query(
+      `insert into public.ia_trace (tour_id, rang, cree_le, graphe, noeud, duree_ms, chiffres_retires)
+       select $1, rang, now(), 'repondre', 'appeler_modele', 1, 0 from generate_series(1, 199) rang`, [tour])
+    await pas(tour, { noeud: 'conclure_tour' })
+    await pas(tour, { noeud: 'de_trop' })
+
+    const { rows } = await admin.query(
+      'select pg_catalog.max(rang) as dernier, pg_catalog.count(*) as pas from public.ia_trace where tour_id = $1',
+      [tour])
+    expect(rows[0]).toEqual({ dernier: 200, pas: '200' })
+  })
+
+  it.each([0, 201])('un rang à %i est refusé par la table', async rang => {
+    await expect(admin.query(
+      `insert into public.ia_trace (tour_id, rang, cree_le, graphe, noeud, duree_ms, chiffres_retires)
+       values ($1, $2, now(), 'fil', 'contexte', 1, 0)`, [tourNeuf(), rang])).rejects.toMatchObject({ code: '23514' })
   })
 })
 
@@ -167,10 +195,10 @@ describe('le pas et l’appel', () => {
   it('un pas s’écrit à l’heure de la base, et l’appel garde son tour', async () => {
     const tour = tourNeuf()
     await appel(tour, 'fil', 'aiguillage', 'groq/qwen/qwen3.8-27b', '2027-03-10T09:15:00.100Z')
-    await pas(tour, { rang: 3, noeud: 'aiguillage', duree_ms: 340, chiffres_retires: 2 }, '2027-03-10T09:15:00.200Z')
+    await pas(tour, { noeud: 'aiguillage', duree_ms: 340, chiffres_retires: 2 }, '2027-03-10T09:15:00.200Z')
 
     const { rows: [ligne] } = await admin.query('select * from public.ia_trace where tour_id = $1', [tour])
-    expect(ligne).toEqual({ tour_id: tour, rang: 3, cree_le: new Date('2027-03-10T09:15:00.200Z'), graphe: 'fil',
+    expect(ligne).toEqual({ tour_id: tour, rang: 1, cree_le: new Date('2027-03-10T09:15:00.200Z'), graphe: 'fil',
       noeud: 'aiguillage', duree_ms: 340, premier_mot_ms: null, chiffres_retires: 2 })
     const { rows: appels } = await admin.query('select tour_id from public.ia_appel where tour_id = $1', [tour])
     expect(appels).toHaveLength(1)
@@ -182,19 +210,19 @@ describe('la vue', () => {
     const tour = tourNeuf()
     const ailleurs = tourNeuf()
     const heure = (s: number) => `2027-03-10T09:15:${String(s).padStart(2, '0')}Z`
-    await pas(tour, { rang: 1, noeud: 'contexte' }, heure(1))
+    await pas(tour, { noeud: 'contexte' }, heure(1))
     await appel(tour, 'fil', 'aiguillage', 'groq/aiguille', heure(2))
-    await pas(tour, { rang: 2, noeud: 'aiguillage' }, heure(3))
+    await pas(tour, { noeud: 'aiguillage' }, heure(3))
     await appel(tour, 'repondre', 'appeler_modele', 'groq/premier', heure(4))
     await appel(ailleurs, 'repondre', 'appeler_modele', 'groq/autre_tour', heure(4))
     await appel(null, 'repondre', 'appeler_modele', 'groq/sans_tour', heure(4))
     await appel(tour, 'fil', 'appeler_modele', 'groq/autre_graphe', heure(4))
-    await pas(tour, { rang: 3, graphe: 'repondre', noeud: 'appeler_modele', chiffres_retires: 1 }, heure(5))
-    await pas(tour, { rang: 4, graphe: 'repondre', noeud: 'executer_outils' }, heure(6))
+    await pas(tour, { graphe: 'repondre', noeud: 'appeler_modele', chiffres_retires: 1 }, heure(5))
+    await pas(tour, { graphe: 'repondre', noeud: 'executer_outils' }, heure(6))
     await appel(tour, 'repondre', 'appeler_modele', 'groq/second', heure(7))
     await appel(tour, 'repondre', 'appeler_modele', 'groq/repli', heure(8))
-    await pas(tour, { rang: 5, graphe: 'repondre', noeud: 'appeler_modele' }, heure(9))
-    await pas(tour, { rang: 6, noeud: 'repondre', premier_mot_ms: 900 }, heure(10))
+    await pas(tour, { graphe: 'repondre', noeud: 'appeler_modele' }, heure(9))
+    await pas(tour, { noeud: 'repondre', premier_mot_ms: 900 }, heure(10))
 
     const lignes = await chemin(tour)
 
@@ -215,10 +243,10 @@ describe('la vue', () => {
   it('range les appels d’une branche d’un seul nœud, tracés sous son graphe, au nœud racine de ce nom', async () => {
     const tour = tourNeuf()
     await appel(tour, 'aider', 'aider', 'groq/aide', '2027-03-10T09:15:01Z')
-    await pas(tour, { rang: 1, noeud: 'aider' }, '2027-03-10T09:15:02Z')
+    await pas(tour, { noeud: 'aider' }, '2027-03-10T09:15:02Z')
     await appel(tour, 'repondre', 'appeler_modele', 'groq/reponse', '2027-03-10T09:15:03Z')
-    await pas(tour, { rang: 2, graphe: 'repondre', noeud: 'appeler_modele' }, '2027-03-10T09:15:04Z')
-    await pas(tour, { rang: 3, noeud: 'repondre' }, '2027-03-10T09:15:05Z')
+    await pas(tour, { graphe: 'repondre', noeud: 'appeler_modele' }, '2027-03-10T09:15:04Z')
+    await pas(tour, { noeud: 'repondre' }, '2027-03-10T09:15:05Z')
 
     expect((await chemin(tour)).map(l => [l.graphe, l.noeud, maillons(l)])).toEqual([
       ['fil', 'aider', ['groq/aide']],
@@ -232,8 +260,8 @@ describe('la purge', () => {
   it('efface les pas de plus de 90 jours, et rien de plus récent', async () => {
     const vieux = tourNeuf()
     const recent = tourNeuf()
-    await pas(vieux, { rang: 1, noeud: 'ouvrir_tour' }, '2027-04-01T11:59:00Z')
-    await pas(recent, { rang: 1, noeud: 'ouvrir_tour' }, '2027-04-01T12:01:00Z')
+    await pas(vieux, { noeud: 'ouvrir_tour' }, '2027-04-01T11:59:00Z')
+    await pas(recent, { noeud: 'ouvrir_tour' }, '2027-04-01T12:01:00Z')
 
     await admin.query(`select set_config('popote.maintenant', '2027-06-30T12:00:00Z', false)`)
     try {
