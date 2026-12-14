@@ -365,6 +365,14 @@ async def test_a_name_that_would_leave_its_bucket_is_never_sent(name: str) -> No
     assert sent == []
 
 
+@pytest.mark.parametrize("bucket", ["", ".", ".."])
+async def test_a_bucket_that_is_not_a_segment_is_never_sent(bucket: str) -> None:
+    client, sent = storage(answer(content=b"x"))
+    with pytest.raises(ObjectNotFound):
+        await client.open_stream(bucket, NAME)
+    assert sent == []
+
+
 async def test_a_bucket_is_encoded_as_a_single_segment() -> None:
     client, sent = storage(answer(content=b"x"))
     await read_all((await client.open_stream("seau/../autre", "a/x.jpg")).chunks)
