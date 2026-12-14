@@ -94,7 +94,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     f"public.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7})": {"popote_api", "service_role"},
     "public.libere_le_couple(bytea, bytea)": {"popote_api", "service_role"},
     f"private.prend_les_creneaux_de_connexion(bytea, bytea, bytea{I7}, timestamptz)": set(),
-    "private.prend_un_creneau_fixe(text, bytea, integer, integer, integer, timestamptz)": set(),
+    f"private.prend_un_creneau_du_compte_entier(bytea{', integer' * 4}, timestamptz)": set(),
     "private.prend_les_creneaux(bytea, bytea, integer, integer, integer, integer, timestamptz)": set(),
     "private.prend_un_creneau(text, bytea, integer, integer, integer, boolean, timestamptz)": set(),
     "private.purge_login_throttle(timestamptz, integer)": set(),

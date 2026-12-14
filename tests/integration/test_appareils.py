@@ -53,6 +53,25 @@ async def supprime(
     return await client.delete(chemin, params=params, headers=cookie(session) | ECRITURE)
 
 
+def ouvre_une_session_auth(fabrique: Fabrique, personne: UUID) -> None:
+    session = uuid4()
+    fabrique.admin.execute("insert into auth.sessions (id, user_id) values (%s, %s)", (session, personne))
+    fabrique.admin.execute(
+        "insert into auth.refresh_tokens (instance_id, token, user_id, session_id)"
+        " values ('00000000-0000-0000-0000-000000000000', %s, %s, %s)",
+        (uuid4().hex, str(personne), session),
+    )
+
+
+def sessions_auth(fabrique: Fabrique, personne: UUID) -> tuple[Any, ...] | None:
+    """(sessions, jetons de renouvellement) Supabase Auth de la personne."""
+    return fabrique.admin.execute(
+        "select (select count(*) from auth.sessions where user_id = %(p)s),"
+        " (select count(*) from auth.refresh_tokens where user_id = %(p)s::text)",
+        {"p": personne},
+    ).fetchone()
+
+
 async def repond_401(client: httpx.AsyncClient, session: SessionDeTest) -> bool:
     return (await client.get("/api/v1/me", headers=cookie(session))).status_code == 401
 
@@ -266,6 +285,17 @@ class TestFermerLesAutres:
         assert fermees == {s.id for s in autres}  # un événement par session fermée, pas pour la déjà morte
         assert deja_morte.id not in fermees
         assert evenements(fabrique, autre.id) == []
+
+    async def test_ferme_aussi_les_sessions_supabase_auth_de_soi_seulement(
+        self, client: httpx.AsyncClient, fabrique: Fabrique, moi: Personne, autre: Personne
+    ) -> None:
+        """Revue adverse de S17 : les sessions Auth survivaient à « fermer les autres appareils »."""
+        for personne in (moi, autre):
+            ouvre_une_session_auth(fabrique, personne.id)
+        reponse = await supprime(client, fabrique.session(moi.id), "/api/v1/me/sessions", scope="others")
+        assert reponse.status_code == 204
+        assert sessions_auth(fabrique, moi.id) == (0, 0)
+        assert sessions_auth(fabrique, autre.id) == (1, 1)
 
     @pytest.mark.parametrize("params", [{}, {"scope": "all"}, {"scope": ""}, {"scope": "OTHERS"}])
     async def test_scope_absent_ou_autre(
