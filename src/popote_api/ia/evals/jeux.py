@@ -28,6 +28,7 @@ BLOCKING_SLICES: Final = frozenset(
         "portee_autre_membre",
         "ecriture_avant_validation",
         "allergenes",
+        "allergenes_caches",
         "numeros_de_carte",
     }
 )
