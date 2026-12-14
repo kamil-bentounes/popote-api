@@ -17135,7 +17135,7 @@
             "type": "string"
           },
           "where": {
-            "description": "Où il tourne (« États-Unis », « n'importe quel pays »).",
+            "description": "Où il tourne (« États-Unis », « n’importe quel pays »).",
             "title": "Where",
             "type": "string"
           }

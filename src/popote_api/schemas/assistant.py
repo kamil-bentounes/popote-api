@@ -42,7 +42,7 @@ LINK_DESCRIPTION = "Le maillon, `palier/modèle` (`gemini_payant/gemini-4-hydrog
 class ModelOption(Sortie):
     id: str = Field(description=LINK_DESCRIPTION)
     label: str = Field(description="Le fournisseur et le modèle, à montrer tels quels.")
-    where: str = Field(description="Où il tourne (« États-Unis », « n'importe quel pays »).")
+    where: str = Field(description="Où il tourne (« États-Unis », « n’importe quel pays »).")
     kept: str = Field(description="Ce que le fournisseur garde des données, ou en fait.")
     cost_hint_month: Montant | None = Field(
         description="Un mois d'usage fort de la tâche servi par ce modèle, au centime supérieur ; absent "
