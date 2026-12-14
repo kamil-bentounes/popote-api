@@ -698,7 +698,7 @@ un réglage proposé.
   la consigne de la réécrire sans outil (motif `chiffre_retire`). Si la reprise ne demande aucun outil et
   n'invente rien, son texte remplace la réponse ; sinon, ou sans appel ni temps restant, ou si le modèle
   lâche, la réponse reste sans le nombre.
-- **La charge** : le prompt fixe (`prompts/repondre/systeme.v6.md`) et les outils d'abord ; puis le contexte
+- **La charge** : le prompt fixe (`prompts/repondre/systeme.v7.md`) et les outils d'abord ; puis le contexte
   du foyer, le fil (les 12 derniers messages) et, dans le dernier message, les lectures d'avance, le message
   repris, la demande et la date. Ce qui varie vient en dernier, pour le cache des fournisseurs ; deux messages
   de suite du même rôle sont réunis, Gemini refusant un fil qui n'alterne pas. Ce qu'a écrit la personne est
