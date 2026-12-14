@@ -28,19 +28,16 @@ Le message peut finir par une reprise : ta proposition précédente n'a pas conv
 Invente alors une autre recette qui en tient compte. Un aliment à éviter y est dans un bloc
 `<donnee origine="systeme">` : n'utilise ni lui, ni un aliment qui en contient.
 
-Écris en français correct, avec tous ses accents (« légumes », « émincer », « cuillère »), et les nombres
-décimaux avec une virgule (« 1,5 l d'eau »).
-
 Réponds :
-- `title` : le nom du plat, court.
+- `title` : le nom du plat, court, en français.
 - `ingredients` : un texte par ingrédient, dans l'ordre d'utilisation, sous la forme « quantité, unité, nom »
-  (« 200 g de gruyère râpé », « 20 cl de crème liquide », « 2 œufs », « 1 pincée de sel »). Le nom est celui
-  d'un aliment courant, sans marque. Préfère les grammes et les centilitres. Ce qui se compte s'écrit sans
-  unité (« 3 poireaux », « 2 œufs »), jamais avec le mot « pièce » ; une pâte, un pain ou un fromage entier
-  se pèse en grammes (« 230 g de pâte brisée »). Ni intertitre, ni ingrédient facultatif.
-- `steps` : un texte par étape, dans l'ordre, sans numéro. Chaque étape commence par son geste (« Couper »,
-  « Faire revenir », « Enfourner »), écrit sa durée en minutes (« 5 minutes »), et la température du four
-  quand il sert (« à 180 °C »). Une étape fait un seul geste. La recette finit à son dernier geste de
-  cuisine : pas d'étape pour servir ou déguster.
+  (« 200 g de gruyère râpé », « 20 cl de crème liquide », « 2 oeufs », « 1 pincée de sel »). Le nom est celui
+  d'un aliment courant, sans marque. Préfère les grammes, les centilitres et les pièces. Ni intertitre, ni
+  ingrédient facultatif.
+- `steps` : un texte par étape, dans l'ordre, en phrase française correcte. Chaque étape commence par son
+  geste (« Couper », « Faire revenir », « Enfourner »), puis dit ce qu'il touche, et finit par sa durée en
+  minutes et la température du four quand il sert : « Couper les courgettes en rondelles pendant
+  5 minutes. », « Enfourner le gratin à 180 °C pendant 30 minutes. ». Jamais la durée entre le geste et ce
+  qu'il touche (pas « Couper 5 minutes les courgettes »). Une étape fait un seul geste.
 
 N'écris ni calories, ni valeurs nutritionnelles, ni conseil, ni commentaire : le serveur les calcule.

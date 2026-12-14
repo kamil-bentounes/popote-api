@@ -14,7 +14,8 @@ Usage (clé privée de l'application copiée dans le presse-papiers de Windows ;
     uv run python ops/banque_essai.py --a-blanc --bac-a-sable --application-id <uuid>
     uv run python ops/banque_essai.py --bac-a-sable --application-id <uuid>
     uv run python ops/banque_essai.py --reel --application-id <uuid>
-`--cle-saisie` lit à la place, sans écho, le PEM encodé en base64 sur une seule ligne.
+`--cle-saisie` lit à la place, sans écho, le PEM encodé en base64 sur une seule ligne ; `--cle <fichier>`
+lit la clé enregistrée sur le poste, dans un fichier ordinaire à soi que personne d'autre ne peut lire.
 
 Garde-fous : refuse un parcours dont l'environnement de l'application n'est pas celui demandé ; n'écrit ni
 la clé, ni le jeton, ni le `code`, le `state` ou l'identifiant de session ; refuse d'écrire une valeur qui
@@ -27,9 +28,11 @@ import base64
 import getpass
 import json
 import logging
+import os
 import re
 import secrets
 import ssl
+import stat
 import subprocess
 import sys
 import time
@@ -52,6 +55,7 @@ JOURS_DE_CONSENTEMENT = 10
 REQUETES_DE_DONNEES_MAX = 6
 PAGES_MAX = 3
 OCTETS_MAX_REPONSE = 1024 * 1024
+OCTETS_MAX_FICHIER_DE_CLE = 64 * 1024
 DELAI_CONNEXION_S = 3.0
 DELAI_LECTURE_S = 15.0
 ADRESSE_DE_RETOUR_PAR_DEFAUT = "http://localhost:5173/budget/banque/retour"
@@ -292,8 +296,43 @@ def moyens_reels() -> Moyens:
     )
 
 
-def lis_la_cle(cle_saisie: bool, application_id: str, moyens: Moyens) -> SignataireBanque:
-    """Lit la clé privée ; le presse-papiers est vidé dans tous les cas, clé valide ou non."""
+def lis_le_fichier_de_cle(chemin: Path) -> bytes:
+    """Lit une clé privée enregistrée sur le poste : un fichier ordinaire à soi, que personne d'autre ne lit.
+
+    Les vérifications portent sur le fichier ouvert, pas sur son chemin : un lien posé entre-temps ne passe
+    pas.
+    """
+    try:
+        descripteur = os.open(chemin, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        raise AccesError("fichier de clé introuvable, illisible ou lien symbolique") from None
+    try:
+        etat = os.fstat(descripteur)
+        if not stat.S_ISREG(etat.st_mode) or etat.st_uid != os.getuid():
+            raise AccesError("le fichier de clé n'est pas un fichier ordinaire à soi")
+        if stat.S_IMODE(etat.st_mode) & 0o077:
+            raise AccesError("le fichier de clé est lisible par d'autres : chmod 600 attendu")
+        with os.fdopen(descripteur, "rb", closefd=False) as fichier:
+            contenu = fichier.read(OCTETS_MAX_FICHIER_DE_CLE + 1)
+    finally:
+        os.close(descripteur)
+    if len(contenu) > OCTETS_MAX_FICHIER_DE_CLE:
+        raise AccesError("fichier de clé trop gros")
+    return contenu
+
+
+def lis_la_cle(
+    cle_saisie: bool, application_id: str, moyens: Moyens, fichier: Path | None = None
+) -> SignataireBanque:
+    """Lit la clé privée ; le presse-papiers, s'il a servi, est vidé dans tous les cas, clé valide ou non."""
+    pem = lis_le_fichier_de_cle(fichier) if fichier is not None else _lis_la_cle_donnee(cle_saisie, moyens)
+    try:
+        return SignataireBanque(pem.strip(), application_id, moyens.horloge)
+    except CleRefusee as erreur:
+        raise AccesError(str(erreur)) from None
+
+
+def _lis_la_cle_donnee(cle_saisie: bool, moyens: Moyens) -> bytes:
     try:
         if cle_saisie:
             pem = base64.b64decode(moyens.saisie_secrete("Clé privée (PEM en base64, une ligne) : "))
@@ -304,10 +343,7 @@ def lis_la_cle(cle_saisie: bool, application_id: str, moyens: Moyens) -> Signata
     finally:
         if not cle_saisie:
             moyens.vide_le_presse_papiers()
-    try:
-        return SignataireBanque(pem.strip(), application_id, moyens.horloge)
-    except CleRefusee as erreur:
-        raise AccesError(str(erreur)) from None
+    return pem
 
 
 def releve_l_application(client: Client, environnement: str) -> list[Releve]:
@@ -625,7 +661,9 @@ def lit_les_arguments(argv: Sequence[str]) -> argparse.Namespace:
         "--a-blanc", action="store_true", help="dit ce qui serait fait, sans clé ni requête"
     )
     analyseur.add_argument("--application-id", required=True, type=UUID)
-    analyseur.add_argument("--cle-saisie", action="store_true", help="lit la clé (PEM en base64) sans écho")
+    source = analyseur.add_mutually_exclusive_group()
+    source.add_argument("--cle-saisie", action="store_true", help="lit la clé (PEM en base64) sans écho")
+    source.add_argument("--cle", type=Path, help="lit la clé dans ce fichier PEM (chmod 600)")
     analyseur.add_argument(
         "--avec-refus", action="store_true", help="bac à sable : joue aussi un accord refusé"
     )
@@ -647,7 +685,7 @@ def lance(argv: Sequence[str], moyens: Moyens) -> int:
         return 0
     client: Client | None = None
     try:
-        signataire = lis_la_cle(arguments.cle_saisie, str(arguments.application_id), moyens)
+        signataire = lis_la_cle(arguments.cle_saisie, str(arguments.application_id), moyens, arguments.cle)
         client = Client(signataire, moyens.transport)
         if mode == "reel":
             releves, banques = parcours_reel(client)

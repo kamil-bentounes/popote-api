@@ -54,6 +54,7 @@ class ThreadMessage(TypedDict):
     at: str
     segments: list[Segment]
     block_ref: BlockRef | None
+    action: Go | Ask | None
 
 
 # Ce que la personne voit du service (`trace.Mode`) : complet, réduit, ou au repos faute de maillon.
@@ -126,6 +127,8 @@ class ThreadState(TypedDict, total=False):
     answer: Answer | None
     # Le bloc que la réponse propose : le tour s'arrête sur sa validation (`parent.py`).
     pending_block: BlockRef | None
+    # Le récapitulatif que le tour d'avant a laissé en attente : un de ses boutons tapé y renvoie.
+    awaited_recap: BlockRef | None
     decision: Decision | None
     # Ce que la validation a écrit (`ia_bloc.resultat`), relu pour conclure.
     effect: dict[str, Any] | None

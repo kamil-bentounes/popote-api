@@ -9,6 +9,7 @@ une action : elle n'a ni durée ni nature. Les réponses sont celles de l'origin
 
 - une durée, une température ou des grammes ne s'écrivent qu'en chiffres 0 à 9 ;
 - un verbe du référentiel est un texte, pas un motif : ses caractères spéciaux sont échappés ;
+- un verbe en -er ne se lit pas dans le nom qui porte son radical (« plat à gratin » n'est pas « gratiner ») ;
 - aucune température n'est supposée : l'original en cherchait une sous le nom du verbe parmi des noms de
   préparation (« gratin »), qu'aucun verbe ne porte ; une température non écrite reste inconnue.
 """
@@ -237,9 +238,11 @@ def _verb_pattern(verb: str) -> re.Pattern[str]:
     words = _fold(verb).split()
     stem = _stem(verb)
     if len(words) == 1:
-        return (
-            _short_forms(stem, words[0]) if len(stem) < _SHORT_STEM else re.compile(rf"\b{re.escape(stem)}")
-        )
+        if len(stem) < _SHORT_STEM:
+            return _short_forms(stem, words[0])
+        # Un verbe en -er ne s'écrit jamais réduit à son radical : « gratin » est le plat, pas « gratiner ».
+        ending = r"\w" if words[0].endswith("er") else ""
+        return re.compile(rf"\b{re.escape(stem)}{ending}")
     rest = r"\S*\s+".join(re.escape(re.sub(r"er$", "", word)) for word in words[1:])
     return re.compile(rf"\b{re.escape(stem)}\S*\s+(?:\w+\s+){{0,2}}{rest}")
 

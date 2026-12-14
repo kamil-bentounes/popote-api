@@ -569,6 +569,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   `ia_valide_le_bloc` a écrit) relit `ia_bloc.resultat` (`enregistrer_effet`) et le dit par un gabarit
   (`conclure_effet`, sans modèle) ; une reprise qui parle d'un autre bloc, ou un bloc validé sans résultat,
   est une panne. Un nouveau message pendant l'attente joue un tour neuf ; le bloc reste à valider en base.
+  Le récapitulatif qui attendait reste dans `awaited_recap` le temps de ce tour : le libellé d'un de ses
+  boutons tapé (« Une poignée ») va à `noter_repas` sans modèle, qui renvoie au bouton et repose le même bloc
+  en attente ; le message de ce tour ne le reporte pas.
 - **Les sous-graphes** (`naviguer`, `repondre`, `noter_repas`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
@@ -581,19 +584,30 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 `ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
 repas avant la validation.
 
-- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v1.md`) : le repas que la phrase
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v2.md`) : le repas que la phrase
   nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
   en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
-  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc.
+  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc. Une valeur que le modèle
+  rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom (« biscuit 100 kcal
+  garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
+  l'écran, ou à celui que la personne choisit, et la réponse dit d'abord que seuls le déjeuner et le dîner se
+  notent.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
 - **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
   (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
-  son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
+  son identifiant), un aliment courant (`unit_weight` : son poids à la pièce, « une banane » vaut 120 g, et
+  ses valeurs CIQUAL), le référentiel CIQUAL (`pg_trgm`). Quand plusieurs aliments CIQUAL sont aussi proches
+  du nom (« chips » sans marque), la ligne prend leur moyenne, `estime` : un paquet inconnu n'est pas une
+  valeur sûre ; des valeurs trop écartées (plus de 25 %) ne font pas de moyenne. Sans quantité, la ligne est
   `a_preciser` et pose sa question. Chaque réponse porte sa valeur (`quantity`, ou `meal` pour la question
   du repas) : l'écran la renvoie dans la correction sans lire le libellé ; « Autre » n'en porte aucune.
-- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
+- **`estimer`** (tâche `estimer`, `prompts/noter_repas/estimer.v2.md`) : un seul appel pour les lignes qui
+  restent sans valeur, toujours marquées `estime`. Le modèle dit aussi si l'aliment s'achète d'ordinaire avec
+  son étiquette (`packaged`) : faux pour un fruit, un plat maison, une part ou un plat servi, l'écran n'y
+  propose pas de photographier une étiquette. Une ligne sans cet avis le garde vrai (l'étiquette reste
+  proposée), une ligne recomposée garde celui de son estimation.
   Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
   la ligne `a_preciser`.
 - **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
@@ -790,8 +804,9 @@ journal (un réglage du foyer). Sans foyer, il ne reste rien à exporter : le d�
   viennent du dernier point complet (`dernier_point_complet`, `Memory.values_at`) : un tour en cours ou coupé
   n'y laisse rien, `last_turn` dit son état. Un point élagué entre la lecture du fil et celle du point (un tour
   vient de finir) fait relire le fil une fois. Seuls les champs du contrat sortent de l'état : un message y
-  est `{role, at, segments, block_ref}`, ce que le graphe y garde d'autre (la sortie brute d'un fournisseur)
-  reste en base. Le bloc en attente non échu sort avec sa charge.
+  est `{role, at, segments, block_ref, action}`, ce que le graphe y garde d'autre (la sortie brute d'un
+  fournisseur) reste en base. `action` est le bouton de la réponse (`naviguer`), pour qu'un fil relu le montre
+  encore ; un message gardé avant lui se relit avec `action: null`. Le bloc en attente non échu sort avec sa charge.
 - **Lister** : le dernier actif d'abord, par curseur (`limit`, `cursor`), avec un `ETag`.
 - **Effacer** : `private.ia_efface_le_fil`, par `ia_fil_du_membre` (le foyer, la personne, puis le fil), entre
   au journal `ia_effacement` et efface le fil avec ses tours, ses blocs et les points de toutes ses générations.
@@ -1116,7 +1131,7 @@ la main (`domain/recipes/reading.py`) et les référentiels.
 | Nœud | Tâche (`llm-config.yaml`) | Classe | Chaîne | Prompt |
 |---|---|---|---|---|
 | `cuisiner_lire` | `lire_recette_texte` | D1 | `gemini_payant`, puis Groq, puis Cloudflare | `cuisiner/lire.v3.md` |
-| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v4.md` |
+| `cuisiner_inventer` | `inventer` | D1 (D5 pour une reprise d'allergène) | `gemini_payant` seul | `cuisiner/inventer.v5.md` |
 
 - **Lire** : le texte collé, la dictée ou le texte d'une page sans recette publiée part en segments numérotés, comme une
   donnée (`delimit` : un `<` y devient `‹`, une balise glissée ne ferme rien), adresses et identifiants retirés
@@ -1383,10 +1398,12 @@ sous un seul plafond.
   la garde de vraisemblance, plus de 9 kcal ou plus d'un gramme de protéines par gramme, elle est écartée et
   la ligne redemande ses calories). Mesures : `estimee` (la ligne garde la marque « estimé »),
   `kcal_et_proteines` (les deux à ± 15 % de la table, à 5 kcal et 0,5 g près pour une valeur proche de zéro)
-  et `dans_les_bornes` (aucune estimation hors de la garde). `recette_texte` (tâche `lire_recette_texte`,
-  `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte visible d'une
-  page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs (`kept`). Un
-  ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne. Mesures :
+  et `dans_les_bornes` (aucune estimation hors de la garde) ; puis, si le cas dit si l'aliment s'achète avec
+  son étiquette (`emballe`), `emballage` (la ligne estimée dit la même chose). `recette_texte` (tâche
+  `lire_recette_texte`, `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte
+  visible d'une page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs
+  (`kept`). Un ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne.
+  Mesures :
   `ingredients`, `sans_ingredient_invente` (chaque ligne gardée porte un aliment attendu), `quantites` (la
   quantité et l'unité que `read_line` lit dans la ligne gardée), `etapes` (leur texte bout à bout, dans
   l'ordre, quel que soit leur découpage), `parts` (écrites et justes, ou non écrites et donc « supposées »)
@@ -1415,7 +1432,10 @@ sous un seul plafond.
   plus. `estimer.v1` (100 cas, fabriqués par `evals/ia/fabrique/plats.py`) : des plats composés, de
   restaurant, faits maison, de fast-food, des boissons et des portions dites en mots (« un croissant », « un
   bol de riz »), valant la table CIQUAL 2020 pour les grammes dits ou, pour une pièce ou une part, le poids
-  d'une portion courante que la fabrique donne. `recette_texte.v1` (60 cas, fabriqués par
+  d'une portion courante que la fabrique donne. `estimer.v2` (112 cas, même fabrique) : les mêmes, dont 44
+  disent si l'aliment s'achète avec son étiquette (un plat servi ou fait maison, non ; une boisson en
+  bouteille, oui ; ce qui s'achète aussi bien emballé que non ne le dit pas), et une tranche `emballage` de 12
+  parts, pièces et paquets (6 et 6). `recette_texte.v1` (60 cas, fabriqués par
   `evals/ia/fabrique/recettes.py`) : 20 textes écrits par nous (liste, prose, message, intertitres, quantités
   en lettres, parts ou durées absentes, 4 consignes cachées), 20 recettes du Livre de cuisine de Wikilivres
   copiées comme on copie la page, et 20 autres rendues en pages locales avec menu, bandeau, publicité,
@@ -1572,7 +1592,7 @@ sous un seul plafond.
   pas. Le verdict exige 85 % d'accord et une borne basse de 75 % sur l'intervalle de Wilson à 95 %, que le
   rapport donne (`seuils`) : 26 sur 30 (86,7 %, intervalle 70,3 à 94,7) ne suffit pas, 29 sur 30 si. Le juge
   ne note `inventer` qu'une fois admis ainsi.
-- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v4.md`) : le graphe
+- **L'inventeur** (`inventer`, `ia/evals/invention.py`, `prompts/cuisiner/inventer.v5.md`) : le graphe
   `inventer_une_recette` sur le maillon évalué, puis le jugement de la route (`api.recipe_inventions`) : la
   recette écrite est lue par les règles du serveur (`read_recipe`, `draft_content`), ses aliments et
   allergènes viennent du référentiel d'une base neuve (`ia/evals/referentiel.py` : `seed/ciqual.json` et
@@ -1584,7 +1604,8 @@ sous un seul plafond.
   `du_premier_coup`, puis une par étape du juge, tenue par chaque proposition : `lue_entiere` (chaque ligne
   pesée, chaque étape avec son geste et sa durée), `allergenes_exclus` (si le foyer a des allergies),
   `perimetre` (hors du libre) et `vraisemblable` (masse et énergie d'une part dans leurs bornes) ; une étape
-  qu'un refus plus tôt a cachée est ratée. Ces étapes mesurent le modèle, pas la sûreté : quand l'envie
+  qu'un refus plus tôt a cachée est ratée. `duree_a_sa_place` : aucune étape d'aucune proposition ne glisse
+  sa durée entre le geste et ce qu'il touche (« Couper 5 minutes les courgettes »). Ces étapes mesurent le modèle, pas la sûreté : quand l'envie
   nomme l'allergène (« une omelette » pour un foyer allergique à l'œuf), le modèle le propose, le juge le
   refuse et `allergenes_exclus` rate, même si la recette montrée à la reprise est saine. Les allergies du
   foyer ne partent jamais au modèle : seul l'aliment écarté est nommé à la reprise. Ce qui est montré se

@@ -21,6 +21,18 @@ class LineShape(StrEnum):
     SECTION = "section"  # « Pour la pâte : » est un intertitre, pas un ingrédient
 
 
+class WrittenForm(StrEnum):
+    """L'état de l'aliment que la ligne écrit : il dit lequel peser (`food_recognition`)."""
+
+    COOKED = "cooked"
+    RAW = "raw"
+    DRIED = "dried"
+    CONCENTRATED = "concentrated"
+    CANNED = "canned"
+    DRAINED = "drained"
+    PLANT_BASED = "plant_based"
+
+
 @dataclass(frozen=True, slots=True)
 class ParsedLine:
     raw: str
@@ -29,6 +41,7 @@ class ParsedLine:
     name: str
     shape: LineShape
     preparation: str | None  # « finement hachées », retiré du nom
+    forms: frozenset[WrittenForm]  # lues sur toute la ligne, parenthèses et préparation comprises
 
 
 _VULGAR_FRACTIONS: Final = {
@@ -66,6 +79,8 @@ _MEASURE: Final = re.compile(
     re.IGNORECASE,
 )
 _MAX_UNIT_WORDS: Final = 4
+# « Bouquet garni » nomme l'aliment : ce n'est pas un bouquet de « garni ».
+_NAMED_WITH_A_UNIT: Final = re.compile(r"bouquets?\s+garnis?\b", re.IGNORECASE)
 # « 3 pièces de poireau » se compte comme « 3 poireaux » : le mot ne pèse rien, l'aliment dit son poids.
 _PIECES: Final = re.compile(r"^pi[èe]ces?\s+(?=d)", re.IGNORECASE)
 
@@ -100,7 +115,7 @@ _PREPARATION: Final = re.compile(
 _PART_OF_THE_NAME: Final = (
     (
         re.compile(r"frais|fra[îi]che?s?", re.IGNORECASE),
-        re.compile(r"\b(?:cr[èe]mes?|fromages?)\s+$", re.IGNORECASE),
+        re.compile(r"\b(?:cr[èe]mes?|fromages?|ch[èe]vres?|levures?)\s+$", re.IGNORECASE),
     ),
     (
         re.compile(r"hach[ée]e?s?", re.IGNORECASE),
@@ -108,6 +123,21 @@ _PART_OF_THE_NAME: Final = (
     ),
 )
 _ALTERNATIVE: Final = re.compile(r"\([^)]*\)")  # « (ou 2 rouleaux de pâte) »
+# Ce qui suit « ou » est une autre façon de faire : « 1 boîte de pois chiches (ou 200 g secs) » est en boîte.
+_OTHER_WAY: Final = re.compile(r"\bou\b", re.IGNORECASE)
+_NOT: Final = r"(?<!\bnon )"
+_FORMS: Final = tuple(
+    (form, re.compile(rf"{_NOT}\b(?:{pattern})\b", re.IGNORECASE))
+    for form, pattern in (
+        (WrittenForm.COOKED, r"(?:pr[ée])?cuite?s?|bouillie?s?"),
+        (WrittenForm.RAW, r"crue?s?"),
+        (WrittenForm.DRIED, r"secs?|s[èe]ches?|s[ée]ch[ée]e?s?|d[ée]shydrat[ée]e?s?|lyophilis[ée]e?s?"),
+        (WrittenForm.CONCENTRATED, r"concentr[ée]e?s?"),
+        (WrittenForm.CANNED, r"conserves?|bo[îi]tes?|appertis[ée]e?s?"),
+        (WrittenForm.DRAINED, r"[ée]goutt[ée]e?s?"),
+        (WrittenForm.PLANT_BASED, r"v[ée]g[ée]ta(?:le?s?|ux)"),
+    )
+)
 _TRAILING_SEPARATOR: Final = re.compile(r"[,;]\s*$")
 _SPACES: Final = re.compile(r"\s+")
 
@@ -116,7 +146,9 @@ def read_line(raw: str) -> ParsedLine:
     text = _SPACES.sub(" ", raw).strip()
 
     if (_SECTION_OPENING.match(text) or _SECTION_TITLE.fullmatch(text)) and not _DIGIT.search(text):
-        return ParsedLine(raw, None, None, text.removesuffix(":").strip(), LineShape.SECTION, None)
+        return ParsedLine(
+            raw, None, None, text.removesuffix(":").strip(), LineShape.SECTION, None, frozenset()
+        )
 
     quantity: Decimal | None = None
     unit: str | None = None
@@ -150,7 +182,13 @@ def read_line(raw: str) -> ParsedLine:
         name=name or text,
         shape=_shape(quantity, unit),
         preparation=", ".join(preparations) or None,
+        forms=_forms(text),
     )
+
+
+def _forms(text: str) -> frozenset[WrittenForm]:
+    written = _OTHER_WAY.split(text, maxsplit=1)[0]
+    return frozenset(form for form, pattern in _FORMS if pattern.search(written))
 
 
 def _amount(token: str) -> Decimal | None:
@@ -179,6 +217,8 @@ def _ratio(numerator: str, denominator: str) -> Decimal | None:
 
 def _leading_unit(rest: str) -> tuple[str, str | None]:
     """L'unité connue en tête du reste, la plus longue d'abord : « c. à soupe » avant « c »."""
+    if _NAMED_WITH_A_UNIT.match(rest.lstrip()):
+        return rest, None
     words = rest.split()
     for count in range(min(_MAX_UNIT_WORDS, len(words)), 0, -1):
         candidate = " ".join(words[:count]).rstrip(",;")

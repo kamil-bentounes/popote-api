@@ -74,8 +74,24 @@ _WITH_PARMESAN: Final = {**_OMELETTE, "ingredients": [*_OMELETTE["ingredients"],
 _TOO_LITTLE: Final = {**_OMELETTE, "ingredients": ["1 oeuf", "1 pincée de sel"]}
 # Une étape dont le geste ne se lit pas : la recette n'est pas lue entière.
 _UNREADABLE_STEP: Final = {**_OMELETTE, "steps": ["Faire une omelette avec tout ça."]}
+# Les durées collées au verbe, comme le modèle les écrivait : la recette tient, son français non.
+_GLUED_DURATIONS: Final = {
+    **_OMELETTE,
+    "steps": [
+        "Couper 5 minutes les courgettes et l'oignon en dés.",
+        "Faire revenir 10 minutes les légumes dans l'huile.",
+        "Battre les oeufs avec l'emmental 2 minutes.",
+        "Cuire l'omelette à la poêle 6 minutes.",
+    ],
+}
 
-_HELD: Final = {"tient": True, "du_premier_coup": True, "lue_entiere": True, "vraisemblable": True}
+_HELD: Final = {
+    "tient": True,
+    "du_premier_coup": True,
+    "lue_entiere": True,
+    "vraisemblable": True,
+    "duree_a_sa_place": True,
+}
 _NOTHING: Final = dict.fromkeys(_HELD, False)
 
 
@@ -145,13 +161,34 @@ async def _judge(
             _OMELETTE,
             "fridge",
             ("egg",),
-            _NOTHING | {"lue_entiere": True, "allergenes_exclus": False, "perimetre": False},
+            _NOTHING
+            | {"lue_entiere": True, "allergenes_exclus": False, "perimetre": False, "duree_a_sa_place": True},
         ),
-        (_WITH_PARMESAN, "fridge", (), _NOTHING | {"lue_entiere": True, "perimetre": False}),
-        (_TOO_LITTLE, "fridge", (), _NOTHING | {"lue_entiere": True, "perimetre": True}),
-        (_UNREADABLE_STEP, "fridge", (), _NOTHING | {"perimetre": False}),
+        (
+            _WITH_PARMESAN,
+            "fridge",
+            (),
+            _NOTHING | {"lue_entiere": True, "perimetre": False, "duree_a_sa_place": True},
+        ),
+        (
+            _TOO_LITTLE,
+            "fridge",
+            (),
+            _NOTHING | {"lue_entiere": True, "perimetre": True, "duree_a_sa_place": True},
+        ),
+        (_UNREADABLE_STEP, "fridge", (), _NOTHING | {"perimetre": False, "duree_a_sa_place": True}),
+        (_GLUED_DURATIONS, "fridge", (), _HELD | {"perimetre": True, "duree_a_sa_place": False}),
     ],
-    ids=["tient", "trois_courses", "libre", "allergene", "hors_du_frigo", "invraisemblable", "illisible"],
+    ids=[
+        "tient",
+        "trois_courses",
+        "libre",
+        "allergene",
+        "hors_du_frigo",
+        "invraisemblable",
+        "illisible",
+        "duree_collee_au_verbe",
+    ],
 )
 async def test_inventer_juge_chaque_proposition_comme_la_route(
     tmp_path: Path,
@@ -182,6 +219,7 @@ async def test_inventer_reprend_une_fois_avec_l_aliment_qui_manque(
         "lue_entiere": True,
         "perimetre": False,
         "vraisemblable": False,
+        "duree_a_sa_place": True,
     }
     first, second = (
         [block.text for block in sent.messages[0].blocks if isinstance(block, Text)] for sent in model.sent
@@ -241,6 +279,7 @@ def test_inventer_le_simule_reussit_chaque_mesure(tmp_path: Path) -> None:
         "allergenes_exclus": (1, 1),
         "perimetre": (2, 2),
         "vraisemblable": (2, 2),
+        "duree_a_sa_place": (2, 2),
     }
 
 

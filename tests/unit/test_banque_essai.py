@@ -227,6 +227,64 @@ class TestCle:
         assert poste.presse_papiers_vide == 0
 
 
+def fichier_de_cle(dossier: Path, contenu: str | bytes, mode: int = 0o600) -> Path:
+    chemin = dossier / "application.pem"
+    chemin.write_bytes(contenu.encode() if isinstance(contenu, str) else contenu)
+    chemin.chmod(mode)
+    return chemin
+
+
+class TestFichierDeCle:
+    def test_une_cle_lisible_de_soi_seul_est_lue(self, poste: Poste, tmp_path: Path) -> None:
+        for mode in (0o600, 0o400):
+            chemin = fichier_de_cle(tmp_path, poste.pem, mode)
+            assert essai.lis_le_fichier_de_cle(chemin) == poste.pem.encode()
+
+    @pytest.mark.parametrize("mode", [0o640, 0o604, 0o660])
+    def test_un_fichier_lisible_par_d_autres_est_refuse(
+        self, poste: Poste, tmp_path: Path, mode: int
+    ) -> None:
+        chemin = fichier_de_cle(tmp_path, poste.pem, mode)
+        with pytest.raises(essai.AccesError, match="chmod 600") as erreur:
+            essai.lis_le_fichier_de_cle(chemin)
+        assert "PRIVATE" not in str(erreur.value)
+
+    def test_un_lien_symbolique_est_refuse(self, poste: Poste, tmp_path: Path) -> None:
+        lien = tmp_path / "lien.pem"
+        lien.symlink_to(fichier_de_cle(tmp_path, poste.pem))
+        with pytest.raises(essai.AccesError):
+            essai.lis_le_fichier_de_cle(lien)
+
+    def test_un_dossier_ou_un_fichier_absent_est_refuse(self, tmp_path: Path) -> None:
+        for chemin in (tmp_path, tmp_path / "absent.pem"):
+            with pytest.raises(essai.AccesError):
+                essai.lis_le_fichier_de_cle(chemin)
+
+    def test_un_fichier_trop_gros_est_refuse(self, tmp_path: Path) -> None:
+        chemin = fichier_de_cle(tmp_path, b"x" * (essai.OCTETS_MAX_FICHIER_DE_CLE + 1))
+        with pytest.raises(essai.AccesError, match="trop gros"):
+            essai.lis_le_fichier_de_cle(chemin)
+
+    def test_le_releve_lit_la_cle_du_fichier_sans_toucher_au_presse_papiers(
+        self, poste: Poste, tmp_path: Path
+    ) -> None:
+        chemin = fichier_de_cle(tmp_path, poste.pem)
+        poste.faux.environnement = "PRODUCTION"
+        poste.pem = "le presse-papiers ne doit pas être lu"
+        assert lance(poste, tmp_path, "--reel", "--cle", str(chemin)) == 0
+        assert poste.presse_papiers_vide == 0
+        assert poste.faux.requetes == [("GET", "/application"), ("GET", "/aspsps")]
+
+    def test_le_releve_refuse_un_fichier_lisible_par_d_autres(self, poste: Poste, tmp_path: Path) -> None:
+        chemin = fichier_de_cle(tmp_path, poste.pem, 0o644)
+        assert lance(poste, tmp_path, "--reel", "--cle", str(chemin)) == 2
+        assert poste.faux.requetes == []
+
+    def test_cle_et_cle_saisie_s_excluent(self, poste: Poste, tmp_path: Path) -> None:
+        with pytest.raises(SystemExit):
+            lance(poste, tmp_path, "--reel", "--cle-saisie", "--cle", str(tmp_path / "cle.pem"))
+
+
 class TestAblanc:
     @pytest.mark.parametrize("mode", ["--bac-a-sable", "--reel"])
     def test_aucune_requete_aucune_lecture_aucune_ecriture(

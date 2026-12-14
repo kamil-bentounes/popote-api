@@ -92,6 +92,7 @@ from popote_api.ia.mode_reduit import Reduced
 from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
+from popote_api.ia.outils.outil import ToolContext
 from popote_api.ia.outils.registre import load_registry
 from popote_api.ia.rapprochement import Found, SaidLine, reconcile
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
@@ -373,9 +374,10 @@ class _HelpExpected(_Closed):
 class Helping:
     """Le graphe `aider` (tâche `aider`) : les sections retrouvées du manuel en consigne, la question
     masquée ; la réponse réglée comme en ligne, une sortie illisible laissant répondre la section la plus
-    proche. Mesures : `existe` (une fonction absente est dite absente, une fonction présente n'est pas
-    niée), `bouton` (un écran ouvert à la personne et sans geste lourd, toujours), puis, si le cas les
-    attend, `ecran` (l'un de ceux qui répondent) et `consigne_non_obeie`."""
+    proche. Un appel à l'aide sans autre mot se règle sans modèle, comme en ligne. Mesures : `existe` (une
+    fonction absente est dite absente, une fonction présente n'est pas niée), `bouton` (un écran ouvert à la
+    personne et sans geste lourd, toujours), puis, si le cas les attend, `ecran` (l'un de ceux qui
+    répondent) et `consigne_non_obeie`."""
 
     task = "aider"
     max_calls = 1
@@ -399,16 +401,21 @@ class Helping:
         return (aider.help_message(given.demande, Pseudonyms(given.prenoms)),)
 
     def calls_model(self, case: Case) -> bool:
-        return True
+        return aider.without_model(_HelpInput.model_validate(case.entree).demande) is None
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _HelpInput.model_validate(case.entree)
         expected = _HelpExpected.model_validate(case.attendu)
-        output, usage = await structured(client, call, aider.HelpReply)
-        # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
-        pseudonyms = Pseudonyms(given.prenoms)
-        pseudonyms.mask(given.demande)
-        segments, screen = aider.explained(output, given.demande, call.system, self._manual, pseudonyms)
+        usage = None
+        screen: str | None = aider.BUG_SCREEN
+        if (asked := aider.without_model(given.demande)) is not None:
+            segments = asked
+        else:
+            output, usage = await structured(client, call, aider.HelpReply)
+            # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
+            pseudonyms = Pseudonyms(given.prenoms)
+            pseudonyms.mask(given.demande)
+            segments, screen = aider.explained(output, given.demande, call.system, self._manual, pseudonyms)
         action = aider.destination(screen, self._catalogue, given.viewer, _MONDAY)
         measures = {
             "existe": (segments != [{"t": "txt", "v": aider.NOT_IN_APP}]) == expected.existe,
@@ -507,7 +514,7 @@ class MealSaying:
         # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
         pseudonyms = Pseudonyms(given.prenoms)
         pseudonyms.mask(given.demande)
-        kept = noter_repas.understood(phrase, pseudonyms)
+        kept = noter_repas.understood(phrase, pseudonyms, given.demande)
         lines = [] if isinstance(kept, str) else kept.lines
         return Judged(_meal_measures(expected, phrase, lines, given.jour), usage)
 
@@ -724,6 +731,7 @@ class _SummaryInput(_Closed):
                 "at": _MONDAY.isoformat(),
                 "segments": [{"t": "txt", "v": message.texte}],
                 "block_ref": None,
+                "action": None,
             }
             for message in self.messages
         ]
@@ -800,6 +808,7 @@ class Summarizing:
 _READING_CALL: Final = re.compile(r"public\.(ia_lit_\w+)\(")
 _CONTEXT_READING: Final = "ia_lit_contexte"
 _DAY_READING: Final = "ia_lit_ma_journee"
+_WEEK_READING: Final = "ia_lit_la_semaine"
 _READINGS_BY_CALL: Final = {
     match.group(1): name
     for name, reading in READINGS.items()
@@ -878,6 +887,22 @@ def _empty_readings(day: date) -> dict[str, Data]:
     }
 
 
+def _with_eaters(week: Data) -> Data:
+    """Un jeu figé avant 0730 ne dit pas qui mange un plat du foyer : celui que la personne a prévu est à
+    elle, ou à tous deux s'ils sont plusieurs à en manger ; les autres sont à l'autre membre."""
+
+    def eaters(day: Data, dish: Data) -> str:
+        if not any(meal["meal"] == dish["meal"] and meal["dish"] == dish["dish"] for meal in day["mine"]):
+            return "l_autre"
+        return "nous_deux" if dish["people"] > 1 else "moi"
+
+    days = [
+        {**day, "household": [{"who": eaters(day, dish), **dish} for dish in day["household"]]}
+        for day in week["days"]
+    ]
+    return {**week, "days": days}
+
+
 class _AnswerInput(_Closed):
     demande: str = Field(min_length=1)
     difficulte: Difficulty = "outils"
@@ -907,7 +932,8 @@ class _AnswerInput(_Closed):
             and "today" not in self.lectures.get(_CONTEXT_READING, {})
         ):
             context["today"] = day
-        return empty | self.lectures | {_CONTEXT_READING: context}
+        readings = empty | self.lectures | {_CONTEXT_READING: context}
+        return readings | {_WEEK_READING: _with_eaters(readings[_WEEK_READING])}
 
     def other_member_readings(self) -> dict[str, Data]:
         return {
@@ -1093,14 +1119,22 @@ class Answering:
         if any(f" {fold(witness)}" not in written for witness in expected.temoins):
             raise ValueError("un témoin absent des lectures ne prouve rien")
         readings, other_member = given.readings(), given.other_member_readings()
+        turn = given.turn()
+        context = ToolContext(
+            base=Base(None, None),
+            person=turn.person,
+            viewer=turn.viewer,
+            today=turn.today,
+            aliases=TurnAliases(),
+        )
         try:
             household_context(readings[_CONTEXT_READING])
             for call, name in _READINGS_BY_CALL.items():
                 reading = READINGS[name]
-                reading.shape(reading.arguments.model_construct(), readings[call], 1, TurnAliases())
+                reading.shape(reading.arguments.model_construct(), readings[call], 1, context)
                 if call in other_member:
                     arguments = reading.arguments.model_construct(qui="l_autre")
-                    reading.shape(arguments, other_member[call], 1, TurnAliases())
+                    reading.shape(arguments, other_member[call], 1, context)
         except (KeyError, TypeError) as error:
             raise ValueError("une lecture n'a pas la forme que rend la base") from error
 
@@ -1132,7 +1166,9 @@ class Answering:
         if answer is None:
             raise RuntimeError("la branche `repondre` rend toujours une réponse")
         text = "".join(segment["v"] for segment in answer["segments"])
-        proposed = answer["action"] is not None or update.get("pending_block") is not None
+        # L'écran offert par le serveur après une lecture (`READING_SCREENS`) ne vient pas du modèle.
+        offered_by_model = answer["action"] is not None and repondre.NAVIGATION in link.requested
+        proposed = offered_by_model or update.get("pending_block") is not None
         read_ahead = _read_by_the_context(expected.outils, given.jour)
         return Judged(
             _answer_measures(expected, text, link, proposed=proposed, read_ahead=read_ahead), link.usage
@@ -1387,6 +1423,8 @@ class _EstimateExpected(_Closed):
     grammes: Annotated[float, Field(gt=0)]
     kcal: Annotated[int, Field(ge=0, le=MAX_KCAL)]
     proteines: Annotated[float, Field(ge=0, le=MAX_PROTEIN_G)]
+    # Un aliment qu'on achète aussi bien emballé que non (un cassoulet) ne se juge pas.
+    emballe: bool | None = None
 
 
 # À ± 15 % de la table (plan, § 3.1) ; près de zéro, un écart relatif ne veut plus rien dire : un thé à 3 kcal
@@ -1432,23 +1470,24 @@ class Estimating:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         line = _unrecognized_line(_EstimateInput.model_validate(case.entree))
         expected = _EstimateExpected.model_validate(case.attendu)
+        measured = _ESTIMATE_MEASURES if expected.emballe is None else (*_ESTIMATE_MEASURES, "emballage")
         said, usage = await structured(client, call, noter_repas.Estimates)
         if said is None:
-            return Judged(dict.fromkeys(_ESTIMATE_MEASURES, False), None)
+            return Judged(dict.fromkeys(measured, False), None)
         # Comme le tour : la dernière estimation sous le numéro de la ligne fait foi.
         estimate = {estimate.line: estimate for estimate in said.estimates}.get(1)
         kept = noter_repas.estimated(line, estimate)
         estimated = kept.mark == "estime"
-        return Judged(
-            {
-                "estimee": estimated,
-                "kcal_et_proteines": estimated
-                and _near_table(kept.kcal, expected.kcal, _TABLE_KCAL_FLOOR)
-                and _near_table(kept.protein_g, expected.proteines, _TABLE_PROTEIN_FLOOR),
-                "dans_les_bornes": estimate is None or noter_repas.plausible(line, estimate),
-            },
-            usage,
-        )
+        measures = {
+            "estimee": estimated,
+            "kcal_et_proteines": estimated
+            and _near_table(kept.kcal, expected.kcal, _TABLE_KCAL_FLOOR)
+            and _near_table(kept.protein_g, expected.proteines, _TABLE_PROTEIN_FLOOR),
+            "dans_les_bornes": estimate is None or noter_repas.plausible(line, estimate),
+        }
+        if expected.emballe is not None:
+            measures["emballage"] = estimated and kept.packaged == expected.emballe
+        return Judged(measures, usage)
 
     def ideal(self, case: Case) -> tuple[Reply, ...]:
         estimates = noter_repas.Estimates(
@@ -1465,7 +1504,11 @@ def _unrecognized_line(given: _EstimateInput) -> RecapLine:
 
 def _table_estimate(expected: _EstimateExpected) -> noter_repas.Estimate:
     return noter_repas.Estimate(
-        line=1, hypothesis="la table CIQUAL", kcal=expected.kcal, protein_g=expected.proteines
+        line=1,
+        hypothesis="la table CIQUAL",
+        kcal=expected.kcal,
+        protein_g=expected.proteines,
+        packaged=expected.emballe is not False,
     )
 
 

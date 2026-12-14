@@ -56,7 +56,9 @@ class SheetIngredient(Sortie):
     quantity: float | None = Field(description="À l'échelle des parts choisies, au centième.")
     unit: str | None = Field(description="Nulle pour une pièce.")
     state: LineState
-    food: IngredientFood | None = Field(description="L'aliment reconnu ; nul si la ligne ne l'est pas.")
+    food: IngredientFood | None = Field(
+        description="L'aliment reconnu sûrement ; nul sinon, la ligne à confirmer (`to_confirm`) comprise."
+    )
 
 
 class RecipeStep(Sortie):

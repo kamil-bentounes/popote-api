@@ -41,7 +41,7 @@ from popote_api.schemas.recipe_drafts import (
 
 GRAPH: Final = "inventer_une_recette"
 NODE: Final = "cuisiner_inventer"  # sa tâche, `inventer`, vient de `nodes` dans llm-config.yaml
-PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v4.md"
+PROMPT_PATH: Final = Path(__file__).parents[1] / "prompts" / "cuisiner" / "inventer.v5.md"
 
 SERVINGS: Final = 4  # la fiche propose 4 parts ; la personne en choisit d'autres ensuite
 # Assez pour un frigo bien garni, et l'entrée de la tâche tient : le serveur juge sur tout le stock.

@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ops"))
 
@@ -20,6 +22,7 @@ APPLICATION = "00000000-0000-4000-8000-000000000001"
 CONTENEUR = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 CLE_SCALEWAY = "scw-cle-secrete-de-test"
 AUTRE_SECRET = "valeur-d-un-autre-secret"
+PUBLIC = "essai.popote.example"
 
 
 @dataclass
@@ -29,13 +32,26 @@ class FauxServeurs:
     application_env: str = "PRODUCTION"
     patch_abime_un_secret: bool = False
     supprime_apres_patch: str | None = None
-    variables: dict[str, str] = field(default_factory=lambda: {"POPOTE_ENV": "essai", "AUTRE": "v"})
+    variables: dict[str, str] = field(
+        default_factory=lambda: {
+            "POPOTE_ENV": "essai",
+            "POPOTE_PUBLIC_BASE_URL": f"https://{PUBLIC}/",
+            "AUTRE": "v",
+        }
+    )
     secrets: dict[str, str] = field(default_factory=lambda: {"POPOTE_INTERNAL_SECRET": AUTRE_SECRET})
+    statuts: list[str] = field(default_factory=lambda: ["ready"])
+    statuts_apres_patch: list[str] = field(default_factory=lambda: ["pending", "ready"])
+    sante: int = 200
     requetes: list[tuple[str, str, str]] = field(default_factory=list)
     corps_poses: list[Any] = field(default_factory=list)
+    entetes_de_sante: list[httpx.Headers] = field(default_factory=list)
 
     def __call__(self, requete: httpx.Request) -> httpx.Response:
         self.requetes.append((requete.url.host, requete.method, requete.url.path))
+        if requete.url.host == PUBLIC:
+            self.entetes_de_sante.append(requete.headers)
+            return httpx.Response(self.sante if requete.url.path == "/api/healthz" else 404)
         if requete.url.host == "api.enablebanking.com":
             return httpx.Response(
                 200,
@@ -57,11 +73,14 @@ class FauxServeurs:
                 del self.secrets[self.supprime_apres_patch]
             if self.patch_abime_un_secret:
                 self.secrets["POPOTE_INTERNAL_SECRET"] = "autre"
-            return httpx.Response(200, json={})
+            # Le `PATCH` redéploie : chaque lecture suivante rend le statut suivant.
+            self.statuts = list(self.statuts_apres_patch)
+            return httpx.Response(200, json=self.conteneur())
         return httpx.Response(404, json={})
 
     def conteneur(self) -> dict[str, Any]:
         return {
+            "status": self.statuts.pop(0) if len(self.statuts) > 1 else self.statuts[0],
             "environment_variables": self.variables,
             "secret_environment_variables": [
                 {"key": k, "hashed_value": hashlib.sha256(v.encode()).hexdigest()}
@@ -77,6 +96,7 @@ class Banc:
     copies: list[str] = field(default_factory=list)
     presse_papiers_vide: int = 0
     reponses: list[str] = field(default_factory=lambda: [APPLICATION])
+    attentes: list[float] = field(default_factory=list)
 
     def poste(self) -> pose.Poste:
         reponses = iter(self.reponses)
@@ -97,6 +117,7 @@ class Banc:
             transport=httpx.MockTransport(self.serveurs),
             copie=self.copies.append,
             saisie=lambda invite: next(reponses),
+            attend=self.attentes.append,
         )
 
     def lance(self, *arguments: str) -> int:
@@ -124,6 +145,7 @@ def test_pose_les_trois_secrets_et_les_deux_variables(banc: Banc) -> None:
     assert set(banc.serveurs.secrets) == {"POPOTE_INTERNAL_SECRET", *pose.SECRETS_POSES}
     assert banc.serveurs.variables == {
         "POPOTE_ENV": "essai",
+        "POPOTE_PUBLIC_BASE_URL": f"https://{PUBLIC}/",
         "AUTRE": "v",
         "POPOTE_BANK_APP_ID": APPLICATION,
         "POPOTE_BANK_PROVIDER": "enable_banking",
@@ -158,6 +180,8 @@ def test_un_secret_du_conteneur_qui_change_fait_echouer_le_script(banc: Banc) ->
     banc.serveurs.patch_abime_un_secret = True
     assert banc.lance("--cible", "essai", "--application", "production") == 1
     assert any("prévenir" in ligne for ligne in banc.sorties)
+    assert banc.attentes == []
+    assert PUBLIC not in {hote for hote, _, _ in banc.serveurs.requetes}
 
 
 def test_un_identifiant_qui_n_est_pas_un_uuid_est_refuse(banc: Banc) -> None:
@@ -220,7 +244,134 @@ def test_aucun_secret_dans_la_sortie_ni_dans_les_copies(banc: Banc) -> None:
     assert AUTRE_SECRET not in tout
 
 
+@pytest.mark.parametrize("tourne", [[], ["--tourne"]])
+def test_la_pose_redeploie_l_api_l_attend_puis_lit_sa_sante(banc: Banc, tourne: list[str]) -> None:
+    if tourne:
+        pose_complete(banc)
+    assert banc.lance("--cible", "essai", "--application", "production", *tourne) == 0
+    assert banc.serveurs.corps_poses[0]["redeploy"] is True
+    assert banc.attentes
+    assert banc.serveurs.requetes[-1] == (PUBLIC, "GET", "/api/healthz")
+    # La clé Scaleway ne part jamais vers l'API.
+    assert "x-auth-token" not in banc.serveurs.entetes_de_sante[0]
+    assert "redémarré" in banc.sorties[-1]
+
+
+@pytest.mark.parametrize(
+    ("reglage", "message"),
+    [
+        ({"statuts_apres_patch": ["pending", "error"]}, "journal"),
+        ({"sante": 503}, "healthz"),
+    ],
+)
+def test_un_redeploiement_qui_n_aboutit_pas_est_dit(
+    banc: Banc, reglage: dict[str, Any], message: str
+) -> None:
+    for nom, valeur in reglage.items():
+        setattr(banc.serveurs, nom, valeur)
+    assert banc.lance("--cible", "essai", "--application", "production") == 1
+    assert message in banc.sorties[-1]
+    assert "posées" in banc.sorties[-1]
+    assert banc.attentes
+    assert banc.presse_papiers_vide == 1
+
+
 def test_les_variables_scaleway_sont_exigees(banc: Banc) -> None:
     poste = banc.poste()
     poste.environnement = {}
     assert pose.lance(["--cible", "essai", "--application", "production"], poste) == 2
+
+
+@pytest.fixture(scope="module")
+def cle_enregistree() -> rsa.RSAPrivateKey:
+    return rsa.generate_private_key(65537, 3072)
+
+
+def ecrit_la_cle(dossier: Path, cle: rsa.RSAPrivateKey, mode: int = 0o600) -> Path:
+    """La clé au format PKCS#1 d'OpenSSL, précédée d'une ligne vide : la pose doit la rendre canonique."""
+    chemin = dossier / "application.pem"
+    chemin.write_bytes(
+        b"\n"
+        + cle.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
+        )
+    )
+    chemin.chmod(mode)
+    return chemin
+
+
+def test_la_cle_enregistree_est_posee_sans_certificat_ni_presse_papiers(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree)
+    assert banc.lance("--cible", "essai", "--application", "production", "--cle", str(chemin)) == 0
+    posee = base64.b64decode(banc.serveurs.secrets["POPOTE_BANK_PRIVATE_KEY_B64"])
+    assert posee.startswith(b"-----BEGIN PRIVATE KEY-----")
+    relue = serialization.load_pem_private_key(posee, None)
+    assert isinstance(relue, rsa.RSAPrivateKey)
+    assert relue.private_numbers() == cle_enregistree.private_numbers()
+    assert {"POPOTE_BANK_VAULT_KEY", "POPOTE_BANK_DEDUPE_KEY"} <= set(banc.serveurs.secrets)
+    assert banc.copies == []
+    assert banc.presse_papiers_vide == 0
+    assert chemin.read_bytes().strip().decode() not in "\n".join(banc.sorties)
+
+
+def test_une_cle_enregistree_qui_ne_correspond_pas_n_est_pas_posee(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    banc.serveurs.application_active = False
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree)
+    assert banc.lance("--cible", "essai", "--application", "production", "--cle", str(chemin)) == 1
+    assert ecritures(banc) == []
+
+
+@pytest.mark.parametrize("a_blanc", [[], ["--a-blanc"]])
+def test_une_cle_lisible_par_d_autres_est_refusee_avant_tout_appel(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path, a_blanc: list[str]
+) -> None:
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree, 0o644)
+    arguments = ["--cible", "essai", "--application", "production", "--cle", str(chemin), *a_blanc]
+    assert banc.lance(*arguments) == 2
+    assert ecritures(banc) == []
+    assert all(hote == "api.scaleway.com" for hote, _, _ in banc.serveurs.requetes)
+    assert any("chmod 600" in ligne for ligne in banc.sorties)
+
+
+def cle_d_un_algorithme_inconnu() -> bytes:
+    """Une clé Ed25519 dont l'OID (1.3.101.112) devient 1.3.101.121, qu'aucune bibliothèque ne connaît."""
+    der = ed25519.Ed25519PrivateKey.generate().private_bytes(
+        serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    der = der.replace(bytes.fromhex("06032b6570"), bytes.fromhex("06032b6579"))
+    return b"-----BEGIN PRIVATE KEY-----\n" + base64.encodebytes(der) + b"-----END PRIVATE KEY-----\n"
+
+
+@pytest.mark.parametrize(
+    "contenu",
+    [
+        b"ce n'est pas une cle",
+        ec.generate_private_key(ec.SECP256R1()).private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ),
+        cle_d_un_algorithme_inconnu(),
+    ],
+)
+def test_un_fichier_qui_n_est_pas_une_cle_rsa_est_refuse(banc: Banc, tmp_path: Path, contenu: bytes) -> None:
+    chemin = tmp_path / "application.pem"
+    chemin.write_bytes(contenu)
+    chemin.chmod(0o600)
+    assert banc.lance("--cible", "essai", "--application", "production", "--cle", str(chemin)) == 2
+    assert ecritures(banc) == []
+
+
+def test_a_blanc_avec_la_cle_enregistree_ne_fait_que_lire(
+    banc: Banc, cle_enregistree: rsa.RSAPrivateKey, tmp_path: Path
+) -> None:
+    chemin = ecrit_la_cle(tmp_path, cle_enregistree)
+    arguments = ["--cible", "essai", "--application", "production", "--cle", str(chemin), "--a-blanc"]
+    assert banc.lance(*arguments) == 0
+    assert ecritures(banc) == []
+    assert all(hote == "api.scaleway.com" for hote, _, _ in banc.serveurs.requetes)
+    assert any("clé enregistrée" in ligne for ligne in banc.sorties)

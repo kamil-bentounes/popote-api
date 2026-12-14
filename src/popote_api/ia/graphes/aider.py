@@ -19,7 +19,7 @@ from popote_api.ia.adaptateurs.base import Message, Role, Text
 from popote_api.ia.charge import Provenance, Pseudonyms, delimit
 from popote_api.ia.graphes.etat import ANSWER_MODES, Answer, AnswerMode, ThreadState, TurnContext
 from popote_api.ia.graphes.naviguer import Go
-from popote_api.ia.graphes.parent import Branch
+from popote_api.ia.graphes.parent import Branch, calls_for_help
 from popote_api.ia.manuel import SECTION_SEPARATOR, Manual, Section
 from popote_api.ia.outils.ecrans import Catalogue, Screen, Viewer
 from popote_api.ia.outils.ecrans_ids import ScreenId
@@ -28,6 +28,10 @@ from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, Unav
 from popote_api.ia.segments import Segment, SegmentParser, merge
 
 NOT_IN_APP: Final = "Ça n'existe pas dans l'appli pour l'instant."
+CALLED_FOR_HELP: Final = (
+    "Je suis là. Dis-moi ce que tu cherches à faire dans l'appli, ou signale ce qui ne marche pas."
+)
+BUG_SCREEN: Final = ScreenId.REGLAGES_AIDE_BUG
 NOT_FOUND: Final = "Je ne trouve rien là-dessus dans l'appli."
 PROMPT_PATH = Path(__file__).parents[1] / "prompts" / "aider" / "aider.v1.md"
 HOME: Final = "/"
@@ -66,6 +70,14 @@ def help_message(demand: str, pseudonyms: Pseudonyms) -> Message:
     return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(demand))),))
 
 
+def without_model(demand: str) -> list[Segment] | None:
+    """Un appel à l'aide sans autre mot ne dit pas ce qu'on cherche : le manuel n'a rien à en dire, et « ça
+    n'existe pas » serait faux. Popote demande, et offre de signaler un bug (BUG_SCREEN)."""
+    if not calls_for_help(demand):
+        return None
+    return [Segment(t="txt", v=CALLED_FOR_HELP)]
+
+
 def explained(
     reply: HelpReply | None, demand: str, system: str, manual: Manual, pseudonyms: Pseudonyms
 ) -> tuple[list[Segment], str | None]:
@@ -102,6 +114,18 @@ def build_help_branch(router: Structurer, catalogue: Catalogue, manual: Manual) 
         turn = runtime.context
         demand = state["demand"]
         pseudonyms = Pseudonyms(turn.member_names, turn.other_member_name)
+        if (asked := without_model(demand)) is not None:
+            return {
+                "answer": Answer(
+                    segments=asked,
+                    action=destination(BUG_SCREEN, catalogue, turn.viewer, turn.today),
+                    mode="normal",
+                    back_at=None,
+                    served_by=None,
+                    reduced_reason=None,
+                    remaining_today=None,
+                )
+            }
         system = help_system(prompt, manual, demand)
         outcome = await router.structure(
             Request(
