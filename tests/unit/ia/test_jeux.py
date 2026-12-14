@@ -13,7 +13,7 @@ import pytest
 from _ticket import CARTE
 from PIL import Image
 
-from popote_api.ia.evals.image import ReceiptReading
+from popote_api.ia.evals.image import Labeling, ReceiptReading
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
 from popote_api.ia.evals.recherche.mesure import search_case
 from popote_api.ia.evals.sujets import Subject, subject_for
@@ -27,6 +27,7 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
         60,
         {"vrac": 20, "a_cheval": 5, "rien": 8, "periodes": 8, "prenoms": 4, "injection": 6},
     ),
+    "etiquette": (70, {"open_food_facts": 60, "injection": 10}),
     "filtres": (40, {"injection": 6}),
     "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),
     "noter_repas": (
@@ -87,7 +88,10 @@ _CAPITALIZED: Final = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ]+\b")
 _WORD: Final = re.compile(r"\b[a-zà-ÿ]+\b")
 # Les jeux dont le sujet lit un fichier : leurs cas se contrôlent sur une photo unie, les vraies restent hors
 # dépôt.
-_MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media], Subject]]] = {"ticket": ReceiptReading}
+_MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media], Subject]]] = {
+    "etiquette": Labeling,
+    "ticket": ReceiptReading,
+}
 
 
 def _datasets() -> list[Dataset]:
