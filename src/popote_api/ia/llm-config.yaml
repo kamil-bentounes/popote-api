@@ -554,6 +554,7 @@ nodes:
   cuisiner_corriger: inventer
   cuisiner_filtres: extraire_filtres
   cuisiner_ticket: lire_ticket
+  cuisiner_remplacer: remplacer
 
 # Le premier maillon d'une tâche selon le réglage du foyer ; la chaîne de repli ne change pas (§ 11).
 presets:

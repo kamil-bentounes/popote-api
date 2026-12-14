@@ -1,8 +1,9 @@
 """Le stockage de Supabase en mémoire, pour les tests des routes d'image.
 
 Il répond comme la pile locale (vu le 13/12) : `400` et `NoSuchKey` pour un objet absent, `400` et
-`KeyAlreadyExists` pour un objet déjà là, `200` sinon. Il se branche sous le vrai client (`infra.storage`)
-par un transport simulé : tout ce que la route envoie passe par le même code qu'en production.
+`KeyAlreadyExists` pour un objet déjà là, `200` sinon ; il lit aussi un objet par son adresse authentifiée
+(une photo de l'export). Il se branche sous le vrai client (`infra.storage`) par un transport simulé : tout
+ce que la route envoie passe par le même code qu'en production.
 """
 
 from collections.abc import Callable
@@ -14,6 +15,7 @@ from pydantic import SecretStr
 from popote_api.infra.storage import Storage
 
 OBJECT_PREFIX = "/storage/v1/object/"
+AUTHENTICATED = "authenticated/"
 KEY = "sb_secret_cle-de-demonstration"
 NO_SUCH_KEY = {"statusCode": "404", "error": "not_found", "message": "Object not found", "code": "NoSuchKey"}
 DUPLICATE = {"statusCode": "409", "error": "Duplicate", "message": "exists", "code": "KeyAlreadyExists"}
@@ -36,6 +38,8 @@ class FakeStorage:
     def _answer(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["apikey"] == KEY
         key = request.url.path.removeprefix(OBJECT_PREFIX)
+        if request.method == "GET":
+            key = key.removeprefix(AUTHENTICATED)
         self.calls.append((request.method, key))
         if self.down or (self.deletes_fail and request.method == "DELETE"):
             return httpx.Response(503, text="indisponible")

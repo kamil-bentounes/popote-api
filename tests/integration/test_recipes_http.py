@@ -445,6 +445,24 @@ async def test_six_servings_of_a_recipe_for_four_multiply_quantities_by_one_and_
     assert sheet["values"]["kcal"] == {"value": 233, "low": 227, "high": 239}
 
 
+async def test_an_appliance_the_sheet_does_not_name_stays_in_the_text_of_its_step(
+    application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
+) -> None:
+    """Le catalogue repris de l'ancienne appli a aussi des blenders, des autocuiseurs… : la fiche se lit."""
+    member = _member(fabrique)
+    recipe = kitchen.recipe(f"Velouté {_token()}", servings=4)
+    kitchen.step(recipe, 0, "Cuire les légumes.", minutes=20, load_type="passif", appliance="plaques")
+    kitchen.step(recipe, 1, "Mixer au blender.", minutes=2, load_type="actif", appliance="blender")
+
+    response = await _sheet(application, member, recipe)
+
+    assert response.status_code == 200, response.text
+    assert [(step["text"], step["appliance_type"]) for step in response.json()["steps"]] == [
+        ("Cuire les légumes.", "plaques"),
+        ("Mixer au blender.", None),
+    ]
+
+
 async def test_the_sheet_scales_the_duration_its_household_learned_or_said(
     application: httpx.AsyncClient, fabrique: Fabrique, kitchen: Kitchen
 ) -> None:

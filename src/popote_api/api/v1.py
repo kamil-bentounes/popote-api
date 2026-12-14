@@ -189,6 +189,7 @@ SOUS_ROUTEURS: tuple[APIRouter, ...] = (
     cooking_state.router,
     shopping_list.router,
     shopping_lines.router,
+    shopping_lines.replacement_router,
     shopping_completions.router,
     cout.router,
     household_learning.router,

@@ -38,7 +38,8 @@ ADMIS = {
 
 def catalogue_admis() -> LlmConfig:
     donnees = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
-    for tache, niveaux in ADMIS.items():
+    for tache, chaine in donnees["chains"].items():
+        niveaux = ADMIS.get(tache, {})
         donnees["chains"][tache] = [
             {
                 **maillon,
@@ -46,7 +47,7 @@ def catalogue_admis() -> LlmConfig:
             }
             if maillon["link"] in niveaux
             else {cle: valeur for cle, valeur in maillon.items() if cle != "admission"}
-            for maillon in donnees["chains"][tache]
+            for maillon in chaine
         ]
     return LlmConfig.model_validate(donnees)
 

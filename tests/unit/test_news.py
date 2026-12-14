@@ -31,6 +31,11 @@ def test_le_fichier_livre_en_a_quatre_et_en_rend_les_trois_plus_recentes() -> No
     assert [n.id for n in latest_news(NEWS_FILE)] == [n["id"] for n in livrees[:3]]
 
 
+def test_le_fichier_livre_ecrit_l_apostrophe_typographique_comme_les_ecrans() -> None:
+    textes = [n["text"] for n in json.loads(NEWS_FILE.read_text(encoding="utf-8"))]
+    assert [texte for texte in textes if "'" in texte] == []
+
+
 def test_moins_de_trois_nouveautes_se_rendent_sans_erreur(tmp_path: Path) -> None:
     fichier = _ecrit(tmp_path, [_nouveaute("deux", "2026-12-12"), _nouveaute("une", "2026-12-01")])
     assert [(n.id, n.date) for n in latest_news(fichier)] == [
