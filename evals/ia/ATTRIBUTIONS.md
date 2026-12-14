@@ -1,11 +1,11 @@
-# Sources des jeux d'évaluation à fichiers
+# Sources des jeux d'évaluation
 
-Chaque jeu dont les cas lisent une image ou un son cite ici d'où viennent ses fichiers. Licences admises :
-CC0 1.0, CC BY 4.0, CC BY-SA 3.0 et 4.0, ODbL 1.0, Licence Ouverte 2.0, MIT, ou « rendu par nous » pour ce
-que la fabrique du dépôt dessine. Jamais NC ni ND (plan des évaluations, § 2). Les fichiers eux-mêmes ne sont
-pas versionnés : ils se refont par la fabrique ou se téléchargent à l'adresse citée
-(`docs/exploitation.md`, « Jeux d'évaluation à fichiers »). Le dépôt est public : aucune photo, voix ou
-relevé d'une personne n'y entre, même sous licence.
+Chaque jeu dont les cas lisent une image ou un son cite ici d'où viennent ses fichiers ; un jeu de texte, d'où
+viennent ses valeurs ou ses textes repris. Licences admises : CC0 1.0, CC BY 4.0, CC BY-SA 3.0 et 4.0,
+ODbL 1.0, Licence Ouverte 1.0 et 2.0, MIT, ou « rendu par nous » pour ce que la fabrique du dépôt dessine ou
+écrit. Jamais NC ni ND (plan des évaluations, § 2). Les fichiers eux-mêmes ne sont pas versionnés : ils se
+refont par la fabrique ou se téléchargent à l'adresse citée (`docs/exploitation.md`, « Jeux d'évaluation à
+fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une personne n'y entre, même sous licence.
 
 ## ticket
 
@@ -81,3 +81,10 @@ relevé d'une personne n'y entre, même sous licence.
 | eti-058.jpg, tableau de la fiche 3263856411612 | sebleouf | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/326/385/641/1612/nutrition_fr.47.full.jpg |
 | eti-059.jpg, tableau de la fiche 3266191036090 | moon-rabbit | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/326/619/103/6090/nutrition_fr.37.full.jpg |
 | eti-060.jpg, tableau de la fiche 3270160405817 | raphael | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/327/016/040/5817/nutrition_fr.70.full.jpg |
+
+## estimer
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Table de composition nutritionnelle des aliments Ciqual 2020 (`seed/ciqual.json`) | Anses | Licence Ouverte 1.0 | https://www.data.gouv.fr/datasets/table-de-composition-nutritionnelle-des-aliments-ciqual-2020 |
+| Plats, quantités dites et poids des portions | Popote | rendu par nous | evals/ia/fabrique/plats.py |

@@ -27,6 +27,17 @@ MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
         60,
         {"vrac": 20, "a_cheval": 5, "rien": 8, "periodes": 8, "prenoms": 4, "injection": 6},
     ),
+    "estimer": (
+        100,
+        {
+            "plats_composes": 20,
+            "restaurant": 16,
+            "fait_maison": 16,
+            "fast_food": 16,
+            "boissons": 16,
+            "portions_en_mots": 16,
+        },
+    ),
     "etiquette": (70, {"open_food_facts": 60, "injection": 10}),
     "filtres": (40, {"injection": 6}),
     "naviguer": (80, {"audit": 20, "hors_liste": 8, "ambigu": 8}),

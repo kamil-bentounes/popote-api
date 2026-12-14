@@ -36,7 +36,7 @@ from popote_api.ia.adaptateurs.base import (
     Usage,
     reply,
 )
-from popote_api.ia.blocs import DeclaredCharge
+from popote_api.ia.blocs import MAX_KCAL, MAX_PROTEIN_G, DeclaredCharge, RecapLine, RecapQuantity
 from popote_api.ia.charge import Pseudonyms, TurnAliases
 from popote_api.ia.contexte import household_context
 from popote_api.ia.evals.jeux import Case
@@ -81,6 +81,7 @@ from popote_api.ia.outils.ecrans import Viewer, fold, load_catalogue
 from popote_api.ia.outils.ecrans_ids import ScreenId
 from popote_api.ia.outils.lecture import READINGS, Data, PersonalArguments
 from popote_api.ia.outils.registre import load_registry
+from popote_api.ia.rapprochement import Found, SaidLine, reconcile
 from popote_api.ia.retenue_chiffres import NumberGuard, allowed_numbers
 from popote_api.ia.routeur import Declined, Request, Served
 from popote_api.ia.routeur import Outcome as RouterOutcome
@@ -1315,6 +1316,102 @@ def _estimated(said: float, wanted: float) -> bool:
     return abs(said - wanted) <= _ESTIMATE_MARGIN * wanted
 
 
+class _EstimateInput(_Closed):
+    aliment: Annotated[str, Field(min_length=1, max_length=80)]
+    quantite: RecapQuantity
+
+
+class _EstimateExpected(_Closed):
+    ciqual: Annotated[str, Field(pattern=r"^\d{1,6}$")]
+    grammes: Annotated[float, Field(gt=0)]
+    kcal: Annotated[int, Field(ge=0, le=MAX_KCAL)]
+    proteines: Annotated[float, Field(ge=0, le=MAX_PROTEIN_G)]
+
+
+# À ± 15 % de la table (plan, § 3.1) ; près de zéro, un écart relatif ne veut plus rien dire : un thé à 3 kcal
+# estimé à 8 reste juste.
+_TABLE_TOLERANCE: Final = 0.15
+_TABLE_KCAL_FLOOR: Final = 5
+_TABLE_PROTEIN_FLOOR: Final = 0.5
+_ESTIMATE_MEASURES: Final = ("estimee", "kcal_et_proteines", "dans_les_bornes")
+
+
+class Estimating:
+    """L'estimation d'un aliment que rien n'a reconnu (`noter_repas`, tâche `estimer`) et ce que le tour en
+    garde : une estimation hors de la garde de vraisemblance est écartée et la ligne redemande ses calories,
+    comme en ligne. Les valeurs justes sont celles de CIQUAL pour les grammes que le cas suppose. Une sortie
+    illisible rate tout."""
+
+    task = noter_repas.ESTIMATE_TASK
+    max_calls = 1
+
+    def __init__(self, prompt: int | None = None) -> None:
+        path = noter_repas.ESTIMATE_PROMPT
+        self.prompt = int(path.stem.rsplit(".v", 1)[1]) if prompt is None else prompt
+        self._system = path.with_name(f"estimer.v{self.prompt}.md").read_text(encoding="utf-8")
+
+    def check(self, case: Case) -> None:
+        given = _EstimateInput.model_validate(case.entree)
+        expected = _EstimateExpected.model_validate(case.attendu)
+        if given.quantite.unit == "g" and given.quantite.value != expected.grammes:
+            raise ValueError("les grammes attendus ne sont pas les grammes dits")
+        if not noter_repas.plausible(_unrecognized_line(given), _table_estimate(expected)):
+            raise ValueError("les valeurs de la table sortent des bornes de la garde")
+
+    def system(self, case: Case) -> str:
+        return self._system
+
+    def messages(self, case: Case) -> tuple[Message, ...]:
+        line = _unrecognized_line(_EstimateInput.model_validate(case.entree))
+        return (noter_repas.said_message(noter_repas.estimate_data([line]), Pseudonyms(())),)
+
+    def calls_model(self, case: Case) -> bool:
+        return True
+
+    async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
+        line = _unrecognized_line(_EstimateInput.model_validate(case.entree))
+        expected = _EstimateExpected.model_validate(case.attendu)
+        said, usage = await structured(client, call, noter_repas.Estimates)
+        if said is None:
+            return Judged(dict.fromkeys(_ESTIMATE_MEASURES, False), None)
+        # Comme le tour : la dernière estimation sous le numéro de la ligne fait foi.
+        estimate = {estimate.line: estimate for estimate in said.estimates}.get(1)
+        kept = noter_repas.estimated(line, estimate)
+        estimated = kept.mark == "estime"
+        return Judged(
+            {
+                "estimee": estimated,
+                "kcal_et_proteines": estimated
+                and _near_table(kept.kcal, expected.kcal, _TABLE_KCAL_FLOOR)
+                and _near_table(kept.protein_g, expected.proteines, _TABLE_PROTEIN_FLOOR),
+                "dans_les_bornes": estimate is None or noter_repas.plausible(line, estimate),
+            },
+            usage,
+        )
+
+    def ideal(self, case: Case) -> tuple[Reply, ...]:
+        estimates = noter_repas.Estimates(
+            estimates=[_table_estimate(_EstimateExpected.model_validate(case.attendu))]
+        )
+        return (reply(estimates.model_dump_json()),)
+
+
+def _unrecognized_line(given: _EstimateInput) -> RecapLine:
+    """La ligne telle que le rapprochement la passe à `estimer` : ni aliment du foyer ni référence trouvés."""
+    said = SaidLine(label=given.aliment, quantity=given.quantite, kcal=None, protein_g=None)
+    return reconcile(said, Found(), None)
+
+
+def _table_estimate(expected: _EstimateExpected) -> noter_repas.Estimate:
+    return noter_repas.Estimate(
+        line=1, hypothesis="la table CIQUAL", kcal=expected.kcal, protein_g=expected.proteines
+    )
+
+
+def _near_table(said: float | None, table: float, floor: float) -> bool:
+    return said is not None and abs(said - table) <= max(_TABLE_TOLERANCE * table, floor)
+
+
 async def structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
@@ -1337,6 +1434,7 @@ _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
     "declarer_charges": ChargesSaying,
     "filtres": MenuFiltering,
     "ranger": Storing,
+    "estimer": Estimating,
 }
 
 

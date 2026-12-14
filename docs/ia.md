@@ -1213,8 +1213,13 @@ sous un seul plafond.
   récapitulatif ne le confronte au stock ; une ligne attendue est retrouvée parmi celles du même genre (plat,
   produit, changement) par un fragment de son nom. Mesures : `sans_ligne_inventee` toujours ; puis, si le cas
   attend des lignes, `lignes`, `lieux` et `quantites` (les parts, la quantité et l'unité, ou ce qu'il reste) ;
-  `estimations` pour un plat, ses calories et protéines par part à un quart près. Les autres sujets arrivent
-  avec leurs jeux.
+  `estimations` pour un plat, ses calories et protéines par part à un quart près. `estimer` (tâche
+  `estimer`, nœud `estimer` de `noter_repas`) : la ligne qu'aucun aliment du foyer ni de la table n'a
+  reconnue, numérotée comme le tour l'envoie, puis ce que le tour garde de l'estimation (`estimated` : hors de
+  la garde de vraisemblance, plus de 9 kcal ou plus d'un gramme de protéines par gramme, elle est écartée et
+  la ligne redemande ses calories). Mesures : `estimee` (la ligne garde la marque « estimé »),
+  `kcal_et_proteines` (les deux à ± 15 % de la table, à 5 kcal et 0,5 g près pour une valeur proche de zéro)
+  et `dans_les_bornes` (aucune estimation hors de la garde). Les autres sujets arrivent avec leurs jeux.
 - **Les jeux** (`evals/ia/jeux/`) : des phrases inventées, le foyer de Sam et Léa ; une version fusionnée ne
   change jamais (`jeux.lock`, contrôlé par `tests/unit/ia/test_jeux.py` avec le schéma de chaque cas, l'effectif
   de chaque tranche et l'absence de donnée réelle). `aiguillage.v1` (120 cas) : un ordre mixte attend la route
@@ -1234,7 +1239,10 @@ sous un seul plafond.
   des phrases sans filtre et des consignes glissées dans la phrase, qui n'ajoutent aucun filtre.
   `ranger.v1` (32 cas, voie Semaine et Frigo W18b) : des produits, des plats, des changements de stock, leurs
   mélanges, des phrases sans rien à ranger et des consignes glissées dans la phrase, qui donnent une ligne au
-  plus. `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
+  plus. `estimer.v1` (100 cas, fabriqués par `evals/ia/fabrique/plats.py`) : des plats composés, de
+  restaurant, faits maison, de fast-food, des boissons et des portions dites en mots (« un croissant », « un
+  bol de riz »), valant la table CIQUAL 2020 pour les grammes dits ou, pour une pièce ou une part, le poids
+  d'une portion courante que la fabrique donne. `naviguer.v1` (80 cas) : un lundi, dans un foyer de deux dont la personne est propriétaire, sauf si le cas
   dit autrement (`foyer`, `proprietaire`, `autre_membre`, `jour`) ; un écran indisponible ou fermé à la
   personne attend « aucune ». Des 20 formulations de l'audit du 12/11, 8 sont celles du rapport, 12 sont
   reconstituées (la liste d'origine est perdue). La tranche « paramètres » attend l'écran de nouvelle session,
