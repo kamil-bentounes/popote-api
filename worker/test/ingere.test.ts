@@ -97,6 +97,17 @@ describe('les ingrédients', () => {
     expect(g.qty).toBe(2)
   })
 
+  it('pèse un filet de viande comme une pièce, un filet d’autre chose comme un trait', () => {
+    const ctx = { ...CTX, poidsUnitaires: new Map([['36017', 150]]) }
+    const [poulet, cabillaud, huile] = preparerIngredients(brute({
+      ingredients: ['2 filets de poulet', '4 filets de cabillaud', '1 filet d’huile d’olive'],
+    }), ctx)
+    expect(poulet.food_id).toBe('36017')
+    expect(poulet.grams_reference).toBe(300)
+    expect(cabillaud.grams_reference, 'un poids a été inventé').toBeNull()
+    expect(huile.grams_reference).toBe(5)
+  })
+
   it('rend null pour une ligne sans quantité', () => {
     const [g] = preparerIngredients(brute({ ingredients: ['Sel et poivre'] }), CTX)
     expect(g.grams_reference).toBeNull()

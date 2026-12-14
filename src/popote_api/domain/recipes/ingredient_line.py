@@ -94,9 +94,17 @@ _PREPARATION: Final = re.compile(
     r"|frais|fra[îi]che?s?|surgel[ée]e?s?|en\s+(?:d[ée]s|rondelles|lamelles|morceaux|tranches|quartiers)))\b",
     re.IGNORECASE,
 )
-_FRESH: Final = re.compile(r"frais|fra[îi]che?s?", re.IGNORECASE)
-# CIQUAL nomme « Crème fraîche » et « Fromage frais » : là, le mot fait partie de l'aliment.
-_FRESH_BY_NAME: Final = re.compile(r"\b(?:cr[èe]mes?|fromages?)\s+$", re.IGNORECASE)
+# CIQUAL nomme « Crème fraîche », « Fromage frais » et « steak haché » : là, le mot fait partie de l'aliment.
+_PART_OF_THE_NAME: Final = (
+    (
+        re.compile(r"frais|fra[îi]che?s?", re.IGNORECASE),
+        re.compile(r"\b(?:cr[èe]mes?|fromages?)\s+$", re.IGNORECASE),
+    ),
+    (
+        re.compile(r"hach[ée]e?s?", re.IGNORECASE),
+        re.compile(r"\b(?:steaks?|viandes?|b(?:oe|œ)ufs?)\s+$", re.IGNORECASE),
+    ),
+)
 _ALTERNATIVE: Final = re.compile(r"\([^)]*\)")  # « (ou 2 rouleaux de pâte) »
 _TRAILING_SEPARATOR: Final = re.compile(r"[,;]\s*$")
 _SPACES: Final = re.compile(r"\s+")
@@ -121,8 +129,9 @@ def read_line(raw: str) -> ParsedLine:
     preparations: list[str] = []
 
     def set_aside(match: re.Match[str]) -> str:
-        if _FRESH.fullmatch(match.group()) and _FRESH_BY_NAME.search(match.string, 0, match.start()):
-            return match.group()
+        for word, food in _PART_OF_THE_NAME:
+            if word.fullmatch(match.group()) and food.search(match.string, 0, match.start()):
+                return match.group()
         preparations.append(match.group().strip())
         return ""
 

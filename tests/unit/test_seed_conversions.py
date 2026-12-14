@@ -1,0 +1,68 @@
+"""Ce qu'une base neuve pèse (`seed/conversions.json`, lu comme `npm run seed` le pose) : les liquides et les
+viandes qu'une recette française écrit le plus, sans rien demander à la personne."""
+
+from decimal import Decimal
+
+import pytest
+
+from popote_api.api.recipe_drafts import assess_content
+from popote_api.api.recipe_readings import draft_content
+from popote_api.domain.recipes.quantity import LineState
+from popote_api.domain.recipes.reading import Failure, Written, read_recipe
+from popote_api.ia.evals.referentiel import Referential, load_referential
+
+
+@pytest.fixture(scope="module")
+def referential() -> Referential:
+    return load_referential()
+
+
+def _weighed(line: str, referential: Referential) -> tuple[str | None, LineState, Decimal | None]:
+    written = Written(
+        title="Essai", servings=2, servings_written=True, lines=(line,), steps=("Cuire 10 minutes.",)
+    )
+    reading = read_recipe(written, referential.foods, referential.steps, {})
+    assert not isinstance(reading, Failure)
+    content = draft_content(reading)
+    (weight,) = assess_content(content, referential.references(content)).weights
+    (ingredient,) = content.ingredients
+    food = None if ingredient.food_id is None else referential.name(ingredient.food_id)
+    return food, weight.state, weight.grams
+
+
+@pytest.mark.parametrize(
+    ("line", "food", "grams"),
+    [
+        ("20 cl de crème liquide", "Crème de lait, 30% MG, semi-épaisse, UHT", "202.00"),
+        ("20 cl de crème fraîche", "Crème de lait, 30% MG, épaisse, rayon frais", "202.00"),
+        ("20 cl de crème légère", "Crème de lait, 15 à 20% MG, légère, fluide, rayon frais", "202.00"),
+        ("3 c. à soupe de sauce soja", "Sauce soja, préemballée", "48.60"),
+        ("1 l de bouillon de volaille", "Bouillon de volaille, déshydraté reconstitué", "1020.00"),
+        ("50 cl de bouillon de bœuf", "Bouillon de boeuf, déshydraté reconstitué", "505.00"),
+        ("50 cl de bouillon de légumes", "Bouillon de légumes, déshydraté reconstitué", "500.00"),
+        ("25 cl de lait", "Lait entier, UHT", "257.50"),
+        ("10 cl de vin blanc", "Vin blanc (sec)", "99.00"),
+        ("10 cl de vin rouge", "Vin rouge", "99.00"),
+        ("2 c. à soupe de vinaigre", "Vinaigre", "30.30"),
+        ("2 c. à soupe de vinaigre balsamique", "Vinaigre balsamique", "32.40"),
+        ("2 c. à soupe de jus de citron", "Jus de citron, maison", "30.90"),
+        ("40 cl de lait de coco", "Lait de coco ou Crème de coco", "384.00"),
+        ("10 cl d'huile de tournesol", "Huile de tournesol", "92.00"),
+        ("10 cl de sirop d'érable", "Sirop d'érable", "133.00"),
+        ("25 cl de lait de soja", "Boisson au soja, nature, non enrichie, préemballée", "257.50"),
+        ("400 g de poulet", "Poulet, filet, sans peau, cru", "400"),
+        ("2 filets de poulet", "Poulet, filet, sans peau, cru", "300"),
+        ("4 cuisses de poulet", "Poulet, cuisse, viande et peau, cru", "520"),
+        ("4 pilons de poulet", "Poulet, pilon, cru", "440"),
+        ("2 escalopes de dinde", "Dinde, escalope, crue", "240"),
+        ("2 escalopes de veau", "Veau, escalope, crue", "240"),
+        ("2 magrets de canard", "Canard, magret, cru", "700"),
+        ("2 steaks hachés", "Boeuf, steak haché 15% MG, cru", "250"),
+        ("500 g de viande hachée", "Boeuf, steak haché 15% MG, cru", "500"),
+        ("200 g de lardons", "Lardon fumé, cru", "200"),
+    ],
+)
+def test_une_base_neuve_pese_les_liquides_et_les_viandes_de_base(
+    referential: Referential, line: str, food: str, grams: str
+) -> None:
+    assert _weighed(line, referential) == (food, LineState.RECOGNIZED, Decimal(grams))

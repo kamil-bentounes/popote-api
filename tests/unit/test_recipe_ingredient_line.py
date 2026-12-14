@@ -149,6 +149,21 @@ def test_frais_se_retire_ailleurs() -> None:
 
 
 @pytest.mark.parametrize(
+    ("raw", "name"),
+    [
+        ("2 steaks hachés", "steaks hachés"),
+        ("500 g de viande hachée", "viande hachée"),
+        ("400 g de bœuf haché", "bœuf haché"),
+    ],
+)
+def test_hache_reste_dans_le_nom_d_une_viande_qui_le_porte(raw: str, name: str) -> None:
+    """CIQUAL nomme « steak haché » : sans ce mot, un steak haché devient une pièce de bœuf à griller."""
+    line = read_line(raw)
+
+    assert (line.name, line.preparation) == (name, None)
+
+
+@pytest.mark.parametrize(
     ("raw", "unit", "name"),
     [
         ("1 boîte de tomates concassées", "boîte", "tomates concassées"),

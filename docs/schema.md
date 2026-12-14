@@ -579,7 +579,7 @@ peut se créer un foyer.
 | `default_duration` | **55** | Construite à la main puis **étendue par mesure** : partie de 35 verbes couvrant 86 % des étapes réelles, portée à 55 pour **98 %**. (verbe, appareil) → durée, `load_type`, `scaling` |
 | `default_temperature` | 12 | Construite à la main |
 | `typical_quantity` | 9 | Construite à la main. Borne haute des lignes d'ingrédients sans quantité |
-| `density` | 6 | Construite à la main, rattachée à un code CIQUAL |
+| `density` | 41 | Rattachée à un code CIQUAL. Six lignes construites à la main ; les autres (crèmes, laits, bouillons, sauce soja, vins, vinaigres, jus, huiles…) viennent de la mesure ménagère de l'USDA FoodData Central, source notée sur chaque ligne (`_source`) |
 | `non_action_pattern` | 16 | Phrases qui ne décrivent aucun geste (« bon appétit », « astuce : »). Sans elles, le plan gagne des minutes fantômes. |
 | `appliance_catalog` | 8 | Four, plaques, air fryer, micro-ondes, robot cuiseur, autocuiseur, blender, batteur |
 

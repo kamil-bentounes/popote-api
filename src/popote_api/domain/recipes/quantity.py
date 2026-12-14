@@ -26,6 +26,10 @@ _MILLILITRES_PER_VOLUME_UNIT: Final = {
     "dl": Decimal(100),
     "l": Decimal(1000),
 }
+# Un filet de viande ou de poisson est une pièce ; d'autre chose, un trait (la ligne « filet » de
+# `unit_conversion`).
+_FILLET: Final = "filet"
+_FILLET_SUBGROUPS: Final = frozenset({"viandes crues", "viandes cuites", "poissons crus", "poissons cuits"})
 # Leur ligne générale de `unit_conversion` pèse un volume d'eau : des millilitres, à passer par la densité.
 _KITCHEN_MEASURES: Final = frozenset({"c. à soupe", "c. à café", "verre", "tasse", "bol", "louche"})
 
@@ -167,7 +171,7 @@ def _converted(
     measures: Mapping[tuple[str, str | None], Decimal],
     household: HouseholdWeights,
 ) -> Weight:
-    if unit is None:
+    if unit is None or (unit == _FILLET and food.subgroup in _FILLET_SUBGROUPS):
         said = household.piece_grams.get(food.id)
         if said is not None:
             return _exact(quantity * said)
