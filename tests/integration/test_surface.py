@@ -122,6 +122,7 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.met_en_file_mon_essai_push(uuid)": {"authenticated"},
     "public.met_en_file_une_notification(text, uuid, text, timestamptz, integer)": {"popote_api"},
     "public.prend_les_pushs(integer)": {"popote_api"},
+    "public.prend_la_demonstration_budget(uuid, uuid)": {"popote_api"},
     "public.classe_le_push(uuid, smallint, text, smallint, integer)": {"popote_api"},
     "public.rend_le_push(uuid, smallint)": {"popote_api"},
     "public.differe_le_push(uuid, smallint, timestamptz)": {"popote_api"},

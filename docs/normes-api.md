@@ -413,6 +413,11 @@ L'inventaire des appels actuels du front, qui donne la liste des routes de l'ét
   `{read, failed, rate_limited, lost_access, closed, closure_failed, remaining, stale, cron_alive}`, des nombres ;
   `POST /internal/budget/closure-checks` `{closures: [uuid, …]}` (1 à 20, `ops/efface_la_preuve_banque.py`) : `200 {closed, open,
   unverified, unchecked}`, ce que la banque dit de chaque session de la file de fermeture ; `503` si la banque n'est pas configurée.
+- **Le faux déclencheur de l'essai** (Budget cœur C14, `api/internes_demonstration.py`, signée, hors du relais et hors du contrat,
+  **jamais montée en production** : `404` comme une signature refusée) : `POST /internal/push/budget-demonstration`
+  `{person_id, demonstration_id}` (`ops/demontre_les_pushs_budget.py`) : `200 {taken, sent, retrying, expired, refused}`, des
+  nombres (`expired` compte les appareils effacés) ; le même `demonstration_id` ne prend plus rien ; `503 push_indisponible` si
+  le push n'est pas configuré.
 - **Ce que le foyer apprend** (voie Recettes R11, `api/household_learning.py`) : `PUT /api/v1/household/container-weights/{food_id}/{container}` `{grams}` (« un pot de crème, c'est 125 g », par aliment : un pot de crème ne change pas un pot de yaourt ; `container` parmi `pot`, `box`, `can`, `bag`, `pack`, `bottle`, `jar`) ; `PUT /household/unit-weights/{food_id}` `{grams}` (le poids d'une pièce dit une fois, qui prime sur les pesées et le référentiel) ; `PUT /household/ingredient-resolutions/{term}` `{food_id}` (l'aliment derrière un mot, rangé par `public.nom_comparable` et rendu dans `term`). `200` avec la valeur retenue ; `grams` de 0 exclu à 5 000 ; `404 aliment_introuvable` (hors du référentiel) ; `422` (`mot_invalide` pour un mot vide une fois rangé) ; `403 aucun_foyer`. Le chemin ne nomme qu'un aliment, commun à tous : chaque foyer n'écrit que chez lui, sans `404` d'autre foyer. Dire de nouveau corrige (la dernière valeur l'emporte) : pas d'`If-Match`, aucune version à garder ; `Idempotency-Key` obligatoire (§ 3.5), comme pour tout `PUT` neuf.
 - **L'écran « Aujourd'hui »** (parcours « Aujourd'hui » A6, `api/aujourdhui.py`) : `GET /api/v1/me/today` (`ETag` fort, `304`, `no-store`,
   `403 aucun_foyer`) : `day`, `meal` (`lunch` jusqu'à 15 h à Paris, `dinner` ensuite), `greeting`, `valid_until` (le prochain changement :

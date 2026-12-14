@@ -466,8 +466,15 @@ def test_l_enumeration_voit_les_routes_internes_de_l_application() -> None:
         "/internal/departures/processing",
         "/internal/echo",
         "/internal/lecture",
+        "/internal/push/budget-demonstration",
         "/internal/push/dispatch",
     ]
+
+
+@pytest.mark.parametrize(("env", "montee"), [("local", True), ("essai", True), ("prod", False)])
+def test_le_faux_declencheur_du_budget_n_est_pas_monte_en_production(env: str, montee: bool) -> None:
+    chemins = {chemin for chemin, _, _ in routes_effectives(app_interne(env).routes)}
+    assert ("/internal/push/budget-demonstration" in chemins) is montee
 
 
 def test_toute_route_interne_de_l_application_exige_la_signature() -> None:
@@ -528,7 +535,7 @@ async def test_aucune_route_interne_ne_repond_sans_signature() -> None:
         for methode in sorted(getattr(route, "methods", None) or []):
             assert introuvable(await appel(app, methode, chemin, en_tetes={})), (methode, chemin)
             vues += 1
-    assert vues == 9
+    assert vues == 10
 
 
 # --- le corps est borné avant toute lecture (par `limites.TailleMax`, pour toute l'application) -----------
