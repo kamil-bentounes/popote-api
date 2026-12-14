@@ -813,3 +813,35 @@ serveur n'en tient aucun. Ce n'est pas le pare-feu qui retient ces deux-là, mai
 projections : un nom de foyer écrit par la personne elle-même part comme une phrase. Les objectifs, les jauges et
 les repas de l'autre membre partent depuis la décision n° 22 (`origine="autre"`) : la page les dit parmi ce qui
 part (`other_member_day`), contre la spec § 9.3 qui les disait jamais envoyés.
+
+## La voie recettes de bout en bout (Recettes R12)
+
+Ce qu'il faut prouver : la voie, du texte collé, du lien ou de l'envie à la recette gardée puis cuisinée, par
+HTTP, avec les vrais graphes derrière le vrai routeur ; puis, sur l'essai, ce qui ne se mesure pas sur un banc.
+
+- **Banc (à chaque CI)** : `tests/e2e_api/test_recettes_cuisiner.py`, 18 cas contre la pile locale. Seul le
+  fournisseur est simulé (`SimulatedModel`) ; les pages viennent d'un vrai serveur TLS local, lues par le vrai
+  lecteur de liens.
+  - Un texte collé sans nombre de parts : les questions dans l'ordre, la garde, la fiche cuisinée pour 6
+    (critères 4 et 5) ; le prénom du texte part masqué.
+  - La liste par dix pendant que deux téléphones gardent le même brouillon : une seule recette, rien ne saute
+    ni ne revient.
+  - Une consigne glissée dans le texte, avec une balise fermante : elle reste une donnée, et rien de ce que le
+    modèle ajoute (une ligne, une étape, des parts) n'est gardé (critères 6 et 34).
+  - Sept liens refusés sans rien coûter : nom privé, redirection locale, IPv6 enveloppée, IP décimale, CGNAT,
+    bombe de décompression, `robots.txt` (critères 34 et 51) ; une page qui publie sa recette, lue sans modèle.
+  - Inventer avec le frigo : l'aliment qui manque, sans prendre d'usage ; une volaille cuite 2 minutes « à
+    vérifier » (critères 7 et 35). Une allergie : l'invention reprise, sans que l'allergie parte (critère 50).
+  - 50 lectures à la fois pour un quota de 40 : 40 servies, 10 refusées, aucun usage de trop ; une panne du
+    fournisseur rend l'usage.
+  - Une recette du catalogue corrigée : la copie remplace l'autre pour le foyer seul, le catalogue intact.
+  - Trois photos lues en un usage, une quatrième refusée avant le modèle et sans usage ; aucune photo écrite au
+    stockage (critère 47).
+  - Dire ce qui ne va pas : la remarque, même déguisée en consigne, reste une donnée ; ce qu'elle ne touche pas
+    est gardé tel quel, et la réponse dit ce qui a changé.
+- **Essai : pas encore fait** (gestes du propriétaire, données fictives, après sauvegarde).
+  - Les migrations de la voie (0267, 0500 à 0503) avant le code, et `tests/db` de l'appli d'avant après elles.
+  - Le p95 de la liste et de la fiche : `ops/mesure_recettes.py`, livré par #1029 (section « La liste des recettes et la fiche en
+    100 ms »).
+  - k6 : 25 utilisateurs sur `GET /recipes` (p95 sous 300 ms) ; 10 lectures simultanées avec le modèle simulé,
+    sans fuite de connexion du pool.
