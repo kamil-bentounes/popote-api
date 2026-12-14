@@ -6600,6 +6600,45 @@
         "title": "CreatedThread",
         "type": "object"
       },
+      "CreditADepartager": {
+        "properties": {
+          "date": {
+            "description": "Un jour du calendrier AAAA-MM-JJ, au sens de Europe/Paris.",
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "my_answer": {
+            "anyOf": [
+              {
+                "enum": [
+                  "mine",
+                  "not_mine"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Ce que la personne qui lit a déjà répondu ; nulle tant qu'elle n'a pas répondu.",
+            "title": "My Answer"
+          },
+          "operation_id": {
+            "description": "Le crédit : « C'est le tien ? » y répond par `POST /budget/operations/{id}/transfer-attributions`.",
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation_id",
+          "date",
+          "my_answer"
+        ],
+        "title": "CreditADepartager",
+        "type": "object"
+      },
       "Crew": {
         "description": "Qui cuisine et avec quoi : le catalogue entier des appareils, allumés ou non.",
         "properties": {
@@ -25202,6 +25241,35 @@
             "description": "La proposition ouverte, que l'autre accepte ou refuse.",
             "title": "Proposal Id"
           },
+          "proposed_always": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "« Toujours pareil » : acceptée, la réponse proposée devient aussi la règle du foyer ; nul hors de `proposed`.",
+            "title": "Proposed Always"
+          },
+          "proposed_choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "take",
+                  "cushion",
+                  "deduct"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La réponse que la proposition ouverte demande d'accepter ; nulle hors de `proposed`.",
+            "title": "Proposed Choice"
+          },
           "proposer": {
             "anyOf": [
               {
@@ -25252,6 +25320,8 @@
           "deduct_month",
           "proposer",
           "proposal_id",
+          "proposed_choice",
+          "proposed_always",
           "choice",
           "by_rule",
           "effective_month",
@@ -28123,6 +28193,35 @@
             "title": "Months",
             "type": "array"
           },
+          "proposed_always": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "« Toujours pareil » : acceptée, elle devient aussi la règle du foyer ; nul hors de `proposed`.",
+            "title": "Proposed Always"
+          },
+          "proposed_choice": {
+            "anyOf": [
+              {
+                "enum": [
+                  "take",
+                  "cushion",
+                  "deduct"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "La réponse que la proposition ouverte demande d'accepter ; nulle hors de `proposed`.",
+            "title": "Proposed Choice"
+          },
           "proposer": {
             "anyOf": [
               {
@@ -28168,6 +28267,8 @@
           "shares",
           "choice",
           "proposer",
+          "proposed_choice",
+          "proposed_always",
           "effective_month",
           "rule"
         ],
@@ -34659,6 +34760,12 @@
             ],
             "title": "Received On"
           },
+          "seat_id": {
+            "description": "La place du virement : « le mien » l'envoie à `transfer-attributions`.",
+            "format": "uuid",
+            "title": "Seat Id",
+            "type": "string"
+          },
           "state": {
             "enum": [
               "to_pay",
@@ -34672,6 +34779,14 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "tied_credits": {
+            "description": "Pour `tied` : les crédits du même montant que rien ne départage, du plus ancien au plus récent ; vide sinon.",
+            "items": {
+              "$ref": "#/components/schemas/CreditADepartager"
+            },
+            "title": "Tied Credits",
+            "type": "array"
           },
           "version": {
             "anyOf": [
@@ -34688,12 +34803,14 @@
         "required": [
           "id",
           "version",
+          "seat_id",
           "forecast",
           "calendar",
           "month",
           "person",
           "amount",
           "state",
+          "tied_credits",
           "announced_at",
           "announced_source",
           "received",

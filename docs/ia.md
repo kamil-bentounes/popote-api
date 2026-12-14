@@ -1470,6 +1470,16 @@ sous un seul plafond.
   parties, la passe s'arrête (`arret : estimation_depassee`), les suivantes ne partent pas et la CLI le dit
   (« estimation dépassée ») : l'estimation est fausse, on la revoit avant de relancer (plan des évaluations,
   § 1).
+- **La cadence** (I16, `evals/cadence.py`) : un maillon gratuit (Groq, Cloudflare) n'a pas de prix mais des
+  limites. En passe réelle, chacun de ses appels réserve son pire cas (son entrée comptée, sa sortie maximale ;
+  la durée maximale de la tâche pour une transcription) dans chaque fenêtre glissante de son maillon et de son
+  palier, attend qu'il y tienne, puis compte l'usage rendu. L'évaluation ne prend que 2/5 de chaque limite du
+  jour (la clé de Groq sert aussi à l'appli et à l'ancienne appli, le pool de Cloudflare à toutes les tâches) ;
+  la minute et l'heure se tiennent entières. Une minute dépassée par ailleurs (`transitoire`) se réessaie
+  trois fois après le délai demandé (une minute sans délai dit), un quota du jour épuisé arrête la passe.
+  L'attente ne compte pas dans la latence. Avant de partir, un appel qu'une limite ne laisserait jamais
+  passer arrête tout (sortie 2), et la CLI imprime le calendrier : les jours de chaque passe à la part du
+  jour de la limite qui la borne le plus, et leur somme.
 - **Les baselines et la matrice** (I16, `python -m popote_api.ia.evals.baselines`) : `ajouter <rapport>…`
   inscrit dans `evals/ia/baselines.md` les taux d'un rapport **réel, accepté, de l'étage 1, jeu entier passé**
   (le jeu privé en tranche `prive`), chaque ligne avec l'empreinte du rapport ; un rapport simulé, refusé,

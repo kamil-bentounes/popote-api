@@ -13,6 +13,10 @@ passe s'affiche avant tout refus ; une passe réelle ne part que s'il tient sous
 s'arrête, en le disant, dès que la dépense dépasse 1,3 fois l'estimation des passes parties (plan des
 évaluations, § 1).
 
+Un maillon gratuit (Groq, Cloudflare) n'a pas de prix mais des limites : ses appels suivent une cadence
+(`cadence.py`) qui ne prend que 2/5 de chaque limite du jour, et le calendrier de ses passes, en jours,
+s'affiche avec l'estimation.
+
 Sortie : 0 tout accepté (ou B adopté), 1 un refus, 2 départ refusé.
 """
 
@@ -37,8 +41,9 @@ from popote_api.ia.config import AiSettings, ProviderTier
 from popote_api.ia.evals import audio
 from popote_api.ia.evals.audio import Dictation
 from popote_api.ia.evals.banque import Banking
+from popote_api.ia.evals.cadence import SHARE_OF_DAY, Cadence
 from popote_api.ia.evals.dialogue import ChargesDialogue
-from popote_api.ia.evals.execution import BUDGET_STOP, Run, estimate_microusd, run
+from popote_api.ia.evals.execution import BUDGET_STOP, Run, calls, estimate_microusd, estimate_units, run
 from popote_api.ia.evals.image import Labeling, ReceiptReading
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import (
@@ -121,6 +126,8 @@ class _Pass:
     thinking: ThinkingLevel | None
     estimate_microusd: int
     private_estimate_microusd: int = 0
+    # Les jours que la passe prend à la part du jour de son maillon ; 0 pour un maillon payant.
+    days: Fraction = Fraction(0)
 
 
 def budget_microusd(value: str) -> int:
@@ -274,12 +281,14 @@ def _load(arguments: argparse.Namespace, environ: Mapping[str, str], config: Llm
     return played
 
 
-def _preflight(played: Sequence[_Played], candidates: Sequence[Candidate], config: LlmConfig) -> list[_Pass]:
+def _preflight(
+    played: Sequence[_Played], candidates: Sequence[Candidate], config: LlmConfig, cadence: Cadence
+) -> list[_Pass]:
     """Chaque appel de l'exécution, construit avant le premier envoi ; les passes dans leur ordre."""
     passes = []
     for game, candidate in itertools.product(played, candidates):
         thinking = _thinking(candidate, config, game.subjects[0].task)
-        estimates = []
+        estimates, days = [], Fraction(0)
         for checked in (game, game.private):
             if checked is None:
                 continue
@@ -293,6 +302,16 @@ def _preflight(played: Sequence[_Played], candidates: Sequence[Candidate], confi
                         thinking=thinking,
                     )
                 )
+                if cadence.paces(candidate.link):
+                    _check_paced(checked, candidate.link, thinking, config, cadence)
+                    units = estimate_units(
+                        checked.dataset,
+                        checked.subjects,
+                        config=config,
+                        link=candidate.link,
+                        thinking=thinking,
+                    )
+                    days += cadence.days(candidate.link, units)
             except ValueError as error:
                 if checked is game.private:
                     # Le message nommerait le cas.
@@ -300,16 +319,46 @@ def _preflight(played: Sequence[_Played], candidates: Sequence[Candidate], confi
                         f"{checked.dataset.name} (jeu privé) : un cas que le sujet ne sait pas lire"
                     ) from None
                 raise StartRefusedError(str(error)) from error
-        passes.append(_Pass(game, candidate, thinking, *estimates))
+        passes.append(
+            _Pass(
+                game,
+                candidate,
+                thinking,
+                estimate_microusd=estimates[0],
+                private_estimate_microusd=sum(estimates[1:]),
+                days=days,
+            )
+        )
     return passes
+
+
+def _check_paced(
+    game: _Played, link: str, thinking: ThinkingLevel | None, config: LlmConfig, cadence: Cadence
+) -> None:
+    """Un appel qu'une limite du maillon ne laisserait jamais partir arrête tout avant de partir."""
+    for subject in game.subjects:
+        max_audio_seconds = config.tasks[subject.task].max_audio_seconds or 0
+        for call in calls(game.dataset, subject, config=config, link=link, thinking=thinking):
+            if (exceeded := cadence.exceeded(link, cadence.worst(call, max_audio_seconds))) is not None:
+                raise StartRefusedError(f"{_pass_name(game, link, thinking)} : un appel de {exceeded}")
 
 
 def _announce(passes: Sequence[_Pass], budget: int | None) -> int:
     """L'estimation de chaque passe et leur somme, affichées avant tout refus : la somme est rendue."""
     for planned in passes:
-        print(f"estimé {_pass_name(planned.game, planned)} : {usd(planned.estimate_microusd)}")
+        name = _pass_name(planned.game, planned.candidate.link, planned.thinking)
+        print(f"estimé {name} : {usd(planned.estimate_microusd)}")
         if (private := planned.game.private) is not None:
-            print(f"estimé {_pass_name(private, planned)} : {usd(planned.private_estimate_microusd)}")
+            private_name = _pass_name(private, planned.candidate.link, planned.thinking)
+            print(f"estimé {private_name} : {usd(planned.private_estimate_microusd)}")
+    paced = [planned for planned in passes if planned.days]
+    for planned in paced:
+        name = _pass_name(planned.game, planned.candidate.link, planned.thinking)
+        print(f"calendrier {name} : {_days(planned.days)}")
+    if paced:
+        # Les passes partent l'une après l'autre : leurs jours s'ajoutent.
+        total_days = sum((planned.days for planned in paced), Fraction(0))
+        print(f"calendrier : {_days(total_days)} au moins, à {SHARE_OF_DAY} de chaque limite du jour")
     total = sum(planned.estimate_microusd + planned.private_estimate_microusd for planned in passes)
     ceiling = f", plafond {usd(budget)}" if budget is not None else ""
     # Le refus qui suit part sur la sortie d'erreur : l'estimation le précède, même à travers un tube.
@@ -321,9 +370,15 @@ def overrun_limit(estimate: int) -> int:
     return math.ceil(OVERRUN_FACTOR * estimate)
 
 
-def _pass_name(game: _Played, planned: _Pass) -> str:
+def _pass_name(game: _Played, link: str, thinking: ThinkingLevel | None) -> str:
     private = " (jeu privé)" if game.dataset.version is None else ""
-    return f"{game.dataset.name}{private} {planned.candidate.link} {planned.thinking or 'sans réflexion'}"
+    return f"{game.dataset.name}{private} {link} {thinking or 'sans réflexion'}"
+
+
+def _days(days: Fraction) -> str:
+    written = f"{days:.1f}"
+    unit = "jours" if Fraction(written) >= 2 else "jour"
+    return f"{written.replace('.', ',')} {unit}"
 
 
 def _simulated(dataset: Dataset, subjects: Sequence[Subject], link: str) -> SimulatedModel:
@@ -345,6 +400,8 @@ class _Execution:
     arguments: argparse.Namespace
     config: LlmConfig
     clients: Mapping[ProviderTier, ModelClient]
+    # `None` en simulé : rien n'y part vers un fournisseur.
+    cadence: Cadence | None
     started: datetime
     estimate_microusd: int
     spent_microusd: int = 0
@@ -376,6 +433,7 @@ class _Execution:
             thinking=planned.thinking,
             budget=self.remaining(),
             overrun=overrun_limit(self.started_estimate_microusd) - self.spent_microusd,
+            cadence=self.cadence,
         )
         cost = sum(played.spent_microusd for played in runs)
         self.spent_microusd += cost
@@ -493,12 +551,15 @@ async def _evaluate(arguments: argparse.Namespace, environ: Mapping[str, str]) -
     _check_start(arguments, config)
     candidates = _candidates_of(arguments)
     played = _load(arguments, environ, config)
-    passes = _preflight(played, candidates, config)
+    cadence = Cadence(config)
+    passes = _preflight(played, candidates, config, cadence)
     estimate = _announce(passes, arguments.budget_usd)
     if not arguments.simule:
         _check_real_start(arguments, environ, estimate)
     clients = {} if arguments.simule else await _real_clients(candidates, config)
-    execution = _Execution(arguments, config, clients, datetime.now(UTC), estimate)
+    execution = _Execution(
+        arguments, config, clients, None if arguments.simule else cadence, datetime.now(UTC), estimate
+    )
     verdicts = []
     try:
         for planned in passes:
