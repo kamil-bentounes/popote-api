@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { admin, makeActor, type Actor } from './helpers/db'
-import { connexion } from './helpers/pg'
+import { connexion, reculeLArrivee } from './helpers/pg'
 
 const MAINTENANT = '2026-11-20T21:00:00+01:00'
 const AUJOURDHUI = '2026-11-20'
@@ -39,6 +39,7 @@ beforeAll(async () => {
   sam = await makeActor('jour-sam')
   voisine = await makeActor('jour-voisine')
   lea = await unMembre(sam, 'Léa')
+  await reculeLArrivee(c, sam.userId, voisine.userId, lea)
 })
 afterAll(async () => {
   await c.end()

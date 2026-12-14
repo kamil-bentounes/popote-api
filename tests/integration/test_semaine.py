@@ -192,8 +192,9 @@ async def test_la_semaine_rend_la_capture_de_reference(semaine: Semaine) -> None
         "set_by": None,
         "skipped": False,
     }
-    assert corps["bubble"] == {"kind": "fresh_portions", "count": 3}
-    assert corps["fresh"]["count"] == 3
+    # Deux des trois parts neuves sont placées à la main : une seule reste à placer.
+    assert corps["bubble"] == {"kind": "fresh_portions", "count": 1}
+    assert corps["fresh"]["count"] == 1
 
 
 async def test_l_heure_est_celle_de_la_base_jamais_celle_de_l_application(semaine: Semaine) -> None:

@@ -2,10 +2,11 @@
 chaque tour et sous la session de la personne ; aucun cache, qui survivrait à un changement de foyer.
 
 La lecture rend la journée de la personne, les plats du frigo qui périment, les 10 faits les plus récents
-qu'elle voit (0324, I11d), les allergies du foyer (0329, I17f) et ses 20 habitudes les plus reprises (0582,
-I5c) ; on en garde une projection en liste blanche, sans identifiant, délimitée comme donnée et tenue dans
-environ 700 jetons. Les allergies sont absolues : elles viennent en tête, hors de ce budget, et font passer le
-tour en classe D5.
+qu'elle voit (0324, I11d), les allergies du foyer (0329, I17f), ses 20 habitudes les plus reprises (0582,
+I5c) et les goûts du foyer (0620) ; on en garde une projection en liste blanche, sans identifiant, délimitée
+comme donnée et tenue dans environ 700 jetons. Les allergies sont absolues : elles viennent en tête, hors de
+ce budget, et font passer le tour en classe D5. Les goûts les suivent, hors du budget eux aussi, car le
+régime végétarien est une règle ; ce ne sont pas des données de santé.
 """
 
 from collections.abc import Mapping
@@ -45,6 +46,21 @@ class Allergies(Projection):
     provenance = Provenance.HOUSEHOLD
 
     allergies: tuple[str, ...]
+
+
+class Tastes(Projection):
+    """Les goûts que l'un des membres du foyer a réglés : végétarien refuse, plus protéiné préfère."""
+
+    provenance = Provenance.HOUSEHOLD
+
+    tastes: tuple[str, ...]
+
+    @classmethod
+    def of(cls, data: Data) -> Self | None:
+        tastes = data["tastes"]
+        named = (("végétarien", tastes["vegetarian"]), ("plus protéiné", tastes["more_protein"]))
+        chosen = tuple(name for name, enabled in named if enabled)
+        return cls(tastes=chosen) if chosen else None
 
 
 class ExpiringDish(Projection):
@@ -164,6 +180,9 @@ def household_context(data: Data) -> HouseholdContext:
         ),
         CONTEXT_LIMITS,
     ).content
+    tastes = Tastes.of(data)
+    if tastes is not None:
+        rest = f"{tastes.render()}\n{rest}"
     if not data["allergies"]:
         return HouseholdContext(rest, carries_health_data=False)
     # Un code inconnu lève : une allergie ne se tait jamais.

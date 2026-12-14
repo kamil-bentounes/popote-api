@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type pg from 'pg'
 import { admin, makeActor, makeOrphan, type Actor } from './helpers/db'
-import { attends, connexion, suivie } from './helpers/pg'
+import { attends, connexion, reculeLArrivee, suivie } from './helpers/pg'
 
 const MAINTENANT = '2026-11-20T10:00:00+01:00'
 
@@ -40,6 +40,7 @@ beforeAll(async () => {
   voisin = await makeActor('prises-voisin')
   orphelin = (await makeOrphan()).userId
   lea = await unMembre(sam, 'Léa')
+  await reculeLArrivee(c, sam.userId, voisin.userId, lea)
 })
 afterAll(async () => {
   for (const o of ouvertes) await o.end().catch(() => {})

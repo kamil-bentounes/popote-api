@@ -376,6 +376,7 @@ async def adjust_a_recipe_draft(
             body.phrase,
             tuple(current.pantry.values()),
             adjusting=_written(before),
+            tastes=current.tastes,
         )
         rewrite = Inventing(request, inventor, person.id, current, brief).accepted
 

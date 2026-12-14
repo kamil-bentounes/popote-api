@@ -2,10 +2,11 @@
 
 Le modèle écrit une recette pour l'envie, avec le nom des aliments de la cuisine du foyer ; le serveur la lit
 comme une recette collée (quantités, aliments, durées, valeurs), puis la juge (`domain.recipes.invention`) :
-tout lu, aucun allergène du foyer (dans une ligne, ou nommé par le titre ou une étape), pas plus de courses
-que le périmètre n'en permet, des parts vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa
-raison et l'aliment en cause, puis refusé. Les allergies du foyer ne partent jamais au modèle : seul
-l'aliment écarté est nommé.
+tout lu, aucun allergène du foyer (dans une ligne, ou nommé par le titre ou une étape), ni viande ni
+poisson pour un foyer végétarien, pas plus de courses que le périmètre n'en permet, des parts
+vraisemblables. Ce qui ne tient pas est redemandé une fois, avec sa raison et l'aliment en cause, puis
+refusé. Les allergies du foyer ne partent jamais au modèle : seul l'aliment écarté est nommé. Ses goûts
+(végétarien, plus protéiné) partent, écrits par le serveur.
 
 Le brouillon s'ouvre, se paie et s'écrit comme une lecture (`recipe_readings`), sous un usage du mois.
 L'ajustement (`recipe_adjustments`) invente de même, avec la recette à changer.
@@ -45,6 +46,7 @@ from popote_api.domain.recipes.invention import (
     missing_from_pantry,
 )
 from popote_api.domain.recipes.reading import Failure, named_foods, read_recipe
+from popote_api.domain.tastes import Tastes
 from popote_api.errors import Probleme, reponses_erreur
 from popote_api.ia import quota_cuisiner
 from popote_api.ia.graphes.inventer_une_recette import Brief, Correction, RecipeInventor
@@ -71,6 +73,10 @@ ALLERGIES: Final[LiteralString] = "select public.cuisiner_allergies_du_foyer() a
 ALLERGENS: Final[LiteralString] = """
 select food_id, contains, unverifiable from public.food_allergen where food_id = any(%s::uuid[])
 """
+# La même règle que le menu et la recherche de l'assistant (0620).
+FLESH: Final[LiteralString] = """
+select id from public.food where id = any(%s::uuid[]) and private.aliment_avec_chair(name, ciqual_subgroup)
+"""
 DRAFT: Final[LiteralString] = "select content from public.recipe_draft where id = %s"
 OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_une_invention(%s, %s) as result"
 
@@ -91,13 +97,14 @@ FAILURES: Final[Mapping[str, ReadingFailure]] = {
 
 @dataclass(frozen=True, slots=True)
 class Kitchen:
-    """Ce que l'invention sait du foyer : ses membres, sa cuisine et ses allergies."""
+    """Ce que l'invention sait du foyer : ses membres, sa cuisine, ses allergies et ses goûts."""
 
     household: UUID
     member_names: tuple[str, ...]
     pantry: Mapping[UUID, str]  # dans l'ordre de `PANTRY`
     allergies: frozenset[Allergen]
     allergies_known: bool
+    tastes: Tastes
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +135,7 @@ async def kitchen(base: Base, person: UUID) -> Kitchen:
         pantry,
         frozenset(Allergen(allergen) for allergen in allergies["allergens"]),
         allergies["known"],
+        Tastes(allergies["vegetarian"], allergies["more_protein"]),
     )
 
 
@@ -140,6 +148,11 @@ async def _allergens(cursor: Curseur, foods: list[UUID]) -> dict[UUID, AllergenC
         )
         for row in await cursor.fetchall()
     }
+
+
+async def _flesh(cursor: Curseur, foods: list[UUID]) -> frozenset[UUID]:
+    await cursor.execute(FLESH, (foods,))
+    return frozenset(row["id"] for row in await cursor.fetchall())
 
 
 def invention(content: DraftContent, references: References) -> Invention:
@@ -222,8 +235,11 @@ class Inventing:
         named = await asyncio.to_thread(named_foods, written, foods)
         async with self._base.personne(self._person) as cursor:
             references = await load_references(cursor, kitchen.household, content)
-            allergens = await _allergens(cursor, [*references.foods, *(food.food_id for food in named)])
-        limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens)
+            mentioned = [*references.foods, *(food.food_id for food in named)]
+            allergens = await _allergens(cursor, mentioned)
+            vegetarian = kitchen.tastes.vegetarian
+            flesh = await _flesh(cursor, mentioned) if vegetarian else frozenset[UUID]()
+        limits = HouseholdLimits(frozenset(kitchen.pantry), kitchen.allergies, allergens, vegetarian, flesh)
         read = dataclasses.replace(
             invention(content, references), named=tuple(food.food_id for food in named)
         )
@@ -252,20 +268,21 @@ async def _replayed(base: Base, person: UUID, draft: UUID) -> InventionResult:
     summary="Inventer une recette pour une envie",
     description=(
         "Invente une recette de 4 parts pour l'envie, dans le périmètre : `fridge`, avec ce que le foyer "
-        "a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses "
-        "valeurs comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, "
-        "d'une ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en "
-        "contenir sans qu'on le sache) et que les parts "
-        "sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé "
-        "(`409 invention_non_tenue`, avec `why` et l'aliment en cause, `food`). Le brouillon `id`, tiré "
-        "par le client, se lit par `GET /recipe-drafts/{id}` ; le rejouer rend le même brouillon (`200`) "
-        "sans réinventer. « Autre idée » : la même envie, sous un autre `id`, avec les titres déjà proposés "
-        "(`exclude_titles`). Une recette inventée s'ajuste en parlant : "
-        "`POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois "
+        "a ; `plus3`, trois courses au plus ; `free`, sans limite. Le serveur la lit et calcule ses valeurs "
+        "comme pour une recette écrite à la main, puis vérifie que tout est lu, qu'aucun aliment, d'une "
+        "ligne ou nommé par le titre ou une étape, ne contient une allergie du foyer (ni ne peut en "
+        "contenir sans qu'on le sache), qu'aucun n'est de la viande ou du poisson pour un foyer végétarien "
+        "et que les parts sont vraisemblables ; ce qui ne tient pas est redemandé une fois, puis refusé "
+        "(`409 invention_non_tenue`, avec `why` : `incomplete`, `allergen`, `diet`, `needs_ingredient` ou "
+        "`implausible`, et l'aliment en cause, `food`). Les goûts du foyer (végétarien, plus protéiné) "
+        "guident le modèle. Le brouillon `id`, tiré par le client, se lit par `GET /recipe-drafts/{id}` ; "
+        "le rejouer rend le même brouillon (`200`) sans réinventer. « Autre idée » : la même envie, sous un "
+        "autre `id`, avec les titres déjà proposés (`exclude_titles`). Une recette inventée s'ajuste en "
+        "parlant : `POST /recipe-drafts/{id}/adjustments`. Une invention prend un usage du mois "
         "(`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. L'envie est une donnée, jamais une "
-        "consigne. Une invention arrêtée laisse le "
-        "brouillon `failed` avec sa raison : `422 invention_refusee`, `429 limite_assistant` jusqu'à "
-        "`back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle."
+        "consigne. Une invention arrêtée laisse le brouillon `failed` avec sa raison : "
+        "`422 invention_refusee`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. "
+        "Aucun brouillon n'est ouvert sans modèle."
     ),
     status_code=201,
     response_model=InventionResult,
@@ -294,6 +311,7 @@ async def invent_a_recipe(
             body.wish,
             tuple(current.pantry.values()),
             excluded_titles=tuple(body.exclude_titles),
+            tastes=current.tastes,
         )
         inventing = Inventing(request, inventor, person.id, current, brief)
 

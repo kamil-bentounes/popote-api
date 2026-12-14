@@ -3,7 +3,8 @@
 Le modèle n'écrit que des mots ; le serveur les a déjà lus par ses propres règles (aliments, grammes,
 durées, valeurs). Ici, il juge ce qu'il a lu, dans cet ordre : une recette qu'il ne peut pas vérifier
 entière est incomplète ; puis aucun aliment ne contient une allergie du foyer, ni un allergène qu'on ne
-peut pas exclure (§ 4.7), qu'une ligne le porte ou que le titre ou une étape le nomme ; puis le périmètre
+peut pas exclure (§ 4.7), qu'une ligne le porte ou que le titre ou une étape le nomme ; puis, pour un
+foyer végétarien, aucun aliment n'est de la viande ou du poisson, de la même façon ; puis le périmètre
 choisi (le frigo seul, ou trois courses au plus) ; enfin une part reste dans les bornes de masse et
 d'énergie. Une étape « à vérifier » (une cuisson trop courte, un four trop chaud) ne refuse pas
 l'invention : elle se montre, et empêche de la garder tant qu'elle n'est pas relue.
@@ -53,6 +54,7 @@ MISSING_AT_MOST: Final[Mapping[Scope, int]] = {Scope.FRIDGE: 0, Scope.PLUS3: 3}
 class Why(StrEnum):
     INCOMPLETE = "incomplete"
     ALLERGEN = "allergen"
+    DIET = "diet"
     NEEDS_INGREDIENT = "needs_ingredient"
     IMPLAUSIBLE = "implausible"
 
@@ -82,11 +84,14 @@ class Invention:
 
 @dataclass(frozen=True, slots=True)
 class HouseholdLimits:
-    """`pantry` : les aliments du stock du foyer ; `allergens` : ce que contient chaque aliment connu."""
+    """`pantry` : les aliments du stock du foyer ; `allergens` : ce que contient chaque aliment connu ;
+    `flesh` : ceux de la recette qui sont de la viande ou du poisson, qu'un foyer `vegetarian` refuse."""
 
     pantry: frozenset[UUID]
     allergies: frozenset[Allergen]
     allergens: Mapping[UUID, AllergenContent]
+    vegetarian: bool = False
+    flesh: frozenset[UUID] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +102,7 @@ class Held:
 @dataclass(frozen=True, slots=True)
 class NotHeld:
     why: Why
-    food: UUID | None = None  # l'aliment en cause, pour un allergène ou un ingrédient manquant
+    food: UUID | None = None  # l'aliment en cause, pour un allergène, le régime ou un ingrédient manquant
 
 
 def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Held | NotHeld:
@@ -112,6 +117,11 @@ def judge(invention: Invention, scope: Scope, household: HouseholdLimits) -> Hel
     verdict = verify(chain(lines, named), household.allergies)
     if isinstance(verdict, Blocked | Unverifiable):
         return NotHeld(Why.ALLERGEN, verdict.ingredient.food_id)
+    if household.vegetarian:
+        mentioned = chain((food.id for food in foods), invention.named)
+        flesh = next((food for food in mentioned if food in household.flesh), None)
+        if flesh is not None:
+            return NotHeld(Why.DIET, flesh)
     to_buy = missing_from_pantry(foods, household.pantry)
     allowed = MISSING_AT_MOST.get(scope)
     if allowed is not None and len(to_buy) > allowed:

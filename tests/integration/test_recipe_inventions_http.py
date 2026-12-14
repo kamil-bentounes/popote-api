@@ -20,6 +20,7 @@ from fastapi import FastAPI
 
 from popote_api.domain.recipes.invention import Scope, Why
 from popote_api.domain.recipes.reading import Failure, Written
+from popote_api.domain.tastes import Tastes
 from popote_api.ia.graphes.inventer_une_recette import Brief, Correction
 from popote_api.ia.routeur import Declined, Unavailable, UnavailableReason
 from popote_api.infra.db import Base
@@ -168,6 +169,15 @@ async def _allergic_to_milk(invention: Invention, fabrique: Fabrique, kitchen: K
         "/api/v1/me/allergies",
         json={"allergens": ["milk"], "consent": True},
         headers=kitchen.member.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
+    )
+    assert said.status_code == 200, said.text
+
+
+async def _likes(invention: Invention, member: Member, taste: str) -> None:
+    said = await invention.client.put(
+        f"/api/v1/me/food-preferences/{taste}",
+        json={"enabled": True},
+        headers=member.headers | WRITE | {"Idempotency-Key": f'"{uuid4()}"'},
     )
     assert said.status_code == 200, said.text
 
@@ -353,6 +363,55 @@ async def test_a_step_that_names_a_food_to_leave_out_is_not_refused(
 
     assert response.status_code == 201, response.text
     assert len(invention.inventor.briefs) == 1
+
+
+WITHOUT_HAM = Written("Gratin de courgette", 4, True, ("600 g de courgette", "200 g de gruyère"), STEPS)
+
+
+async def test_meat_for_a_vegetarian_household_is_retried_with_its_name_and_the_taste_is_said(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    await _likes(invention, kitchen.member, "vegetarian")
+    invention.inventor.outcomes = [WITHOUT_GRUYERE, WITHOUT_HAM]
+
+    response = await _post(invention, kitchen.member, _body(uuid4(), "free"))
+
+    assert response.status_code == 201, response.text
+    first, second = invention.inventor.briefs
+    assert first.tastes == Tastes(vegetarian=True)
+    assert second.correction == Correction(Why.DIET, "Jambon blanc du test")
+
+
+async def test_meat_that_only_a_step_names_is_refused_for_a_vegetarian_household(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    await _likes(invention, kitchen.member, "vegetarian")
+    bacon = foods.add("Lardons fumés du test", "charcuteries", 300)
+    topped = replace(WITHOUT_HAM, steps=(STEPS[0], "Parsemer de lardons fumés du test et servir."))
+    invention.inventor.outcomes = [topped, topped]
+
+    response = await _post(invention, kitchen.member, _body(uuid4(), "free"))
+
+    assert response.status_code == 409, response.text
+    assert (response.json()["why"], response.json()["food"]) == (
+        "diet",
+        {"id": str(bacon), "name": "Lardons fumés du test"},
+    )
+
+
+async def test_more_protein_is_a_preference_that_refuses_nothing(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    await _likes(invention, kitchen.member, "more_protein")
+    invention.inventor.outcomes = [WITHOUT_GRUYERE]
+
+    response = await _post(invention, kitchen.member, _body(uuid4(), "free"))
+
+    assert response.status_code == 201, response.text
+    assert [brief.tastes for brief in invention.inventor.briefs] == [Tastes(more_protein=True)]
 
 
 async def test_a_recipe_the_server_cannot_read_entirely_is_retried_as_incomplete(
@@ -628,6 +687,23 @@ async def test_an_adjustment_is_judged_like_an_invention_and_what_does_not_hold_
     read = await _draft(invention, kitchen.member, draft)
     assert (read["state"], read["title"], read["version"]) == ("ready", WITHOUT_GRUYERE.title, version)
     assert _used(fabrique, kitchen.member) == 1
+
+
+async def test_an_adjustment_holds_the_vegetarian_household_like_an_invention(
+    invention: Invention, fabrique: Fabrique, foods: Foods
+) -> None:
+    kitchen = _kitchen(fabrique, foods)
+    draft, version = await _invented(invention, kitchen.member, WITHOUT_HAM, "free")
+    await _likes(invention, kitchen.member, "vegetarian")
+    invention.inventor.outcomes = [WITHOUT_GRUYERE, WITHOUT_GRUYERE]
+
+    response = await _adjust(invention, kitchen.member, draft, version, "Avec du jambon")
+
+    assert response.status_code == 409, response.text
+    assert response.json()["why"] == "diet"
+    adjusting, retried = invention.inventor.briefs[1:]
+    assert adjusting.tastes == Tastes(vegetarian=True)
+    assert retried.correction == Correction(Why.DIET, "Jambon blanc du test")
 
 
 async def test_the_same_adjustment_again_returns_its_version_without_inventing_again(
