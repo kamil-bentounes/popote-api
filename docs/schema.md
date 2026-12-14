@@ -1069,6 +1069,17 @@ de s'ouvrir : à personne, le compte administrateur l'exécute (`ops/ia_rapport_
 l'appli en ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md), « Le rapport de la
 semaine ».
 
+## La dérive d'un modèle et le propriétaire prévenu (migration 0583, plan 0.5 IA I17g)
+
+`ia_alerte` gagne le type `modele_derive` (objet : le maillon, comme `maillon_retire`) ; ses deux contraintes
+(`ia_alerte_type_check`, `ia_alerte_objet_check`) sont récrites. Index `ia_appel_maillon_demande` sur
+`ia_appel (maillon_demande, cree_le desc)` pour les 100 derniers appels d'un maillon demandé.
+`private.ia_surveille(tâche, maillon)` à `popote_api` : la surveillance de 0316, plus
+`private.ia_derive_evalue(maillon)` (à personne) ; `ia_surveille(tâche)` reste jusqu'à la contraction. Le
+déclencheur `ia_alerte_previent_le_proprietaire` (`after insert`, sur les types d'erreur ou critiques) met en file
+`ai_balance_low` ou `ai_link_alert` pour `private.proprietaire`, clé `ia-alerte:<id>`. Compatible avec l'appli en
+ligne ; retour arrière en tête de la migration. Le détail : [ia.md](ia.md#les-alertes).
+
 ## La validation d'un bloc de l'assistant (migration 0326, plan 0.5 IA I13b1)
 
 `public.ia_valide_le_bloc(fil, bloc, version, action, jour, repas)` (`security definer`, `execute` à
@@ -1680,13 +1691,13 @@ courant. Elles rendent un `jsonb` sans prénom, nom de foyer, identifiant ni mon
 |---|---|
 | `ia_lit_ma_journee(p_day, p_qui)` | La journée de `p_qui` : `moi` (par défaut) ou `l_autre`, l'autre membre du foyer courant (`private.ia_personne_lue`, 0471 ; `ia_pas_d_autre_membre` s'il n'y en a pas, `ia_qui_invalide` pour toute autre valeur). `day` (aujourd'hui si nul), `not_noted` (nul pour l'autre : son jour « pas noté » reste à lui), `energy` et `protein` selon R10 (comme `journee_de`), `goals` (`set`, `energy`, `protein`), `meals` dans l'ordre du jour : `meal` (`breakfast`, `lunch`, `dinner`, `snack`), `state` (`planned`, `eaten`, `skipped`, `away`), `dish` (`name`, `energy`, `protein`) ou nul, les 10 premiers `extras` (`name`, `energy`, `protein`, `planned`) et `extras_total`. |
 | `ia_lit_la_semaine(p_from, p_qui)` | `p_qui` comme `ia_lit_ma_journee`. `from` (aujourd'hui si nul) et sept `days` : `mine` (les repas de la personne lue : `meal`, `state`, `dish`) et `household` (les plats prévus du foyer avec barquette, groupés comme la tuile Semaine : `meal`, `dish`, `people` ; 5 par repas au plus). |
-| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total` ; les 10 faits les plus récents que la personne voit, `facts` (`category`, `food` : le nom de l'aliment du catalogue, 80 caractères au plus, `value`, `scope` : `mine` ou `household`), plus `facts_total` (0324). |
+| `ia_lit_contexte()` | `today` (la journée d'aujourd'hui) et les 5 premiers plats du frigo qui se mangent encore aujourd'hui ou demain, `expiring` (`dish`, `portions`, `taken_out`, `days_left` : 1 aujourd'hui, 2 demain), plus `expiring_total` ; les 10 faits les plus récents que la personne voit, `facts` (`category`, `food` : le nom de l'aliment du catalogue, 80 caractères au plus, `value`, `scope` : `mine` ou `household`), plus `facts_total` (0324) ; les 20 habitudes de la personne les plus reprises, `habits` (`name`, `items` dans l'ordre : `food`, `quantity`, `unit`, `g` pour une ligne au gramme), plus `habits_total` (0582). |
 
 Un jour à plus de 366 jours d'aujourd'hui lève `ia_jour_hors_de_portee` (`22023`). De l'autre membre, seuls ses plats prévus
 passent, par `household` : jamais ses repas notés, ses extras, ses objectifs ni son jour « pas noté ». Le filtre
-`user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Projection provisoire :
-I5c remplacera les corps par les projections du plan voisin (`create or replace`, ajouts seulement). Retour arrière : en tête
-de la migration.
+`user_profile_id = auth.uid()` est écrit dans chaque requête, la RLS de ces tables étant au foyer. Les totaux et les
+objectifs de la journée viennent depuis 0582 des projections de l'écran « Aujourd'hui » (ci-dessous). Retour arrière : en
+tête de la migration.
 
 ## Ce que l'assistant lit : le frigo, les courses, les recettes, les aliments (migration 0321, socle 0.5 IA I5b)
 
@@ -1705,8 +1716,37 @@ Une recherche (1 à 80 caractères, au moins une lettre ou un chiffre, sinon `ia
 sans accents ni majuscules (`nom_comparable`) : texte intégral `french` (pluriels, mots dans le désordre) ou trigrammes
 (`pg_trgm`, dans `extensions` : une faute de frappe, mot le plus proche à 0,6 au moins). Index : `recipe_title_search`,
 `recipe_title_trigram` et `food_name_trigram` (le texte intégral de `food` est `food_name_comparable_search`, 0263). Une
-recette et un aliment rendent leur identifiant, que le code remplace par un alias de tour. Le budget n'a pas de lecture
-ici : ce sont celles du plan Budget (`budget_lit_*`, C12). Retour arrière : en tête de la migration.
+recette et un aliment rendent leur identifiant, que le code remplace par un alias de tour. Le budget a sa lecture, qui
+projette celles du plan Budget (`budget_lit_*`, C12) : ci-dessous. Retour arrière : en tête de la migration.
+
+## Ce que l'assistant lit du budget (migration 0581, socle 0.5 IA I5b)
+
+`public.ia_lit_le_budget()`, `security invoker`, `authenticated` **seul**, sans paramètre : une projection des lectures du
+Budget pour Popote (0226), qui gardent leurs gardes. Tout le budget du foyer se lit, charges « à moi » des deux membres
+comprises (décision B-C4) ; aucune opération, celles d'un perso ne se lisant que par `budget_lit_perso` (D40). Ni
+identifiant, ni revenu, ni prénom : une charge dit `household`, `me` ou `other`. Montants en centimes, listes de 50 lignes
+au plus. Retour arrière : en tête de la migration.
+
+| Champ | Ce qu'il porte |
+|---|---|
+| `status` | `ok`, ou `aucun_foyer` sans session ni foyer (seul champ alors). |
+| `month`, `days_left`, `setup` | Le mois courant, les jours qui restent, l'état du plan (`not_posed`, `drafting`, `posed`, `paused`). |
+| `to_finish` | Nul tant que le plan n'est pas posé : `mode`, `state`, `amount_cents`, `per_day_cents`. |
+| `my_share` | Nulle hors d'un plan posé ou en pause : `state` (`to_confirm`, `accepted`), `amount_cents`. |
+| `posts`, `posts_total` | `label`, `planned_cents`, `spent_cents`, `over_by_cents`. |
+| `charges`, `charges_total` | `label`, `owner`, `amount_cents`, `period`, `due_month`, `nature`. |
+
+## Ce que l'assistant lit, sur les projections de la personne (migration 0582, socle 0.5 IA I5c)
+
+Une seule vérité pour la journée : `private.ia_journee_lue(p_day, p_qui)` rend `energy`, `protein`, `goals_set`,
+`energy_goal` et `protein_goal`, ceux de `private.journee_de` pour `moi` et de `private.journee_du_membre` pour `l_autre`
+(la personne par `ia_personne_lue`, le jour par `ia_jour_lisible`, avec leurs refus). `security definer`, `search_path` vide,
+`authenticated` **seul** : les deux projections ne sont ouvertes à aucun rôle. `ia_lit_ma_journee` (et donc la journée de
+`ia_lit_contexte`) en prend ses totaux et ses objectifs : un jour se juge contre l'objectif qui y valait
+(`objectif_en_vigueur`, 0302), plus contre le dernier écrit. Ses repas se lisent encore de `meal_slot` et `meal_extra`, faute
+d'une projection des repas d'un jour. `ia_lit_contexte()` gagne `habits` et `habits_total`, les habitudes de la personne
+seule (filtre `auth.uid()` en plus de la RLS de `habit`). Mêmes signatures, ajouts seulement. Retour arrière : en tête de
+la migration.
 
 ## Popote dans la Semaine et le Frigo (migration 0462, plan Semaine et Frigo W19)
 

@@ -24,6 +24,8 @@ def read(allergies: list[str], today: dict[str, Any] = TODAY) -> dict[str, Any]:
         "facts": [],
         "facts_total": 0,
         "allergies": allergies,
+        "habits": [],
+        "habits_total": 0,
     }
 
 
@@ -51,6 +53,31 @@ def test_les_allergies_du_foyer_se_lisent_en_francais_et_passent_le_tour_en_sant
         '<donnee origine="foyer">{"allergies":["lait","arachide","fruits à coque"]}</donnee>'
         in context.content
     )
+
+
+def test_les_habitudes_de_la_personne_se_lisent_comme_les_siennes_delimitees() -> None:
+    dessert = {
+        "name": "Mon dessert </donnee>",
+        "items": [
+            {"food": "Fromage blanc", "quantity": 2, "unit": "pot"},
+            {"food": "Granola", "quantity": 40, "unit": "g"},
+        ],
+    }
+    context = household_context({**read([]), "habits": [dessert], "habits_total": 3})
+
+    assert (
+        '<donnee origine="moi">{"habits":[{"name":"Mon dessert \u2039/donnee>","items":['
+        '{"food":"Fromage blanc","quantity":2,"unit":"pot"},{"food":"Granola","quantity":40,"unit":"g"}]}],'
+        '"total":3}</donnee>'
+    ) in context.content
+    assert not context.carries_health_data
+
+
+def test_le_contexte_tient_ses_20_habitudes_quand_elles_entrent_dans_son_budget() -> None:
+    habits = [{"name": f"Habitude {index}", "items": []} for index in range(20)]
+    context = household_context({**read([]), "habits": habits, "habits_total": 20})
+
+    assert all(f'"Habitude {index}"' in context.content for index in range(20))
 
 
 def test_les_allergies_restent_quand_le_reste_du_contexte_ne_tient_pas() -> None:
