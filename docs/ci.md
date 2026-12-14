@@ -8,7 +8,7 @@ multiplié par leur durée (les minutes-jobs) : c'est elle qui fait la file d'at
 
 | Job (`ci.yml`, `workflows.yml`, `codeql.yml`) | Brouillon | Prête, `main` |
 |---|---|---|
-| `python` : ruff, mypy, tests unitaires (`-n auto`), pip-audit | oui | oui |
+| `python` : ruff, mypy, tests unitaires (`-n auto`, puis ceux marqués `serie`), pip-audit | oui | oui |
 | `secrets` : gitleaks (dépôt public : un secret poussé est exposé tout de suite) | oui | oui |
 | `base` : réussi quand ses trois parts ont réussi, chacune sur sa pile Supabase : Vitest, et deux moitiés des tests d'intégration (quatre processus, puis ceux marqués `serie`) | non | oui |
 | `contrat`, `image` (trivy), `semgrep`, `workflows` (actionlint, zizmor), `dependances` | non | oui |
@@ -88,7 +88,9 @@ connexion ne soit ouverte sur le modèle, `pg_cron` ne connaît que la base `pos
 Un test est marqué `serie("raison")` quand il touche ou lit un état commun à toute la base, ou mesure une
 durée : purges, file des mails (`vide_la_file` prend toutes les lignes), coupe-circuit global des mails,
 plafond des défis vivants, catalogue commun des appareils, verrous de table et déclencheurs validés, calendrier du budget, propriétaire unique.
-La CI les joue seuls après la phase parallèle. La collecte refuse un `serie` sans raison, et un test
+La CI les joue seuls après la phase parallèle ; `python` fait de même pour les tests unitaires `serie`, qui
+mesurent une durée (les processus voisins gonflaient jusqu'au temps de calcul : 51 ms en CI pour un classement
+des menus qui en prend 15 sur un poste). La collecte refuse un `serie` sans raison, et un test
 `integration` et `perf` qui n'est pas `serie` (`tests/conftest.py`). Une requête d'administrateur qui ne filtre pas par foyer lit les
 lignes des autres processus : elle se corrige plutôt que de se marquer. De même, un nettoyage ne retire que
 ce que son test a posé : un `delete` sur une portée entière (créneaux d'invitation, défis de connexion
