@@ -13,12 +13,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "ops"))
 
+import _semaine as semaine
 import ia_rapport_hebdo as rapport
+from ia_banque_mesure import BankMeasure
 
 from popote_api.ia.llm_config import PresetName, load_llm_config, model_id_of
 
 MONDAY = date(2027, 1, 4)
-START, END = rapport.week_bounds(MONDAY)
+START, END = semaine.week_bounds(MONDAY)
 
 
 def week(**changes: Any) -> rapport.Week:
@@ -45,6 +47,7 @@ def week(**changes: Any) -> rapport.Week:
         strong_model="gemini-4-hydrogen",
         global_cap_microusd=50_000_000,
         households_over_cap=0,
+        bank=BankMeasure(kept=40, corrected=2),
         open_alerts=(),
     )
     return replace(calm, **changes)
@@ -55,12 +58,12 @@ class TestLaSemaine:
         assert (START, END) == (datetime(2027, 1, 4, 5, tzinfo=UTC), datetime(2027, 1, 11, 5, tzinfo=UTC))
 
     def test_celle_du_passage_a_l_heure_d_ete_dure_une_heure_de_moins(self) -> None:
-        start, end = rapport.week_bounds(date(2027, 3, 22))
+        start, end = semaine.week_bounds(date(2027, 3, 22))
         assert (start, end) == (datetime(2027, 3, 22, 5, tzinfo=UTC), datetime(2027, 3, 29, 4, tzinfo=UTC))
 
     def test_elle_commence_un_lundi(self) -> None:
         with pytest.raises(ValueError, match="lundi"):
-            rapport.week_bounds(date(2027, 1, 5))
+            semaine.week_bounds(date(2027, 1, 5))
 
     @pytest.mark.parametrize(
         ("now", "monday"),
@@ -72,7 +75,7 @@ class TestLaSemaine:
         ids=["lundi-5-h-59-a-paris", "lundi-6-h-a-paris", "dimanche-soir"],
     )
     def test_par_defaut_c_est_la_derniere_semaine_finie(self, now: datetime, monday: date) -> None:
-        assert rapport.last_full_week(now) == monday
+        assert semaine.last_full_week(now) == monday
 
 
 def test_le_fort_est_le_modele_que_le_reglage_qualite_met_en_tete_de_repondre() -> None:
@@ -150,7 +153,7 @@ class TestLeRapport:
         assert "mode réduit 16 (5,0 %), repos 5 (1,6 %)" in text
         assert "`gemini-4-hydrogen` : 14 réponses sur 280 (5,0 %)" in text
         assert "projeté sur 30 jours : 3,0000 $ ; plafond global du mois : 50,0000 $" in text
-        assert "`ops/ia_banque_mesure.py`" in text
+        assert "Gardées telles quelles : 40 ; corrigées : 2 ; gardées : 95,2 %." in text
 
     def test_il_nomme_les_alertes_de_la_semaine_et_les_alertes_ouvertes(self) -> None:
         opened = rapport.OpenAlert("retours_eleves", "repondre", datetime(2027, 1, 11, 5, tzinfo=UTC))
@@ -178,9 +181,11 @@ class TestLeRapport:
             nodes=(),
             answers=0,
             strong_answers=0,
+            bank=BankMeasure(kept=0, corrected=0),
         )
         text = rapport.markdown(empty, rapport.alerts_of(empty), wake="non mesuré")
         assert "Aucun appel cette semaine." in text
+        assert "Aucune opération rangée par le modèle n'a été validée cette semaine." in text
         assert "`gemini-4-hydrogen` : 0 réponse sur 0." in text
 
 
