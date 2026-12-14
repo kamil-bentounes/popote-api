@@ -690,10 +690,11 @@ La mesure fait 300 appels par volume sous `authenticated`, à l'heure jouée de 
 La même limite que pour « Aujourd'hui » : le plan ne montre que l'appel.
 
 La charge (50 personnes sur `GET /me/budget`) a son outil, décrit plus haut avec celle d'« Aujourd'hui ».
-Une preuve du plan n'a pas encore d'outil dans ce dépôt, et reste un geste du propriétaire :
-- **les neuf notifications reçues sur un téléphone** : le contenu de chacune est prouvé sans montant dans
-  `push_outbox` (critère 16) ; leur réception demande un téléphone abonné à l'essai et un déclencheur qui
-  n'existe pas encore (jamais en prod).
+**Les neuf notifications reçues sur un téléphone** ont le leur, le faux déclencheur de l'essai (jamais en
+prod) : `ops/demontre_les_pushs_budget.py` envoie chacune une fois, avec son vrai texte et son écran, aux
+appareils abonnés du propriétaire (`docs/exploitation.md`, « Le faux déclencheur de l'essai ») ; le contenu sans
+montant reste prouvé dans `push_outbox` (critère 16). `tests/integration/test_push_demonstration.py` déchiffre
+les neuf charges en local. Regarder le téléphone est le geste du propriétaire.
 
 ## La liste de courses et « Tout ranger » en 100 ms (Cuisiner C10)
 
