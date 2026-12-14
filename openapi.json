@@ -26337,7 +26337,7 @@
       },
       "RecapLine": {
         "additionalProperties": false,
-        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel.",
+        "description": "`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel. `packaged` : un\nproduit vendu avec son étiquette, dont la photo rendrait la ligne exacte ; faux quand l'estimation le dit\nd'un fruit, d'un plat maison ou servi.",
         "properties": {
           "already_noted": {
             "title": "Already Noted",
@@ -26387,6 +26387,11 @@
             ],
             "title": "Mark",
             "type": "string"
+          },
+          "packaged": {
+            "default": true,
+            "title": "Packaged",
+            "type": "boolean"
           },
           "protein_g": {
             "anyOf": [

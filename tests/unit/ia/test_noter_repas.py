@@ -93,11 +93,18 @@ def phrase(
     )
 
 
-def estimates(*values: tuple[int, int, float]) -> str:
+def estimates(*values: tuple[int, int, float], unpackaged: tuple[int, ...] = ()) -> str:
     return json.dumps(
         {
             "estimates": [
-                {"line": n, "hypothesis": "une part moyenne", "kcal": k, "protein_g": p} for n, k, p in values
+                {
+                    "line": n,
+                    "hypothesis": "une part moyenne",
+                    "kcal": k,
+                    "protein_g": p,
+                    "packaged": n not in unpackaged,
+                }
+                for n, k, p in values
             ]
         }
     )
@@ -338,6 +345,34 @@ async def test_une_estimation_invraisemblable_ou_absente_laisse_la_ligne_a_preci
     )
     assert (gratin.mark, gratin.kcal, gratin.question) == ("a_preciser", None, VALUES_QUESTION)
     assert not meal.recap.can_validate
+
+
+async def test_seul_un_produit_emballe_garde_l_etiquette_a_photographier() -> None:
+    meal = Meal(
+        Router(
+            {
+                "repas_dit": [
+                    phrase(
+                        said("lasagnes d'essai", (1, "portion")),
+                        said("pomme", (1, "piece")),
+                        said("barre de céréales", (1, "piece")),
+                        said("gratin", (200, "g")),
+                    )
+                ],
+                "estimer": [estimates((1, 450, 20.0), (2, 78, 0.4), (3, 110, 1.6), unpackaged=(1, 2))],
+            }
+        )
+    )
+
+    await meal.say("J'ai mangé une part de lasagnes d'essai, une pomme, une barre de céréales et du gratin")
+
+    # Sans estimation, on ne sait rien de l'aliment : l'étiquette reste proposée avec « Les dire ».
+    assert [(line.mark, line.packaged) for line in meal.recap.lines] == [
+        ("estime", False),
+        ("estime", False),
+        ("estime", True),
+        ("a_preciser", True),
+    ]
 
 
 async def test_l_estimation_hors_service_laisse_les_lignes_a_preciser_et_le_recapitulatif_part() -> None:

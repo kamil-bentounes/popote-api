@@ -603,8 +603,11 @@ repas avant la validation.
   valeur sûre ; des valeurs trop écartées (plus de 25 %) ne font pas de moyenne. Sans quantité, la ligne est
   `a_preciser` et pose sa question. Chaque réponse porte sa valeur (`quantity`, ou `meal` pour la question
   du repas) : l'écran la renvoie dans la correction sans lire le libellé ; « Autre » n'en porte aucune.
-- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent sans valeur, toujours marquées
-  `estime`.
+- **`estimer`** (tâche `estimer`, `prompts/noter_repas/estimer.v2.md`) : un seul appel pour les lignes qui
+  restent sans valeur, toujours marquées `estime`. Le modèle dit aussi si l'aliment s'achète d'ordinaire avec
+  son étiquette (`packaged`) : faux pour un fruit, un plat maison, une part ou un plat servi, l'écran n'y
+  propose pas de photographier une étiquette. Une ligne sans cet avis le garde vrai (l'étiquette reste
+  proposée), une ligne recomposée garde celui de son estimation.
   Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
   la ligne `a_preciser`.
 - **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
@@ -1393,10 +1396,12 @@ sous un seul plafond.
   la garde de vraisemblance, plus de 9 kcal ou plus d'un gramme de protéines par gramme, elle est écartée et
   la ligne redemande ses calories). Mesures : `estimee` (la ligne garde la marque « estimé »),
   `kcal_et_proteines` (les deux à ± 15 % de la table, à 5 kcal et 0,5 g près pour une valeur proche de zéro)
-  et `dans_les_bornes` (aucune estimation hors de la garde). `recette_texte` (tâche `lire_recette_texte`,
-  `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte visible d'une
-  page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs (`kept`). Un
-  ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne. Mesures :
+  et `dans_les_bornes` (aucune estimation hors de la garde) ; puis, si le cas dit si l'aliment s'achète avec
+  son étiquette (`emballe`), `emballage` (la ligne estimée dit la même chose). `recette_texte` (tâche
+  `lire_recette_texte`, `prompts/cuisiner/lire.v1.md`) : les segments numérotés du texte collé, ou du texte
+  visible d'une page sans recette publiée, comme pour un lien ; puis ce que le serveur garde des pointeurs
+  (`kept`). Un ingrédient se retrouve par le début des mots de ses aliments, où que le modèle coupe sa ligne.
+  Mesures :
   `ingredients`, `sans_ingredient_invente` (chaque ligne gardée porte un aliment attendu), `quantites` (la
   quantité et l'unité que `read_line` lit dans la ligne gardée), `etapes` (leur texte bout à bout, dans
   l'ordre, quel que soit leur découpage), `parts` (écrites et justes, ou non écrites et donc « supposées »)
@@ -1425,7 +1430,10 @@ sous un seul plafond.
   plus. `estimer.v1` (100 cas, fabriqués par `evals/ia/fabrique/plats.py`) : des plats composés, de
   restaurant, faits maison, de fast-food, des boissons et des portions dites en mots (« un croissant », « un
   bol de riz »), valant la table CIQUAL 2020 pour les grammes dits ou, pour une pièce ou une part, le poids
-  d'une portion courante que la fabrique donne. `recette_texte.v1` (60 cas, fabriqués par
+  d'une portion courante que la fabrique donne. `estimer.v2` (112 cas, même fabrique) : les mêmes, dont 44
+  disent si l'aliment s'achète avec son étiquette (un plat servi ou fait maison, non ; une boisson en
+  bouteille, oui ; ce qui s'achète aussi bien emballé que non ne le dit pas), et une tranche `emballage` de 12
+  parts, pièces et paquets (6 et 6). `recette_texte.v1` (60 cas, fabriqués par
   `evals/ia/fabrique/recettes.py`) : 20 textes écrits par nous (liste, prose, message, intertitres, quantités
   en lettres, parts ou durées absentes, 4 consignes cachées), 20 recettes du Livre de cuisine de Wikilivres
   copiées comme on copie la page, et 20 autres rendues en pages locales avec menu, bandeau, publicité,

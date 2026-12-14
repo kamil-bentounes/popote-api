@@ -55,7 +55,7 @@ UNDERSTAND_TASK: Final = "repas_dit"
 ESTIMATE_TASK: Final = "estimer"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
 UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v2.md"
-ESTIMATE_PROMPT: Final = PROMPTS / "estimer.v1.md"
+ESTIMATE_PROMPT: Final = PROMPTS / "estimer.v2.md"
 _TENTH: Final = Decimal("0.1")
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
 
@@ -104,6 +104,7 @@ class Estimate(_Strict):
     hypothesis: str
     kcal: Annotated[int, Field(ge=0, le=5000)]
     protein_g: Annotated[float, Field(ge=0, le=500)]
+    packaged: bool
 
 
 class Estimates(_Strict):
@@ -235,7 +236,7 @@ def estimated(line: RecapLine, estimate: Estimate | None) -> RecapLine:
         return line.model_copy(update={"mark": "a_preciser", "source": source, "question": VALUES_QUESTION})
     kcal = line.kcal if line.kcal is not None else estimate.kcal
     protein = line.protein_g if line.protein_g is not None else round(estimate.protein_g, 1)
-    return line.model_copy(update={"kcal": kcal, "protein_g": protein})
+    return line.model_copy(update={"kcal": kcal, "protein_g": protein, "packaged": estimate.packaged})
 
 
 def _unavailable(outcome: Unavailable) -> MealState:

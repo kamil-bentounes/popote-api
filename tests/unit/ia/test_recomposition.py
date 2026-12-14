@@ -152,6 +152,23 @@ async def test_sans_modele_une_estimation_suit_la_quantite_dans_la_meme_unite() 
     assert (corrected.kcal, corrected.protein_g) == (800, 12.0)
 
 
+async def test_une_ligne_recomposee_garde_ce_que_l_estimation_a_dit_de_son_emballage() -> None:
+    homemade = estimated_line().model_copy(update={"packaged": False})
+
+    recap = await recomposed(
+        Finder(), compose_recap(LUNCH, [homemade]), LUNCH, {homemade.id: correction(grams(300))}
+    )
+
+    assert recap.lines[0].packaged is False
+
+
+def test_une_ligne_enregistree_avant_l_emballage_garde_l_etiquette_proposee() -> None:
+    saved = estimated_line().model_dump(mode="json")
+    del saved["packaged"]
+
+    assert RecapLine.model_validate(saved).packaged is True
+
+
 @pytest.mark.parametrize(
     ("before", "after"),
     [

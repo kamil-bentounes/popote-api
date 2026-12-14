@@ -77,7 +77,9 @@ class Question(_Closed):
 
 
 class RecapLine(_Closed):
-    """`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel."""
+    """`food_id` : l'aliment du foyer d'une ligne `foyer`, que la validation écrit comme tel. `packaged` : un
+    produit vendu avec son étiquette, dont la photo rendrait la ligne exacte ; faux quand l'estimation le dit
+    d'un fruit, d'un plat maison ou servi."""
 
     id: UUID
     mark: Mark
@@ -89,6 +91,8 @@ class RecapLine(_Closed):
     food_id: UUID | None
     question: Question | None
     already_noted: bool
+    # Sans avis de l'estimation, l'étiquette reste proposée ; une ligne enregistrée avant ce champ aussi.
+    packaged: bool = True
 
 
 class Total(_Closed):

@@ -416,8 +416,9 @@ async def recompose(
         planned = None if target is None else await finder.planned_dish(person, target)
         found = await finder.foods(person, [line.label for line in said])
         for before, line, food in zip(again, said, found, strict=True):
+            # Le nom ne change pas : ce que l'estimation a dit de son emballage vaut encore.
             redone[before.id] = _without_model(reconcile(line, food, planned), before).model_copy(
-                update={"id": before.id}
+                update={"id": before.id, "packaged": before.packaged}
             )
     return compose_recap(target, [redone.get(line.id, line) for line in lines])
 

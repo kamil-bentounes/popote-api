@@ -1417,6 +1417,8 @@ class _EstimateExpected(_Closed):
     grammes: Annotated[float, Field(gt=0)]
     kcal: Annotated[int, Field(ge=0, le=MAX_KCAL)]
     proteines: Annotated[float, Field(ge=0, le=MAX_PROTEIN_G)]
+    # Un aliment qu'on achète aussi bien emballé que non (un cassoulet) ne se juge pas.
+    emballe: bool | None = None
 
 
 # À ± 15 % de la table (plan, § 3.1) ; près de zéro, un écart relatif ne veut plus rien dire : un thé à 3 kcal
@@ -1462,23 +1464,24 @@ class Estimating:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         line = _unrecognized_line(_EstimateInput.model_validate(case.entree))
         expected = _EstimateExpected.model_validate(case.attendu)
+        measured = _ESTIMATE_MEASURES if expected.emballe is None else (*_ESTIMATE_MEASURES, "emballage")
         said, usage = await structured(client, call, noter_repas.Estimates)
         if said is None:
-            return Judged(dict.fromkeys(_ESTIMATE_MEASURES, False), None)
+            return Judged(dict.fromkeys(measured, False), None)
         # Comme le tour : la dernière estimation sous le numéro de la ligne fait foi.
         estimate = {estimate.line: estimate for estimate in said.estimates}.get(1)
         kept = noter_repas.estimated(line, estimate)
         estimated = kept.mark == "estime"
-        return Judged(
-            {
-                "estimee": estimated,
-                "kcal_et_proteines": estimated
-                and _near_table(kept.kcal, expected.kcal, _TABLE_KCAL_FLOOR)
-                and _near_table(kept.protein_g, expected.proteines, _TABLE_PROTEIN_FLOOR),
-                "dans_les_bornes": estimate is None or noter_repas.plausible(line, estimate),
-            },
-            usage,
-        )
+        measures = {
+            "estimee": estimated,
+            "kcal_et_proteines": estimated
+            and _near_table(kept.kcal, expected.kcal, _TABLE_KCAL_FLOOR)
+            and _near_table(kept.protein_g, expected.proteines, _TABLE_PROTEIN_FLOOR),
+            "dans_les_bornes": estimate is None or noter_repas.plausible(line, estimate),
+        }
+        if expected.emballe is not None:
+            measures["emballage"] = estimated and kept.packaged == expected.emballe
+        return Judged(measures, usage)
 
     def ideal(self, case: Case) -> tuple[Reply, ...]:
         estimates = noter_repas.Estimates(
@@ -1495,7 +1498,11 @@ def _unrecognized_line(given: _EstimateInput) -> RecapLine:
 
 def _table_estimate(expected: _EstimateExpected) -> noter_repas.Estimate:
     return noter_repas.Estimate(
-        line=1, hypothesis="la table CIQUAL", kcal=expected.kcal, protein_g=expected.proteines
+        line=1,
+        hypothesis="la table CIQUAL",
+        kcal=expected.kcal,
+        protein_g=expected.proteines,
+        packaged=expected.emballe is not False,
     )
 
 

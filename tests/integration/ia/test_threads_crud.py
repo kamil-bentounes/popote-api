@@ -172,27 +172,28 @@ async def play(
 
 
 # Un récapitulatif que la lecture d'un fil sait rendre : sans repas dit, une ligne.
+APPLE_LINE: Final = {
+    "id": str(uuid4()),
+    "mark": "compris",
+    "label": "Pomme",
+    "quantity": {"value": 150, "unit": "g"},
+    "kcal": 78,
+    "protein_g": 0.4,
+    "source": "dit",
+    "food_id": None,
+    "question": None,
+    "already_noted": False,
+}
 RECAP: Final = {
     "target": None,
-    "lines": [
-        {
-            "id": str(uuid4()),
-            "mark": "compris",
-            "label": "Pomme",
-            "quantity": {"value": 150, "unit": "g"},
-            "kcal": 78,
-            "protein_g": 0.4,
-            "source": "dit",
-            "food_id": None,
-            "question": None,
-            "already_noted": False,
-        }
-    ],
+    "lines": [APPLE_LINE],
     "total": {"kcal": 78, "protein_g": 0.4, "estimated": False},
     "missing": 0,
     "can_validate": True,
     "question": None,
 }
+# Relu par l'API : une ligne enregistrée sans `packaged` garde l'étiquette proposée.
+READ_RECAP: Final = {**RECAP, "lines": [{**APPLE_LINE, "packaged": True}]}
 
 
 def create_block(person: Personne, thread: UUID, token: UUID) -> UUID:
@@ -327,7 +328,7 @@ async def test_lire_un_fil_rend_ses_messages_son_bloc_en_attente_et_son_dernier_
         "version": 1,
         "kind": "recapitulatif",
         "can_validate": True,
-        "content": RECAP,
+        "content": READ_RECAP,
     }
     assert (pending["state"], pending["recompose_reason"]) == ("pending", None)
     assert set(pending) == {
