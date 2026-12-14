@@ -1214,6 +1214,11 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "private.cuisiner_besoins_par_recette(uuid, jsonb)": set(),
     "private.cuisiner_a_remplacer(uuid, uuid, uuid[])": set(),
     "private.cuisiner_remplacants(uuid, uuid, uuid[])": set(),
+    "private.cuisiner_remplacement(uuid, uuid, uuid[], uuid)": set(),
+    # 0623 (« Remplacer » par Popote) : la question part au modèle et le serveur retient ce qu'il revérifie.
+    "private.cuisiner_dans_la_table(uuid)": set(),
+    "public.cuisiner_question_de_remplacement(text, integer)": {"authenticated"},
+    "public.cuisiner_retient_un_remplacant(text, integer, uuid[], numeric[])": {"authenticated"},
     "private.cuisiner_ingredient_mineur(uuid, uuid)": set(),
     "private.cuisiner_prise_n_est_plus_a_reprendre()": set(),
     "private.apprend_le_rayon(uuid, text, integer)": set(),
@@ -1228,6 +1233,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     # 0604 (avancer en parlant) : l'outil `proposer_avance` récapitule sous la personne de la session.
     "public.ia_recapitule_une_avance(jsonb)": {"authenticated"},
     "private.ia_virement_de_la_place(uuid, uuid, date)": set(),
+    # 0660 : la réparation des recettes de l'ancienne appli, lancée par `postgres` (docs/exploitation.md).
+    "private.repare_les_recettes_heritees()": set(),
 }
 # Les tables que le foyer lit par sa RLS et n'écrit que par fonction : `select` à `authenticated` seul.
 TABLES_LUES_PAR_LE_FOYER = ["public.household_kitchen", "public.household_appliance"]

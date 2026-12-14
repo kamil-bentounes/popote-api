@@ -147,6 +147,7 @@ def test_les_noeuds_des_plans_voisins_gardent_leur_nom(configuration: LlmConfig)
         "cuisiner_corriger": "inventer",
         "cuisiner_filtres": "extraire_filtres",
         "cuisiner_ticket": "lire_ticket",
+        "cuisiner_remplacer": "remplacer",
     }
 
 

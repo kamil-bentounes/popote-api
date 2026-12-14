@@ -15,7 +15,7 @@ tronquée.
 
 from collections.abc import Mapping, Sequence
 from math import ceil
-from typing import Annotated, Any, Final, LiteralString, get_args
+from typing import Annotated, Any, Final, LiteralString
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Request, Response
@@ -34,13 +34,13 @@ from popote_api.domain.recipes.durations import (
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.errors import AUCUN_FOYER, CODE_AUCUN_FOYER, Probleme, reponses_erreur
 from popote_api.schemas.recipe_drafts import (
-    Appliance,
     CorrectionOpening,
     DraftContent,
     DraftVersion,
     StoredIngredient,
     StoredStep,
 )
+from popote_api.schemas.recipes import named_appliance
 from popote_api.security.idempotence import RouteIdempotente
 from popote_api.security.session import PersonneDuFoyer
 
@@ -62,7 +62,6 @@ select id, text, load_type, duration_min, duration_source, time_origin, scale_ru
 """
 OPEN: Final[LiteralString] = "select public.cuisiner_ouvre_une_correction(%s, %s, %s, %s::jsonb) as result"
 
-APPLIANCES: Final = frozenset(get_args(Appliance))
 BEYOND_A_DRAFT: Final = Probleme(
     422,
     "recette_hors_bornes",
@@ -123,7 +122,7 @@ def _step(step: Mapping[str, Any]) -> StoredStep:
         minutes=minutes,
         time_origin=origin,
         scale_rule=None if step["scale_rule"] is None else ScaleRule(step["scale_rule"]),
-        appliance_type=step["appliance_type"] if step["appliance_type"] in APPLIANCES else None,
+        appliance_type=named_appliance(step["appliance_type"]),
         temperature_c=step["temperature_c"],
         verified=not step["needs_check"],
     )

@@ -191,6 +191,13 @@ describe('le temps actif compte au moins les gestes (R6)', () => {
     expect(await actif(r.id), 'les recettes non recalculées ont bougé').toBe(10)
   })
 
+  it('des étapes passives sans gestes mesurés laissent le temps actif inconnu, pas nul', async () => {
+    const r = await recette()
+    await etapes(r.id, [{ duration_min: 120, load_type: 'passif', appliance_type: 'four' }])
+    const { data } = await admin().from('recipe').select('active_time_min').eq('id', r.id).single()
+    expect(data!.active_time_min).toBeNull()
+  })
+
   it('dit la même chose que tempsActif(), côté client', async () => {
     const r = await recette()
     const lignes = [
