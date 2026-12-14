@@ -81,3 +81,17 @@ relevé d'une personne n'y entre, même sous licence.
 | eti-058.jpg, tableau de la fiche 3263856411612 | sebleouf | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/326/385/641/1612/nutrition_fr.47.full.jpg |
 | eti-059.jpg, tableau de la fiche 3266191036090 | moon-rabbit | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/326/619/103/6090/nutrition_fr.37.full.jpg |
 | eti-060.jpg, tableau de la fiche 3270160405817 | raphael | CC BY-SA 3.0 | https://images.openfoodfacts.org/images/products/327/016/040/5817/nutrition_fr.70.full.jpg |
+
+## dictee
+
+Les voix sont des voix de synthèse, aucune n'est celle d'une personne de la maison. Les modèles Piper sont
+affinés depuis hifi_tts_92 (Hi-Fi TTS, CC BY 4.0) ; Piper lui-même (GPL-3.0) tourne comme outil externe et
+n'entre pas dans les dépendances du projet.
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Les 60 phrases dictées et leur vocabulaire | Popote | rendu par nous | evals/ia/fabrique/phrases_dictees.py |
+| Bruits de hotte, d'eau et de couverts, et leur mélange | Popote | rendu par nous | evals/ia/fabrique/bruit.py |
+| Voix Piper fr_FR-siwis-medium (corpus SIWIS) | Université d'Édimbourg, Idiap, Université de Genève | CC BY 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/siwis/medium/MODEL_CARD |
+| Voix Piper fr_FR-upmc-medium, locuteur Pierre (corpus UPMC) | UPMC-ISIR, MaryTTS | CC BY-SA 4.0 | https://huggingface.co/rhasspy/piper-voices/blob/main/fr/fr_FR/upmc/medium/MODEL_CARD |
+| Voix Gemini Kore et Charon, dites par l'API à notre demande | Popote | rendu par nous | https://ai.google.dev/gemini-api/docs/speech-generation |
