@@ -301,7 +301,8 @@ async def test_un_code_ne_sert_qu_une_fois(
     await banque.echange(code)
     with pytest.raises(CodeRefuse) as erreur:
         await banque.echange(code)
-    assert erreur.value.code == "ALREADY_AUTHORIZED"
+    # Le statut relevé au bac à sable le 14/12 (docs/preuves-banque.md, N2).
+    assert (erreur.value.status, erreur.value.code) == (422, "ALREADY_AUTHORIZED")
 
 
 async def test_un_code_perime_apres_dix_minutes(
