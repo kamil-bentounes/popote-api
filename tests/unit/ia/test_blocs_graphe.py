@@ -29,6 +29,7 @@ from popote_api.ia.graphes.etat import (
 )
 from popote_api.ia.graphes.parent import VALIDATE, build_thread_graph
 from popote_api.ia.outils.ecrans import Viewer, load_catalogue
+from popote_api.ia.rapprochement import recap_answer
 from popote_api.ia.routeur import Outcome, Request, Unavailable, UnavailableReason
 
 PERSON = UUID("00000000-0000-4000-8000-0000000000a1")
@@ -53,11 +54,17 @@ async def no_context(person: UUID) -> HouseholdContext:
 
 @dataclass
 class MealBranch:
-    """Une branche qui propose un bloc neuf à chaque tour, comme `meal_branch`."""
+    """Une branche qui propose un bloc neuf à chaque tour, comme `meal_branch` ; un bouton tapé pendant que
+    le récapitulatif attend y renvoie."""
 
     blocks: list[BlockRef] = field(default_factory=list)
+    awaited: list[BlockRef | None] = field(default_factory=list)
 
     async def __call__(self, state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
+        awaited = state.get("awaited_recap")
+        self.awaited.append(awaited)
+        if awaited is not None and recap_answer(state["demand"]):
+            return {"answer": answer("Touche le bouton."), "pending_block": awaited}
         block = BlockRef(id=str(uuid4()), version=1)
         self.blocks.append(block)
         return {"answer": answer("Voici ton déjeuner."), "pending_block": block}
@@ -339,6 +346,31 @@ async def test_un_message_pendant_l_attente_joue_un_tour_neuf_et_laisse_l_arret(
     assert (state["route"], state["pending_block"], state["issue"]) == ("repondre", None, "repondu")
     assert await thread.waiting_on() == []
     assert thread.effects.reads == []
+
+
+async def test_un_bouton_tape_pendant_l_attente_va_au_recapitulatif_qui_attend_encore_sa_validation() -> None:
+    thread = Thread()
+    await thread.say(DEMAND)
+    (block,) = thread.meal.blocks
+
+    state = await thread.say("Une poignée")
+
+    assert thread.meal.awaited == [None, block]
+    assert (state["route"], state["pending_block"]) == ("noter_repas", block)
+    answers = [message for message in state["messages"] if message["role"] == "assistant"]
+    assert [message["block_ref"] for message in answers] == [block, None]
+    assert await thread.waiting_on() == [block]
+    thread.effects.written[block["id"]] = effect(TODAY)
+    concluded = await thread.resume("valider", block["id"])
+    assert concluded["issue"] == "repondu"
+
+
+async def test_un_bouton_tape_sans_recapitulatif_qui_attend_suit_l_aiguillage_ordinaire() -> None:
+    thread = Thread()
+
+    state = await thread.say("Une poignée")
+
+    assert (state["route"], thread.meal.awaited) == ("repondre", [])
 
 
 async def test_un_nouveau_recapitulatif_remplace_l_arret_sur_l_ancien() -> None:

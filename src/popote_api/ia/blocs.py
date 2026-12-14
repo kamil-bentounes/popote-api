@@ -27,7 +27,8 @@ from popote_api.infra.db import Base
 
 Unit = Literal["g", "piece", "portion"]
 # `compris` : des valeurs de la personne, d'un aliment ou du plat prévu ; `estime` : une valeur au moins
-# vient d'un modèle ; `a_preciser` : il manque la quantité, la ligne pose sa question.
+# vient d'un modèle ou d'une moyenne d'aliments proches ; `a_preciser` : il manque la quantité, la ligne
+# pose sa question.
 Mark = Literal["compris", "estime", "a_preciser"]
 Source = Literal["dit", "foyer", "plat_prevu", "ciqual", "modele"]
 

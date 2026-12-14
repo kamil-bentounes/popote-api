@@ -193,6 +193,20 @@ async def test_une_ligne_a_preciser_qui_recoit_sa_quantite_se_calcule() -> None:
     assert (corrected.question, recap.can_validate) == (None, True)
 
 
+async def test_des_chips_sans_marque_recoivent_une_poignee_et_une_estimation_du_referentiel() -> None:
+    """« Une poignée » sur des chips, sans modèle : la moyenne des chips du référentiel, dite estimée."""
+    chips = line("chips", None, mark="a_preciser", question=QUANTITY_QUESTION)
+    finder = Finder(
+        {"chips": Found(reference=ReferenceFood(Decimal("529.5"), Decimal("5.24"), averaged=True))}
+    )
+
+    recap = await recomposed(finder, compose_recap(LUNCH, [chips]), LUNCH, {chips.id: correction(grams(30))})
+
+    (handful,) = recap.lines
+    assert (handful.mark, handful.source, handful.kcal, handful.protein_g) == ("estime", "ciqual", 159, 1.6)
+    assert (recap.total.estimated, recap.can_validate) == (True, True)
+
+
 async def test_le_repas_repondu_rapproche_chaque_ligne_du_plat_prevu() -> None:
     lasagna = line("les lasagnes", None, mark="a_preciser", question=QUANTITY_QUESTION)
     yogurt = yogurt_line()

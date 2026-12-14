@@ -508,7 +508,7 @@ class MealSaying:
         # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
         pseudonyms = Pseudonyms(given.prenoms)
         pseudonyms.mask(given.demande)
-        kept = noter_repas.understood(phrase, pseudonyms)
+        kept = noter_repas.understood(phrase, pseudonyms, given.demande)
         lines = [] if isinstance(kept, str) else kept.lines
         return Judged(_meal_measures(expected, phrase, lines, given.jour), usage)
 

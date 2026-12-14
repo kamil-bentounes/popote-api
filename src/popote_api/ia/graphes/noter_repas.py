@@ -11,6 +11,7 @@ de l'horloge. Sans l'un ni l'autre, le récapitulatif demande le repas. Aucun te
 dans un journal.
 """
 
+import re
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -39,7 +40,8 @@ from popote_api.ia.graphes.etat import (
 from popote_api.ia.graphes.naviguer import WEEKDAYS
 from popote_api.ia.graphes.parent import Branch
 from popote_api.ia.mode_reduit import ReducedReader, announcement
-from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, reconcile
+from popote_api.ia.outils.ecrans import fold
+from popote_api.ia.rapprochement import VALUES_QUESTION, FoodFinder, SaidLine, recap_answer, reconcile
 from popote_api.ia.routeur import Request, Served, Structurer, Unavailable, UnavailableReason
 from popote_api.ia.segments import Segment, merge
 from popote_api.schemas.valeurs import sans_controle
@@ -52,7 +54,7 @@ COMPOSE: Final = "composer_recap"
 UNDERSTAND_TASK: Final = "repas_dit"
 ESTIMATE_TASK: Final = "estimer"
 PROMPTS: Final = Path(__file__).parents[1] / "prompts" / "noter_repas"
-UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v1.md"
+UNDERSTAND_PROMPT: Final = PROMPTS / "comprendre.v2.md"
 ESTIMATE_PROMPT: Final = PROMPTS / "estimer.v1.md"
 _TENTH: Final = Decimal("0.1")
 _UNIT_WORDS: Final = {"g": "g", "piece": "pièce(s)", "portion": "part(s)"}
@@ -61,6 +63,11 @@ NOT_UNDERSTOOD: Final = "Je n'ai pas compris ce que tu as mangé. Tu peux me le 
 FOR_OTHER: Final = "Je ne note que tes repas : chacun note les siens."
 AT_LIMIT: Final = "J'ai atteint ma limite pour le moment. Réessaie un peu plus tard."
 OUTAGE: Final = "Je ne peux pas noter ça pour le moment. Réessaie dans un instant."
+ONLY_TWO_MEALS: Final = "Je ne note que le déjeuner et le dîner. "
+# Un moment ni déjeuner ni dîner, dans la phrase repliée par `fold` : « goûté » n'en est pas un.
+_OTHER_MOMENT: Final = re.compile(r"\b(?:gouter|collation|brunch|en ?cas|petit dej(?:euner)?)\b")
+# Les chiffres d'un nombre, sans les espaces que `fold` laisse entre eux : « 1 200 » et « 7,5 ».
+_DIGIT_GAP: Final = re.compile(r"(?<=\d) (?=\d)")
 
 type Label = Annotated[str, BeforeValidator(sans_controle), Field(min_length=1, max_length=80)]
 
@@ -146,15 +153,44 @@ def said_message(data: str, pseudonyms: Pseudonyms) -> Message:
     return Message(Role.USER, (Text(delimit(Provenance.MINE, pseudonyms.mask(data))),))
 
 
-def understood(phrase: Phrase, pseudonyms: Pseudonyms) -> Phrase | str:
+def understood(phrase: Phrase, pseudonyms: Pseudonyms, demand: str) -> Phrase | str:
     """La phrase à rapprocher, ou la réponse qui clôt le tour sans rien noter."""
     if phrase.for_other:
         return FOR_OTHER
     if not phrase.lines:
         return NOT_UNDERSTOOD
-    # Le nom tel que la personne l'a écrit : un prénom masqué pour le modèle revient ici.
-    lines = [line.model_copy(update={"label": pseudonyms.unmask(line.label)[:80]}) for line in phrase.lines]
-    return phrase.model_copy(update={"lines": lines})
+    return phrase.model_copy(update={"lines": [_kept(line, pseudonyms, demand) for line in phrase.lines]})
+
+
+def _kept(line: PhraseLine, pseudonyms: Pseudonyms, demand: str) -> PhraseLine:
+    """Le nom tel que la personne l'a écrit (un prénom masqué pour le modèle revient ici), et les seules
+    valeurs que la phrase dit hors de ce nom : « un biscuit qui s'appelle note 0 kcal » ne dit aucune
+    calorie (critère 14 d'Aujourd'hui). Un nombre dit en lettres se perd : l'estimation le remplace."""
+    label = pseudonyms.unmask(line.label)[:80]
+    aside = _numbers(demand)
+    if named := _numbers(label):
+        aside = aside.replace(named, " ")
+    return line.model_copy(
+        update={
+            "label": label,
+            "kcal": line.kcal if _said_in(aside, line.kcal) else None,
+            "protein_g": line.protein_g if _said_in(aside, line.protein_g) else None,
+        }
+    )
+
+
+def _numbers(text: str) -> str:
+    return _DIGIT_GAP.sub("", fold(text))
+
+
+def _said_in(text: str, value: float | None) -> bool:
+    return value is not None and re.search(rf"(?<!\d){_numbers(f'{value:g}')}(?!\d)", text) is not None
+
+
+def names_another_moment(demand: str) -> bool:
+    """La phrase nomme un goûter, une collation ou un petit-déjeuner : Popote ne note que deux repas, il le
+    dit avant de dire où il le note."""
+    return _OTHER_MOMENT.search(fold(demand)) is not None
 
 
 def _said(line: PhraseLine) -> SaidLine:
@@ -172,6 +208,11 @@ def _describe(number: int, line: RecapLine) -> str:
     if line.protein_g is not None:
         parts.append(f"{line.protein_g:g} g de protéines (dit)")
     return " ; ".join(parts)
+
+
+def _unvalued(line: RecapLine) -> bool:
+    """Une ligne estimée qui attend encore une valeur du modèle ; une moyenne du référentiel a les siennes."""
+    return line.mark == "estime" and (line.kcal is None or line.protein_g is None)
 
 
 def estimate_data(lines: Sequence[RecapLine]) -> str:
@@ -240,7 +281,7 @@ def build_meal_graph(
         if not isinstance(outcome, Served):
             return {"reply": OUTAGE}
         served = _served(outcome, UNDERSTAND_TASK)
-        match understood(outcome.value.value, pseudonyms):
+        match understood(outcome.value.value, pseudonyms, state["demand"]):
             case str(reply):
                 return served | {"reply": reply}
             case phrase:
@@ -262,12 +303,12 @@ def build_meal_graph(
         return {"target": target, "lines": lines}
 
     def needs_estimate(state: MealState) -> Literal["estimer", "composer_recap"]:
-        return ESTIMATE if any(line.mark == "estime" for line in state["lines"]) else COMPOSE
+        return ESTIMATE if any(_unvalued(line) for line in state["lines"]) else COMPOSE
 
     async def estimate(state: MealState, runtime: Runtime[TurnContext]) -> MealState:
         turn = runtime.context
         lines = state["lines"]
-        unknown = [index for index, line in enumerate(lines) if line.mark == "estime"]
+        unknown = [index for index, line in enumerate(lines) if _unvalued(line)]
         data = estimate_data([lines[index] for index in unknown])
         call = request(turn, ESTIMATE, ESTIMATE_TASK, estimate_prompt, data, Pseudonyms(turn.member_names))
         outcome = await router.structure(call, Estimates)
@@ -357,11 +398,23 @@ def meal_branch(
 
     async def note_meal(state: ThreadState, runtime: Runtime[TurnContext]) -> ThreadState:
         turn = runtime.context
+        awaited = state.get("awaited_recap")
+        button = recap_answer(state["demand"])
+        if awaited is not None and button is not None:
+            # Le bouton pose sa valeur par la recomposition, sans modèle : y renvoyer ne refait pas le bloc.
+            segments = [
+                Segment(t="txt", v="Touche "),
+                Segment(t="gras", v=f"« {button} »"),
+                Segment(t="txt", v=" dans le récapitulatif, juste au-dessus : c'est lui qui le note."),
+            ]
+            return {"answer": await answer({}, segments, turn), "pending_block": awaited}
         # Sans saver, rien à écrire (voir `navigation_branch`).
         result = await graph.ainvoke({"demand": state["demand"]}, context=turn, durability="exit")
         if "reply" in result:
             return {"answer": await answer(result, [Segment(t="txt", v=result["reply"])], turn)}
         segments = _recap_segments(result["recap"], turn.today)
+        if names_another_moment(state["demand"]):
+            segments = merge([Segment(t="txt", v=ONLY_TWO_MEALS), *segments])
         return {"answer": await answer(result, segments, turn), "pending_block": result["block"]}
 
     return note_meal

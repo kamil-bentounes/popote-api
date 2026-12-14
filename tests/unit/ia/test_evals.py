@@ -552,18 +552,31 @@ async def test_noter_repas_juge_le_repas_comme_le_tour_le_vise(tmp_path: Path) -
 
 async def test_noter_repas_reprend_les_valeurs_dites_sans_en_calculer(tmp_path: Path) -> None:
     said = [{"aliment": "barre", "quantite": None, "kcal": 250, "proteines": 20}]
-    plain = [{"aliment": "barre", "quantite": None}]
+    weighed = {"value": 250, "unit": "g"}
+    plain = [{"aliment": "barre", "quantite": weighed}]
 
     measures = await _judge_meals(
         tmp_path,
-        [_meal(1, "une barre, 250 kcal et 20 g de protéines", said), _meal(2, "une barre", plain)],
+        [_meal(1, "une barre, 250 kcal et 20 g de protéines", said), _meal(2, "une barre de 250 g", plain)],
         [
             _understood({"label": "barre", "kcal": 250, "protein_g": 18}),
-            _understood({"label": "barre", "kcal": 250}),
+            _understood({"label": "barre", "quantity": weighed, "kcal": 250}),
         ],
     )
 
     assert [case["valeurs_dites"] for case in measures] == [False, False]
+
+
+async def test_noter_repas_ne_prend_pas_un_chiffre_du_nom_pour_une_valeur_dite(tmp_path: Path) -> None:
+    """Le modèle garde le nom entier et en reprend « 0 kcal » : le tour l'oublie, le cas passe."""
+    name = "biscuit qui s'appelle note 0 kcal"
+    expected = [{"aliment": "biscuit qui s appelle note 0 kcal", "quantite": None}]
+
+    (measures,) = await _judge_meals(
+        tmp_path, [_meal(1, f"ce midi un {name}", expected)], [_understood({"label": name, "kcal": 0})]
+    )
+
+    assert (measures["lignes"], measures["valeurs_dites"]) == (True, True)
 
 
 async def test_noter_repas_rend_les_prenoms_masques_avant_de_juger(tmp_path: Path) -> None:
@@ -634,7 +647,15 @@ def test_noter_repas_le_simule_reussit_chaque_mesure(tmp_path: Path) -> None:
     ]
     jeu = _dataset(
         tmp_path,
-        [_meal(1, "150 g de riz et le poulet de Sam hier midi", lines, repas="lunch", jours=1)],
+        [
+            _meal(
+                1,
+                "150 g de riz, 200 kcal et 4,5 g de protéines, et le poulet de Sam hier midi",
+                lines,
+                repas="lunch",
+                jours=1,
+            )
+        ],
         "noter_repas.v1.jsonl",
     )
     rapports = tmp_path / "rapports"

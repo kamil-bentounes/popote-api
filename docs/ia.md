@@ -569,6 +569,9 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
   `ia_valide_le_bloc` a écrit) relit `ia_bloc.resultat` (`enregistrer_effet`) et le dit par un gabarit
   (`conclure_effet`, sans modèle) ; une reprise qui parle d'un autre bloc, ou un bloc validé sans résultat,
   est une panne. Un nouveau message pendant l'attente joue un tour neuf ; le bloc reste à valider en base.
+  Le récapitulatif qui attendait reste dans `awaited_recap` le temps de ce tour : le libellé d'un de ses
+  boutons tapé (« Une poignée ») va à `noter_repas` sans modèle, qui renvoie au bouton et repose le même bloc
+  en attente ; le message de ce tour ne le reporte pas.
 - **Les sous-graphes** (`naviguer`, `repondre`, `noter_repas`) sont compilés avec `checkpointer=False` : ils
   n'écrivent aucun point. LangGraph 1.2 leur passerait le `durability="sync"` du parent et attendrait un point
   qui n'existe pas : la branche les appelle avec `durability="exit"`, et l'avertissement qui en découle est
@@ -581,19 +584,27 @@ Le fil, ses tours, ses blocs et les points de contrôle du graphe vivent dans la
 `ia/graphes/noter_repas.py` (I13a, I13c) fait d'une phrase un récapitulatif à valider ; rien ne s'écrit au
 repas avant la validation.
 
-- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v1.md`) : le repas que la phrase
+- **`comprendre`** (tâche `repas_dit`, `prompts/noter_repas/comprendre.v2.md`) : le repas que la phrase
   nomme (`days_ago` de 0 à 6), si elle parle de quelqu'un d'autre, et chaque aliment avec ce que la personne
   en dit ; le modèle ne calcule rien. La phrase part masquée et délimitée ; les prénoms reviennent dans les
-  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc.
+  noms des aliments. Une phrase pour un autre, ou sans aliment, répond sans bloc. Une valeur que le modèle
+  rend n'est gardée que si la phrase la dit hors du nom de l'aliment : un chiffre du nom (« biscuit 100 kcal
+  garanti ») n'est pas une valeur dite. Un goûter, une collation ou un petit-déjeuner se notent au repas de
+  l'écran, ou à celui que la personne choisit, et la réponse dit d'abord que seuls le déjeuner et le dîner se
+  notent.
 - **Le repas** : celui que la phrase nomme, sinon celui de l'écran d'accueil (`target` de la requête), jamais
   celui de l'horloge ; sans l'un ni l'autre, le récapitulatif demande le repas et ne se valide pas. Le plat
   prévu de l'écran n'est gardé que si la personne le voit (RLS).
 - **`rapprocher`** (`ia/rapprochement.py`, sans modèle) : les valeurs dites font foi ; puis le plat prévu
   (« le plat », ou le début de son nom), un aliment du foyer au même nom comparable (écrit au gramme, avec
-  son identifiant), le référentiel CIQUAL (`pg_trgm`, au gramme seulement). Sans quantité, la ligne est
+  son identifiant), un aliment courant (`unit_weight` : son poids à la pièce, « une banane » vaut 120 g, et
+  ses valeurs CIQUAL), le référentiel CIQUAL (`pg_trgm`). Quand plusieurs aliments CIQUAL sont aussi proches
+  du nom (« chips » sans marque), la ligne prend leur moyenne, `estime` : un paquet inconnu n'est pas une
+  valeur sûre ; des valeurs trop écartées (plus de 25 %) ne font pas de moyenne. Sans quantité, la ligne est
   `a_preciser` et pose sa question. Chaque réponse porte sa valeur (`quantity`, ou `meal` pour la question
   du repas) : l'écran la renvoie dans la correction sans lire le libellé ; « Autre » n'en porte aucune.
-- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent, toujours marquées `estime`.
+- **`estimer`** (tâche `estimer`) : un seul appel pour les lignes qui restent sans valeur, toujours marquées
+  `estime`.
   Une estimation absente ou invraisemblable (plus de 9 kcal ou d'un gramme de protéines par gramme) laisse
   la ligne `a_preciser`.
 - **`composer_recap`** (`ia/blocs.py`) : le total, ce qui manque et `can_validate` sont décidés par le
