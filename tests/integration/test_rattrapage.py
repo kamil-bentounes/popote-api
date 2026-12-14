@@ -114,6 +114,7 @@ async def foyer(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique)
     sam = fabrique.personne(foyer).id
     lea = fabrique.personne(foyer).id
     eve = fabrique.personne(autre).id
+    fabrique.recule_l_arrivee(sam, lea, eve)
     async with client_de(app) as client:
         yield Foyer(client, fabrique, foyer, sam, lea, eve)
 
@@ -199,6 +200,17 @@ async def test_les_cartes_de_lea_se_lisent_dans_son_foyer_pas_ailleurs(foyer: Fo
     assert carte(de_lea, foyer.il_y_a(1))["kind"] == "planned_portion"
     assert (inconnue.status_code, inconnue.json()["code"]) == (404, "introuvable")
     assert du_probleme(d_ailleurs) == du_probleme(inconnue)
+
+
+async def test_un_nouveau_venu_n_a_aucune_carte_d_avant_son_arrivee(foyer: Foyer) -> None:
+    nouveau = foyer.fabrique.personne(foyer.foyer).id
+    foyer.case(nouveau, foyer.il_y_a(1), foyer.part("Gratin dauphinois", dans=2))
+
+    de_lui = await foyer.cartes(nouveau)
+    lu_par_sam = await foyer.cartes(foyer.sam, pour=nouveau)
+
+    assert (de_lui.status_code, de_lui.json()["meals"]) == (200, [])
+    assert lu_par_sam.json()["meals"] == []
 
 
 async def test_oui_mange_note_la_part_d_origine_meme_a_jeter_et_le_rejeu_ne_fait_rien_de_plus(

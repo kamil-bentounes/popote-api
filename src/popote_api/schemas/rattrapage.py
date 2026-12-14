@@ -45,7 +45,8 @@ class CatchUpCard(Sortie):
 class CatchUp(Sortie):
     meals: list[CatchUpCard] = Field(
         description="Les repas passés et pas notés des 7 derniers jours, du plus ancien au plus récent ; "
-        "sans les jours marqués « je ne note pas » ni les cartes passées par « je ne sais plus »."
+        "sans ceux finis avant l'arrivée de la personne au foyer, les jours marqués « je ne note pas » ni "
+        "les cartes passées par « je ne sais plus »."
     )
 
 

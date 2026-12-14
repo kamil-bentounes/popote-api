@@ -3023,7 +3023,7 @@
       "CatchUp": {
         "properties": {
           "meals": {
-            "description": "Les repas passés et pas notés des 7 derniers jours, du plus ancien au plus récent ; sans les jours marqués « je ne note pas » ni les cartes passées par « je ne sais plus ».",
+            "description": "Les repas passés et pas notés des 7 derniers jours, du plus ancien au plus récent ; sans ceux finis avant l'arrivée de la personne au foyer, les jours marqués « je ne note pas » ni les cartes passées par « je ne sais plus ».",
             "items": {
               "$ref": "#/components/schemas/CatchUpCard"
             },
@@ -15723,7 +15723,7 @@
         "description": "Le repas d'un membre, lu sur sa case ; une case qui n'existe pas encore est rendue en version 0.",
         "properties": {
           "needs_noting": {
-            "description": "Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté.",
+            "description": "Un repas passé ces 7 jours, prévu, vide ou « pas là », pas noté, fini après l'arrivée de la personne au foyer.",
             "title": "Needs Noting",
             "type": "boolean"
           },
@@ -35022,7 +35022,7 @@
       "WeekFresh": {
         "properties": {
           "count": {
-            "description": "Les parts bonnes créées depuis la dernière réponse au placement.",
+            "description": "Les parts bonnes, sur aucun repas, créées depuis la dernière réponse au placement.",
             "minimum": 0.0,
             "title": "Count",
             "type": "integer"
