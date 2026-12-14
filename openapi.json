@@ -596,8 +596,31 @@
                 "type": "null"
               }
             ],
-            "description": "`unknown` : personne du foyer n'a dit ses allergies, la recette n'en tient aucune.",
+            "description": "`unknown` : personne du foyer n'a dit ses allergies, la recette inventée n'en tient aucune. Toujours nul pour une recette lue ou écrite, qui n'est pas jugée.",
             "title": "Allergy Notice"
+          },
+          "changes": {
+            "description": "Ce que l'ajustement a changé, dans l'ordre de la recette : le titre, puis les ingrédients, puis les étapes. Ce qui n'y est pas est resté tel quel, avec ses réponses.",
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "ingredient": "#/components/schemas/LineChange-Output",
+                  "step": "#/components/schemas/LineChange-Output",
+                  "title": "#/components/schemas/TitleChange"
+                },
+                "propertyName": "part"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TitleChange"
+                },
+                {
+                  "$ref": "#/components/schemas/LineChange-Output"
+                }
+              ]
+            },
+            "title": "Changes",
+            "type": "array"
           },
           "draft_id": {
             "description": "La recette inventée, dans son brouillon : `GET /recipe-drafts/{id}`.",
@@ -623,7 +646,8 @@
           "draft_id",
           "to_buy",
           "allergy_notice",
-          "version"
+          "version",
+          "changes"
         ],
         "title": "AdjustmentResult",
         "type": "object"
@@ -4513,7 +4537,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -4529,6 +4555,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -4567,7 +4599,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -4583,6 +4617,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -13447,37 +13487,6 @@
         "title": "KeptRecipe",
         "type": "object"
       },
-      "Kitchen": {
-        "properties": {
-          "highlight": {
-            "description": "Vrai pour `suggest` seulement : la seule tuile mise en avant.",
-            "title": "Highlight",
-            "type": "boolean"
-          },
-          "state": {
-            "enum": [
-              "new_session",
-              "suggest",
-              "in_progress"
-            ],
-            "title": "State",
-            "type": "string"
-          },
-          "suggested_day": {
-            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
-            "format": "date",
-            "title": "Suggested Day",
-            "type": "string"
-          }
-        },
-        "required": [
-          "state",
-          "highlight",
-          "suggested_day"
-        ],
-        "title": "Kitchen",
-        "type": "object"
-      },
       "KitchenCard": {
         "description": "La carte « Cuisine ».",
         "properties": {
@@ -13516,6 +13525,166 @@
           "supplement"
         ],
         "title": "KitchenCard",
+        "type": "object"
+      },
+      "KitchenCooking": {
+        "properties": {
+          "done": {
+            "description": "Les étapes faites ou passées.",
+            "minimum": 0.0,
+            "title": "Done",
+            "type": "integer"
+          },
+          "state": {
+            "const": "cooking",
+            "title": "State",
+            "type": "string"
+          },
+          "total": {
+            "description": "Les étapes non retirées.",
+            "minimum": 0.0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "done",
+          "total"
+        ],
+        "title": "KitchenCooking",
+        "type": "object"
+      },
+      "KitchenMenu": {
+        "properties": {
+          "servings": {
+            "description": "Les parts retenues.",
+            "minimum": 0.0,
+            "title": "Servings",
+            "type": "integer"
+          },
+          "state": {
+            "const": "menu",
+            "title": "State",
+            "type": "string"
+          },
+          "target": {
+            "description": "Les parts voulues.",
+            "minimum": 1.0,
+            "title": "Target",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "servings",
+          "target"
+        ],
+        "title": "KitchenMenu",
+        "type": "object"
+      },
+      "KitchenNewSession": {
+        "properties": {
+          "highlight": {
+            "description": "Vrai quand rien n'est prévu pour la personne, à ce repas ni dans la semaine : la seule tuile mise en avant.",
+            "title": "Highlight",
+            "type": "boolean"
+          },
+          "state": {
+            "const": "new_session",
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_day": {
+            "description": "Le prochain jour, aujourd'hui compris, du jour de cuisine habituel.",
+            "format": "date",
+            "title": "Suggested Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "highlight",
+          "suggested_day"
+        ],
+        "title": "KitchenNewSession",
+        "type": "object"
+      },
+      "KitchenPaused": {
+        "properties": {
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le début de la pause ; nul s'il n'a pas été noté.",
+            "title": "Since"
+          },
+          "state": {
+            "const": "paused",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "since"
+        ],
+        "title": "KitchenPaused",
+        "type": "object"
+      },
+      "KitchenReady": {
+        "properties": {
+          "state": {
+            "const": "ready",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "KitchenReady",
+        "type": "object"
+      },
+      "KitchenRinging": {
+        "properties": {
+          "state": {
+            "const": "ringing",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "KitchenRinging",
+        "type": "object"
+      },
+      "KitchenShopping": {
+        "properties": {
+          "state": {
+            "const": "shopping",
+            "title": "State",
+            "type": "string"
+          },
+          "to_buy": {
+            "description": "Les articles à prendre.",
+            "minimum": 0.0,
+            "title": "To Buy",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "to_buy"
+        ],
+        "title": "KitchenShopping",
         "type": "object"
       },
       "KitchenTimer": {
@@ -13592,6 +13761,41 @@
           "state"
         ],
         "title": "KitchenTimer",
+        "type": "object"
+      },
+      "KitchenToStore": {
+        "properties": {
+          "portions": {
+            "description": "Les barquettes à ranger.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "since_minutes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Les minutes passées depuis la fin de la cuisine ; nul si elle n'a pas été notée.",
+            "title": "Since Minutes"
+          },
+          "state": {
+            "const": "to_store",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "portions",
+          "since_minutes"
+        ],
+        "title": "KitchenToStore",
         "type": "object"
       },
       "LabelReading": {
@@ -14052,7 +14256,7 @@
         "title": "LikedReason",
         "type": "object"
       },
-      "LineChange": {
+      "LineChange-Input": {
         "additionalProperties": false,
         "properties": {
           "quantity": {
@@ -14062,6 +14266,66 @@
         },
         "required": [
           "quantity"
+        ],
+        "title": "LineChange",
+        "type": "object"
+      },
+      "LineChange-Output": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le texte d'après ; nul pour `removed`.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le texte d'avant ; nul pour `added`.",
+            "title": "Before"
+          },
+          "change": {
+            "enum": [
+              "added",
+              "removed",
+              "changed"
+            ],
+            "title": "Change",
+            "type": "string"
+          },
+          "id": {
+            "description": "La ligne dans le brouillon ajusté (`added`, `changed`), ou celle qui en est retirée (`removed`).",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "part": {
+            "enum": [
+              "ingredient",
+              "step"
+            ],
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "change",
+          "id",
+          "before",
+          "after"
         ],
         "title": "LineChange",
         "type": "object"
@@ -15091,7 +15355,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -15107,6 +15373,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -15156,7 +15428,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -15172,6 +15446,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -19768,6 +20048,34 @@
           "since"
         ],
         "title": "PausedBubble",
+        "type": "object"
+      },
+      "PausedChore": {
+        "description": "Une session de Cuisiner en pause depuis plus de 24 heures ; passe après les choses du frigo.",
+        "properties": {
+          "kind": {
+            "const": "paused",
+            "title": "Kind",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "description": "Le début de la pause.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "since"
+        ],
+        "title": "PausedChore",
         "type": "object"
       },
       "PendingGoals": {
@@ -32986,6 +33294,46 @@
         "title": "TimerOut",
         "type": "object"
       },
+      "TitleChange": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre d'après.",
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Le titre d'avant ; nul si la recette n'en avait pas.",
+            "title": "Before"
+          },
+          "part": {
+            "const": "title",
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "before",
+          "after"
+        ],
+        "title": "TitleChange",
+        "type": "object"
+      },
       "ToDiscardSince": {
         "properties": {
           "code": {
@@ -33056,6 +33404,41 @@
         "title": "ToStoreBubble",
         "type": "object"
       },
+      "ToStoreChore": {
+        "description": "Une session de Cuisiner à ranger depuis plus d'une heure ; passe après les choses du frigo.",
+        "properties": {
+          "kind": {
+            "const": "to_store",
+            "title": "Kind",
+            "type": "string"
+          },
+          "portions": {
+            "description": "Les barquettes à ranger.",
+            "minimum": 0.0,
+            "title": "Portions",
+            "type": "integer"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "since": {
+            "description": "La fin de la cuisine.",
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "session_id",
+          "portions",
+          "since"
+        ],
+        "title": "ToStoreChore",
+        "type": "object"
+      },
       "Today": {
         "properties": {
           "chore": {
@@ -33066,7 +33449,9 @@
                     "ask_eaten": "#/components/schemas/AskEaten",
                     "ask_fate": "#/components/schemas/AskFate",
                     "discard": "#/components/schemas/DiscardChore",
-                    "take_out": "#/components/schemas/TakeOutChore"
+                    "paused": "#/components/schemas/PausedChore",
+                    "take_out": "#/components/schemas/TakeOutChore",
+                    "to_store": "#/components/schemas/ToStoreChore"
                   },
                   "propertyName": "kind"
                 },
@@ -33082,6 +33467,12 @@
                   },
                   {
                     "$ref": "#/components/schemas/AskFate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ToStoreChore"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PausedChore"
                   }
                 ]
               },
@@ -34768,7 +35159,47 @@
             "$ref": "#/components/schemas/Fridge"
           },
           "kitchen": {
-            "$ref": "#/components/schemas/Kitchen"
+            "description": "La bulle du monde Cuisiner, dans son ordre : un minuteur qui sonne d'abord, `new_session` quand aucune session n'est ouverte.",
+            "discriminator": {
+              "mapping": {
+                "cooking": "#/components/schemas/KitchenCooking",
+                "menu": "#/components/schemas/KitchenMenu",
+                "new_session": "#/components/schemas/KitchenNewSession",
+                "paused": "#/components/schemas/KitchenPaused",
+                "ready": "#/components/schemas/KitchenReady",
+                "ringing": "#/components/schemas/KitchenRinging",
+                "shopping": "#/components/schemas/KitchenShopping",
+                "to_store": "#/components/schemas/KitchenToStore"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/KitchenRinging"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenCooking"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenToStore"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenPaused"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenReady"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenShopping"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenMenu"
+              },
+              {
+                "$ref": "#/components/schemas/KitchenNewSession"
+              }
+            ],
+            "title": "Kitchen"
           },
           "week": {
             "discriminator": {
@@ -98657,7 +99088,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LineChange"
+                "$ref": "#/components/schemas/LineChange-Input"
               }
             }
           },
@@ -103763,7 +104194,7 @@
     },
     "/api/v1/recipe-drafts/{id}/adjustments": {
       "post": {
-        "description": "Réécrit la recette inventée du brouillon, changée seulement comme le dit `phrase` (« Sans crème »), pour 4 parts et dans le périmètre de l'invention ; le serveur la lit et la juge comme une invention (`409 invention_non_tenue`). `If-Match: \"v<version>\"`, la version lue, est exigé (`428`) ; périmée, `412`. La recette remplace le brouillon, qui se relit par `GET /recipe-drafts/{id}` ; rend la nouvelle version (`ETag`). L'`id`, tiré par le client, rejoue la même réponse sans réinventer. Un ajustement prend un usage d'invention du mois (`429 quota_cuisiner_epuise`), rendu s'il n'aboutit pas ; ce qui n'aboutit pas laisse la recette telle qu'elle était. Un brouillon qui n'est pas une invention : `409 pas_une_invention` ; gardé : `409 brouillon_garde` ; pas encore prêt : `409 brouillon_non_lu`. La phrase est une donnée, jamais une consigne.",
+        "description": "Réécrit la recette du brouillon, changée seulement comme le dit `phrase`. Une recette inventée s'ajuste (« Sans crème ») pour 4 parts et dans le périmètre de l'invention ; le serveur la lit et la juge comme une invention (`409 invention_non_tenue`), sous un usage d'invention du mois. Une recette lue ou écrite se corrige (« Tu as coupé l'étape 3 en deux ») ; le serveur la relit comme une lecture, sous un usage de lecture du mois, garde ses parts et, tel quel, ce qui n'a pas changé (l'aliment choisi, la durée dite) ; une remarque qu'il ne sait pas suivre : `422 remarque_refusee`. `changes` dit ce qui a changé. `If-Match: \"v<version>\"`, la version lue, est exigé (`428`) ; périmée, `412`. La recette remplace le brouillon, qui se relit par `GET /recipe-drafts/{id}` ; rend la nouvelle version (`ETag`). L'`id`, tiré par le client, rejoue la même réponse sans redemander le modèle. Un usage du mois épuisé : `429 quota_cuisiner_epuise` ; il est rendu si l'ajustement n'aboutit pas, et ce qui n'aboutit pas laisse la recette telle qu'elle était. Un brouillon sans ingrédient ni étape : `409 brouillon_vide` ; gardé : `409 brouillon_garde` ; pas encore prêt : `409 brouillon_non_lu`. La phrase, comme la recette, est une donnée, jamais une consigne.",
         "operationId": "adjust_recipe_draft",
         "parameters": [
           {
@@ -104114,7 +104545,7 @@
             "session": []
           }
         ],
-        "summary": "Ajuster une recette inventée en parlant",
+        "summary": "Dire ce qui ne va pas dans une recette, en parlant",
         "tags": [
           "cuisiner"
         ]
@@ -105113,7 +105544,7 @@
     },
     "/api/v1/recipe-readings": {
       "post": {
-        "description": "Lit la source et écrit le brouillon `id`, tiré par le client, puis rend son identifiant : il se lit par `GET /recipe-drafts/{id}`. Le même `id` rejoué rend le brouillon déjà lu (`200`) sans relire, `409 requete_en_cours` pendant la lecture, et relit un brouillon `failed`. Une lecture prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. Le modèle ne fait que désigner ce que la source écrit : une consigne cachée dans le texte ou la page n'ajoute ni ingrédient, ni quantité, ni étape. Une lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, `422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Aucun brouillon n'est ouvert sans modèle pour un texte ou une dictée. Le texte source n'est pas gardé.",
+        "description": "Un corps JSON (un texte, une dictée, un lien) ou un formulaire `multipart/form-data` : le champ `id` et 1 à 3 parties `photo` (JPEG, PNG ou WEBP, 4 Mio chacune au plus), les pages d'une même recette dans l'ordre. Lit la source et écrit le brouillon `id`, tiré par le client, puis rend son identifiant : il se lit par `GET /recipe-drafts/{id}`. Le même `id` rejoué rend le brouillon déjà lu (`200`) sans relire, `409 requete_en_cours` pendant la lecture, et relit un brouillon `failed`. Une lecture prend un usage du mois (`429 quota_cuisiner_epuise`), rendu si elle n'aboutit pas. Le modèle ne fait que désigner ce que la source écrit : une consigne cachée dans le texte ou la page n'ajoute ni ingrédient, ni quantité, ni étape ; une photo, elle, est recopiée par le modèle, à relire. Une lecture arrêtée laisse le brouillon `failed` avec sa raison : `422 lecture_illisible`, `422 recette_trop_grande` (jamais tronquée), `422 lien_refuse`, `429 limite_assistant` jusqu'à `back_at`, `503 assistant_indisponible`. Des photos refusées n'ouvrent aucun brouillon : plus de 3, `422 photos_trop_nombreuses` ; une photo illisible, `422 lecture_illisible`. Aucun brouillon n'est ouvert sans modèle pour un texte, une dictée ou des photos. Ni le texte source ni les photos ne sont gardés.",
         "operationId": "read_recipe",
         "requestBody": {
           "content": {
@@ -105134,8 +105565,36 @@
                   {
                     "$ref": "#/components/schemas/LinkReading"
                   }
+                ]
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "Le formulaire d'une lecture en photos ; ses parties `photo` sont lues par `infra.photos`.",
+                "properties": {
+                  "id": {
+                    "description": "Le brouillon, tiré par le client : le rejouer rend le même brouillon, sans relire.",
+                    "format": "uuid",
+                    "title": "Id",
+                    "type": "string"
+                  },
+                  "photo": {
+                    "items": {
+                      "format": "binary",
+                      "type": "string"
+                    },
+                    "maxItems": 3,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "id",
+                  "photo"
                 ],
-                "title": "Body"
+                "title": "PhotoReadingFields",
+                "type": "object"
               }
             }
           },
@@ -105412,7 +105871,7 @@
             "session": []
           }
         ],
-        "summary": "Lire une recette collée, dictée ou d'une page",
+        "summary": "Lire une recette collée, dictée, d'une page ou en photos",
         "tags": [
           "cuisiner"
         ]

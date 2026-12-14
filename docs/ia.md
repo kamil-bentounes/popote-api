@@ -678,9 +678,9 @@ un réglage proposé.
   léger a dit, et la personne n'a qu'une réponse. Une seule escalade par tour ; ses appels portent le motif
   `escalade` (`ia_appel.motif`), et comptent dans les 4 appels du tour.
 - **Le préchargement** (`ia/precharge.py`) : avant le premier appel, les données que l'aiguillage dit utiles
-  sont lues, deux à la fois, par les outils sans argument (`journee`, `semaine`, `frigo`, `courses`), qui
-  lisent la personne de la transaction ; `budget`, `recettes` et `foyer` demandent un argument et restent à la
-  boucle d'outils. Chaque résultat entre, masqué, avant la demande (« Résultat de `lire_le_frigo`, lu
+  sont lues, deux à la fois, par les outils sans argument (`journee`, `semaine`, `frigo`, `courses`,
+  `budget`), qui lisent la personne de la transaction ; `recettes` et `foyer` demandent un argument et restent
+  à la boucle d'outils. Chaque résultat entre, masqué, avant la demande (« Résultat de `lire_le_frigo`, lu
   d'avance : »). Il ne compte pas dans les 6 outils ; l'échéance du tour le compte.
 - **La retenue des chiffres** (`ia/retenue_chiffres.py`, annexe § 4) : chaque nombre du texte du modèle
   (chiffres, groupés ou décimaux, ordinaux, en lettres jusqu'à 999 999, « demi », « tiers », « douzaine »…,
@@ -872,8 +872,48 @@ n'est jamais une erreur.
   route ne tient aucune transaction pendant le flux.
 - **Le débit** : 8 voix par minute et par personne (`VOIX`, `429 trop_de_requetes`). Pas de clé
   d'idempotence : rejouée, la voix redit la même réponse, que le plafond borne.
-- **Pas encore** : la chaîne `parler` n'a aucune admission (J3, l'écoute à l'aveugle) ; d'ici là, la route
-  rend les phrases et `fin` avec `indisponible`, et l'appareil lit.
+- **Pas encore** : la chaîne `parler` n'a aucune admission ; d'ici là, la route rend les phrases et `fin`
+  avec `indisponible`, et l'appareil lit. L'admission vient de l'écoute à l'aveugle (ci-dessous).
+
+## Choisir la voix de Popote
+
+`ops/ia_ecoute_voix.py` (socle 0.6, J3, `ia/evals/voix.py`, `evals/ia/voix/`) : une voix n'est admise que
+si elle dit juste et que les deux personnes du foyer la préfèrent, à l'oreille, sans savoir laquelle elles
+écoutent. Sinon la voix de l'appareil reste, et c'est un choix valable.
+
+- **L'étude du 14/12/2026** : Gemini propose 30 voix préconstruites, toutes en français (la langue se
+  détecte du texte), décrites par un mot (catalogue de la documentation `speech-generation`). Les voix
+  dessinées ou répliquées (`voice_…`, `voicekey_…`) sont exclues : une voix réelle ne se copie pas, et
+  `llm-config.yaml` n'accepte que les 30 noms. La liste courte garde les dix décrites posées, claires ou
+  chaleureuses (`Sulafat` *warm*, `Achird` *friendly*, `Vindemiatrix` *gentle*, `Achernar` *soft*,
+  `Iapetus` et `Erinome` *clear*, `Despina` et `Algieba` *smooth*, `Callirrhoe` *easy-going*, `Schedar`
+  *even*) : Popote lit des résumés et des conseils en cuisine, pas une annonce. Les voix *excitable*,
+  *upbeat* ou *firm* en sont écartées ; `--voix` en essaie d'autres.
+- **Le jeu `voix`** (`evals/ia/voix/voix.v1.jsonl`, 10 phrases) : les trois sortes de réponses que Popote
+  dit (résumé, conseil, question), des quantités en chiffres, des prénoms du foyer de démonstration, une
+  phrase longue ; aucun montant (`parlable.py` ne les dit pas). Il n'est pas dans `evals/ia/jeux/` : un
+  cas y demande une synthèse puis deux ré-écoutes, ce que le banc ne joue pas.
+- **Le filtre** (`filtre`, payant) : chaque voix dit les phrases avec `flash-lite` ; `gemini-3.5-transcribe`
+  et Whisper les ré-écoutent. Une phrase passe si l'une des deux écoutes rend toutes ses quantités (nombre
+  et unité, `audio.normalize`) ; une voix passe si toutes ses phrases passent et si, avec la meilleure
+  écoute de chacune, elle fait au plus 3 % de mots faux. Les deux meilleures sont redites par `flash`. Gardes de J4 : rien ne part
+  sans `POPOTE_EVAL_REEL=1` et `--budget-usd` (1 $ au plus, la passe par défaut coûte environ 0,30 $), le
+  pire cas réservé avant chaque appel. Les sons restent hors dépôt (`evals/ia/donnees/voix/<date>/`) ; le
+  rapport `voix-filtre-<date>.md` se commite.
+- **L'écoute** (`pages`, gratuit) : un dossier statique, `ecoute.html` et les sons de trois candidats (deux
+  voix de `flash-lite`, une de `flash`) plus la voix de l'appareil, sous des codes tirés au hasard et dans
+  un ordre retiré pour chaque phrase. La clé reste à côté des sons, jamais dans le dossier publié ; un test
+  vérifie qu'aucun fichier publié ne nomme une voix ni un modèle. Chaque personne, sur son téléphone, choisit
+  sa préférée pour chaque phrase et recopie le bloc « POPOTE-ECOUTE v1 » que la page affiche.
+- **Le dépouillement** (`resultat`, gratuit) : la préférée d'une personne est la voix choisie pour le plus
+  de phrases (une égalité ne désigne personne). La voix est retenue si les deux personnes ont la même et que
+  ce n'est pas celle de l'appareil ; l'outil écrit `voix-ecoute-<date>.md` et la ligne de `parler` à mettre
+  dans `llm-config.yaml` (son admission pointe le rapport par son sha256). Des blocs d'un autre tirage, en
+  double, incomplets ou d'un code inconnu sont refusés.
+- **Ce qui revient au propriétaire** : lancer le filtre, publier le dossier (`npx wrangler pages deploy
+  <dossier> --project-name popote-ecoute-voix`, puis supprimer le projet), écouter avec la seconde personne,
+  dépouiller, commiter les deux rapports avec la ligne de `llm-config.yaml`. Les commandes sont en tête de
+  l'outil.
 
 ## Mesurer la latence de la voix
 
@@ -922,31 +962,39 @@ n'écrit rien.
 
 ## Les alertes
 
-Migration 0316, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon, tache,
-noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et une ligne
-du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à chaque
-appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
+Migrations 0316 et 0583, `ia/alertes.py` (par `base.connexion()`), plan 0.5 IA I17g. `ia_alerte (type, maillon,
+tache, noeud, depuis, resolue_le)` : une ligne **ouverte** au plus par type et par objet (index unique partiel), et
+une ligne du journal `Alerte de l'assistant` (`ia_alert`, `ia_link`, `ia_task`) au moment où elle s'ouvre, jamais à
+chaque appel qui la retrouve. Aucun contenu : chaque type ne porte que son objet (contrainte de la table).
 
 | Type | Objet | Niveau | Ouverte par | Résolue par |
 |---|---|---|---|---|
 | `acces_refuse_payant` | palier | critique | un `401`/`403` du payant | `ia_remet_le_maillon.py`, quand plus aucun maillon du palier n'est retiré pour la clé |
 | `acces_refuse_gratuit` | palier | erreur | un `401`/`403` d'un palier gratuit | idem |
 | `maillon_retire` | maillon | erreur | le modèle n'existe plus (`404`, déprécié) | `ia_remet_le_maillon.py` |
+| `modele_derive` | maillon | erreur | 3 sorties invalides ou plus sur les 20 derniers verdicts du maillon demandé | une au plus sur les 20 derniers |
 | `solde_nul` | — | critique | le solde déclaré à zéro (un `402`, ou épuisé) | `ia_recharge.py`, ou un solde qui remonte |
 | `solde_bas` | — | erreur | le solde à 1 $ ou moins | idem |
 | `solde_a_prevoir` | — | avertissement | le solde à 3 $ ou moins | idem |
 | `cout_hors_cible` | tâche | avertissement | les 20 derniers appels de la tâche à plus de 1,3 fois leur coût visé | la moyenne revenue sous 1,3 |
 | `cout_projete_hors_plafond`, `fort_au_dela_de_sa_part`, `retours_eleves` (nœud) | | | le rapport de la semaine (0563) | le rapport d'une semaine qui ne les justifie plus |
 
-- **La surveillance** (`private.ia_surveille(tâche)`) suit chaque appel qui a touché un modèle : le solde
-  ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels (moins, il ne dit rien).
-  Un appel servi du cache ou coupé avant tout modèle ne la déclenche pas.
+- **La surveillance** (`private.ia_surveille(tâche, maillon)`) suit chaque appel qui a touché un modèle : le
+  solde ouvre le palier où il est et résout les autres ; le coût ne juge qu'à 20 appels, la dérive qu'à 20
+  verdicts du maillon demandé (moins, ils ne disent rien). Un appel servi du cache ou coupé avant tout modèle ne
+  la déclenche pas. `ia_surveille(tâche)`, sans la dérive, reste le temps que l'appli d'avant ne l'appelle plus.
+- **La dérive** se lit sur `ia_appel` : un verdict est un appel où le maillon demandé a répondu juste (servi,
+  sans motif) ou a été écarté pour `sortie_invalide` après sa reprise. Une panne, une limite ou une escalade ne
+  disent rien de sa sortie et restent hors de la fenêtre, prise dans ses 100 derniers appels. L'écart entre l'ouverture (3 sur 20) et la résolution
+  (1 sur 20) garde l'alerte d'osciller d'un appel à l'autre. Les seuils sont un premier réglage, à revoir avec les
+  évaluations.
+- **Le propriétaire est prévenu** sur ses appareils quand s'ouvre une alerte d'erreur ou critique (un
+  déclencheur sur `ia_alerte`, quel que soit le chemin qui l'ouvre) : `ai_balance_low` pour le solde bas ou nul,
+  `ai_link_alert` pour une clé refusée, un modèle retiré ou qui dérive. Une notification par alerte ouverte,
+  attendue jusqu'à 8 h la nuit ; aucun prénom ni maillon dans le texte. Sans propriétaire désigné, rien.
 - **Personne ne lit la table** : RLS forcée, aucun droit ; `popote_api` n'exécute que `ia_alerte_leve` et
   `ia_surveille`. Le propriétaire la lit avec le compte administrateur de la base (voir `docs/exploitation.md`,
   « Les gestes du propriétaire sur l'assistant »). Les alertes résolues restent : quelques lignes par mois.
-- **Pas encore** : la dérive d'un modèle (`modele_derive`, rien ne la mesure avant les évaluations) et la
-  notification au propriétaire à l'ouverture d'une alerte ; le journal en tient lieu, et le rapport de la
-  semaine, qui le prévient, liste les alertes ouvertes.
 
 ## Le cache de résultats
 
@@ -1062,11 +1110,21 @@ repli ne change pas : le routeur passe le maillon choisi en tête et garde l'ord
   action grave hors de l'écran empêchent l'API de démarrer. Un graphe ne voit que ses outils
   (`Registry.tools_for`) ; aujourd'hui, seul `repondre` en a.
 - **Les lectures** (`lire_ma_journee`, `lire_la_semaine`, `lire_le_frigo`, `lire_les_courses`,
-  `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320, 0321) sous la session
-  de la personne, dans une transaction courte : aucune ne prend de personne, et le seul SQL d'un outil est cet
-  appel (`test_architecture.py`, point 13). Elles gardent une projection champ par champ, posent un alias de
-  tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à tenir `tokens` (le total
-  de la lecture reste dit).
+  `lire_le_budget`, `chercher_recettes`, dans `lecture.py`) appellent une fonction `public.ia_lit_…` (0320,
+  0321, 0581) sous la session de la personne, dans une transaction courte : aucune ne prend de personne, et le
+  seul SQL d'un outil est cet appel (`test_architecture.py`, point 13). Elles gardent une projection champ par
+  champ, posent un alias de tour sur chaque recette, et raccourcissent leurs listes de moitié en moitié jusqu'à
+  tenir `tokens` (le total de la lecture reste dit).
+- **Le budget** (`lire_le_budget`, 0581 ; décision B-C4) : le mois, le reste pour finir le mois, les postes et
+  toutes les charges du foyer, celles « à moi » des deux membres comprises, chacune dite commune, à moi ou à
+  l'autre (jamais par le prénom), sous `origine="foyer"` ; ma part, sous `origine="moi"`. Les montants partent
+  en euros. Aucune opération : celles d'un perso ne se lisent que par `budget_lit_perso`, jamais dans un
+  agrégat (D40). Sans foyer, l'outil rend un refus.
+- **Une seule vérité** (règle X3, 0582) : les totaux et les objectifs de `lire_ma_journee` et de la journée du
+  contexte sont ceux de l'écran « Aujourd'hui » (`private.journee_de`, `journee_du_membre`), par l'enveloppe
+  `private.ia_journee_lue` ; un jour se juge contre l'objectif qui y valait. Le contexte porte aussi les 20
+  habitudes de la personne les plus reprises (nom, lignes : aliment, quantité, unité), sous `origine="moi"`,
+  jamais celles de l'autre membre. Un jeu d'évaluation figé avant elles se lit sans habitude.
 - **L'autre membre** (décision n° 22, 0471) : `lire_ma_journee` et `lire_la_semaine` prennent `qui`, `moi` ou
   `l_autre`, jamais un identifiant ; la base déduit l'autre membre du foyer courant (`private.ia_personne_lue`).
   Ce qui passe et ce qui ne passe jamais sont deux listes fermées (`charge.py`,
