@@ -11,7 +11,9 @@ Ce que le script fait, dans l'ordre :
 4. pose `POPOTE_BANK_PRIVATE_KEY_B64`, `POPOTE_BANK_VAULT_KEY`, `POPOTE_BANK_DEDUPE_KEY` (secrets du
    conteneur) et `POPOTE_BANK_APP_ID`, `POPOTE_BANK_PROVIDER` (variables), puis relit le conteneur : les
    autres secrets n'ont pas bougé ;
-5. vide le presse-papiers.
+5. vide le presse-papiers ;
+6. attend la fin du redéploiement que le `PATCH` demande, puis lit `GET /api/healthz` à l'adresse publique
+   (`POPOTE_PUBLIC_BASE_URL`) : l'API démarre avec ces clés (sa configuration les refuse sinon).
 `--cle <fichier>` remplace l'étape 1 : la clé privée est celle dont le certificat est déjà enregistré chez
 Enable Banking, lue dans un fichier ordinaire à soi que personne d'autre ne peut lire (chmod 600) ; rien ne
 passe par le presse-papiers. Elle est posée au format PKCS#8, celui des clés que le script génère.
@@ -30,6 +32,7 @@ import datetime
 import os
 import secrets
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,7 +54,7 @@ from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from scaleway import CONTENEURS, Scaleway
+from scaleway import CONTENEURS, Scaleway, attends_le_redeploiement
 
 from popote_api.infra.jwt_banque import CleRefusee, SignataireBanque
 
@@ -75,6 +78,7 @@ class Poste:
     transport: httpx.BaseTransport | None = None
     copie: Callable[[str], None] = copie_dans_le_presse_papiers_de_windows
     saisie: Callable[[str], str] = input
+    attend: Callable[[float], None] = time.sleep
 
 
 def certificat_auto_signe(cle: rsa.RSAPrivateKey, maintenant: datetime.datetime) -> str:
@@ -167,7 +171,7 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
         # Relu juste avant d'écrire : le PATCH remplace les variables, une édition entre-temps serait perdue.
         variables, secrets_avant = scaleway.etat(conteneur)
         corps = _corps_de_pose(valeurs, variables, application, arguments.tourne)
-        statut, _ = scaleway.appelle("PATCH", f"{CONTENEURS}/{conteneur}", corps)
+        statut, vu = scaleway.appelle("PATCH", f"{CONTENEURS}/{conteneur}", corps)
         if statut != 200:
             raise Ecart(f"Scaleway refuse la pose (HTTP {statut})")
         variables_apres, secrets_apres = scaleway.etat(conteneur)
@@ -183,20 +187,23 @@ def pose(arguments: argparse.Namespace, poste: Poste) -> None:
             raise Ecart(
                 "le conteneur n'est pas dans l'état attendu : prévenir tout de suite, ne rien relancer"
             )
-        sortie("Clés posées (appliquées au prochain déploiement), les autres secrets intacts.")
     finally:
         if presse_papiers_utilise:
             try:
                 poste.moyens.vide_le_presse_papiers()
             except EssaiError:
                 sortie("ATTENTION : presse-papiers non vidé (il ne contenait que le certificat public).")
+    sortie("Clés posées, les autres secrets intacts ; redéploiement de l'API…")
+    attends_le_redeploiement(scaleway, conteneur, vu, poste.attend, poste.transport)
+    sortie("L'API a redémarré avec elles (healthz 200).")
 
 
 def _corps_de_pose(
     valeurs: Mapping[str, str], variables: Mapping[str, str], application: UUID, rotation: bool
 ) -> dict[str, Any]:
     corps: dict[str, Any] = {
-        "secret_environment_variables": [{"key": k, "value": v} for k, v in valeurs.items()]
+        "secret_environment_variables": [{"key": k, "value": v} for k, v in valeurs.items()],
+        "redeploy": True,
     }
     if not rotation:
         corps["environment_variables"] = dict(variables) | {
