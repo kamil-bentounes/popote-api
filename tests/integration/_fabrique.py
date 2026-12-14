@@ -92,6 +92,13 @@ class Fabrique:
         )
         return Personne(personne_id, foyer_id)
 
+    def recule_l_arrivee(self, *personnes: UUID, de: timedelta = timedelta(days=30)) -> None:
+        """Arrivées `de` plus tôt, dans le même ordre : leurs repas d'avant aujourd'hui sont à noter."""
+        self._admin.execute(
+            "update public.user_profile set created_at = created_at - %s where id = any(%s)",
+            (de, list(personnes)),
+        )
+
     def recette(self, foyer_id: UUID, *, titre: str | None = None, auteur: UUID | None = None) -> UUID:
         """Une recette privée du foyer, sans photo."""
         recette_id = uuid4()

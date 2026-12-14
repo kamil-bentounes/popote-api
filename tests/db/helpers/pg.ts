@@ -49,3 +49,12 @@ export function suivie<T>(p: PromiseLike<T>) {
 }
 
 export const attends = (ms: number) => new Promise(r => setTimeout(r, ms))
+
+/**
+ * Recule d'un an l'arrivée de ces membres, dans le même ordre : un banc qui joue une date passée y trouve des repas
+ * à noter, qui ne le sont qu'une fois la personne arrivée (`user_profile.created_at`, 0602).
+ */
+export async function reculeLArrivee(c: pg.Client, ...personnes: string[]) {
+  await c.query(`update public.user_profile set created_at = created_at - interval '1 year' where id = any($1)`,
+    [personnes])
+}

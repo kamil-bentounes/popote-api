@@ -96,6 +96,7 @@ async def foyer(base: Base, monkeypatch: pytest.MonkeyPatch, fabrique: Fabrique)
     sam = fabrique.personne(foyer).id
     lea = fabrique.personne(foyer).id
     eve = fabrique.personne(autre).id
+    fabrique.recule_l_arrivee(sam, lea, eve)
     async with client_de(app) as client:
         yield Foyer(client, fabrique, foyer, sam, lea, eve)
 
