@@ -7,7 +7,9 @@ lecture. La lecture d'une recette (R8), l'invention (R10) et les réponses (R9c)
 d'autre ; la base n'en vérifie que la taille, l'API la revalide à chaque lecture.
 
 `DraftEdit` est ce que la personne écrit (« L'écrire moi-même », chaque correction) : la même forme, sans ce
-que seul le serveur sait (confiance, candidats, ce qu'une étape cuit).
+que seul le serveur sait (confiance, candidats, ce qu'une étape cuit). `DraftAnswer` répond à la première
+question, par un code (`{kind: "grams", grams: 125}`), jamais par une phrase. `DraftKeep` le garde en recette
+du foyer.
 
 Les bornes sont celles de la spec § 4.2 : un brouillon qui les passe est refusé, jamais tronqué.
 """
@@ -22,6 +24,7 @@ from popote_api.domain.recipes.plausibility import CheckCode, CookedFood
 from popote_api.domain.recipes.quantity import Container, LineState
 from popote_api.domain.recipes.questions import ServingsOrigin
 from popote_api.schemas.base import Entree, Sortie
+from popote_api.schemas.household_learning import Grams
 from popote_api.schemas.recipes import IngredientFood, ServingValues, ValuesUnknown
 
 TITLE_MAX: Final = 120
@@ -202,6 +205,91 @@ class DraftVersion(Sortie):
 
     id: UUID
     version: int
+
+
+class CorrectionOpening(Entree):
+    id: UUID = Field(
+        description="L'identifiant du brouillon, choisi par le client : le rejouer rend le même."
+    )
+
+
+class DraftKeep(Entree):
+    force: bool = Field(
+        default=False,
+        description="« Garder quand même » : les questions restantes restent marquées sur la fiche.",
+    )
+
+
+class KeptRecipe(Sortie):
+    recipe_id: UUID = Field(description="La recette du foyer, à relire par `GET /recipes/{id}`.")
+
+
+class ServingsAnswer(Entree):
+    """À `servings` : les parts dites."""
+
+    kind: Literal["servings"]
+    servings: Servings
+
+
+class FoodAnswer(Entree):
+    """À `confirm_food` : l'aliment choisi, parmi les proches ou par une recherche (« Autre »)."""
+
+    kind: Literal["food"]
+    food_id: UUID
+
+
+class GramsAnswer(Entree):
+    """À `container_weight` et `piece_weight` : le poids qu'apprend le foyer ; à `measure_weight` : celui de
+    la ligne seule."""
+
+    kind: Literal["grams"]
+    grams: Grams
+
+
+class QuantityAnswer(Entree):
+    """À `quantity` : la quantité dite ; sans unité, des pièces."""
+
+    kind: Literal["quantity"]
+    quantity: Quantity
+    unit: Unit | None = None
+
+
+class NotCountedAnswer(Entree):
+    """À `quantity` : « Un filet (pas compté) »."""
+
+    kind: Literal["not_counted"]
+
+
+class MinutesAnswer(Entree):
+    """À `duration` : la durée dite."""
+
+    kind: Literal["minutes"]
+    minutes: Minutes
+
+
+class KeepStepAnswer(Entree):
+    """À `verify_step` : l'étape est gardée telle quelle ; la corriger passe par `PUT`."""
+
+    kind: Literal["keep_step"]
+
+
+Answer = Annotated[
+    ServingsAnswer
+    | FoodAnswer
+    | GramsAnswer
+    | QuantityAnswer
+    | NotCountedAnswer
+    | MinutesAnswer
+    | KeepStepAnswer,
+    Field(discriminator="kind"),
+]
+
+
+class DraftAnswer(Entree):
+    question_id: str = Field(
+        max_length=80, description="L'`id` de la première question du brouillon, tel que `GET` l'a rendu."
+    )
+    answer: Answer
 
 
 # ── Ce que le brouillon montre ────────────────────────────────────────────────
