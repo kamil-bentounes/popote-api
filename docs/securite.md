@@ -874,13 +874,16 @@ configuration, journalisation, protection des données.
   l'organisation masque les adresses IP. Pour une erreur du navigateur (`popote-web`, `docs/exploitation-front.md` du front) :
   le type et la pile (adresses de scripts de l'appli, sans requête ni fragment, identifiants remplacés), le gabarit de la
   route, la référence de l'écran d'erreur, la version et l'environnement ; la requête d'envoi porte l'adresse IP et le
-  `User-Agent` du navigateur (IP masquée, `infer_ip: never`). Texte pour la page de confidentialité : `docs/confidentialite.md`
-  du front (proposé). Lieu : organisation de la région UE, données stockées à Francfort ; selon
+  `User-Agent` du navigateur (IP masquée, `infer_ip: never`). La page publique `/confidentialite` du front le dit (fiche
+  « Les rapports d'erreur », proposée). Lieu : organisation de la région UE, données stockées à Francfort ; selon
   Sentry, certaines métadonnées (comptes, réglages, clés DSN, usage) restent aux États-Unis et Sentry, société américaine,
-  peut accéder aux données de la région UE : **transfert hors UE à qualifier** (clauses types de son avenant). Garde :
-  30 jours pour les erreurs en offre gratuite (Developer). Sources, relues le 14/12/2026 :
-  https://docs.sentry.io/organization/data-storage-location/,
-  https://docs.sentry.io/security-legal-pii/security/data-retention-periods/, https://sentry.io/pricing/.
+  peut accéder aux données de la région UE : transfert vers les États-Unis sous le cadre UE–États-Unis (DPF), avec les
+  clauses types de l'annexe 3 de son avenant en repli. Cet avenant ne vaut qu'une fois accepté en ligne par le compte
+  (https://www.sentry.help/en/articles/13965008-how-do-i-sign-your-data-processing-addendum) : **à signer par Kamil**
+  avant de poser le DSN en production. Garde : 30 jours pour les erreurs en offre gratuite (Developer). Sources, relues
+  le 14/12/2026 : https://docs.sentry.io/organization/data-storage-location/,
+  https://docs.sentry.io/security-legal-pii/security/data-retention-periods/, https://sentry.io/pricing/,
+  https://sentry.io/legal/dpa/.
 - Export et suppression du compte restent des routes de l'API.
 
 ### 7.8 Le suivi des erreurs (D4 ; code : `suivi.py`, `errors.py`, `config.py`)
