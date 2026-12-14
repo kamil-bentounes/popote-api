@@ -173,7 +173,7 @@ class Magasin:
     soldes_nuls: int = 0
     traces: list[CallTrace] = field(default_factory=list)
     alertes: list[Alert] = field(default_factory=list)
-    surveillances: list[str] = field(default_factory=list)
+    surveillances: list[tuple[str, str]] = field(default_factory=list)
     lectures_gardees: dict[tuple[UUID, str], CachedReading] = field(default_factory=dict)
     remplacees: list[str | None] = field(default_factory=list)
     validations: list[tuple[UUID, UUID, CacheToken]] = field(default_factory=list)
@@ -252,8 +252,8 @@ class Magasin:
     async def alert(self, alert: Alert) -> None:
         self.alertes.append(alert)
 
-    async def watch(self, task: str) -> None:
-        self.surveillances.append(task)
+    async def watch(self, task: str, link: str) -> None:
+        self.surveillances.append((task, link))
 
     async def read_cached(self, household_id: UUID, person_id: UUID, key: str) -> CachedReading | None:
         return self.lectures_gardees.get((household_id, key))
@@ -553,8 +553,9 @@ async def test_un_402_ferme_le_payant_et_repond_en_gratuit_en_mode_reduit() -> N
     assert appeles(modele) == [FORT, GRATUIT]
     assert PETIT not in magasin.reserves_de_maillon
     assert magasin.soldes_nuls == 1
-    # L'alerte `solde_nul` est celle du solde mis à zéro : la surveillance de l'appel l'ouvre.
-    assert magasin.surveillances == ["repondre_outils"]
+    # L'alerte `solde_nul` est celle du solde mis à zéro : la surveillance de l'appel l'ouvre. La dérive se
+    # juge sur le maillon demandé, pas sur celui qui a servi.
+    assert magasin.surveillances == [("repondre_outils", FORT)]
     assert magasin.tout_est_regle()
 
 
@@ -605,7 +606,7 @@ async def test_chaque_appel_au_modele_est_surveille_apres_sa_trace() -> None:
 
     await routeur(modele, magasin).structure(demande(), Plat)
 
-    assert magasin.surveillances == ["aider"]
+    assert magasin.surveillances == [("aider", GRATUIT)]
 
 
 async def test_un_appel_qui_n_a_appele_aucun_modele_n_est_pas_surveille() -> None:

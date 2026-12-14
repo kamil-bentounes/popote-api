@@ -32,9 +32,9 @@ Les tests de `popote-web` sont notés `web:` ; les autres sont de ce dépôt.
 | `monde-budget/37` | Hors voix et photo : l'étiquette est le poste qu'on donne à une opération. | |
 | `parcours-aujourdhui/8` | — | Fait : la voix (J2). Manque : le mode vocal d'Aujourd'hui (H7, `popote-web`) n'a aucun test du récapitulatif dit ni du « oui » ignoré pendant que Popote parle. |
 | `parcours-aujourdhui/14` | — | Fait : une consigne imprimée reste un nom (`tests/integration/ia/test_etiquette_route.py::test_une_consigne_imprimee_reste_un_nom`, `tests/integration/test_aliments.py`). Manque : le jeu `injection_photo` sur les vrais maillons (I15c, puis la passe de J11). |
-| `monde-cuisiner/5` | — | Fait : `web:src/recipes/RecipeDraftScreen.test.tsx` (« supposé », le nombre demandé). Manque : la lecture d'une recette en photo (J10, #1006). |
+| `monde-cuisiner/5` | — | Fait : `web:src/recipes/RecipeDraftScreen.test.tsx` (« supposé », le nombre demandé) ; la recette en photo (J10) : `tests/unit/ia/test_lire_recette_photo.py::test_des_parts_qui_ne_sont_pas_ecrites_sont_supposees`. Manque : le jeu `recette_photo` (I15c, puis la passe de J11) et l'écran de la photo (`popote-web`). |
 | `monde-cuisiner/23` | Voix : `web:e2e/cuisiner.scenarios-21-55.spec.ts` « 23 et 39 », `tests/integration/ia/test_voix_route.py::test_sam_entend_sa_reponse_sans_aucun_montant`. | |
-| `monde-cuisiner/47` | — | Fait : la photo lue en mémoire et jamais écrite (`tests/unit/test_photos.py`, `tests/integration/ia/test_etiquette_route.py::test_la_photo_n_est_ecrite_nulle_part`). Manque : la recette en photo, trois au plus, le seau vide même en échec (J10, #1006) ; les deux lignes lues avant l'envoi (`popote-web`). |
+| `monde-cuisiner/47` | — | Fait : la photo lue en mémoire et jamais écrite (`tests/unit/test_photos.py`, `tests/integration/ia/test_etiquette_route.py::test_la_photo_n_est_ecrite_nulle_part`). La recette en photo (J10) : `tests/integration/test_recipe_readings_http.py::test_a_fourth_photo_is_refused_before_opening_a_draft` et `::test_a_photo_reading_leaves_the_bucket_and_the_draft_without_the_photo` (lue ou en échec). Manque : les deux lignes lues avant l'envoi (`popote-web`). |
 | `monde-cuisiner/48` | `web:e2e/cuisiner.scenarios-21-55.spec.ts` « 48 » : le dressage ne dit rien à voix haute. | |
 | `monde-cuisiner/55` | `web:src/recipes/AddRecipeScreen.test.tsx` : dix secondes de silence jusqu'à « C'est tout », micro coupé à 3 minutes (dictée de l'appareil). | |
 | `monde-foyer-reglages/35` | `web:e2e/parcours.reglages.spec.ts` « 35 » ; `tests/integration/ia/test_transcription_route.py::test_popote_au_repos_n_ecoute_pas`. | |
@@ -86,8 +86,8 @@ Rien ne part sans `POPOTE_EVAL_REEL=1` et un budget ; chaque geste écrit un rap
 
 ### Ce qui attend d'autres tâches
 
-- **API** : la recette en photo (J10, #1006) ; les jeux `ticket` (#1056), `etiquette`, `frigo`, `recette_photo`,
-  `injection_photo` (I15c) et `dictee` (I15d, clips et fabrique).
+- **API** : les jeux `ticket` (#1056), `etiquette`, `frigo`, `recette_photo`, `injection_photo` (I15c) et `dictee`
+  (I15d, clips et fabrique).
 - **`popote-web`** : le mode vocal d'Aujourd'hui et son « oui » ignoré (H7) ; les deux lignes lues avant d'envoyer
   une photo de recette et la quatrième refusée ; l'étiquette dans la feuille du frigo ; l'interrupteur des mains
   libres (Q6), après l'essai de J5 ; les tests de bout en bout I14b.

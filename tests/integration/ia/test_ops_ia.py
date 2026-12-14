@@ -1,20 +1,24 @@
-"""Les alertes de l'assistant et les gestes du propriétaire contre la base (migration 0316, I17g).
+"""Les alertes de l'assistant et les gestes du propriétaire contre la base (migrations 0316 et 0583, I17g).
 
 Une alerte ne s'ouvre qu'une fois tant qu'elle n'est pas résolue ; la surveillance d'un appel ouvre et résout
-celles du solde et du coût ; `ops/ia_recharge.py`, `ops/ia_remet_le_maillon.py` et
+celles du solde, du coût et de la dérive ; celles qui demandent d'agir préviennent le propriétaire ;
+`ops/ia_recharge.py`, `ops/ia_remet_le_maillon.py` et
 `ops/ia_pose_les_acceptations.py` ne changent rien à blanc et règlent leurs alertes quand ils agissent.
 Les règles du routeur (quelle erreur lève quelle alerte) sont dans `tests/unit/ia/test_routeur.py`.
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import random
 import string
 import sys
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from uuid import uuid4
+from typing import Any
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -42,6 +46,7 @@ import ia_remet_le_maillon
 pytestmark = pytest.mark.integration
 
 BALANCE = ("solde_a_prevoir", "solde_bas", "solde_nul")
+LINK = "groq/qwen/qwen3.8-27b"
 OWNER = {"POPOTE_ADMIN_DSN": DSN_ADMIN}
 
 
@@ -145,6 +150,8 @@ async def test_une_alerte_resolue_se_rouvre_au_refus_suivant(
         ("cout_hors_cible", None, None),
         ("cout_hors_cible", "groq", "aider"),
         ("modele_derive", None, None),
+        ("modele_derive", "groq", None),
+        ("modele_derive", "groq/qwen/qwen3.8-27b", "aider"),
         ("acces_refuse_gratuit", "Léa", None),
     ],
 )
@@ -183,7 +190,7 @@ async def test_le_solde_declare_ouvre_l_alerte_de_son_niveau(
 ) -> None:
     settings.set("ia_solde_prepaye_microusd", {"amount": solde})
 
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
 
     assert {alerte for alerte in open_alerts(fabrique) if alerte[0] in BALANCE} == attendue
 
@@ -194,11 +201,11 @@ async def test_le_solde_qui_baisse_resout_le_niveau_d_avant_et_ne_journalise_que
 ) -> None:
     caplog.set_level(logging.WARNING)
     settings.set("ia_solde_prepaye_microusd", {"amount": 2_500_000})
-    await alertes.watch(base, task)
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
+    await alertes.watch(base, task, LINK)
     settings.set("ia_solde_prepaye_microusd", {"amount": 900_000})
 
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
 
     assert {alerte for alerte in open_alerts(fabrique) if alerte[0] in BALANCE} == {("solde_bas", None, None)}
     assert opened(caplog) == ["solde_a_prevoir", "solde_bas"]
@@ -207,7 +214,16 @@ async def test_le_solde_qui_baisse_resout_le_niveau_d_avant_et_ne_journalise_que
 # --- la surveillance du coût d'une tâche -------------------------------------------------------------------
 
 
-async def calls(base: Base, task: str, count: int, cost: int, target: int = 100) -> None:
+async def calls(
+    base: Base,
+    task: str,
+    count: int,
+    cost: int = 100,
+    target: int = 100,
+    requested: str = LINK,
+    served: str = LINK,
+    reason: str | None = None,
+) -> None:
     for _ in range(count):
         await trace.record(
             base,
@@ -217,13 +233,13 @@ async def calls(base: Base, task: str, count: int, cost: int, target: int = 100)
                 graph="essai",
                 node="repondre",
                 task=task,
-                requested_link="groq/qwen/qwen3.8-27b",
-                served_link="groq/qwen/qwen3.8-27b",
-                provider="groq",
+                requested_link=requested,
+                served_link=served,
+                provider=served.split("/", 1)[0],
                 mode=Mode.NORMAL,
                 cached=False,
-                attempts=1,
-                fallback_reason=None,
+                attempts=1 if reason is None else 2,
+                fallback_reason=reason,
                 usage=Usage(input_tokens=10, output_tokens=10),
                 reserved_microusd=1_000,
                 cost_microusd=cost,
@@ -239,11 +255,11 @@ async def test_vingt_appels_au_dela_de_1_3_fois_le_vise_ouvrent_l_alerte_de_cout
     base: Base, fabrique: Fabrique, task: str
 ) -> None:
     await calls(base, task, 19, cost=131)
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
     assert ("cout_hors_cible", None, task) not in open_alerts(fabrique)
 
     await calls(base, task, 1, cost=131)
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
 
     assert ("cout_hors_cible", None, task) in open_alerts(fabrique)
 
@@ -254,7 +270,7 @@ async def test_un_cout_moyen_de_1_3_fois_le_vise_n_ouvre_rien(
 ) -> None:
     await calls(base, task, 20, cost=130)
 
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
 
     assert ("cout_hors_cible", None, task) not in open_alerts(fabrique)
 
@@ -264,15 +280,111 @@ async def test_le_cout_revenu_sous_le_seuil_resout_l_alerte(
     base: Base, fabrique: Fabrique, task: str
 ) -> None:
     await calls(base, task, 20, cost=200)
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
 
     await calls(base, task, 20, cost=100)
-    await alertes.watch(base, task)
+    await alertes.watch(base, task, LINK)
 
     assert fabrique.admin.execute(
         "select count(*) filter (where resolue_le is null), count(*) from public.ia_alerte where tache = %s",
         (task,),
     ).fetchone() == (0, 1)
+
+
+# --- la dérive d'un modèle ----------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def drifting(tier: str) -> str:
+    """Un maillon à soi : ses appels et son alerte ne touchent aucun autre banc."""
+    return f"{tier}/modele-essai"
+
+
+async def verdicts(base: Base, task: str, link: str, *, valid: int = 0, invalid: int = 0) -> None:
+    """Des appels où le maillon demandé a répondu : servi tel quel, ou écarté pour une sortie invalide."""
+    await calls(base, task, valid, requested=link, served=link)
+    await calls(base, task, invalid, requested=link, served=LINK, reason="sortie_invalide")
+
+
+def drift_alerts(fabrique: Fabrique, link: str) -> list[tuple[object, ...]]:
+    return fabrique.admin.execute(
+        "select maillon, tache, resolue_le is null from public.ia_alerte where type = 'modele_derive'"
+        " and maillon = %s order by depuis",
+        (link,),
+    ).fetchall()
+
+
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
+async def test_trois_sorties_invalides_sur_les_vingt_derniers_verdicts_ouvrent_la_derive(
+    base: Base, fabrique: Fabrique, task: str, drifting: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    await verdicts(base, task, drifting, valid=16, invalid=3)
+    await alertes.watch(base, task, drifting)
+    assert drift_alerts(fabrique, drifting) == []
+
+    await verdicts(base, task, drifting, valid=1)
+    await alertes.watch(base, task, drifting)
+    await alertes.watch(base, task, drifting)
+
+    assert drift_alerts(fabrique, drifting) == [(drifting, None, True)]
+    assert opened(caplog).count("modele_derive") == 1
+
+
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
+async def test_deux_sorties_invalides_sur_vingt_n_ouvrent_rien(
+    base: Base, fabrique: Fabrique, task: str, drifting: str
+) -> None:
+    await verdicts(base, task, drifting, valid=18, invalid=2)
+
+    await alertes.watch(base, task, drifting)
+
+    assert drift_alerts(fabrique, drifting) == []
+
+
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
+async def test_seuls_les_verdicts_du_maillon_demande_font_la_fenetre(
+    base: Base, fabrique: Fabrique, task: str, drifting: str
+) -> None:
+    await verdicts(base, task, drifting, invalid=3)
+    await verdicts(base, task, drifting, valid=17)
+    # Sans verdict sur sa sortie : le maillon demandé en panne, une escalade, ou servi à la place d'un autre.
+    await calls(base, task, 10, requested=drifting, served=LINK, reason="panne")
+    await calls(base, task, 10, requested=drifting, served=drifting, reason="escalade")
+    await calls(base, task, 10, requested=LINK, served=drifting, reason="panne")
+
+    await alertes.watch(base, task, drifting)
+
+    assert drift_alerts(fabrique, drifting) == [(drifting, None, True)]
+
+
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
+async def test_la_derive_ne_cherche_ses_verdicts_que_dans_les_cent_derniers_appels_du_maillon(
+    base: Base, fabrique: Fabrique, task: str, drifting: str
+) -> None:
+    await verdicts(base, task, drifting, valid=17, invalid=3)
+    await calls(base, task, 81, requested=drifting, served=LINK, reason="panne")
+
+    await alertes.watch(base, task, drifting)
+
+    assert drift_alerts(fabrique, drifting) == []
+
+
+@pytest.mark.usefixtures("settings")  # la surveillance juge aussi le solde de l'instance
+async def test_la_derive_ne_se_resout_qu_a_une_sortie_invalide_au_plus_sur_vingt(
+    base: Base, fabrique: Fabrique, task: str, drifting: str
+) -> None:
+    await verdicts(base, task, drifting, invalid=3)
+    await verdicts(base, task, drifting, valid=17)
+    await alertes.watch(base, task, drifting)
+
+    await verdicts(base, task, drifting, valid=1)
+    await alertes.watch(base, task, drifting)
+    assert drift_alerts(fabrique, drifting) == [(drifting, None, True)]
+
+    await verdicts(base, task, drifting, valid=1)
+    await alertes.watch(base, task, drifting)
+    assert drift_alerts(fabrique, drifting) == [(drifting, None, False)]
 
 
 # --- le 402, puis la recharge ------------------------------------------------------------------------------
@@ -512,3 +624,126 @@ def test_une_acceptation_ne_pose_qu_une_ligne_datee_connue_a_une_date_valide(
 
     assert sortie.value.code == 2
     assert dated(fabrique, DatedSetting.BANK_IMPACT_ASSESSMENT) == before
+
+
+# --- le propriétaire prévenu -------------------------------------------------------------------------------
+
+
+def subscribed_owner(fabrique: Fabrique) -> UUID:
+    """Une personne abonnée sur un appareil ; le test la désigne dans sa transaction, annulée ensuite."""
+    person = fabrique.personne(fabrique.foyer()).id
+    session = fabrique.session(person)
+    endpoint = f"https://push.example.test/send/{uuid4().hex}"
+    fabrique.admin.execute(
+        "insert into public.push_subscription"
+        " (person_id, session_id, endpoint, endpoint_sha256, p256dh, auth) values (%s, %s, %s, %s, %s, %s)",
+        (person, session.id, endpoint, hashlib.sha256(endpoint.encode()).digest(), "B" * 87, "C" * 22),
+    )
+    return person
+
+
+@contextmanager
+def designated(fabrique: Fabrique, owner: UUID | None) -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
+    """Le propriétaire est unique pour l'instance : désigné dans une transaction qui verrouille sa ligne et
+    s'annule, aucun autre banc ne le voit changer ni ne reçoit la notification."""
+    admin = fabrique.admin
+    with admin.transaction(force_rollback=True):
+        if owner is None:
+            admin.execute("delete from private.proprietaire")
+        else:
+            admin.execute(
+                "insert into private.proprietaire (person_id) values (%s)"
+                " on conflict (singleton) do update set person_id = excluded.person_id",
+                (owner,),
+            )
+        yield admin
+
+
+def open_alert(
+    admin: psycopg.Connection[tuple[Any, ...]], type_: str, link: str | None, task: str | None
+) -> UUID:
+    assert admin.execute("select private.ia_alerte_leve(%s, %s, %s)", (type_, link, task)).fetchone() == (
+        True,
+    )
+    row = admin.execute(
+        "select id from public.ia_alerte where type = %s and maillon is not distinct from %s"
+        " and tache is not distinct from %s and resolue_le is null",
+        (type_, link, task),
+    ).fetchone()
+    assert row is not None
+    return UUID(str(row[0]))
+
+
+def pushes(admin: psycopg.Connection[tuple[Any, ...]], alert: UUID) -> list[tuple[Any, ...]]:
+    return admin.execute(
+        "select person_id, kind from public.push_outbox where dedupe_key = %s", (f"ia-alerte:{alert}",)
+    ).fetchall()
+
+
+NOTIFIED = {
+    "solde_bas": "ai_balance_low",
+    "solde_nul": "ai_balance_low",
+    "acces_refuse_payant": "ai_link_alert",
+    "acces_refuse_gratuit": "ai_link_alert",
+    "maillon_retire": "ai_link_alert",
+    "modele_derive": "ai_link_alert",
+}
+
+
+def test_le_proprietaire_n_est_prevenu_que_des_alertes_qui_lui_demandent_d_agir() -> None:
+    # La règle, écrite une fois de chaque côté : prévenu au niveau erreur ou critique du journal.
+    assert set(NOTIFIED) == {str(type_) for type_ in AlertType if alertes.LEVELS[type_] >= logging.ERROR}
+
+
+@pytest.mark.parametrize("type_", sorted(NOTIFIED))
+@pytest.mark.usefixtures("balance_alerts")  # les alertes du solde sont uniques pour l'instance
+def test_une_alerte_qui_demande_d_agir_previent_le_proprietaire_une_fois(
+    fabrique: Fabrique, tier: str, type_: str
+) -> None:
+    owner = subscribed_owner(fabrique)
+    link = None if type_.startswith("solde_") else tier if type_.startswith("acces_") else f"{tier}/modele"
+    with designated(fabrique, owner) as admin:
+        alert = open_alert(admin, type_, link, None)
+        assert admin.execute("select private.ia_alerte_leve(%s, %s, null)", (type_, link)).fetchone() == (
+            False,
+        )
+
+        assert pushes(admin, alert) == [(owner, NOTIFIED[type_])]
+
+
+@pytest.mark.usefixtures("balance_alerts")
+def test_la_recharge_qui_laisse_un_solde_bas_previent_aussi(fabrique: Fabrique) -> None:
+    owner = subscribed_owner(fabrique)
+    with designated(fabrique, owner) as admin:
+        admin.execute("select private.ia_recharge(500000)")
+
+        assert admin.execute(
+            "select o.person_id, o.kind from public.push_outbox o join public.ia_alerte a"
+            " on o.dedupe_key = 'ia-alerte:' || a.id where a.type = 'solde_bas' and a.resolue_le is null"
+        ).fetchall() == [(owner, "ai_balance_low")]
+
+
+@pytest.mark.usefixtures("balance_alerts")
+def test_une_alerte_qui_n_attend_rien_de_lui_ne_le_previent_pas(fabrique: Fabrique, task: str) -> None:
+    owner = subscribed_owner(fabrique)
+    with designated(fabrique, owner) as admin:
+        alerts = [
+            open_alert(admin, "solde_a_prevoir", None, None),
+            open_alert(admin, "cout_hors_cible", None, task),
+        ]
+        admin.execute(
+            "insert into public.ia_alerte (type, noeud, depuis) values ('retours_eleves', %s, now())", (task,)
+        )
+
+        assert [pushes(admin, alert) for alert in alerts] == [[], []]
+        assert admin.execute(
+            "select count(*) from public.push_outbox where person_id = %s", (owner,)
+        ).fetchone() == (0,)
+
+
+@pytest.mark.usefixtures("balance_alerts")
+def test_sans_proprietaire_l_alerte_s_ouvre_sans_prevenir_personne(fabrique: Fabrique) -> None:
+    with designated(fabrique, None) as admin:
+        alert = open_alert(admin, "solde_nul", None, None)
+
+        assert pushes(admin, alert) == []
