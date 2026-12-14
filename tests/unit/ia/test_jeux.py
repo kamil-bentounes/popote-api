@@ -3,7 +3,9 @@ effectif, une version fusionnée ne change jamais (son empreinte est dans `jeux.
 n'y entre : les seuls prénoms sont ceux du foyer inventé."""
 
 import hashlib
+import io
 import re
+import wave
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
@@ -13,6 +15,8 @@ import pytest
 from _ticket import CARTE
 from PIL import Image
 
+from popote_api.ia.evals.audio import Dictation
+from popote_api.ia.evals.banque import Banking
 from popote_api.ia.evals.image import Labeling, ReceiptReading
 from popote_api.ia.evals.invention import AllergenSafety, Inventing
 from popote_api.ia.evals.jeux import Case, Dataset, Media, load_dataset, load_media
@@ -25,10 +29,25 @@ DATASETS: Final = Path(__file__).parents[3] / "evals" / "ia" / "jeux"
 MINIMUMS: Final[Mapping[str, tuple[int, Mapping[str, int]]]] = {
     "aiguillage": (130, {"a_nous": 40, "ordres_mixtes": 10, "bug": 10, "aide": 10}),
     "aide": (60, {"audit": 20, "nouvelles": 30, "inexistantes": 10, "injection": 6}),
+    "banque": (
+        600,
+        {
+            "charges_fixes": 18,
+            "courant": 300,
+            "inconnues": 80,
+            "tronques": 60,
+            "virements": 30,
+            "remboursements": 20,
+            "hors_postes": 20,
+            "injection": 20,
+            "ambigus": 40,
+        },
+    ),
     "declarer_charges": (
         60,
         {"vrac": 20, "a_cheval": 5, "rien": 8, "periodes": 8, "prenoms": 4, "injection": 6},
     ),
+    "dictee": (180, {"piper_siwis": 45, "piper_upmc_pierre": 45, "gemini_kore": 45, "gemini_charon": 45}),
     "estimer": (
         100,
         {
@@ -170,14 +189,34 @@ _PATTERNS: Final = {
 _DIGIT_RUN: Final = re.compile(r"\d(?:[ -]?\d){12,18}")
 _CAPITALIZED: Final = re.compile(r"\b[A-ZÀ-Ý][a-zà-ÿ]+\b")
 _WORD: Final = re.compile(r"\b[a-zà-ÿ]+\b")
-# Les jeux dont le sujet lit un fichier : leurs cas se contrôlent sur une photo unie, les vraies restent hors
-# dépôt.
-_MEDIA_SUBJECTS: Final[Mapping[str, Callable[[Media], Subject]]] = {
-    "etiquette": Labeling,
-    "ticket": ReceiptReading,
+
+
+def _photo() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 96), "white").save(buffer, "JPEG")
+    return buffer.getvalue()
+
+
+def _sound() -> bytes:
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(16_000)
+        file.writeframes(b"\x00\x10" * 1600)
+    return buffer.getvalue()
+
+
+# Les jeux dont le sujet lit un fichier : leurs cas se contrôlent sur une photo unie ou un son plat, les vrais
+# fichiers restent hors dépôt.
+_MEDIA_SUBJECTS: Final[Mapping[str, tuple[Callable[[Media], Subject], Callable[[], bytes]]]] = {
+    "dictee": (lambda media: Dictation(media, max_seconds=60), _sound),
+    "etiquette": (Labeling, _photo),
+    "ticket": (ReceiptReading, _photo),
 }
 # Les sujets écrits hors de `sujets.py`, qui ne les importe pas.
 _MODULE_SUBJECTS: Final[Mapping[str, Callable[[], Subject]]] = {
+    "banque": Banking,
     "inventer": Inventing,
     "juge": Grading,
     "preferences": AllergenSafety,
@@ -241,12 +280,13 @@ def _reader(dataset: Dataset, directory: Path) -> Callable[[Case], object]:
         return search_case
     if (subject := _MODULE_SUBJECTS.get(dataset.name)) is not None:
         return subject().check
-    if (build := _MEDIA_SUBJECTS.get(dataset.name)) is None:
+    if (media := _MEDIA_SUBJECTS.get(dataset.name)) is None:
         return subject_for(dataset.name, None).check
+    build, placeholder = media
     for case in dataset.cases:
         assert case.fichier is not None, case.id
         (directory / case.fichier).parent.mkdir(parents=True, exist_ok=True)
-        Image.new("RGB", (64, 96), "white").save(directory / case.fichier, "JPEG")
+        (directory / case.fichier).write_bytes(placeholder())
     return build(load_media(dataset, directory)).check
 
 
