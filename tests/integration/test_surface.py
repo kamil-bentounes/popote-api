@@ -710,6 +710,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_le_fait(text, text, uuid, text)": {"authenticated"},
     # 0329 (I17f) : les allergies du foyer de la personne, sans paramètre de foyer.
     "private.ia_allergies_du_contexte()": {"authenticated"},
+    # 0582 (I5c) : la journée de `moi` ou de `l_autre`, prise des projections de l'écran « Aujourd'hui ».
+    "private.ia_journee_lue(date, text)": {"authenticated"},
     # La validation d'un bloc (0326, I13b1) : sous la session de la personne ; la traduction des lignes, à
     # personne (la validation, `security definer`, l'appelle en propriétaire).
     "public.ia_valide_le_bloc(uuid, uuid, integer, text, date, text)": {"authenticated"},
@@ -1115,6 +1117,8 @@ EXECUTABLES_PAR: dict[str, set[str]] = {
     "public.ia_lit_les_courses()": {"authenticated"},
     "public.ia_lit_recettes(text)": {"authenticated"},
     "public.ia_lit_aliment(text)": {"authenticated"},
+    # 0581 : le budget que lit l'assistant, une projection des lectures du Budget pour Popote (0226).
+    "public.ia_lit_le_budget()": {"authenticated"},
     # Le nom du foyer et la couleur de chacun (0303) : deux écritures gardées par le foyer, le reste fermé.
     "private.tg_household_version()": set(),
     "private.premiere_couleur_libre(uuid, uuid)": set(),

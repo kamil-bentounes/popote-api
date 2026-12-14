@@ -12,8 +12,8 @@
 # garde au plus ; `tokens` : ce que tient tout le résultat, 1 500 au plus (au-delà, les listes
 # raccourcissent).
 #
-# Pas encore servies, faute de lecture en base : T11 (la fiche), T12 et T13 (le budget, après C12), T19 (les
-# quotas) ; T26 (les feuilles ne sont pas au catalogue des écrans). T4 se lit avec le congélateur et la semaine.
+# Pas encore servies, faute de lecture en base : T11 (la fiche), T19 (les quotas) ; T26 (les feuilles ne sont pas
+# au catalogue des écrans). T4 se lit avec le congélateur et la semaine ; T12 et T13, avec le budget du mois.
 
 tools:
   lire_ma_journee:
@@ -43,6 +43,15 @@ tools:
     tokens: 1500
   lire_les_courses:
     description: Lit la liste de courses ouverte du foyer, ce qui reste à prendre, et combien d'articles sont cochés.
+    level: L
+    graphs: [repondre]
+    rows: 50
+    tokens: 1500
+  lire_le_budget:
+    description: >-
+      Lit le budget du foyer ce mois-ci, en euros : ce qui reste pour finir le mois et par jour, la part de la
+      personne qui parle, les postes (prévu, dépensé, dépassement) et toutes les charges, chacune commune, à la
+      personne ou à l'autre membre. Aucune opération bancaire.
     level: L
     graphs: [repondre]
     rows: 50
@@ -105,8 +114,8 @@ actions:
   - {id: T9, level: L, status: actif, tool: lire_ma_journee, label: "Lire mes objectifs et ma journée (kcal, protéines vs objectifs)"}
   - {id: T10, level: L, status: actif, tool: chercher_recettes, label: "Lire le catalogue de recettes (filtres, « avec ce que j'ai », « jamais essayée »)"}
   - {id: T11, level: L, status: reserve, label: "Lire une fiche de recette"}
-  - {id: T12, level: L, status: reserve, label: "Lire le budget du mois (reste, catégories, lignes, prévu / déclaré)"}
-  - {id: T13, level: L, status: reserve, label: "Lire les charges (filtres, par personne, mois type)"}
+  - {id: T12, level: L, status: actif, tool: lire_le_budget, label: "Lire le budget du mois (reste, catégories, lignes, prévu / déclaré)"}
+  - {id: T13, level: L, status: actif, tool: lire_le_budget, label: "Lire les charges (filtres, par personne, mois type)"}
   - {id: T14, level: L, status: reserve, label: "Lire les factures à confirmer et les relevés annuels"}
   - {id: T15, level: L, status: reserve, label: "Lire l'épargne (poches, postes, soldes)"}
   - {id: T16, level: L, status: reserve, label: "Lire les revenus, la règle de partage, les comptes, les parts du foyer"}
