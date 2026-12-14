@@ -16,13 +16,7 @@ from _connexions import DSN_ADMIN, DSN_API, connecte
 
 from popote_api.config import Settings
 from popote_api.infra.db import Base
-from popote_api.security.empreintes import Empreintes
-from popote_api.security.limites_base import (
-    CleBloquee,
-    liberer_le_couple,
-    prendre_les_creneaux,
-    prendre_un_creneau_de_reinitialisation,
-)
+from popote_api.security.limites_base import CleBloquee, liberer_le_couple, prendre_les_creneaux
 
 pytestmark = pytest.mark.integration
 
@@ -30,7 +24,6 @@ Ligne = tuple[object, ...]
 T0 = datetime.fromisoformat("2031-03-01T12:00:00+00:00")
 MIN = timedelta(minutes=1)
 PRENDRE = "select attente_s, nouveau_blocage from private.prend_les_creneaux(%s, %s, 5, 20, 900, 3600, %s)"
-REINIT = "select private.prend_un_creneau_reinit(%s, 3, 3600, %s)"
 
 
 @pytest.fixture
@@ -258,46 +251,9 @@ def test_une_limite_nulle_ou_hors_bornes_est_refusee_par_la_fonction_publique(
         )
 
 
-@pytest.mark.parametrize(
-    "parametres", [(None, 3600), (3, None), (0, 3600), (100_000, 3600), (3, 0), (3, 86401)]
-)
-def test_une_limite_de_reinitialisation_hors_bornes_est_refusee(
-    parametres: tuple[int | None, ...], admin: psycopg.Connection[Ligne], cles: list[bytes]
-) -> None:
-    with pytest.raises(psycopg.errors.InvalidParameterValue):
-        admin.execute("select public.prend_un_creneau_reinit(%s, %s, %s)", (neuve(cles), *parametres))
-
-
 def test_le_plafond_de_la_configuration_ne_peut_pas_etre_sous_la_fenetre() -> None:
     with pytest.raises(ValueError, match="connexion_attente_max_s"):
         Settings(env="local", connexion_fenetre_s=900, connexion_attente_max_s=899)  # type: ignore[arg-type,call-arg]
-
-
-# ── La réinitialisation : 3 par heure et par (e-mail, IP) ───────────────────
-
-
-def test_reset_trois_passent_le_quatrieme_attend_sans_toucher_la_connexion(
-    admin: psycopg.Connection[Ligne], cles: list[bytes]
-) -> None:
-    cle_reset, compte, ip = neuve(cles), neuve(cles), neuve(cles)
-    attentes = [admin.execute(REINIT, (cle_reset, T0 + i * MIN)).fetchone() for i in range(4)]
-    assert attentes == [(0,), (0,), (0,), (3600 - 3 * 60,)]
-    assert ligne_de(admin, "reset", cle_reset)["attempts"] == 3  # le 4e n'a pas compté
-    assert ligne_de(admin, "reset", cle_reset)["strikes"] == 0  # sans escalade
-    assert prend(admin, compte, ip)[0] == 0
-    assert admin.execute(
-        "select count(*) from public.login_throttle where scope <> 'reset' and key = %s", (cle_reset,)
-    ).fetchone() == (0,)
-    assert admin.execute(REINIT, (cle_reset, T0 + 60 * MIN)).fetchone() == (0,)  # l'heure écoulée
-
-
-def test_la_cle_de_reinitialisation_est_celle_du_couple_email_ip() -> None:
-    e = Empreintes(__import__("pydantic").SecretStr("p" * 32))
-    assert e.cle_reinitialisation("a@x.fr", "1.2.3.4") != e.cle_reinitialisation("a@x.fr", "1.2.3.5")
-    assert e.cle_reinitialisation("a@x.fr", "1.2.3.4") != e.cle_reinitialisation("b@x.fr", "1.2.3.4")
-    assert e.cle_reinitialisation(" A@X.fr ", "1.2.3.4") == e.cle_reinitialisation("a@x.fr", "1.2.3.4")
-    assert e.cle_reinitialisation("a@x.fr", "1.2.3.4") != e.cle_compte("a@x.fr")
-    assert Empreintes(None).cle_reinitialisation("a@x.fr", None) is None
 
 
 # ── Concurrence ─────────────────────────────────────────────────────────────
@@ -425,16 +381,11 @@ async def test_prendre_les_creneaux_rend_l_attente_et_le_blocage(
     assert 0 < septieme.attente_s <= 900
 
 
-async def test_liberer_le_couple_et_la_reinitialisation_par_le_contexte_service(
+async def test_liberer_le_couple_par_le_contexte_service(
     base: Base, reglages: Settings, cles: list[bytes], admin: psycopg.Connection[Ligne]
 ) -> None:
-    couple, compte, ip, cle_reset = neuve(cles), neuve(cles), neuve(cles), neuve(cles)
+    couple, compte, ip = neuve(cles), neuve(cles), neuve(cles)
     async with base.service() as curseur:
         await prendre_les_creneaux(curseur, couple, compte, ip, reglages)
         await liberer_le_couple(curseur, couple, compte)
-        attentes = [
-            await prendre_un_creneau_de_reinitialisation(curseur, cle_reset, reglages) for _ in range(4)
-        ]
     assert ligne_de(admin, "couple", couple)["attempts"] == 0
-    assert attentes[:3] == [0, 0, 0]
-    assert attentes[3] > 0

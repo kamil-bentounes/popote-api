@@ -8,7 +8,7 @@ désigne la spec, qui reste la référence en cas d'écart. Les règles de forme
 | Pour savoir | Aller à |
 |---|---|
 | Comment on se connecte, ce que garde le navigateur | 4 |
-| Les règles de mot de passe, la liste de fuites, leurs sources et leurs écarts | 4.1 |
+| Ce qui reste du mot de passe, retiré en 0.4bis | 4.1 |
 | Quel rôle de base exécute quelle requête | 5.1 |
 | Où vont les photos, comment les images sont servies | 6 |
 | Les parades OWASP, la CSP, les secrets, la chaîne d'approvisionnement, le RGPD | 7 |
@@ -20,44 +20,18 @@ S'inspire du modèle « backend for frontend » décrit par la RFC 10017 (BCP 21
 OAuth : le navigateur ne détient aucun jeton, seulement un cookie de session ; ce qui donne accès reste sur le
 serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
 
-- **Comptes.** Les comptes et les hachages de mots de passe restent dans Supabase Auth : personne ne recrée son
-  compte, personne ne change son mot de passe à la bascule.
-- **Vérifier un mot de passe** se fait dans la base, par une fonction `security definer` privée qui compare
-  avec `crypt()` le hachage bcrypt de `auth.users` (prouvé en local le 12/11 sur des comptes réels de banc :
-  bon mot de passe accepté, mauvais refusé). L'API n'appelle donc pas le point de connexion public de Supabase
-  Auth : ni ses limites par IP partagées, ni des jetons à révoquer. La fonction :
-  - refuse sans exception et sans dire pourquoi : adresse inconnue, deux comptes pour la même adresse (à la casse
-    près), compte SSO ou anonyme, banni (`banned_until` dans le futur), supprimé (`deleted_at`), hachage vide, nul ou
-    mal formé, adresse non confirmée (`email_confirmed_at` nul : GoTrue refuse aussi cette connexion, et sans cela
-    une inscription avec l'adresse d'un tiers ouvrirait la porte), mot de passe vide, nul ou de plus de 72 octets ;
-    un compte supprimé ne compte pas dans le doublon d'adresse ;
-  - **n'accepte que `$2a$`** (B15, migration 0137) : pgcrypto ne reconnaît pas `$2b$` ni `$2y$` et, devant un préfixe
-    inconnu, retombe sur l'ancien `crypt` DES sans erreur (vérifié). Un compte à un autre préfixe passe par « mot
-    de passe oublié » (il a un profil) ; les préfixes **et les coûts** (`$2a$10$`) des hachages de la prod sont comptés à la répétition de la bascule : le
-    hachage factice a le coût 10, un autre coût en prod ferait dire au temps que le compte existe ;
-  - fait **exactement un `crypt()` dans toutes les branches** : le vrai hachage, ou un hachage factice de même
-    coût (`$2a$10$`) pour un compte inconnu, banni, supprimé, sans hachage ou mal formé. Mesuré en local le 12/11 :
-    58,7 ms pour un compte connu et un mauvais mot de passe, 59,5 ms pour une adresse inconnue (médiane de 25) ;
-  - reçoit un mot de passe déjà borné à 72 octets par l'API (`candidats_de_connexion`) et le refuse au-delà, **sans
-    le tronquer** (une troncature accepterait un mot de passe qui n'est pas le bon) ;
-  - cherche l'e-mail sous la forme de l'API (`email_normalise`, la même que la clé de limite : B24), en égalité
-    après `lower(btrim())`, jamais en motif (`ilike`) ;
-  - **aucun rôle applicatif n'exécute la variante par adresse depuis 0150** (S7c : sans appelant, ni dans l'API, ni
-    dans l'ancienne appli, ni dans une migration ; la fonction reste, seul le droit de `popote_api` est retiré) ; la
-    variante `verifie_mot_de_passe_de(personne, mot de passe)` ne sert plus la réauthentification (S11 : plus aucun appelant, retrait en S15) et reste
-    exécutable par `popote_api` seul (`Base.connexion()`). Une fonction interne (`private.mot_de_passe_correspond`) porte le `crypt()`.
-- **Comptes sans mot de passe** (nés d'un lien magique, qui disparaît) : ils passent par « mot de passe
-  oublié » pour en choisir un. Leur nombre est compté sur la copie de la prod pendant la répétition, et Kamil
-  est prévenu s'il y en a dans le foyer.
-- **Écrire un compte ou un mot de passe** (création à l'invitation, changement, réinitialisation, suppression)
+- **Comptes.** Les comptes restent dans Supabase Auth : personne ne recrée son compte à la bascule.
+- **Plus de mot de passe** (décision D3, 0.4bis) : on entre par un code reçu par mail (§ 4.5, 4.13 et 4.15) ou par une
+  clé d'accès (§ 4.17) ; le code par mail **est** la récupération. Aucune fonction ne vérifie plus un hachage (retirées par
+  0521, § 4.1).
+- **Écrire un compte** (création ou reprise à l'invitation, suppression)
   passe par l'API d'administration de Supabase Auth avec la clé secrète, après nos propres contrôles.
 - **Session.** À la connexion, l'API crée un identifiant aléatoire de 256 bits, n'en garde que l'empreinte
   (table `session` : personne, appareil, création, dernière activité, échéance) et pose le cookie
   `__Host-popote_session` : `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, sans `Domain`. En local, où le
   préfixe `__Host-` et `Secure` ne passent pas partout sur `http://localhost`, le nom et les attributs viennent
   de la configuration.
-- **Durée.** 30 jours glissants, 90 jours au plus ; l'identifiant change à la connexion et à chaque changement
-  de mot de passe.
+- **Durée.** 30 jours glissants, 90 jours au plus ; l'identifiant change à chaque connexion.
 - **Lire la session (0.3, migration 0133).** Table `public.login_session` (`login_session` : `session` désigne
   déjà la séance de cuisine et `auth.sessions` celle de GoTrue) : `token_hash` (SHA-256 des 32 octets, unique),
   `person_id` (cascade à la suppression du compte), `created_at`, `last_seen_at`, `expires_at` (glissante),
@@ -76,25 +50,13 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
   est `__Host-popote_session` et un autre nom est refusé au démarrage.
 - **Falsification de requête (CSRF).** `SameSite=Lax`, plus, sur toute méthode qui écrit : `Origin` égale à
   l'origine attendue, `Sec-Fetch-Site: same-origin`, et un en-tête propre à l'appli (guide OWASP sur le CSRF).
-- **Mots de passe** (NIST SP 800-63B-4) : 15 caractères au moins quand le mot de passe est le seul facteur ;
-  au plus 64 caractères et 72 octets une fois normalisé en NFKC (bcrypt ne lit pas au-delà) ; aucune règle de
-  composition ; aucun changement imposé ; refus des mots de passe déjà fuités (requête par plage de hachage,
-  sans envoyer le mot de passe ; liste indisponible : accepté et journalisé, voir 4.1). La règle vaut pour tout nouveau mot de passe ; les actuels restent valables
-  jusqu'à leur prochain changement. Message unique en cas d'échec (« e-mail ou mot de passe incorrect »).
-  Voir D3.
-- **Réinitialisation.** Notre propre jeton (256 bits, gardé haché, usage unique, 30 minutes) dans une table
-  dédiée ; le lien part par le fournisseur de mails (D6), depuis une adresse de `notre-popote.fr` avec SPF,
-  DKIM et DMARC ; il ferme toutes les autres sessions. Le parcours de récupération de Supabase Auth n'est plus
-  utilisé.
-- **Invitation (0.4).** L'hôte crée un lien sans saisir d'e-mail ; jeton aléatoire de 256 bits gardé haché, valable
-  7 jours, à usage unique (consommé de façon atomique), révocable, listé tant qu'il attend. L'invitée y saisit
-  son e-mail et son mot de passe ; si l'e-mail a déjà un compte, l'invitation refuse et l'invite à se connecter
-  (plus de reprise d'un compte existant). Son compte et sa session naissent ensemble. Risque accepté : ce refus
-  apprend à qui tient un lien valide qu'une adresse a un compte ; seul un invité du foyer peut le savoir.
+- **Invitation.** L'hôte invite une adresse ; jeton aléatoire de 256 bits gardé haché, à usage unique (consommé de
+  façon atomique), révocable, listé tant qu'il attend. L'invitée prouve l'adresse par un code, sans mot de passe ;
+  son compte et sa session naissent ensemble (§ 4.10 et 4.22).
 - **Appareils.** `GET /api/v1/me/sessions` liste les appareils (navigateur, système, dernière activité, sans
   localisation) ; on en ferme un, ou tous sauf celui-ci.
-- **Gestes sensibles.** Supprimer son compte, changer d'e-mail ou de mot de passe demandent le mot de passe,
-  saisi depuis moins de 5 minutes.
+- **Gestes sensibles.** Supprimer son compte, ajouter ou retirer une clé demandent une preuve récente (un code ou
+  une clé, § 4.7).
 - **Supabase Auth verrouillé** (à la fermeture, § 11) : inscriptions publiques coupées, lien magique et code à
   usage unique coupés, longueur minimale alignée sur la nôtre, changement de mot de passe avec
   réauthentification, clés historiques désactivées, aucune clé publiable servie au navigateur. Ce qui n'est pas
@@ -103,58 +65,26 @@ serveur. Popote n'est pas un client OAuth ; c'est le principe qui est repris.
   et supprimer un compte avec la seule clé secrète (`sb_secret`, passée dans `apikey`) ; savoir si la clé
   publiable par défaut peut être supprimée. Si elle ne le peut pas, `/auth/v1` ne tient que par les réglages
   ci-dessus, et c'est écrit.
-- **Journal de sécurité.** Connexions réussies et ratées, déconnexions, changements et réinitialisations de mot
-  de passe, invitations créées, acceptées ou révoquées, sessions fermées, comptes supprimés. Gardé un an, sauf les
+- **Journal de sécurité.** Connexions réussies et ratées, déconnexions, invitations créées, acceptées ou révoquées, sessions fermées, comptes supprimés. Gardé un an, sauf les
   échecs et blocages de connexion (90 jours) ; voir 4.2.
 
-### 4.1 Règles de mot de passe et liste de fuites (code : `security/mots_de_passe.py`, `infra/fuites.py`)
+### 4.1 Le mot de passe, retiré (0.4bis S15, migration 0521)
 
-Sources relues à la source le 12/11/2026 : NIST SP 800-63B-4, [§ 3.1.1.2 « Password Verifiers »](https://pages.nist.gov/800-63-4/sp800-63b.html)
-(les références ci-dessous sont des items de cette section), et la documentation de l'API [Pwned Passwords](https://haveibeenpwned.com/API/v3#PwnedPasswords).
+Plus rien ne reçoit, ne vérifie ni ne réinitialise un mot de passe : les routes sont parties avec S3, S7, S11 et S13,
+le reste avec S15. Retirés : `security/mots_de_passe.py` (règles NIST, normalisation), `infra/fuites.py` (Pwned
+Passwords, qui sort des sous-traitants, § 7.7), le réglage `POPOTE_BREACH_CHECK` (encore présent dans un
+environnement, il est ignoré), les réglages `reinitialisation_*`, `AuthAdmin.change_mot_de_passe` et, en base,
+`verifie_mot_de_passe`, `verifie_mot_de_passe_de`, `private.mot_de_passe_correspond`, `fait_tourner_et_ferme_les_autres`,
+`confirme_le_changement_de_mot_de_passe`, `private.ferme_les_autres_sessions`, la table `password_reset` et ses
+fonctions, le créneau `reset`, l'invitation sans adresse (`cree_invitation`, `mes_invitations`, `revoque_invitation`,
+`etat_invitation`), `compte_pour_email` et `cree_session`.
 
-| Règle | Source | Réalisation |
-|---|---|---|
-| 15 caractères au moins quand le mot de passe est le seul facteur (8 seulement avec un second facteur : sans objet, il n'y en a pas) | NIST 3.1.1.2, 1er item, « SHALL » | `LONGUEUR_MINIMALE = 15` |
-| Un point de code compte pour un caractère | NIST 3.1.1.2, « SHALL » | longueur prise en `len()` après normalisation |
-| Permettre 64 caractères au moins | NIST 3.1.1.2, « SHOULD » | `LONGUEUR_MAXIMALE = 64`, plus 72 octets UTF-8 (écart 2) |
-| Aucune règle de composition, espaces et Unicode acceptés | NIST 3.1.1.2, « SHALL NOT » / « SHOULD » | aucune règle ; espaces conservés, jamais rognés |
-| Ne pas tronquer | NIST 3.1.1.2, « SHALL verify the entire submitted password » | trop long : refusé à la création ; à la connexion, le candidat de plus de 72 octets est **écarté**, jamais coupé |
-| Comparer à une liste de blocage (mots de passe fuités), mot de passe entier | NIST 3.1.1.2, « SHALL » | Pwned Passwords, ci-dessous |
-| Normaliser avant de hacher | NIST 3.1.1.2, « SHOULD » (forme NFC) | NFKC (écart 1) |
-
-Écarts assumés :
-
-1. **NFKC et non NFC.** NIST écrit NFC (sa version 800-63B-3 écrivait NFKC ou NFKD). NFKC compose comme NFC et
-   ramène en plus les formes de compatibilité (lettres pleine largeur, ligatures) à leur équivalent : un clavier
-   japonais ou un correcteur qui produit `ＡＢＣ` donne le même mot de passe que `ABC`. Les anciens mots de
-   passe ont été hachés bruts par GoTrue : à la connexion, on essaie la forme normalisée puis la forme brute
-   (`candidats_de_connexion`).
-2. **72 octets.** bcrypt (pgcrypto, GoTrue) ne lit pas au-delà de 72 octets. Plutôt que de tronquer (deux
-   mots de passe distincts seraient acceptés l'un pour l'autre), on refuse. Conséquence : en dessous des 64
-   caractères que NIST demande de permettre, un mot de passe d'accents ou d'idéogrammes plus long que 72 octets
-   (36 caractères de deux octets, 24 de trois) est refusé avec un message qui le dit.
-
-**Liste de fuites.** API « range » : `GET https://api.pwnedpasswords.com/range/{5 premiers caractères du SHA-1}`
-(§ « Searching by hash range using k-anonymity ») ; réponse `SUFFIXE:COMPTE` par ligne, la comparaison du suffixe
-se fait chez nous, sans casse. L'en-tête `Add-Padding: true` (§ « Introducing padding ») fait renvoyer 800 à
-1 000 lignes quel que soit le préfixe, les lignes de bourrage ayant un compte de 0 : on les ignore. L'API exige un
-agent utilisateur (§ « Specifying the user agent », absence : `403`) : nous envoyons `popote`, sans version ni nom
-d'hôte. Pas de clé ni de limite de débit (§ « Authorisation », § « Rate limiting »). Notre appel : adresse et hôte
-constants en `https`, redirections refusées, délai total de 3 s lecture comprise, corps lu par morceaux et
-abandonné au-delà de 1 Mio, toute ligne mal formée (ou un corps vide) rend la réponse suspecte.
-
-**Quand la liste est indisponible** (décision du 12/11/2026, B23 du plan 0.4) : le mot de passe est **accepté**
-et l'indisponibilité journalisée par l'appelant (événement de sécurité `verification_fuites_indisponible` et un
-avertissement, avec la seule cause : `delai`, `reseau`, `redirection`, `statut`, `trop_gros` ou `mal_forme`),
-pour tous les parcours. Raison : un foyer de deux personnes ne doit pas être bloqué hors de son compte par la
-panne d'un service tiers, et les règles de longueur restent appliquées. Risque accepté : pendant une panne, un
-mot de passe fuité peut passer ; l'événement permet de le voir. `PwnedPasswords.verifie` ne lève jamais pour
-cela : il rend un `ResultatFuite`. Rien du mot de passe, de son empreinte ni de sa plage n'est journalisé
-(httpx écrit pourtant l'adresse à `INFO` : `journal.configure()` fait taire ce journal, sans dépendre de
-l'import de ce module).
-
-**Réglage.** `POPOTE_BREACH_CHECK` : `hibp` (défaut) ou `off`. `off` n'est permis qu'en local ; `essai` et `prod`
-refusent de démarrer avec autre chose que `hibp`.
+Restent, sans être lus par l'API : les hachages d'`auth.users` et `password_set` (l'appli d'aujourd'hui les lit ;
+contraction après la bascule), les anciens types d'`Evenement` (historique du journal), et
+`AuthAdmin.neutralise_le_mot_de_passe`, qui remplace par un aléa jeté le hachage d'un compte repris à l'invitation
+(§ 4.10). Un test d'architecture (§ 14 de `tests/unit/test_architecture.py`) garde qu'aucun module ne lit un hachage
+(`encrypted_password`, `crypt(`), n'appelle Pwned Passwords, qu'aucune route ne reçoit un champ `password` et que le
+gabarit de récupération d'Auth n'est plus nommé.
 
 ### 4.2 Journal de sécurité et clés HMAC (0.4, migration 0136 ; code : `security/journal_securite.py`, `security/empreintes.py`)
 
@@ -199,8 +129,6 @@ refusent de démarrer avec autre chose que `hibp`.
   IP confondues : 20 refus en 24 h, puis 60 min, sans escalade** (`private.prend_un_creneau_fixe`, scope `compte_entier`). Bloqué, la
   fonction rend l'attente **sans compter** : insister ne prolonge rien. Un succès remet le couple à zéro et rend un essai au compte entier
   (`libere_le_couple` : un succès n'est pas un refus), jamais l'IP. La réauthentification prend les mêmes créneaux (§ 4.7).
-- **Réinitialisation** (route retirée en 0.4bis S3, scope `reset` retiré en S15) : 3 par heure et par couple **(e-mail, IP)**
-  (`Empreintes.cle_reinitialisation`), sans escalade.
 - **Clés** : HMAC de 32 octets (poivre), l'e-mail sous sa forme `email_normalise`, l'IPv6 regroupée par /64 ; jamais
   d'adresse en base. La clé du couple est le HMAC de (e-mail, IP) sous sa propre étiquette (`cle_couple_de_connexion_requise`). Une clé de compte inconnue se comporte comme une connue (la fonction ne lit pas `auth.users`).
 - **Journal** : la fonction rend aussi quelle clé vient de passer en blocage (`ip`, `couple`, `account`) ; seul ce drapeau déclenche
@@ -231,7 +159,7 @@ refusent de démarrer avec autre chose que `hibp`.
 - **Une règle de lecture, deux portes.** `private.session_valide` (échue, révoquée, 90 jours, personne bannie ou
   supprimée, activité écrite au plus toutes les 5 minutes) sert `session_personne` et `session_courante` (qui rend aussi
   l'identifiant de session et `reauth_at`).
-- **Créer.** `public.cree_session` : au plus 10 sessions actives par personne (la 11e ferme la plus ancienne par
+- **Ouvrir.** `public.ouvre_la_session` (0149, qui a remplacé `cree_session`, retirée par 0521) : au plus 10 sessions actives par personne (la 11e ferme la plus ancienne par
   dernière activité ; les créations d'une même personne se sérialisent par verrou consultatif). Une connexion réussie
   **révoque la session présentée** si elle est valide (événement `session_fermee`) ; un cookie invalide est ignoré. Une personne bannie ou supprimée n'ouvre pas de session.
 - **Faire tourner, fermer.** `fait_tourner_session` change l'empreinte (l'ancienne meurt aussitôt ; une session morte
@@ -354,8 +282,8 @@ un **code reçu par mail** ou une **clé d'accès de la personne**, saisi depuis
 ### 4.8 Changer son mot de passe : retiré (0.4bis S11)
 
 `PUT /api/v1/me/password`, ses règles de fond, la liste de fuites à ce point d'entrée et la rotation de la session ont disparu avec le
-mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferme_les_autres`, `confirme_le_changement_de_mot_de_passe`,
-`marque_reauth`, `verifie_mot_de_passe_de`, `candidats_de_connexion` (Python) et `password_set`.
+mot de passe (§ 4.7). `fait_tourner_et_ferme_les_autres`, `confirme_le_changement_de_mot_de_passe` et `verifie_mot_de_passe_de`
+sont retirées par 0521 (§ 4.1) ; `password_set` reste.
 
 ### 4.13 Code par mail : la demande (0.4bis S5, migration 0147 ; code : `api/codes.py`, `security/code_de_connexion.py`, `security/codes.py`)
 
@@ -365,7 +293,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   nul pour une **ligne factice** (adresse inconnue, bannie, supprimée ou sans profil) : même insertion, même durée, aucun mail.
   RLS forcée, aucun droit. Purge à l'échéance + 1 jour (`login-code-purge`, 03 h 43 UTC).
 - **`demande_un_code`** (`popote_api` seul) : le même travail pour une adresse connue et inconnue (verrou sur la clé du
-  compte, puis sur la personne pour un compte réel : la même clé que `cree_session`). **Un code de moins de 60 s n'est pas
+  compte, puis sur la personne pour un compte réel : la même clé que `ouvre_la_session`). **Un code de moins de 60 s n'est pas
   remplacé** (même identifiant rendu, `nouveau` faux, donc pas de mail : un double clic ne tue pas le code déjà parti) ;
   un code mort (5 essais) se remplace. `code_demande` ne s'écrit que pour un compte réel : une IP ne remplit pas le journal.
 - **Créneaux** (`prend_les_creneaux_de_demande`) : IP (10), (adresse, IP) (3), adresse (6 par heure), dans cet ordre ;
@@ -387,7 +315,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 - **Recherche du compte** : elle passe par `users_instance_id_email_idx (instance_id, lower(email))` ; sans `instance_id`, un
   parcours de la table arrêté à la première ligne trouvée ferait répondre une adresse connue plus vite qu'une inconnue (mesuré :
   4 ms contre 12 ms pour 20 000 comptes). Un test garde la requête et, sur une base fournie, la médiane des durées.
-- **Ordre des verrous**, que S7 reprend : clé de compte, puis personne (la clé de `cree_session`), puis `auth.users` en `for key share`
+- **Ordre des verrous**, que S7 reprend : clé de compte, puis personne (la clé de `ouvre_la_session`), puis `auth.users` en `for key share`
   (le compte se relit une fois le verrou de la personne pris), puis les lignes `login_code`. `for key share` n'empêche pas un
   bannissement simultané : la vérification (S7) relit l'état du compte.
 - **La route `POST /api/v1/login-codes`** `{email}` (publique, `ROUTES_PUBLIQUES`). Ordre, qui est la sécurité de la route :
@@ -421,7 +349,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 
 - **Le défaut (leçon 1).** Une connexion en vol (preuve vérifiée, session pas encore créée) survit à la fermeture de toutes les
   sessions si la preuve et la session sont deux instructions sans verrou commun. On pose le verrou **une fois** :
-  `private.verrouille_la_personne(personne)` est le verrou consultatif de transaction que `cree_session` posait en ligne (même clé,
+  `private.verrouille_la_personne(personne)` est le verrou consultatif de transaction que `cree_session` (retirée par 0521) posait en ligne (même clé,
   `hashtextextended(personne::text, 0)`), nommé ; `public.verrouille_la_personne` est son chemin Python (`popote_api`, `service_role`).
   Une personne nulle est refusée (le verrou serait un « rien »).
 - **Ordre des verrous, partout : foyer, puis invitation du foyer, puis personne, puis lignes** (session, code, clé). Les routes publiques
@@ -429,11 +357,10 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   aucune fonction qui tient une personne ne touche ces lignes, donc aucun chemin inverse (hiérarchie : limites et clé de compte, foyer,
   invitation, personne, lignes). `efface_mes_donnees` prend les trois verrous (0171, § 4.11) ; la cascade de `delete_my_account` s'exécute sous
   celui de la personne. Tout code qui ouvre une session, en ferme
-  plusieurs, révoque ou consomme un code, ajoute ou retire une clé ou supprime un compte prend d'abord la personne. `cree_session`,
-  `ferme_les_autres_sessions`, `ferme_les_autres_appareils`, `fait_tourner_et_ferme_les_autres` et
-  `confirme_le_changement_de_mot_de_passe` (retirée avec S15) la prennent **avant toute écriture** ; les quatre fonctions de réauthentification de 0160
+  plusieurs, révoque ou consomme un code, ajoute ou retire une clé ou supprime un compte prend d'abord la personne. `ouvre_la_session` et
+  `ferme_les_autres_appareils` la prennent **avant toute écriture** ; les quatre fonctions de réauthentification de 0160
   (`demande_un_code_de_reauth`, `consomme_un_code_de_reauth`, `consomme_un_defi_de_reauth`, `marque_la_reauth_par_cle`) aussi, la clé lue avant le défi (§ 4.7) (un test regarde, dans `pg_locks`, que B attend sans avoir
-  encore d'identifiant de transaction). `ferme_les_autres_sessions` et `ferme_les_autres_appareils` **révoquent aussi les codes en attente**
+  encore d'identifiant de transaction). `ferme_les_autres_appareils` **révoque aussi les codes en attente**
   de la personne : un code demandé avant la fermeture ne rouvre rien après. Un test d'architecture lit les migrations : toute fonction qui
   écrit `login_session.revoked_at` ou supprime des lignes de `login_session` appelle `verrouille_la_personne`, sauf quatre exceptions écrites
   avec leur raison (`ferme_session`, `ferme_un_appareil` : une seule session désignée ; la purge).
@@ -450,10 +377,10 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   les appelle plus, elles ne servent qu'au code déjà déployé pendant la fenêtre de déploiement.
 - **La preuve et la session (leçon 1).** La vérification d'un code et la session qu'elle ouvre sont un seul appel SQL sous le verrou de la
   personne, la preuve relue sous le verrou (§ 4.15) ; S9 fera de même pour la clé d'accès.
-- **Deux personnes, un navigateur.** `cree_session` révoque la session PRÉSENTÉE (B22), qui peut être celle d'une autre personne : les deux
+- **Deux personnes, un navigateur.** `ouvre_la_session` révoque la session PRÉSENTÉE (B22), qui peut être celle d'une autre personne : les deux
   personnes se verrouillent toujours dans le même ordre (l'identifiant le plus petit d'abord), donc deux connexions croisées ne
-  s'attendent jamais en cercle. C'est `verrouille_la_personne(personne, session_présentée)` qui ordonne, que l'appelant soit `cree_session` ou
-  la connexion qui prend le verrou avant de refaire sa preuve (tests : ordre par `cree_session` et par la connexion, croisement avec dix
+  s'attendent jamais en cercle. C'est `verrouille_la_personne(personne, session_présentée)` qui ordonne, que l'appelant soit `ouvre_la_session` ou
+  la connexion qui prend le verrou avant de refaire sa preuve (tests : ordre par `ouvre_la_session` et par la connexion, croisement avec dix
   sessions chacune).
 - **Fenêtre de déploiement.** Les migrations passent avant le code : l'ancien code tourne quelques minutes sur cette base. Au lieu de
   deux migrations, `session_valide` (que `session_courante` et `session_personne` appellent) est devenue une lecture : l'ancien code ne
@@ -481,8 +408,8 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 - **Ligne factice** (personne nulle) : mêmes écritures qu'une vraie ligne (l'essai monte) ; un test borne l'écart de durée médiane d'un faux
   code à 3 ms (mesuré : environ 25 µs ; garde contre un écart grossier, pas preuve d'égalité) ; jamais de session, jamais de journal. **« Peut entrer »** s'écrit une fois, dans `private.personne_peut_entrer` (profil, ni bannie
   ni supprimée) ; la demande et la vérification l'appellent, aucune n'écrit `exists (… user_profile …)` (un test lit leurs sources). La
-  personne bannie, supprimée ou sans profil est refusée **avant** de consommer, essai compté, jamais par une exception (`cree_session` et
-  `ouvre_la_session` lèvent encore : garde de dernier recours).
+  personne bannie, supprimée ou sans profil est refusée **avant** de consommer, essai compté, jamais par une exception (`ouvre_la_session`
+  lève encore : garde de dernier recours).
 - **Hors de portée de ce test.** La comparaison des empreintes n'est pas à temps constant : c'est un HMAC à poivre, l'appelant n'en
   maîtrise pas le début. `ferme_les_autres_*` ne revérifient pas la session gardée (hérité de 0140 et 0141) : rien ici ne s'y appuie.
 - **Ordre des verrous avec Auth et `delete_my_account`.** Pour une vraie ligne : verrou de personne, puis la session présentée (si elle
@@ -498,8 +425,8 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
   (4) `personne_peut_entrer` compare le bannissement à `now()` : la variante à horloge n'y est pas fidèle (sans effet en production).
   (5) *(fermé par S14, 0171)* Le cycle avec la suppression d'un compte par Auth (`login_session` en cascade depuis `auth.users`) ne se forme plus : Auth ne supprime `auth.users` qu'après `efface_mes_donnees`, qui a pris le verrou de personne et supprimé toutes les sessions ; une connexion qui arrive ensuite est refusée avant d'écrire une ligne de session.
   Une erreur de la base (CHECK) recopie la ligne dans son `DETAIL` : `erreurs_base.py` ne l'écrit jamais.
-- **Expand seulement.** `cree_session` garde sa signature et son corps (le code déjà déployé l'appelle) ; `ouvre_la_session` a un nom neuf
-  et en répète le corps jusqu'à S15, qui retire `cree_session`.
+- **Expand seulement.** `cree_session` gardait sa signature et son corps (le code alors déployé l'appelait) ; `ouvre_la_session` a un nom
+  neuf et en répétait le corps jusqu'à S15, qui retire `cree_session` (0521).
 - **Les crans retombent 24 h après la FIN du blocage** (`prend_un_creneau`, relevé en revue de S7) : 0138 les remettait à zéro 24 h après
   son début ; après un blocage de 24 h l'escalade repartait de 15 minutes (environ 17 essais par jour au lieu de 5).
 
@@ -509,7 +436,7 @@ mot de passe (§ 4.7). Restent en base, retirés par S15 : `fait_tourner_et_ferm
 |---|---|---|---|---|
 | Personne | `popote_api` | `set local role authenticated` | `request.jwt.claims` = `{"sub": <personne>, "role": "authenticated"}` | toute requête d'une personne connectée ; la RLS et les gardes (`tg_saisie_garde`, `tg_depense_garde`…) s'appliquent |
 | Service | `popote_internal` | `set local role service_role` | `{"role": "service_role"}` | seulement les routes `/internal/*`, l'acceptation d'une invitation et les purges ; liste fermée, chaque usage relu |
-| Connexion | `popote_api` | aucun : fonction `security definer` privée (`Base.connexion()`) | aucune | vérifier un mot de passe, limites, sessions, journal ; lire la session (`session_courante`, depuis 0.4 T8), avant d'emprunter `authenticated` dans la même transaction ; liste fermée, comme le service |
+| Connexion | `popote_api` | aucun : fonction `security definer` privée (`Base.connexion()`) | aucune | limites, sessions, journal ; lire la session (`session_courante`, depuis 0.4 T8), avant d'emprunter `authenticated` dans la même transaction ; liste fermée, comme le service |
 | Sauvegarde | `postgres`, hors API | — | — | `pg_dump` lancé par GitHub Actions |
 
 - **Deux rôles de connexion, deux pools.** `popote_api` n'est membre que d'`authenticated`, `popote_internal`
@@ -629,11 +556,11 @@ un réseau interne (API7).
 | Risque | Parade dans Popote |
 |---|---|
 | API1 Autorisation au niveau objet | Requêtes bornées au foyer de la session, RLS en double, et une matrice de tests : chaque route × {mon foyer, un autre foyer, sans foyer, sans session} |
-| API2 Authentification | Sessions côté serveur (§ 4), limites comptées en base, mots de passe NIST, réinitialisation à usage unique, Supabase Auth fermé au navigateur |
+| API2 Authentification | Sessions côté serveur (§ 4), limites comptées en base, ni mot de passe ni lien de réinitialisation (code par mail ou clé d'accès), Supabase Auth fermé au navigateur |
 | API3 Autorisation au niveau propriété | Modèles d'entrée fermés, modèles de sortie explicites |
 | API4 Consommation sans limite | Débit, tailles, pagination plafonnée, quotas atomiques, plafond en euros, délais |
 | API5 Autorisation au niveau fonction | Routes `/internal/*` signées à part, contexte service en liste fermée (§ 5.1) |
-| API6 Flux métier sensibles | Connexion, réinitialisation, invitations et appels au modèle freinés |
+| API6 Flux métier sensibles | Connexion, demande de code, invitations et appels au modèle freinés |
 | API7 SSRF | Import par lien et relais d'images : `https` seulement, liste blanche pour le relais, refus des adresses privées après résolution DNS, redirections contrôlées, taille et délai bornés (§ 6.3) |
 | API8 Mauvaise configuration | En-têtes de sécurité, origine unique, erreurs normalisées, TLS seulement, HSTS, en-tête secret du relais ; sous `/api/v1/`, `404`, `405` et `422` précoces rendent `401` tant que la session n'est pas validée (`normes-api.md` § 3.10) |
 | API9 Inventaire | Le contrat OpenAPI est l'inventaire ; essai et prod séparés ; Edge Functions et clés historiques supprimées à la bascule |
@@ -693,9 +620,8 @@ l'administration exige les deux : sinon l'application démarre avec un avertisse
 - **Le message d'Auth n'est jamais gardé ni journalisé** (il recopie l'adresse). Une exception ne porte que le
   statut HTTP et le `error_code` d'Auth, et seulement s'il a la forme d'un code (`[a-z][a-z0-9_]{0,63}`).
 - **Erreurs** : `email_exists` / `user_already_exists` → `CompteDejaExistant` (`409 compte_existant`) ;
-  `weak_password`, ou mot de passe non transmissible (plus de 72 octets, nul, substitut isolé, refusé avant tout
-  appel) → `MotDePasseRefuseParAuth` ; tout le reste, panne, délai, statut ou corps imprévu →
-  `AuthIndisponible` (`503`). `supprime_compte` tient pour un succès le seul `404 user_not_found`.
+  tout le reste, panne, délai, statut ou corps imprévu (dont un `weak_password` sur l'aléa jeté de
+  `neutralise_le_mot_de_passe`) → `AuthIndisponible` (`503`). `supprime_compte` tient pour un succès le seul `404 user_not_found`.
 - L'identifiant d'un compte entre dans l'adresse sous forme d'`UUID` seulement ; la clé n'apparaît ni dans un
   `repr`, ni dans les réglages sérialisés, ni dans un journal.
 
@@ -759,18 +685,13 @@ configuration, journalisation, protection des données.
 ### 7.7 RGPD
 
 - Données et traitements en Europe ; liste des sous-traitants tenue (Supabase, hébergeurs, fournisseurs de
-  modèles, envoi de mails, Pwned Passwords) avec leurs conditions de conservation vérifiées.
+  modèles, envoi de mails) avec leurs conditions de conservation vérifiées.
 - **Scaleway Transactional Email** (sous-traitant, Paris, S4) : reçoit l'adresse du destinataire, l'objet, le texte (code, lien
   d'invitation, ou avis de sécurité : événement, heure, famille d'appareil) et l'adresse IP émettrice. Selon la documentation de Scaleway (relue le 13/11/2026) : le contenu est effacé à
   l'acceptation par le serveur du destinataire, au premier rebond dur ou après 36 heures d'échecs, avec des sauvegardes chiffrées de
   7 jours ; les métadonnées (dont l'adresse IP émettrice) sont gardées tant que le domaine d'envoi est actif. Le code n'est jamais dans
   l'objet. Sources : `docs/exploitation.md`, « L'envoi réel ».
-- **Pwned Passwords** (`api.pwnedpasswords.com`, service de Have I Been Pwned) : reçoit les 5 premiers
-  caractères hexadécimaux du SHA-1 d'un nouveau mot de passe, l'adresse IP du serveur de l'API et l'agent
-  `popote`. Il ne reçoit ni e-mail, ni identifiant, ni compte, ni le mot de passe, ni le reste de l'empreinte :
-  aucune donnée d'une personne identifiable, d'où aucune conservation à convenir. À confirmer : la
-  localisation du service (hors Union européenne ou non) et son éventuel statut de sous-traitant ne sont pas
-  établis par ce document ; à faire valider avant la bascule (0.8).
+- **Pwned Passwords** n'est plus un sous-traitant : la liste de fuites est partie avec le mot de passe (0.4bis S15, § 4.1).
 - Conservation : journaux applicatifs 30 jours, journal de sécurité 1 an (échecs et blocages de connexion : 90 jours), couple (compte, IP) connu 30 jours (clé HMAC pseudonyme et date, `login_throttle`), journal des appels au modèle 90 jours,
   photos de saisie 30 jours.
 - Export et suppression du compte restent des routes de l'API.
@@ -796,11 +717,13 @@ fermeture retirera ce droit : il faudra alors retirer le `xfail`.
   événement de sécurité, et **pas dans `idempotency_key`** : `champs_secrets` le remet à `null` avant l'écriture ; un
   rejeu rend `token: null`, l'hôte révoque et recrée si la réponse d'origine s'est perdue.
 - **Quota** : 10 par 24 h glissantes et par foyer, révoqués compris, sous un verrou consultatif du foyer (attendu) : quinze
-  créations parallèles en laissent passer exactement dix. L'horloge (`p_now`) n'existe que dans `private.cree_invitation`,
-  fermée à `authenticated` : une personne ne choisit pas sa date (B19).
+  créations parallèles en laissent passer exactement dix. L'horloge (`p_now`) n'existe que dans la variante privée,
+  fermée à `authenticated` : une personne ne choisit pas sa date (B19). Depuis 0.4bis S12, la création passe par
+  `cree_invitation_par_mail` (§ 4.20) ; `cree_invitation(bytea)`, `mes_invitations` et `revoque_invitation` sont retirées par
+  0521 (S15). Ce qui suit les décrit telles qu'elles étaient.
 - **Droits** : table sans aucun droit, RLS forcée sans politique ; `public.cree_invitation(bytea)` exécutable par
   `authenticated` seul (jamais `anon`, `service_role`, `popote_api`). Une personne sans profil (donc sans foyer) : `403`.
-- **Limite assumée (B3)** : `public.cree_invitation(bytea)` est une fonction de `public` exécutable par `authenticated` :
+- **Limite assumée (B3)** : `public.cree_invitation(bytea)` était une fonction de `public` exécutable par `authenticated` :
   un membre du foyer qui l'appellerait directement (PostgREST, si exposé) créerait un lien dont il choisit l'empreinte,
   donc dont il connaît le jeton. Il n'en tire rien qu'il n'ait déjà (invitation de SON foyer, quota inchangé, événement
   écrit) ; la voie normale reste la route, qui tire le jeton.
@@ -860,7 +783,8 @@ code, profil, session, événements. `429` + `Retry-After`.
   `service_role`. `authenticated` et `anon` : rien. Le contexte service n'est ouvert que par
   `security/acceptation_invitation.py` (liste fermée de `base.service()`).
 - **Fonctions de 0.4 restantes** (`consomme_invitation`, `rend_invitation`, `termine_invitation`, `compte_pour_email`, `etat_invitation`) :
-  plus aucun code ne les appelle ; elles partent en S15.
+  plus aucun code ne les appelle ; `compte_pour_email` et `etat_invitation` sont retirées par 0521 (S15), les trois autres restent
+  (le plan de S15 ne les nomme pas ; leur retrait est une contraction à part).
 
 ### 4.11 Effacer ses données et supprimer son compte (0.4 T14a, migration 0145 ; route T14b : `api/moi.py` ; 0.4bis S14, migration 0171 : `security/suppressions.py`, `api/internes.py`, `ops/finit_les_suppressions.py`)
 
@@ -947,10 +871,9 @@ code, profil, session, événements. `429` + `Retry-After`.
 ### 4.12 L'interface d'envoi des mails (0.4bis S3 ; code : `infra/mails.py`, `infra/mails_textes.py`)
 
 - **La réinitialisation du mot de passe n'existe plus** (décision D3 du 13/11/2026 : plus aucun mot de passe ; le code par mail
-  *est* la récupération). `POST /api/v1/password-resets` n'est plus ni dans le registre des routes ni dans `openapi.json` (un test le lit : sans session, toute route inconnue rend `401`, ce qui ne prouverait rien). Restent
-  en base, retirés par S15 : la table `password_reset`, `cree_reinitialisation`, le créneau `reset` (`prend_un_creneau_reinit`)
-  et, côté Python, `Empreintes.cle_reinitialisation` (et `_requise`, `ETIQUETTE_REINITIALISATION`), `prendre_un_creneau_de_reinitialisation` et les
-  réglages `reinitialisation_essais` et `reinitialisation_fenetre_s`, que plus aucune route n'appelle.
+  *est* la récupération). `POST /api/v1/password-resets` n'est plus ni dans le registre des routes ni dans `openapi.json` (un test le lit : sans session, toute route inconnue rend `401`, ce qui ne prouverait rien).
+  Ce qui la servait encore est retiré par S15 (0521, § 4.1) : la table `password_reset`, `cree_reinitialisation`, le créneau `reset`
+  et, côté Python, `Empreintes.cle_reinitialisation`, `prendre_un_creneau_de_reinitialisation` et les réglages `reinitialisation_*`.
 - **`EnvoiMail`** (`Protocol`) : `envoie_le_code(MessageCode)`, `envoie_l_invitation(MessageInvitation)` et `envoie_l_avis(MessageAvis)`. C'est ce que la demande
   de code (S5), l'invitation (S12) et les avis de sécurité (S10b, § 4.19) appellent. Garanties : (1) l'envoi se fait **après** la réponse HTTP (`BackgroundTasks`) :
   un échec ne change jamais la réponse ; (2) un échec lève `MailIndisponible` et rien d'autre ; l'appelant le journalise par son
@@ -1313,7 +1236,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   `service_role` ; la variante à horloge et `places_du_foyer` ne sont exécutables par personne. `security/invitations.py` s'ajoute à
   la liste fermée des appelants de `base.connexion()` (coupe-circuit global).
 - **Expand seulement** : colonnes sans obligation, `CHECK` relâché, fonctions de noms neufs ; `cree_invitation`,
-  `mes_invitations`, `revoque_invitation`, `etat_invitation` (0142 à 0144) sont intactes jusqu'à S15.
+  `mes_invitations`, `revoque_invitation`, `etat_invitation` (0142 à 0144) sont restées intactes jusqu'à S15 (0521).
 
 ### 4.21 L'invitation par mail : liste, renvoi, lien de secours, retrait (0.4bis S12b, migration 0164)
 
@@ -1336,7 +1259,7 @@ Partie sans base : ni table, ni route. L'enregistrement (S8b, § 4.16), la conne
   `invitation_revoquee` une seule fois ; déjà retirée : `204` sans effet ; acceptée : `409 invitation_utilisee`.
 - **Droits** : les quatre fonctions neuves (`liste_les_invitations`, `renvoie_une_invitation`, `donne_un_lien`,
   `retire_une_invitation`) sont à `authenticated` seul ; les variantes à horloge et `verrouille_une_invitation` sont fermées.
-  `mes_invitations` et `revoque_invitation` (0143) restent jusqu'à S15.
+  `mes_invitations` et `revoque_invitation` (0143) sont restées jusqu'à S15 (0521).
 
 ### 4.22 L'acceptation sans mot de passe : le code d'invitation et les lectures (0.4bis S13a, migration 0167)
 
@@ -1982,7 +1905,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - Tests : `test_suppression_foyer.py`, `test_suppression_route.py` (classe `TestLAvisDeDepart`), `test_suppression_differentielle.py`
   (l'avis est la seule différence avec l'ancienne `delete_my_account`).
 
-### 4.36 Télécharger ses données (0.4ter F10a et amendement E-A1, migration 0253 ; code : `api/export.py`, `pagination.py`)
+### 4.36 Télécharger ses données (0.4ter F10a, F10b et amendement E-A1, migrations 0253 et 0522 ; code : `api/export.py`, `pagination.py`, `infra/stockage.py`)
 
 - **Ce qui sort** : ce que la base garde de la personne, ni plus ni moins. Ses données (avec un profil,
   `export_de_la_personne` de § 4.29 ; sans profil, la copie faite au départ, jamais relue des tables : elle doublerait
@@ -1992,7 +1915,7 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
   HMAC du journal (`account_key`, `ip_hash`), ni la clé publique, l'identifiant ou l'AAGUID d'une clé, ni les paramètres
   d'un mail (le prénom d'une autre personne), sa clé de dédoublonnage ou les personnes concernées. Le code d'une demande
   de code n'est jamais gardé : seul l'événement `code_demande` sort. Les réglages et les données du foyer : § 4.61 ;
-  les photos (F10b) n'y sont pas encore. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
+  les photos : ci-dessous. L'assistant (0325, `docs/ia.md` § L'export) : ses fils, ses faits « moi » et
   ses appels, sans jeton, empreinte, réponse rejouée, ni rien de l'état que le format des messages ne nomme. Tests :
   chaque champ de chaque section est écrit (`test_export_http.py`, `ia/test_export.py`), une personne ne reçoit rien
   de l'autre, la matrice d'autorisation.
@@ -2017,6 +1940,29 @@ Une personne qui quitte le foyer (ou en est retirée) perd son profil mais garde
 - **Lecture sans écriture** : aucun événement, aucune ligne écrite ; le journal de l'appli ne porte aucun contenu.
 - **Volume** : 500 éléments par page au plus ; une copie de plusieurs Mio sort entière ; trois ans de données se lisent
   en pages de moins de 5 s chacune (test borné).
+- **Ses photos (F10b, 0522)** : la section `photos` liste les objets du stockage dont la personne est l'auteur
+  (`storage.objects.owner_id`, le `sub` du jeton qui a envoyé), du foyer ou non, et même après son départ : identifiant,
+  seau, nom, taille, type déclaré, date. Jamais ceux de l'autre membre, même du même foyer (le registre range les photos
+  à la personne et dans `never_other`). `GET /me/export/photos/{id}` sert le fichier : **une seule requête** lit seau, nom
+  et type sous le filtre de l'auteur (`mon_export_photo`, definer, `qui_exporte()` comme les autres) ; la photo d'une
+  autre personne et un identifiant inconnu rendent le même `404 photo_introuvable` **sans aucune lecture du stockage**
+  (test : zéro requête au faux stockage). L'identifiant, pas le nom, est dans le chemin (écart au plan) : aucun nom
+  choisi par l'envoi ne rejoint une adresse, et le seau et le nom sortent de la base, jamais de la requête ; un segment
+  vide, `.` ou `..` est refusé avant tout appel.
+  - **Le stockage** : l'API lit `/storage/v1/object/authenticated/<seau>/<nom>` avec la clé secrète (`apikey`, comme
+    l'admin d'Auth), sans suivre de redirection ni lire le proxy de l'environnement, `Accept-Encoding: identity` (une
+    réponse compressée est un `503`) ; délais de 3 s à la connexion et de 10 s par lecture, 12 s pour l'ouverture.
+    Un objet absent du stockage rend `404` ; tout autre écart, `503 stockage_indisponible` (le journal porte le statut
+    ou le type d'erreur, jamais l'adresse ni la clé). Sans clé configurée, `503`.
+  - **En flux** : des morceaux de 64 Kio au plus, jamais le fichier entier en mémoire ; `Content-Length` repris du
+    stockage ; la connexion au stockage se rend même si le client part avant la fin (`_PhotoEnFlux`). La connexion à
+    la base revient au pool avant la première lecture du stockage (`RouteSansTransaction`).
+  - **Le type** est celui déclaré à l'envoi, que le stockage ne vérifie pas : seuls JPEG, PNG et WebP sortent sous
+    leur type, tout le reste (`text/html`, SVG, rien) en `application/octet-stream`, en pièce jointe `<id>.<ext|bin>`,
+    avec `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox` et `no-store`.
+  - **Coût** : `storage.objects` n'a pas d'index sur `owner_id` ; à quelques centaines d'objets par instance, la
+    lecture séquentielle reste sous la milliseconde. Un index serait sur une table de Supabase, que nos migrations ne
+    possèdent pas.
 
 ### 4.37 Redemander un lien d'invitation : `POST /api/v1/invitations/renewal-requests` (0.4ter F9, R1 et R8, migration 0252 ; code : `security/renouvellement_de_lien.py`)
 
@@ -2483,10 +2429,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   `500` avant la base) ; `{owned, capacity}` strict (`capacity` entier de 1 à 8, interdite sur un appareil éteint, pointeur `/capacity`) ;
   `{food_id}` strict. Le nom du complément est rendu tel que le foyer l'a écrit : le front l'affiche en texte.
 
-### 4.58 Ce que Popote a retenu du foyer, la base (Foyer et réglages G9a, migration 0294)
+### 4.58 Ce que Popote a retenu du foyer et de la personne, la base (Foyer et réglages G9a et G9b, migrations 0294 et 0540)
 
 - **Personne ne lit ni n'écrit en direct** : `private.retenu_genre` et `private.retenu_oubli` n'ont aucun droit (RLS forcée, sans
-  politique). Les quatre fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
+  politique). Les fonctions publiques sont `security definer`, `authenticated` seul, et tiennent le foyer de
   `current_household()`, jamais d'un paramètre : la chose d'un autre foyer est `element_introuvable`, comme une chose inconnue, et
   son oubli n'écrit aucun instantané. Le genre n'entre dans un nom de fonction (`format('%I')`) qu'après avoir été trouvé au
   registre ; les fonctions de `private` ne sont exécutables par personne.
@@ -2504,19 +2450,27 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   comme le ferait leur clé étrangère.
 - **Oublier un poids emporte ses pesées** : le poids se recalcule des pesées (0025) ; sans elles, la pesée suivante le ferait revenir.
   Rien d'autre ne bouge : un test compare, avant et après, toutes les tables du foyer et les sessions de la personne.
+- **Ce qui est à la personne** (0540) : ses faits de portée `moi` (`fact`) et ses habitudes (`habit`) sont des genres de portée
+  `personne` ; leurs fonctions filtrent sur `p_person`, la session, jamais un paramètre : Léa ne lit ni n'oublie rien de Sam
+  (`element_introuvable`). Les faits de portée `foyer` (`household_fact`) restent au foyer, un à un : un « tout oublier »
+  effacerait ce que l'autre a dit.
+- **« Tout oublier de moi »** (`retenu_oublie_tout_de_moi`) oublie tous les genres de la personne dans la même transaction, sous les
+  mêmes verrous, et n'écrit qu'un instantané (`genre` nul) ; rien du foyer ni de l'autre membre ne bouge. L'annulation est tout
+  ou rien : une seule chose réapprise (le même fait, une habitude du même nom, la place d'un fait reprise sous le plafond de 60)
+  rend `deja_reappris` et ne remet rien. Un fait revient avec sa version : un `If-Match` d'avant l'oubli reste juste.
 - **Verrous** : le foyer (relu sous le verrou : un départ concurrent rend `aucun_foyer`), puis la personne, puis les lignes
   (`aisle_order` triées, la seule table que l'ancienne appli met à jour en place). Deux croix simultanées sur la même chose : la
   seconde attend et rend `element_introuvable`.
 - **Limite connue** : l'ancienne appli pèse sans le verrou du foyer ; une pesée validée pendant l'oubli d'un poids peut recréer
   la ligne avec la médiane d'avant, jusqu'à la pesée suivante. Elle disparaît avec l'ancienne appli.
 
-### 4.59 Ce que Popote a retenu du foyer, les routes (Foyer et réglages G10a ; code : `api/remembered.py`)
+### 4.59 Ce que Popote a retenu du foyer et de la personne, les routes (Foyer et réglages G10a et G9b ; code : `api/remembered.py`)
 
-- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings` et
-  `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y compris pour qui vient de le quitter) et
-  n'appellent que les fonctions de 0294 (§ 4.58) dans la transaction de la personne. Aucun corps ne porte de foyer ni de personne ;
-  un champ de plus est un `422`. La matrice d'autorisation couvre les quatre routes : l'autre foyer lit un résumé vide, `404` pour
-  ma chose et pour mon oubli.
+- **Le foyer de la session, jamais de la requête** : `GET /me/remembered`, `GET /me/remembered/{genre}`, `POST /me/forgettings`,
+  `POST /me/forgettings/about-me` et `DELETE /me/forgettings/{id}` prennent `PersonneDuFoyer` (`403 aucun_foyer` sans foyer, y
+  compris pour qui vient de le quitter) et n'appellent que les fonctions de 0294 et 0540 (§ 4.58) dans la transaction de la
+  personne. Aucun corps ne porte de foyer ni de personne ; un champ de plus est un `422`. La matrice d'autorisation couvre les cinq routes : l'autre foyer lit un résumé vide, `404` pour
+  ma chose et pour mon oubli, et « Tout oublier de moi » n'oublie que ce qui est à lui (`count: 0`).
 - **Le genre est une liste fermée côté API** : un genre que l'API ne décrit pas est `404 genre_inconnu` avant la base, et n'apparaît
   pas dans le résumé même si une migration l'a déclaré : il n'est montré qu'avec le code qui sait le décrire. Le motif
   `[a-z][a-z_]{0,39}` refuse en `422` tout autre texte.
@@ -2526,8 +2480,10 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
   au-delà des 15 s de l'instantané (§ 4.58). Le statut de la base devient `Probleme` avant que la réponse ne soit gardée.
 - **Annuler** n'a pas de clé : l'effet est idempotent (un oubli déjà annulé rend encore `204` tant que son instantané vit).
   L'oubli d'une autre personne, même du foyer, est `404 oubli_introuvable`, comme un oubli inconnu.
-- **Ce qui est rendu tel quel** : les noms de produits et de magasins sont du texte du foyer, jamais interprété ; le front les
-  affiche en texte.
+- **Ce qui est rendu tel quel** : les noms de produits, de magasins et d'habitudes sont du texte du foyer, jamais interprété ; le
+  libellé d'un fait est composé par le serveur (`ia/faits.py`) d'une catégorie et d'une valeur fermées ou du nom de l'aliment de
+  référence. Le front les affiche en texte. La portée d'un genre (`scope`) vient d'une table de l'API, qu'un test compare à
+  celle que la base déclare.
 
 ### 4.60 Ce que contient le téléchargement : le registre de l'export (Foyer et réglages G20a, E-A2 ; code : `domain/export_registry.py`, `api/data_contents.py`)
 
@@ -2543,8 +2499,8 @@ L'invité dont le lien ne marche plus prévient l'hôte, sans compte. La route e
 - **Au foyer, ce que la personne lit dans l'appli** : un test exige de chaque table rangée au foyer sa RLS et au moins une
   colonne lisible par `authenticated` (un secret rangé là par erreur le fait échouer).
 - **Ce que le registre annonce, l'export le sert** : les sections du foyer, une par table rangée au foyer (§ 4.61) ; les
-  photos (F10b) viennent ensuite. Le registre range des tables, pas des colonnes : la section d'une table ne sert que les
-  colonnes et les lignes que `authenticated` y lit.
+  photos (F10b, § 4.36), rangées à la personne (`storage.objects`). Le registre range des tables, pas des colonnes :
+  la section d'une table ne sert que les colonnes et les lignes que `authenticated` y lit.
 
 ### 4.61 Télécharger ses données : les réglages et le foyer (Foyer et réglages G20b, GM8, migrations 0295 et 0308 ; code : `api/export.py`)
 

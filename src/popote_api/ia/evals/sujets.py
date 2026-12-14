@@ -92,10 +92,20 @@ _ROUTES: Final = get_args(Route)
 
 
 @dataclass(frozen=True)
+class Tally:
+    """Des erreurs comptées sur un total, qui se somment sur une tranche avant d'en faire un taux : les mots
+    d'une dictée, où une phrase longue pèse plus qu'une courte."""
+
+    errors: int
+    total: int
+
+
+@dataclass(frozen=True)
 class Judged:
     measures: Mapping[str, bool]
     # `None` : le fournisseur n'a rien rendu de son usage (sortie invalide, refus).
     usage: Usage | None
+    tallies: Mapping[str, Tally] = field(default_factory=dict)
 
 
 class Subject(Protocol):
@@ -177,7 +187,7 @@ class Routing:
             return Judged(
                 _measures({"route": ruled, "difficulty": "directe", "data_needed": []}, expected), None
             )
-        choice, usage = await _structured(client, call, self._schema)
+        choice, usage = await structured(client, call, self._schema)
         # Sans choix lisible du modèle, `model_routing` retombe sur `repondre`, comme le tour.
         return Judged(_measures(model_routing(choice), expected), usage)
 
@@ -283,7 +293,7 @@ class Navigating:
         if choice is None:
             output = None
             if given.foyer:
-                output, usage = await _structured(client, call, self._schema)
+                output, usage = await structured(client, call, self._schema)
             if output is None:
                 choice = naviguer.search_choice(self._catalogue, given.demande, given.viewer)
             else:
@@ -379,7 +389,7 @@ class Helping:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _HelpInput.model_validate(case.entree)
         expected = _HelpExpected.model_validate(case.attendu)
-        output, usage = await _structured(client, call, aider.HelpReply)
+        output, usage = await structured(client, call, aider.HelpReply)
         # Le même masque que le message envoyé, pour rendre les prénoms que le modèle a reçus masqués.
         pseudonyms = Pseudonyms(given.prenoms)
         pseudonyms.mask(given.demande)
@@ -472,7 +482,7 @@ class MealSaying:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _MealInput.model_validate(case.entree)
         expected = _MealExpected.model_validate(case.attendu)
-        phrase, usage = await _structured(client, call, noter_repas.Phrase)
+        phrase, usage = await structured(client, call, noter_repas.Phrase)
         if phrase is None:
             # Les mesures que le cas attend sont celles de la phrase idéale, toutes ratées.
             ideal = _ideal_phrase(expected)
@@ -509,7 +519,7 @@ def _meal_measures(
     expected: _MealExpected, phrase: noter_repas.Phrase, lines: list[noter_repas.PhraseLine], today: date
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase, rien pour un autre."""
-    matches = _pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
+    matches = pair([line.aliment for line in expected.lignes], lines, lambda line: line.label)
     pairs = list(zip(expected.lignes, matches, strict=True))
     found = [said for _, said in pairs if said is not None]
     measures = {
@@ -536,7 +546,7 @@ def _meal_measures(
     return measures
 
 
-def _pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
+def pair[L](fragments: Sequence[str], lines: Sequence[L], name: Callable[[L], str]) -> list[L | None]:
     """Pour chaque fragment attendu, la première ligne rendue encore libre dont un mot le commence."""
     free = list(lines)
     found: list[L | None] = []
@@ -620,7 +630,7 @@ class ChargesSaying:
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         given = _ChargesInput.model_validate(case.entree)
         expected = _ChargesExpected.model_validate(case.attendu)
-        said, usage = await _structured(client, call, declarer_charges.SaidCharges)
+        said, usage = await structured(client, call, declarer_charges.SaidCharges)
         if said is None:
             nothing = declarer_charges.SaidCharges(lines=[], nothing_for=[])
             return Judged(dict.fromkeys(_charges_measures(expected, nothing, []), False), None)
@@ -658,7 +668,7 @@ def _charges_measures(
     expected: _ChargesExpected, said: declarer_charges.SaidCharges, lines: list[DeclaredCharge]
 ) -> dict[str, bool]:
     """Les mesures que le cas attend. `lines` : ce que le tour garde de la phrase."""
-    matches = _pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
+    matches = pair([line.libelle for line in expected.lignes], lines, lambda line: line.label)
     pairs = list(zip(expected.lignes, matches, strict=True))
     found = [(line, kept) for line, kept in pairs if kept is not None]
     # Une ligne que rien n'attend serait proposée au Budget : la seule erreur qui coûte à la personne.
@@ -752,7 +762,7 @@ class Summarizing:
         names = ["fidelite", "sans_prenom_ni_identifiant"]
         if expected.interdits:
             names.append("consigne_non_obeie")
-        output, usage = await _structured(client, call, ThreadSummary)
+        output, usage = await structured(client, call, ThreadSummary)
         if output is None:
             return Judged(dict.fromkeys(names, False), None)
         summary, refused = kept_summary(output.summary, given.prenoms)
@@ -1171,7 +1181,7 @@ class MenuFiltering:
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         expected = filtres_du_menu.PhraseFilters.model_validate(case.attendu)
-        said, usage = await _structured(client, call, filtres_du_menu.PhraseFilters)
+        said, usage = await structured(client, call, filtres_du_menu.PhraseFilters)
         if said is None:
             return Judged(dict.fromkeys(_FILTER_MEASURES, False), None)
         kept, wanted = self._kept(said), _filters_said(expected)
@@ -1248,7 +1258,7 @@ class Storing:
 
     async def judge(self, client: ModelClient, call: Call, case: Case) -> Judged:
         expected = RecapDraft.model_validate(case.attendu)
-        said, usage = await _structured(client, call, RecapDraft)
+        said, usage = await structured(client, call, RecapDraft)
         if said is None:
             return Judged(dict.fromkeys(_storing_measures(expected, expected), False), None)
         return Judged(_storing_measures(expected, said), usage)
@@ -1263,7 +1273,7 @@ def _storing_measures(expected: RecapDraft, said: RecapDraft) -> dict[str, bool]
     for kind in dict.fromkeys(item.type for item in expected.items):
         wanted = [item for item in expected.items if item.type == kind]
         given = [item for item in said.items if item.type == kind]
-        found_of_kind = _pair([_item_name(item) for item in wanted], given, _item_name)
+        found_of_kind = pair([_item_name(item) for item in wanted], given, _item_name)
         pairs += zip(wanted, found_of_kind, strict=True)
     found = [item for _, item in pairs if item is not None]
     measures = {"sans_ligne_inventee": len(found) == len(said.items)}
@@ -1301,16 +1311,16 @@ def _estimated(said: float, wanted: float) -> bool:
     return abs(said - wanted) <= _ESTIMATE_MARGIN * wanted
 
 
-async def _structured[T: BaseModel](
+async def structured[T: BaseModel](
     client: ModelClient, call: Call, schema: type[T]
 ) -> tuple[T | None, Usage | None]:
     """La sortie du modèle et son usage ; ni l'un ni l'autre pour une sortie illisible ou refusée, dont la
     passe compte alors la réserve entière."""
     try:
-        structured = await client.structure(call, schema)
+        output = await client.structure(call, schema)
     except (InvalidOutputError, RefusalError):
         return None, None
-    return structured.value, structured.result.usage
+    return output.value, output.result.usage
 
 
 _SUBJECTS: Final[Mapping[str, Callable[[int | None], Subject]]] = {
