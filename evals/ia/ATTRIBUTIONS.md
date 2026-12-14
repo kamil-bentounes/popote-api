@@ -160,3 +160,9 @@ fichiers »). Le dépôt est public : aucune photo, voix ou relevé d'une person
 | Œuvre | Auteur | Licence | Adresse |
 |---|---|---|---|
 | Demandes et écrans attendus, dont les phrases « à nous » de la v2 | Popote | rendu par nous | evals/ia/fabrique/phrases.py |
+
+## banque
+
+| Œuvre | Auteur | Licence | Adresse |
+|---|---|---|---|
+| Libellés de relevé, foyer fictif, règles apprises et postes attendus | Popote | rendu par nous | evals/ia/fabrique/banque.py |

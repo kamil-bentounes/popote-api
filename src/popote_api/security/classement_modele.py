@@ -115,7 +115,7 @@ async def _answers(
     """La charge retenue pour chaque motif demandé (`None` : aucune), et faux si le classeur s'est arrêté."""
     loop = asyncio.get_running_loop()
     names: list[str] = household["names"]
-    choices, charge_of = _closed_list(household["choices"], names)
+    choices, charge_of = closed_list(household["choices"], names)
     pending = [_Pending(item["pattern"], clean_label(item["label"], names)) for item in household["labels"]]
     # Un libellé que le nettoyage a vidé, ou une liste fermée vide, ne laissent rien à demander : le motif est
     # marqué sans appel, et ne repart jamais.
@@ -145,7 +145,7 @@ async def _answers(
     return answers, True
 
 
-def _closed_list(
+def closed_list(
     charges: list[dict[str, Any]], names: list[str]
 ) -> tuple[tuple[Choice, ...], dict[str, UUID]]:
     """Les alias `p1…pn` et leur charge ; une charge dont le nom part entier au nettoyage n'en a pas."""
