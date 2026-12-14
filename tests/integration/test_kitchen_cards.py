@@ -291,9 +291,7 @@ class TestTheCardsAhead:
 
 
 class TestTheWholeSession:
-    def test_progress_counts_done_and_skipped_steps_out_of_those_not_dropped(
-        self, fabrique: Fabrique
-    ) -> None:
+    def test_progress_counts_done_steps_out_of_those_not_dropped(self, fabrique: Fabrique) -> None:
         session = launched(fabrique)
         step(fabrique, session, "a", 1, 1, state="done")
         step(fabrique, session, "b", 2, 1, state="skipped")
@@ -301,7 +299,9 @@ class TestTheWholeSession:
         step(fabrique, session, "d", 4, 2)
         step(fabrique, session, "e", 5, None, nature="alone")
 
-        assert read(fabrique, session, 1)["progress"] == {"done": 2, "total": 4}
+        assert read(fabrique, session, 1)["progress"] == {"done": 1, "total": 4}, (
+            "une étape passée reste à finir, comme « Terminer quand même » la nomme"
+        )
 
     def test_the_finish_is_the_current_plan_s_moved_by_the_pauses(self, fabrique: Fabrique) -> None:
         session = launched(fabrique)
